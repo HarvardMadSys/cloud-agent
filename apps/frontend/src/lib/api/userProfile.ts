@@ -1,5 +1,4 @@
-import { config } from '@/config/env';
-import { fetchWithAuth, jsonOrThrow } from './client';
+import { getJson, jsonRequest, requestJson } from './request';
 import { announceProfileSaved } from './profileEvents';
 
 const PROFILE = '/v1/agent/profile';
@@ -23,23 +22,14 @@ interface UserProfileUpdate {
 }
 
 export async function getUserProfile(signal?: AbortSignal): Promise<UserProfile> {
-  return jsonOrThrow<UserProfile>(
-    await fetchWithAuth(config.apiBase, PROFILE, { signal, cache: 'no-store' }),
-  );
+  return getJson(PROFILE, signal);
 }
 
 export async function saveUserProfile(
   update: UserProfileUpdate,
   signal?: AbortSignal,
 ): Promise<UserProfile> {
-  const saved = await jsonOrThrow<UserProfile>(
-    await fetchWithAuth(config.apiBase, PROFILE, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(update),
-      signal,
-    }),
-  );
+  const saved = await requestJson<UserProfile>(PROFILE, jsonRequest('PATCH', update, signal));
   if (!signal?.aborted) announceProfileSaved(saved);
   return saved;
 }

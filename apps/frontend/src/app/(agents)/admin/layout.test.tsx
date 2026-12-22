@@ -59,7 +59,6 @@ describe('admin layout', () => {
     vi.mocked(getSessionUser).mockResolvedValue({ id: 'user-1', agent_access });
     renderAdmin();
     expect(await screen.findByRole('heading', { name: 'Admin access required' })).toBeVisible();
-    // The gate stands before every Admin page, so it names none of them.
     expect(screen.getByText('This page is visible to admins only.')).toBeVisible();
     expect(screen.queryByText('Private admin data')).not.toBeInTheDocument();
     expect(readAdminData).not.toHaveBeenCalled();

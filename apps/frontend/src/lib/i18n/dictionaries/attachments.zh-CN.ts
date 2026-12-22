@@ -1,6 +1,3 @@
-// The Chinese for `./attachments.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { attachmentsEn } from './attachments';
 
 export const attachmentsZhCN: Record<keyof typeof attachmentsEn, string> = {

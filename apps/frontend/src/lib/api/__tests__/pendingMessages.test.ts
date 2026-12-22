@@ -1,9 +1,3 @@
-// Tests for the conversation message client: one send route, and the queue.
-//
-// The properties that matter are the ones a lost response or a second tab
-// would break: a resend keeps its key, different content gets a new one, and a
-// refused edit hands back the message as it is now.
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -14,13 +8,7 @@ import {
   submitThreadMessage,
 } from '../pendingMessages';
 import * as client from '../client';
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
+import { jsonResponse } from '../responseTestSupport';
 
 const waiting = {
   id: 'apmsg_1',
@@ -48,7 +36,6 @@ describe('pending messages api', () => {
     await submitThreadMessage('athr_1', { prompt: '\n  please add a test\nand docs  \n' });
 
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
       '/v1/agent/threads/athr_1/messages',
       expect.objectContaining({
         body: JSON.stringify({ prompt: 'please add a test\nand docs' }),
@@ -68,8 +55,8 @@ describe('pending messages api', () => {
       job: { id: 'ajob_child' },
     });
 
-    const first = fetchWithAuth.mock.calls[0][2]?.headers as Record<string, string>;
-    const second = fetchWithAuth.mock.calls[1][2]?.headers as Record<string, string>;
+    const first = fetchWithAuth.mock.calls[0][1]?.headers as Record<string, string>;
+    const second = fetchWithAuth.mock.calls[1][1]?.headers as Record<string, string>;
     expect(second['Idempotency-Key']).toBe(first['Idempotency-Key']);
   });
 
@@ -81,8 +68,8 @@ describe('pending messages api', () => {
     await submitThreadMessage('athr_1', { prompt: 'one' });
     await submitThreadMessage('athr_1', { prompt: 'two' });
 
-    const first = fetchWithAuth.mock.calls[0][2]?.headers as Record<string, string>;
-    const second = fetchWithAuth.mock.calls[1][2]?.headers as Record<string, string>;
+    const first = fetchWithAuth.mock.calls[0][1]?.headers as Record<string, string>;
+    const second = fetchWithAuth.mock.calls[1][1]?.headers as Record<string, string>;
     expect(second['Idempotency-Key']).not.toBe(first['Idempotency-Key']);
   });
 
@@ -90,7 +77,7 @@ describe('pending messages api', () => {
     const committed = new Map<string, { body: string; id: string }>();
     let finishFirst!: () => void;
     let loseSecond = true;
-    fetchWithAuth.mockImplementation(async (_base: string, _path: string, init?: RequestInit) => {
+    fetchWithAuth.mockImplementation(async (_path: string, init?: RequestInit) => {
       const key = new Headers(init?.headers).get('Idempotency-Key')!;
       const body = String(init?.body);
       const prior = committed.get(key);
@@ -110,8 +97,6 @@ describe('pending messages api', () => {
       return answer;
     });
 
-    // The first send is slow; the page is left and opened again, and a second
-    // message goes before the first is answered.
     const first = submitThreadMessage('athr_late', { prompt: 'first' });
     await expect(submitThreadMessage('athr_late', { prompt: 'second' })).rejects.toThrow(
       'second response lost',
@@ -139,8 +124,8 @@ describe('pending messages api', () => {
     ).resolves.toMatchObject({ pending: { id: 'apmsg_1' } });
 
     expect(fetchWithAuth).toHaveBeenCalledTimes(2);
-    const first = fetchWithAuth.mock.calls[0][2]?.headers as Record<string, string>;
-    const second = fetchWithAuth.mock.calls[1][2]?.headers as Record<string, string>;
+    const first = fetchWithAuth.mock.calls[0][1]?.headers as Record<string, string>;
+    const second = fetchWithAuth.mock.calls[1][1]?.headers as Record<string, string>;
     expect(second['Idempotency-Key']).not.toBe(first['Idempotency-Key']);
   });
 
@@ -159,7 +144,7 @@ describe('pending messages api', () => {
 
     expect(fetchWithAuth).toHaveBeenCalledTimes(3);
     for (const call of fetchWithAuth.mock.calls) {
-      expect(call[2]?.headers).toMatchObject({ 'Idempotency-Key': 'review-operation' });
+      expect(call[1]?.headers).toMatchObject({ 'Idempotency-Key': 'review-operation' });
     }
   });
 
@@ -188,7 +173,6 @@ describe('pending messages api', () => {
 
     expect(fetchWithAuth).toHaveBeenCalledTimes(1);
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
       '/v1/agent/threads/athr_guarded/messages',
       expect.objectContaining({
         method: 'POST',
@@ -216,7 +200,7 @@ describe('pending messages api', () => {
     await submitThreadMessage('athr_review_conflict', { prompt: 'review changes' }, options);
 
     for (const call of fetchWithAuth.mock.calls) {
-      expect(call[2]?.headers).toMatchObject({ 'Idempotency-Key': 'review-conflict-operation' });
+      expect(call[1]?.headers).toMatchObject({ 'Idempotency-Key': 'review-conflict-operation' });
     }
   });
 
@@ -251,7 +235,7 @@ describe('pending messages api', () => {
 
     const keys = fetchWithAuth.mock.calls.map(
       (call: Parameters<typeof client.fetchWithAuth>) =>
-        (call[2]?.headers as Record<string, string>)['Idempotency-Key'],
+        (call[1]?.headers as Record<string, string>)['Idempotency-Key'],
     );
     expect(keys[0]).not.toBe('separate-review-operation');
     expect(keys).toEqual([
@@ -282,7 +266,6 @@ describe('pending messages api', () => {
 
     expect(conflictCurrent(refused)).toEqual(current);
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
       '/v1/agent/threads/athr_1/messages/apmsg_1',
       expect.objectContaining({
         method: 'PATCH',
@@ -301,11 +284,11 @@ describe('pending messages api', () => {
     await deletePendingMessage('athr_1', 'apmsg_1', 3);
     const resumed = await resumeThreadQueue('athr_1');
 
-    expect(fetchWithAuth.mock.calls[0][1]).toBe(
+    expect(fetchWithAuth.mock.calls[0][0]).toBe(
       '/v1/agent/threads/athr_1/messages/apmsg_1?revision=3',
     );
-    expect(fetchWithAuth.mock.calls[0][2]).toMatchObject({ method: 'DELETE' });
-    expect(fetchWithAuth.mock.calls[1][1]).toBe('/v1/agent/threads/athr_1/queue/resume');
+    expect(fetchWithAuth.mock.calls[0][1]).toMatchObject({ method: 'DELETE' });
+    expect(fetchWithAuth.mock.calls[1][0]).toBe('/v1/agent/threads/athr_1/queue/resume');
     expect(resumed.job?.id).toBe('ajob_next');
   });
 });

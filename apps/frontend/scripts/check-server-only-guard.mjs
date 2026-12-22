@@ -1,19 +1,7 @@
 #!/usr/bin/env node
-//
-// `src/config/site.server.ts` reads `process.env` and must never be reachable
-// from a Client Component. Nothing in the module enforces that on its own:
-// importing `next/server` does **not** stop a client bundle, and a probe that
-// imported the reader from a `'use client'` module compiled successfully and
-// shipped it to the browser. `import 'server-only'` is what makes the client
-// bundler stop, and this check is the proof of it: it writes exactly that
-// probe, builds, and requires the build to fail.
-//
-// A unit test cannot see this. The guard is enforced by the bundler's export
-// conditions, not by anything the module does when it runs, so the only
-// honest test is a real build. It is cheap — a build that fails on this error
-// stops during compilation.
-//
-// Run from `apps/frontend/`, or from anywhere with `node apps/frontend/scripts/...`.
+// `src/config/site.server.ts` reads `process.env` and must never reach a Client Component. `import
+// 'server-only'` makes the client bundler stop; this check writes a Client Component that imports
+// the reader, builds, and requires the build to fail.
 
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -26,9 +14,7 @@ const PROBE_FILE = join(PROBE_DIR, 'page.tsx');
 
 const PROBE = `'use client';
 
-// Written by scripts/check-server-only-guard.mjs for the duration of one
-// build, then removed. A Client Component importing the server reader is the
-// mistake this check exists to make impossible.
+// Written by scripts/check-server-only-guard.mjs for one build, then removed.
 import { readRuntimeSiteConfig } from '@/config/site.server';
 
 export default function Probe() {
@@ -45,8 +31,7 @@ function fail(message) {
   process.exit(1);
 }
 
-// A probe left behind by an interrupted run would be picked up by the next
-// build as a real route, so start from a known state.
+// A probe left by an interrupted run would be built as a real route.
 cleanup();
 mkdirSync(PROBE_DIR, { recursive: true });
 writeFileSync(PROBE_FILE, PROBE);

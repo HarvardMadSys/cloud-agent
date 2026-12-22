@@ -12,47 +12,28 @@ export function visibleRows(rows: SidebarConversation[], hiddenThreads: Readonly
   return rows.filter((row) => row.archived || !hiddenThreads.has(row.key));
 }
 
-/**
- * The flat list's rows, newest activity first. The open conversation joins
- * them while the list has not loaded it.
- */
-export function flatListRows(
+/** A list's rows and the open conversation, which joins them while the list has not loaded it. */
+function openRows(
   list: LoadedList,
   pinUpdates: ReadonlyMap<string, SidebarPinUpdate>,
   current: SidebarConversation | undefined,
   hiddenThreads: ReadonlySet<string>,
 ) {
-  const flatSource = reconcileSidebarPins(list.rows, pinUpdates, list.loadedRefresh, true);
-  if (current && !current.archived && !flatSource.some((row) => row.key === current.key))
-    flatSource.push(current);
-  return visibleRows(flatSource, hiddenThreads)
-    .filter((row) => !row.job.pinnedAt && !row.archived)
+  const rows = reconcileSidebarPins(list.rows, pinUpdates, list.loadedRefresh, true);
+  if (current && !rows.some((row) => row.key === current.key)) rows.push(current);
+  return rows.filter((row) => !row.archived && !hiddenThreads.has(row.key));
+}
+
+/** The flat list's rows, newest activity first. */
+export function flatListRows(...list: Parameters<typeof openRows>) {
+  return openRows(...list)
+    .filter((row) => !row.job.pinnedAt)
     .sort(byRecentActivity);
 }
 
-/**
- * The pinned section's rows, newest pin first. The open conversation joins
- * them, when it is pinned, while the list has not loaded it.
- */
-export function pinnedListRows(
-  pinnedList: LoadedList,
-  pinUpdates: ReadonlyMap<string, SidebarPinUpdate>,
-  current: SidebarConversation | undefined,
-  hiddenThreads: ReadonlySet<string>,
-) {
-  const pinnedSource = reconcileSidebarPins(
-    pinnedList.rows,
-    pinUpdates,
-    pinnedList.loadedRefresh,
-    true,
-  );
-  if (
-    current?.job.pinnedAt &&
-    !current.archived &&
-    !pinnedSource.some((row) => row.key === current.key)
-  )
-    pinnedSource.push(current);
-  return visibleRows(pinnedSource, hiddenThreads)
-    .filter((row) => row.job.pinnedAt && !row.archived)
+/** The pinned section's rows, newest pin first. */
+export function pinnedListRows(...list: Parameters<typeof openRows>) {
+  return openRows(...list)
+    .filter((row) => row.job.pinnedAt)
     .sort(byPinnedThenRecent);
 }

@@ -54,10 +54,7 @@ import {
 import { ErrorText } from '@/components/ui/ErrorText';
 export const SIDEBAR_WIDTH_STORAGE_KEY = 'agents.sidebar.width';
 
-/**
- * What takes the task list's place, if anything: My settings' navigation, or
- * the admin sections on an admin page. Settings wins, as it did alone.
- */
+/** What takes the task list's place on settings and admin pages. */
 function sidebarReplacement(settings?: { backHref: string }, admin?: { backHref: string }) {
   if (settings) return { Sidebar: SettingsSidebar, backHref: settings.backHref };
   if (admin) return { Sidebar: AdminSidebar, backHref: admin.backHref };
@@ -72,7 +69,6 @@ export function AgentsSidebar({
   collapsed?: boolean;
   headerAction?: React.ReactNode;
   settingsNavigation?: { backHref: string };
-  /** On an admin page: the admin sections take the task list's place. */
   adminNavigation?: { backHref: string };
 }) {
   const route = usePathname() ?? '';
@@ -85,9 +81,8 @@ export function AgentsSidebar({
   const params = new URLSearchParams(queryString);
   const router = useRouter();
   const t = useT();
-  // While the server does not answer, the list shows the last it read. Its
-  // row menus are not portaled and reach over the task pane, so the dimmed
-  // list stands above the pane and its composer (z-10), under the notice (z-40).
+  // The row menus are not portaled and reach over the task pane, so the dimmed list stands above
+  // the pane and its composer (z-10), under the notice (z-40).
   const stale = useStaleFade('z-20');
   const { state } = useAuth();
   const userId = state.user?.id;
@@ -245,14 +240,11 @@ export function AgentsSidebar({
     setSelected,
     updatePreferences,
   });
-  // The owner's change stream says when a conversation or turn changed; the
-  // clock below is the backstop for when it is not flowing.
   const activityRefresh = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (!active) return;
     const unsubscribe = onAgentRecordsChanged((change) => {
-      // Tool approvals, usage and queue hints belong to detail
-      // panes. Only changed records or a stream gap can affect these lists.
+      // Tool approvals, usage and queue hints belong to detail panes.
       if (!change.resync && change.jobs.length === 0 && change.threads.length === 0) return;
       if (changesSidebarRows(change, pushedRecords)) {
         if (activityRefresh.current) clearTimeout(activityRefresh.current);
@@ -260,8 +252,7 @@ export function AgentsSidebar({
         refreshInBackground();
         return;
       }
-      // Only activity moved, which can only reorder rows: read it at most
-      // once per window, however many replies land in it.
+      // Only activity moved, which can only reorder rows: read it at most once per window.
       activityRefresh.current ??= setTimeout(() => {
         activityRefresh.current = null;
         reorderInBackground();
@@ -394,8 +385,7 @@ export function AgentsSidebar({
         className={`${active ? 'md:ui-enter flex' : 'hidden'} min-h-0 shrink-0 flex-col bg-surface-muted ${stale}`}
       >
         <SidebarBrand action={active && headerAction} />
-        {/* Under a phone's header the list has no top row of its own, so it
-            keeps a margin above its first row. */}
+        {/* Under a phone's header the list has no top row of its own, so it keeps a margin. */}
         <div
           ref={scrollRef}
           // Positioned, so a row's place in the list can be read from the layout
@@ -599,7 +589,6 @@ export function AgentsSidebar({
                       },
                     }))
                   }
-                  initial={[]}
                   enabled={active}
                   selected={current?.job.repo === folder.repo ? current : undefined}
                   userId={userId}
@@ -640,8 +629,7 @@ export function AgentsSidebar({
         <div className="shrink-0 px-2 pb-2">
           <Link
             href="/archived"
-            // No prefetch, as for the conversation rows (`SidebarRows.tsx` says
-            // why): it would fetch only the route tree.
+            // It would fetch only the route tree, as for the conversation rows (`SidebarRows.tsx`).
             prefetch={false}
             aria-current={pathname === '/archived' ? 'page' : undefined}
             className={`ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 transition-colors [@media(pointer:coarse)]:min-h-11 ${

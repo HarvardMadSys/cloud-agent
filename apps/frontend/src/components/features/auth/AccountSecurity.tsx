@@ -1,14 +1,7 @@
 'use client';
-// The signed-in local account's own settings, adapted from HybridInference
-// app/dashboard/settings (EmailBindForm, PhoneAuthForm purpose="bind", the
-// change/set password form with OwnerPhoneCode, and DangerZone/DeleteAccount).
-// Each change is proven again as the account signs in: its password, or a
-// code sent to its verified phone when it has none. Every row shows what the
-// account has; its form opens in place only when asked for, and closing it
-// unmounts the form, so nothing typed into it (a password, a code) is kept.
-// The phone and sign-in provider rows are in AccountSignInRows, and the
-// pieces every row is built from in AccountRowParts.
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+// The signed-in local account's own settings. Each change is proven again (password, or a code to
+// the verified phone). Closing a row's form unmounts it, so nothing typed into it is kept.
+import { useCallback, useEffect, useState } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import { AvatarImage } from '@/components/features/profile/AvatarImage';
 import { accountDisplayName } from '@/components/features/profile/accountName';
@@ -19,81 +12,57 @@ import {
   SettingsSection,
   StatusText,
 } from '@/components/features/settings/layout';
-import type { AccountIdentity, AuthOptions } from '@/lib/api/accounts';
+import type { AccountIdentity } from '@/lib/api/accounts';
 import {
   changePassword,
   deleteOwnAccount,
   getOwnAccount,
   requestEmailBind,
-  type OwnerProof,
 } from '@/lib/api/accountSelf';
 import { announceSession } from '@/lib/auth/sessionSync';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { AccountField, AccountNotice } from './AccountFrame';
-import {
-  AccountRow,
-  ActionError,
-  FormActions,
-  OwnerProofFields,
-  escapeCancels,
-  useAction,
-  type FormProps,
-  type RowProps,
-} from './AccountRowParts';
+import { AccountRow, OwnerForm, type FormProps, type RowProps } from './AccountRowParts';
 import { PhoneRow, ProviderRow } from './AccountSignInRows';
 import { NewPasswordFields } from './NewPasswordFields';
 import { validNewPassword } from './passwordPolicy';
 import { useAuthOptions } from './useAuthOptions';
 
-function PasswordForm({
-  account,
-  options,
-  onChanged,
-  onDone,
-  onCancel,
-}: FormProps & {
-  account: AccountIdentity;
-  options: AuthOptions | null;
-  onChanged: () => void;
-}) {
+function PasswordForm({ account, options, onChanged, onDone, onCancel }: FormProps & RowProps) {
   const t = useT();
-  const { error, code, setError, busy, run } = useAction();
-  const [proof, setProof] = useState<OwnerProof>({});
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    if (!validNewPassword(password)) return setError(t('account.passwordRules'));
-    if (password !== confirm) return setError(t('account.passwordMismatch'));
-    void run(async () => {
-      await changePassword({
-        old_password: proof.password,
-        phone_code: proof.phone_code,
-        new_password: password,
-      });
-      onDone(t('security.passwordChanged'));
-      onChanged();
-    });
-  }
   return (
-    <form className="space-y-3" onSubmit={submit} onKeyDown={escapeCancels(busy, onCancel)}>
-      <ActionError error={error} code={code} provider={options?.sign_in_provider} />
-      <OwnerProofFields
-        account={account}
-        purpose="set_password"
-        proof={proof}
-        onProof={setProof}
-        onError={setError}
-        siteKey={options?.turnstile_site_key}
-      />
-      <NewPasswordFields
-        password={password}
-        confirm={confirm}
-        onPassword={setPassword}
-        onConfirm={setConfirm}
-      />
-      <FormActions submit={t('security.savePassword')} busy={busy} onCancel={onCancel} />
-    </form>
+    <OwnerForm
+      account={account}
+      options={options}
+      purpose="set_password"
+      submit={t('security.savePassword')}
+      proofFirst
+      check={() => {
+        if (!validNewPassword(password)) return t('account.passwordRules');
+        return password === confirm ? null : t('account.passwordMismatch');
+      }}
+      send={async (proof) => {
+        await changePassword({
+          old_password: proof.password,
+          phone_code: proof.phone_code,
+          new_password: password,
+        });
+        onDone(t('security.passwordChanged'));
+        onChanged();
+      }}
+      onCancel={onCancel}
+    >
+      {() => (
+        <NewPasswordFields
+          password={password}
+          confirm={confirm}
+          onPassword={setPassword}
+          onConfirm={setConfirm}
+        />
+      )}
+    </OwnerForm>
   );
 }
 
@@ -102,107 +71,83 @@ function EmailForm({
   options,
   onDone,
   onCancel,
-}: FormProps & { account: AccountIdentity; options: AuthOptions | null }) {
+}: FormProps & Omit<RowProps, 'onChanged'>) {
   const t = useT();
-  const { error, code, setError, busy, run } = useAction();
-  const [proof, setProof] = useState<OwnerProof>({});
   const [email, setEmail] = useState('');
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    void run(async () => {
-      const answer = await requestEmailBind(email.trim(), proof);
-      onDone(
-        answer.email_verified
-          ? t('security.emailAlready')
-          : t('security.emailSent', { email: answer.email }),
-      );
-    });
-  }
   return (
-    <form className="space-y-3" onSubmit={submit} onKeyDown={escapeCancels(busy, onCancel)}>
-      <ActionError error={error} code={code} provider={options?.sign_in_provider} />
-      <AccountField id="new-email" label={t('security.newEmail')}>
-        <input
-          id="new-email"
-          className="ui-input w-full"
-          type="email"
-          autoComplete="email"
-          required
-          maxLength={255}
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-      </AccountField>
-      <OwnerProofFields
-        account={account}
-        purpose="bind_email"
-        proof={proof}
-        onProof={setProof}
-        onError={setError}
-        siteKey={options?.turnstile_site_key}
-      />
-      <FormActions submit={t('security.sendLink')} busy={busy} onCancel={onCancel} />
-    </form>
+    <OwnerForm
+      account={account}
+      options={options}
+      purpose="bind_email"
+      submit={t('security.sendLink')}
+      send={async (proof) => {
+        const answer = await requestEmailBind(email.trim(), proof);
+        onDone(
+          answer.email_verified
+            ? t('security.emailAlready')
+            : t('security.emailSent', { email: answer.email }),
+        );
+      }}
+      onCancel={onCancel}
+    >
+      {() => (
+        <AccountField id="new-email" label={t('security.newEmail')}>
+          <input
+            id="new-email"
+            className="ui-input w-full"
+            type="email"
+            autoComplete="email"
+            required
+            maxLength={255}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </AccountField>
+      )}
+    </OwnerForm>
   );
 }
 
-function DeleteForm({
-  account,
-  options,
-  onCancel,
-}: FormProps & { account: AccountIdentity; options: AuthOptions | null }) {
+function DeleteForm({ account, options, onCancel }: FormProps & Omit<RowProps, 'onChanged'>) {
   const t = useT();
-  const { error, code, setError, busy, run } = useAction();
-  const [proof, setProof] = useState<OwnerProof>({});
   const [confirm, setConfirm] = useState('');
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    void run(async () => {
-      await deleteOwnAccount(confirm.trim(), proof);
-      announceSession(null);
-      window.location.assign('/login');
-    });
-  }
   return (
-    <form className="space-y-3" onSubmit={submit} onKeyDown={escapeCancels(busy, onCancel)}>
-      <ActionError error={error} code={code} provider={options?.sign_in_provider} />
-      <AccountField
-        id="delete-confirm"
-        label={t('security.typeToConfirm', { label: account.label })}
-      >
-        <input
+    <OwnerForm
+      account={account}
+      options={options}
+      purpose="delete_account"
+      submit={t('security.delete')}
+      danger
+      disabled={confirm.trim().toLowerCase() !== account.label.toLowerCase()}
+      send={async (proof) => {
+        await deleteOwnAccount(confirm.trim(), proof);
+        announceSession(null);
+        window.location.assign('/login');
+      }}
+      onCancel={onCancel}
+    >
+      {() => (
+        <AccountField
           id="delete-confirm"
-          className="ui-input w-full"
-          autoComplete="off"
-          required
-          value={confirm}
-          onChange={(e) => setConfirm(e.target.value)}
-        />
-      </AccountField>
-      <OwnerProofFields
-        account={account}
-        purpose="delete_account"
-        proof={proof}
-        onProof={setProof}
-        onError={setError}
-        siteKey={options?.turnstile_site_key}
-      />
-      <FormActions
-        submit={t('security.delete')}
-        busy={busy}
-        danger
-        disabled={confirm.trim().toLowerCase() !== account.label.toLowerCase()}
-        onCancel={onCancel}
-      />
-    </form>
+          label={t('security.typeToConfirm', { label: account.label })}
+        >
+          <input
+            id="delete-confirm"
+            className="ui-input w-full"
+            autoComplete="off"
+            required
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+          />
+        </AccountField>
+      )}
+    </OwnerForm>
   );
 }
 
 /**
- * Who the account is, as the account menu shows it: one name
- * (`accountDisplayName`) and one picture, the uploaded photo or the account's
- * companion. Until the profile answers, or without one, the sign-up name or
- * how it signs in, with its initial.
+ * Who the account is, as the account menu shows it: one name (`accountDisplayName`) and one
+ * picture.
  */
 function AccountSummary({
   account,

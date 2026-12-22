@@ -1,12 +1,7 @@
-// File Activity's presentation rules, tested directly: a path that wraps on its
-// separators, a filter count that is the server's own, and the churn formatter
-// that must show an unknown side as a dash rather than a zero.
-
 import { describe, expect, it } from 'vitest';
 
-import type { FileActivityRowApi, FileOperationApi } from '@/lib/api/agents/context';
+import type { FileActivityRowApi, FileOperationApi } from '@/lib/api/agents/fileActivity';
 import {
-  filterCount,
   lineChurn,
   operationChurn,
   operationKey,
@@ -31,11 +26,6 @@ function row(overrides: Partial<FileActivityRowApi> = {}): FileActivityRowApi {
     removed: 4,
     added_unknown_ops: 0,
     removed_unknown_ops: 0,
-    operations: 3,
-    events: 5,
-    subagent_operations: 0,
-    attempts: 1,
-    first_at: '2026-10-31T08:00:00Z',
     last_at: '2026-10-31T09:00:00Z',
     ...overrides,
   };
@@ -50,14 +40,12 @@ function operation(overrides: Partial<FileOperationApi> = {}): FileOperationApi 
     attempt_no: 1,
     job_id: 'job-1',
     turn_no: 3,
-    seq: 4,
     at: '2026-10-31T08:00:00Z',
     tool: 'Edit',
     action: 'edit',
     kind: 'edit',
     status: 'succeeded',
     path: '/workspace/src/app.ts',
-    name: 'app.ts',
     path_basis: 'cwd_relative',
     added: 2,
     removed: 1,
@@ -97,35 +85,32 @@ describe('splitPath', () => {
   });
 });
 
-describe('filterCount', () => {
-  it('reads the server count for the filter and never invents one', () => {
-    expect(filterCount({ all: 5, read: 3 }, 'read')).toBe(3);
-    expect(filterCount({ all: 5 }, 'images')).toBe(0);
-  });
-});
-
 describe('lineChurn', () => {
   it('shows both sides when both were recorded', () => {
-    expect(lineChurn(row())).toEqual({ added: '+10', removed: '−4', unknown: null });
+    expect(lineChurn(row())).toEqual({ added: '+10', removed: '−4', unknown: false });
   });
 
   it('shows a dash for an unknown side instead of zero', () => {
     expect(lineChurn(row({ removed_unknown_ops: 2 }))).toEqual({
       added: '+10',
       removed: '—',
-      unknown: 'removed',
+      unknown: true,
     });
   });
 
   it('reports both sides unknown', () => {
-    expect(lineChurn(row({ added_unknown_ops: 1, removed_unknown_ops: 1 })).unknown).toBe('both');
+    expect(lineChurn(row({ added_unknown_ops: 1, removed_unknown_ops: 1 }))).toEqual({
+      added: '—',
+      removed: '—',
+      unknown: true,
+    });
   });
 
   it('shows a real zero as zero, because the record proved it', () => {
     expect(lineChurn(row({ added: 0, removed: 0 }))).toEqual({
       added: '+0',
       removed: '−0',
-      unknown: null,
+      unknown: false,
     });
   });
 });
@@ -140,7 +125,7 @@ describe('operationChurn', () => {
     expect(operationChurn(operation({ removed: null }))).toEqual({
       added: '+2',
       removed: '—',
-      unknown: 'removed',
+      unknown: true,
     });
   });
 
@@ -148,7 +133,7 @@ describe('operationChurn', () => {
     expect(operationChurn(operation({ added: null, removed: null }))).toEqual({
       added: '—',
       removed: '—',
-      unknown: 'both',
+      unknown: true,
     });
   });
 });

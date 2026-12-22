@@ -36,12 +36,10 @@ const catalog: McpCatalogApi = {
 beforeEach(() => {
   vi.mocked(listMcpCatalog).mockResolvedValue(catalog);
   vi.mocked(previewMcpImport).mockResolvedValue({
-    dialect: 'json',
     rejected: [],
     drafts: [
       {
         label: 'Docs',
-        transport: 'streamable-http',
         location: 'remote',
         url: 'https://docs.example.com/mcp',
         argv: [],
@@ -90,9 +88,7 @@ it('uses fetched publisher metadata and reviews generated configuration before a
   expect(saveMcpImport).not.toHaveBeenCalled();
   await skipDebounce(400);
   fireEvent.click(await screen.findByRole('button', { name: 'Add 1 server' }));
-  await waitFor(() =>
-    expect(saveMcpImport).toHaveBeenCalledWith(config, { Docs: 'remote' }, {}, undefined, {}),
-  );
+  await waitFor(() => expect(saveMcpImport).toHaveBeenCalledWith(config, { Docs: 'remote' }, {}));
   expect(added).toHaveBeenCalledWith([{ id: 12, label: 'Docs' }]);
 });
 

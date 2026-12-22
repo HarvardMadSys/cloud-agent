@@ -7,7 +7,7 @@ export function useAuthOptionsState(): { options: AuthOptions | null; loading: b
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     const controller = new AbortController();
-    // A read that fails, or throws, leaves the pages on their defaults.
+    // A read that fails leaves the pages on their defaults.
     void Promise.resolve()
       .then(() => getAuthOptions(controller.signal))
       .then((value) => {

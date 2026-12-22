@@ -1,17 +1,8 @@
 'use client';
 
-// Every conversation with turns in the selected range, compared by its context
-// profile, each one opening its own Context view. A search, a project (or the
-// conversations without one) and a day from the heatmap narrow the whole
-// range on the server; the heatmap, the project groups and the composition
-// are the first page's, and cover every matching conversation.
-//
-// The numbers are the server's. Sizes are single requests' input tokens as the
-// agent CLIs reported them; cache hit is their reported tokens summed on the
-// server, and cost stays with each owner's provider, so it is not shown.
-// Nothing here adds amounts together, and a measure that was not recorded is a
-// dash. While the server is still reading runs it has not read
-// before, the page says so and asks again until the ranking is complete.
+// Every conversation with turns in the selected range, compared by its context profile. Filters
+// narrow the whole range on the server; the heatmap, project groups and composition come with the
+// first page and cover every matching conversation.
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
@@ -68,10 +59,6 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
   const [attempt, setAttempt] = useState(0);
   const latest = useRef(0);
 
-  // The error is a key, translated as it is shown, so this read does not
-  // depend on `t`: a change of language re-renders the insights from what they
-  // hold. Reading them again sent a second request and kept an error in the
-  // language it was set in until that request failed too.
   useEffect(() => {
     const controller = new AbortController();
     const request = ++latest.current;
@@ -105,7 +92,7 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
     return () => window.clearTimeout(timer);
   }, [incomplete, page]);
 
-  /** Reads the next page; once the last is read, says its first row. */
+  /** Reads the next page; once the last is read, returns its first row. */
   const showMore = async (): Promise<string | undefined> => {
     if (!cursor || loadingMore) return undefined;
     setLoadingMore(true);
@@ -128,9 +115,8 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
 }
 
 /**
- * The search, project and day filters. A day belongs to the range it was
- * picked from; it is dropped while rendering a new range, so no read pairs
- * the new range with the old day.
+ * A day belongs to the range it was picked from: it is dropped while rendering a new range, so no
+ * read pairs the two.
  */
 function useFilters(range: UsageRangePreset) {
   const [filters, setFilters] = useState<ContextInsightsFilters>(NO_FILTERS);
@@ -142,7 +128,6 @@ function useFilters(range: UsageRangePreset) {
   return [filters, setFilters] as const;
 }
 
-/** Reads the Usage page's one range; search, project, grouping and sort are its own. */
 export function ContextInsights({ range }: { range: UsageRangePreset }) {
   const { t } = useLocale();
   const [sort, setSort] = useState<ContextSort>('recent');
@@ -229,7 +214,6 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
   );
 }
 
-/** The conversations read so far, and the row that reads the next page. */
 function ConversationList({
   rows,
   nowMs,
@@ -241,7 +225,7 @@ function ConversationList({
   nowMs: number;
   more: boolean;
   loadingMore: boolean;
-  /** Reads the next page; once the last is read, says its first row. */
+  /** Reads the next page; once the last is read, returns its first row. */
   onMore: () => Promise<string | undefined>;
 }) {
   const { t } = useLocale();
@@ -358,7 +342,7 @@ function ConversationRow({
   );
   const usage = row.usage;
   const title = row.title || t('settings.usage.untitled');
-  // Nothing recorded is not zero requests: without an observation, both counts are unknown.
+  // Without an observation, both counts are unknown, not zero.
   const observed = row.peak_prompt_tokens !== null || row.compactions > 0 || row.main_requests > 0;
   return (
     <li
@@ -441,7 +425,6 @@ function ConversationRow({
   );
 }
 
-/** The conversation's recorded content by category, as the chart above draws it. */
 function RowComposition({ row }: { row: ConversationContext }) {
   const { t } = useLocale();
   const composition = row.composition;

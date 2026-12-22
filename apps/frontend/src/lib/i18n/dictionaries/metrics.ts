@@ -1,9 +1,5 @@
-// What each number about a conversation's time and tokens counts, as the hover
-// text it carries wherever it appears: the Trajectory, the chat, Context and
-// Usage. One definition per number. Where two views measure differently on
-// purpose they have different names, and each text names the other one: the
-// Trajectory times runs and tool calls as the sandbox recorded them, Context
-// from the stored events.
+// One definition per number. The Trajectory times runs and tool calls as the sandbox recorded them,
+// Context from the stored events, so the two have different names.
 
 export const metricsEn = {
   'metric.recordedExecution':

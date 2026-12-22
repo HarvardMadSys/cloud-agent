@@ -19,6 +19,7 @@ import {
   saveMcpImport,
 } from '@/lib/api/mcp';
 import { chooseOption } from '@/components/ui/__tests__/select';
+import { held } from '@/test/heldRequest';
 
 const template: McpTemplateApi = {
   name: 'github',
@@ -69,12 +70,10 @@ const catalog: McpCatalogApi = {
   stale: false,
 };
 const preview: McpImportPreviewApi = {
-  dialect: 'json',
   rejected: [],
   drafts: [
     {
       label: 'docs',
-      transport: 'streamable-http',
       location: 'remote',
       url: 'https://docs.example.com/mcp',
       argv: [],
@@ -88,6 +87,10 @@ const preview: McpImportPreviewApi = {
   ],
 };
 const text = '{"mcpServers":{"docs":{"url":"https://docs.example.com/mcp"}}}';
+
+function openTab(name: string) {
+  fireEvent.click(screen.getByRole('button', { name }));
+}
 
 /** Runs the JSON editor's 400 ms preview debounce now instead of waiting for it. */
 async function previewNow() {
@@ -283,14 +286,8 @@ describe('McpAddDialog', () => {
 
   it('uses the same preset connection flow when the directory has not synced', async () => {
     vi.mocked(createMcpConnection).mockResolvedValue({ id: 1, label: 'GitHub' } as never);
-    render(
-      <McpAddDialog
-        templates={[template]}
-        initialMode="directory"
-        onClose={vi.fn()}
-        onAdded={vi.fn()}
-      />,
-    );
+    render(<McpAddDialog templates={[template]} onClose={vi.fn()} onAdded={vi.fn()} />);
+    openTab('MCP directory');
     fireEvent.click(await screen.findByRole('button', { name: 'GitHub' }));
     expect(screen.getByLabelText('Connect with')).toHaveTextContent('Personal access token');
     fireEvent.change(screen.getByLabelText('Access token'), { target: { value: 'private-token' } });
@@ -309,15 +306,12 @@ describe('McpAddDialog', () => {
       saved: [{ id: 5, label: 'docs' }] as never,
     });
     const added = vi.fn();
-    render(
-      <McpAddDialog templates={[template]} initialMode="json" onClose={vi.fn()} onAdded={added} />,
-    );
+    render(<McpAddDialog templates={[template]} onClose={vi.fn()} onAdded={added} />);
+    openTab('JSON configuration');
     fireEvent.change(screen.getByLabelText('MCP configuration'), { target: { value: text } });
     await previewNow();
     fireEvent.click(await screen.findByRole('button', { name: 'Add 1 server' }));
-    await waitFor(() =>
-      expect(saveMcpImport).toHaveBeenCalledWith(text, { docs: 'remote' }, {}, undefined, {}),
-    );
+    await waitFor(() => expect(saveMcpImport).toHaveBeenCalledWith(text, { docs: 'remote' }, {}));
     expect(added).toHaveBeenCalledWith([{ id: 5, label: 'docs' }]);
     expect(screen.queryByLabelText('Run docs on my computer')).not.toBeInTheDocument();
   });
@@ -337,13 +331,13 @@ describe('McpAddDialog', () => {
       ...preview,
       saved: [{ id: 5, label: 'docs' }] as never,
     });
-    render(<McpAddDialog templates={[]} initialMode="json" onClose={vi.fn()} onAdded={vi.fn()} />);
+    render(<McpAddDialog templates={[]} onClose={vi.fn()} onAdded={vi.fn()} />);
+    openTab('JSON configuration');
     fireEvent.change(screen.getByLabelText('MCP configuration'), { target: { value: text } });
     await previewNow();
     const add = await screen.findByRole('button', { name: 'Add 1 server' });
     expect(add).toBeDisabled();
     expect(screen.getByText('npx -y package /my folder')).toBeInTheDocument();
-    // No place to choose: a command runs with each chat.
     expect(screen.queryByText('Cloud worker')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Run docs on my computer')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('docs · Value for API_KEY'), {
@@ -351,31 +345,32 @@ describe('McpAddDialog', () => {
     });
     fireEvent.click(add);
     await waitFor(() =>
-      expect(saveMcpImport).toHaveBeenCalledWith(text, { docs: 'sandbox' }, {}, undefined, {
-        docs: { API_KEY: 'private-token' },
-      }),
+      expect(saveMcpImport).toHaveBeenCalledWith(
+        text,
+        { docs: 'sandbox' },
+        {
+          docs: { API_KEY: 'private-token' },
+        },
+      ),
     );
   });
 
   it('ignores an old preview response after the JSON has changed', async () => {
-    let resolve!: (value: McpImportPreviewApi) => void;
-    vi.mocked(previewMcpImport).mockReturnValueOnce(
-      new Promise((done) => {
-        resolve = done;
-      }),
-    );
+    const resolve = held<McpImportPreviewApi>();
+    vi.mocked(previewMcpImport).mockReturnValueOnce(resolve.promise);
     vi.mocked(previewMcpImport).mockResolvedValue({
       ...preview,
       drafts: [],
       rejected: [{ name: 'broken', reason: 'Missing URL' }],
     });
-    render(<McpAddDialog templates={[]} initialMode="json" onClose={vi.fn()} onAdded={vi.fn()} />);
+    render(<McpAddDialog templates={[]} onClose={vi.fn()} onAdded={vi.fn()} />);
+    openTab('JSON configuration');
     const input = screen.getByLabelText('MCP configuration');
     fireEvent.change(input, { target: { value: text } });
     await previewNow();
     await waitFor(() => expect(previewMcpImport).toHaveBeenCalledTimes(1));
     fireEvent.change(input, { target: { value: '{"mcpServers":{"broken":{}}}' } });
-    resolve(preview);
+    resolve.resolve(preview);
     await previewNow();
     expect(await screen.findByText('broken: Missing URL')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add 1 server' })).not.toBeInTheDocument();
@@ -385,7 +380,8 @@ describe('McpAddDialog', () => {
     vi.mocked(previewMcpImport).mockResolvedValue(preview);
     vi.mocked(saveMcpImport).mockRejectedValue(new Error('Could not save'));
     const added = vi.fn();
-    render(<McpAddDialog templates={[]} initialMode="json" onClose={vi.fn()} onAdded={added} />);
+    render(<McpAddDialog templates={[]} onClose={vi.fn()} onAdded={added} />);
+    openTab('JSON configuration');
     fireEvent.change(screen.getByLabelText('MCP configuration'), { target: { value: text } });
     await previewNow();
     fireEvent.click(await screen.findByRole('button', { name: 'Add 1 server' }));
@@ -397,14 +393,8 @@ describe('McpAddDialog', () => {
   it('keeps the pasted configuration when switching among all add methods', async () => {
     vi.mocked(listMcpCatalog).mockResolvedValue(catalog);
     vi.mocked(previewMcpImport).mockResolvedValue(preview);
-    render(
-      <McpAddDialog
-        templates={[template]}
-        initialMode="json"
-        onClose={vi.fn()}
-        onAdded={vi.fn()}
-      />,
-    );
+    render(<McpAddDialog templates={[template]} onClose={vi.fn()} onAdded={vi.fn()} />);
+    openTab('JSON configuration');
     fireEvent.change(screen.getByLabelText('MCP configuration'), { target: { value: text } });
     await previewNow();
     await screen.findByRole('button', { name: 'Add 1 server' });
@@ -420,7 +410,8 @@ describe('McpAddDialog', () => {
 
   it('keeps the validated configuration when selecting the same example again', async () => {
     vi.mocked(previewMcpImport).mockResolvedValue(preview);
-    render(<McpAddDialog templates={[]} initialMode="json" onClose={vi.fn()} onAdded={vi.fn()} />);
+    render(<McpAddDialog templates={[]} onClose={vi.fn()} onAdded={vi.fn()} />);
+    openTab('JSON configuration');
     fireEvent.click(screen.getByRole('button', { name: 'URL example' }));
     await previewNow();
     await screen.findByRole('button', { name: 'Add 1 server' });
@@ -444,7 +435,8 @@ describe('McpAddDialog', () => {
         { name: '', reason: 'the entry is not an object' },
       ],
     });
-    render(<McpAddDialog templates={[]} initialMode="json" onClose={vi.fn()} onAdded={vi.fn()} />);
+    render(<McpAddDialog templates={[]} onClose={vi.fn()} onAdded={vi.fn()} />);
+    openTab('JSON configuration');
     fireEvent.change(screen.getByLabelText('MCP configuration'), { target: { value: text } });
     await screen.findByRole('button', { name: 'Add 1 server' });
     expect(screen.getByText('MCP server', { selector: 'p' })).toBeInTheDocument();
@@ -465,7 +457,8 @@ describe('McpAddDialog', () => {
     }));
     vi.mocked(previewMcpImport).mockResolvedValue({ ...preview, drafts });
     vi.mocked(saveMcpImport).mockResolvedValue({ ...preview, saved: [] });
-    render(<McpAddDialog templates={[]} initialMode="json" onClose={vi.fn()} onAdded={vi.fn()} />);
+    render(<McpAddDialog templates={[]} onClose={vi.fn()} onAdded={vi.fn()} />);
+    openTab('JSON configuration');
     fireEvent.change(screen.getByLabelText('MCP configuration'), { target: { value: text } });
     await previewNow();
     const add = await screen.findByRole('button', { name: 'Add 2 servers' });
@@ -481,8 +474,6 @@ describe('McpAddDialog', () => {
       expect(saveMcpImport).toHaveBeenCalledWith(
         text,
         { wiki: 'remote', tracker: 'remote' },
-        {},
-        undefined,
         { wiki: { Authorization: 'wiki-token' }, tracker: { Authorization: 'tracker-token' } },
       ),
     );

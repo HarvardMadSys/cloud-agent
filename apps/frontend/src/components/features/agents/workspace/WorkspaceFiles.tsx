@@ -102,27 +102,18 @@ function sourceNote(
   return (file?.source ?? source) === 'workspace' ? null : 'common.loading';
 }
 
-/**
- * Two-pane workspace browser: a lazily expanded tree beside a file viewer.
- *
- * Read-only: the workspace write endpoint exists, but changing a run's files
- * by hand belongs in the conversation, not in this pane. Every successful
- * response comes from the retained container's current workspace.
- */
+/** Read-only: changing a run's files by hand belongs in the conversation, not here. */
 export function WorkspaceFiles({
   job,
   active,
   requestedPath,
   requestToken,
-  fill = false,
 }: {
   job: Pick<AgentJob, 'id' | 'state' | 'diffFiles' | 'diffFileDetails' | 'workspaceGitChanges'>;
   active: boolean;
   requestedPath?: string | null;
   /** Increment to reopen the same path after a new conversation action. */
   requestToken?: number;
-  /** Take the panel's whole height, as in a full-screen workspace, not a fixed one. */
-  fill?: boolean;
 }) {
   const t = useT();
   const settledDiffCount = useSettledCount(job.diffFiles.length);
@@ -144,8 +135,7 @@ export function WorkspaceFiles({
     closeFile,
     reload,
   } = useWorkspaceFiles(job.id, active, `${job.state}:${settledDiffCount}`);
-  // The live workspace has nothing at a path the run deleted, so its read
-  // finds nothing there. The diff says why, and no retry would find it.
+  // A path the run deleted has nothing to read; the diff says why, and no retry would find it.
   const deletedPaths = useMemo(
     () => deletedWorkspacePaths(job.diffFileDetails, job.workspaceGitChanges),
     [job.diffFileDetails, job.workspaceGitChanges],
@@ -220,12 +210,9 @@ export function WorkspaceFiles({
   }
 
   const root = directories[''];
-  // The workspace pane is user-resizable, so whether there is room for two
-  // panes is a fact about this box and not about the viewport. Unmeasured (SSR,
-  // jsdom) counts as roomy: the two-pane layout is the normal one.
+  // The pane is user-resizable, so its own width decides. Unmeasured (SSR, jsdom) counts as roomy.
   const narrow = paneWidth > 0 && paneWidth < TWO_PANE_MIN_WIDTH;
-  // When it is not, the tree and the file take turns and the header button
-  // walks back to the tree.
+  // When narrow, the tree and the file take turns.
   const showTree = sidebarOpen && !(narrow && selected);
 
   function chooseFile(path: string) {
@@ -234,8 +221,7 @@ export function WorkspaceFiles({
     openFile(path);
   }
 
-  // A typed path, or a link in a document: either may name a folder, which
-  // only the tree can show.
+  // A typed path or a document link may name a folder, which only the tree can show.
   function openPath(path: string) {
     setSidebarOpen(true);
     setMode('files');
@@ -254,8 +240,7 @@ export function WorkspaceFiles({
     if (narrow && focusPreview.current && !fileLoading) {
       focusPreview.current = false;
       if (selected) previewRef.current?.focus({ preventScroll: true });
-      // A typed path can open a folder instead of a preview. Keep keyboard
-      // focus in the visible list after its contents replace the pending read.
+      // A typed path can open a folder: keep keyboard focus in the visible list.
       else focusList.current = true;
     }
     if (showTree && focusList.current) {
@@ -307,8 +292,7 @@ export function WorkspaceFiles({
     <section
       ref={attachPane}
       aria-label={t('workspaceFiles.region')}
-      // Filling its panel it has no frame of its own: the panel's edges are its edges.
-      className={`flex flex-col overflow-hidden bg-surface ${fill ? 'h-full' : 'h-[36rem] max-h-[calc(100vh-11rem)] rounded-xl border border-border'}`}
+      className="flex h-full flex-col overflow-hidden bg-surface"
     >
       <div className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border px-2.5 py-1.5">
         {narrow && selected ? (

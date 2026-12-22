@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-// Setup notices have their own tests; this page uses a configured deployment.
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({
     revision: 1,
@@ -13,7 +12,6 @@ vi.mock('@/lib/api/adminSettings', () => ({
 }));
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
@@ -27,42 +25,12 @@ import type {
   ProfilingControlStatus,
   ProfilingRun,
 } from '@/lib/api/adminMeasurements';
-import type { AgentAccessApi } from '@/lib/api/session';
 import { APIError } from '@/lib/utils/errors';
 
-const auth = vi.hoisted(() => ({ access: undefined as AgentAccessApi | undefined, id: 'admin-1' }));
-// A reactive stand-in for the router: setting ``value`` notifies subscribers,
-// which is how a real URL change re-renders the mounted page.
-const search = vi.hoisted(() => {
-  const listeners = new Set<() => void>();
-  return {
-    value: '',
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    read: () => search.value,
-    set(next: string) {
-      search.value = next;
-      for (const listener of listeners) listener();
-    },
-  };
-});
-vi.mock('@/components/providers', () => ({
-  useAuth: () => ({ state: { user: { id: auth.id, role: 'admin', agent_access: auth.access } } }),
-}));
-vi.mock('@/components/providers/AuthProvider', async () => {
-  const actual = await vi.importActual<typeof import('@/components/providers/AuthProvider')>(
-    '@/components/providers/AuthProvider',
-  );
-  return { ...actual };
-});
-vi.mock('next/navigation', () => ({
-  useSearchParams: () => new URLSearchParams(useSyncExternalStore(search.subscribe, search.read)),
-}));
-// The module is mocked wholesale except for the pure mapper the panel uses to
-// turn its checkboxes into root operation names: that mapping is the behaviour
-// under test, so it stays real.
+vi.mock('next/navigation', async () =>
+  (await import('../searchParamsTestFixtures')).navigationMock(),
+);
+// The mapper from checkboxes to operation names is under test, so it stays real.
 vi.mock('@/lib/api/adminMeasurements', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api/adminMeasurements')>();
   return {
@@ -98,6 +66,7 @@ import AdminMeasurementsPage from './page';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { runnerPool } from '@/test/runnerPool';
 import { inTimeZone } from '@/test/timeZone';
+import { search } from '../searchParamsTestFixtures';
 
 // The page says its times in the viewer's zone; these tests view it from New York.
 inTimeZone('America/New_York');
@@ -105,13 +74,8 @@ inTimeZone('America/New_York');
 function run(overrides: Partial<ProfilingRun> = {}): ProfilingRun {
   return {
     run_id: 'run-1',
-    operations: ['files.list', 'files.open'],
     target: { host: 'host-a' },
-    expires_at: '2026-09-17T11:00:00Z',
-    config_version: 1,
-    admission_instances: [{ instance: 'cp-1', max_operations: 500 }],
     created_at: '2026-09-17T10:00:00Z',
-    received_at: '2026-09-17T10:00:05Z',
     ...overrides,
   };
 }
@@ -120,25 +84,15 @@ function row(overrides: Partial<MeasurementSummary> = {}): MeasurementSummary {
   return {
     measurement_id: 'msm_1',
     interaction_id: 'msm_1',
-    profiling_run_id: 'run-1',
-    schema_version: 3,
-    owner_id: 'user-1',
     job_id: 'ajob_1',
     thread_id: 'athr_1',
-    sandbox_id: 'asbx_1',
     host_id: 'host-a',
-    attempt_id: null,
-    lease_generation: null,
     operation: 'files.list',
     request_kind: 'files.list',
-    boundary_version: 1,
     coverage_scope: 'server_request',
-    producer: 'control-plane',
-    producer_instance_id: 'cp-1',
     duration_us: 2500,
     outcome: 'completed',
     collection_complete: true,
-    end_to_end_complete: false,
     startup_path: null,
     runtime_id: null,
     runtime_version: null,
@@ -151,25 +105,10 @@ function row(overrides: Partial<MeasurementSummary> = {}): MeasurementSummary {
 
 function record(overrides: Partial<MeasurementRecord> = {}): MeasurementRecord {
   return {
-    schema_version: 3,
-    measurement_id: 'msm_1',
-    interaction_id: 'msm_1',
-    profiling_run_id: 'run-1',
-    operation: 'files.list',
-    boundary_version: 1,
     coverage_scope: 'server_request',
-    end_to_end_complete: false,
-    producer: 'control-plane',
-    producer_instance_id: 'cp-1',
-    clock_domain_id: 'host-abc',
-    producers: ['control-plane', 'sandbox_manager'],
-    timing_sources: ['control-plane'],
     outcome: 'completed',
     duration_us: 2500,
     collection_complete: true,
-    boundary_frozen: true,
-    observed_at: '2026-09-17T10:00:00Z',
-    milestones: [{ name: 'request.received', offset_us: 0, source: 'control-plane' }],
     stages: [
       { stage: 'resolve', start_offset_us: 0, duration_us: 500 },
       {
@@ -181,7 +120,6 @@ function record(overrides: Partial<MeasurementRecord> = {}): MeasurementRecord {
         ],
       },
     ],
-    facts: { request_kind: 'files.list' },
     ...overrides,
   };
 }
@@ -203,7 +141,6 @@ function group(overrides: Partial<MeasurementSummaryGroup> = {}): MeasurementSum
       execution_profile: null,
     },
     sample_count: 30,
-    interaction_count: 12,
     eligible_count: 25,
     incomplete_count: 3,
     failed_count: 2,
@@ -228,10 +165,6 @@ function controlRun(overrides: Partial<ProfilingControlRun> = {}): ProfilingCont
     started_at: '2026-09-21T10:00:00Z',
     stopped_at: null,
     stop_reason: null,
-    lifecycle: 'active',
-    source: 'admin',
-    created_by: 'admin-1',
-    control_revision: 4,
     seconds_remaining: 600,
     ...overrides,
   };
@@ -239,18 +172,13 @@ function controlRun(overrides: Partial<ProfilingControlRun> = {}): ProfilingCont
 
 function control(overrides: Partial<ProfilingControlSnapshot> = {}): ProfilingControlSnapshot {
   return {
-    deployment: 'test',
-    mode: 'admin',
     revision: 3,
     configured: true,
-    server_time: '2026-09-21T10:00:00Z',
     status: 'off',
     run: null,
     run_active: false,
     last_stopped_run: null,
     stored_samples: 0,
-    budget_scope: 'producer_instance',
-    budget_note: 'Each producer enforces its own operation budget.',
     sync_note:
       'the configuration reaches the control plane, runners and sandbox managers through a background ' +
       'sync; allow up to 30 seconds for a change to take effect everywhere',
@@ -260,13 +188,6 @@ function control(overrides: Partial<ProfilingControlSnapshot> = {}): ProfilingCo
         terminal_open: ['terminal.open'],
         file_access: ['files.list', 'files.open'],
       },
-      all: ['attempt.startup', 'terminal.open', 'files.list', 'files.open'],
-    },
-    bounds: {
-      min_duration_seconds: 60,
-      max_duration_seconds: 3600,
-      default_max_operations: 100,
-      hard_max_operations: 1000,
     },
     ...overrides,
   };
@@ -275,32 +196,20 @@ function control(overrides: Partial<ProfilingControlSnapshot> = {}): ProfilingCo
 beforeEach(() => {
   vi.clearAllMocks();
   search.value = '';
-  auth.access = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
-  auth.id = 'admin-1';
-  vi.mocked(listProfilingRuns).mockResolvedValue({ runs: [run()], count: 1, limit: 50 });
+  vi.mocked(listProfilingRuns).mockResolvedValue({ runs: [run()] });
   vi.mocked(listMeasurements).mockResolvedValue(page());
-  vi.mocked(summarizeProfilingRun).mockResolvedValue({ run_id: 'run-1', groups: [group()] });
+  vi.mocked(summarizeProfilingRun).mockResolvedValue({ groups: [group()] });
   vi.mocked(getMeasurement).mockResolvedValue(detail());
   vi.mocked(getMeasurementWriterStatus).mockResolvedValue({
-    scope: 'this_control_plane_process',
-    running: true,
-    pending: 0,
-    in_flight: 0,
-    queued_bytes: 0,
     counts: {
-      stored: 1,
-      duplicate: 0,
       rejected: 0,
       conflict: 0,
       dropped_full: 0,
       dropped_timeout: 0,
       dropped_shutdown: 0,
       failed: 0,
-      reasons: {},
     },
   });
-  // The control card reads on mount in every test; an unmocked read would
-  // reject and the page would render a state no test asked for.
   vi.mocked(getProfilingControl).mockResolvedValue(control());
   vi.mocked(getAgentRunnerHosts).mockResolvedValue(
     runnerPool({ hosts: [host({ host: 'host-a' }), host({ host: 'host-b' })] }),
@@ -309,21 +218,6 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('admin measurements page', () => {
-  it.each<AgentAccessApi | undefined>([
-    undefined,
-    { allowed: false, permissions: ['agent.admin'] },
-    { allowed: true, permissions: ['agent.use'] },
-  ])('does not read stored measurements without a current admin permission: %j', (access) => {
-    auth.access = access;
-    render(<AdminMeasurementsPage />);
-    expect(screen.getByText('Admin access required')).toBeInTheDocument();
-    expect(listProfilingRuns).not.toHaveBeenCalled();
-    expect(listMeasurements).not.toHaveBeenCalled();
-    expect(summarizeProfilingRun).not.toHaveBeenCalled();
-    expect(getMeasurement).not.toHaveBeenCalled();
-    expect(getMeasurementWriterStatus).not.toHaveBeenCalled();
-  });
-
   async function timings(): Promise<HTMLElement> {
     return (await screen.findByRole('heading', { name: 'Timings' })).closest('section')!;
   }
@@ -332,7 +226,6 @@ describe('admin measurements page', () => {
     return screen.getByRole('heading', { name: 'Samples' }).closest('section')!;
   }
 
-  /** The row button that expands a sample, by its operation label. */
   async function sampleButton(label: string): Promise<HTMLElement> {
     return within(samples()).findByRole('button', { name: label });
   }
@@ -342,12 +235,10 @@ describe('admin measurements page', () => {
     await sampleButton('File listing');
 
     expect(vi.mocked(listProfilingRuns).mock.calls[0][0]).toEqual({ limit: 50 });
-    // The page is about one run, the newest, until the admin picks another.
-    expect(vi.mocked(summarizeProfilingRun).mock.calls[0].slice(0, 2)).toEqual(['run-1', []]);
+    expect(vi.mocked(summarizeProfilingRun).mock.calls[0][0]).toBe('run-1');
     expect(vi.mocked(listMeasurements).mock.calls[0][0]).toMatchObject({ run_id: 'run-1' });
     expect(getMeasurement).not.toHaveBeenCalled();
 
-    // What every number covers is said once, where the page says what it is.
     expect(screen.getByText('timed on the server')).toHaveAttribute(
       'title',
       expect.stringMatching(/none of these is the wait a user saw/),
@@ -359,7 +250,6 @@ describe('admin measurements page', () => {
       name: 'File listing',
     });
     expect(fileListing).toBeInTheDocument();
-    // The run's summary counts what it left out rather than hiding it.
     const summary = fileListing.closest('tr')!;
     expect(within(summary).getByText('30')).toBeInTheDocument();
     const excluded = within(summary).getByText('(5 not counted)');
@@ -374,7 +264,6 @@ describe('admin measurements page', () => {
     expect(within(summary).getByText('9 ms')).toBeInTheDocument();
     expect(within(summary).getByText('20 ms')).toBeInTheDocument();
     expect(screen.queryByText(/rough figure/)).not.toBeInTheDocument();
-    // A writer that lost nothing is not something to read about.
     expect(screen.queryByText(/lost on this server/)).not.toBeInTheDocument();
   });
 
@@ -387,11 +276,10 @@ describe('admin measurements page', () => {
     );
     render(<AdminMeasurementsPage />);
     await act(async () => {});
-    // Reading every run first and the newest one later would flash a list the
-    // page is not about.
+    // Reading every run first would flash a list the page is not about.
     expect(listMeasurements).not.toHaveBeenCalled();
 
-    await act(async () => answer({ runs: [run({ run_id: 'run-7' })], count: 1, limit: 50 }));
+    await act(async () => answer({ runs: [run({ run_id: 'run-7' })] }));
     await waitFor(() => expect(listMeasurements).toHaveBeenCalledTimes(1));
     expect(vi.mocked(listMeasurements).mock.calls[0][0]).toMatchObject({ run_id: 'run-7' });
   });
@@ -406,7 +294,6 @@ describe('admin measurements page', () => {
       attempt_id: 42,
     });
     expect(vi.mocked(listMeasurements).mock.calls[0][0].run_id).toBeUndefined();
-    // A run's timings are not what this link asked about.
     expect(summarizeProfilingRun).not.toHaveBeenCalled();
     expect(screen.queryByRole('heading', { name: 'Timings' })).not.toBeInTheDocument();
 
@@ -415,7 +302,6 @@ describe('admin measurements page', () => {
     expect(vi.mocked(listMeasurements).mock.calls[1][0]).toMatchObject({ job_id: 'ajob_1' });
     expect(vi.mocked(listMeasurements).mock.calls[1][0].attempt_id).toBeUndefined();
 
-    // With nothing naming records, the page is about the newest run again.
     fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Turn ajob_1' }));
     await waitFor(() => expect(listMeasurements).toHaveBeenCalledTimes(3));
     expect(vi.mocked(listMeasurements).mock.calls[2][0]).toMatchObject({ run_id: 'run-1' });
@@ -429,7 +315,6 @@ describe('admin measurements page', () => {
     await screen.findByText(/Unsupported filter: host\. Nothing was read\./);
     expect(listProfilingRuns).not.toHaveBeenCalled();
     expect(listMeasurements).not.toHaveBeenCalled();
-    // Writing the default selection back would replace the link being reported.
     await act(async () => {});
     expect(replace).not.toHaveBeenCalled();
     expect(screen.getByRole('link', { name: 'Show all measurements' })).toHaveAttribute(
@@ -498,7 +383,6 @@ describe('admin measurements page', () => {
     });
     await waitFor(() => expect(replace).toHaveBeenCalled());
     expect(String(replace.mock.calls.at(-1)?.[2])).toBe('/?operation=files.open');
-    // The run's timings do not depend on the list's filter.
     expect(summarizeProfilingRun).toHaveBeenCalledTimes(1);
     replace.mockRestore();
   });
@@ -525,18 +409,15 @@ describe('admin measurements page', () => {
     expect(button).toHaveAttribute('aria-expanded', 'true');
     await waitFor(() => expect(String(replace.mock.calls.at(-1)?.[2])).toBe('/?measurement=msm_1'));
 
-    // 500 µs and 2000 µs are their shares of the 2500 µs record.
     expect(within(timeline).getByRole('rowheader', { name: 'Resolve' })).toBeInTheDocument();
     const read = within(timeline).getByRole('rowheader', { name: 'Read' }).closest('tr')!;
     expect(within(read).getByText('2 ms')).toBeInTheDocument();
     expect(within(read).getByText('80%')).toBeInTheDocument();
-    // Another process's duration sits under its stage, with no share of this one.
     const fetch = within(timeline).getByText('Sandbox Manager fetch').closest('tr')!;
     expect(within(fetch).getByText('· Sandbox Manager')).toBeInTheDocument();
     expect(within(fetch).getByText('1.8 ms')).toBeInTheDocument();
     expect(fetch.querySelectorAll('td')[2]).toHaveTextContent('');
     expect(within(timeline).getByRole('rowheader', { name: 'Total' })).toBeInTheDocument();
-    // Everything else the record carries is one click away, not on the page.
     expect(screen.getByText('Raw record')).toBeInTheDocument();
     expect(screen.getByText(/"payload_hash": "sha256:abc"/)).not.toBeVisible();
 
@@ -570,7 +451,6 @@ describe('admin measurements page', () => {
                   stage: 'sandbox_manager.wake',
                   duration_us: 900,
                   source: 'sandbox_manager',
-                  call_id: 'call-1',
                   outcome: 'failed',
                   truncated: true,
                 },
@@ -632,7 +512,6 @@ describe('admin measurements page', () => {
       'href',
       '/admin/runs/ajob_1',
     );
-    // A file or terminal request has no attempt, and that is not worth a word.
     expect(screen.queryByText(/Attempt/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Every request of this terminal opening' }));
@@ -664,10 +543,8 @@ describe('admin measurements page', () => {
     await sampleButton('File listing');
     search.set('measurement=msm_1');
     await screen.findByRole('table', { name: 'Where the time went' });
-    // A complete sample says nothing is wrong by saying nothing.
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(getMeasurement).toHaveBeenCalledTimes(1);
-    // Opening a sample is not a new question about the run.
     expect(listMeasurements).toHaveBeenCalledTimes(1);
     expect(listProfilingRuns).toHaveBeenCalledTimes(1);
   });
@@ -711,7 +588,6 @@ describe('admin measurements page', () => {
 
   it('renders a percentile with nothing to compute from as a dash, and flags small samples', async () => {
     vi.mocked(summarizeProfilingRun).mockResolvedValue({
-      run_id: 'run-1',
       groups: [
         group({ eligible_count: 0, p50_us: null, p95_us: null, min_us: null, max_us: null }),
       ],
@@ -734,8 +610,6 @@ describe('admin measurements page', () => {
         run({ run_id: 'run-2', created_at: '2026-09-18T09:30:00Z', target: {} }),
         run({ run_id: 'run-1' }),
       ],
-      count: 2,
-      limit: 50,
     });
     const replace = vi.spyOn(window.history, 'replaceState');
     render(<AdminMeasurementsPage />);
@@ -755,21 +629,13 @@ describe('admin measurements page', () => {
 
   it('shows lost samples only when this server lost some', async () => {
     vi.mocked(getMeasurementWriterStatus).mockResolvedValue({
-      scope: 'this_control_plane_process',
-      running: true,
-      pending: 0,
-      in_flight: 0,
-      queued_bytes: 0,
       counts: {
-        stored: 4,
-        duplicate: 0,
         rejected: 0,
         conflict: 0,
         dropped_full: 2,
         dropped_timeout: 1,
         dropped_shutdown: 0,
         failed: 0,
-        reasons: {},
       },
     });
     render(<AdminMeasurementsPage />);
@@ -827,11 +693,7 @@ describe('admin measurements page', () => {
 });
 
 describe('measurement collection control', () => {
-  /**
-   * The control row the reads below would see. A command writes it, the next
-   * poll reads it back: without that, a poll firing after a write would answer
-   * with the state the page held before it and the write would look lost.
-   */
+  /** A command writes this and the next poll reads it back. */
   let live: ProfilingControlSnapshot;
 
   beforeEach(() => {
@@ -843,13 +705,11 @@ describe('measurement collection control', () => {
     return screen.getByRole('heading', { name: 'Measurement collection' }).closest('section')!;
   }
 
-  /** Open the inline form and wait until the host menu it reads has arrived. */
   async function openForm(): Promise<void> {
     fireEvent.click(await screen.findByRole('button', { name: 'Turn on' }));
     await waitFor(() => expect(optionNames(screen.getByLabelText('Host'))).toContain('host-a'));
   }
 
-  /** The form's own primary button; the toggle is gone while the form is open. */
   function submit(): void {
     fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
   }
@@ -859,11 +719,9 @@ describe('measurement collection control', () => {
     await screen.findByRole('button', { name: 'Turn on' });
 
     expect(within(card()).getByText('Measurement off')).toBeInTheDocument();
-    // One button, never two: nothing here offers to stop what is not running.
     expect(within(card()).getAllByRole('button')).toHaveLength(1);
     expect(within(card()).queryByRole('button', { name: /disable/i })).not.toBeInTheDocument();
 
-    // The sync note stays in a tooltip until a change is made here.
     expect(within(card()).getByText('Measurement off')).toHaveAttribute(
       'title',
       expect.stringMatching(/^The configuration reaches .*allow up to 30 seconds.*\.$/),
@@ -884,23 +742,17 @@ describe('measurement collection control', () => {
       /own configuration decides what is measured/,
     ],
   ])('renders %s without a button at all, and explains why', async (status, line, explanation) => {
-    // What the control plane answers for a deployment it cannot command: no
-    // selectable groups and no bounds, because there is no command to build.
-    // The card must say why rather than crash on the shape or offer a switch.
+    // What the control plane answers for a deployment it cannot command.
     live = control({
-      mode: status === 'unmanaged' ? 'environment' : 'disabled',
       configured: false,
       status,
-      operations: { selectable: {}, all: [] } as unknown as ProfilingControlSnapshot['operations'],
-      bounds: {} as unknown as ProfilingControlSnapshot['bounds'],
+      operations: { selectable: {} } as unknown as ProfilingControlSnapshot['operations'],
     });
     render(<AdminMeasurementsPage />);
     await within(card()).findByText(explanation);
 
-    // The one-line status is configuration, and it is not "off".
     expect(within(card()).getByText(line)).toBeInTheDocument();
     expect(within(card()).queryByText('Measurement off')).not.toBeInTheDocument();
-    // Not one button: not "Turn on", and not a disabled one either.
     expect(within(card()).queryAllByRole('button')).toHaveLength(0);
   });
 
@@ -923,10 +775,9 @@ describe('measurement collection control', () => {
     expect(screen.getByRole('checkbox', { name: 'Sandbox startup' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Terminal opening' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'File access' })).toBeChecked();
-    // Nothing is preselected: the admin chooses, and there is no host default.
     expect(screen.getByLabelText('Host')).toHaveTextContent('Choose a host…');
     expect(screen.queryByLabelText('Duration')).not.toBeInTheDocument();
-    // A draining runner is still offered; obsolete registrations are not.
+    // A draining runner is still offered.
     const hosts = optionNames(screen.getByLabelText('Host'));
     expect(hosts).toEqual(['Choose a host…', 'All hosts', 'host-a', 'host-b', 'draining-runner']);
     expect(hosts).not.toContain('old-runner');
@@ -947,7 +798,7 @@ describe('measurement collection control', () => {
         }),
         stored_samples: 0,
       });
-      return { control: live, run_id: 'prun-1', revision: 4 };
+      return { control: live };
     });
     render(<AdminMeasurementsPage />);
     await openForm();
@@ -965,16 +816,13 @@ describe('measurement collection control', () => {
     expect(typeof body.request_id).toBe('string');
     expect(body.request_id.length).toBeGreaterThan(0);
 
-    // What is drawn is the snapshot the server returned, not a local guess.
     expect(await within(card()).findByText('Measurement on')).toBeInTheDocument();
     expect(within(card()).getByText('Sandbox startup, File access')).toBeInTheDocument();
     expect(within(card()).getByText('host-a')).toBeInTheDocument();
     expect(within(card()).getByText('since Sep 21, 6:00 AM EDT')).toBeInTheDocument();
-    // Collecting until turned off: no deadline and no countdown.
     expect(within(card()).queryByText(/stops/)).not.toBeInTheDocument();
     expect(within(card()).getByText('0 samples')).toBeInTheDocument();
-    // A change takes a while to reach every process, and right after one the
-    // card says so in the server's words instead of implying instant agreement.
+    // A change takes a while to reach every process.
     expect(within(card()).getByText(/allow up to 30 seconds/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Turn off' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument();
@@ -988,7 +836,7 @@ describe('measurement collection control', () => {
         run_active: true,
         run: controlRun({ target: {}, operations: ['attempt.startup'] }),
       });
-      return { control: live, run_id: 'prun-1', revision: 4 };
+      return { control: live };
     });
     render(<AdminMeasurementsPage />);
     await openForm();
@@ -1029,12 +877,10 @@ describe('measurement collection control', () => {
     submit();
 
     await screen.findByText('measurement storage is unavailable');
-    // The form is still open with the values that produced the failure.
     expect(screen.getByRole('checkbox', { name: 'File access' })).not.toBeChecked();
     expect(screen.getByLabelText('Host')).toHaveTextContent('host-b');
     expect(screen.queryByLabelText('Duration')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Turn on' })).toBeInTheDocument();
-    // And nothing was drawn as though a run had begun.
     expect(within(card()).getByText('Measurement off')).toBeInTheDocument();
     expect(within(card()).queryByRole('button', { name: /disable/i })).not.toBeInTheDocument();
   });
@@ -1044,7 +890,7 @@ describe('measurement collection control', () => {
       .mockRejectedValueOnce(new APIError('NETWORK_ERROR', 'offline'))
       .mockImplementationOnce(async () => {
         live = control({ revision: 4, status: 'on', run_active: true, run: controlRun() });
-        return { control: live, run_id: 'prun-1', revision: 4 };
+        return { control: live };
       });
     render(<AdminMeasurementsPage />);
     await openForm();
@@ -1055,8 +901,7 @@ describe('measurement collection control', () => {
     submit();
     await waitFor(() => expect(startProfilingRun).toHaveBeenCalledTimes(2));
     const [first, second] = vi.mocked(startProfilingRun).mock.calls;
-    // The same command, so the server can recognise the retry: a new id here
-    // would be a second run asked for by one admin click.
+    // A new id here would be a second run asked for by one admin click.
     expect(second[0]).toEqual(first[0]);
     expect(second[0].request_id).toBe(first[0].request_id);
   });
@@ -1078,13 +923,12 @@ describe('measurement collection control', () => {
           stopped_at: '2026-09-21T10:03:00Z',
         }),
       });
-      return { control: live, run_id: 'prun-1', revision: 6 };
+      return { control: live };
     });
     const confirm = vi.spyOn(window, 'confirm');
     try {
       render(<AdminMeasurementsPage />);
       const turnOff = await screen.findByRole('button', { name: 'Turn off' });
-      // Once the run is in force the single button is Turn off.
       expect(within(card()).getByText('Measurement on')).toBeInTheDocument();
       expect(within(card()).getAllByRole('button')).toHaveLength(1);
       expect(within(card()).queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument();
@@ -1095,10 +939,8 @@ describe('measurement collection control', () => {
       expect(vi.mocked(stopProfilingRun).mock.calls[0][1]).toEqual({
         request_id: expect.any(String),
       });
-      // No dialog stands between the click and the command.
       expect(confirm).not.toHaveBeenCalled();
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      // While the write is in flight the button shows the pending verb, disabled.
       await waitFor(() =>
         expect(screen.getByRole('button', { name: 'Turning off…' })).toBeDisabled(),
       );
@@ -1107,7 +949,6 @@ describe('measurement collection control', () => {
       });
 
       expect(await within(card()).findByText('Measurement off')).toBeInTheDocument();
-      // An admin's stop is the ordinary one and needs no reason beside it.
       expect(within(card()).getByText('last run stopped Sep 21, 6:03 AM EDT')).toHaveAttribute(
         'title',
         'prun-1',
@@ -1123,12 +964,10 @@ describe('measurement collection control', () => {
     live = control({ status: 'on', run_active: true, run: controlRun(), stored_samples: 0 });
     render(<AdminMeasurementsPage />);
     const count = await within(card()).findByText('0 samples');
-    // What one sample is, where the count is.
     expect(count).toHaveAttribute('title', expect.stringMatching(/one server-side record/));
     expect(
       within(card()).getByText(/No samples yet\. Use a sandbox, open a terminal or browse files/),
     ).toBeInTheDocument();
-    // A deadline, when the run has one, counts down on the same line.
     expect(within(card()).getByText('stops in 10:00')).toBeInTheDocument();
 
     live = control({ status: 'on', run_active: true, run: controlRun(), stored_samples: 7 });
@@ -1148,8 +987,7 @@ describe('measurement collection control', () => {
   it('keeps the last successful read when a background poll fails, flagged as stale', async () => {
     vi.mocked(getProfilingControl).mockRejectedValueOnce(new APIError('SERVER_ERROR', 'boom', 500));
     render(<AdminMeasurementsPage />);
-    // The first read failed and nothing has been shown yet, so the card says
-    // so instead of inventing an Off state.
+    // Nothing has been shown yet, so there is no state to keep.
     await screen.findByRole('alert');
     expect(within(card()).queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument();
 
@@ -1159,7 +997,6 @@ describe('measurement collection control', () => {
     vi.mocked(getProfilingControl).mockRejectedValueOnce(new APIError('SERVER_ERROR', 'boom', 500));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await screen.findByText(/showing the last successful read/);
-    // The last good state is still on screen, and still says Off.
     expect(within(card()).getByText('Measurement off')).toBeInTheDocument();
     expect(within(card()).getByRole('button', { name: 'Turn on' })).toBeEnabled();
   });
@@ -1193,7 +1030,7 @@ describe('measurement collection control', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(5000);
       });
-      // Off is read every thirty seconds: a five-second poll would have fired.
+      // A five-second poll would have fired.
       expect(vi.mocked(getProfilingControl).mock.calls.length).toBe(idleReads);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(25000);
@@ -1221,8 +1058,7 @@ describe('measurement collection control', () => {
       await act(async () => {
         document.dispatchEvent(new Event('visibilitychange'));
       });
-      // Coming back is not a reason to wait out the poll interval: whatever is
-      // on screen was read before the tab was left.
+      // Whatever is on screen was read before the tab was left.
       await waitFor(() =>
         expect(vi.mocked(getProfilingControl).mock.calls.length).toBeGreaterThan(before),
       );

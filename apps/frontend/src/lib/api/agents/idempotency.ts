@@ -1,9 +1,6 @@
 import { jsonOrThrow } from '../client';
-import type { AgentJobApi } from './jobs';
 
-/** Read typed failures without consuming the response used by jsonOrThrow. */
-export async function responseErrorType(resp: Response): Promise<string | null> {
-  if (resp.ok) return null;
+async function responseErrorType(resp: Response): Promise<string | null> {
   try {
     const body = (await resp.clone().json()) as {
       error?: { type?: unknown };
@@ -17,83 +14,66 @@ export async function responseErrorType(resp: Response): Promise<string | null> 
 }
 
 /**
- * A submission is one user action, however many times its request is sent.
- *
- * The control plane recognises a resent create by its `Idempotency-Key` and
- * answers with the job the first send made instead of queueing a second task.
- * (A message to an existing conversation carries its own key the same way; see
- * `submitThreadMessage`.) So the key must outlive a lost response: it is
- * minted per pending submission scope, kept in session storage across a
- * reload, and dropped only once a
- * definitive answer arrives. A `409 idempotency_conflict` means the key was
- * reused for different content — an edited resubmit after a failure — and
- * that is a new action, so the key rotates and the request is sent once more.
+ * The control plane answers a resent request with what the first one made, so an unanswered
+ * action's id must outlive a lost response: session storage keeps it, under the action's `key`,
+ * across a reload.
  */
-const pendingSubmissionIds = new Map<string, string>();
+const pendingIds = new Map<string, string>();
 
-function submissionStorageKey(scope: string): string {
-  return `agent-submission-request-${scope}`;
-}
-
-function pendingSubmissionId(scope: string): string {
-  const memory = pendingSubmissionIds.get(scope);
-  if (memory) return memory;
+function pendingId(key: string): string {
+  let id = pendingIds.get(key);
   try {
-    const stored = globalThis.sessionStorage?.getItem(submissionStorageKey(scope));
-    if (stored) {
-      pendingSubmissionIds.set(scope, stored);
-      return stored;
-    }
+    id ??= globalThis.sessionStorage?.getItem(key) ?? undefined;
   } catch {
-    // Privacy settings may block browser storage; in-memory idempotency still
-    // protects repeated clicks for the lifetime of this page.
+    // Storage may be blocked; the id in memory still covers repeated clicks.
   }
-  const created =
+  id ??=
     globalThis.crypto?.randomUUID?.() ??
     `submit-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-  pendingSubmissionIds.set(scope, created);
+  pendingIds.set(key, id);
   try {
-    globalThis.sessionStorage?.setItem(submissionStorageKey(scope), created);
+    globalThis.sessionStorage?.setItem(key, id);
   } catch {
-    // See the read path above.
+    // As above.
   }
-  return created;
+  return id;
 }
 
-function clearPendingSubmission(scope: string, requestId: string): void {
-  // An older response may arrive after a different submission has rotated
-  // this scope's key. It can retire only the request it acknowledges.
-  if (pendingSubmissionIds.get(scope) !== requestId) return;
-  pendingSubmissionIds.delete(scope);
+/** Leaves an id that a later submission has rotated. */
+function clearPendingId(key: string, id: string): void {
+  if (pendingIds.get(key) !== id) return;
+  pendingIds.delete(key);
   try {
-    const key = submissionStorageKey(scope);
-    if (globalThis.sessionStorage?.getItem(key) === requestId) {
+    if (globalThis.sessionStorage?.getItem(key) === id) {
       globalThis.sessionStorage.removeItem(key);
     }
   } catch {
-    // A definitive response is already authoritative; cleanup is best effort.
+    // Best effort.
   }
 }
 
-export async function submitOnce(
-  scope: string,
+/**
+ * Send one user action under one id, however many times it is retried. `idempotency_conflict` means
+ * that the id was used for different content, so it rotates and the request is sent once more. A
+ * refusal of type `retires` ends the submission; any other failure keeps the id, since a lost
+ * response may hide a committed one.
+ */
+export async function submitOnce<T>(
+  key: string,
   send: (requestId: string) => Promise<Response>,
-): Promise<AgentJobApi> {
-  let requestId = pendingSubmissionId(scope);
-  let resp = await send(requestId);
-  if (resp.status === 409 && (await responseErrorType(resp)) === 'idempotency_conflict') {
-    // Same key, different content: the earlier send was a different action
-    // and is not what the user is submitting now.
-    clearPendingSubmission(scope, requestId);
-    requestId = pendingSubmissionId(scope);
-    resp = await send(requestId);
+  { read = jsonOrThrow<T>, retires = '' }: { read?: typeof jsonOrThrow<T>; retires?: string } = {},
+): Promise<T> {
+  let id = pendingId(key);
+  let resp = await send(id);
+  let refusal = resp.ok ? null : await responseErrorType(resp);
+  if (resp.status === 409 && refusal === 'idempotency_conflict') {
+    clearPendingId(key, id);
+    id = pendingId(key);
+    resp = await send(id);
+    refusal = resp.ok ? null : await responseErrorType(resp);
   }
-  if (!resp.ok) {
-    // Every other failure keeps the key: a lost or ambiguous response may
-    // hide a committed job, and the retry is how it is recovered.
-    return jsonOrThrow<AgentJobApi>(resp);
-  }
-  const job = await jsonOrThrow<AgentJobApi>(resp);
-  clearPendingSubmission(scope, requestId);
-  return job;
+  if (refusal !== null && refusal === retires) clearPendingId(key, id);
+  const result = await read(resp);
+  clearPendingId(key, id);
+  return result;
 }

@@ -6,17 +6,10 @@ import toast from 'react-hot-toast';
 import { useAuth, useT } from '@/components/providers';
 
 /**
- * Send this tab back to the start when another tab switched the Agents account.
- *
- * The page it was on — a task, an environment, a setting — belonged to the
- * previous account, and the new one may have no such thing. The start page is
- * the new account's own, and the toast says why the tab moved. Until the tab is
- * there the page is not drawn, so it never asks for the previous account's task
- * as the new one.
- *
- * It wraps `ProtectedRoute` rather than sitting inside it: the switch passes
- * through the session's loading state, which unmounts everything under
- * `ProtectedRoute`. `AuthProvider` keeps the switch until this has handled it.
+ * Send this tab back to the start when another tab switched the account: the page it was on
+ * belonged to the previous one, and is not drawn meanwhile.
+ * Wraps `ProtectedRoute` because the switch passes through the session's loading state, which
+ * unmounts everything under it.
  */
 export function SessionSwitchWatcher({ children }: { children: React.ReactNode }) {
   const { sessionSwitched, acknowledgeSessionSwitch } = useAuth();

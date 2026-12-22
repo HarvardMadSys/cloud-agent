@@ -12,25 +12,23 @@ import {
 import { formatUsdCost } from '@/lib/money';
 
 import { AccountName } from '../accountNames';
-import { countText, isAccessDenied, providedFailure, utcDay } from './providedModelsForm';
+import { number } from '../shared';
+import { isAccessDenied, providedFailure, utcDay } from './providedModelsForm';
 
 const inputClass = 'ui-input mt-1 block min-h-11 w-full rounded-lg';
 const cell = 'px-3 py-2 align-top';
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-/** A count, with the part of it that is said apart on a quieter second line. */
 function CountCell({ value, note }: { value: number; note?: string }) {
   return (
     <td className={`${cell} text-right tabular-nums`}>
-      {countText(value)}
-      {/* A space, so the two lines read as two phrases when read as one. */}
+      {number(value)}
       {note ? ' ' : null}
       {note ? <span className="block text-[12px] leading-4 text-secondary">{note}</span> : null}
     </td>
   );
 }
 
-/** What one account used of one model on one UTC day, and what it cost. */
 function UsageRow({ row }: { row: OperatorModelUsageRow }) {
   const t = useT();
   const estimated = row.estimated_requests > 0;
@@ -46,7 +44,7 @@ function UsageRow({ row }: { row: OperatorModelUsageRow }) {
         value={row.requests}
         note={
           estimated
-            ? t('adminModels.usage.estimated', { count: countText(row.estimated_requests) })
+            ? t('adminModels.usage.estimated', { count: number(row.estimated_requests) })
             : undefined
         }
       />
@@ -55,7 +53,7 @@ function UsageRow({ row }: { row: OperatorModelUsageRow }) {
         value={row.cache_read_tokens}
         note={
           written
-            ? t('adminModels.usage.cacheWritten', { count: countText(row.cache_write_tokens) })
+            ? t('adminModels.usage.cacheWritten', { count: number(row.cache_write_tokens) })
             : undefined
         }
       />
@@ -67,7 +65,6 @@ function UsageRow({ row }: { row: OperatorModelUsageRow }) {
   );
 }
 
-/** The rows of a range, with what an estimated request is where any row has one. */
 function UsageTable({ usage }: { usage: OperatorModelUsage }) {
   const t = useT();
   const count = `${cell} text-right font-medium`;
@@ -121,12 +118,9 @@ function UsageTable({ usage }: { usage: OperatorModelUsage }) {
 }
 
 /**
- * What each account used per UTC day and model over a range of days, read on
- * request: the requests the provider served, the tokens each answer said it
- * used, and those tokens at the prices the provider listed for the model at
- * the time. That cost is an estimate, not what the provider charged, and
- * nothing is limited by it. A request whose answer named no usage is recorded
- * by estimate, and said to be.
+ * Read on request. The cost is an estimate at the provider's listed prices, not what it charged,
+ * and nothing is limited by it. A request whose answer named no usage is recorded by estimate, and
+ * said to be.
  */
 export function ProvidedModelUsage({
   connection,

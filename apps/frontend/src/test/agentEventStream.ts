@@ -1,6 +1,4 @@
-// Random agent event logs for tests that compare two readings of the same log:
-// every kind a runtime records, in the orders runtimes record them, from a
-// fixed seed so a failure names the stream that found it.
+// Random agent event logs, from a fixed seed so that a failure names the stream that found it.
 
 import type { AgentJobEventApi } from '@/lib/api/agents';
 
@@ -17,11 +15,8 @@ export function random(seed: number) {
 }
 
 /**
- * A turn's events as runtimes record them, chosen at random: calls and their
- * results (some repeated, missing or delegated), answers streamed as pieces,
- * reasoning (plain, native and Codex), milestones, collaboration calls, plans,
- * records that name native items before or after the notifications that use
- * them, new attempts and, rarely, an attempt or event id seen out of order.
+ * One turn's events: results repeated, missing or delegated, streamed pieces, records that name
+ * native items before or after the notifications that use them and, rarely, ids seen out of order.
  */
 export function eventStream(seed: number, { plain = false } = {}) {
   const roll = random(seed);
@@ -40,7 +35,6 @@ export function eventStream(seed: number, { plain = false } = {}) {
     payload: Record<string, unknown>,
     attemptId = attempt,
   ): AgentJobEventApi => {
-    // Rarely the same id twice, which a log read whole folds by its last record.
     if (plain || !(id > 0 && chance(0.01))) id += 1;
     return { id, attempt_id: attemptId, seq: id, event_type, payload, created_at: at() };
   };
@@ -52,7 +46,7 @@ export function eventStream(seed: number, { plain = false } = {}) {
     return name;
   };
 
-  // Weighted kinds; the ones a plain stream (one runtime's ordinary turn) never records last.
+  // The kinds that a plain stream never records come last.
   const kinds: Array<[number, () => AgentJobEventApi]> = [
     [
       8,
@@ -117,7 +111,6 @@ export function eventStream(seed: number, { plain = false } = {}) {
     [
       3,
       () => {
-        // Names an item, often one a Codex notification also uses.
         const item = known(items, 'item', 0.5);
         const blocks = [
           { channel: 'summary', text: `s ${id}`, parts: [`s ${id}`, 'more'] },
@@ -212,8 +205,6 @@ export function eventStream(seed: number, { plain = false } = {}) {
       2,
       () => {
         const type = pick(['usage', 'diff', 'user_message', 'error', 'attempt_superseded']);
-        // An error the agent reported, or the host's count of failed calls,
-        // which ends an attempt as its run's outcome.
         const error = { detail: id % 2 ? 'boom' : '2 tool calls failed' };
         return make(type, type === 'error' ? error : { text: `said ${id}` });
       },
@@ -221,7 +212,6 @@ export function eventStream(seed: number, { plain = false } = {}) {
     [
       2,
       () =>
-        // The counters of a model message, which may name the message they belong to.
         make('usage', {
           input_tokens: 100,
           output_tokens: 20,
@@ -269,7 +259,6 @@ export function eventStream(seed: number, { plain = false } = {}) {
       [
         2,
         () =>
-          // Another runtime's unclassified line, kept as it came.
           make('raw', {
             text: JSON.stringify({ type: 'system', subtype: `future_${id}` }),
             reason: 'unclassified system subtype',
@@ -277,9 +266,7 @@ export function eventStream(seed: number, { plain = false } = {}) {
       ],
       [
         1,
-        () =>
-          // A Codex answer, which names its native item.
-          make('message', { text: `named ${id}`, native_item_id: known(items, 'item', 0.5) }),
+        () => make('message', { text: `named ${id}`, native_item_id: known(items, 'item', 0.5) }),
       ],
       // An attempt numbered before every other: the log has to be read again.
       [0.3, () => make('lifecycle', { phase: 'init' }, 0)],

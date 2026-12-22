@@ -1,8 +1,4 @@
-// The Audit log's filters, kept in the address bar as People's and Sandboxes'
-// are: a reload, Back or a shared link opens the same rows, and the links into
-// the page (an account's history, a sandbox's, one actor's) are filters like
-// the rest. The server applies every one, so paging and export see the same
-// rows the list does.
+// The server applies every filter, so paging and export see the rows the list does.
 
 import type { AdminAuditCategory, AdminAuditLogQuery } from '@/lib/api/admin';
 
@@ -25,20 +21,17 @@ export interface AuditFilters {
   category: AdminAuditCategory | null;
   /** Automation, the system and accounts changing themselves, besides people. */
   everyone: boolean;
-  /** Text anywhere in a row. */
   q: string;
   /** Text in who acted. */
   actor: string;
   /** Text in what was acted on, or whose it is. */
   target: string;
-  /** One exact action. */
   action: string;
   /** The viewer's local days, `YYYY-MM-DD`, both included. */
   from: string;
   to: string;
   /** One account's history: rows about it or about what it owns. */
   user: string | null;
-  /** One object's history, matched exactly. */
   object: { type: string; id: string } | null;
 }
 
@@ -63,7 +56,7 @@ function text(value: string | null): string {
   return (value ?? '').trim().slice(0, TEXT_LIMIT);
 }
 
-/** A calendar day as a date field gives it, or '' for anything else, 2026-13-45 included. */
+/** '' for anything but a real calendar day, 2026-13-45 included. */
 function day(value: string | null): string {
   if (!value || !DAY.test(value)) return '';
   const [year, month, date] = value.split('-').map(Number);
@@ -73,7 +66,6 @@ function day(value: string | null): string {
   return real ? value : '';
 }
 
-/** What a query asks for; a value the page does not offer reads as no filter. */
 export function auditFiltersFromQuery(query: string): AuditFilters {
   const params = new URLSearchParams(query);
   const type = params.get('target_type');
@@ -92,7 +84,6 @@ export function auditFiltersFromQuery(query: string): AuditFilters {
   };
 }
 
-/** The query for these filters, leaving out every default. */
 export function queryFromAuditFilters(filters: AuditFilters): string {
   const params = new URLSearchParams();
   if (filters.user) params.set('user', filters.user);
@@ -108,15 +99,13 @@ export function queryFromAuditFilters(filters: AuditFilters): string {
   return params.toString();
 }
 
-/** Whether anything narrows the list. */
 export function isFiltered(filters: AuditFilters): boolean {
   return queryFromAuditFilters({ ...filters, everyone: false }) !== '';
 }
 
 /**
- * What Clear filters leaves: the form's fields and the kind emptied, with one
- * account's or object's history and Include automation kept, or null when
- * that changes nothing. Show everything is the way out of a history.
+ * Keeps one account's or object's history and Include automation. Null when clearing changes
+ * nothing.
  */
 export function clearForm(filters: AuditFilters): AuditFilters | null {
   const { user, object, everyone } = filters;
@@ -131,11 +120,7 @@ function localDay(value: string, offset = 0): string | null {
   return Number.isFinite(start.getTime()) ? start.toISOString() : null;
 }
 
-/**
- * What the server is asked for. A day range covers whole local days, from the
- * start of the first to the start of the day after the last; a range given
- * backwards is read forwards.
- */
+/** A day range covers whole local days, and one given backwards is read forwards. */
 export function auditQuery(filters: AuditFilters): AdminAuditLogQuery {
   const [first, last] =
     filters.from && filters.to && filters.from > filters.to
@@ -155,17 +140,13 @@ export function auditQuery(filters: AuditFilters): AdminAuditLogQuery {
   };
 }
 
-/** The link that shows only rows by one actor, people or not. */
-export function actorHistory(actorId: string, person: boolean): string {
-  return `/admin/audit?${queryFromAuditFilters({ ...NO_FILTERS, actor: actorId, everyone: !person })}`;
+/** The page with only these filters. */
+export function auditHref(filters: Partial<AuditFilters>): string {
+  return `/admin/audit?${queryFromAuditFilters({ ...NO_FILTERS, ...filters })}`;
 }
 
 const CATEGORY_NAMES = new Map(CATEGORY_FILTERS.map((item) => [item.key, item.label]));
 
-/**
- * The actions an Action menu offers, by filter, in words: every action the
- * server records, or those of one filter.
- */
 export function actionOptions(category: AdminAuditCategory | null) {
   const groups = new Map<string, { value: string; label: string }[]>();
   for (const item of actions) {
@@ -178,7 +159,6 @@ export function actionOptions(category: AdminAuditCategory | null) {
   return [...groups].map(([label, options]) => ({ label, options }));
 }
 
-/** Whether `action` is one of `category`'s, or there is no category. */
 export function actionInCategory(action: string, category: AdminAuditCategory | null): boolean {
   return (
     category === null ||

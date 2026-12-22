@@ -9,18 +9,9 @@ import {
   type AgentJobFilesApi,
 } from '@/lib/api/agents';
 import { useWorkspaceFiles } from './useWorkspaceFiles';
+import { held } from '@/test/heldRequest';
 
 vi.mock('@/lib/api/agents', () => ({ getAgentJobFiles: vi.fn() }));
-
-function deferred() {
-  let resolve!: (value: AgentJobFilesApi) => void;
-  let reject!: (reason: Error) => void;
-  const promise = new Promise<AgentJobFilesApi>((accept, fail) => {
-    resolve = accept;
-    reject = fail;
-  });
-  return { promise, resolve, reject };
-}
 
 function file(path: string, content = path): AgentJobFilesApi {
   return { path, kind: 'file', content, size: content.length, binary: false, truncated: false };
@@ -39,7 +30,7 @@ function directory(path: string, names: string[]): AgentJobDirectoryApi {
   };
 }
 
-async function mountFiles(responses: Record<string, ReturnType<typeof deferred>>) {
+async function mountFiles(responses: Record<string, ReturnType<typeof held<AgentJobFilesApi>>>) {
   vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => {
     if (!path) return { path: '', kind: 'directory', entries: [] };
     const response = responses[path];
@@ -58,16 +49,14 @@ describe('workspace preview response ordering', () => {
   it.each(['file', 'directory'] as const)(
     'keeps the newly selected file when an older %s response arrives last',
     async (kind) => {
-      const a = deferred();
-      const b = deferred();
+      const a = held<AgentJobFilesApi>();
+      const b = held<AgentJobFilesApi>();
       const { result } = await mountFiles({ 'a.ts': a, 'b.ts': b });
       act(() => result.current.openFile('a.ts'));
       act(() => result.current.openFile('b.ts'));
-      await act(async () => b.resolve(file('b.ts', 'selected content')));
-      await act(async () =>
-        a.resolve(
-          kind === 'file' ? file('a.ts', 'old content') : { path: 'a.ts', kind, entries: [] },
-        ),
+      await b.answer(file('b.ts', 'selected content'));
+      await a.answer(
+        kind === 'file' ? file('a.ts', 'old content') : { path: 'a.ts', kind, entries: [] },
       );
 
       expect(result.current.selected).toBe('b.ts');
@@ -77,43 +66,43 @@ describe('workspace preview response ordering', () => {
   );
 
   it('keeps loading the selected file when an older request finishes first', async () => {
-    const a = deferred();
-    const b = deferred();
+    const a = held<AgentJobFilesApi>();
+    const b = held<AgentJobFilesApi>();
     const { result } = await mountFiles({ 'a.ts': a, 'b.ts': b });
     act(() => result.current.openFile('a.ts'));
     act(() => result.current.openFile('b.ts'));
-    await act(async () => a.resolve(file('a.ts')));
+    await a.answer(file('a.ts'));
 
     expect(result.current.fileLoading).toBe(true);
     expect(result.current.file).toBeNull();
-    await act(async () => b.resolve(file('b.ts')));
+    await b.answer(file('b.ts'));
     expect(result.current.file).toEqual(file('b.ts'));
     expect(result.current.fileLoading).toBe(false);
   });
 
   it('clears loading and discards the pending response when the preview is closed', async () => {
-    const a = deferred();
+    const a = held<AgentJobFilesApi>();
     const { result } = await mountFiles({ 'a.ts': a });
     act(() => result.current.openFile('a.ts'));
     act(() => result.current.closeFile());
 
     expect(result.current.fileLoading).toBe(false);
-    await act(async () => a.resolve(file('a.ts')));
+    await a.answer(file('a.ts'));
     expect(result.current.selected).toBeNull();
     expect(result.current.file).toBeNull();
     expect(result.current.fileError).toBeNull();
   });
 
   it('keeps the refreshed content when the old request for the same path arrives later', async () => {
-    const old = deferred();
-    const fresh = deferred();
+    const old = held<AgentJobFilesApi>();
+    const fresh = held<AgentJobFilesApi>();
     const responses = { 'a.ts': old };
     const { result } = await mountFiles(responses);
     act(() => result.current.openFile('a.ts'));
     responses['a.ts'] = fresh;
     act(() => result.current.reload());
-    await act(async () => fresh.resolve(file('a.ts', 'fresh')));
-    await act(async () => old.resolve(file('a.ts', 'stale')));
+    await fresh.answer(file('a.ts', 'fresh'));
+    await old.answer(file('a.ts', 'stale'));
 
     expect(result.current.file).toEqual(file('a.ts', 'fresh'));
   });
@@ -125,7 +114,7 @@ describe('workspace refresh', () => {
     async (refresh) => {
       const cached = directory('src', ['old.ts']);
       const fresh = directory('src', ['new.ts']);
-      const pending = deferred();
+      const pending = held<AgentJobFilesApi>();
       vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') =>
         path === 'src' ? cached : { path, kind: 'directory', entries: [] },
       );
@@ -148,7 +137,7 @@ describe('workspace refresh', () => {
       act(() => hook.result.current.toggleDirectory('src'));
       expect(hook.result.current.directories.src.entries).toEqual(cached.entries);
       expect(hook.result.current.directories.src.loading).toBe(true);
-      await act(async () => pending.resolve(fresh));
+      await pending.answer(fresh);
       expect(hook.result.current.directories.src.entries).toEqual(fresh.entries);
       expect(hook.result.current.directories.src.loading).toBe(false);
     },
@@ -171,8 +160,8 @@ describe('workspace refresh', () => {
   });
 
   it('ignores an older directory response and keeps the current request when reopened', async () => {
-    const old = deferred();
-    const fresh = deferred();
+    const old = held<AgentJobFilesApi>();
+    const fresh = held<AgentJobFilesApi>();
     const responses = { src: old };
     const { result } = await mountFiles(responses);
     act(() => result.current.toggleDirectory('src'));
@@ -180,7 +169,7 @@ describe('workspace refresh', () => {
     responses.src = fresh;
     act(() => result.current.reload());
     act(() => result.current.toggleDirectory('src'));
-    await act(async () => old.resolve(directory('src', ['old.ts'])));
+    await old.answer(directory('src', ['old.ts']));
 
     expect(result.current.directories.src.entries).toBeNull();
     expect(result.current.directories.src.loading).toBe(true);
@@ -191,16 +180,13 @@ describe('workspace refresh', () => {
     ).toHaveLength(2);
 
     const loaded = directory('src', ['new.ts']);
-    await act(async () => fresh.resolve(loaded));
+    await fresh.answer(loaded);
     expect(result.current.directories.src.entries).toEqual(loaded.entries);
     expect(result.current.directories.src.loading).toBe(false);
   });
 
   it('keeps the tree on screen while it reloads', async () => {
-    // A refresh fires while the agent is writing — exactly when the user is
-    // watching the panel. Clearing the directories first blanked and
-    // repainted the whole tree for a round trip and bought nothing:
-    // `loadDirectory` already keeps the entries it has while it reloads.
+    // A refresh fires while the agent is writing and the user is watching the panel.
     const entry = { path: 'a.txt', name: 'a.txt', kind: 'file' as const, size: 1 };
     const loaded: AgentJobFilesApi = { path: '', kind: 'directory', entries: [entry] };
     vi.mocked(getAgentJobFiles).mockResolvedValue(loaded);
@@ -210,7 +196,7 @@ describe('workspace refresh', () => {
     });
     await waitFor(() => expect(hook.result.current.directories['']?.entries).toEqual([entry]));
 
-    const pending = deferred();
+    const pending = held<AgentJobFilesApi>();
     vi.mocked(getAgentJobFiles).mockReturnValue(pending.promise);
     hook.rerender({ key: 'running:1' });
 
@@ -222,9 +208,7 @@ describe('workspace refresh', () => {
   });
 
   it('reloads every expanded directory and the open file, and nothing else', async () => {
-    // The fan-out is the reason a refresh is expensive: one request per
-    // expanded directory plus the open file, each its own round trip. This
-    // pins the shape so a future change cannot quietly widen it.
+    // One request per expanded directory plus the open file: this pins the fan-out.
     vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') =>
       path.endsWith('.txt') ? file(path) : { path, kind: 'directory' as const, entries: [] },
     );
@@ -252,12 +236,12 @@ describe('workspace refresh', () => {
 
 describe('workspace request retries', () => {
   it('retries only the failed folder and shares its pending request across rapid retries', async () => {
-    const failed = deferred();
-    const retry = deferred();
+    const failed = held<AgentJobFilesApi>();
+    const retry = held<AgentJobFilesApi>();
     const responses = { src: failed };
     const { result } = await mountFiles(responses);
     act(() => result.current.toggleDirectory('src'));
-    await act(async () => failed.reject(new Error('Folder unavailable')));
+    await failed.refuse(new Error('Folder unavailable'));
     expect(result.current.directories.src.error).toBe('Folder unavailable');
     vi.mocked(getAgentJobFiles).mockClear();
     responses.src = retry;
@@ -272,7 +256,7 @@ describe('workspace request retries', () => {
     expect(result.current.directories.src.loading).toBe(true);
     expect(result.current.directories.src.error).toBeNull();
     const loaded = directory('src', ['recovered.ts']);
-    await act(async () => retry.resolve(loaded));
+    await retry.answer(loaded);
     expect(result.current.directories.src).toEqual({
       entries: loaded.entries,
       loading: false,
@@ -283,8 +267,8 @@ describe('workspace request retries', () => {
   it.each(['response', 'error'] as const)(
     'ignores an old folder %s without releasing a newer pending retry',
     async (outcome) => {
-      const old = deferred();
-      const retry = deferred();
+      const old = held<AgentJobFilesApi>();
+      const retry = held<AgentJobFilesApi>();
       const responses = { src: old };
       const { result } = await mountFiles(responses);
       act(() => result.current.toggleDirectory('src'));
@@ -307,7 +291,7 @@ describe('workspace request retries', () => {
       act(() => result.current.retryDirectory('src'));
       expect(getAgentJobFiles).not.toHaveBeenCalled();
       const loaded = directory('src', ['fresh.ts']);
-      await act(async () => retry.resolve(loaded));
+      await retry.answer(loaded);
       expect(result.current.directories.src).toEqual({
         entries: loaded.entries,
         loading: false,
@@ -319,8 +303,8 @@ describe('workspace request retries', () => {
   it.each(['response', 'error'] as const)(
     'keeps recovered folder contents when a previous-generation %s arrives last',
     async (outcome) => {
-      const old = deferred();
-      const retry = deferred();
+      const old = held<AgentJobFilesApi>();
+      const retry = held<AgentJobFilesApi>();
       const responses = { src: old };
       const { result } = await mountFiles(responses);
       act(() => result.current.toggleDirectory('src'));
@@ -329,7 +313,7 @@ describe('workspace request retries', () => {
       responses.src = retry;
       act(() => result.current.retryDirectory('src'));
       const loaded = directory('src', ['fresh.ts']);
-      await act(async () => retry.resolve(loaded));
+      await retry.answer(loaded);
 
       await act(async () => {
         if (outcome === 'response') old.resolve(directory('src', ['stale.ts']));
@@ -347,13 +331,13 @@ describe('workspace request retries', () => {
   it.each(['response', 'error'] as const)(
     'keeps the newly selected file after an earlier preview retry returns a %s',
     async (outcome) => {
-      const failed = deferred();
-      const retry = deferred();
-      const selected = deferred();
+      const failed = held<AgentJobFilesApi>();
+      const retry = held<AgentJobFilesApi>();
+      const selected = held<AgentJobFilesApi>();
       const responses = { 'a.ts': failed, 'b.ts': selected };
       const { result } = await mountFiles(responses);
       act(() => result.current.openFile('a.ts'));
-      await act(async () => failed.reject(new Error('File unavailable')));
+      await failed.refuse(new Error('File unavailable'));
       expect(result.current.fileError).toBe('File unavailable');
       responses['a.ts'] = retry;
       act(() => result.current.retryFile());
@@ -361,7 +345,7 @@ describe('workspace request retries', () => {
       expect(result.current.fileLoading).toBe(true);
       act(() => result.current.openFile('b.ts'));
       const chosen = file('b.ts', 'Selected content');
-      await act(async () => selected.resolve(chosen));
+      await selected.answer(chosen);
 
       await act(async () => {
         if (outcome === 'response') retry.resolve(file('a.ts', 'Old retried content'));
@@ -378,16 +362,16 @@ describe('workspace request retries', () => {
 
 describe('direct workspace folder navigation', () => {
   it('keeps a loaded preview when root navigation cancels its pending refresh', async () => {
-    const folder = deferred();
-    const first = deferred();
-    const refreshed = deferred();
+    const folder = held<AgentJobFilesApi>();
+    const first = held<AgentJobFilesApi>();
+    const refreshed = held<AgentJobFilesApi>();
     const responses = { src: folder, 'a.ts': first };
     const { result } = await mountFiles(responses);
     act(() => result.current.openFile('src'));
-    await act(async () => folder.resolve(directory('src', ['a.ts'])));
+    await folder.answer(directory('src', ['a.ts']));
     act(() => result.current.openFile('a.ts'));
     const preview = file('a.ts', 'Loaded preview');
-    await act(async () => first.resolve(preview));
+    await first.answer(preview);
     responses['a.ts'] = refreshed;
     act(() => result.current.reload());
     expect(result.current.fileLoading).toBe(true);
@@ -397,15 +381,15 @@ describe('direct workspace folder navigation', () => {
     expect(result.current.selected).toBe('a.ts');
     expect(result.current.file).toEqual(preview);
     expect(result.current.fileLoading).toBe(false);
-    await act(async () => refreshed.resolve(directory('a.ts', ['late.txt'])));
+    await refreshed.answer(directory('a.ts', ['late.txt']));
     expect(result.current.directoryPath).toBeNull();
     expect(result.current.selected).toBe('a.ts');
     expect(result.current.file).toEqual(preview);
   });
 
   it('reveals a nested folder and loads the parent needed to reach its contents', async () => {
-    const parent = deferred();
-    const nested = deferred();
+    const parent = held<AgentJobFilesApi>();
+    const nested = held<AgentJobFilesApi>();
     const root: AgentJobDirectoryApi = {
       path: '',
       kind: 'directory',
@@ -423,7 +407,7 @@ describe('direct workspace folder navigation', () => {
 
     act(() => result.current.openFile('src/nested'));
     const contents = directory('src/nested', ['file.ts']);
-    await act(async () => nested.resolve(contents));
+    await nested.answer(contents);
 
     expect(result.current.selected).toBeNull();
     expect(result.current.file).toBeNull();
@@ -441,7 +425,7 @@ describe('direct workspace folder navigation', () => {
       kind: 'directory',
       entries: [{ path: 'src/nested', name: 'nested', kind: 'directory' }],
     };
-    await act(async () => parent.resolve(ancestor));
+    await parent.answer(ancestor);
     expect(result.current.directories[''].entries).toEqual(root.entries);
     expect(result.current.directories.src.entries).toEqual(ancestor.entries);
     expect(result.current.directories['src/nested'].entries).toEqual(contents.entries);

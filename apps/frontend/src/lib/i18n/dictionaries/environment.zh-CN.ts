@@ -1,12 +1,8 @@
-// The Chinese for `./environment.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { environmentEn } from './environment';
 
 export const environmentZhCN: Record<keyof typeof environmentEn, string> = {
   'environment.title': '环境',
   'environment.configure': '配置环境',
-  'environment.sectionTitle': '环境',
   'environment.description':
     '把一个仓库的准备方式保存下来：变量、安装和启动脚本、常用命令。之后每个新任务都会自动准备好。',
   'environment.new': '新建环境',

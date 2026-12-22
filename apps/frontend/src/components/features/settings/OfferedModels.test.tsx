@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { KeptModelOffer, ModelConnection } from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 
 import { OfferedModels } from './OfferedModels';
+import { held } from '@/test/heldRequest';
 
 afterEach(cleanup);
 
@@ -23,19 +24,9 @@ function offer(overrides: Partial<KeptModelOffer> = {}): KeptModelOffer {
 
 const saved = { id: 'mconn_1' } as ModelConnection;
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (cause: unknown) => void;
-  const promise = new Promise<T>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
-}
-
 describe('OfferedModels', () => {
   it('offers each model with a button that adds it, adds one at a time, and stops offering it', async () => {
-    const pending = deferred<ModelConnection | undefined>();
+    const pending = held<ModelConnection | undefined>();
     const add = vi.fn(() => pending.promise);
     const onAdded = vi.fn();
     render(<OfferedModels offer={offer()} add={add} onAdded={onAdded} />);
@@ -48,17 +39,15 @@ describe('OfferedModels', () => {
 
     expect(add).toHaveBeenCalledWith('kept-b');
     expect(screen.getByRole('status')).toHaveTextContent('Checking kept-b with your key.');
-    // Waiting, not disabled: a disabled button would lose focus.
     const busy = screen.getByRole('button', { name: 'Adding kept-b…' });
     expect(busy).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(busy);
-    // Another click waits for this one.
     const other = screen.getByRole('button', { name: 'Add kept-c' });
     expect(other).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(other);
     expect(add).toHaveBeenCalledTimes(1);
 
-    await act(async () => pending.resolve(saved));
+    await pending.answer(saved);
 
     expect(onAdded).toHaveBeenCalledWith(saved, 'kept-b');
     expect(screen.queryByRole('button', { name: /kept-b/ })).not.toBeInTheDocument();
@@ -105,7 +94,6 @@ describe('OfferedModels', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add kept-b' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
-    // Still offered: nothing was added.
     expect(screen.getByRole('button', { name: 'Add kept-b' })).toBeEnabled();
   });
 
@@ -139,7 +127,6 @@ describe('OfferedModels', () => {
     expect(screen.getByRole('button', { name: 'Add kept-c' })).toBeEnabled();
     expect(screen.getByRole('group')).toHaveTextContent('Your provider keeps these models');
 
-    // Should it leave the connection, a later offer has it again.
     rerender(<OfferedModels offer={offer({ models: ['kept-b', 'kept-c'], room: 2 })} add={add} />);
     expect(screen.getByRole('button', { name: 'Add kept-b' })).toBeEnabled();
   });

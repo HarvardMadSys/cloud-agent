@@ -5,7 +5,6 @@ import { useDocumentTitle } from '@/components/DocumentTitle';
 import { PublicPageFrame } from '@/components/PublicPageFrame';
 import { useT } from '@/components/providers/LocaleProvider';
 
-/** An illustration of a terminal command branching into a code change. */
 function AuthArtwork() {
   return (
     <svg
@@ -68,7 +67,6 @@ export function AuthFormFrame({
   children: ReactNode;
 }) {
   const t = useT();
-  // The heading names the page in the tab too.
   useDocumentTitle(title);
   return (
     <PublicPageFrame className="bg-surface sm:bg-surface-muted">

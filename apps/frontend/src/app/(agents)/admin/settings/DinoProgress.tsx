@@ -1,16 +1,12 @@
 'use client';
 
 /**
- * A progress bar with a small pixel dinosaur running along it.
- *
- * Shown while every server downloads and checks a new agent version. The bar
- * and the dinosaur glide between the numbers the servers report, so a long
- * download still looks alive without the page inventing progress; the legs
- * stop under `prefers-reduced-motion`, which the global stylesheet applies to
- * every animation.
+ * A progress bar with a pixel dinosaur running along it, shown while every server downloads an
+ * agent version. It glides between the numbers the servers report, so a long download looks alive
+ * without inventing progress.
  */
 
-/** 21 × 15 body, facing right; `.` is empty, `#` is filled (the eye is a hole). */
+/** 21 × 15, facing right; `.` is empty, `#` is filled (the eye is a hole). */
 const BODY = [
   '..........########...',
   '.........##.#######..',
@@ -28,7 +24,6 @@ const BODY = [
   '...#########.........',
   '....#######..........',
 ];
-/** Two strides, one leg lifted in each. */
 const STRIDE_A = ['.....##..##..........', '.....##..............', '.....###.............'];
 const STRIDE_B = ['.....##..##..........', '.........##..........', '.........###.........'];
 

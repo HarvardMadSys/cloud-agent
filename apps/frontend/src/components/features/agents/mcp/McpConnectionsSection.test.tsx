@@ -7,8 +7,6 @@ import type { McpConnectionApi, McpConnectionsApi } from '@/lib/api/mcp';
 import { APIError } from '@/lib/utils/errors';
 
 vi.mock('@/lib/api/mcp', async (importOriginal) => {
-  // The dialog imports the same module for its create call; only the network
-  // calls are replaced, so the types and helpers keep working.
   const actual = await importOriginal<typeof import('@/lib/api/mcp')>();
   return {
     ...actual,
@@ -34,6 +32,7 @@ import {
   previewMcpImport,
   saveMcpImport,
 } from '@/lib/api/mcp';
+import { expectWaiting, held, press } from '@/test/heldRequest';
 
 const mockedList = listMcpConnections as unknown as ReturnType<typeof vi.fn>;
 const mockedTest = testMcpConnection as unknown as ReturnType<typeof vi.fn>;
@@ -55,19 +54,13 @@ const connection: McpConnectionApi = {
   account_label: 'wiki-bot',
   has_credential: false,
   secret_hint: null,
-  expires_at: null,
   config_revision: 1,
-  authorization_epoch: 1,
-  capability_revision: 1,
   server_name: 'wiki',
   server_version: '2.1.0',
   protocol_version: '2025-06-18',
   tool_count: 4,
   resource_count: 1,
   prompt_count: 2,
-  support: {},
-  created_at: null,
-  updated_at: null,
   enabled: true,
 };
 
@@ -97,12 +90,10 @@ describe('McpConnectionsSection', () => {
   it('resumes an existing pending connection without adding a second card', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.mocked(previewMcpImport).mockResolvedValue({
-      dialect: 'json',
       rejected: [],
       drafts: [
         {
           label: connection.label,
-          transport: 'streamable-http',
           location: 'remote',
           url: connection.url,
           argv: [],
@@ -116,18 +107,11 @@ describe('McpConnectionsSection', () => {
       ],
     });
     vi.mocked(saveMcpImport).mockResolvedValue({
-      dialect: 'json',
       rejected: [],
-      drafts: [],
       saved: [connection],
     });
-    let finish!: (value: { needs_client_id: boolean; message: string }) => void;
-    mockedAuthorize.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
+    const finish = held<{ needs_client_id: boolean; message: string }>();
+    mockedAuthorize.mockReturnValue(finish.promise);
     render(<McpConnectionsSection />);
     await screen.findByText(connection.label);
     fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
@@ -137,12 +121,12 @@ describe('McpConnectionsSection', () => {
     });
     await skipPreviewDebounce();
     fireEvent.click(await screen.findByRole('button', { name: 'Add 1 server' }));
-    await waitFor(() => expect(mockedAuthorize).toHaveBeenCalledWith(connection.id, undefined));
+    await waitFor(() =>
+      expect(mockedAuthorize).toHaveBeenCalledWith(connection.id, undefined, undefined),
+    );
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getAllByText(connection.label)).toHaveLength(1);
-    await act(async () => {
-      finish({ needs_client_id: true, message: 'Enter client ID' });
-    });
+    await finish.answer({ needs_client_id: true, message: 'Enter client ID' });
   });
 
   it('refreshes a connected server and reports discovered tools', async () => {
@@ -171,7 +155,6 @@ describe('McpConnectionsSection', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(
       'Team wiki connected. 6 tools · 1 resource · 2 prompts.',
     );
-    // A test records its outcome on the connection, so the list is read again.
     expect(mockedList).toHaveBeenCalledTimes(2);
   });
 
@@ -198,7 +181,9 @@ describe('McpConnectionsSection', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 
-    await waitFor(() => expect(mockedAuthorize).toHaveBeenLastCalledWith(3, 'client-abc'));
+    await waitFor(() =>
+      expect(mockedAuthorize).toHaveBeenLastCalledWith(3, 'client-abc', undefined),
+    );
     expect(await screen.findByRole('status')).toHaveTextContent('authorized');
   });
 
@@ -282,7 +267,7 @@ describe('McpConnectionsSection', () => {
     });
     render(<McpConnectionsSection />);
     fireEvent.click(await screen.findByRole('button', { name: 'Sign in with GitHub' }));
-    await waitFor(() => expect(mockedAuthorize).toHaveBeenCalledWith(3, undefined));
+    await waitFor(() => expect(mockedAuthorize).toHaveBeenCalledWith(3, undefined, undefined));
     expect(screen.queryByLabelText('OAuth client ID')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('OAuth client secret')).not.toBeInTheDocument();
   });
@@ -299,7 +284,6 @@ describe('McpConnectionsSection', () => {
   });
 
   it('says what failed when its error came with no words of its own', async () => {
-    // An error body without a message: shown as its text, it showed nothing.
     mockedDisconnect.mockRejectedValue(new APIError('UNKNOWN_ERROR', '', 500));
 
     render(<McpConnectionsSection />);
@@ -321,7 +305,6 @@ describe('McpConnectionsSection', () => {
     expect(screen.getByText('Sign-in required')).toBeInTheDocument();
     expect(screen.getByText('https://wiki.example.com/mcp')).toBeInTheDocument();
     expect(screen.getByText('the server rejected the credential')).toBeInTheDocument();
-    // Its details stay closed until asked for.
     const details = screen.getByRole('button', { name: 'Server details: Team wiki' });
     expect(details).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('wiki 2.1.0')).not.toBeInTheDocument();
@@ -388,7 +371,7 @@ describe('McpConnectionsSection', () => {
     expect(enableMcpOAuth).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     await waitFor(() => expect(enableMcpOAuth).toHaveBeenCalledWith(pasted));
-    expect(mockedAuthorize).toHaveBeenCalledWith(3, undefined);
+    expect(mockedAuthorize).toHaveBeenCalledWith(3, undefined, undefined);
   });
 
   it.each([false, true])(
@@ -401,12 +384,10 @@ describe('McpConnectionsSection', () => {
         templates: [],
       });
       vi.mocked(previewMcpImport).mockResolvedValue({
-        dialect: 'json',
         rejected: [],
         drafts: [
           {
             label: 'Team wiki',
-            transport: 'streamable-http',
             location: 'remote',
             url: connection.url,
             argv: [],
@@ -420,9 +401,7 @@ describe('McpConnectionsSection', () => {
         ],
       });
       vi.mocked(saveMcpImport).mockResolvedValue({
-        dialect: 'json',
         rejected: [],
-        drafts: [],
         saved: [saved],
       });
       mockedTest.mockResolvedValue(
@@ -434,7 +413,6 @@ describe('McpConnectionsSection', () => {
       vi.mocked(enableMcpOAuth).mockResolvedValue({ ...saved, auth_kind: 'oauth' });
       render(<McpConnectionsSection />);
       await waitFor(() => expect(screen.getByRole('button', { name: 'Add server' })).toBeEnabled());
-      // JSON configuration is a tab of the one add dialog.
       fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
       fireEvent.click(screen.getByRole('button', { name: 'JSON configuration' }));
       fireEvent.change(screen.getByLabelText('MCP configuration'), {
@@ -444,7 +422,7 @@ describe('McpConnectionsSection', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Add 1 server' }));
       if (needsOAuth) {
         await waitFor(() => expect(enableMcpOAuth).toHaveBeenCalledWith(saved));
-        expect(mockedAuthorize).toHaveBeenCalledWith(3, undefined);
+        expect(mockedAuthorize).toHaveBeenCalledWith(3, undefined, undefined);
       } else {
         expect(await screen.findByText('Team wiki connected. 4 tools.')).toBeInTheDocument();
       }
@@ -503,14 +481,8 @@ describe('a server at work keeps focus on the control pressed, and ignores a sec
     });
     render(<McpConnectionsSection />);
     const toggle = await screen.findByRole('switch', { name: 'Enable Team wiki' });
-    toggle.focus();
-    fireEvent.click(toggle);
-    // Disabled, the switch would lose focus to the page while the change is saved.
-    expect(toggle).toHaveAttribute('aria-disabled', 'true');
-    expect(toggle).toBeEnabled();
-    expect(toggle).toHaveFocus();
-    fireEvent.click(toggle);
-    expect(setMcpConnectionEnabled).toHaveBeenCalledTimes(1);
+    press(toggle);
+    expectWaiting(toggle, setMcpConnectionEnabled);
     await act(async () => saved());
     await waitFor(() => expect(toggle).not.toBeChecked());
     expect(toggle).not.toHaveAttribute('aria-disabled');
@@ -519,23 +491,14 @@ describe('a server at work keeps focus on the control pressed, and ignores a sec
 
   it('on Refresh tools', async () => {
     mockedList.mockResolvedValue({ connections: [active], templates: [] });
-    let checked!: (result: unknown) => void;
-    mockedTest.mockReturnValue(
-      new Promise((resolve) => {
-        checked = resolve;
-      }),
-    );
+    const checked = held<unknown>();
+    mockedTest.mockReturnValue(checked.promise);
     render(<McpConnectionsSection />);
     const refresh = await screen.findByRole('button', { name: 'Refresh tools' });
-    refresh.focus();
-    fireEvent.click(refresh);
+    press(refresh);
     expect(refresh).toHaveTextContent('Connecting…');
-    expect(refresh).toHaveAttribute('aria-disabled', 'true');
-    expect(refresh).toBeEnabled();
-    expect(refresh).toHaveFocus();
-    fireEvent.click(refresh);
-    expect(mockedTest).toHaveBeenCalledTimes(1);
-    await act(async () => checked({ ok: true, tool_count: 4, resource_count: 0, prompt_count: 0 }));
+    expectWaiting(refresh, mockedTest);
+    await checked.answer({ ok: true, tool_count: 4, resource_count: 0, prompt_count: 0 });
     await waitFor(() => expect(refresh).toHaveTextContent('Refresh tools'));
     expect(refresh).toHaveAttribute('aria-disabled', 'false');
     expect(refresh).toHaveFocus();

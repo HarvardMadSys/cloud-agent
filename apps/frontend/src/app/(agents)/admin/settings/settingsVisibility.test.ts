@@ -108,7 +108,6 @@ describe('provider-aware setting visibility', () => {
     expect(inactiveSettingGovernor('accounts.tencent_secret_id', read)).toBe(
       'accounts.email_provider',
     );
-    // Phone sign-in is off, so its switch comes before its provider.
     expect(inactiveSettingGovernor('accounts.tencent_sms_app_id', read)).toBe(
       'accounts.sms_enabled',
     );

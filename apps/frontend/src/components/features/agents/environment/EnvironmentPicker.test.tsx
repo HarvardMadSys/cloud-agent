@@ -6,6 +6,7 @@ import { listEnvironments } from '@/lib/api/environments';
 import { EnvironmentPicker } from './EnvironmentPicker';
 import { VariableEditor, variableEdits } from './VariableEditor';
 import { chooseOption } from '@/components/ui/__tests__/select';
+import { globalEnvironment, savedEnvironment } from '@/test/environments';
 vi.mock('@/components/providers', () => ({ useT: () => (key: string) => key }));
 vi.mock('@/lib/api/environments', () => ({ listEnvironments: vi.fn() }));
 vi.mock('./EnvironmentDialog', () => ({
@@ -17,30 +18,11 @@ vi.mock('./EnvironmentDialog', () => ({
     </div>
   ),
 }));
-const globals = {
-  id: 'global',
-  repo: null,
-  name: 'Global',
-  revision: 2,
-  variables: [],
-  setup_script: '',
-  start_script: '',
-  verify_script: '',
-  actions: [],
-};
+const globals = globalEnvironment({ id: 'global', revision: 2 });
 beforeEach(() => {
   vi.mocked(listEnvironments).mockResolvedValue({
     globals,
-    environments: [
-      {
-        ...globals,
-        id: 'env',
-        repo: 'org/repo',
-        name: 'Development',
-        revision: 4,
-        is_default: true,
-      },
-    ],
+    environments: [savedEnvironment({ revision: 4, is_default: true })],
   });
 });
 afterEach(() => {
@@ -107,7 +89,6 @@ it('keeps a saved Secret blank and requires an explicit replacement when changin
     />,
   );
   expect(screen.getByLabelText('environment.value TOKEN')).toHaveValue('');
-  // A saved name is shown, not offered for editing.
   expect(screen.queryByLabelText('environment.variableName')).toBeNull();
   expect(screen.getByText('TOKEN')).toBeInTheDocument();
   chooseOption(screen.getByLabelText('environment.type TOKEN'), 'environment.ordinary');

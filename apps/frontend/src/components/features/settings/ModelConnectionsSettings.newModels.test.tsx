@@ -7,13 +7,10 @@ import { useNewModels } from '@/components/features/agents/composer/useNewModels
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import * as api from '@/lib/api/modelConnections';
 import { agentConfig } from '@/test/connectionConfig';
-import { connectionList } from '@/test/modelConnections';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 import { DISMISSED_KEPT_MODELS } from './newModels';
-
-// The new models in Settings → Models: marked New where the composer's run
-// settings chip shows its dot for them, and the place the panel's link lands.
-// The calls are mocked; the rest is real.
+import { held } from '@/test/heldRequest';
+import { connectionList, modelConnection } from '@/test/modelConnections';
 
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
@@ -22,19 +19,14 @@ vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
 }));
 
 function connection(key: string, name: string): api.ModelConnection {
-  return {
+  return modelConnection({
     id: `mconn_${key.repeat(32)}`,
     name,
     base_url: 'https://models.example/v1',
     models: [`${key}-listed`],
-    enabled: true,
-    has_api_key: true,
-    runtimes: ['codex'],
-    model_status: [],
-    created_at: '2026-10-27T00:00:00Z',
     updated_at: '2026-10-27T00:00:00Z',
     relayed: true,
-  };
+  });
 }
 
 const first = connection('a', 'Example Inference');
@@ -70,7 +62,6 @@ function rows(group: HTMLElement) {
     .map((row) => [...row.querySelectorAll('span')].map((part) => part.textContent).join(' '));
 }
 
-/** What the page scrolled into view, in order. */
 const scrolled: Element[] = [];
 
 /** Sets the address's fragment, once the `hashchange` it queues has fired. */
@@ -106,11 +97,9 @@ describe('new models in Settings → Models', () => {
       name: 'Also available on Example Inference',
     });
     expect(rows(group)).toEqual(['kept-b New', 'kept-c']);
-    // Both still offered here, with what adding costs.
     expect(within(group).getByRole('button', { name: 'Add kept-b' })).toBeEnabled();
     expect(within(group).getByRole('button', { name: 'Add kept-c' })).toBeEnabled();
     expect(group).toHaveTextContent('your provider may bill those few requests');
-    // The chip's dot is for the one model marked New.
     await waitFor(() =>
       expect(
         screen.getByRole('button', { name: 'Agent, model and reasoning' }),
@@ -119,12 +108,8 @@ describe('new models in Settings → Models', () => {
   });
 
   it('are where the composer’s link lands: the section opens, then the first new ones come into view', async () => {
-    let answer!: (offers: api.KeptModelOffer[]) => void;
-    vi.mocked(api.listKeptModels).mockReturnValue(
-      new Promise((resolve) => {
-        answer = resolve;
-      }),
-    );
+    const answer = held<api.KeptModelOffer[]>();
+    vi.mocked(api.listKeptModels).mockReturnValue(answer.promise);
     // The first card's offer is set aside; the second card's is new.
     localStorage.setItem(DISMISSED_KEPT_MODELS, JSON.stringify(['kept-b']));
     vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([first, second]));
@@ -138,12 +123,11 @@ describe('new models in Settings → Models', () => {
     expect(scrolled).toEqual([section]);
     await screen.findByRole('article', { name: second.name });
 
-    await act(async () => answer([offer(first, ['kept-b']), offer(second, ['kept-d'])]));
+    await answer.answer([offer(first, ['kept-b']), offer(second, ['kept-d'])]);
 
     const landed = screen.getByRole('group', { name: 'Also available on Second Inference' });
     expect(scrolled).toEqual([section, landed]);
     expect(rows(landed)).toEqual(['kept-d New']);
-    // Once: what is drawn later does not move the page again.
     vi.mocked(api.listKeptModels).mockResolvedValue([offer(second, ['kept-d', 'kept-e'])]);
     act(() => window.dispatchEvent(new Event('agents.model-connections.changed')));
     await screen.findByRole('button', { name: 'Add kept-e' });
@@ -151,19 +135,15 @@ describe('new models in Settings → Models', () => {
   });
 
   it('do not move the page once the owner has scrolled while the offers were read', async () => {
-    let answer!: (offers: api.KeptModelOffer[]) => void;
-    vi.mocked(api.listKeptModels).mockReturnValue(
-      new Promise((resolve) => {
-        answer = resolve;
-      }),
-    );
+    const answer = held<api.KeptModelOffer[]>();
+    vi.mocked(api.listKeptModels).mockReturnValue(answer.promise);
     await goTo('#settings-new-models');
     renderSettings();
     await screen.findByRole('article', { name: first.name });
     await waitFor(() => expect(api.listKeptModels).toHaveBeenCalled());
 
     fireEvent.wheel(window);
-    await act(async () => answer([offer(first, ['kept-b'])]));
+    await answer.answer([offer(first, ['kept-b'])]);
 
     expect(
       await screen.findByRole('group', { name: 'Also available on Example Inference' }),

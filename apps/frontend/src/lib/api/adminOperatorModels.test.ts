@@ -20,7 +20,6 @@ const ID = 'oconn_0123456789abcdef0123456789abcdef';
 const ROOT = '/admin/agent/operator-model-connections';
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
-/** Every request is answered with `body`; a response's body can be read only once. */
 function answer(body: unknown, status = 200) {
   return vi
     .spyOn(client, 'fetchWithAuth')
@@ -62,14 +61,14 @@ describe('admin provided-model connections client', () => {
       api_key: 'sk-test',
     };
     await createOperatorModelConnection(input);
-    expect(fetch).toHaveBeenLastCalledWith(expect.any(String), ROOT, {
+    expect(fetch).toHaveBeenLastCalledWith(ROOT, {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify(input),
     });
 
     await updateOperatorModelConnection(ID, { enabled: true });
-    expect(fetch).toHaveBeenLastCalledWith(expect.any(String), `${ROOT}/${ID}`, {
+    expect(fetch).toHaveBeenLastCalledWith(`${ROOT}/${ID}`, {
       method: 'PATCH',
       headers: JSON_HEADERS,
       body: JSON.stringify({ enabled: true }),
@@ -79,7 +78,7 @@ describe('admin provided-model connections client', () => {
   it('reads the provider’s models again with the stored key', async () => {
     const fetch = answer({ id: ID });
     await refreshOperatorModels(ID);
-    expect(fetch).toHaveBeenLastCalledWith(expect.any(String), `${ROOT}/${ID}/refresh-models`, {
+    expect(fetch).toHaveBeenLastCalledWith(`${ROOT}/${ID}/refresh-models`, {
       method: 'POST',
     });
 
@@ -100,7 +99,7 @@ describe('admin provided-model connections client', () => {
   it('deletes a connection, and reports a refusal', async () => {
     const fetch = answer(null, 204);
     await expect(deleteOperatorModelConnection(ID)).resolves.toBeUndefined();
-    expect(fetch).toHaveBeenLastCalledWith(expect.any(String), `${ROOT}/${ID}`, {
+    expect(fetch).toHaveBeenLastCalledWith(`${ROOT}/${ID}`, {
       method: 'DELETE',
     });
 

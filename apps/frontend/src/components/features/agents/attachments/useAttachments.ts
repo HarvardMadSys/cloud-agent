@@ -8,14 +8,7 @@ import { deleteAttachment, uploadAttachment } from '@/lib/api/attachments';
 import { getErrorMessage } from '@/lib/utils/errors';
 import type { Translator } from '@/lib/i18n/translate';
 
-/**
- * One picked file's life in the composer.
- *
- * A rejected entry stays in the list rather than being dropped silently: the
- * user picked it, so the answer to "where did my file go" has to be on screen,
- * next to the file, with the reason. It contributes nothing to the totals and
- * is never sent.
- */
+/** One picked file. A rejected one stays in the list with its reason and is never sent. */
 export interface AttachmentEntry {
   key: string;
   path: string;
@@ -23,35 +16,14 @@ export interface AttachmentEntry {
   status: 'uploading' | 'ready' | 'rejected';
   id?: number;
   error?: string;
-  /**
-   * A local object URL for an image the user just handed us, so the composer
-   * can show the picture instead of its file name. It survives the upload —
-   * the staged bytes come back only through an authenticated request, and a
-   * thumbnail should not need one. Revoked with the entry.
-   */
+  /** A local object URL for a picked image, revoked with the entry. */
   previewUrl?: string;
 }
 
-/** Counts and bytes that a new file has to fit into. */
-function accepted(entries: AttachmentEntry[]): AttachmentEntry[] {
-  return entries.filter((entry) => entry.status !== 'rejected');
-}
-
-/**
- * A local URL for an image the user just handed us.
- *
- * Reading the file back for a data URL would copy megabytes onto the JS heap
- * for every pasted screenshot; an object URL is a handle to bytes the browser
- * already holds. `URL.createObjectURL` is absent outside a browser and in some
- * test environments, and a missing preview is only a cosmetic loss, so the
- * composer then falls back to its file chip.
- */
+/** A local URL for an image; none leaves the file chip. */
 function previewUrlFor(file: File, path: string): string | undefined {
-  if (!file.type.startsWith('image/')) return undefined;
-  // A file inside a picked folder is drawn as that folder's chip, never as a
-  // picture, so a folder of screenshots must not hold a handle per file.
-  if (path.includes('/')) return undefined;
-  if (typeof URL.createObjectURL !== 'function') return undefined;
+  // A file in a folder is drawn as the folder's chip, so it must not hold a handle of its own.
+  if (!file.type.startsWith('image/') || path.includes('/')) return undefined;
   try {
     return URL.createObjectURL(file);
   } catch {
@@ -60,32 +32,20 @@ function previewUrlFor(file: File, path: string): string | undefined {
 }
 
 function revokePreview(url: string | undefined): void {
-  if (!url) return;
-  try {
-    URL.revokeObjectURL?.(url);
-  } catch {
-    // An already-revoked or otherwise unusable URL costs nothing to ignore.
-  }
+  if (url) URL.revokeObjectURL?.(url);
 }
 
 /**
- * The composer's attachments, checked against `limits` as they are picked.
- *
- * `limits` is what /config advertises, undefined until it answers. Until then
- * a pick is checked for a safe path only, and the control plane, which checks
- * every bound again, refuses what does not fit.
+ * The composer's attachments, checked against `limits` (from /config) as they are picked. Until it
+ * answers only the path is checked, and the control plane refuses what does not fit.
  */
 export function useAttachments(t: Translator, limits: AttachmentLimits | undefined) {
   const [entries, setEntries] = useState<AttachmentEntry[]>([]);
   const nextKey = useRef(0);
-  // Admission is decided against a running tally rather than against `entries`,
-  // because a multi-file pick queues its uploads before any of them has landed
-  // in state — reading state per file would admit every file in one selection
-  // and only then notice the total was blown.
+  // A running tally rather than `entries`: a multi-file pick is admitted before any of it is in
+  // state.
   const tally = useRef({ count: 0, bytes: 0 });
-  // Own reservations outside React state so remove/reset and a late upload
-  // completion cannot release the same slot twice. State updaters stay pure,
-  // even when React replays them in StrictMode.
+  // Outside React state, so that a removal and a late upload cannot release the same slot twice.
   const reservations = useRef(
     new Map<string, { size: number; id?: number; previewUrl?: string }>(),
   );
@@ -99,8 +59,6 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
     return reservation;
   }, []);
   // Submissions naming these uploads, and the uploads one of them delivered.
-  // An accepted upload belongs to the task or message it went with; one that
-  // never went anywhere is the user's to discard, and leaving discards it.
   const sending = useRef(new Set<Promise<unknown>>());
   const claimed = useRef(new Set<number>());
   const unsent = useCallback(
@@ -111,13 +69,11 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
     [],
   );
 
-  // A staged upload counts against its owner's quota until it is sent or
-  // deleted, and nothing else on screen will ever offer it again: a composer
-  // left behind would otherwise hold its files' bytes, unseen, for a day.
+  // A staged upload counts against its owner's quota until it is sent or deleted, so leaving the
+  // composer discards what was never sent.
   useEffect(() => {
     const onPageHide = (event: PageTransitionEvent) => {
-      // A page kept for Back returns with these files on screen. A request
-      // still in flight may name them, and cannot be waited for here.
+      // A page kept for Back returns with these files on screen; a request in flight may name them.
       if (event.persisted || sending.current.size) return;
       for (const id of unsent()) void deleteAttachment(id, { keepalive: true }).catch(() => {});
     };
@@ -132,8 +88,7 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
       for (const reservation of held.values()) revokePreview(reservation.previewUrl);
       held.clear();
       tally.current = { count: 0, bytes: 0 };
-      // Deleting a file a submission in flight names would fail that
-      // submission, so wait for its answer; it may have delivered them.
+      // Deleting a file that a submission in flight names would fail it, so wait for its answer.
       void Promise.allSettled([...pending]).then(() => {
         for (const id of ids) {
           if (!delivered.has(id)) void deleteAttachment(id).catch(() => {});
@@ -165,16 +120,12 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
         const key = `a${nextKey.current++}`;
         const path = uploadPathFor(file);
         const entry: AttachmentEntry = { key, path, size: file.size, status: 'uploading' };
-        // A rejected file gets no preview: nothing will carry it anywhere, and
-        // the reason is what the user has to read.
         const reject = (error: string) => queued.push({ ...entry, status: 'rejected', error });
         if (!isSafeUploadPath(path, limits?.max_path_length ?? Infinity)) {
           reject(t('attach.errorPath'));
           continue;
         }
-        // The server stores no empty file. Sent anyway, it was refused by the
-        // request's validation and the chip showed that error instead of the
-        // reason; a dropped folder's empty __init__.py or .gitkeep hit it.
+        // The server stores no empty file and refuses the request without naming the reason.
         if (file.size === 0) {
           reject(t('attach.errorEmpty'));
           continue;
@@ -210,12 +161,8 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
             );
           })
           .catch((cause: unknown) => {
-            // The server refused it after all, so give the slot back — the
-            // tally has to describe what is actually attached, or the next
-            // pick is admitted against bytes nobody is holding.
+            // Give the slot back, so that the next pick is admitted against what is held.
             if (!release(key)) return;
-            // `release` revoked this entry's preview with the slot; drop the
-            // dead URL so nothing tries to draw it.
             const refused = {
               previewUrl: undefined,
               status: 'rejected' as const,
@@ -242,8 +189,7 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
   const remove = useCallback(
     (key: string) => {
       const going = release(key);
-      // Best effort: a staged upload nobody claims is collected by the control
-      // plane anyway, so a failed delete costs nothing the user can see.
+      // Best effort: the control plane collects a staged upload that nobody claims.
       if (going?.id !== undefined) void deleteAttachment(going.id).catch(() => {});
       setEntries((old) => old.filter((entry) => entry.key !== key));
     },
@@ -257,7 +203,7 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
     setEntries([]);
   }, []);
 
-  const live = accepted(entries);
+  const live = entries.filter((entry) => entry.status !== 'rejected');
   return {
     entries,
     add,
@@ -268,7 +214,5 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
     /** What the create request sends. Empty until every upload has landed. */
     ids: live.flatMap((entry) => (entry.id === undefined ? [] : [entry.id])),
     uploading: live.some((entry) => entry.status === 'uploading'),
-    count: live.length,
-    totalBytes: live.reduce((sum, entry) => sum + entry.size, 0),
   };
 }

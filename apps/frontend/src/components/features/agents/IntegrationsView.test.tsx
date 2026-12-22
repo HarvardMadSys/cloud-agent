@@ -22,7 +22,7 @@ import { ModelsSettingsView } from '../settings/ModelsSettingsView';
 import { MySettingsView } from '../settings/MySettingsView';
 import { PluginsSettingsView } from '../settings/PluginsSettingsView';
 import EnvironmentsPage from '@/app/(agents)/settings/environments/page';
-import { SshConnectionsView } from '../settings/SshConnectionsView';
+import { SshServersSection } from '@/components/features/agents/ssh/SshServersSection';
 import type { AgentIntegrationProviderApi, AgentIntegrationsApi } from '@/lib/api/agents';
 
 vi.mock('@/components/features/agents/environment/EnvironmentManager', () => ({
@@ -107,8 +107,7 @@ const mockedListMcpConnections = listMcpConnections as unknown as ReturnType<typ
 const COMPANION = 'data:image/svg+xml;base64,Zml4ZWQ=';
 
 const insights: WorkInsights = {
-  focus_areas: [],
-  avatar: { data_url: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=', style: 'illustrated' },
+  avatar: { data_url: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' },
   suggestions: [
     {
       id: 'suggestion-1',
@@ -128,15 +127,9 @@ const memory: AgentMemoryScope = {
       id: 'preference-1',
       repo: null,
       content: 'Use small pull requests.',
-      description: 'Use small pull requests.',
-      status: 'active',
       origin: 'agent',
-      source_job_ids: ['job_memory_source'],
       version: 0,
-      created_at: '2026-10-14T00:00:00Z',
-      updated_at: '2026-10-14T00:00:00Z',
       last_used_at: null,
-      archived_at: null,
     },
   ],
   archived: [],
@@ -151,10 +144,7 @@ const integrations: AgentIntegrationsApi = {
       connect_url: 'https://github.com/apps/example/installations/new?state=signed',
       capabilities: ['repository:read', 'pull_request:write'],
       accounts: [{ id: 'gh-42', label: 'HarvardMadSys' }],
-      repositories: [
-        { id: 'one', name: 'HarvardMadSys/one' },
-        { id: 'two', name: 'HarvardMadSys/two' },
-      ],
+      repositories: [{}, {}],
     },
     {
       provider: 'gitlab',
@@ -293,7 +283,7 @@ describe('IntegrationsView', () => {
   });
   it('gives SSH connections a page of their own that loads only SSH servers', async () => {
     vi.mocked(listSshServers).mockResolvedValue({ configured: true, servers: [] });
-    render(<SshConnectionsView />);
+    render(<SshServersSection />);
     expect(screen.getByRole('heading', { level: 1, name: 'SSH connections' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'SSH connections' })).toBeInTheDocument();
     await waitFor(() => expect(listSshServers).toHaveBeenCalled());

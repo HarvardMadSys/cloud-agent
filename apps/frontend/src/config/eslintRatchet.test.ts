@@ -1,12 +1,6 @@
-// `eslint-ratchet.json` raises the complexity and size limits for files that
-// were already over them (#771). ESLint ignores an entry that matches no file,
-// so an entry left behind by a deleted or renamed file would quietly lend its
-// higher limit to the next file created at that path.
-//
-// ESLint only fails a file that is over its entry. An entry above its file's
-// value would leave room for the file to grow back, so each entry is also
-// checked against its file: it must equal the file's value, and it is removed
-// once the file is back within the default.
+// ESLint ignores an entry that matches no file, so one left behind would lend its limit to the next
+// file at that path, and an entry above its file's value would leave room to grow back. So each
+// entry must equal its file's value, and goes once the file is within the default.
 
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -39,7 +33,7 @@ interface LintResult {
   messages: Array<{ ruleId: string | null; message: string }>;
 }
 
-// ESLint 8 ships no type declarations, so this types the one class the test uses.
+// ESLint 8 ships no type declarations.
 const { ESLint } = createRequire(resolve(FRONTEND, 'package.json'))('eslint') as {
   ESLint: new (options: object) => { lintFiles(files: string[]): Promise<LintResult[]> };
 };
@@ -53,7 +47,6 @@ function isGlob(pattern: string): boolean {
   return pattern.includes('*');
 }
 
-/** The files an entry names, without its globs. */
 function namedFiles(override: Override): string[] {
   return (
     override.files
@@ -72,12 +65,7 @@ function limit(limits: Limits, rule: Rule): number | undefined {
   return typeof option === 'number' ? option : option.max;
 }
 
-/**
- * Each file's highest function complexity and its line count, as ESLint
- * measures them. Only these two rules run, each with a limit of 0, so ESLint
- * reports every function and every file with its value. The parser and its
- * options are the ones `.eslintrc.json` sets.
- */
+/** Highest function complexity and line count, which ESLint reports for a limit of 0. */
 async function measure(files: string[]): Promise<Map<string, Record<Rule, number>>> {
   const eslintrc = JSON.parse(readFileSync(resolve(FRONTEND, '.eslintrc.json'), 'utf8')) as {
     parser: string;
@@ -125,8 +113,7 @@ describe('eslint-ratchet.json', () => {
     expect(named.filter((path) => !existsSync(resolve(FRONTEND, path)))).toEqual([]);
   });
 
-  // The test below measures named files only. The test-file exemption may use a
-  // glob because it turns complexity off.
+  // The test-file exemption may use a glob because it turns complexity off.
   it('raises a limit only for files it names one by one', () => {
     const globLimits = ratchet.overrides.flatMap((override) =>
       RULES.flatMap((rule) => {
@@ -147,8 +134,6 @@ describe('eslint-ratchet.json', () => {
     expect(globLimits).toEqual([]);
   });
 
-  // ESLint parses each listed file. That takes a few seconds, longer on a busy
-  // CI host, so this test has more time than the suite's default.
   it('lists each file at its real value, and only while it is over the default', async () => {
     const entries = ratchet.overrides.flatMap((override) =>
       RULES.flatMap((rule) => {
@@ -156,7 +141,6 @@ describe('eslint-ratchet.json', () => {
         if (listed === undefined) {
           return [];
         }
-        // The test above reports a missing file.
         return namedFiles(override)
           .filter((file) => existsSync(resolve(FRONTEND, file)))
           .map((file) => ({ file, rule, listed }));

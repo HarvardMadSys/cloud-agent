@@ -1,11 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './network-change';
 
-// Admin → Users in the production build: the old Accounts address lands on it,
-// it is the first admin section, its quick views write the address bar, an
-// account opens at an address of its own with what it connected, and on a
-// phone the table scrolls inside its own box rather than the page.
-
 const lead = {
   id: '01LEAD',
   email: 'lead@example.test',
@@ -46,8 +41,6 @@ const applicant = {
   teams: [],
 };
 
-// What the lead connected: a long Base URL and a key fingerprint, which must
-// wrap rather than widen the page.
 const leadCredentials = [
   {
     kind: 'model_key',
@@ -119,10 +112,6 @@ async function asAdministrator(page: Page, listed: URL[]) {
   );
 }
 
-test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-
 test('Users follows the Overview in the admin sections, and its filter survives a reload', async ({
   page,
 }) => {
@@ -147,7 +136,6 @@ test('Users follows the Overview in the admin sections, and its filter survives 
   await expect(page.getByText('lead@example.test')).toHaveCount(0);
   expect(listed.at(-1)?.searchParams.get('status')).toBe('pending');
 
-  // A reload keeps the view it was on.
   await page.reload();
   await expect(
     page.getByRole('group', { name: 'Account counts' }).getByRole('button', { name: /Waiting/ }),
@@ -161,7 +149,6 @@ test('an account opens at an address of its own from its name', async ({ page })
   await expect(page).toHaveURL(/\/admin\/users\/01LEAD$/);
   await expect(page.getByText('lead@example.test · 01LEAD')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Review lead@example.test' })).toBeVisible();
-  // A reload, as a shared link would, opens the same account.
   await page.reload();
   await expect(page.getByText('Last active', { exact: true })).toBeVisible();
   await expect(page.getByText('11/19/2026')).toBeVisible();
@@ -174,7 +161,6 @@ test("an account's page goes back to the view it was opened from", async ({ page
   await page.goto('/admin/users?q=Grace');
   await page.getByRole('link', { name: 'Grace Hopper' }).click();
   await expect(page).toHaveURL(/\/admin\/users\/01LEAD\?from=q%3DGrace$/);
-  // The definition of Last active is text on the page, for touch and keyboard too.
   await expect(page.getByText(/^Last active: When this account last signed in/)).toBeVisible();
   await page.reload();
   await page.getByRole('link', { name: 'Back to users' }).click();
@@ -205,7 +191,6 @@ test("an account's page lists what it connected, without widening the page", asy
 test.describe('beside the task list at 1,084px', () => {
   test.use({ viewport: { width: 1084, height: 685 } });
 
-  /** The header text the scroll button covers where the card shows it, which should be none. */
   const covered = (page: Page) =>
     page.evaluate(() => {
       const button = document
@@ -245,14 +230,12 @@ test.describe('beside the task list at 1,084px', () => {
     expect(await inView()).toBe(false);
     const fade = page.getByTestId('more-columns-fade');
     await expect(fade).toBeVisible();
-    // The button's strip carries the header row on: as tall, and level with it.
     const head = (await page.locator('thead').boundingBox())!;
     const strip = (await page.getByTestId('columns-strip').boundingBox())!;
     expect(Math.abs(strip.y - head.y)).toBeLessThanOrEqual(1);
     expect(Math.abs(strip.height - head.height)).toBeLessThanOrEqual(1);
     expect(await covered(page)).toEqual([]);
 
-    // Halfway, headers pass the end of the card, and none goes under the button.
     await scroller.evaluate((element) => {
       element.scrollLeft = (element.scrollWidth - element.clientWidth) / 2;
     });
@@ -275,11 +258,9 @@ test.describe('beside the task list at 1,084px', () => {
     const views = page.getByRole('group', { name: 'Account counts' });
     const state = page.getByRole('combobox', { name: 'Account state' });
     await expect(state).toHaveText('Any state');
-    // On the same line as the views, inside the card.
     const first = (await views.getByRole('button').first().boundingBox())!;
     const box = (await state.boundingBox())!;
     expect(Math.abs(box.y + box.height / 2 - (first.y + first.height / 2))).toBeLessThanOrEqual(1);
-    // The table's scroller with the button's strip beside it spans the card.
     const card = (await page.locator('table').locator('xpath=../../..').boundingBox())!;
     expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width);
 
@@ -290,7 +271,6 @@ test.describe('beside the task list at 1,084px', () => {
     await expect(state).toHaveText('Suspended');
     await expect(views.getByRole('button', { pressed: true })).toHaveCount(0);
 
-    // An address from before keeps what it asked for.
     await page.goto('/admin/users?status=revoked');
     await expect(page.getByRole('combobox', { name: 'Application status' })).toHaveText(
       'Access withdrawn',
@@ -312,7 +292,6 @@ test.describe('on a phone', () => {
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(overflow).toBeLessThanOrEqual(0);
-    // The long Base URL and the fingerprint wrap inside the card.
     const card = (await connected.boundingBox())!;
     for (const text of [/^https:\/\/inference\.compiler-lab/, /^SHA256:q1w2e3/]) {
       const line = (await connected.getByText(text).boundingBox())!;
@@ -347,7 +326,6 @@ test.describe('on a phone', () => {
     await scroller.evaluate((element) => {
       element.scrollLeft = element.scrollWidth;
     });
-    // The chevron is a real button: the keyboard opens the row as a click does.
     const toggle = page.getByRole('button', { name: 'Details for applicant@example.test' });
     await toggle.focus();
     await page.keyboard.press('Enter');
@@ -416,7 +394,6 @@ test.describe('on a phone', () => {
     const link = panel.getByRole('link', {
       name: 'a-long-sign-in-address-for-the-lead@example.test',
     });
-    // The address is cut short inside the open account rather than widening it.
     const fit = await link.evaluate((element) => {
       const scroller = document.querySelector('table')!.parentElement!.getBoundingClientRect();
       const box = element.getBoundingClientRect();

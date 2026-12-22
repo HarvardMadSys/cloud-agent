@@ -1,10 +1,6 @@
 import { redirect } from 'next/navigation';
 
-/**
- * The Servers section is at `/admin/hosts`, its address from before it was
- * named Servers, which existing links use. An administrator who types the
- * section's name lands on it.
- */
+/** The section's address is `/admin/hosts`; this is for an administrator who types its name. */
 export default function AdminServersPage() {
   redirect('/admin/hosts');
 }

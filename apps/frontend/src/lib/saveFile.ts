@@ -1,9 +1,6 @@
 /**
- * Hand a file to the browser's own download.
- *
- * The link is attached while it is clicked, and its object URL released only
- * once the browser has certainly taken the bytes: revoking it straight after
- * the click can fail the download in Firefox and Safari.
+ * The object URL is released late: revoking it straight after the click can fail the download in
+ * Firefox and Safari.
  */
 export function saveFile(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);

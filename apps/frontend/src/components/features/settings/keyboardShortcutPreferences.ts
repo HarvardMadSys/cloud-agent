@@ -14,10 +14,7 @@ export function keyboardShortcutsStorageKey(userId: string): string {
 
 const unchanging = () => () => {};
 
-/**
- * Whether hints should name Command rather than Ctrl. The server cannot tell,
- * so it and hydration say Ctrl; the browser's own answer follows straight after.
- */
+/** Whether hints name Command rather than Ctrl. The server cannot tell, so hydration says Ctrl. */
 export function useApplePlatform(): boolean {
   return useSyncExternalStore(unchanging, isApplePlatform, () => false);
 }

@@ -2,43 +2,17 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useSyncExternalStore } from 'react';
 
 import { getAgentAdminSettings, setAgentAdminSettings } from '@/lib/api/adminSettings';
 import { getRuntimeUpgrades, getRuntimeVersions } from '@/lib/api/adminRuntimeUpgrades';
 import { UpdateControls } from './AgentVersions';
 import AdminSettingsPage from './page';
 import { applicationSnapshot } from './settingsTestFixtures';
+import { followAddressBar } from '../searchParamsTestFixtures';
 
-const search = vi.hoisted(() => {
-  const listeners = new Set<() => void>();
-  return {
-    value: '',
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    read: () => search.value,
-    set(next: string) {
-      search.value = next;
-      for (const listener of listeners) listener();
-    },
-  };
-});
-vi.mock('next/navigation', () => ({
-  useSearchParams: () => new URLSearchParams(useSyncExternalStore(search.subscribe, search.read)),
-}));
-vi.mock('@/components/providers', () => ({
-  useAuth: () => ({
-    state: {
-      user: {
-        id: 'admin-a',
-        role: 'free',
-        agent_access: { allowed: true, permissions: ['agent.use', 'agent.admin'] },
-      },
-    },
-  }),
-}));
+vi.mock('next/navigation', async () =>
+  (await import('../searchParamsTestFixtures')).navigationMock(),
+);
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: vi.fn(),
   setAgentAdminSettings: vi.fn(),
@@ -88,12 +62,7 @@ function registrySnapshot() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  search.value = '';
-  const replace = window.history.replaceState.bind(window.history);
-  vi.spyOn(window.history, 'replaceState').mockImplementation((data, unused, url) => {
-    replace(data, unused, url);
-    search.set(window.location.search);
-  });
+  followAddressBar();
 });
 afterEach(() => {
   cleanup();
@@ -101,7 +70,6 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-/** The registry's input, after opening its group for editing when it is read-only. */
 async function registryField(): Promise<HTMLElement> {
   let field = await screen.findByLabelText(REGISTRY);
   if (!field.matches('input')) {
@@ -134,7 +102,6 @@ describe('the agent package registry', () => {
     const panel = screen.getByRole('tabpanel', { name: 'Agent versions' });
     const registry = within(panel).getByRole('form', { name: 'Package registry' });
     expect(registry).toContainElement(input);
-    // Where versions come from is set once, so it follows the versions themselves.
     const versions = within(panel).getByRole('heading', { name: 'Default versions' });
     expect(
       versions.compareDocumentPosition(registry) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -150,9 +117,9 @@ describe('the agent package registry', () => {
         { runtime_registry_url: 'http://verdaccio:4873' },
         1,
         expect.any(AbortSignal),
+        undefined,
       ),
     );
-    // Whom an update waits for changes with the registry, so it is read again now.
     await waitFor(() => expect(getRuntimeUpgrades).toHaveBeenCalledTimes(2));
   });
 
@@ -169,7 +136,6 @@ describe('the agent package registry', () => {
         {
           runtime: 'codex',
           current_version: '0.145.0',
-          default_version: '0.145.0',
           latest_version: '0.150.0',
           latest_error: null,
           update_available: true,

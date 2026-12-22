@@ -93,7 +93,6 @@ function Harness({
   onSent?: (jobId: string) => void;
   compact?: boolean;
   liveTurn?: { model: string; modelConnectionId?: string | null };
-  /** Hands the test the live queue, to read the server when it chooses. */
   onQueue?: (queue: ReturnType<typeof usePendingMessages>) => void;
 }) {
   const queue = usePendingMessages({
@@ -154,9 +153,7 @@ describe('PendingMessageQueue', () => {
       'apmsg_b',
       'apmsg_c',
     ]);
-    // The count is said once, in the header, for all of them.
     expect(within(region).getByRole('button', { name: '3 pending' })).toBeInTheDocument();
-    // A waiting message is just its text; only the refused one says more.
     expect(within(cards[0]).queryByText(/Not sent|Editing|Sending/)).toBeNull();
     expect(
       within(cards[2]).getByText(/^Not sent · Model 'gone' is not available/),
@@ -184,10 +181,8 @@ describe('PendingMessageQueue', () => {
 
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    // Four rows at a time, where Chat's card shows about seven.
     expect(screen.getByRole('list')).toHaveClass('max-h-32');
 
-    // The reader's choice holds when the card is drawn full width again.
     rerender(<Harness />);
     expect(screen.getByRole('list')).toHaveClass('max-h-60');
     fireEvent.click(toggle);
@@ -212,7 +207,6 @@ describe('PendingMessageQueue', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(within(region).getByText('Not sent')).toBeVisible();
 
-    // Opened, the message says it with its reason, and the header no longer does.
     fireEvent.click(toggle);
     expect(within(region).queryByText('Not sent')).toBeNull();
     expect(within(region).getByText(/^Not sent · Model 'gone' is not available/)).toBeVisible();
@@ -259,7 +253,6 @@ describe('PendingMessageQueue', () => {
     );
     const editor = await within(card).findByRole('textbox', { name: 'Edit queued message' });
     fireEvent.change(editor, { target: { value: 'A: add a regression test first' } });
-    // An IME's Enter commits the word, it does not save.
     fireEvent.keyDown(editor, { key: 'Enter', isComposing: true });
     expect(editPendingMessage).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(editor, { key: 'Enter' });
@@ -337,7 +330,6 @@ describe('PendingMessageQueue', () => {
     const editor = await within(card).findByRole('textbox', { name: 'Edit queued message' });
     fireEvent.change(editor, { target: { value: 'my version' } });
 
-    // Another tab saves the same message, and this page reads it.
     const row = server.pending_messages[0];
     stored({ ...row, prompt: 'from the other tab', state: 'queued', revision: row.revision + 1 });
     await act(async () => {
@@ -357,7 +349,6 @@ describe('PendingMessageQueue', () => {
       'my version',
     );
 
-    // Having seen what won, saving again is a choice to replace it.
     fireEvent.click(within(card).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(within(card).queryByRole('textbox', { name: 'Edit queued message' })).toBeNull(),
@@ -408,7 +399,6 @@ describe('PendingMessageQueue', () => {
     expect(screen.queryByRole('button', { name: 'Add to this run now' })).toBeNull();
     unmount();
 
-    // Still waiting for a host: it is given the message when it starts.
     queueWith([message()], { mid_turn_input_supported: true, latest_job_state: 'queued' });
     const second = render(<Harness />);
     expect(await screen.findByRole('button', { name: 'Add to this run now' })).toBeEnabled();
@@ -445,21 +435,18 @@ describe('PendingMessageQueue', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'Add to this run now' }));
 
     await waitFor(() => expect(sendPendingMessageNow).toHaveBeenCalledWith('athr_1', 'apmsg_a', 1));
-    // It goes in before the model's next tool call, and says so while it waits.
     const tag = await within(card).findByText('Adding');
     expect(tag).toHaveAttribute(
       'title',
       'Goes in before its next tool call; if this run answers first, it starts the next run.',
     );
 
-    // The turn took it: the queue no longer has it.
     server = { ...server, pending_messages: server.pending_messages.slice(1) };
     await act(async () => {
       await queue!.refresh();
     });
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
     expect(screen.getByText('B')).toBeInTheDocument();
-    // It joined the turn: no new turn to follow.
     expect(onSent).not.toHaveBeenCalled();
   });
 
@@ -485,9 +472,7 @@ describe('PendingMessageQueue', () => {
     queueWith(
       [
         message({
-          attachments: [
-            { id: 7, path: 'uploads/notes.txt', size_bytes: 5, content_type: 'text/plain' },
-          ],
+          attachments: [{ path: 'uploads/notes.txt', size_bytes: 5 }],
         }),
       ],
       { mid_turn_input_supported: true },
@@ -512,7 +497,6 @@ describe('PendingMessageQueue', () => {
       chosen: Partial<PendingMessageApi>;
       allowed: boolean;
     }[] = [
-      // No model: it inherits the running turn, whatever its source.
       { live: { model: 'mine', modelConnectionId: A }, chosen: {}, allowed: true },
       {
         live: { model: 'mine', modelConnectionId: A },
@@ -520,7 +504,6 @@ describe('PendingMessageQueue', () => {
         allowed: true,
       },
       { live: { model: 'gpt-5' }, chosen: { model: 'gpt-5' }, allowed: true },
-      // Gateway <-> personal, and two connections with the same model ID.
       {
         live: { model: 'mine' },
         chosen: { model: 'mine', model_connection_id: A },
@@ -702,7 +685,6 @@ describe('usePendingMessages', () => {
     );
     await waitFor(() => expect(result.current.messages).toHaveLength(2));
 
-    // The running turn ends; the server sends A as the next turn.
     queueWith([message({ id: 'apmsg_b', position: 2, prompt: 'B' })], {
       latest_job_id: 'ajob_2',
       latest_turn_no: 2,
@@ -714,7 +696,6 @@ describe('usePendingMessages', () => {
 
     expect(onSent).toHaveBeenCalledExactlyOnceWith('ajob_2', { requested: false, after: 'ajob_1' });
     expect(result.current.messages.map((row) => row.id)).toEqual(['apmsg_b']);
-    // Reading the same state again reports nothing new.
     await act(async () => {
       await result.current.refresh();
     });
@@ -755,7 +736,6 @@ describe('usePendingMessages', () => {
     await act(async () => {
       await result.current.remove(result.current.messages[0]);
     });
-    // A goal round appeared meanwhile: a newer turn, but not this message.
     queueWith([message({ id: 'apmsg_b', position: 2 })], { latest_job_id: 'ajob_round' });
     await act(async () => {
       await result.current.refresh();
@@ -852,13 +832,10 @@ describe('the queue with the owner change stream', () => {
         });
       };
 
-      // The first push has nothing to compare with.
       await push(1, 0);
       expect(getThreadQueue).toHaveBeenCalledTimes(reads + 1);
-      // Ten answers, each moving only the conversation's activity time.
       for (let answer = 1; answer <= 10; answer += 1) await push(1 + answer, answer);
       expect(getThreadQueue).toHaveBeenCalledTimes(reads + 1);
-      // A pause moves the revision and nothing the push shows.
       await push(12, 10);
       expect(getThreadQueue).toHaveBeenCalledTimes(reads + 2);
       // The queue resumed while the turn runs, and an answer, sent as one push:

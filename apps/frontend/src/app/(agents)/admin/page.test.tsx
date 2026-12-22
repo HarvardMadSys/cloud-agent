@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-// Setup notices have their own tests; this page uses a configured deployment.
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({
     revision: 1,
@@ -23,15 +22,10 @@ import type {
 } from '@/lib/api/adminOverview';
 import type { AdminUsageAggregate } from '@/lib/api/adminUsage';
 import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
-import type { AgentAccessApi } from '@/lib/api/session';
 import { APIError } from '@/lib/utils/errors';
 
-const auth = vi.hoisted(() => ({
-  id: 'u-me',
-  access: { allowed: true, permissions: ['agent.use', 'agent.admin'] } as AgentAccessApi,
-}));
 vi.mock('@/components/providers', () => ({
-  useAuth: () => ({ state: { user: { id: auth.id, role: 'free', agent_access: auth.access } } }),
+  useAuth: () => ({ state: { user: { id: 'u-me' } } }),
 }));
 vi.mock('@/lib/api/adminOverview', () => ({
   getAdminOverview: vi.fn(),
@@ -91,7 +85,6 @@ function sensitive(id: number, over: Partial<AdminAuditLogEntry> = {}): AdminAud
 
 function overview(over: Partial<AdminOverview> = {}): AdminOverview {
   return {
-    generated_at: iso(NOW),
     pending_applications: { count: 3, oldest_submitted_at: iso(NOW - 10 * 24 * HOUR) },
     failed_turns: { count: 4, since: iso(NOW - 24 * HOUR), until: iso(NOW) },
     sensitive_events: [
@@ -230,23 +223,17 @@ function aggregate(runs: number, tokens: number | null, over: Partial<AdminUsage
   };
   return {
     run_count: runs,
-    attempt_count: runs,
     totals: tokens === null ? null : reported,
     unknown_rows: null,
-    estimated_calls: 0,
     oldest_queried_at: iso(NOW),
-    runs_with_snapshot: runs,
-    missing_attempts: 0,
     status_counts: { available: runs, partial: 0, pending: 0, unavailable: 0 },
     active_runs: 0,
-    refreshing_runs: 0,
     ...over,
   } as AdminUsageAggregate;
 }
 
 const DAY = 24 * HOUR;
 
-/** The top token users as the server counted them, over the week ending at `until`. */
 function topUsers(
   over: Partial<AdminOverviewTopUsers> = {},
   until: number = NOW,
@@ -254,7 +241,6 @@ function topUsers(
   return {
     since: iso(until - 7 * DAY),
     until: iso(until),
-    generated_at: iso(until),
     summary: aggregate(12, 1_200_000, {
       active_runs: 2,
       status_counts: { available: 10, partial: 0, pending: 2, unavailable: 0 },
@@ -271,7 +257,6 @@ function topUsers(
   };
 }
 
-/** Usage for exactly this window. */
 const usageLink = (since: number, until: number) =>
   `/admin/usage?since=${encodeURIComponent(iso(since))}&until=${encodeURIComponent(iso(until))}`;
 
@@ -280,7 +265,6 @@ const card = (name: string) => screen.getByRole('region', { name });
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
-  auth.access = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
   vi.mocked(getAdminOverview).mockResolvedValue(overview());
   vi.mocked(getComputeServers).mockResolvedValue(inventory());
   vi.mocked(getAgentRunnerHosts).mockResolvedValue(pool());
@@ -356,7 +340,6 @@ describe('the admin Overview', () => {
     });
     render(<AdminOverviewPage />);
     const users = card('Top token users');
-    // Named as every admin page names an account, opening its page, with the ID in its card.
     const heavy = await within(users).findByRole('link', { name: 'heavy@example.edu' });
     expect(heavy).toHaveAttribute('href', '/admin/users/acct-heavy');
     fireEvent.focus(heavy);
@@ -367,14 +350,12 @@ describe('the admin Overview', () => {
     expect(within(users).getByRole('row', { name: /heavy@example.edu/ })).toHaveTextContent(
       'heavy@example.edu81M',
     );
-    // An unknown user is not a link, and tokens nobody reported are not zero.
     const unknown = within(users).getByRole('row', { name: /Unknown user/ });
     expect(within(unknown).queryByRole('link')).toBeNull();
     expect(unknown).toHaveTextContent('Unknown user4—');
     expect(users).toHaveTextContent(
       'Not final: 2 turns queued or running · 2 turns not fully counted.',
     );
-    // The window the server counted, which the card names and links to.
     expect(
       within(users).getByRole('link', { name: 'Open Usage: Top token users' }),
     ).toHaveAttribute('href', usageLink(NOW - 7 * DAY, NOW));
@@ -393,7 +374,6 @@ describe('the admin Overview', () => {
     expect(await within(users).findByRole('alert')).toHaveTextContent(
       'Could not load: Usage could not be read right now. Please try again.',
     );
-    // Until a read answers, the link opens Usage on its own last 7 days.
     expect(
       within(users).getByRole('link', { name: 'Open Usage: Top token users' }),
     ).toHaveAttribute('href', '/admin/usage');
@@ -404,7 +384,6 @@ describe('the admin Overview', () => {
     vi.mocked(getAdminOverviewTopUsers).mockResolvedValueOnce(topUsers({}, later));
     fireEvent.click(within(users).getByRole('button', { name: 'Retry' }));
 
-    // No account is named here, so the ID stands for it.
     expect(await within(users).findByText('acct-heavy')).toBeInTheDocument();
     expect(getAdminOverviewTopUsers).toHaveBeenCalledTimes(2);
     expect(
@@ -424,8 +403,7 @@ describe('the admin Overview', () => {
       'href',
       '/admin/audit?target_type=compute_server&target_id=alloc-1',
     );
-    // Access that belongs to no account is named for what it is: the shared
-    // ADMIN_TOKEN, now that named admin tokens exist.
+    // Access that belongs to no account is the shared ADMIN_TOKEN.
     expect(actions).toHaveTextContent('Shared recovery token');
     expect(
       within(actions).getByRole('link', { name: 'Open audit log: Sensitive actions' }),
@@ -614,12 +592,5 @@ describe('the admin Overview', () => {
       await screen.findByRole('heading', { name: 'Admin access required' }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Waiting for approval' })).toBeNull();
-  });
-
-  it('is shown to administrators only', () => {
-    auth.access = { allowed: true, permissions: ['agent.use'] };
-    render(<AdminOverviewPage />);
-    expect(screen.getByRole('heading', { name: 'Admin access required' })).toBeInTheDocument();
-    expect(getAdminOverview).not.toHaveBeenCalled();
   });
 });

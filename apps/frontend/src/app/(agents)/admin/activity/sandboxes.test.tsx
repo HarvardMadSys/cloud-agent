@@ -23,7 +23,6 @@ vi.mock('@/components/providers', () => ({
     },
   }),
 }));
-// The user filter names the applied user through the account search.
 vi.mock('@/lib/api/accounts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/accounts')>()),
   listAccounts: vi.fn(async () => ({ accounts: [], total: 0 })),

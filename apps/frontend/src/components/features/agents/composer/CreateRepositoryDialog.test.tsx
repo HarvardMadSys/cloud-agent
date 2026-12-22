@@ -33,7 +33,6 @@ const config = (repos: string[] = []): AgentConfigApi =>
 const repository = (accessible = false): CreatedGitHubRepository => ({
   repo: 'alice/new-project',
   web_url: 'https://github.com/alice/new-project',
-  default_branch: 'main',
   accessible,
 });
 function deferred<T>() {

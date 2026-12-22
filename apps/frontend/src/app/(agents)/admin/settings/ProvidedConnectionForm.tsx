@@ -23,7 +23,6 @@ import {
   providedFailure,
   providedFieldProblems,
   providedKeyRequired,
-  providedNeedsVerification,
   refusedFields,
   type ProvidedField,
   type ProvidedFields,
@@ -40,17 +39,9 @@ const PROBLEM_KEYS: Record<ProvidedField, TranslationKey> = {
   api_key: 'connections.invalid.key',
 };
 
-/**
- * What the key field says under it. An edit that moves the connection to
- * another Base URL needs the key entered again, and says why.
- */
+/** Moving the connection to another Base URL needs the key entered again. */
 function keyHint(connection: OperatorModelConnection | undefined, keyRequired: boolean) {
   return connection && keyRequired ? 'adminModels.form.keyAgainHint' : 'adminModels.form.keyHint';
-}
-
-/** What a save answered: the connection as the server holds it now. */
-export interface SavedConnection {
-  connection: OperatorModelConnection;
 }
 
 function actionLabel(busy: boolean, verify: boolean, t: Translate): string {
@@ -58,21 +49,16 @@ function actionLabel(busy: boolean, verify: boolean, t: Translate): string {
   return t(verify ? 'connections.verifySave' : 'connections.save');
 }
 
-/** The save itself; `null` when an edit changed nothing. */
 async function submit(
   connection: OperatorModelConnection | undefined,
   fields: ProvidedFields,
-): Promise<SavedConnection | null> {
-  if (connection) {
-    const changes = providedChanges(connection, fields);
-    // Closing an unchanged editor sends nothing.
-    if (!Object.keys(changes).length) return null;
-    return { connection: await updateOperatorModelConnection(connection.id, changes) };
-  }
-  return { connection: await createOperatorModelConnection(newProvidedConnection(fields)) };
+): Promise<OperatorModelConnection | null> {
+  if (!connection) return createOperatorModelConnection(newProvidedConnection(fields));
+  const changes = providedChanges(connection, fields);
+  // Closing an unchanged editor sends nothing.
+  return Object.keys(changes).length ? updateOperatorModelConnection(connection.id, changes) : null;
 }
 
-/** A labelled control with its hint and its field-level problem, if any. */
 function Field({
   label,
   hint,
@@ -113,16 +99,9 @@ function Field({
 }
 
 /**
- * Add or edit a provided connection: a name, a Base URL and a write-only key.
- * Nothing else is asked: the connection offers whatever models the provider
- * lists for the key, so which models the deployment provides is set on the
- * key, at the provider.
- *
- * **Verify and save** reads the provider's model list with the key and checks
- * every model before anything is stored, which can take minutes and cannot be
- * cancelled once sent. A refusal keeps every input and, when no model could
- * be verified, shows each model's result. A new connection is saved disabled
- * and enabled from its card.
+ * The connection offers whatever models the provider lists for the key, so the form asks for none.
+ * Saving verifies every model before anything is stored, which can take minutes and cannot be
+ * cancelled once sent; a refusal keeps every input.
  */
 export function ProvidedConnectionForm({
   connection,
@@ -132,7 +111,7 @@ export function ProvidedConnectionForm({
 }: {
   connection?: OperatorModelConnection;
   /** `null`: nothing was changed. */
-  onSaved: (saved: SavedConnection | null) => void;
+  onSaved: (saved: OperatorModelConnection | null) => void;
   onCancel: () => void;
   onAccessDenied?: (cause: unknown) => void;
 }) {
@@ -149,8 +128,9 @@ export function ProvidedConnectionForm({
     base_url: fields.base_url.trim(),
     key: fields.key.trim(),
   };
-  const verify = providedNeedsVerification(connection, current);
   const keyRequired = providedKeyRequired(connection, current);
+  // Saving a new key or Base URL calls the provider, which can take minutes.
+  const verify = keyRequired || current.key !== '';
   // A blank key is refused on an edit only when the Base URL moved.
   const keyAgain = Boolean(connection) && !current.key;
   const problem = (field: ProvidedField) => {
@@ -160,7 +140,7 @@ export function ProvidedConnectionForm({
     );
   };
 
-  /** Any edit after a refusal: its results described the form as it was. */
+  /** An edit clears a refusal's results: they described the form as it was. */
   function edit(change: Partial<ProvidedFields>) {
     setFields((value) => ({ ...value, ...change }));
     setResults([]);

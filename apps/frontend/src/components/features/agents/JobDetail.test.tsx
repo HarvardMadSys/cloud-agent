@@ -959,14 +959,10 @@ describe('JobDetail', () => {
         source_revision: null,
         default_enabled: true,
         created_at: '',
-        updated_at: '',
       },
     ]);
     vi.mocked(uploadAttachment).mockResolvedValue({
       id: 42,
-      path: 'spec.txt',
-      size_bytes: 12,
-      content_type: 'text/plain',
     });
     vi.mocked(submitThreadMessage)
       .mockRejectedValueOnce(new Error('Could not start watching'))
@@ -1251,8 +1247,6 @@ describe('JobDetail', () => {
     // the thread. The turn in the URL is not that identity: a conversation
     // whose newest turn has been deleted still has a goal.
     vi.mocked(pauseAgentGoal).mockResolvedValue({
-      thread_id: 'thread_9',
-      goal: null,
       revision: 2,
     });
     render(
@@ -1300,9 +1294,7 @@ describe('JobDetail', () => {
     expect(screen.getByRole('button', { name: /^(Send|Queue)$/ })).toBeDisabled();
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(submitThreadMessage).not.toHaveBeenCalled();
-    await act(async () =>
-      finishUpload({ id: 42, path: 'spec.txt', size_bytes: 12, content_type: 'text/plain' }),
-    );
+    await act(async () => finishUpload({ id: 42 }));
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(await screen.findByText('Try sending again')).toBeInTheDocument();
     expect(screen.getByText('spec.txt')).toBeInTheDocument();
@@ -1359,7 +1351,7 @@ describe('JobDetail', () => {
     expect(submitThreadMessage).not.toHaveBeenCalled();
 
     await act(async () => {
-      finishUpload({ id: 43, path: path!, size_bytes: image.size, content_type: image.type });
+      finishUpload({ id: 43 });
     });
     fireEvent.click(screen.getByRole('button', { name: 'Queue' }));
     await waitFor(() =>
@@ -1392,9 +1384,6 @@ describe('JobDetail', () => {
   it('accepts dropped files and removes them before sending', async () => {
     vi.mocked(uploadAttachment).mockResolvedValue({
       id: 12,
-      path: 'notes.txt',
-      size_bytes: 4,
-      content_type: 'text/plain',
     });
     vi.mocked(submitThreadMessage).mockResolvedValue({
       pending: null,
@@ -1425,16 +1414,10 @@ describe('JobDetail', () => {
       selection_pending: false,
       available: true,
       error: null,
-      capabilities: [
-        { kind: 'tool', name: 'search', description: '', input_schema: {}, annotations: {} },
-      ],
+      capabilities: [{ kind: 'tool', name: 'search', description: '' }],
       tools: { search: 'allow' },
       resources: {},
       prompts: {},
-      config_revision: 1,
-      authorization_epoch: 1,
-      capability_revision: 1,
-      policy_revision: 1,
       location: 'remote',
     };
     vi.mocked(getMcpThreadBindings).mockResolvedValue({ bindings: [binding] });
@@ -1493,7 +1476,7 @@ describe('JobDetail', () => {
 
   it('renames persistently while preserving the prompt and keeps failures editable', async () => {
     vi.mocked(renameAgentJob).mockRejectedValueOnce(new Error('Rename unavailable'));
-    vi.mocked(renameAgentJob).mockResolvedValueOnce({ thread_id: 'thread-1', title: 'New title' });
+    vi.mocked(renameAgentJob).mockResolvedValueOnce({ title: 'New title' });
     render(<JobDetail job={makeJob()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Task actions' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
@@ -1670,8 +1653,6 @@ describe('JobDetail', () => {
     });
     vi.mocked(restoreAgentJob).mockResolvedValue({
       thread_id: 'thread-1',
-      archived: false,
-      archived_at: null,
     });
     const { rerender } = render(<JobDetail job={archived} onReload={onReload} />);
     expect(screen.getByText('I found the', { exact: false })).toBeInTheDocument();
@@ -1836,8 +1817,6 @@ describe('JobDetail', () => {
     const reload = vi.fn();
     vi.mocked(cancelAgentJob).mockResolvedValue({
       id: 'ajob_1',
-      state: 'running',
-      cancel_requested: true,
     });
     render(<JobDetail job={makeJob()} onReload={reload} />);
 
@@ -1850,8 +1829,6 @@ describe('JobDetail', () => {
   it('stops an active run with Escape without intercepting a draft or repeating', async () => {
     vi.mocked(cancelAgentJob).mockResolvedValue({
       id: 'ajob_1',
-      state: 'running',
-      cancel_requested: true,
     });
     render(<JobDetail job={makeJob()} />);
 
@@ -1872,8 +1849,6 @@ describe('JobDetail', () => {
   it('resets the Escape stop guard when navigation supplies a different active job', async () => {
     vi.mocked(cancelAgentJob).mockResolvedValue({
       id: 'ajob_1',
-      state: 'running',
-      cancel_requested: true,
     });
     const view = render(<JobDetail job={makeJob()} />);
     fireEvent.keyDown(window, { key: 'Escape' });
@@ -3740,8 +3715,6 @@ describe('JobDetail', () => {
 
     it('sets the conversation goal from /goal <objective>, without sending a message', async () => {
       vi.mocked(setAgentGoal).mockResolvedValue({
-        thread_id: 'thread_9',
-        goal: null,
         revision: 5,
       });
       const box = await composer();
@@ -3767,10 +3740,8 @@ describe('JobDetail', () => {
     });
 
     it('reads the revision first when the conversation has no goal yet', async () => {
-      vi.mocked(getAgentGoal).mockResolvedValue({ thread_id: 'thread_9', goal: null, revision: 7 });
+      vi.mocked(getAgentGoal).mockResolvedValue({ revision: 7 });
       vi.mocked(setAgentGoal).mockResolvedValue({
-        thread_id: 'thread_9',
-        goal: null,
         revision: 8,
       });
       render(<JobDetail job={makeJob({ threadId: 'thread_9' })} />);
@@ -3917,11 +3888,7 @@ describe('JobDetail', () => {
       fireEvent.keyDown(objective, { key: 'Enter' });
       expect(submitThreadMessage).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-      vi.mocked(clearAgentGoal).mockResolvedValue({
-        thread_id: 'thread_9',
-        cleared: true,
-        revision: 5,
-      });
+      vi.mocked(clearAgentGoal).mockResolvedValue(undefined);
       fireEvent.click(trigger);
       fireEvent.click(screen.getByRole('menuitem', { name: 'Clear goal' }));
       fireEvent.click(screen.getByRole('button', { name: 'Clear goal' }));

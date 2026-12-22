@@ -1,6 +1,3 @@
-// The Chinese for `./trajectory.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { trajectoryEn } from './trajectory';
 
 export const trajectoryZhCN: Record<keyof typeof trajectoryEn, string> = {
@@ -237,7 +234,6 @@ export const trajectoryZhCN: Record<keyof typeof trajectoryEn, string> = {
     '此调用存储了多个结果，因此配对未经验证，既不给出状态，也不给出时长。',
   'stepDetails.attemptRunning': '发出此调用的尝试仍在进行。',
   'stepDetails.attemptEnded': '发出此调用的尝试已结束，没有存储结果。',
-  'stepDetails.tool': '工具',
   'stepDetails.hierarchy': '层级',
   'stepDetails.assistantMessage': '助手消息 ›',
   'stepDetails.step': '第 {step} 步',

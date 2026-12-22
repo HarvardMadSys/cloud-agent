@@ -1,16 +1,8 @@
-/**
- * Which languages the UI ships, and how a first-time visitor gets one.
- *
- * Kept separate from the dictionaries so the boot script, the provider and the
- * settings picker can agree on the list without importing every translation.
- */
-
 export const LOCALE_STORAGE_KEY = 'agents.locale';
-/** When this browser's language was chosen (ISO time), for an account to compare. */
 export const LOCALE_CHOSEN_AT_KEY = 'agents.locale.chosen_at';
-/** Whose choice it is: the account it was made in, or empty when made signed out. */
+/** The account it was made in, or empty when made signed out. */
 const LOCALE_OWNER_KEY = 'agents.locale.owner';
-/** `true` once the choice is an account's stored one, applied here or saved from here. */
+/** `true` once the choice is an account's stored one. */
 const LOCALE_STORED_KEY = 'agents.locale.stored';
 
 export const LOCALES = ['en', 'zh-CN'] as const;
@@ -19,16 +11,14 @@ export type Locale = (typeof LOCALES)[number];
 export const DEFAULT_LOCALE: Locale = 'en';
 
 /**
- * The name of each language *in that language* — a reader who has landed in
- * the wrong one still has to be able to find their way out, and "Chinese
- * (Simplified)" is no help to someone who cannot read the English around it.
+ * Each named in its own language, so that a reader who has landed in the wrong one finds the way
+ * out.
  */
 export const LOCALE_LABELS: Record<Locale, string> = {
   en: 'English',
   'zh-CN': '简体中文',
 };
 
-/** The `lang` attribute for each locale, for screen readers and hyphenation. */
 export const LOCALE_HTML_LANG: Record<Locale, string> = {
   en: 'en',
   'zh-CN': 'zh-Hans',
@@ -38,15 +28,7 @@ export function isLocale(value: unknown): value is Locale {
   return typeof value === 'string' && (LOCALES as readonly string[]).includes(value);
 }
 
-/**
- * Pick a shipped locale for someone who has never chosen one.
- *
- * Matches on the primary subtag rather than the full tag, so `zh-TW`, `zh-HK`
- * and bare `zh` all land on Simplified Chinese instead of silently falling
- * through to English. That is the better wrong answer of the two: a Traditional
- * reader gets Chinese they can mostly read and a visible way to switch, where
- * English gives them neither.
- */
+/** Matches on the primary subtag, so `zh-TW` lands on Simplified Chinese rather than English. */
 export function negotiateLocale(preferred: readonly string[]): Locale {
   for (const tag of preferred) {
     if (isLocale(tag)) return tag;
@@ -58,18 +40,14 @@ export function negotiateLocale(preferred: readonly string[]): Locale {
 }
 
 /**
- * A copy of the stored choice (`LOCALE_STORAGE_KEY`) that the browser sends
- * with every request, so the server can render a signed-out page in the
- * language this browser will show (#1678). `LocaleProvider` keeps it equal to
- * the stored choice, and removes it when there is none: the server then
- * negotiates from `Accept-Language`, as the browser does from its own list.
+ * A copy of the stored choice that the browser sends with every request, so that the server can
+ * render a signed-out page in this browser's language. Absent when there is no choice: the server
+ * then negotiates from `Accept-Language`.
  */
 export const LOCALE_COOKIE = 'agents_locale';
 
-/** A year: a choice of language lasts until it is changed. */
 const LOCALE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
-/** Keep the cookie equal to the stored choice: set it to `locale`, or remove it for none. */
 export function writeLocaleCookie(locale: Locale | null): void {
   try {
     const secure = window.location.protocol === 'https:' ? '; Secure' : '';
@@ -82,8 +60,7 @@ export function writeLocaleCookie(locale: Locale | null): void {
 }
 
 /**
- * The language tags of an `Accept-Language` header, most preferred first, as
- * `navigator.languages` lists them. A tag refused with `q=0` is left out.
+ * Most preferred first, as `navigator.languages` lists them; a tag refused with `q=0` is left out.
  */
 export function acceptedLanguages(header: string | null | undefined): string[] {
   if (!header) return [];
@@ -100,36 +77,26 @@ export function acceptedLanguages(header: string | null | undefined): string[] {
     .map(({ tag }) => tag);
 }
 
-/**
- * The language a request's page will be shown in, as the server can tell: the
- * browser's stored choice, sent as `LOCALE_COOKIE`, else the nearest to the
- * languages it accepts. `LocaleProvider` picks the same way from storage and
- * `navigator.languages`, so the two agree unless the choice predates the cookie.
- */
+/** `LocaleProvider` picks the same way from storage and `navigator.languages`. */
 export function requestLocale(cookie: string | undefined, acceptLanguage: string | null): Locale {
   return isLocale(cookie) ? cookie : negotiateLocale(acceptedLanguages(acceptLanguage));
 }
 
-export function readStoredLocale(storage?: Pick<Storage, 'getItem'>): Locale | null {
+export function readStoredLocale(): Locale | null {
   try {
-    const store = storage ?? window.localStorage;
-    const raw = store.getItem(LOCALE_STORAGE_KEY);
+    const raw = window.localStorage.getItem(LOCALE_STORAGE_KEY);
     return isLocale(raw) ? raw : null;
   } catch {
     return null;
   }
 }
 
-export function writeStoredLocale(
-  locale: Locale,
-  storage?: Pick<Storage, 'setItem'>,
-  chosenAt: string = new Date().toISOString(),
-): void {
+export function writeStoredLocale(locale: Locale): void {
   try {
-    const store = storage ?? window.localStorage;
+    const store = window.localStorage;
     store.setItem(LOCALE_STORAGE_KEY, locale);
-    store.setItem(LOCALE_CHOSEN_AT_KEY, chosenAt);
-    // A fresh choice on this browser, nobody's yet: the account sync claims it.
+    store.setItem(LOCALE_CHOSEN_AT_KEY, new Date().toISOString());
+    // A fresh choice on this browser: the account sync claims it.
     store.setItem(LOCALE_OWNER_KEY, '');
     store.setItem(LOCALE_STORED_KEY, 'false');
   } catch {
@@ -137,10 +104,9 @@ export function writeStoredLocale(
   }
 }
 
-/** When the stored language was chosen, or null when it never was here. */
-function readLocaleChosenAt(storage?: Pick<Storage, 'getItem'>): string | null {
+function readLocaleChosenAt(): string | null {
   try {
-    const raw = (storage ?? window.localStorage).getItem(LOCALE_CHOSEN_AT_KEY);
+    const raw = window.localStorage.getItem(LOCALE_CHOSEN_AT_KEY);
     return raw && !Number.isNaN(Date.parse(raw)) ? raw : null;
   } catch {
     return null;
@@ -148,12 +114,8 @@ function readLocaleChosenAt(storage?: Pick<Storage, 'getItem'>): string | null {
 }
 
 /**
- * The browser's language choice as an account sync sees it, after
- * HybridInference's `LocaleChoice`: when it was made, in which account (empty
- * when signed out), and whether it is already an account's stored choice.
- * Only a choice not yet stored, made signed out or in the same account, may be
- * carried into an account: one account's language never spreads to another
- * account signed in on the same browser.
+ * Only a choice not yet stored, made signed out or in the same account, may be carried into an
+ * account: one account's language never spreads to another signed in on the same browser.
  */
 export interface LocaleChoice {
   chosenAt: string | null;
@@ -161,11 +123,11 @@ export interface LocaleChoice {
   stored: boolean;
 }
 
-export function readLocaleChoice(storage?: Pick<Storage, 'getItem'>): LocaleChoice {
+export function readLocaleChoice(): LocaleChoice {
   try {
-    const store = storage ?? window.localStorage;
+    const store = window.localStorage;
     return {
-      chosenAt: readLocaleChosenAt(store),
+      chosenAt: readLocaleChosenAt(),
       owner: store.getItem(LOCALE_OWNER_KEY) ?? '',
       stored: store.getItem(LOCALE_STORED_KEY) === 'true',
     };
@@ -174,13 +136,13 @@ export function readLocaleChoice(storage?: Pick<Storage, 'getItem'>): LocaleChoi
   }
 }
 
-/** Record whose the browser's choice is now, and when it was made if that changed. */
-export function markLocaleChoice(
-  choice: { chosenAt?: string | null; owner: string; stored: boolean },
-  storage?: Pick<Storage, 'setItem'>,
-): void {
+export function markLocaleChoice(choice: {
+  chosenAt?: string | null;
+  owner: string;
+  stored: boolean;
+}): void {
   try {
-    const store = storage ?? window.localStorage;
+    const store = window.localStorage;
     if (choice.chosenAt) store.setItem(LOCALE_CHOSEN_AT_KEY, choice.chosenAt);
     store.setItem(LOCALE_OWNER_KEY, choice.owner);
     store.setItem(LOCALE_STORED_KEY, choice.stored ? 'true' : 'false');

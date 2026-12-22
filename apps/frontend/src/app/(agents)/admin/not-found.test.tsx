@@ -11,7 +11,6 @@ import { loadDictionary } from '@/lib/i18n/translate';
 import AdminMissingPage from './[...missing]/page';
 import AdminNotFound from './not-found';
 
-// The setup notice above the sections reads the settings; it has its own tests.
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: () => new Promise(() => {}),
 }));

@@ -1,14 +1,12 @@
-// Explicit HTTP contract fixtures, not a replacement for control-plane/DB tests.
-// Unknown API calls fail visibly so new UI dependencies cannot silently pass.
+// HTTP contract fixtures. Unknown API calls fail visibly, so that a new UI dependency cannot
+// silently pass.
 const timestamp = '2026-10-17T00:00:00Z';
-// The owner's one verified connection: the only source a turn can run on.
 const connectionId = `mconn_${'f'.repeat(32)}`;
 const connection = {
   id: connectionId,
   name: 'Fixture provider',
   models: ['fixture-model'],
   model_runtimes: { 'fixture-model': ['codex'] },
-  // Beside each model and agent: the provider declared no levels, so Auto alone.
   model_efforts: {
     'fixture-model': { codex: { status: 'unknown', levels: [], reason: 'not_read' } },
   },
@@ -60,7 +58,6 @@ async function body(req) {
   return JSON.parse(Buffer.concat(chunks).toString() || '{}');
 }
 
-/** A job's usage as `GET …/usage` returns it, with these runtime counts and model source. */
 function usage(counts = {}, source = null) {
   return {
     runtime: {
@@ -78,11 +75,9 @@ function usage(counts = {}, source = null) {
     version: null,
   };
 }
-/** An SSE frame, as the control plane writes one. */
 function frame(event, data, id) {
   return `${id === undefined ? '' : `id: ${id}\n`}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 }
-/** A conversation's turns, oldest first. */
 function turnsOf(jobs, threadId) {
   return [...jobs.values()]
     .filter((item) => item.thread_id === threadId)
@@ -93,7 +88,6 @@ export function createFixture() {
   let state;
   const held = new Map();
   const streams = new Set();
-  // The open owner change streams, and each job's open event streams.
   const changeStreams = new Set();
   const jobStreams = new Map();
   function close() {
@@ -122,18 +116,13 @@ export function createFixture() {
       delayCreate: false,
       dropCreate: false,
       delayFork: false,
-      // A follow-up's send, and the first conversation read of the turn it starts.
       delayMessage: false,
       delayThread: false,
       messages: [],
-      // Each job's stored events, as `/thread/events` serves them; a spec sets them.
       threadEvents: {},
-      // Each job's workspace changes, runtime token counts and model source; a spec sets them.
       changes: {},
       usage: {},
       usageSource: {},
-      // Whether the owner's change stream says it is live, as a deployment
-      // that pushes changes does; a spec sets it.
       changesLive: false,
       unknown: [],
     };
@@ -174,8 +163,7 @@ export function createFixture() {
       return true;
     }
     if (path === '/__fixture/config') {
-      // `jobs` changes the named jobs' fields, such as a state of `running`,
-      // and adds a named job it does not have, such as a conversation's later turn.
+      // `jobs` changes the named jobs' fields, and adds a named job it does not have.
       const { jobs = {}, ...settings } = await body(req);
       Object.assign(state, settings);
       for (const [id, fields] of Object.entries(jobs)) {
@@ -184,8 +172,8 @@ export function createFixture() {
       json(res, {});
       return true;
     }
-    // Later records: a job's events on its open streams (and stored for a
-    // reload), and its usage on the owner's change streams.
+    // A job's events on its open streams, stored for a reload too, and its usage on the owner's
+    // change streams.
     if (path === '/__fixture/emit') {
       const { job: id, events = [], usage: counts, source = null } = await body(req);
       state.threadEvents[id] = [...(state.threadEvents[id] ?? []), ...events];
@@ -233,7 +221,6 @@ export function createFixture() {
     }
     if (!path.startsWith('/api/')) return false;
     const api = path.slice(4);
-    // The liveness check the page asks while reads go unanswered (`serverReach.ts`).
     if (api === '/healthz') json(res, { status: 'ok' });
     else if (api === '/v1/session/me')
       json(res, {
@@ -241,7 +228,6 @@ export function createFixture() {
         agent_access: { allowed: true, permissions: ['agent.use'] },
       });
     else if (api === '/v1/agent/config')
-      // All of it: the control plane always sends every field.
       json(res, {
         environment_limits: {},
         skill_limits: {
@@ -283,7 +269,6 @@ export function createFixture() {
         github_load_status: 'ready',
       });
     else if (api === '/v1/auth/account/locale' && req.method === 'PUT')
-      // A local account's language: keep whatever the page chose.
       json(res, { locale: null, chosen_at: null });
     else if (api === '/v1/agent/branches')
       json(res, { branches: ['main'], default_branch: 'main' });
@@ -318,7 +303,6 @@ export function createFixture() {
             task_count: state.jobs.size,
             active_count: 0,
             last_activity_at: timestamp,
-            // Opaque to the page; they change when the project's tasks do.
             refresh_token: [...state.jobs.keys()].join(' '),
             membership_token: [...state.jobs.keys()].join(' '),
           },
@@ -381,9 +365,9 @@ export function createFixture() {
           held.set('create', { res, value });
         } else if (state.dropCreate) {
           state.dropCreate = false;
-          // Start a response, then close before the advertised body arrives.
-          // Destroying a reused socket before headers can make Chromium resend
-          // the POST automatically, hiding the ambiguous response from the UI.
+          // Start a response, then close before the advertised body arrives. Destroying a reused
+          // socket before headers can make Chromium resend the POST, hiding the ambiguous response
+          // from the UI.
           res.writeHead(201, {
             'Content-Type': 'application/json',
             'Content-Length': '1024',
@@ -393,8 +377,6 @@ export function createFixture() {
         } else json(res, value, 201);
       }
     } else if (/^\/v1\/agent\/jobs\/[^/]+\/fork$/.test(api) && req.method === 'POST') {
-      // As the control plane answers: the new conversation's copy of the
-      // turn, named after its source, sharing the source's workspace.
       const source = state.jobs.get(api.split('/')[4]);
       const value = {
         ...job(`fork-${state.forks.length + 1}`, source.task_prompt),
@@ -411,7 +393,6 @@ export function createFixture() {
       const value = state.jobs.get(api.split('/').at(-1));
       json(res, value ?? { detail: 'Unknown job' }, value ? 200 : 404);
     } else if (/^\/v1\/agent\/threads\/[^/]+\/messages$/.test(api) && req.method === 'POST') {
-      // A follow-up on an idle conversation: the next turn, waiting for a host.
       const threadId = api.split('/')[4];
       const input = await body(req);
       const key = req.headers['idempotency-key'];
@@ -469,7 +450,6 @@ export function createFixture() {
       const id = api.split('/')[4];
       json(res, usage(state.usage[id], state.usageSource[id]));
     } else if (/^\/v1\/agent\/jobs\/[^/]+\/git\/metadata$/.test(api)) {
-      // A turn no host has taken has no workspace to ask yet.
       const queued = state.jobs.get(api.split('/')[4])?.state === 'queued';
       const changes = queued ? [] : (state.changes[api.split('/')[4]] ?? []);
       json(res, {
@@ -517,8 +497,6 @@ export function createFixture() {
       );
       json(res, { events, next_cursor: events.at(-1)?.id ?? after });
     } else if (/\/thread\/environment$/.test(api))
-      // A bound workspace's environment, as the API answers it: with the
-      // binding's id, and its preparation steps, a list empty until they run.
       json(res, {
         binding_id: 'binding-source',
         environment_id: null,
@@ -531,16 +509,11 @@ export function createFixture() {
       });
     else if (/\/thread\/stats$/.test(api)) json(res, { detail: 'No stats' }, 404);
     else if (/\/thread\/model-ttft$/.test(api)) json(res, { detail: 'No thread' }, 404);
-    // The Context tab asks for this as soon as it opens. A spec that shows the
-    // tab's contents answers it itself; one that only passes through the tab
-    // may leave before or after the request, and must not differ by which.
+    // One that only passes through the tab may leave before or after this request.
     else if (/\/thread\/context$/.test(api)) json(res, { detail: 'No context' }, 404);
-    // Asked for once a turn's stored events name an attempt.
     else if (/\/attempts\/\d+\/telemetry$/.test(api)) json(res, { detail: 'No telemetry' }, 404);
     else if (/\/terminals$/.test(api) && req.method === 'GET')
       json(res, { terminals: state.terminals, max_sessions: 4 });
-    // A terminal and its stream in one request: the terminal first, as the
-    // stream's `session` event.
     else if (/\/terminals\/open$/.test(api) && req.method === 'POST') {
       const terminal = {
         id: `terminal-${state.terminals.length + 1}`,
@@ -567,7 +540,6 @@ export function createFixture() {
         state.changesLive ? frame('hello', { live: true }) : undefined,
         changeStreams,
       );
-    // A running conversation is asked for the questions its agent is waiting on.
     else if (/^\/v1\/agent\/threads\/[^/]+\/questions$/.test(api) && req.method === 'GET')
       json(res, { questions: [] });
     else if (/\/stream$/.test(api)) stream(req, res);

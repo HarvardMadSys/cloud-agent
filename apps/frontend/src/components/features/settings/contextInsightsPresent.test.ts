@@ -37,7 +37,6 @@ describe('heatmapWeeks', () => {
     expect(inRange[0].day).toBe('2026-10-07');
     expect(inRange.at(-1)!.day).toBe('2026-10-29');
     expect(inRange).toHaveLength(23);
-    // Monday and Tuesday of the first week are not part of the range.
     expect(cells.slice(0, 2).every((cell) => !cell.inRange)).toBe(true);
     expect(cells.find((cell) => cell.day === '2026-10-29')!.level).toBe(4);
     expect(cells.find((cell) => cell.day === '2026-10-07')!.level).toBe(1);
@@ -51,7 +50,6 @@ describe('heatmapWeeks', () => {
     expect(latest.partial).toBe(true);
     expect(latest.weeks).toHaveLength(HEATMAP_WEEKS);
     expect(latest.weeks.at(-1)).toBe(weeks.at(-1));
-    // Paging back reaches the very first week, and the windows together hold every week.
     const seen = new Set<string>();
     for (let page = 0; page < latest.pages; page += 1) {
       heatmapWindow(weeks, page).weeks.forEach((week) => seen.add(week.start));
@@ -98,7 +96,6 @@ describe('project choice', () => {
 describe('composition slices', () => {
   const composition: ContextComposition = {
     recorded: {
-      basis: 'chars_cjk_v1',
       categories: [
         { key: 'turn_prompts', tokens: 100 },
         { key: 'tool_results', tokens: 300 },
@@ -107,17 +104,6 @@ describe('composition slices', () => {
       turns: 2,
       turns_profiled: 2,
       turns_truncated: 0,
-    },
-    provider: {
-      requests: 3,
-      prompt_tokens: 10_000,
-      cache_read_tokens: 7_000,
-      cache_write_tokens: 1_000,
-      output_tokens: 50,
-      output_unreported: 0,
-      subagent_requests: 0,
-      subagent_prompt_tokens: 0,
-      subagent_output_tokens: 0,
     },
   };
 

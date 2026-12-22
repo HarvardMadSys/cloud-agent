@@ -20,7 +20,6 @@ function snapshot(values: Record<string, string>, missing: string[] = []): Agent
           key: 'github',
           label: 'GitHub account connections',
           required: false,
-          configured: missing.length === 0,
           needs_setup: missing.length > 0,
           missing: missing.map((label) => ({ key: label, label })),
         },

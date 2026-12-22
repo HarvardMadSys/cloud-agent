@@ -12,7 +12,6 @@ import {
 import { themeBootScript } from '@/lib/theme';
 import { middleware } from '@/middleware';
 
-/** A policy as a map from directive to its sources. */
 function directives(policy: string): Map<string, string[]> {
   return new Map(
     policy.split(';').map((directive) => {
@@ -42,7 +41,6 @@ describe('contentSecurityPolicy', () => {
     const policy = directives(contentSecurityPolicy({ ...BASE, apiBase: '/api' }));
 
     expect(policy.get('frame-ancestors')).toEqual(["'none'"]);
-    // Only the Turnstile challenge may be framed in.
     expect(policy.get('frame-src')).toEqual(["'self'", 'https://challenges.cloudflare.com']);
     expect(policy.get('object-src')).toEqual(["'none'"]);
     expect(policy.get('base-uri')).toEqual(["'none'"]);

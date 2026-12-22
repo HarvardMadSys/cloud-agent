@@ -30,11 +30,6 @@ import { TestTab } from './TestTab';
 import { VariablesTab, type ImportPreview } from './VariablesTab';
 import { ExitGhost } from '@/lib/exitGhost';
 
-// The one place an environment is edited. Settings, the new-task picker and a
-// conversation's Environment panel all open this dialog rather than each
-// embedding their own editor, so the same environment looks and saves the
-// same way wherever it is changed.
-
 type Tab = 'variables' | 'scripts' | 'actions' | 'test' | 'history';
 const TAB_LABELS: Record<Tab, TranslationKey> = {
   variables: 'environment.tab.variables',
@@ -45,11 +40,9 @@ const TAB_LABELS: Record<Tab, TranslationKey> = {
 };
 
 /**
- * Edit one environment, or the owner's global variables when `initial.repo`
- * is null. A new environment whose repository is still to be chosen has an
- * empty `repo` and is given `repos` to choose from, and is created for one of
- * `teams` when one is chosen. A team environment you may not change opens
- * read-only: it can still be tested, and its history read.
+ * Edit one environment, or the owner's global variables when `initial.repo` is null. A new
+ * environment with an empty `repo` chooses from `repos`. A team environment you may not change
+ * opens read-only: it can still be tested, and its history read.
  */
 export function EnvironmentDialog({
   initial,
@@ -182,12 +175,10 @@ export function EnvironmentDialog({
     adopt(result);
     return result;
   }
-  // Saves only what has not been saved: an unchanged environment is already
-  // the version a test or an import should use.
+  // An unchanged environment is already the version a test or an import should use.
   const ensureSaved = async () => (dirty || !value.id ? save() : value);
-  // While one request is out, the controls that send another are marked
-  // aria-disabled, not disabled, and a press does nothing: a browser takes
-  // focus from a disabled control, and a keyboard user would lose their place.
+  // While one request is out, the controls that send another are aria-disabled, not disabled, so a
+  // keyboard user keeps their place.
   async function perform(action: () => Promise<unknown>) {
     if (busy) return;
     setBusy(true);

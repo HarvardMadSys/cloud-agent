@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
+import type { ComponentProps } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
@@ -9,22 +10,25 @@ import { ComposerMessageActions } from './ConversationComposer';
 
 afterEach(cleanup);
 
+function actions(props: Partial<ComponentProps<typeof ComposerMessageActions>> = {}) {
+  return (
+    <ComposerMessageActions
+      label="Queue message"
+      title="Send after this turn"
+      busy={false}
+      disabled={false}
+      steerLabel="Steer now"
+      steerTitle="Send into this turn — Ctrl+Enter"
+      labelled={false}
+      {...props}
+    />
+  );
+}
+
 it('exposes separate queue and steer actions without submitting the form when steering', () => {
   const submit = vi.fn((event) => event.preventDefault());
   const steer = vi.fn();
-  render(
-    <form onSubmit={submit}>
-      <ComposerMessageActions
-        label="Queue message"
-        title="Send after this turn"
-        busy={false}
-        disabled={false}
-        steerLabel="Steer now"
-        steerTitle="Send into this turn — Ctrl+Enter"
-        onSteer={steer}
-      />
-    </form>,
-  );
+  render(<form onSubmit={submit}>{actions({ onSteer: steer })}</form>);
   fireEvent.click(screen.getByRole('button', { name: 'Steer now' }));
   expect(steer).toHaveBeenCalledOnce();
   expect(submit).not.toHaveBeenCalled();
@@ -38,16 +42,7 @@ it('exposes separate queue and steer actions without submitting the form when st
 
 it('names Command+Enter as the steer chord on a Mac', () => {
   onPlatform('MacIntel');
-  render(
-    <ComposerMessageActions
-      label="Queue message"
-      title="Send after this turn"
-      busy={false}
-      disabled={false}
-      steerLabel="Steer now"
-      onSteer={() => {}}
-    />,
-  );
+  render(actions({ onSteer: () => {} }));
   expect(screen.getByRole('button', { name: 'Steer now' })).toHaveAttribute(
     'aria-keyshortcuts',
     'Meta+Enter',
@@ -60,18 +55,7 @@ it.each([
 ])('prevents both actions while unavailable: %s', ({ busy, disabled }) => {
   const submit = vi.fn((event) => event.preventDefault());
   const steer = vi.fn();
-  render(
-    <form onSubmit={submit}>
-      <ComposerMessageActions
-        label="Queue message"
-        title="Send after this turn"
-        busy={busy}
-        disabled={disabled}
-        steerLabel="Steer now"
-        onSteer={steer}
-      />
-    </form>,
-  );
+  render(<form onSubmit={submit}>{actions({ busy, disabled, onSteer: steer })}</form>);
   for (const button of screen.getAllByRole('button')) {
     expect(button).toBeDisabled();
     fireEvent.click(button);
@@ -81,30 +65,19 @@ it.each([
 });
 
 it('shows the supplied localized send label and omits steering when it is unsupported', () => {
-  render(
-    <ComposerMessageActions
-      label="发送"
-      title="发送消息"
-      steerLabel="立即引导"
-      busy={false}
-      disabled={false}
-    />,
-  );
+  render(actions({ label: '发送', title: '发送消息', steerLabel: '立即引导' }));
   expect(screen.getByRole('button', { name: '发送' })).toHaveAccessibleDescription('发送消息');
   expect(screen.queryByRole('button', { name: '立即引导' })).not.toBeInTheDocument();
 });
 
 it('names both sends and their keys during a run, so the choice shows before sending', () => {
   render(
-    <ComposerMessageActions
-      label="Queue"
-      title="Send after the current run finishes"
-      busy={false}
-      disabled={false}
-      steerLabel="Steer now"
-      onSteer={() => {}}
-      labelled
-    />,
+    actions({
+      label: 'Queue',
+      title: 'Send after the current run finishes',
+      onSteer: () => {},
+      labelled: true,
+    }),
   );
   const queue = screen.getByRole('button', { name: 'Queue' });
   expect(queue).toHaveTextContent('Queue⏎');
@@ -117,6 +90,6 @@ it('names both sends and their keys during a run, so the choice shows before sen
 });
 
 it('stays a round arrow between runs', () => {
-  render(<ComposerMessageActions label="Send" title="Send" busy={false} disabled={false} />);
+  render(actions({ label: 'Send', title: 'Send' }));
   expect(screen.getByRole('button', { name: 'Send' })).toHaveTextContent('');
 });

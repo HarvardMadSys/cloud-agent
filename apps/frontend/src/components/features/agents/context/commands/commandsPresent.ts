@@ -1,11 +1,7 @@
-// Pure presentation of a conversation's command executions. The server owns
-// filtering, counts and sorting (so a chip and the list always describe the
-// same set, including on later pages); this module only decides how a value
-// that exists is written, and never turns a missing duration into a zero.
+// How one conversation's command executions read. The server filters, counts and sorts.
 
 import type { CommandExecutionApi } from '@/lib/api/agents';
 
-/** The filters the list offers, in the order its chips show them. */
 export const COMMAND_FILTERS = ['all', 'failed', 'slow', 'background'] as const;
 export const COMMAND_SORTS = ['latest', 'slowest'] as const;
 
@@ -37,15 +33,12 @@ export function cutoffLabel(ms: number): string {
   return `${ms}ms`;
 }
 
-/** A status's glyph and tone, shared by the row and its badge. */
 export function statusTone(status: CommandExecutionApi['status']): {
   glyph: string;
   className: string;
 } {
   if (status === 'running') return { glyph: '◐', className: 'text-sky-600 dark:text-sky-400' };
-  if (status === 'completed') {
-    return { glyph: '✓', className: 'text-status-success' };
-  }
+  if (status === 'completed') return { glyph: '✓', className: 'text-status-success' };
   if (status === 'failed') return { glyph: '✕', className: 'text-status-error' };
   return { glyph: '⊘', className: 'text-muted' };
 }

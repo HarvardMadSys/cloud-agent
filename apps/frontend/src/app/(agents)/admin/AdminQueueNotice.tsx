@@ -5,7 +5,6 @@ import { useEffect, useState } from 'react';
 
 import { getAdminQueueStatus, type AdminQueueStatus } from '@/lib/api/queueStatus';
 
-/** How often an open admin page asks again; the server answers from a 15 s look. */
 export const ADMIN_QUEUE_POLL_MS = 60_000;
 
 function environmentHasOne(variable: string): string {
@@ -18,7 +17,6 @@ function turns(count: number): string {
 
 const SERVERS = { href: '/admin/hosts', action: 'Open Servers' };
 
-/** What the queue monitor decided, said for an administrator, and where to act. */
 export function queueNoticeText(
   status: AdminQueueStatus,
 ): { text: string; href: string; action: string } | null {
@@ -62,10 +60,8 @@ export function queueNoticeText(
 }
 
 /**
- * Turns are not starting, on every admin page, for as long as that lasts.
- *
- * The same decision the queue monitor sends to the operator's webhook (#1532),
- * which a deployment may not have set. A failed read shows nothing new.
+ * The same decision the queue monitor sends to the operator's webhook, which a deployment may not
+ * have set.
  */
 export function AdminQueueNotice() {
   const [status, setStatus] = useState<AdminQueueStatus | null>(null);

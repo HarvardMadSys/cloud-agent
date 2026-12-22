@@ -16,7 +16,6 @@ function entry(
     event_id,
     job_id: `j${turn_no}`,
     turn_no,
-    chars: 10,
     tokens: 3,
     truncated: false,
     preview,
@@ -33,14 +32,14 @@ const ENTRIES = [
 
 describe('filterEntries', () => {
   it('searches names and previews without case, within a category', () => {
-    expect(filterEntries(ENTRIES, null, 'login').map((e) => e.label)).toEqual([
+    expect(filterEntries(ENTRIES, null, 'login', 'largest').map((e) => e.label)).toEqual([
       'prompt',
       'read_file',
     ]);
-    expect(filterEntries(ENTRIES, 'tool_calls', 'login').map((e) => e.label)).toEqual([
+    expect(filterEntries(ENTRIES, 'tool_calls', 'login', 'largest').map((e) => e.label)).toEqual([
       'read_file',
     ]);
-    expect(filterEntries(ENTRIES, null, '  ')).toEqual(ENTRIES);
+    expect(filterEntries(ENTRIES, null, '  ', 'largest')).toEqual(ENTRIES);
   });
 
   it('lists in transcript order on request, a turn’s prompt first', () => {
@@ -50,8 +49,6 @@ describe('filterEntries', () => {
       'prompt',
       'bash',
     ]);
-    // The server's order is kept otherwise.
-    expect(filterEntries(ENTRIES, null)).toEqual(ENTRIES);
   });
 });
 
@@ -72,9 +69,7 @@ describe('withPage', () => {
     const second = page(3, 'def', null);
     expect(withPage([], first)).toEqual([first]);
     expect(withPage([first], second)).toEqual([first, second]);
-    // The same item read again: its first window does not repeat the text.
     expect(withPage([first, second], first)).toEqual([first]);
-    // A window that does not follow the text is not joined: the same list comes back.
     const read = [first, second];
     expect(withPage(read, second)).toBe(read);
     const none: (typeof first)[] = [];

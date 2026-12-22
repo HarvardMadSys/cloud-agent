@@ -59,7 +59,6 @@ function localizeStep(step: DemoStep, t: Translator): DemoStep {
   return { ...step, path, note, result: localizeResult(step.result, t) };
 }
 
-/** The text of each example that starts from a draft. */
 const DRAFTS: Partial<Record<DemoExample['id'], TranslationKey>> = {
   agentability: 'landing.demo.agentability.draft',
 };
@@ -83,10 +82,7 @@ function localizeTyped(rawPrompt: string, localizedPrompt: string, typed: string
   return localizedPrompt.slice(0, count);
 }
 
-/**
- * What the composer holds: part of the draft until Improve prompt
- * replaces it, else the prompt.
- */
+/** Part of the draft until Improve prompt replaces it, else the prompt. */
 function composerText(example: DemoExample, localized: DemoExample, frame: DemoFrame): string {
   const drafting = example.draft !== undefined && frame.rewrite !== 'done';
   return drafting
@@ -99,8 +95,8 @@ function useCrossfade<T>(value: T, instant: boolean): [T, boolean] {
   const [shown, setShown] = useState(value);
   const [fading, setFading] = useState(false);
   useEffect(() => {
-    // Back to the value on screen before the fade finished (a replay, say):
-    // the pending swap was cancelled, so nothing will end the fade but this.
+    // Back to the value on screen before the fade finished: the pending swap was cancelled, so end
+    // the fade here.
     if (Object.is(value, shown)) {
       setFading(false);
       return;
@@ -140,7 +136,6 @@ function TaskGlyph({ running }: { running: boolean }) {
 
 type ListedTask = { title: TranslationKey; unread?: boolean };
 
-// The other tasks in the list, under each project.
 const WEB_TASKS: ListedTask[] = [
   { title: 'landing.demo.sidebarTask1', unread: true },
   { title: 'landing.demo.sidebarTask2' },
@@ -222,7 +217,7 @@ function Sidebar({ frame, example }: WindowProps) {
   );
 }
 
-/** The tool a step calls, as the app's chips name it; a tool call is named by its path. */
+/** A tool call is named by its path. */
 const STEP_TOOLS: Record<DemoStep['kind'], string> = {
   read: 'Read',
   edit: 'Edit',
@@ -230,7 +225,6 @@ const STEP_TOOLS: Record<DemoStep['kind'], string> = {
   tool: '',
 };
 
-/** One tool call, as the chip the app draws for it, with what the call was given under it. */
 function StepRow({ step, started, done }: { step: DemoStep; started: boolean; done: boolean }) {
   const tone = step.tone === 'ok' ? styles.ok : step.tone === 'bad' ? styles.bad : '';
   return (
@@ -277,10 +271,7 @@ function RunFooter({ frame }: WindowProps) {
   );
 }
 
-/**
- * The pull request, opened the way the app opens one: its owner asks for it,
- * and the agent does it. Then the turn's own actions, as the app orders them.
- */
+/** The pull request: its owner asks for it, and the agent opens it. */
 function PullRequestTurn({ frame, example }: WindowProps) {
   const t = useT();
   const asked = frame.row === 'busy' || frame.row === 'opened';
@@ -322,7 +313,6 @@ function PullRequestTurn({ frame, example }: WindowProps) {
   );
 }
 
-/** The chat: the request, the agent's tool calls and its answer, then what the run left. */
 function Thread(props: WindowProps) {
   const { frame, example } = props;
   const t = useT();
@@ -540,8 +530,8 @@ function TaskHeader({ frame, example }: WindowProps) {
 }
 
 /**
- * The app, drawn at one frame of the demo. Decorative, as the page around it
- * says the same, except for the workspace's views, which a visitor can switch.
+ * The app, drawn at one frame of the demo. Decorative, except for the workspace's views, which a
+ * visitor can switch.
  */
 export function ProductWindow({ example, frame, instant }: WindowProps) {
   const t = useT();

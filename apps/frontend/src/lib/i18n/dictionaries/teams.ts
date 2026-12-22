@@ -1,7 +1,3 @@
-// Teams: the Teams settings page, its members, roles, invitations and
-// requests to join, and the page an invitation link opens. Counts that read
-// differently for one are in `./counts.ts`.
-
 export const teamsEn = {
   'teams.title': 'Teams',
   'teams.description':

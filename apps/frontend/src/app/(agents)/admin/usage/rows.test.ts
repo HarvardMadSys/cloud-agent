@@ -22,16 +22,11 @@ function aggregate(runs: number, tokensIn: number | null, tokensOut = 10): Admin
   };
   return {
     run_count: runs,
-    attempt_count: runs,
     totals: tokensIn === null ? null : totals,
     unknown_rows: null,
-    estimated_calls: 0,
     oldest_queried_at: null,
-    runs_with_snapshot: runs,
-    missing_attempts: 0,
     status_counts: { available: runs, partial: 0, pending: 0, unavailable: 0 },
     active_runs: 0,
-    refreshing_runs: 0,
   };
 }
 

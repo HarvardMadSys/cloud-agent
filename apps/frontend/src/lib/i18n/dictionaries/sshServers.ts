@@ -1,7 +1,3 @@
-// SSH servers an owner lets agents reach (`agents/ssh/`): the list in Settings,
-// adding and editing a server, checking its host key and login, and replacing
-// its key. The composer's + menu entries are in `./attachments.ts`.
-
 export const sshServersEn = {
   'ssh.description':
     'Let agents reach your own Linux servers with ssh, scp and rsync. The platform makes a key for each server; you add its public key to the server.',

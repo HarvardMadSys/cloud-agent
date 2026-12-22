@@ -1,5 +1,3 @@
-// The task list beside the page: whether it folds away as a run starts.
-
 export const taskListEn = {
   'settings.taskList.title': 'Task list',
   'settings.taskList.foldOnStart': 'Fold the task list when a run starts',

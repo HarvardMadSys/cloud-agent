@@ -78,17 +78,6 @@ import { useAgentReads } from '../AgentReadProvider';
 import { openCreatedTask } from '../taskOpening';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-// New-task composer (the /agents index state). Runtime × model are first-class
-// (BYOA × BYOM is the product), so one chip always says which pair runs; the
-// pickers behind it are a choice the defaults have already made.
-//
-// Everything here is read from the backend rather than written into the markup.
-// The previous version showed a repository, a branch, a runtime and a model as
-// fixed labels and then submitted different hardcoded values, so the screen
-// described a job nobody was running; and it showed those controls whether or
-// not any source control was connected, so it looked ready when nothing it
-// produced could run.
-
 export function TaskComposer({ initialRepo }: { initialRepo?: string }) {
   const { state } = useAuth();
   const userId = state.user?.id;
@@ -102,15 +91,14 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const reads = useAgentReads();
   const t = useT();
   const userProfile = useUserHomeProfile(userId);
-  // A create made before New task was opened again can land while it shows
-  // that task's text, which Run would then create a second time.
+  // A create made before New task was opened again can land while it shows that task's text, which
+  // Run would then create a second time.
   const draftStore = useComposerDraft({
     userId,
     threadId: 'new-task',
     onSentElsewhere: () => setTask(''),
   });
   const mounted = useMountedRef();
-  // Restore this account's unsent text and settings on any return to New task.
   // The draft noted before a trip to GitHub fills in when none was saved here.
   const [draft] = useState(() => {
     const saved = readNewTaskDraft(draftStore.value);
@@ -124,13 +112,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     chosenSkills ?? skillLibrary.skills.filter((skill) => skill.default_enabled);
   const pendingSkillDefaults =
     chosenSkills === null && (skillLibrary.loading || !!skillLibrary.error);
-  // The attach menu's own state. What this message will carry, as opposed to
-  // how it runs; an untouched composer sends neither `skill_ids` nor a goal.
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [plugins, setPlugins] = useState<AgentPluginInputApi[]>(() => draft?.plugins ?? []);
   const [pluginsOpen, setPluginsOpen] = useState(false);
-  // What to say when `/goal` was typed with nothing after it. Guidance, not a
-  // failure: nothing was created and nothing was sent.
   const [goalHint, setGoalHint] = useState<string | null>(null);
   const contextCommand = useContextCommandDialog(() => taskBox.current?.focus());
   const [dropping, setDropping] = useState(false);
@@ -138,14 +122,12 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const [readingDrops, setReadingDrops] = useState(0);
   const taskBox = useRef<HTMLTextAreaElement>(null);
   const composerFrame = useRef<HTMLDivElement>(null);
-  // Three lines high at rest, as the page's subject; it grows from there.
   useAutoGrow(taskBox, task, 3);
   const insertSuggestion = useStarterInsert(taskBox, setTask);
   const [config, setConfig] = useState<AgentConfigApi | null>(null);
-  // Empty until the owner picks one. A task changes a real repository, so
-  // where it runs is never a default — see RepositoryPicker. The one exception
-  // is the temporary workspace (`TEMPORARY_WORKSPACE`), which changes no
-  // repository at all: with no repository to choose from it is chosen.
+  // Empty until the owner picks one: a task changes a real repository, so where it runs is never a
+  // default. Only the temporary workspace, which changes none, is chosen when there is no
+  // repository on offer.
   const [repo, setRepo] = useState(draft?.repo ?? '');
   const temporary = repo === TEMPORARY_WORKSPACE;
   // Loading until the picker reports for this repository, not the last one.
@@ -156,22 +138,17 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const [environmentOpen, setEnvironmentOpen] = useState(false);
   const environmentSummary = useEnvironmentSummary();
   const [repoPickerOpen, setRepoPickerOpen] = useState(false);
-  // Enter with no repository opens the picker; the choice then hands the caret
-  // back to the task, so a second Enter sends it.
+  // Enter with no repository opens the picker; the choice then hands the caret back to the task.
   const [repoPickerFromTask, setRepoPickerFromTask] = useState(false);
-  // A repository asked for by the link that opened this page, which this
-  // account cannot use. Said out loud rather than swapped for another one.
+  // A repository the opening link asked for that this account cannot use.
   const [unavailableRepo, setUnavailableRepo] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [createRepositoryOpen, setCreateRepositoryOpen] = useState(false);
-  // Which trip to GitHub is starting: connecting, or adding repository access.
   const [leaving, setLeaving] = useState<'connect' | 'manage' | null>(null);
   const keyboardHintId = useId();
-  // Someone with no conversation yet is told, in one line, what a task becomes.
   const { newcomer: firstVisit, configRead } = useFirstRun();
   const branchChoice = useBranchChoice(draft);
   const { branches, branch, setBranch, branchOptionsRepo } = branchChoice;
-  // Models on a connection, or the owner's own plan with an agent's vendor.
   const modes = useComposerMode(config, draft);
   const { mode, runtime, setRuntime } = modes;
   const composerModel = useComposerModel(draft, runtime, mode, modes.switchMode);
@@ -179,7 +156,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const { model, connectionId } = composerModel.choice;
   const [effort, setEffort] = useState(draft?.effort ?? '');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  // A rewrite in flight, or its questions or result waiting, keeps the options open.
   const [rewriting, setRewriting] = useState(false);
   const options = useComposerOptions(rewriting);
   const [submitting, setSubmitting] = useState(false);
@@ -213,23 +189,16 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     onContext: contextCommand.open,
   });
 
-  // The config fetch runs once on mount, but its fallback message has to be
-  // translated. Depending on `t` would refetch the config every time the
-  // language changed; a ref keeps the effect's dependency list honest.
+  // Depending on `t` would refetch the config on every language change.
   const tRef = useRef(t);
   tRef.current = t;
 
   const applyConfig = useCallback(
     (cfg: AgentConfigApi) => {
       setConfig(cfg);
-      // The Getting started checklist under the box ticks from the same answer.
       configRead(cfg);
       adoptModels(cfg);
-      // A re-read keeps every choice still on offer and drops only the ones that
-      // are not. A repository is never filled in: see useRepositoryRequest
-      // below. With no repository on offer — GitHub not connected, down, or
-      // giving the App none — the temporary workspace is the only place a task
-      // can run, and it changes no real repository, so it is chosen.
+      // A re-read keeps every choice still on offer and drops only the others.
       const repos = selectableRepos(cfg);
       setRepo((current) =>
         current === TEMPORARY_WORKSPACE || (current && repos.includes(current))
@@ -238,7 +207,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
             ? TEMPORARY_WORKSPACE
             : '',
       );
-      // None kept: the mode's first agent (`useComposerMode`).
       setRuntime((current) => (current && cfg.runtimes.includes(current) ? current : ''));
     },
     [adoptModels, configRead, setRuntime],
@@ -259,7 +227,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     if (draft) forgetComposerDraft(userId);
   }, [draft, userId]);
 
-  const githubUnavailable = config?.github_load_status === 'unavailable';
+  // A configured App that failed to load stops every new task, a temporary workspace's too: the
+  // create endpoint answers 503 until it is back.
+  const locked = config?.github_load_status === 'unavailable';
   const {
     loading,
     refreshing: configRefreshing,
@@ -270,11 +240,10 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       setConfig((current) => (current?.github_load_status === 'unavailable' ? current : null));
       setError(say(tRef.current, failure(cause, 'composer.loadConfigFailed')));
     },
-    githubUnavailable,
+    locked,
   );
 
-  // Auto, or a level the (runtime, model) pair's provider declares; a switch
-  // to a pair without the chosen level puts it back on Auto, visibly.
+  // A switch to a pair without the chosen level puts it back on Auto.
   const effortChoice = useOfferedEffort(config, runtime, model, connectionId, effort, setEffort);
 
   useBranchList(branchChoice, repo, temporary, config, draft);
@@ -287,15 +256,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   );
 
   const disconnected = config?.github_connected === false;
-  // Whether the owner can go and connect GitHub right now. Nobody needs to:
-  // without a repository a task runs in a temporary workspace.
-  const canConnect = Boolean(config?.github_install_url) && !githubUnavailable;
-  // A configured App that failed to load stops every new task, a temporary
-  // workspace's too: the create endpoint answers 503 until it is back. The
-  // composer looks again by itself (above), so there is nothing to do but wait.
-  const locked = githubUnavailable;
-  // Connected, and GitHub has given the App no repository yet: a step still to
-  // take, not a connection to make again.
+  const canConnect = Boolean(config?.github_install_url) && !locked;
+  // Connected, but the App has been given no repository yet.
   const noRepositories = config?.github_connected === true && config.repos.length === 0;
   const busy = submitting || goalCommand.busy || Boolean(repo && environmentStatus === 'loading');
   const missingRepository = config?.github_connected === true && !repo;
@@ -304,30 +266,21 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     task.trim().length > 0 &&
     !busy &&
     !(repo && !environmentSelection && environmentStatus !== 'error') &&
-    // A file still in flight has no id yet. Running now would queue a job
-    // without the attachment the user can see on screen.
+    // A file still in flight has no id yet: running now would queue a job without the attachment.
     !attachments.uploading &&
-    // Nor while a dropped folder is still being read, before its files exist.
     readingDrops === 0 &&
     !pluginsBlocked &&
     Boolean(repo && runtime && model);
   useFocusOnArrival(taskBox, { loaded: !loading, locked });
 
-  /**
-   * Go to GitHub for one step and come back here with the draft intact.
-   *
-   * Straight to GitHub, and back here rather than to the integrations
-   * settings, away from the task the owner was writing.
-   */
+  /** Go to GitHub for one step and come back here with the draft intact. */
   async function goToGitHub(kind: 'connect' | 'manage') {
     setLeaving(kind);
     setError(null);
-    // Either trip is for a repository: come back to the picker, not to the
-    // temporary workspace the owner is leaving to get one.
+    // Either trip is for a repository: come back to the picker, not to the temporary workspace.
     if (temporary) saveDraft(draftFor(''));
     rememberReturn(
-      // Not back to the temporary workspaces' folder: its link asks for a
-      // temporary workspace again, ahead of the draft that asks where to run.
+      // A temporary workspace's link would ask for one again, ahead of the draft.
       initialRepo && initialRepo !== TEMPORARY_WORKSPACE
         ? `/?repo=${encodeURIComponent(initialRepo)}`
         : '/',
@@ -347,8 +300,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     setLeaving(null);
   }
 
-  // A trip asked for elsewhere on the page — the sidebar's getting-started
-  // step — leaves from here, so the draft in this box goes with it.
+  // The sidebar's getting-started step leaves from here, so the draft goes with it.
   const goToGitHubRef = useRef(goToGitHub);
   goToGitHubRef.current = goToGitHub;
   useEffect(() => onGitHubAccessRequest((kind) => void goToGitHubRef.current(kind)), []);
@@ -363,11 +315,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     setUnavailableRepo(null);
   }
 
-  /**
-   * Read the repository list again, for a repository just given to the App.
-   * GitHub is the one that changed, so this is a re-read and nothing more:
-   * every choice still on offer survives it.
-   */
+  /** Read the repository list again, for a repository just given to the App. */
   async function refreshRepositories() {
     setRefreshing(true);
     const cfg = await refreshConfig({ fresh: true });
@@ -381,22 +329,12 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     setRefreshing(false);
   }
 
-  /**
-   * The plus menu's Goal row: put `/goal ` in the box and leave the caret after
-   * it, so the interaction is typing where the owner was already typing.
-   *
-   * There is nothing else for the row to open. A goal is an objective and the
-   * band above the messages manages it afterwards, so a dialog here would be a
-   * second place to say the same one thing — and the one the owner has to
-   * dismiss before they can type the sentence they came to type.
-   */
   function insertGoalCommand() {
     setGoalHint(null);
     setTask(withGoalCommand);
     taskBox.current?.focus();
   }
 
-  // What Run and `/goal` send: see newTaskRequest.
   function requestBody(prompt: string, goal?: GoalInputApi): CreateAgentJobRequest {
     return newTaskRequest(
       {
@@ -419,18 +357,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   }
 
   /**
-   * `/goal <objective>` on a task that does not exist yet.
-   *
-   * **One request, one task.** The objective is the first turn's content *and*
-   * the condition that continues it, so the run starts working instead of
-   * waiting for a second message saying "begin"; and because it is one call,
-   * the command cannot leave a task behind if it fails. A refused creation is
-   * thrown rather than drawn here — the command reports it and keeps the text,
-   * because the retry is the same command.
-   *
-   * No `max_rounds`: the goal the owner asked for has no round limit. The field
-   * is absent from the request rather than filled with a number, because
-   * "unlimited" is the absence of a bound and a large number is not.
+   * `/goal <objective>` on a task that does not exist yet: one request, so a failure leaves no task
+   * behind. A refused creation is thrown; the command reports it and keeps the text. No
+   * `max_rounds`: an absent bound is what "unlimited" means.
    */
   async function applyGoalObjective(objective: string): Promise<void> {
     if (pluginsBlocked) throw new Error(pluginBlockedReason);
@@ -444,9 +373,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   }
 
   /**
-   * Go to the task just created from `sent`. Its page reads it beside the
-   * route's own request, and shows its title, and with `firstMessage` the
-   * message, until the conversation has loaded (`openCreatedTask`).
+   * Go to the task just created from `sent`, which its page shows until the conversation has
+   * loaded.
    */
   function openCreated(job: AgentJobApi, sent: string, firstMessage = false) {
     if (!mounted.current) return;
@@ -457,14 +385,10 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
 
   async function run() {
     if (!canRun) {
-      // Ask where to run, or point at the empty model, rather than ignore the
-      // key. Nothing is sent until both have actually been chosen.
       if (missingRepository && task.trim() && !busy) openRepositoryPicker(true);
       else if (missingModel && !busy) setSettingsOpen(true);
       return;
     }
-    // A command is not a message. It runs the thing it names and, when that
-    // succeeds, leaves nothing in the box to send to the model.
     if (await goalCommand.submit()) return;
     setSubmitting(true);
     setError(null);
@@ -481,18 +405,11 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     }
   }
 
-  // Someone who has run tasks has suggestions coming; their room is kept
-  // from the first paint, so the centred column does not move under them.
+  // Keep room for the coming suggestions from the first paint, so the centred column does not move.
   const reserveSuggestions = !firstVisit;
   if (loading) return <NewTaskSkeleton suggestions={reserveSuggestions} />;
 
   return (
-    // The task box is the page: under the avatar and the heading it starts in
-    // the top two fifths of a laptop's screen with its controls and Run above
-    // the fold, and on a phone's first screen. Only what must come first (a
-    // model to set up, GitHub to wait for) is drawn between the heading and
-    // the box. The heading, the box and the suggestions come in one after
-    // another; the box fades in where it stands.
     <NewTaskFrame>
       <NewTaskHeading view={userProfile.view} temporary={temporary} firstVisit={firstVisit} />
 
@@ -510,9 +427,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       <div
         ref={composerFrame}
         aria-disabled={locked || undefined}
-        // Dropping onto the composer is the other way in, and the only one that
-        // takes files and folders in a single gesture — a file input can offer
-        // one or the other, never both.
         onDragOver={(event) => {
           if (locked || !event.dataTransfer.types.includes('Files')) return;
           event.preventDefault();
@@ -562,24 +476,17 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
               if (goalHint) setGoalHint(null);
             }}
             onKeyDown={(event) => {
-              // The menu owns the keys while it is showing: Enter confirms the
-              // highlighted command instead of sending half of one to the model.
+              // While the menu shows, Enter confirms the highlighted command instead of sending.
               if (goalCommand.onKeyDown(event)) return;
               if (!isComposerSubmit(event)) return;
               event.preventDefault();
               void run();
             }}
-            // A command is being chosen, so the list is the box's own popup and
-            // the highlighted row is named to it — the caret never leaves here.
-            // `aria-expanded` is deliberately not used: the textbox role does not
-            // support it, and `aria-controls` pointing at a list that is only in
-            // the DOM while it is open says the same thing without lying.
+            // The caret never leaves the box, so the highlighted row is named to it. No `aria-
+            // expanded`: the textbox role does not support it.
             aria-autocomplete="list"
             aria-controls={goalCommand.open ? goalCommand.menuId : undefined}
             aria-activedescendant={goalCommand.activeId}
-            // Named on the box itself, in the heading's words. The placeholder
-            // shows what a task looks like; it goes at the first key, so it is
-            // never run as one.
             id={NEW_TASK_PROMPT_ID}
             disabled={locked}
             aria-label={t('composer.heading')}
@@ -612,14 +519,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
             onStatusChange={setEnvironmentStatus}
             onSummaryChange={environmentSummary.onChange}
           />
-          {/* One row under the text, in the same surface: what the task
-            carries and how its prompt is worded, where it runs, how, and Run.
-            It wraps by the composer's own width, so nothing scrolls sideways
-            or hides behind Run; in a narrow box the run settings chip takes
-            the second row with Run. */}
           <div className="p-2">
             <div className="flex min-w-0 flex-wrap items-center gap-0.5">
-              {/* Their tooltips go below, clear of the text. */}
               <ComposerPlusMenu
                 toolbar
                 tooltipSide="below"
@@ -669,8 +570,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                 onCreate={() => {
                   if (!submitting) setCreateRepositoryOpen(true);
                 }}
-                // Repository access is GitHub's to give; until it is connected
-                // the picker offers the connection instead of managing any.
                 disconnected={disconnected}
                 onConnect={canConnect ? () => void goToGitHub('connect') : undefined}
                 refreshing={refreshing}
@@ -715,8 +614,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         </ErrorText>
       ) : null}
 
-      {/* Connecting GitHub is offered once, in the repository menu, where a
-          repository is chosen; a task runs without it meanwhile. */}
       {leaving === 'connect' ? (
         <p role="status" className="mt-3 text-center text-xs leading-5 text-secondary">
           {t('connect.leaving')}

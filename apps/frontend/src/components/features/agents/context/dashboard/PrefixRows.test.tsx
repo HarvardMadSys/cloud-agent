@@ -8,20 +8,14 @@ import type { MeasuredPrefixApi } from '@/lib/api/agents';
 import { PrefixRows } from './PrefixRows';
 
 const PREFIX: MeasuredPrefixApi = {
-  source: 'member_request_meter',
-  token_basis: 'chars_cjk_v1',
-  event_id: 7,
-  protocol: 'anthropic_messages',
-  mode: 'passthrough',
   system_chars: 48_000,
   system_tokens: 12_000,
   system_parts: 3,
   tool_count: 42,
-  tool_chars: 80_000,
   tool_tokens: 20_000,
   tools: [
-    { label: 'mcp__session__search', chars: 8_000, tokens: 2_000 },
-    { label: 'Bash', chars: 4_000, tokens: 1_000 },
+    { label: 'mcp__session__search', tokens: 2_000 },
+    { label: 'Bash', tokens: 1_000 },
   ],
   tools_omitted: 40,
   other_prefixes: 1,
@@ -31,7 +25,7 @@ function rows(prefix: MeasuredPrefixApi | null) {
   return render(
     <LocaleProvider>
       <ul>
-        <PrefixRows prefix={prefix} />
+        <PrefixRows prefix={prefix} total={100_000} />
       </ul>
     </LocaleProvider>,
   );

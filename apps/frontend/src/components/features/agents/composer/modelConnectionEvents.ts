@@ -1,4 +1,4 @@
-/** Invalidate model choices in this tab and other tabs, without sharing keys or model data. */
+/** Fired in this tab, and stored for other tabs, without sharing keys or model data. */
 export const MODEL_CONNECTIONS_CHANGED = 'agents.model-connections.changed';
 
 export function announceModelConnectionsChanged() {

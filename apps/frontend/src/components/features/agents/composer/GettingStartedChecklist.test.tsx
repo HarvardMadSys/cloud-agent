@@ -100,7 +100,6 @@ describe('GettingStartedChecklist', () => {
   afterEach(() => cleanup());
 
   it('lists all four steps under the box, ticking the ones behind the owner', async () => {
-    // A model the deployment provides: nothing to connect.
     newcomer({
       model_connection_required: false,
       provided_sources: [providedSource(['house-fast'])],
@@ -112,7 +111,6 @@ describe('GettingStartedChecklist', () => {
     expect(section).toHaveTextContent('1/4');
     const items = within(within(section).getByRole('list')).getAllByRole('listitem');
     expect(items).toHaveLength(4);
-    // Behind them: ticked, said to be done, and nothing to press.
     expect(within(items[0]).getByText('Connect a model, done')).toHaveClass('sr-only');
     expect(within(items[0]).queryByRole('link')).not.toBeInTheDocument();
     expect(items.slice(1).map((item) => item.textContent)).toEqual([
@@ -134,7 +132,6 @@ describe('GettingStartedChecklist', () => {
     render(newTaskPage());
 
     const list = within(await checklist()).getByRole('list');
-    // Each step is one control, named for the step: none is announced without a name.
     const controls = [
       within(list).getByRole('link', { name: 'Connect a model' }),
       within(list).getByRole('button', { name: 'Connect GitHub', expanded: false }),
@@ -198,13 +195,11 @@ describe('GettingStartedChecklist', () => {
     const view = render(newTaskPage());
 
     await checklist();
-    // One getting-started block on the page, not the same step twice.
     expect(screen.getAllByRole('region', { name: 'Getting started' })).toHaveLength(1);
     expect(
       within(screen.getByRole('complementary', { name: 'Sidebar' })).queryByRole('region'),
     ).toBeNull();
 
-    // Another page: the row is back.
     view.rerender(newTaskPage({ checklist: false }));
     expect(
       within(screen.getByRole('complementary', { name: 'Sidebar' })).getByRole('region', {
@@ -227,7 +222,6 @@ describe('GettingStartedChecklist', () => {
       '0/4',
     );
 
-    // The list closed: the checklist is in view again, and the row steps back.
     view.rerender(newTaskPage({ pageHidden: false }));
     expect(within(sidebar).queryByRole('region')).toBeNull();
     expect(screen.getAllByRole('region', { name: 'Getting started' })).toHaveLength(1);
@@ -276,7 +270,6 @@ describe('GettingStartedChecklist', () => {
     expect(await checklist()).toHaveTextContent('0/4');
     expect(screen.getAllByRole('region', { name: 'Getting started' })).toHaveLength(1);
 
-    // Skipped and on another visit: neither the checklist nor the row.
     fireEvent.click(within(await checklist()).getByRole('button', { name: 'Skip' }), {
       detail: 1,
     });

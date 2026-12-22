@@ -33,7 +33,6 @@ const KNOWN_ERRORS = {
   unavailable: 'teams.error.unavailable',
 } as const;
 
-/** A readable sentence for a team refusal, in the reader's language. */
 export function teamErrorMessage(t: Translator, cause: unknown): string {
   if (cause instanceof APIError) {
     // Own entries only: a code of `__proto__` must not find Object.prototype's.

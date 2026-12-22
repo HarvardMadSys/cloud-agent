@@ -11,9 +11,6 @@ const zh: Translator = (key, vars) => translate('zh-CN', key, vars);
 
 beforeAll(() => loadDictionary('zh-CN'));
 
-// Both return pages are reached by links anyone can write, so what they say
-// has to be chosen by the outcome a redirect names, not copied out of it.
-
 describe('describeMcpAuthorizationFailure', () => {
   it('shows the callback’s own reasons as they are', () => {
     for (const reason of [
@@ -102,7 +99,6 @@ describe('describeProviderAuthorizationFailure', () => {
     expect(describeProviderAuthorizationFailure(zh, 'GitLab', 'odd_error', null)).toBe(
       'GitLab 未完成授权。来自重定向的未经核实的说明：“odd_error”',
     );
-    // Shortened and flattened as in English; a placeholder in it stays text.
     const described = describeProviderAuthorizationFailure(
       zh,
       'GitHub',

@@ -7,9 +7,6 @@ import { LOCALE_STORAGE_KEY, type Locale } from '@/lib/i18n/locales';
 import { failure, loadDictionary, say, translate } from '@/lib/i18n/translate';
 import { APIError, ERROR_MESSAGES, failureText, getErrorMessage, ownWords, worded } from './errors';
 
-// The words the client says for a failed request itself, and for a refusal it
-// words itself, are in the language on screen, wherever a page shows them.
-
 beforeAll(async () => {
   await loadDictionary('zh-CN');
 });
@@ -23,7 +20,6 @@ function Shown() {
   return <p>{useLocale().locale}</p>;
 }
 
-/** A page in `locale`, once that language is on screen. */
 async function page(locale: Locale) {
   localStorage.setItem(LOCALE_STORAGE_KEY, locale);
   const view = render(
@@ -80,7 +76,6 @@ describe("the client's own words for a failed request", () => {
     await page('zh-CN');
     for (const silent of ['offline', new APIError('UNKNOWN_ERROR', '', 500), new Error('')]) {
       expect(getErrorMessage(silent)).toBe('发生未知错误，请重试。');
-      // A page that compares a message with this entry compares like with like.
       expect(getErrorMessage(silent)).toBe(ERROR_MESSAGES.UNKNOWN_ERROR);
     }
   });
@@ -110,7 +105,6 @@ describe('a refusal the client words itself', () => {
   const refusals = { rewrite_limit: 'rewrite.refused.limit' } as const;
   const service = 'Too many prompt improvements in the last hour. Try again later.';
 
-  /** `cause` as a call that knows its endpoint's codes rethrows it. */
   function rethrown(cause: unknown): unknown {
     try {
       worded(refusals)(cause);

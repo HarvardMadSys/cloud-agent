@@ -1,11 +1,7 @@
 'use client';
-// Where the sign-in provider sends the browser back: its one-time code beside
-// the state this service issued. Both go to the server once, which signs in
-// the account the provider vouched for, creates it, or links it to the account
-// that started a link. Then on to where a password sign-in would go. A new
-// account that may use Agent goes straight on to the deployment's model
-// sign-in when it offers one, so it arrives with a model connection. A refresh
-// or Back after it worked carries on instead of sending a spent code again.
+// Where the sign-in provider sends the browser back with its one-time code and our state. Both go
+// to the server once. A new account that may use Agent continues to the model sign-in when one is
+// offered. A refresh or Back after it worked carries on instead of resending a spent code.
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -21,12 +17,7 @@ import { SETTINGS_PATHS } from '../settings/navigation';
 import { AccountFrame, AccountNotice, BackToLogin } from './AccountFrame';
 import { leaveCallback, linkedAddress, takeProviderTrip, type ProviderTrip } from './providerTrip';
 
-/**
- * The refusals of this flow, in the reader's language. The others (a
- * suspended or deleted account, a browser with no room for another, the
- * sign-up limits) are shown in the server's words, as a password sign-in
- * shows them.
- */
+/** The refusals of this flow, in the reader's language; others are shown in the server's words. */
 const REFUSALS: Readonly<Record<string, TranslationKey>> = {
   provider_sign_in_expired: 'providerSignIn.expired',
   provider_sign_in_refused: 'providerSignIn.refused',
@@ -48,7 +39,7 @@ function refusal(cause: unknown): Message {
 
 type AddressProblem = 'providerSignIn.denied' | 'providerSignIn.incomplete';
 
-/** What the address says, before anything is sent: the problem with it, if any. */
+/** The problem with the address, if any, before anything is sent. */
 function addressProblem(
   params: { get(name: string): string | null } | null,
 ): AddressProblem | null {
@@ -59,9 +50,8 @@ function addressProblem(
 }
 
 /**
- * Where a session lands, as after a password sign-in; back where it started
- * when it signed in again to confirm a change, which `/account` offers to an
- * account without Agent use too.
+ * Where a session lands, as after a password sign-in; back where it started when it signed in
+ * again to confirm a change.
  */
 function landing(session: SessionUserApi, trip: ProviderTrip | null): string {
   if (trip?.kind === 'again') return trip.returnTo;
@@ -69,16 +59,14 @@ function landing(session: SessionUserApi, trip: ProviderTrip | null): string {
   return trip?.kind === 'sign_in' ? trip.returnTo : '/';
 }
 
-/** The Account page a link started on; the Agent settings one when this tab no longer knows. */
+/** The Account page a link started on; the settings one when this tab no longer knows. */
 function accountPage(trip: ProviderTrip | null): string {
   return trip?.kind === 'link' || trip?.kind === 'again' ? trip.returnTo : SETTINGS_PATHS.account;
 }
 
 /**
- * The deployment's model sign-in, for a new account that may use Agent: the
- * provider's name and where to send the browser, with the model callback set
- * to return to `next`. Null when none is offered or it cannot start: the
- * account is signed in all the same, and Settings → Models offers it later.
+ * The deployment's model sign-in for a new account, returning to `next`; null when none is offered
+ * or it cannot start.
  */
 async function modelSignIn(next: string): Promise<{ name: string; url: string } | null> {
   try {
@@ -145,8 +133,6 @@ export function ProviderCallback() {
   const params = useSearchParams();
   const started = useRef(false);
   const [trip, setTrip] = useState<ProviderTrip | null>(null);
-  // A key, or the server's words, translated as it is shown: a change of
-  // language says it again, and the effect below need not depend on `t`.
   const [status, setStatus] = useState<Message | null>(null);
   const [error, setError] = useState<Message | null>(null);
   const code = params?.get('code') ?? '';

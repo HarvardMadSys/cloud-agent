@@ -1,10 +1,8 @@
 'use client';
 
-// The page an invitation link opens. It sits outside the signed-in app shell,
-// like `/login`, because the shell would send a signed-out visitor to sign in
-// and drop the link's fragment on the way. Instead this page moves the token
-// out of the address bar into short-lived tab storage first, then asks the
-// visitor to sign in if needed, and only claims when they choose to.
+// The page an invitation link opens. It sits outside the signed-in app shell, which would send a
+// signed-out visitor to sign in and drop the link's fragment. The token moves from the address bar
+// into tab storage first, and is only claimed when they choose to.
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
@@ -26,8 +24,7 @@ import { ErrorText } from '@/components/ui/ErrorText';
 
 const JOIN_PATH = '/teams/join';
 
-// Refusals that answer for the visitor's membership rather than the link. The
-// page says them once, where it would otherwise ask for a link.
+// Refusals about the visitor's membership rather than the link.
 const MEMBERSHIP_ANSWERS = new Set(['already_member', 'no_longer_member']);
 
 export function JoinTeamView() {
@@ -41,13 +38,11 @@ export function JoinTeamView() {
   const [error, setError] = useState<string | null>(null);
   const [membership, setMembership] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // Which link the page answers for. A claim or a refresh started for an
-  // earlier link may finish after a new one is opened here; it must not put
-  // the old link's answer on screen, or clear the new link from storage.
+  // An answer for an earlier link must not show, or clear storage, after a new link is opened here.
   const generation = useRef(0);
 
   useEffect(() => {
-    // Moves a token in the address bar into tab storage; the token, if there was one.
+    // Moves a token in the address bar into tab storage; returns it if there was one.
     const adopt = () => {
       const fromHash = tokenFromHash(window.location.hash);
       if (fromHash) stashInvitationToken(fromHash);
@@ -62,10 +57,8 @@ export function JoinTeamView() {
       return fromHash;
     };
     setToken(adopt() ?? readInvitationToken());
-    // Without a link, and after a refused one, the page says to open the full
-    // link in this tab. Doing so changes only the fragment, which does not load
-    // the page again, so the link is read here: it replaces what the page was
-    // answering for.
+    // Opening another link in this tab changes only the fragment, which does not load the page
+    // again.
     const onHashChange = () => {
       const fromHash = adopt();
       if (!fromHash) return;

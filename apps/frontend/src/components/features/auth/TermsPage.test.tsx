@@ -30,7 +30,6 @@ function renderPage(locale?: string) {
   );
 }
 
-/** The text a reader sees, whitespace aside: nothing dropped, nothing added. */
 function words(text: string) {
   return text.replace(/\s+/g, '');
 }

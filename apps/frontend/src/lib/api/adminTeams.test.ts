@@ -25,7 +25,7 @@ it('reads teams uncached, sending only the filters that are set', async () => {
   await listAdminTeamAudit('ateam/1', null, controller.signal);
   await listAdminTeamAudit('ateam/1', 42, controller.signal);
 
-  expect(fetch.mock.calls.map(([, path]) => path)).toEqual([
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual([
     '/admin/agent/teams?state=active',
     '/admin/agent/teams?q=a%26b&state=all&before=ateam_9',
     '/admin/agent/teams/ateam%2F1',
@@ -34,7 +34,7 @@ it('reads teams uncached, sending only the filters that are set', async () => {
   ]);
   expect(
     fetch.mock.calls.every(
-      ([, , init]) => init?.cache === 'no-store' && init?.signal === controller.signal,
+      ([, init]) => init?.cache === 'no-store' && init?.signal === controller.signal,
     ),
   ).toBe(true);
 });

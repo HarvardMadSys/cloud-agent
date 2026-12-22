@@ -5,11 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EnvironmentDialog } from './EnvironmentDialog';
 import { actionProblem } from './EnvironmentActions';
 import { saveEnvironment } from '@/lib/api/environments';
-import type {
-  EnvironmentAction,
-  EnvironmentConfig,
-  SavedEnvironment,
-} from '@/lib/api/environments';
+import type { EnvironmentAction } from '@/lib/api/environments';
+import { globalEnvironment, savedEnvironment } from '@/test/environments';
 
 // Keys stand for the words, followed by the values put in them.
 vi.mock('@/components/providers', () => ({
@@ -34,18 +31,8 @@ afterEach(() => {
 });
 
 const tests: EnvironmentAction = { id: 'tests', name: 'Tests', command: 'npm test', cwd: '.' };
-const config: SavedEnvironment = {
-  id: 'env',
-  repo: 'org/repo',
-  name: 'Dev',
-  revision: 1,
-  variables: [],
-  setup_script: '',
-  start_script: '',
-  verify_script: '',
-  actions: [tests],
-};
-const globals: EnvironmentConfig = { ...config, id: null, repo: null, name: 'Global', actions: [] };
+const config = savedEnvironment({ name: 'Dev', actions: [tests] });
+const globals = globalEnvironment();
 
 function open(initial = config) {
   render(
@@ -61,7 +48,6 @@ describe('an action the service would refuse', () => {
   it('is named in words, on the Actions tab, and never sent', async () => {
     open();
     fireEvent.click(screen.getByRole('button', { name: 'environment.addAction' }));
-    // Saved from another tab, the dialog goes back to the action to fix.
     fireEvent.click(screen.getByRole('tab', { name: 'environment.tab.variables' }));
     save();
     expect(await screen.findByRole('alert')).toHaveTextContent('environment.actionNameRequired 2');

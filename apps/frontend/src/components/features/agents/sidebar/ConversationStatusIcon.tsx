@@ -8,7 +8,7 @@ import { useRowRun, type ShownRun } from '../shownRun';
 import { TONE_TEXT } from '../stateTones';
 import { activityLabel } from './relativeTime';
 
-export type RowStatus = 'queued' | 'running' | 'failed' | 'signIn' | 'stopped' | 'done' | 'idle';
+type RowStatus = 'queued' | 'running' | 'failed' | 'signIn' | 'stopped' | 'done' | 'idle';
 
 const ROW_STATUS_KEYS = {
   queued: 'conversation.state.queued',
@@ -21,13 +21,8 @@ const ROW_STATUS_KEYS = {
 } as const;
 
 /**
- * What a sidebar row's mark says: the conversation's activity and, for one at
- * rest, how its latest turn ended. A turn that finished without a pull request
- * (`needs_review`) is done as well. One whose agent waits for its owner's
- * sign-in to their own plan has not gone wrong: signing in is its next step.
- * The header's pill says the same (`waitsForSignIn`). The turn a row reads is
- * the newest its list has read, or the open page's when that is the same turn
- * or a later one (`useRowRun`), so it is the conversation's latest.
+ * What a sidebar row's mark says: the conversation's activity and, for one at rest, how its latest
+ * turn ended. `needs_review` is done as well, and waiting for the owner's sign-in is not a failure.
  */
 function rowStatus(job: StatusJob): RowStatus {
   if (waitsForSignIn(job, true)) return 'signIn';
@@ -40,17 +35,11 @@ function rowStatus(job: StatusJob): RowStatus {
 type StatusJob = Pick<ShownRun, 'state' | 'conversationState' | 'failureCause'>;
 
 /**
- * The state a row shows, read as the row's icon reads it: the row of the
- * conversation the task page shows follows the page's turn (`shownRun`), so
- * the two show a run's end together.
+ * The row of the conversation the task page shows follows the page's turn (`shownRun`), so the two
+ * show a run's end together.
  */
 export function useRowStatus(job: ShownRun): RowStatus {
   return rowStatus(useRowRun(job));
-}
-
-/** A state with nothing to tell: nothing has run. */
-export function isRestingStatus(status: RowStatus): status is 'idle' {
-  return status === 'idle';
 }
 
 /** A mark's box is its glyph's: 10px, or 6px for the stopped ring. */
@@ -80,27 +69,16 @@ function ring(inside: React.ReactNode, className = TONE_TEXT.quiet) {
   );
 }
 
-/**
- * The shape and colour of each state that has a mark: green for done, amber
- * for stopped, red for failed and blue for running, whose glyph pulses
- * (`PULSE`); queued stays grey. The colours are the header pill's
- * (`stateTones`). A stopped run is a small hollow ring, which the filled dot
- * of an unread result cannot be taken for.
- */
+/** The colours are the header pill's (`stateTones`). */
 const GLYPHS: Record<Exclude<RowStatus, 'idle'>, React.ReactNode> = {
-  // A finished task keeps its check: the list is where a reader looks for
-  // which tasks are done, and no mark would read the same as nothing run.
   done: stroke('M2.5 6.5 5 9l4.5-5.5', TONE_TEXT.success),
   failed: stroke('m3 3 6 6m0-6-6 6', TONE_TEXT.error),
-  // A dot in a ring, like the header's pulsing dot for a live run.
   running: ring(<circle cx="6" cy="6" r="2.1" fill="currentColor" />, TONE_TEXT.live),
-  // An exclamation mark in an amber ring: the agent waits for its owner to
-  // sign in to their plan, which is the next step, not a failure.
   signIn: ring(
     <path d="M6 3.5v3M6 8.4v.1" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" />,
     TONE_TEXT.warning,
   ),
-  // 6px across, the unread dot's size, with a 1.5px line.
+  // A small hollow ring, which the filled dot of an unread result cannot be taken for.
   stopped: (
     <svg
       className={`h-1.5 w-1.5 ${TONE_TEXT.warning}`}
@@ -111,7 +89,6 @@ const GLYPHS: Record<Exclude<RowStatus, 'idle'>, React.ReactNode> = {
       <circle cx="3" cy="3" r="2.25" stroke="currentColor" strokeWidth={1.5} />
     </svg>
   ),
-  // A clock: waiting for a host to start the turn.
   queued: ring(
     <path
       d="M6 3.6V6l1.6 1.1"
@@ -123,22 +100,12 @@ const GLYPHS: Record<Exclude<RowStatus, 'idle'>, React.ReactNode> = {
   ),
 };
 
-/**
- * A running conversation's glyph pulses, no fainter than 70% so its blue keeps
- * 3:1 on the sidebar, except where the reader asked for reduced motion.
- */
+/** No fainter than 70%, so its blue keeps 3:1 on the sidebar. */
 const PULSE = 'ui-pulse motion-reduce:animate-none';
 
 /**
- * The state mark at the end of a sidebar row, before its time: a green check
- * when done, a pulsing blue dot in a ring while running, a clock while queued,
- * an amber hollow ring when stopped, a red cross when failed and an amber
- * exclamation mark while waiting for a sign-in. A conversation in which
- * nothing has run carries no mark. Its label, also its tooltip, names the state and when the
- * conversation last moved ("Stopped · 14h ago"); `id` lets the row's link take
- * it as its description, which a row at rest keeps as hidden text. The row of
- * the conversation the task page shows reads the page's turn (`shownRun`), so
- * the two show a run's end together.
+ * The state mark at the end of a sidebar row. Its label, also its tooltip, names the state and when
+ * the conversation last moved; `id` lets the row's link take it as its description.
  */
 export function ConversationStatusIcon({
   job,
@@ -155,7 +122,7 @@ export function ConversationStatusIcon({
   const state = t(ROW_STATUS_KEYS[status]);
   const time = activityLabel(since, Date.now(), t, 'ago');
   const label = time ? t('sidebar.statusAt', { state, time }) : state;
-  if (isRestingStatus(status)) {
+  if (status === 'idle') {
     return (
       <span id={id} className="sr-only">
         {label}

@@ -1,9 +1,3 @@
-// What the conversation page says around its messages: the names of its
-// regions, a run's usage line (in the Context tab), what a fork or a stop
-// reports, and the workspace panels while their code loads.
-//
-// A count is a placeholder, so each language puts it where its grammar does.
-
 export const conversationPageEn = {
   'conversationPage.progress': 'Task progress',
   'conversationPage.activity': 'Agent activity',
@@ -18,8 +12,6 @@ export const conversationPageEn = {
     'Only model calls the agent can tie to this run are counted; Codex subagent work that continues after the run is not.',
   'conversationPage.forkedFrom': 'Forked from',
   'conversationPage.forkFailed': 'Could not fork the task',
-  // Forks: the confirmation, the progress and its result, why a Fork control
-  // is unavailable, and where a fork came from.
   'fork.dialog.forkTitle': 'Fork this task?',
   'fork.dialog.rewindTitle': 'Edit and rewind?',
   'fork.dialog.forkBody':

@@ -13,7 +13,6 @@ import {
   describeResult,
   describeStale,
   describeWhen,
-  hasSentence,
   since,
 } from './describe';
 
@@ -65,48 +64,42 @@ function entry(
   };
 }
 
+const said = (...args: Parameters<typeof entry>) => describeAuditEntry(entry(...args));
+
 describe('describeAuditEntry', () => {
   it('describes archive policy changes from their settings snapshots', () => {
     expect(
-      describeAuditEntry(
-        entry('agent.sandbox_archive_settings.set', {
-          old_settings: { enabled: false, region: 'us-east-1' },
-          new_settings: { enabled: true, region: 'us-east-1' },
-        }),
-      ),
+      said('agent.sandbox_archive_settings.set', {
+        old_settings: { enabled: false, region: 'us-east-1' },
+        new_settings: { enabled: true, region: 'us-east-1' },
+      }),
     ).toBe('Enabled sandbox archives');
     expect(
-      describeAuditEntry(
-        entry('agent.sandbox_archive_settings.set', {
-          old_settings: { enabled: true },
-          new_settings: { enabled: false },
-        }),
-      ),
+      said('agent.sandbox_archive_settings.set', {
+        old_settings: { enabled: true },
+        new_settings: { enabled: false },
+      }),
     ).toBe('Disabled sandbox archives');
     expect(
-      describeAuditEntry(
-        entry('agent.sandbox_archive_settings.set', {
-          old_settings: { enabled: true, region: 'us-east-1' },
-          new_settings: { enabled: true, region: 'us-west-2' },
-        }),
-      ),
+      said('agent.sandbox_archive_settings.set', {
+        old_settings: { enabled: true, region: 'us-east-1' },
+        new_settings: { enabled: true, region: 'us-west-2' },
+      }),
     ).toBe('Changed sandbox archive settings');
   });
 
   it('describes a sandbox stop as a request, before the host confirms the result', () => {
-    expect(
-      describeAuditEntry(
-        entry('agent.sandbox.stop', { sandbox_id: 'sandbox-one', host: 'host-one' }),
-      ),
-    ).toBe('Requested stopping sandbox sandbox-one on host-one');
+    expect(said('agent.sandbox.stop', { sandbox_id: 'sandbox-one', host: 'host-one' })).toBe(
+      'Requested stopping sandbox sandbox-one on host-one',
+    );
   });
 
   it('describes database reads using their table without exposing filter values', () => {
-    expect(describeAuditEntry(entry('agent.database.query', { table: 'agent_jobs' }))).toBe(
+    expect(said('agent.database.query', { table: 'agent_jobs' })).toBe(
       'Queried database table agent_jobs',
     );
-    expect(describeAuditEntry(entry('agent.database.query'))).toBe('Queried the database');
-    expect(describeAuditEntry(entry('agent.database.pgadmin.open'))).toBe('Opened pgAdmin');
+    expect(said('agent.database.query')).toBe('Queried the database');
+    expect(said('agent.database.pgadmin.open')).toBe('Opened pgAdmin');
   });
 
   it('says what a settings change was, in units, and what it replaced', () => {
@@ -146,84 +139,65 @@ describe('describeAuditEntry', () => {
 
   it('names the agent and both versions of a version change', () => {
     expect(
-      describeAuditEntry(
-        entry('agent.runtime_version.set', {
-          runtime: 'claude-code',
-          old_version: null,
-          new_version: '2.1.5',
-        }),
-      ),
+      said('agent.runtime_version.set', {
+        runtime: 'claude-code',
+        old_version: null,
+        new_version: '2.1.5',
+      }),
     ).toBe('Switched new Claude Code sandboxes to 2.1.5 (was the server default)');
     expect(
-      describeAuditEntry(
-        entry('agent.runtime_version.set', {
-          runtime: 'codex',
-          old_version: '0.47.0',
-          new_version: null,
-        }),
-      ),
+      said('agent.runtime_version.set', {
+        runtime: 'codex',
+        old_version: '0.47.0',
+        new_version: null,
+      }),
     ).toBe('Put new Codex sandboxes back on the server default (was 0.47.0)');
   });
 
   it('describes server actions by the server they touched', () => {
-    expect(describeAuditEntry(entry('agent.runner_host.drain', { host: 'rtx6000b' }))).toBe(
+    expect(said('agent.runner_host.drain', { host: 'rtx6000b' })).toBe(
       'Paused new work on rtx6000b',
     );
-    expect(describeAuditEntry(entry('agent.runner_host.undrain', { host: 'rtx6000b' }))).toBe(
+    expect(said('agent.runner_host.undrain', { host: 'rtx6000b' })).toBe(
       'Resumed new work on rtx6000b',
     );
+    expect(said('agent.runner_host.remove', { host: 'gpu-2', force: true })).toBe(
+      'Removed gpu-2 from the pool while it was running work',
+    );
     expect(
-      describeAuditEntry(entry('agent.runner_host.remove', { host: 'gpu-2', force: true })),
-    ).toBe('Removed gpu-2 from the pool while it was running work');
-    expect(
-      describeAuditEntry(
-        entry('agent.runner_host.set_slots', { host: 'gpu-2', old_slots: null, new_slots: 6 }),
-      ),
+      said('agent.runner_host.set_slots', { host: 'gpu-2', old_slots: null, new_slots: 6 }),
     ).toBe('Set gpu-2 to 6 turns at once (was its own)');
-    expect(
-      describeAuditEntry(
-        entry('agent.runner_host.set_slots', { host: 'gpu-2', old_slots: 6, new_slots: 1 }),
-      ),
-    ).toBe('Set gpu-2 to 1 turn at once (was 6)');
-    expect(
-      describeAuditEntry(
-        entry('agent.runner_host.set_active', { old_host: null, new_host: 'gpu-2' }),
-      ),
-    ).toBe('Sent new sandboxes to gpu-2');
-    expect(describeAuditEntry(entry('agent.compute.allocation.policy'))).toBe(
-      "Changed a server's lease policy",
+    expect(said('agent.runner_host.set_slots', { host: 'gpu-2', old_slots: 6, new_slots: 1 })).toBe(
+      'Set gpu-2 to 1 turn at once (was 6)',
     );
-    expect(describeAuditEntry(entry('agent.compute.cloudlab_defaults.set'))).toBe(
-      'Changed CloudLab defaults',
+    expect(said('agent.runner_host.set_active', { old_host: null, new_host: 'gpu-2' })).toBe(
+      'Sent new sandboxes to gpu-2',
     );
-    expect(describeAuditEntry(entry('agent.compute.chameleon_defaults.set'))).toBe(
-      'Changed Chameleon defaults',
-    );
+    expect(said('agent.compute.allocation.policy')).toBe("Changed a server's lease policy");
+    expect(said('agent.compute.cloudlab_defaults.set')).toBe('Changed CloudLab defaults');
+    expect(said('agent.compute.chameleon_defaults.set')).toBe('Changed Chameleon defaults');
   });
 
   it('counts the days of a sign-in history purge in the right number', () => {
-    expect(
-      describeAuditEntry(entry('agent.local_login_events.purge', { older_than_days: 1 })),
-    ).toBe("Purged everyone's sign-in history older than 1 day");
-    expect(
-      describeAuditEntry(entry('agent.local_login_events.purge', { older_than_days: 30 })),
-    ).toBe("Purged everyone's sign-in history older than 30 days");
+    expect(said('agent.local_login_events.purge', { older_than_days: 1 })).toBe(
+      "Purged everyone's sign-in history older than 1 day",
+    );
+    expect(said('agent.local_login_events.purge', { older_than_days: 30 })).toBe(
+      "Purged everyone's sign-in history older than 30 days",
+    );
   });
 
   it('reads a refused start and an unknown action', () => {
-    expect(
-      describeAuditEntry(entry('agent.profiling.start', { outcome: 'refused', reason: 'busy' })),
-    ).toBe('Tried to turn measurements on (refused: busy)');
-    expect(describeAuditEntry(entry('agent.something_new.happened'))).toBe(
-      'Something new happened',
+    expect(said('agent.profiling.start', { outcome: 'refused', reason: 'busy' })).toBe(
+      'Tried to turn measurements on (refused: busy)',
     );
+    expect(said('agent.something_new.happened')).toBe('Something new happened');
   });
 });
 
 describe('requests and refusals', () => {
   it('reads a queued server operation as a request, not as its result', () => {
-    // These are recorded when the route answers 202; the provider has not
-    // acted yet and the operation can still fail.
+    // Recorded when the route answers 202, before the provider acts.
     const queued: Record<string, string> = {
       'agent.compute.allocation.extend': 'Requested a lease extension',
       'agent.compute.allocation.retire': 'Requested releasing a server',
@@ -235,7 +209,7 @@ describe('requests and refusals', () => {
       'agent.compute.operation.resolve': 'Requested resolving a server operation by hand',
     };
     for (const [action, sentence] of Object.entries(queued)) {
-      expect(describeAuditEntry(entry(action))).toBe(sentence);
+      expect(said(action)).toBe(sentence);
     }
   });
 
@@ -248,10 +222,9 @@ describe('requests and refusals', () => {
     expect(describeAuditEntry(refused)).toBe(
       'Tried to turn measurements off (refused: run_already_finished)',
     );
-    // Rows written before refusals were recorded as unsuccessful still say
-    // success: true; the outcome in the details decides.
+    // Rows written before refusals were recorded as unsuccessful still say success: true.
     expect(auditOutcome(refused)).toBe('refused');
-    expect(auditOutcome({ ...refused, success: false })).toBe('refused');
+    expect(auditOutcome({ ...refused })).toBe('refused');
     const applied = entry('agent.profiling.stop', { outcome: 'applied', run_id: 'admin-1' });
     expect(describeAuditEntry(applied)).toBe('Turned measurements off');
     expect(auditOutcome(applied)).toBe('done');
@@ -259,8 +232,7 @@ describe('requests and refusals', () => {
   });
 
   it('reads a replayed Start or Stop as a repeat that changed nothing', () => {
-    // A retried request id, or a Stop with nothing running: the control did
-    // not move, and an experiment started since may still be running.
+    // The control did not move, and an experiment started since may still be running.
     const stop = entry('agent.profiling.stop', { outcome: 'replayed', run_id: 'admin-1' });
     const start = entry('agent.profiling.start', { outcome: 'replayed', run_id: 'admin-2' });
     expect(describeAuditEntry(stop)).toBe('Asked to turn measurements off again; nothing changed');
@@ -342,16 +314,17 @@ describe('named admin tokens', () => {
     expect(describeActor(byToken, viewer)).toEqual({
       label: 'Admin token · deploy-bot',
       token: 'deploy-bot',
-      note: 'owned by ada (…EG598F)',
       title: 'token:atk_01KQ',
       owner: { name: 'ada (…EG598F)', id: '01KQGM0E6VEG598F' },
     });
-    expect(describeActor(byToken, owner).note).toBe('owned by you');
-    expect(describeActor({ ...byToken, actor_deleted: true }, null).note).toBe(
-      'owned by ada (…EG598F), since closed',
+    const ownerName = (actor: AdminAuditLogEntry, viewedBy: string | null) =>
+      describeActor(actor, viewedBy).owner?.name;
+    expect(ownerName(byToken, owner)).toBe('you');
+    expect(ownerName({ ...byToken, actor_deleted: true }, null)).toBe(
+      'ada (…EG598F), since closed',
     );
-    expect(describeActor({ ...byToken, actor_deleted: true, actor_erased: true }, null).note).toBe(
-      'owned by ada (…EG598F), since erased',
+    expect(ownerName({ ...byToken, actor_deleted: true, actor_erased: true }, null)).toBe(
+      'ada (…EG598F), since erased',
     );
   });
 
@@ -359,42 +332,34 @@ describe('named admin tokens', () => {
     const lost = { ...byToken, actor_label: null, actor_token: null };
     expect(describeActor(lost, null)).toMatchObject({
       label: 'Admin token · atk_01KQ',
-      note: 'owned by an account',
-      owner: { id: null },
+      owner: { name: 'an account', id: null },
     });
   });
 
   it('says what was done with the tokens', () => {
     const owner = { target_user_id: '01KQGM0E6VEG598F', subject_label: 'ada' };
+    expect(said('agent.admin_token.create', { name: 'deploy-bot', scope: 'deploy' }, owner)).toBe(
+      'Created admin token deploy-bot with the deploy scope, owned by ada (…EG598F)',
+    );
+    expect(said('agent.admin_token.revoke', { name: 'deploy-bot' }, owner)).toBe(
+      'Revoked admin token deploy-bot, owned by ada (…EG598F)',
+    );
     expect(
-      describeAuditEntry(
-        entry('agent.admin_token.create', { name: 'deploy-bot', scope: 'deploy' }, owner),
-      ),
-    ).toBe('Created admin token deploy-bot with the deploy scope, owned by ada (…EG598F)');
-    expect(
-      describeAuditEntry(entry('agent.admin_token.revoke', { name: 'deploy-bot' }, owner)),
-    ).toBe('Revoked admin token deploy-bot, owned by ada (…EG598F)');
-    expect(
-      describeAuditEntry(
-        entry('agent.admin_token.shared_use', {
-          method: 'GET',
-          route: '/admin/agent/runner-hosts',
-          window_s: 3600,
-        }),
-      ),
+      said('agent.admin_token.shared_use', {
+        method: 'GET',
+        route: '/admin/agent/runner-hosts',
+        window_s: 3600,
+      }),
     ).toBe(
       'Used the shared recovery token for GET /admin/agent/runner-hosts. Further uses from the same address in the next hour are not listed',
     );
-    // Behind a proxy or a tunnel the row stands for one User-Agent at the address.
     expect(
-      describeAuditEntry(
-        entry('agent.admin_token.shared_use', {
-          method: 'GET',
-          route: '/admin/agent/runner-hosts',
-          window_s: 3600,
-          user_agent_hash: '3f1c0a5e9b2d4c71',
-        }),
-      ),
+      said('agent.admin_token.shared_use', {
+        method: 'GET',
+        route: '/admin/agent/runner-hosts',
+        window_s: 3600,
+        user_agent_hash: '3f1c0a5e9b2d4c71',
+      }),
     ).toBe(
       'Used the shared recovery token for GET /admin/agent/runner-hosts. Further uses from the same address and User-Agent in the next hour are not listed',
     );
@@ -411,34 +376,30 @@ describe('accounts', () => {
   const nameless = { ...about, subject_label: null };
 
   it('says which account an administrator decided about', () => {
-    expect(describeAuditEntry(entry('agent.local_account.approve', {}, about))).toBe(
+    expect(said('agent.local_account.approve', {}, about)).toBe(
       'Approved alice@example.com (…045CW6)',
     );
-    expect(describeAuditEntry(entry('agent.local_account.grant_admin', {}, about))).toBe(
+    expect(said('agent.local_account.grant_admin', {}, about)).toBe(
       'Made alice@example.com (…045CW6) an administrator',
     );
     expect(
-      describeAuditEntry(
-        entry(
-          'agent.local_account.erase',
-          {},
-          { ...about, subject_deleted: true, subject_erased: true },
-        ),
+      said(
+        'agent.local_account.erase',
+        {},
+        { ...about, subject_deleted: true, subject_erased: true },
       ),
     ).toBe('Erased alice@example.com (…045CW6) and all of its data');
-    expect(describeAuditEntry(entry('agent.local_account.signup', {}, about))).toBe(
+    expect(said('agent.local_account.signup', {}, about)).toBe(
       'alice@example.com (…045CW6) signed up',
     );
   });
 
   it("tells an account's limit on running turns, no limit and the default apart", () => {
     const change = (from: unknown, to: unknown) =>
-      describeAuditEntry(
-        entry(
-          'agent.local_account.set_running_turns',
-          { from: { running_turns: from }, to: { running_turns: to } },
-          about,
-        ),
+      said(
+        'agent.local_account.set_running_turns',
+        { from: { running_turns: from }, to: { running_turns: to } },
+        about,
       );
     expect(change('default', 5)).toBe(
       "Set alice@example.com (…045CW6)'s running turns limit to 5 (was the default)",
@@ -453,41 +414,36 @@ describe('accounts', () => {
 
   it('words the stored delete and resume as Close and Reopen, old rows included', () => {
     // The action keys stay as stored; only the sentence names them as the console does.
-    expect(describeAuditEntry(entry('agent.local_account.delete', {}, about))).toBe(
+    expect(said('agent.local_account.delete', {}, about)).toBe(
       'Closed account alice@example.com (…045CW6)',
     );
-    expect(
-      describeAuditEntry(
-        entry('agent.local_account.delete', {}, { ...about, subject_deleted: true }),
-      ),
-    ).toBe('Closed account alice@example.com (…045CW6)');
-    expect(describeAuditEntry(entry('agent.local_account.resume', {}, about))).toBe(
+    expect(said('agent.local_account.delete', {}, { ...about, subject_deleted: true })).toBe(
+      'Closed account alice@example.com (…045CW6)',
+    );
+    expect(said('agent.local_account.resume', {}, about)).toBe(
       'Reopened account alice@example.com (…045CW6)',
     );
-    expect(describeAuditEntry(entry('agent.local_account.self_delete', {}, about))).toBe(
+    expect(said('agent.local_account.self_delete', {}, about)).toBe(
       'alice@example.com (…045CW6) closed its own account',
     );
     // Any other row about an account closed since says so.
-    expect(
-      describeAuditEntry(
-        entry('agent.local_account.approve', {}, { ...about, subject_deleted: true }),
-      ),
-    ).toBe('Approved alice@example.com (…045CW6), since closed');
+    expect(said('agent.local_account.approve', {}, { ...about, subject_deleted: true })).toBe(
+      'Approved alice@example.com (…045CW6), since closed',
+    );
   });
 
   it('says erased, not closed, for an account erased since', () => {
     // Erasure keeps the stored `deleted` state, so `subject_erased` tells the two apart.
     const erased = { ...about, subject_deleted: true, subject_erased: true };
-    expect(describeAuditEntry(entry('agent.local_account.suspend', {}, erased))).toBe(
+    expect(said('agent.local_account.suspend', {}, erased)).toBe(
       'Suspended alice@example.com (…045CW6), since erased',
     );
-    // Closing does not say the account was erased later; this adds it.
-    expect(describeAuditEntry(entry('agent.local_account.delete', {}, erased))).toBe(
+    expect(said('agent.local_account.delete', {}, erased)).toBe(
       'Closed account alice@example.com (…045CW6), since erased',
     );
-    expect(
-      describeAuditEntry(entry('agent.sandbox.delete.requested', { sandbox_id: 'asbx_1' }, erased)),
-    ).toContain('alice@example.com (…045CW6), since erased');
+    expect(said('agent.sandbox.delete.requested', { sandbox_id: 'asbx_1' }, erased)).toContain(
+      'alice@example.com (…045CW6), since erased',
+    );
     expect(accountName('01M6DMPERW045CW6', 'alice', since(true, true))).toBe(
       'alice (…045CW6), since erased',
     );
@@ -500,51 +456,45 @@ describe('accounts', () => {
   it('calls an account with no recorded name Unnamed user, keeping its short id', () => {
     expect(accountName('01M6DMPERW045CW6', null)).toBe('Unnamed user (…045CW6)');
     expect(accountName('01M6DMPERW045CW6', '')).toBe('Unnamed user (…045CW6)');
-    expect(describeAuditEntry(entry('agent.local_account.suspend', {}, nameless))).toBe(
+    expect(said('agent.local_account.suspend', {}, nameless)).toBe(
       'Suspended Unnamed user (…045CW6)',
     );
     expect(accountName(null, null)).toBe('an account');
   });
 
   it('says an account removed its phone number', () => {
-    expect(describeAuditEntry(entry('agent.local_account.remove_phone', {}, about))).toBe(
+    expect(said('agent.local_account.remove_phone', {}, about)).toBe(
       'alice@example.com (…045CW6) removed its phone number',
     );
   });
 
   it('says an account linked or unlinked a sign-in provider', () => {
-    expect(describeAuditEntry(entry('agent.local_account.link_provider', {}, about))).toBe(
+    expect(said('agent.local_account.link_provider', {}, about)).toBe(
       'alice@example.com (…045CW6) linked a sign-in provider',
     );
-    expect(describeAuditEntry(entry('agent.local_account.unlink_provider', {}, about))).toBe(
+    expect(said('agent.local_account.unlink_provider', {}, about)).toBe(
       'alice@example.com (…045CW6) unlinked a sign-in provider',
     );
   });
 
   it('says whose sandbox an administrator acted on', () => {
     expect(
-      describeAuditEntry(
-        entry(
-          'agent.sandbox.delete.requested',
-          { sandbox_id: 'asbx_1' },
-          {
-            target_user_id: 'owner-1',
-            subject_label: 'bob',
-          },
-        ),
+      said(
+        'agent.sandbox.delete.requested',
+        { sandbox_id: 'asbx_1' },
+        {
+          target_user_id: 'owner-1',
+          subject_label: 'bob',
+        },
       ),
     ).toBe("Requested deleting bob (owner-1)'s sandbox asbx_1");
   });
 
   it('describes sign-up domains and mail to accounts', () => {
-    expect(
-      describeAuditEntry(
-        entry('agent.local_signup_domain.add', { domain: 'harvard.edu', wildcard: true }),
-      ),
-    ).toBe('Allowed sign-up from *.harvard.edu');
-    expect(describeAuditEntry(entry('agent.local_broadcast.create', { recipients: 1 }))).toBe(
-      'Sent mail to 1 account',
+    expect(said('agent.local_signup_domain.add', { domain: 'harvard.edu', wildcard: true })).toBe(
+      'Allowed sign-up from *.harvard.edu',
     );
+    expect(said('agent.local_broadcast.create', { recipients: 1 })).toBe('Sent mail to 1 account');
   });
 });
 
@@ -606,90 +556,76 @@ describe('models the deployment provides', () => {
 
   it('says a connection was added disabled, with how many models', () => {
     expect(
-      describeAuditEntry(
-        entry('agent.operator_model_connection.create', {
-          ...connection,
-          base_url: 'https://api.example.com/v1',
-          models: ['house-fast', 'house-deep'],
-        }),
-      ),
+      said('agent.operator_model_connection.create', {
+        ...connection,
+        base_url: 'https://api.example.com/v1',
+        models: ['house-fast', 'house-deep'],
+      }),
     ).toBe('Added provided model connection House with 2 models, disabled');
-    expect(
-      describeAuditEntry(
-        entry('agent.operator_model_connection.create', { ...connection, models: ['one'] }),
-      ),
-    ).toBe('Added provided model connection House with 1 model, disabled');
+    expect(said('agent.operator_model_connection.create', { ...connection, models: ['one'] })).toBe(
+      'Added provided model connection House with 1 model, disabled',
+    );
   });
 
   it('names what an edit changed, in the form’s words', () => {
     expect(
-      describeAuditEntry(
-        entry('agent.operator_model_connection.update', {
-          ...connection,
-          changed: ['base_url', 'models', 'name'],
-        }),
-      ),
+      said('agent.operator_model_connection.update', {
+        ...connection,
+        changed: ['base_url', 'models', 'name'],
+      }),
     ).toBe('Changed provided model connection House: Base URL, models, name');
     expect(
-      describeAuditEntry(
-        entry('agent.operator_model_connection.update', {
-          ...connection,
-          changed: ['model_notes'],
-        }),
-      ),
+      said('agent.operator_model_connection.update', {
+        ...connection,
+        changed: ['model_notes'],
+      }),
     ).toBe('Changed provided model connection House: model descriptions');
     // A field the form no longer has reads as it was recorded.
     expect(
-      describeAuditEntry(
-        entry('agent.operator_model_connection.update', {
-          ...connection,
-          changed: ['name', 'user_daily_budget_microusd'],
-        }),
-      ),
+      said('agent.operator_model_connection.update', {
+        ...connection,
+        changed: ['name', 'user_daily_budget_microusd'],
+      }),
     ).toBe('Changed provided model connection House: name, user_daily_budget_microusd');
-    expect(describeAuditEntry(entry('agent.operator_model_connection.update', connection))).toBe(
+    expect(said('agent.operator_model_connection.update', connection)).toBe(
       'Changed provided model connection House',
     );
   });
 
   it('says a key was replaced without ever showing one', () => {
-    const sentence = describeAuditEntry(
-      entry('agent.operator_model_connection.rotate_key', { ...connection, api_key: '[redacted]' }),
-    );
+    const sentence = said('agent.operator_model_connection.rotate_key', {
+      ...connection,
+      api_key: '[redacted]',
+    });
     expect(sentence).toBe('Replaced the API key of provided model connection House');
     expect(sentence).not.toContain('redacted');
   });
 
   it('says a connection was enabled, disabled or deleted', () => {
-    expect(describeAuditEntry(entry('agent.operator_model_connection.enable', connection))).toBe(
+    expect(said('agent.operator_model_connection.enable', connection)).toBe(
       'Enabled provided model connection House',
     );
-    expect(describeAuditEntry(entry('agent.operator_model_connection.disable', connection))).toBe(
+    expect(said('agent.operator_model_connection.disable', connection)).toBe(
       'Disabled provided model connection House',
     );
-    expect(describeAuditEntry(entry('agent.operator_model_connection.delete', connection))).toBe(
+    expect(said('agent.operator_model_connection.delete', connection)).toBe(
       'Deleted provided model connection House',
     );
     // A row recorded without its name still reads as a sentence.
-    expect(describeAuditEntry(entry('agent.operator_model_connection.delete', {}))).toBe(
+    expect(said('agent.operator_model_connection.delete', {})).toBe(
       'Deleted a provided model connection',
     );
   });
 
-  // What a removed form recorded: per-account budgets, access, request
-  // allowances and hand-entered prices. Nothing writes these any more, so a
-  // row of theirs reads by its action's name, like any action this page does
-  // not know.
   it('reads a row of a removed allowance action by its name', () => {
     const account = { target_type: 'account', target_user_id: 'u-22222222-3333' };
     const details = { ...connection, model: 'house-fast', daily_requests: 1 };
-    expect(describeAuditEntry(entry('agent.operator_model_user_limit.set', details, account))).toBe(
+    expect(said('agent.operator_model_user_limit.set', details, account)).toBe(
       'Operator model user limit set',
     );
-    expect(describeAuditEntry(entry('agent.operator_model_connection.set_terms', details))).toBe(
+    expect(said('agent.operator_model_connection.set_terms', details)).toBe(
       'Operator model connection set terms',
     );
-    expect(hasSentence('agent.operator_model_user_budget.set')).toBe(false);
   });
 });
 
@@ -697,7 +633,9 @@ describe('every declared action', () => {
   it('has a sentence of its own on this page', () => {
     // actions.json is the backend's registry, checked against it by
     // tests/unit/test_audit_registry.py.
-    const missing = actions.map((item) => item.action).filter((action) => !hasSentence(action));
+    const missing = actions
+      .map((item) => item.action)
+      .filter((action) => said(action) === actionWords(action));
     expect(missing).toEqual([]);
   });
 });

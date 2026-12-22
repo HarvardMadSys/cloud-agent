@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { en } from './dictionaries/en';
 import {
   DEFAULT_LOCALE,
@@ -17,7 +17,6 @@ import {
 } from './locales';
 import { loadDictionary, translate, type Dictionary } from './translate';
 
-// Every language but English loads on demand, and these checks read them all.
 let DICTIONARIES = {} as Record<Locale, Dictionary>;
 beforeAll(async () => {
   const loaded = await Promise.all(
@@ -25,15 +24,6 @@ beforeAll(async () => {
   );
   DICTIONARIES = Object.fromEntries(loaded) as Record<Locale, Dictionary>;
 });
-
-function storage(initial: Record<string, string> = {}) {
-  const map = new Map(Object.entries(initial));
-  return {
-    getItem: (key: string) => map.get(key) ?? null,
-    setItem: (key: string, value: string) => void map.set(key, value),
-    read: (key: string) => map.get(key) ?? null,
-  };
-}
 
 describe('negotiateLocale', () => {
   it('takes an exact tag', () => {
@@ -56,18 +46,19 @@ describe('negotiateLocale', () => {
 });
 
 describe('stored locale', () => {
+  beforeEach(() => window.localStorage.clear());
+
   it('round-trips, and reports null when nothing was ever chosen', () => {
-    const store = storage();
-    // Null rather than the default: "never chose" has to stay distinguishable
-    // from "chose English", or negotiation could never run.
-    expect(readStoredLocale(store)).toBeNull();
-    writeStoredLocale('zh-CN', store);
-    expect(store.read(LOCALE_STORAGE_KEY)).toBe('zh-CN');
-    expect(readStoredLocale(store)).toBe('zh-CN');
+    // Null, not the default: "never chose" must stay distinguishable from "chose English".
+    expect(readStoredLocale()).toBeNull();
+    writeStoredLocale('zh-CN');
+    expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('zh-CN');
+    expect(readStoredLocale()).toBe('zh-CN');
   });
 
   it('ignores an unrecognised value', () => {
-    expect(readStoredLocale(storage({ [LOCALE_STORAGE_KEY]: 'klingon' }))).toBeNull();
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'klingon');
+    expect(readStoredLocale()).toBeNull();
   });
 });
 
@@ -80,7 +71,6 @@ describe('the language a request asks for', () => {
       'de',
     ]);
     expect(acceptedLanguages('en;q=0.4, zh-CN;q=0.9, ja')).toEqual(['ja', 'zh-CN', 'en']);
-    // A refused tag is not a preference; a malformed weight counts as refused.
     expect(acceptedLanguages('zh;q=0, en;q=abc, de')).toEqual(['de']);
     expect(acceptedLanguages(null)).toEqual([]);
     expect(acceptedLanguages('')).toEqual([]);
@@ -138,8 +128,6 @@ describe('dictionaries', () => {
   });
 
   it('use the same placeholders in every language', () => {
-    // The failure this catches is silent: a translation that drops `{count}`
-    // renders a sentence that reads fine and has lost its number.
     const holes = (value: string) => [...value.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
     const mismatched = (Object.keys(en) as (keyof typeof en)[])
       .filter((key) => {

@@ -8,10 +8,8 @@ import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 export const ADMIN_PAGE = 'mx-auto w-full max-w-[1440px] px-4 py-4 sm:px-5 lg:px-6';
 
 /**
- * An admin page's name, and what it is for on one line. The header keeps one
- * height whatever a page says: a description longer than its line is cut, and
- * an (i) beside it opens all of it. `details` is what a page says about itself
- * beyond that line; the (i) opens it too.
+ * The header keeps one height whatever a page says: a description longer than its line is cut, and
+ * an (i) beside it opens all of it, with `details`.
  */
 export function AdminPageHeader({
   section,
@@ -28,8 +26,7 @@ export function AdminPageHeader({
       <h1 className="text-[1.375rem] font-semibold leading-7 tracking-[-0.02em] text-foreground">
         {section}
       </h1>
-      {/* One line high, the (i) too: on a touch screen its larger target
-          overhangs the line rather than making it taller. */}
+      {/* On a touch screen the (i)'s larger target overhangs the line. */}
       <div className="mt-1 flex h-5 max-w-3xl items-center gap-1 text-[13px] leading-5 text-secondary">
         <span ref={line} className="min-w-0 truncate">
           {description}
@@ -46,8 +43,7 @@ export function AdminPageHeader({
 }
 
 /**
- * Whether the text in `line` is cut, measured again as the line's width
- * changes, and the language it is marked in, for the same text elsewhere.
+ * Whether the text in `line` is cut, and the language it is marked in, for the same text elsewhere.
  */
 function useCut(text: string) {
   const line = useRef<HTMLSpanElement>(null);
@@ -67,10 +63,7 @@ function useCut(text: string) {
   return { line, cut, lang };
 }
 
-/**
- * The (i) and what it opens. Its name is in the administrator's language, as
- * the console's tabs are; what it opens is in the language of the page.
- */
+/** The (i)'s name is in the administrator's language; what it opens is in the page's. */
 function About({
   section,
   lang,

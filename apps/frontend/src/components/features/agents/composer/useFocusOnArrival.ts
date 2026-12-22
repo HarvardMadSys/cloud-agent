@@ -8,26 +8,16 @@ function pointsFinely(): boolean {
 }
 
 /**
- * Put the caret in `box` once, when New task has `loaded`, so it can be typed
- * into straight away, after any draft it restored.
- *
- * Only where the main pointer is fine. On a touch screen focus opens the
- * on-screen keyboard, which covers half the page before its owner has read
- * it, and a phone's browser may refuse focus nobody tapped for anyway. Nor
- * when focus has moved since the page opened: a menu that opened for a
- * returning draft, or a control the owner reached first. What had focus as
- * the page opened is how the owner arrived: Chromium leaves focus on the
- * sidebar link it clicked, which stays mounted through the client-side
- * navigation. Nor when the box is `locked` as the page loads (GitHub
- * unavailable): the recheck that unlocks it may come long after, when the
- * caret and the scroll that focus brings would move the page under its owner.
+ * Put the caret in `box` once, when New task has `loaded`. Not on a touch screen, where focus opens
+ * the on-screen keyboard; not when focus has moved since the page opened; and not when the box is
+ * `locked` then, since the recheck that unlocks it may come long after.
  */
 export function useFocusOnArrival(
   box: RefObject<HTMLTextAreaElement>,
   { loaded, locked }: { loaded: boolean; locked: boolean },
 ) {
   const done = useRef(false);
-  // Read the first time this runs, while the page is still loading.
+  // Chromium leaves focus on the sidebar link that opened the page, so that is no move.
   const openedWith = useRef<Element | null>();
   useEffect(() => {
     if (done.current) return;

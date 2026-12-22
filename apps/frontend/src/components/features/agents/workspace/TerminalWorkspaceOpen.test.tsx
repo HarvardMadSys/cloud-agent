@@ -19,60 +19,21 @@ import * as client from '@/lib/api/client';
 import { terminal, terminalListing } from '@/test/terminals';
 
 import { TerminalWorkspace } from './TerminalWorkspace';
+import { held } from '@/test/heldRequest';
+import { resetXterm, xterm } from '@/test/xterm';
 
-// Opening a terminal from its workspace, through the real API client: the
-// click opens the terminal and its stream in one request, the new pane reads
-// that stream as its first connection, and a reconnect resumes the terminal
-// with `GET .../stream?after=`, never with another open. An open that fails is
-// followed by a listing, in which the panel shows the terminal the failure
-// names when its attach failed after its create; a panel that has left by then
-// deletes that terminal instead. Only `fetchWithAuth` and xterm stand in;
+// Opening a terminal through the real API client: only `fetchWithAuth` and xterm stand in.
 // `./TerminalWorkspace.test.tsx` covers the rest.
 
-const written = vi.hoisted(() => [] as string[]);
-const focusCalls = vi.hoisted(() => ({ count: 0 }));
+vi.mock('@xterm/xterm', () => import('@/test/xterm'));
 
-vi.mock('@xterm/xterm', () => ({
-  Terminal: class MockTerminal {
-    options: Record<string, unknown>;
-    rows = 24;
-    cols = 80;
-    write = vi.fn((data: Uint8Array | string, callback?: () => void) => {
-      written.push(typeof data === 'string' ? data : new TextDecoder().decode(data));
-      callback?.();
-    });
-    writeln = vi.fn((line: string) => written.push(line));
-    reset = vi.fn();
-    focus = vi.fn(() => {
-      focusCalls.count += 1;
-    });
-    dispose = vi.fn();
+vi.mock('@xterm/addon-fit', () => import('@/test/xterm'));
 
-    constructor(options: Record<string, unknown>) {
-      this.options = options;
-    }
-
-    loadAddon() {}
-    open() {}
-    onData() {
-      return { dispose: vi.fn() };
-    }
-    onBinary() {
-      return { dispose: vi.fn() };
-    }
-  },
-}));
-
-vi.mock('@xterm/addon-fit', () => ({
-  FitAddon: class MockFitAddon {
-    fit = vi.fn();
-  },
-}));
+const focusCount = () => xterm.instances.flatMap((shown) => shown.focus.mock.calls).length;
 
 const OPENED = terminal('term_1', 'bash');
 const SESSION = `event: session\ndata: ${JSON.stringify(OPENED)}\n\n`;
 const ATTACHED = 'event: attached\ndata: {"seq":0}\n\n';
-// "hi", base64.
 const OUTPUT = 'event: output\ndata: {"seq":1,"data":"aGk="}\n\n';
 const LOCKED = 'The workspace is temporarily locked while the agent prepares or saves it.';
 const REFUSAL = { detail: { error: { type: 'workspace_not_ready', message: LOCKED } } };
@@ -80,13 +41,11 @@ const GONE = 'The live workspace is temporarily unavailable.';
 const UNAVAILABLE = { detail: { error: { type: 'workspace_unavailable', message: GONE } } };
 const LIST = 'GET /v1/agent/jobs/job-1/terminals';
 
-/** A stream request, its SSE answer written by the test and ended only by it. */
 interface Sent {
   request: string;
   end(): void;
 }
 
-/** Every request, in order. */
 let requests: string[];
 let sent: Sent[];
 let listing: AgentTerminalListApi;
@@ -105,7 +64,6 @@ let openFailure: {
 } | null;
 /** Until it settles, an open that fails is not answered. */
 let openHeld: Promise<void> | null;
-/** What the answer to an open starts with. */
 let openScript: string;
 
 function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
@@ -115,15 +73,6 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
   });
 }
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((settle) => {
-    resolve = settle;
-  });
-  return { promise, resolve };
-}
-
-/** The streams requested so far: opens and attaches, in order. */
 function streams(): string[] {
   return sent.map(({ request }) => request);
 }
@@ -143,15 +92,14 @@ function deletes(): string[] {
 beforeEach(() => {
   requests = [];
   sent = [];
-  written.length = 0;
-  focusCalls.count = 0;
+  resetXterm();
   listing = terminalListing([]);
   listingAnswers = [];
   openFailure = null;
   openHeld = null;
   openScript = SESSION + ATTACHED + OUTPUT;
   const encoder = new TextEncoder();
-  vi.spyOn(client, 'fetchWithAuth').mockImplementation(async (_base, path, init = {}) => {
+  vi.spyOn(client, 'fetchWithAuth').mockImplementation(async (path, init = {}) => {
     const request = `${init.method ?? 'GET'} ${path}`;
     requests.push(request);
     if (request.startsWith('GET') && path.endsWith('/terminals')) {
@@ -195,7 +143,6 @@ async function openOne(view: ReactElement = <TerminalWorkspace jobId="job-1" act
   fireEvent.click(await screen.findByRole('button', { name: 'New terminal' }));
 }
 
-/** Wait until the open and the listing after it have both been answered. */
 async function settled() {
   await waitFor(() => expect(listings()).toHaveLength(2));
   await waitFor(() => expect(screen.getByRole('button', { name: 'New terminal' })).toBeEnabled());
@@ -208,14 +155,13 @@ describe('opening a terminal', () => {
     expect(
       await screen.findByRole('application', { name: 'Terminal 1 terminal' }),
     ).toBeInTheDocument();
-    await waitFor(() => expect(written.join('')).toContain('hi'));
+    await waitFor(() => expect(xterm.written).toContain('hi'));
     expect(streams()).toEqual(['POST /v1/agent/jobs/job-1/terminals/open']);
 
-    // The opened connection drops: the pane resumes this terminal.
     sent[0].end();
     await waitFor(() => expect(streams()).toHaveLength(2));
     expect(streams()[1]).toBe('GET /v1/agent/jobs/job-1/terminals/term_1/stream?after=1');
-    expect(written.join('')).toBe('hi');
+    expect(xterm.written).toBe('hi');
   });
 
   it("reads the opened stream first through React's development remount too", async () => {
@@ -225,7 +171,7 @@ describe('opening a terminal', () => {
       </StrictMode>,
     );
 
-    await waitFor(() => expect(written.join('')).toContain('hi'));
+    await waitFor(() => expect(xterm.written).toContain('hi'));
     expect(streams()).toEqual(['POST /v1/agent/jobs/job-1/terminals/open']);
   });
 
@@ -248,7 +194,6 @@ describe('an open that failed', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(LOCKED);
     await settled();
-    // The listing after it found nothing new: the refusal stands.
     expect(listings()).toEqual([LIST, LIST]);
     expect(screen.getByRole('alert')).toHaveTextContent(LOCKED);
     expect(screen.queryByRole('application')).not.toBeInTheDocument();
@@ -281,14 +226,14 @@ describe('an open that failed', () => {
       'aria-selected',
       'true',
     );
-    expect(focusCalls.count).toBe(1);
+    expect(focusCount()).toBe(1);
     await waitFor(() => expect(streams()).toHaveLength(1));
     expect(streams()).toEqual(['GET /v1/agent/jobs/job-1/terminals/term_1/stream?after=0']);
     expect(opens()).toEqual(['POST /v1/agent/jobs/job-1/terminals/open']);
   });
 
   it('shows the terminal it names before the workspace has been listed', async () => {
-    const firstListing = deferred<Response>();
+    const firstListing = held<Response>();
     listingAnswers = [firstListing.promise];
     openFailure = { status: 503, body: UNAVAILABLE, made: OPENED };
 
@@ -297,13 +242,13 @@ describe('an open that failed', () => {
 
     expect(screen.getByRole('application', { name: 'Terminal 1 terminal' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(focusCalls.count).toBe(1);
+    expect(focusCount()).toBe(1);
     firstListing.resolve(json(terminalListing([OPENED])));
   });
 
   it('shows the terminal it names once, when the first listing brought it already', async () => {
-    const firstListing = deferred<Response>();
-    const relisted = deferred<Response>();
+    const firstListing = held<Response>();
+    const relisted = held<Response>();
     listingAnswers = [firstListing.promise, relisted.promise];
     openFailure = { status: 503, body: UNAVAILABLE, made: OPENED };
 
@@ -339,7 +284,7 @@ describe('an open that failed', () => {
       'true',
     );
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(focusCalls.count).toBe(1);
+    expect(focusCount()).toBe(1);
     await waitFor(() => expect(streams()).toHaveLength(1));
     expect(streams()).toEqual(['GET /v1/agent/jobs/job-1/terminals/term_1/stream?after=0']);
   });
@@ -357,15 +302,13 @@ describe('an open that failed', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New terminal' }));
     await settled();
 
-    // One new terminal, but not the open's: it joins the tabs, and the pane,
-    // its focus and the failure stay as they were.
     const tabs = within(screen.getByRole('tablist', { name: 'Terminals in pane 1' }));
     expect(tabs.getAllByRole('tab').map((tab) => tab.getAttribute('aria-selected'))).toEqual([
       'true',
       'false',
     ]);
     expect(screen.getByRole('alert')).toHaveTextContent(LOCKED);
-    expect(focusCalls.count).toBe(1);
+    expect(focusCount()).toBe(1);
     expect(streams()).toEqual(['GET /v1/agent/jobs/job-1/terminals/term_a/stream?after=0']);
   });
 
@@ -395,7 +338,7 @@ describe('an open that failed', () => {
   });
 
   it('changes nothing once the workspace changed before the listing after it answered', async () => {
-    const relisted = deferred<Response>();
+    const relisted = held<Response>();
     listingAnswers = [
       Promise.resolve(json(terminalListing([]))),
       relisted.promise,
@@ -407,7 +350,6 @@ describe('an open that failed', () => {
     await screen.findByText('No open terminals');
     fireEvent.click(screen.getByRole('button', { name: 'New terminal' }));
     await waitFor(() => expect(listings()).toHaveLength(2));
-    // Busy until it knows whether the open made its terminal.
     expect(screen.getByRole('button', { name: 'New terminal' })).toBeDisabled();
     view.rerender(<TerminalWorkspace jobId="job-2" active />);
     await waitFor(() => expect(listings()).toHaveLength(3));
@@ -447,7 +389,7 @@ describe('an open the panel left while it was pending', () => {
   ])(
     'deletes only the terminal %s names, once the panel %s while it was pending',
     async (_answer, _left, leave, failure, deleted) => {
-      const answered = deferred<void>();
+      const answered = held<void>();
       openHeld = answered.promise;
       openFailure = failure;
 
@@ -462,7 +404,6 @@ describe('an open the panel left while it was pending', () => {
       });
 
       expect(deletes()).toEqual(deleted);
-      // The old job is not listed again, and nothing of it is shown.
       expect(listings().filter((request) => request === LIST)).toHaveLength(1);
       expect(screen.queryByRole('application')).not.toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();

@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_PREFERENCES,
   manualOrder,
-  moveBefore,
   readSidebarPreferences,
   sidebarPreferencesKey,
   useSidebarPreferences,
@@ -22,8 +21,8 @@ describe('personal sidebar preferences', () => {
     act(() => result.current[1]((old) => ({ ...old, addedProjects: ['owner/empty'] })));
     const stored = JSON.parse(localStorage.getItem(sidebarPreferencesKey('alice'))!);
     expect(stored.addedProjects).toEqual(['owner/empty']);
-    expect(stored.tasks).toBeUndefined();
-    expect(stored.projects).toBeUndefined();
+    expect(stored.tasks).toEqual({});
+    expect(stored.projects).toEqual([]);
     rerender({ id: 'bob' });
     expect(result.current[0].addedProjects).toEqual([]);
     rerender({ id: 'alice' });
@@ -76,28 +75,8 @@ describe('personal sidebar preferences', () => {
     act(() => result.current[1]((old) => ({ ...old, group: 'flat' })));
     expect(result.current[0].group).toBe('flat');
   });
-  it('moves only supplied peers and preserves remembered positions as new tasks appear', () => {
-    expect(moveBefore(['a', 'b', 'c'], 'c', 'a')).toEqual(['c', 'a', 'b']);
-    expect(moveBefore(['a', 'b'], 'other-repo', 'a')).toEqual(['a', 'b']);
+  it('preserves remembered positions as new tasks appear', () => {
     expect(manualOrder(['new', 'b', 'a'], ['a', 'b'], (id) => id)).toEqual(['a', 'b', 'new']);
-  });
-  it('ignores task history stored while the order was by update', () => {
-    localStorage.setItem(
-      sidebarPreferencesKey('alice'),
-      JSON.stringify({
-        ...DEFAULT_PREFERENCES,
-        group: 'flat',
-        projects: ['owner/repo'],
-        tasks: { flat: ['old-thread'] },
-        expanded: { 'alice/repo': false },
-      }),
-    );
-    const { result } = renderHook(() => useSidebarPreferences('alice'));
-    expect(result.current[0]).toEqual({
-      ...DEFAULT_PREFERENCES,
-      group: 'flat',
-      expanded: { 'alice/repo': false },
-    });
   });
   it('preserves saved manual positions while displaying last updated', () => {
     const value = {

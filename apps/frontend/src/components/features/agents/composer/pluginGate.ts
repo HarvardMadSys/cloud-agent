@@ -3,9 +3,8 @@ import type { Translator } from '@/lib/i18n/translate';
 import { validPluginForRuntime } from '@/lib/pluginConfiguration';
 
 /**
- * Whether the chosen agent takes plugins, and whether the plugins chosen stop
- * a new task: a runtime that takes none, or a plugin in another runtime's
- * format. `pluginBlockedReason` says which, whether or not any is chosen.
+ * Whether the chosen agent takes plugins, and whether the plugins chosen stop a new task.
+ * `pluginBlockedReason` says why, whether or not any is chosen.
  */
 export function pluginGate(
   config: AgentConfigApi | null,

@@ -1,12 +1,8 @@
 import type { AgentId } from './demoScript';
 
-// The five agents' marks, drawn in the current text colour.
-//
-// Claude Code, pi and OpenCode come from Simple Icons 16.36.0 (CC0), which
-// records each source: code.claude.com, pi.dev and the OpenCode repository.
-// Codex and Kilo Code come from LobeHub Icons 1.102.0 (MIT). The marks are
-// their owners' trademarks; they are shown here to name the agents this
-// service runs, as the text beside them does.
+// The five agents' marks. Claude Code, pi and OpenCode come from Simple Icons 16.36.0 (CC0); Codex
+// and Kilo Code from LobeHub Icons 1.102.0 (MIT). They are their owners' trademarks, shown to name
+// the agents this service runs.
 
 const PATHS: Record<AgentId, string> = {
   claude:

@@ -6,13 +6,11 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
-import { connectionList } from '@/test/modelConnections';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
+import { connectionList, modelConnection, readyModel } from '@/test/modelConnections';
 
-// Model IDs can be picked from the provider's own list, in the add and the
-// edit form alike. Loading the list saves nothing and proves nothing: a
-// picked ID is verified with the form, and only an answer for the exact
-// Base URL and key the form still holds is ever shown.
+// Loading the provider's list saves and proves nothing, and only an answer for the exact Base URL
+// and key the form still holds is shown.
 
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
@@ -27,32 +25,15 @@ const LOAD = 'Load models from provider';
 const URL = 'https://provider.example/v1';
 const KEY = 'fixture-key-not-a-credential';
 
-const ready = (model: string): api.ModelStatus => ({
-  model,
-  status: 'ready',
-  category: null,
-  message: '',
-  runtimes: ['codex'],
-  paths: [],
-  protocols: {},
-  checked_at: '2026-10-28T00:00:00Z',
-  efforts: {},
-  efforts_checked_at: null,
-});
-const connection: api.ModelConnection = {
-  id: `mconn_${'a'.repeat(32)}`,
+const ready = (model: string): api.ModelStatus => readyModel(model);
+const connection = modelConnection({
   name: 'Saved provider',
   base_url: URL,
   models: ['saved-model'],
-  enabled: true,
-  has_api_key: true,
-  runtimes: ['codex'],
   model_status: [ready('saved-model')],
-  created_at: '2026-10-27T00:00:00Z',
   updated_at: '2026-10-27T00:00:00Z',
-};
+});
 
-/** A listing the test answers when it chooses, with the signal it was sent. */
 function deferred() {
   const calls: {
     request: api.ModelListRequest;
@@ -128,14 +109,12 @@ describe('a new connection', () => {
       expect.any(AbortSignal),
     );
     expect(await screen.findByText(/Your provider lists 3/)).toBeVisible();
-    // Typing in the model line narrows the list; picking adds the ID, nothing else.
     type('Model IDs', 'GPT-4.1');
     expect(within(suggestionList()).getAllByRole('button')).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'Add gpt-4.1-mini' }));
     expect(screen.getByLabelText('Model IDs')).toHaveValue('');
     expect(screen.getByRole('list', { name: 'Models to save' })).toHaveTextContent('gpt-4.1-mini');
     expect(within(suggestionList()).queryByText('gpt-4.1-mini')).not.toBeInTheDocument();
-    // A listing creates nothing, and any other ID can still be typed by hand.
     expect(api.createModelConnection).not.toHaveBeenCalled();
     type('Model IDs', 'my-private-model');
     expect(screen.getByText(/No listed model matches/)).toBeVisible();
@@ -318,7 +297,6 @@ describe('late answers', () => {
     type('API key', KEY);
     fireEvent.click(screen.getByRole('button', { name: LOAD }));
     expect(screen.getByRole('button', { name: 'Loading…' })).toBeDisabled();
-    // Fetching never blocks typing.
     expect(screen.getByLabelText('API key')).toBeEnabled();
     type('API key', `${KEY}-2`);
     expect(calls[0].signal.aborted).toBe(true);
@@ -343,7 +321,6 @@ describe('late answers', () => {
     await act(async () => calls[0].resolve(['older-model']));
     expect(screen.getByRole('button', { name: 'Add newest-model' })).toBeVisible();
     expect(screen.queryByText('older-model')).not.toBeInTheDocument();
-    // A late failure of the older one changes nothing either.
     await act(async () => calls[0].reject(new APIError('model_connection_auth', 'x', 422)));
     expect(screen.queryByText(/refused this API key/)).not.toBeInTheDocument();
   });
@@ -352,7 +329,6 @@ describe('late answers', () => {
     const calls = deferred();
     await openEdit();
     fireEvent.click(screen.getByRole('button', { name: LOAD }));
-    // Cancel stays available while loading, and leaving aborts the request.
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(calls[0].signal.aborted).toBe(true);
     await act(async () => calls[0].resolve(['after-cancel']));
@@ -369,7 +345,6 @@ describe('late answers', () => {
     await screen.findByText(/Too many verifications/);
     await act(async () => calls[1].resolve(['after-save']));
     expect(screen.queryByText('after-save')).not.toBeInTheDocument();
-    // The refused save kept the draft and the saved models as they were.
     expect(screen.getByRole('list', { name: 'Models to save' })).toHaveTextContent(
       'saved-modeltyped-model',
     );

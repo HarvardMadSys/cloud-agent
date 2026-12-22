@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, expect, it } from 'vitest';
 
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
-import { parseSavedSiteConfig } from '@/config/site';
+import { parseSavedAppearance } from '@/config/site';
 import { TeamPage } from './TeamPage';
 
 afterEach(cleanup);
@@ -37,7 +37,7 @@ const saved = {
 
 it('lists the members the deployment declared, in its words', () => {
   render(
-    <SiteConfigProvider config={parseSavedSiteConfig(saved)}>
+    <SiteConfigProvider config={parseSavedAppearance(saved)!}>
       <TeamPage />
     </SiteConfigProvider>,
   );
@@ -47,7 +47,6 @@ it('lists the members the deployment declared, in its words', () => {
   const ada = screen.getByRole('heading', { name: 'Ada Lovelace' }).closest('li')!;
   expect(ada).toHaveTextContent('Lead');
   expect(ada).toHaveTextContent('Professor');
-  // A label written only in another language still shows.
   expect(ada).toHaveTextContent('仅中文');
   expect(within(ada).getByRole('img', { name: 'Photo of Ada Lovelace' })).toHaveAttribute(
     'src',
@@ -58,19 +57,19 @@ it('lists the members the deployment declared, in its words', () => {
     'https://ada.example.org/',
   );
   const grace = screen.getByRole('heading', { name: 'Grace Hopper' }).closest('li')!;
-  // Not an http(s) URL, so no link.
   expect(within(grace).queryByRole('link')).toBeNull();
-  // A member without a name is dropped.
   expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(2);
 });
 
 it('falls back on a failed photo and tries a newly configured URL', () => {
   const page = (photoUrl: string) => (
     <SiteConfigProvider
-      config={parseSavedSiteConfig({
-        ...saved,
-        content: { team: [{ ...saved.content.team[0], photoUrl }] },
-      })}
+      config={
+        parseSavedAppearance({
+          ...saved,
+          content: { team: [{ ...saved.content.team[0], photoUrl }] },
+        })!
+      }
     >
       <TeamPage />
     </SiteConfigProvider>

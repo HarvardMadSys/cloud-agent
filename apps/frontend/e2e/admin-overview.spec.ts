@@ -1,14 +1,9 @@
 import { type Page } from '@playwright/test';
+import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
-// The admin Overview in the production build: the header's Admin link opens
-// it, and its areas sit two to a row beside the task list on a screen about
-// 1,100px wide and one to a row on a phone, none spilling sideways. The
-// security checklist and the sensitive actions take the whole width, and a
-// check's link opens the setting that fixes it, one link per reason.
-
-// A ULID-shaped account ID, kept out of a `key:` line so secret scanning does not
-// read it as an API key.
+// A ULID-shaped account ID, kept out of a `key:` line so that secret scanning does not read it as
+// an API key.
 const TOP_USER_ID = '01JF8Z6Q3V0R5K7N2M4P6T8W9Y';
 
 const now = Date.now();
@@ -59,10 +54,6 @@ const overview = {
   ],
 };
 
-/**
- * Sign-up open to everyone through both the domains policy and the provider, no
- * captcha, alerts or status page, the shared token in use.
- */
 const securityChecks = {
   generated_at: iso(now),
   checks: [
@@ -166,7 +157,6 @@ const byUser = {
   other: null,
 };
 
-/** What the Usage page reads, for the test that starts there. */
 const usage = {
   schema_version: 2,
   source: 'runtime_reported',
@@ -179,7 +169,6 @@ const usage = {
   by_model: { group_count: 0, groups: [], other: null },
 };
 
-/** What the Overview's top token users area reads. */
 const topUsers = {
   since: iso(now - 7 * 24 * 3_600_000),
   until: iso(now),
@@ -189,7 +178,6 @@ const topUsers = {
 };
 
 async function asAdministrator(page: Page) {
-  // Pages this spec opens only to leave read nothing it checks.
   await page.route('**/api/admin/**', (route) =>
     route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
   );
@@ -258,7 +246,6 @@ async function boxes(page: Page) {
   return found;
 }
 
-/** How far an area's content runs past its own edge; 0 when nothing spills. */
 async function spill(page: Page) {
   return page.evaluate(() =>
     Math.max(
@@ -270,14 +257,10 @@ async function spill(page: Page) {
   );
 }
 
-test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   await asAdministrator(page);
 });
-test.afterEach(async ({ request }) => {
-  const state = await (await request.get('/__fixture/state')).json();
-  expect(state.unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test.describe('beside the task list at 1,100px', () => {
   test.use({ viewport: { width: 1100, height: 760 } });
@@ -296,7 +279,6 @@ test.describe('beside the task list at 1,100px', () => {
       'aria-current',
       'page',
     );
-    // With the Overview added, every section still fits beside the task list.
     expect(await sections.evaluate((strip) => strip.scrollWidth - strip.clientWidth)).toBe(0);
   });
 
@@ -331,8 +313,6 @@ test.describe('beside the task list at 1,100px', () => {
       expect(Math.abs(line - status)).toBeLessThan(6);
       expect(Math.abs(link - status)).toBeLessThan(6);
     }
-    // Sign-up fails for two reasons, and its row links to the fix of each, one
-    // under the other.
     const [approval, provider] = await checks.first().getByRole('link').all();
     await expect(approval).toHaveText('Approval settings');
     await expect(provider).toHaveText('Provider approval setting');
@@ -382,7 +362,6 @@ test.describe('beside the task list at 1,100px', () => {
   }
 });
 
-/** Settings holding the two Turnstile keys: the site key empty, the secret saved or not. */
 async function captchaSettings(page: Page, secretSaved: boolean) {
   await page.route('**/api/admin/agent/settings', (route) =>
     route.fulfill({

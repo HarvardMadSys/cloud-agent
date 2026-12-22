@@ -9,6 +9,7 @@ import {
   type SettingsSearchItem,
 } from './settingsSearchIndex';
 import { accountProviderSnapshot } from './settingsTestFixtures';
+import { inactiveSettingGovernor, settingReader } from './settingsVisibility';
 
 const snapshot: AgentAdminSettings = {
   revision: 1,
@@ -81,6 +82,7 @@ function items(over: Partial<Parameters<typeof buildSettingsSearchItems>[0]> = {
     hostDefinitions: [hostDefinition],
     runtimes: ['claude-code', 'future-agent'],
     archiveAvailable: true,
+    isSettingVisible: () => true,
     ...over,
   });
 }
@@ -91,8 +93,6 @@ describe('settings search', () => {
     const token = catalog.find((item) => item.applicationKey === 'control_signing_secret');
     expect(searchSettingsItems(catalog, 'security signing')).toEqual([token]);
     expect(searchSettingsItems(catalog, 'encryption keys credential requests')).toEqual([token]);
-    // Security is no section of its own any more; its name still finds its
-    // settings, its keys under Operations' Advanced.
     expect(token).toMatchObject({
       tab: 'operations',
       targetId: 'application-setting-control_signing_secret',
@@ -101,7 +101,6 @@ describe('settings search', () => {
     const address = catalog.find((item) => item.applicationKey === 'web_base_url');
     expect(searchSettingsItems(catalog, 'general sign in public addresses')).toEqual([address]);
     expect(address).toMatchObject({ tab: 'general', section: 'General' });
-    // A new definition stays searchable, on the tab of its own new category.
     expect(searchSettingsItems(catalog, 'newly introduced')).toEqual([
       expect.objectContaining({
         applicationKey: 'future.setting',
@@ -121,7 +120,6 @@ describe('settings search', () => {
       ['archive:multipart_threshold_bytes', 'Sandbox archives · Advanced'],
       ['archive:multipart_part_bytes', 'Sandbox archives · Advanced'],
     ]);
-    // A result still opens the setting itself; the page expands its section.
     expect(advanced[1]).toMatchObject({
       tab: 'operations',
       targetId: 'application-setting-trust_proxy_headers',
@@ -166,7 +164,6 @@ describe('settings search', () => {
     const catalog = [sandboxIdle, terminalIdle, plan, lease];
     expect(searchSettingsItems(catalog, 'terminal idle')).toEqual([terminalIdle, sandboxIdle]);
     expect(searchSettingsItems(catalog, 'Turn lease')).toEqual([lease, plan]);
-    // Equal matches keep the page's order.
     expect(searchSettingsItems(catalog, 'idle timeout')).toEqual([sandboxIdle, terminalIdle]);
   });
 
@@ -181,7 +178,6 @@ describe('settings search', () => {
     expect(searchSettingsItems(catalog, 'future agent')).toEqual([
       expect.objectContaining({ tab: 'versions', targetId: 'agent-version-future-agent' }),
     ]);
-    // The agent package registry is an application setting shown on Agent versions.
     expect(searchSettingsItems(catalog, 'npm registry')).toEqual([
       expect.objectContaining({
         applicationKey: 'runtime_registry_url',
@@ -195,7 +191,6 @@ describe('settings search', () => {
     expect(searchSettingsItems(catalog, 'cloudlab profile_name')).toEqual([
       expect.objectContaining({ tab: 'compute', targetId: 'cloudlab-setting-profile_name' }),
     ]);
-    // Every account is added on the Servers tab, so a provider's name finds where.
     expect(searchSettingsItems(catalog, 'chameleon').map((item) => item.targetId)).toEqual([
       'compute-setting-accounts',
       'compute-setting-autoscaling',
@@ -256,11 +251,9 @@ describe('settings search', () => {
     expect(found('AGENT_PGADMIN_URL')).toEqual(['application:pgadmin_url']);
     expect(found('AGENT_PGADMIN_BOOTSTRAP_URL')).toEqual(['application:pgadmin_url']);
     expect(found('AGENT_EGRESS_PROTECTED_CIDRS')).toEqual(['application:alert_webhook_url']);
-    // Its key already names it.
     expect(found('ADMIN_EMAILS')).toEqual(['application:accounts.admin_emails']);
     expect(found('pg_dump')).toEqual(['application:database_backup_download']);
     expect(found('PKCE')).toEqual(['application:sign_in_provider.token_url']);
-    // The archive switch, whose help is one line too.
     expect(found('workload identity')).toEqual(['archive:enabled', 'archive:aws_access_key_id']);
   });
 
@@ -273,11 +266,9 @@ describe('settings search', () => {
     });
     expect(catalog).toHaveLength(10);
     expect(catalog.filter((item) => item.tab === 'compute')).toHaveLength(9);
-    // The admin tokens are found by what an administrator would call one.
     expect(searchSettingsItems(catalog, 'ADMIN_TOKEN')).toEqual([
       expect.objectContaining({ tab: 'admin-tokens', targetId: 'admin-tokens-setting-list' }),
     ]);
-    // The one SSH key every server signs in with has its own section.
     expect(searchSettingsItems(catalog, 'authorized_keys')).toEqual([
       expect.objectContaining({ targetId: 'compute-setting-ssh-key' }),
     ]);
@@ -301,9 +292,9 @@ describe('settings search', () => {
 
 describe('provider-aware search items', () => {
   const keys = (items: { applicationKey?: string }[]) => items.map((item) => item.applicationKey);
-  const build = (values = {}, isSettingVisible?: (key: string) => boolean) =>
+  const build = (isSettingVisible: (key: string) => boolean) =>
     buildSettingsSearchItems({
-      snapshot: accountProviderSnapshot(values),
+      snapshot: accountProviderSnapshot({}),
       hostDefinitions: [],
       runtimes: [],
       archiveAvailable: false,
@@ -311,7 +302,15 @@ describe('provider-aware search items', () => {
     });
 
   it('leaves out fields that do not apply to the saved providers', () => {
-    const items = build({ 'accounts.sms_provider': 'tencent' });
+    const snapshot = accountProviderSnapshot({ 'accounts.sms_provider': 'tencent' });
+    const read = settingReader(snapshot, {});
+    const items = buildSettingsSearchItems({
+      snapshot,
+      hostDefinitions: [],
+      runtimes: [],
+      archiveAvailable: false,
+      isSettingVisible: (key) => inactiveSettingGovernor(key, read) === null,
+    });
     expect(keys(items)).toContain('accounts.smtp_host');
     for (const hidden of [
       'accounts.tencent_ses_region',
@@ -328,7 +327,7 @@ describe('provider-aware search items', () => {
   });
 
   it('uses the caller’s visibility, which includes unsaved drafts', () => {
-    const items = build({}, (key) => !key.startsWith('accounts.smtp_'));
+    const items = build((key) => !key.startsWith('accounts.smtp_'));
     expect(keys(searchSettingsItems(items, 'smtp'))).toEqual(['accounts.email_provider']);
     expect(keys(searchSettingsItems(items, 'Tencent SES region'))).toEqual([
       'accounts.tencent_ses_region',

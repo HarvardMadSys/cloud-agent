@@ -1,6 +1,5 @@
 import type { UserProfile } from './userProfile';
 
-/** A saved profile, so the account menu shows a new name or picture at once. */
 const PROFILE_SAVED = 'agents:profile-saved';
 
 export function announceProfileSaved(profile: UserProfile): void {

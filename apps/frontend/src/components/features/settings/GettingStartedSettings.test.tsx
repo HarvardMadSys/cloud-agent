@@ -13,6 +13,7 @@ import {
 } from '@/lib/api/agents';
 import { GettingStartedProgress, GettingStartedSettings } from './GettingStartedSettings';
 import { agentConfig } from '@/test/connectionConfig';
+import { press } from '@/test/heldRequest';
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/settings/getting-started',
@@ -73,13 +74,10 @@ describe('getting started on the Setting page', () => {
     renderSettings(0);
 
     const first = await screen.findByRole('button', { name: 'Show again' });
-    // The row it is in names the guide.
     expect(screen.getByText('Getting started')).toBeInTheDocument();
-    first.focus();
-    fireEvent.click(first);
+    press(first);
 
     expect(screen.getByRole('status')).toHaveTextContent('Shown');
-    // Show again disappears, so keyboard focus moves to the confirmation in its place.
     expect(screen.getByRole('status')).toHaveFocus();
     expect(screen.queryByRole('button', { name: 'Show again' })).not.toBeInTheDocument();
     expect(window.localStorage.getItem(SKIPPED)).toBeNull();
@@ -87,8 +85,7 @@ describe('getting started on the Setting page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Skip guide' }));
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     const show = screen.getByRole('button', { name: 'Show again' });
-    show.focus();
-    fireEvent.click(show);
+    press(show);
 
     expect(screen.getByRole('status')).toHaveFocus();
     expect(window.localStorage.getItem(SKIPPED)).toBeNull();
@@ -149,8 +146,6 @@ describe('the steps on the Getting started page', () => {
     );
   }
 
-  // The page listed its steps with no tick at all, so step 1 read as still to
-  // do for an owner whose model was connected and who had run tasks.
   it('ticks the model, GitHub and the first task for an owner who has done them', async () => {
     renderProgress(2, {
       model_connection_required: false,
@@ -169,7 +164,6 @@ describe('the steps on the Getting started page', () => {
     }
     expect(within(steps).queryByRole('link')).not.toBeInTheDocument();
     expect(within(steps).queryByRole('button')).not.toBeInTheDocument();
-    // Each row is numbered, and says Done in view.
     expect(within(steps).getByText('1. Connect a model')).toBeInTheDocument();
     expect(within(steps).getAllByText('Done')).toHaveLength(4);
   });
@@ -183,7 +177,6 @@ describe('the steps on the Getting started page', () => {
     expect(within(steps).getByRole('button', { name: 'Grant a repository' })).toBeInTheDocument();
     const task = within(steps).getByRole('link', { name: 'Run your first task' });
     expect(task).toHaveAttribute('href', '/');
-    // The control shows a short verb; the row beside it names and numbers the step.
     expect(task).toHaveTextContent(/^Start/);
     expect(within(steps).getByText('4. Run your first task')).toBeInTheDocument();
   });

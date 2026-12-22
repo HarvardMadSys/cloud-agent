@@ -25,7 +25,6 @@ vi.mock('@/lib/api/agents', () => ({
 }));
 
 const goal: AgentJobApi['goal'] = {
-  goal_id: 'goal_1',
   objective: 'make the tests pass',
   state: 'active',
   revision: 2,
@@ -34,9 +33,6 @@ const goal: AgentJobApi['goal'] = {
   pause_reason: null,
   pause_detail: null,
   completion_basis: null,
-  completed_by_job_id: null,
-  created_at: null,
-  updated_at: null,
 };
 
 beforeEach(() => {

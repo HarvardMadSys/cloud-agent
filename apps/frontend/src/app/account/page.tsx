@@ -1,7 +1,6 @@
 'use client';
-// The same account security outside the Agent shell, for an account that is
-// still waiting for approval (or no longer has Agent use) and cannot open
-// Settings: it can still change its password or email, or delete itself.
+// Account security for an account that cannot open Settings because it waits for approval or no
+// longer has Agent use.
 import Link from 'next/link';
 import { useDocumentTitle } from '@/components/DocumentTitle';
 import { AccountSecurity } from '@/components/features/auth/AccountSecurity';
@@ -23,7 +22,6 @@ export default function AccountPage() {
         ) : state.user ? (
           <AccountSecurity isAdmin={state.user.is_local_admin === true} />
         ) : (
-          // Signed out, the page is still the reader's goal: sign-in comes back here.
           <Link className="ui-link" href={accountSignInUrl('/account')}>
             {t('account.login')}
           </Link>

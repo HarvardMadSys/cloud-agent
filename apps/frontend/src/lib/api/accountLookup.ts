@@ -1,18 +1,7 @@
-import { agentApiBase } from '@/config/env';
 import type { AccountEntry } from './accounts';
-import { fetchWithAuth, jsonOrThrow } from './client';
+import { getJson, withQuery } from './request';
 
-/** The accounts behind ids that other admin pages show; ids with no account are left out. */
-export async function lookupAccounts(
-  ids: string[],
-  signal?: AbortSignal,
-): Promise<{ accounts: AccountEntry[] }> {
-  const query = new URLSearchParams();
-  for (const id of ids) query.append('id', id);
-  return jsonOrThrow(
-    await fetchWithAuth(agentApiBase, `/v1/admin/accounts/lookup?${query}`, {
-      cache: 'no-store',
-      signal,
-    }),
-  );
+/** The accounts behind ids; ids with no account are left out. */
+export async function lookupAccounts(ids: string[]): Promise<{ accounts: AccountEntry[] }> {
+  return getJson(withQuery('/v1/admin/accounts/lookup', { id: ids }));
 }

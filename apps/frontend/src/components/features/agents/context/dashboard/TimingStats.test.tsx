@@ -15,11 +15,8 @@ import { ConversationMetricsProvider } from '../../job-detail/conversationMetric
 import type { TrajectoryStep } from '../../trajectory/trajectorySteps';
 import { TimingStats } from './TimingStats';
 
-// The bar adds a Start-up and wrap-up slice, the part of Elapsed outside the
-// recorded spans, only when that part is known: every turn loaded, every
-// attempt ended with its length, and Elapsed longer than the spans. Otherwise
-// the bar is the spans alone and claims no total; ContextDashboard.test.tsx
-// covers the case where it does add up.
+// The Start-up and wrap-up slice shows only when every turn is loaded, every attempt ended with its
+// length and Elapsed is longer than the spans; ContextDashboard.test.tsx covers that case.
 
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
@@ -91,7 +88,6 @@ function show(jobs: AgentJobApi[], steps: TrajectoryStep[] = []) {
 const centre = () => screen.getByText('elapsed').closest('[title]')!;
 
 beforeEach(() => {
-  // The turn rows carry their own timing; the compact read is not served.
   vi.mocked(getAgentTrajectoryTimings).mockRejectedValue(
     new APIError('UNKNOWN_ERROR', 'Not found', 405),
   );
@@ -107,11 +103,9 @@ describe('Timing stats bar', () => {
     await waitFor(() =>
       expect(centre()).toHaveAttribute('title', expect.stringMatching(/leaves out runs/)),
     );
-    // The card's notes say it too, for a reader with no mouse.
     fireEvent.click(screen.getByRole('button', { name: 'About Timing stats' }));
     expect(screen.getByRole('dialog')).toHaveTextContent(/leaves out runs/);
     expect(screen.queryByText('Start-up and wrap-up')).not.toBeInTheDocument();
-    // The shares are of the spans alone.
     expect(screen.getByText('Tool runs').closest('li')).toHaveTextContent('40%');
   });
 

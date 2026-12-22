@@ -17,7 +17,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** The deployment the audit saw: sign-up open, nothing else set, the shared token in use. */
+/** Sign-up open, nothing else set, the shared token in use. */
 function atRisk(): AdminSecurityChecks {
   return {
     generated_at: iso(NOW),
@@ -95,7 +95,6 @@ function show(
   return screen.getByRole('region', { name: 'Security checklist' });
 }
 
-/** Each listed check as "status · title". */
 function statuses(card: HTMLElement) {
   return within(card)
     .getAllByRole('listitem')
@@ -129,7 +128,6 @@ describe('the security checklist card', () => {
       'href',
       '/admin/settings#application-setting-accounts.approval_policy',
     );
-    // No secret key saved: the field that decides whether anything is checked.
     expect(link('Captcha settings')).toHaveAttribute(
       'href',
       '/admin/settings#application-setting-accounts.turnstile_secret_key',
@@ -145,7 +143,6 @@ describe('the security checklist card', () => {
     expect(link('Show in audit log').getAttribute('href')).toMatch(
       /^\/admin\/audit\?actor=admin-token&from=\d{4}-\d{2}-\d{2}$/,
     );
-    // The guide is another site, opened beside the console.
     const guide = link('Read the guide');
     expect(guide).toHaveAttribute(
       'href',

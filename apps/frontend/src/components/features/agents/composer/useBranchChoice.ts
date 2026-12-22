@@ -1,16 +1,14 @@
 import { useEffect, useState } from 'react';
 import { listRepoBranches, type AgentConfigApi } from '@/lib/api/agents';
 
-/** What a restored draft says about the branch its task starts from. */
 interface BranchDraft {
   repo: string;
   branch: string;
 }
 
 /**
- * The branch picker's state: the branches on offer, the chosen one (`''` for
- * the repository's own default), and the repository the list was read for
- * (`null` while it is on its way).
+ * The branch picker's state. `branch` is `''` for the repository's own default, and
+ * `branchOptionsRepo` the repository the list was read for, `null` while it is on its way.
  */
 export function useBranchChoice(draft: BranchDraft | null) {
   const [branches, setBranches] = useState<string[]>([]);
@@ -20,9 +18,8 @@ export function useBranchChoice(draft: BranchDraft | null) {
 }
 
 /**
- * Branches follow the selected repository, so they reload when it changes —
- * and are dropped at once, so the previous repository's branch can never be
- * sent with this one while the new list is on its way.
+ * Reload the branches when the repository changes. They are dropped at once, so the previous
+ * repository's branch can never be sent with this one.
  */
 export function useBranchList(
   { setBranches, setBranch, setBranchOptionsRepo }: ReturnType<typeof useBranchChoice>,
@@ -35,7 +32,7 @@ export function useBranchList(
     setBranchOptionsRepo(null);
     setBranches([]);
     setBranch('');
-    // A temporary workspace has no branches: it starts from one empty commit.
+    // It starts from one empty commit.
     if (!repo || temporary || !config?.github_connected) return undefined;
     let cancelled = false;
     listRepoBranches(repo)
@@ -49,13 +46,8 @@ export function useBranchList(
         );
       })
       .catch(() => {
-        // No branch list is a working state: the job then runs against the
-        // repository's own default, which is what omitting a ref means.
-        if (!cancelled) {
-          setBranches([]);
-          setBranch('');
-          setBranchOptionsRepo(repo);
-        }
+        // A working state: the job then runs against the repository's own default.
+        if (!cancelled) setBranchOptionsRepo(repo);
       });
     return () => {
       cancelled = true;

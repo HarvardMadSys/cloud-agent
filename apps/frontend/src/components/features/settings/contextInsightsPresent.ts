@@ -1,9 +1,5 @@
-// How the Context insights' heatmap, project filter and composition read.
-// Pure, so the date and window rules are tested without a browser.
-//
-// Days are UTC days, the usage history's own. The heatmap covers the whole
-// range; when the range has more weeks than fit, a window of them is drawn
-// and says which, and the totals above it still cover the whole range.
+// How the Context insights' heatmap, project filter and composition read. Days are UTC days. When a
+// range has more weeks than fit, a window of them is drawn.
 
 import type {
   ContextActivityDay,
@@ -48,10 +44,7 @@ export function activityLevel(turns: number, busiest: number): number {
   return Math.min(4, Math.max(1, Math.ceil((turns / busiest) * 4)));
 }
 
-/**
- * Every week, Monday to Sunday, that holds a day of `[since, until)`, with the
- * activity of each day. `until` is exclusive, as the server sends it.
- */
+/** Every week, Monday to Sunday, that holds a day of `[since, until)`. */
 export function heatmapWeeks(
   since: string,
   until: string,
@@ -87,13 +80,12 @@ export function heatmapWeeks(
 export function heatmapWindow(
   weeks: HeatmapWeek[],
   page: number,
-  size = HEATMAP_WEEKS,
 ): { weeks: HeatmapWeek[]; page: number; pages: number; partial: boolean } {
-  const pages = Math.max(1, Math.ceil(weeks.length / size));
+  const pages = Math.max(1, Math.ceil(weeks.length / HEATMAP_WEEKS));
   const clamped = Math.min(Math.max(0, page), pages - 1);
-  const end = weeks.length - clamped * size;
+  const end = weeks.length - clamped * HEATMAP_WEEKS;
   return {
-    weeks: weeks.slice(Math.max(0, end - size), end),
+    weeks: weeks.slice(Math.max(0, end - HEATMAP_WEEKS), end),
     page: clamped,
     pages,
     partial: pages > 1,
@@ -132,14 +124,12 @@ export interface CompositionSlice {
   share: number;
 }
 
-/** The recorded categories as shares of what was recorded. */
 export function recordedSlices(composition: ContextComposition): CompositionSlice[] {
   const kept = composition.recorded.categories.filter((part) => part.tokens > 0);
   const total = kept.reduce((sum, part) => sum + part.tokens, 0);
   return kept.map((part) => ({ ...part, share: total > 0 ? part.tokens / total : 0 }));
 }
 
-/** Whether any filter narrows the list. */
 export function hasFilters(filters: ContextInsightsFilters): boolean {
   return Boolean(filters.q.trim() || filters.repo || filters.temporary || filters.day);
 }
