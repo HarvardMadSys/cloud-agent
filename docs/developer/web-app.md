@@ -1197,14 +1197,24 @@ with how many there are, how many failed and how long they took, from the first
 step's recorded start to the last recorded end. The section a live run is on
 shows no time. A card ends the run: its outcome (`runOutcome.ts`), the main
 agent's last message, and the files and pull request the run recorded. The
-message is called final when the run completed and no call came after it.
+message is called final when the run completed and no call came after it. A
+long one is cut, with **Show more** below it.
 
 The to-do in progress is read only from the main agent's recorded task calls,
 by the projection behind the [To-dos and subagents](#to-dos-and-subagents)
 window (`planSections.ts`). The call that starts a to-do, and the message that
 made it just before, begin its section. Steps that ran with no to-do in
 progress, or with more than one, are in no section, and each attempt starts
-with none in progress. A run without to-dos, and the steps of one subagent, are
+with none in progress.
+
+The agent keeps its to-dos from one run to the next, since a later run resumes
+its session, so a run's checklist goes on from the runs before it. Being given
+a number that was used before means that the agent began a new list. The
+checklist counts how many are done only when the loaded calls account for the
+whole list: the agent numbers its to-dos in turn, so a number without a create
+call, or a run that is not loaded between two that are, leaves the count out.
+
+A run without to-dos, and the steps of one subagent, are
 a plain list.
 
 Sections start folded, except the one a live run is on. After that only the
@@ -1257,12 +1267,15 @@ step, `c` copies the selected step's stored records, and `?` lists the keys.
 `/` focuses the step search. `f` and then, within a second and a half, `e`,
 `t` or `m` turns the **Errors**, **Tools** or **Assistant** chip on, or off
 again. `o` opens or folds one to-do's section: the one with focus, else the
-selected step's, else the first from the top of the view. `O` opens every
+selected step's while it is in view, else the first from the top of the view. `O` opens every
 section, or folds them all when all are open. `1`, `2` and `3` show Chat,
 Trajectory and Context, from any of the three (`singleKeys.ts`).
 None of them takes a modifier, so the Ctrl and Command chords keep working,
 and Escape closes the key list before the step inspector. **Settings →
-Keyboard shortcuts** lists them as well.
+Keyboard shortcuts** lists them as well, and its **Single-key shortcuts**
+switch turns all of them off for the account in this browser
+(`singleKeysPreference.ts`). The `?` button still opens the list, which then
+says that they are off.
 
 The step open in the inspector is in the page's address as a fragment, such as
 `#run-2/step-tool:1:toolu_01`: the run number, then the step's key without the
