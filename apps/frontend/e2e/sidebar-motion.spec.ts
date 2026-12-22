@@ -324,6 +324,7 @@ test('a second click where an archived row was archives nothing, and Undo brings
   page,
 }) => {
   const archived = await twoProjects(page);
+  await page.clock.install();
   const sidebar = await openTask(page);
   await sidebar.getByRole('button', { name: /second/ }).click();
   const row = (name: string) => sidebar.getByRole('link', { name: `Extra ${name}`, exact: true });
@@ -336,27 +337,25 @@ test('a second click where an archived row was archives nothing, and Undo brings
   const at = (await action('one').boundingBox())!;
   const x = at.x + at.width / 2;
   const y = at.y + at.height / 2;
-  // Clicked again there once the next row has come to rest, timed in the page.
-  const second = page.evaluate(
-    ([left, top]) =>
-      new Promise((resolve) => {
-        const list = document.querySelector('#agents-sidebar')!;
-        const observer = new MutationObserver(() => {
-          if (list.querySelector('a[href="/one"]')) return;
-          observer.disconnect();
-          setTimeout(() => {
-            const button = document.elementFromPoint(left, top)?.closest('button');
-            button?.click();
-            resolve({ label: button?.ariaLabel, disabled: button?.disabled });
-          }, 450);
-        });
-        observer.observe(list, { childList: true, subtree: true });
-      }),
-    [x, y],
-  );
+  // The page's timers stop here, so how long the buttons stay off is not a race with this machine.
+  // The rows still move: their animations do not run on timers.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
   await page.mouse.move(x, y);
   await page.mouse.click(x, y);
-  expect(await second).toEqual({ label: 'Archive task', disabled: true });
+  await expect(sidebar.locator('a[href="/one"]')).toHaveCount(0);
+  await settled(sidebar);
+  // Clicked again there well after the next row has come to rest.
+  await page.clock.runFor(640);
+  const second = await page.evaluate(
+    ([left, top]) => {
+      const button = document.elementFromPoint(left, top)?.closest('button');
+      button?.click();
+      return { label: button?.ariaLabel, disabled: button?.disabled };
+    },
+    [x, y],
+  );
+  expect(second).toEqual({ label: 'Archive task', disabled: true });
+  await page.clock.resume();
   // The pointer has not moved, and the button works again.
   await expect(action('two')).toBeEnabled();
   expect([...archived]).toEqual(['one']);
