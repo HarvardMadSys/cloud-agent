@@ -104,7 +104,10 @@ test('a fold hides the family, shows its running fork, and outlasts a reload', a
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
   await expect.poll(() => order(page)).toEqual(['source', 'other']);
   await expect(page).toHaveURL(/\/other$/);
-  await expect(row(page, 'source')).toHaveAccessibleDescription(/^A fork is running\. This task/);
+  await expect(row(page, 'source')).toHaveAccessibleDescription(
+    /^A fork is running\. A fork has an unread result\. This task: Done/,
+  );
+  await expect(row(page, 'source').getByTitle('A fork has an unread result')).toBeVisible();
 
   await page.reload();
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
