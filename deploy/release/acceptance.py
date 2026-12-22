@@ -1,40 +1,15 @@
 #!/usr/bin/env python3
 """Deploy a candidate release the way a distribution will, before it is published.
 
-Every other check in this repository looks at one piece. The smoke starts one
-image. `test_artifact_deploy.py` runs the deploy scripts with a recorded Docker
-boundary, which proves the *script* without proving the *release*. What neither
-can answer is the question the whole artifact mode exists for:
+Runs the real `deploy/control-plane/deploy.sh` out of the extracted recipe, in
+artifact mode, against a real Docker daemon that pulls the release's own digests.
+Then it asks each running container what it is and compares that with the
+manifest (`accept_artifacts.py`).
 
-    given only a manifest and a recipe — no checkout, no Dockerfiles, no
-    registry credentials of the deployment's own choosing — does the thing that
-    comes up run the bytes the release named?
-
-So this runs the real `deploy/control-plane/deploy.sh` out of the extracted
-recipe, in artifact mode, against a real Docker daemon, pulling the release's
-own digests from the registry. Then it asks each running container what it is,
-and compares that with the manifest. The comparison itself lives in
-`accept_artifacts.py`, as pure functions; this module is the orchestration.
-
-**The host fence is expected to refuse, and that is not a workaround.**
-`deploy_readiness` waits for a heartbeat from an execution host running this
-exact commit. CI has no such host, and faking one would mean standing up a
-runner, a sandbox manager and an enrollment — at which point the check would be proving
-something about the fixture. So the deploy is expected to get *to* the fence and
-stop there, which is itself worth asserting: reaching it means the images
-pulled, Alembic migrated a real database from the control image, and both
-listeners answered `/healthz`. Everything before the fence is what this
-acceptance covers. The host end belongs to the staging
-handoff, where there is a host.
-
-One service is left over by that stop: `web` starts after the fence, so this
-module brings it up itself, from the same generated Compose file and under the
-same `--no-build --pull never` restrictions the deploy uses. That is an explicit
-step of the acceptance rather than something the deploy did, and it is here
-because the web image is the one artifact carrying a variant: checking it is how
-"the deployment serves the mount shape the manifest named" stops being a claim.
-
-Run it against a candidate before publishing, or against any published release:
+**The host fence is expected to refuse.** It waits for an execution host running
+this commit, and CI has none. Reaching it means that the images pulled, Alembic
+migrated a real database and both listeners answered `/healthz`. The services
+are then started from the same generated Compose file for the comparison.
 
     python deploy/release/acceptance.py \\
         --manifest release.json --recipe recipe.tar.gz --variant root \\
@@ -66,27 +41,19 @@ else:  # direct execution from the release directory
 if TYPE_CHECKING:  # pragma: no cover - annotations only, and they are strings
     from collections.abc import Mapping, Sequence
 
-#: How long the readiness fence is given before it reports that no host arrived.
-#: Short on purpose: there is no host, the refusal is the expected outcome, and
-#: the default would hold a runner for fifteen minutes to reach it.
+#: Short: there is no host, so the refusal is the expected outcome.
 FENCE_TIMEOUT_S = 20
 
 #: How long a listener is given to answer `/healthz` after its container starts.
 HEALTH_TIMEOUT_S = 180
 
-#: The throwaway database's password. See `synthetic_environment` for why it is
-#: not generated.
+#: The throwaway database's password; see `synthetic_environment`.
 ACCEPTANCE_PASSWORD = "acceptance-only-not-a-secret"
 
-#: The mount shape each variant serves, and the browser path that goes with it.
-#: Both are asserted by the deployment — the health probe reads the first and
-#: the console's bundle was compiled with the second — so a deployment that
-#: mixes them fails in a way no image check would catch.
+#: Each variant's mount path and browser API path.
 VARIANTS: dict[str, tuple[str, str]] = artifact_catalog.site_variants()
 
-#: What the deploy script prints on its way to the fence. Each line stands for a
-#: stage that has to have happened for the next one to mean anything, so they are
-#: asserted in order rather than as a set.
+#: What the deploy script prints on its way to the fence, in order.
 STAGES: tuple[tuple[str, str], ...] = (
     ("pulling release images", "the release's digests were pulled, not built"),
     ("migrating deployment database", "Alembic ran from the control image"),
@@ -95,8 +62,7 @@ STAGES: tuple[tuple[str, str], ...] = (
     ("waiting for target", "the deployment reached the host readiness fence"),
 )
 
-#: What the fence says when no host arrives. Asserted so that a deploy which
-#: failed *earlier* for an unrelated reason cannot be read as this expected stop.
+#: Tells the expected stop from a deploy that failed for another reason.
 FENCE_REFUSAL = "[deploy-readiness] ERROR: timed out"
 
 
@@ -108,33 +74,20 @@ class HostPortConflict(AcceptanceFailure):
     """Docker could not publish a host port claimed after it was selected."""
 
 
-#: Every port this process has handed out. Held because the kernel will offer
-#: the same number again the moment the probe socket closes, and two acceptance
-#: stacks on one machine that publish the same port is the accident
-#: `test_two_acceptances_on_one_machine_share_no_port_or_network` exists to catch.
+#: Every port this process has handed out: the kernel may offer one again as
+#: soon as its probe socket closes.
 _HANDED_OUT_PORTS: set[int] = set()
 
-#: Bounded so that an exhausted or misbehaving ephemeral range reports a failure
-#: rather than spinning. The range is tens of thousands of ports wide and a
-#: process here asks for a handful of them.
+#: Bounded, so an exhausted ephemeral range fails instead of spinning.
 _FREE_PORT_ATTEMPTS = 100
 
-#: A different process can claim a selected port before Docker publishes it.
-#: Retry only that explicit failure, with a fresh temporary stack and ports.
+#: Another process can claim a selected port before Docker publishes it. Retry
+#: only that failure, with a fresh stack and ports.
 _PORT_CONFLICT_ATTEMPTS = 3
 
 
 def free_port() -> int:
-    """A port nothing is listening on, and one this process has not used.
-
-    Both halves are load-bearing. "Nothing is listening" is what the kernel
-    answers; "not used" is what the caller needs, and it does not follow from
-    the first — the probe socket is closed before this returns, which releases
-    the port, and the kernel is free to offer the same number to the very next
-    call. On 2026-09-15 it did: six calls returned 58361, 60585, 50619, 33503,
-    33503, 45119, and the acceptance that requires two stacks on one machine not
-    to publish the same port failed on the duplicate.
-    """
+    """A port nothing is listening on, and one this process has not used."""
     for _ in range(_FREE_PORT_ATTEMPTS):
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
@@ -171,11 +124,8 @@ def check_host_port_conflict(result: subprocess.CompletedProcess[str]) -> None:
 def required_variables(compose: Path) -> set[str]:
     """Every variable the recipe's Compose file refuses to start without.
 
-    Read from the file rather than listed here: a required variable added to
-    the stack would otherwise fail this acceptance with an interpolation error
-    that says nothing about the release. The image and commit variables are
-    excluded deliberately — those are the release's to supply, and a deployment
-    that sets them is the negative case below.
+    The image and commit variables are left out: they are the release's to
+    supply.
     """
     names = set(re.findall(r"\$\{([A-Z_]+)[:?]\?", compose.read_text()))
     return {
@@ -192,26 +142,19 @@ KEYS_DIR = "/run/cloud-agent/keys"
 def synthetic_environment(compose: Path, variant: str, project: str) -> dict[str, str]:
     """A deployment's `.env`: real where the stack reads it, placeholder elsewhere.
 
-    The secrets have the right *shape* and authenticate nothing. The addresses
-    point at `.invalid` so that an artifact needing the internet to start fails
-    here rather than on a cold host. `smoke.py` already owns that set for the
-    control image; this adds what a Compose deployment needs on top — the
-    database the `postgres` service will create, the ports this stack publishes,
-    and the variant, which selects the web image and the path the probe uses.
+    The secrets have the right shape and authenticate nothing, and the addresses
+    are `.invalid`, so an artifact that needs the internet to start fails here.
     """
     if variant not in VARIANTS:
         raise AcceptanceFailure(
             f"unknown variant {variant!r}; the release builds {sorted(VARIANTS)}"
         )
-    # Fixed, not random. This database is reachable only from the stack's own
-    # network, holds nothing, and is removed with the project — so a random
-    # value protects nothing, and a failure that cannot be reproduced costs
-    # exactly what the first control-plane crash here cost: a run to find out.
+    # Fixed, so a failure can be reproduced: the database is reachable only from
+    # this stack's network and is removed with it.
     password = ACCEPTANCE_PASSWORD
 
     environment = dict(smoke._control_environment(""))
-    # The release supplies it, and setting it here is what the negative case
-    # proves a deployment may not do.
+    # The release supplies it; a deployment may not.
     environment.pop("AGENT_DEPLOYMENT_SHA", None)
     environment.update(
         {
@@ -219,33 +162,20 @@ def synthetic_environment(compose: Path, variant: str, project: str) -> dict[str
             "AGENT_POSTGRES_USER": "cloudagent",
             "AGENT_POSTGRES_PASSWORD": password,
             "AGENT_POSTGRES_DB": "cloudagent",
-            # Bare `postgresql://`: the service talks asyncpg and Alembic
-            # rewrites this same value for its synchronous engine. The host
-            # is the Compose service, which is where the database now lives.
+            # Bare `postgresql://`: Alembic rewrites it for its synchronous
+            # engine.
             "AGENT_DATABASE_URL": f"postgresql://cloudagent:{password}@postgres:5432/cloudagent",
             "AGENT_WEB_VARIANT": variant,
-            # A network of this run's own. The stack's network is *named*
-            # rather than project-scoped — `${AGENT_NETWORK_NAME:-cloud-agent}`,
-            # deliberately, so a parent site's frontend can resolve `web` and
-            # `control-plane` by name — which means two stacks on one machine
-            # join the same bridge by default, each attaching a container
-            # aliased `postgres`. Docker's DNS then round-robins between them.
-            #
-            # That is what the second and third live acceptances hit: the
-            # migration opened one connection and got the right database, the
-            # service opened ten and reached staging's, which refused a password
-            # it had never been given. `deploy/local/dev.sh` already tells a
-            # second checkout to choose its own name; this is that rule, applied
-            # to a stack that comes and goes inside one job.
+            # The stack's network is named, not project-scoped, so two stacks on
+            # one machine would share a bridge with two containers aliased
+            # `postgres`, and Docker's DNS would alternate between them.
             "AGENT_NETWORK_NAME": f"{project}-control",
             "AGENT_CONTROL_PLANE_PORT": str(free_port()),
             "AGENT_MCP_RELAY_PORT": str(free_port()),
             "AGENT_WEB_PORT": str(free_port()),
         }
     )
-    # Generated by the stack's `keys` service, as on any new installation, so
-    # the release is accepted the way a deployment with no `.env` starts. The
-    # database password stays fixed, for the reason above.
+    # Generated by the stack's `keys` service, as on any new installation.
     for generated in GENERATED_KEYS:
         environment.pop(generated, None)
     for name in sorted(required_variables(compose) - set(environment)):
@@ -281,21 +211,14 @@ def run_deploy(
 ) -> subprocess.CompletedProcess[str]:
     """The real deploy script, in artifact mode, with no source anywhere near it.
 
-    The manifest is passed absolute, and that is not tidiness. `deploy.sh` cds
-    into the deployment root before it reads anything, so a relative path is
-    resolved against a directory the caller never saw: the first live run of
-    this acceptance died on `release manifest does not exist: release/release.json`,
-    a file that was right there in the workspace. The recipe's own helper does
-    absolutize the value, but only *after* the existence check it had already
-    failed, and `deploy/release/README.md` tells an operator to pass an absolute
-    path for the same reason.
+    The manifest path is absolute because `deploy.sh` first changes to the
+    deployment root.
     """
     environment = {
         **os.environ,
         "AGENT_DEPLOY_MODE": "artifacts",
         "AGENT_RELEASE_MANIFEST": str(manifest.resolve()),
-        # The interpreter carrying the recipe's own requirements. Running this
-        # module at all proves they are installed.
+        # The interpreter that already has the recipe's requirements.
         "AGENT_DEPLOY_PYTHON": sys.executable,
         "DEPLOY_ROOT": str(root),
         "HEALTH_TIMEOUT": str(HEALTH_TIMEOUT_S),
@@ -367,12 +290,8 @@ def compose(
 ) -> str:
     """Compose against the generated file, with the release's own values supplied.
 
-    `env` is how `AGENT_DEPLOYMENT_SHA` arrives. It is deliberately absent from
-    the deployment's `.env` — a host that could name the commit it serves would
-    make the exact-SHA readiness fence compare a value against itself — so the
-    deploy script takes it from the manifest and exports it. A command issued
-    here has to do the same, and Compose interpolates the *whole* file before it
-    decides which service to act on, so even `up web` needs it.
+    `env` carries `AGENT_DEPLOYMENT_SHA`, which a deployment's `.env` may not
+    set and Compose needs to interpolate the file.
     """
     return docker(
         "compose",
@@ -428,17 +347,9 @@ def observed_services(project: str, services: Sequence[str]) -> dict[str, dict[s
 def database_credentials(project: str) -> list[str]:
     """Whether the stack's two halves agree about the database password.
 
-    Asked because the second live acceptance failed in a way that should be
-    impossible: `alembic upgrade head` connected, the identity check connected,
-    and then the service was refused with `password authentication failed`. The
-    three read one setting, but not with one parser — Alembic goes through
-    SQLAlchemy and psycopg, the service through asyncpg (`storage/dsn.py`
-    explains the split) — so the answer is in what each container was handed.
-    Postgres gets its password as a file in the `agent-keys` volume, and the
-    control plane reads the connection from there when its environment leaves
-    it empty; both are read from the running container.
-
-    Reports agreement, never the values: this runs in a log anyone can read.
+    Alembic and the service read one setting through two parsers, and Postgres
+    reads a file in the `agent-keys` volume. Reports length and hash, never the
+    values: this log is public.
     """
     findings: list[str] = []
     for service, variable in (
@@ -491,9 +402,7 @@ def database_credentials(project: str) -> list[str]:
 def teardown(project: str) -> None:
     """Remove this run's containers and its database volume, whatever happened.
 
-    By label rather than through Compose: the generated file may not exist if
-    preparation refused, and a shared runner must not accumulate a Postgres
-    volume per acceptance.
+    By label rather than through Compose, whose generated file may not exist.
     """
     containers = docker(
         "ps", "-aq", "--filter", f"label=com.docker.compose.project={project}", check=False
@@ -502,9 +411,7 @@ def teardown(project: str) -> None:
         docker("rm", "-fv", *containers, check=False)
     for volume in docker("volume", "ls", "-q", "--filter", f"name={project}", check=False).split():
         docker("volume", "rm", "-f", volume, check=False)
-    # By label and by name: the stack's network carries a name of this run's
-    # choosing rather than a project prefix, so both selectors are needed to be
-    # sure a shared runner is left as it was found.
+    # By name too: the stack's network has no project prefix.
     for selector in (f"label=com.docker.compose.project={project}", f"name={project}-control"):
         for network in docker("network", "ls", "-q", "--filter", selector, check=False).split():
             docker("network", "rm", network, check=False)
@@ -558,8 +465,8 @@ def _accept_once(
     try:
         evidence += check_stages(result)
     except AcceptanceFailure as failure:
-        # Two DSN parsers read one setting, so "which password did each half
-        # get" is worth answering here rather than over another run.
+        # Two DSN parsers read one setting, so show which password each half
+        # got.
         detail = "; ".join(database_credentials(project))
         raise AcceptanceFailure(
             f"{failure}\n\ndatabase credentials as the containers got them: {detail}"
@@ -571,20 +478,12 @@ def _accept_once(
         )
     evidence.append("nothing was recorded as deployed, because nothing finished deploying")
 
-    # The fence leaves the stack half-raised, in two ways. `web` never started,
-    # because it comes after. And the two listeners that *did* start were stopped
-    # again on the way out: `deploy.sh`'s EXIT trap restores the services a failed
-    # bring-up had bootstrapped, which is right for a deployment and leaves
-    # nothing running to inspect here.
-    #
-    # So the acceptance raises all three itself, from the same generated Compose
-    # file and under the deploy's own restrictions: no build, and no implicit
-    # pull of anything the release did not pin. That they start from the
-    # release's digests is the thing being checked; that they answered /healthz
-    # first is already established by the stages above.
+    # The fence leaves nothing running: `web` starts after it, and `deploy.sh`'s
+    # EXIT trap stops the listeners it had bootstrapped. So start them here from
+    # the same generated file, with no build and no implicit pull.
     file = generated_compose(root)
     release_values = {"AGENT_DEPLOYMENT_SHA": str(manifest["source_commit"])}
-    services = sorted(aa.STACK_SERVICES["control-plane"])
+    services = sorted(aa.SERVICES)
     compose(
         project,
         file,
@@ -601,7 +500,7 @@ def _accept_once(
         f"{', '.join(services)} run from {file.name} with no build and no implicit pull"
     )
 
-    expected = aa.expected_services(manifest, "control-plane", variant)
+    expected = aa.expected_services(manifest, variant)
     evidence += aa.check_running(expected, observed_services(project, list(expected)))
     return evidence
 
@@ -611,9 +510,7 @@ def refuses_a_host_chosen_image(
 ) -> list[str]:
     """A deployment that names its own image is refused before anything is pulled.
 
-    The property the exact-SHA fence rests on: if the machine being deployed can
-    choose what runs on it, the readiness check compares a value the deployment
-    set against a value the deployment set.
+    Otherwise the readiness fence would compare two values the deployment set.
     """
     manifest = json.loads(manifest_path.read_text())
     other = next(a["image"] for a in manifest["artifacts"] if a["role"] == "tunnel")
@@ -647,8 +544,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--project", required=True, help="Compose project, unique to this run.")
     parser.add_argument("--keep", action="store_true", help="Leave the stack up for inspection.")
     arguments = parser.parse_args(argv)
-    # Resolved once, here: the deploy script runs from the deployment root and
-    # the recipe is extracted from wherever this process happens to be.
+    # Resolved here, because the deploy script runs from the deployment root.
     arguments.manifest = arguments.manifest.resolve()
     arguments.recipe = arguments.recipe.resolve()
     arguments.workdir = arguments.workdir.resolve()

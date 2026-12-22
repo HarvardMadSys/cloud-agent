@@ -1,29 +1,16 @@
 """A Host's Docker state moves between two real nodes over SSH, and the old node empties.
 
 Two disposable nodes stand in for CloudLab machines: Ubuntu with systemd as
-PID 1, Docker from the packages the deploy installs, and sshd for the
-management user (``tests/external/compute_node``). The control plane's own
-``SshHostBootstrap`` reaches them through ``OpenSshTransport`` with pinned
-host keys, exactly as it reaches a node in production, and runs the move-out
-steps in the order the rotation runs them:
-
-1. a first copy while the source still serves;
-2. stop the source's stack and daemons;
-3. the final copy from the stopped source;
-4. start the target's daemons (the deploy does this) and check what arrived;
-5. revoke the one-off transfer key, wipe the source and inventory it.
-
-The source holds what a Host holds: a running chat sandbox with files in its
-writable layer, a stopped container, a named volume and the Host's
-enrollment state. Unit tests replace every one of these steps with a fake
-that cannot get systemd, rsync, sshd's forced command or Docker's on-disk
-state wrong.
+PID 1, Docker and sshd (``tests/external/compute_node``). The control plane's
+own ``SshHostBootstrap`` runs the move-out steps there in the order the rotation
+does. The source holds what a Host holds: a running chat sandbox, a stopped
+container, a named volume and the enrollment state.
 
 Run by hand with ``pytest -m external tests/external/test_host_move_out_two_nodes.py``.
 Needs Docker with ``--privileged``, cgroup v2 and the local image
-``alpine:3.20`` (``AGENT_HOST_NODE_TEST_IMAGE`` overrides it); the node
-image is built from ``tests/external/compute_node``, inside the test's
-timeout. Where the package mirror is slow, build it first, as CI does:
+``alpine:3.20`` (``AGENT_HOST_NODE_TEST_IMAGE`` overrides it). The node image is
+built inside the test's timeout; where the package mirror is slow, build it
+first:
 ``docker build -t cloud-agent-test-compute-node:local tests/external/compute_node``.
 """
 
@@ -140,9 +127,7 @@ def _wait(condition, message: str, seconds: float = 120) -> None:
 
 #: The units a node must run before the control plane can reach it.
 BOOT_UNITS = ("docker", "ssh")
-#: A node is up in 1 to 4 seconds, twelve started at once included (measured on
-#: the persistent runners' machine). The limit is for a node that never comes
-#: up; a node that stopped or whose unit failed is reported at once.
+#: A node is up in 1 to 4 seconds; the limit is for one that never comes up.
 BOOT_SECONDS = 120
 
 
@@ -200,8 +185,7 @@ def _boot_state(name: str) -> str:
 def _wait_for_boot(name: str, seconds: float = BOOT_SECONDS) -> None:
     """Return once ``name`` runs Docker and sshd; fail with its diagnostics otherwise.
 
-    It fails at once when waiting cannot help (the container stopped, or a unit
-    it needs failed), and after ``seconds`` when the node is still booting.
+    Fails at once when the container stopped or a unit failed.
     """
     deadline = time.monotonic() + seconds
     while (state := _boot_state(name)) == "booting" and time.monotonic() < deadline:
@@ -218,9 +202,8 @@ def node_image() -> str:
         pytest.skip(f"needs Docker and the local image {BASE}")
     if shutil.which("ssh") is None:
         pytest.skip("needs an OpenSSH client")
-    # Built even though CI builds it in a step of its own first (#985): there
-    # it is a cached rebuild, and an edited Dockerfile is never run from a
-    # stale image that happens to carry the tag.
+    # A cached rebuild in CI; built anyway, so an edited Dockerfile is never run
+    # from a stale image.
     _docker("build", "-q", "-t", NODE_IMAGE, str(NODE_CONTEXT))
     return NODE_IMAGE
 
@@ -388,8 +371,7 @@ async def test_a_host_moves_to_its_replacement_and_the_old_node_empties(nodes, m
             "ps", "-a", "--no-trunc", "--format", "{{.ID}}\t{{.Names}}"
         ).splitlines()
     )
-    # Exactly the source as it stopped: nothing from before the first copy
-    # that was removed since, nothing missing that arrived after it.
+    # Exactly the source as it stopped.
     assert moved == ids
     target.docker("start", "chat")
     assert target.docker("exec", "chat", "cat", "/workspace.txt") == "work in progress\n"

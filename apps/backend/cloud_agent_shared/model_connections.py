@@ -1,28 +1,12 @@
 """Owner model connections: the vocabulary both images agree on.
 
-An owner may add their own inference endpoint -- a Base URL, an API key, the
-protocols it speaks (OpenAI Chat Completions or Responses, Anthropic Messages)
-and the model ids it serves -- and run their own tasks on it instead of the
-Gateway. The key is theirs and so is the bill. The control plane stores
-the connection; a host only ever sees one inside the claim of a turn its owner
-started on it, and hands it to that turn's member process.
+Each runtime's adapter fixes its wire protocol, and uses it directly when the
+connection offers it; Codex and Claude Code can also use Chat Completions
+through the member's private translator (:func:`protocol_plan`).
 
-Which wire protocol each runtime speaks is fixed by its adapter, not by the
-connection: OpenCode, Kilo and pi are configured with Chat Completions, Codex
-with Responses, and Claude Code with Anthropic Messages. A runtime uses its
-own protocol directly when the connection offers it. Otherwise Codex and
-Claude Code can use Chat Completions through the member's private translator.
-
-**Where each protocol's requests go.** An OpenAI-style CLI appends its own
-path (``/chat/completions``, ``/responses``) to the Base URL exactly as
-written, so a provider's ``/v1`` or ``/api/v1`` prefix is part of it. Claude
-Code's SDK instead appends ``/v1/messages`` to ``ANTHROPIC_BASE_URL``: given
-``https://host/v1`` it would call ``/v1/v1/messages``. So for Anthropic
-Messages one trailing ``/v1`` -- and nothing else -- is dropped before the CLI
-is told the URL, and the check posts to the same ``/v1/messages`` the CLI
-will (``anthropic_base_url``). ``https://host``, ``https://host/v1``,
-``https://host/anthropic`` and ``https://host/anthropic/v1`` therefore all
-work, and one Base URL ending in ``/v1`` serves all three protocols.
+An OpenAI-style CLI appends its path to the Base URL as written, while Claude
+Code's SDK appends ``/v1/messages``, so one trailing ``/v1`` is dropped for it
+(:func:`anthropic_base_url`) and one Base URL serves all three protocols.
 
 See "Owner model connections" in ``docs/developer/operations.md``.
 """
@@ -42,26 +26,20 @@ from cloud_agent_shared.subscriptions import (
     subscription_runtime,
 )
 
-#: A host advertises this when its sandboxes reach the control plane's model
-#: relay (``AGENT_SANDBOX_MODEL_RELAY_URL`` names it on every group bridge), so
-#: its runner can launch a member on a *relayed* connection: one the deployment
-#: provides, or an owner's whose requests must carry a secret the sandbox may
-#: not hold (``application.model_sign_in_secret``). Either way the key never
-#: leaves the control plane. A host without it gets such a claim back.
+#: Advertised by a host whose sandboxes reach the model relay, which a *relayed* connection's
+#: member needs: its key never leaves the control plane.
 MODEL_RELAY_CAPABILITY = "model-relay-v1"
-#: Where a host's sandboxes reach the model relay; its presence is what makes
-#: the host advertise :data:`MODEL_RELAY_CAPABILITY`.
+#: Where they reach it; its presence is what makes the host advertise the capability.
 MODEL_RELAY_URL_ENV = "AGENT_SANDBOX_MODEL_RELAY_URL"
 
 CHAT_COMPLETIONS = "chat_completions"
 RESPONSES = "responses"
 ANTHROPIC_MESSAGES = "anthropic_messages"
 PROTOCOLS: tuple[str, ...] = (CHAT_COMPLETIONS, RESPONSES, ANTHROPIC_MESSAGES)
-#: The Messages API version every Anthropic request names, the CLI's included.
+#: The Messages API version every Anthropic request names.
 ANTHROPIC_VERSION = "2023-06-01"
 
-#: The protocol each runtime's adapter puts on the wire. A runtime missing
-#: here speaks none a connection offers, so it cannot run on one.
+#: The protocol each runtime's adapter speaks; one missing here runs on no connection.
 RUNTIME_PROTOCOLS: dict[str, str] = {
     "opencode": CHAT_COMPLETIONS,
     "kilo": CHAT_COMPLETIONS,
@@ -70,8 +48,7 @@ RUNTIME_PROTOCOLS: dict[str, str] = {
     "claude-code": ANTHROPIC_MESSAGES,
 }
 
-#: The two translated plans: a client protocol, run on a connection that
-#: offers only the upstream protocol named here. No other pair is translated.
+#: The translated plans: a client protocol, and the only upstream one it is run on.
 COMPAT_UPSTREAMS: dict[str, str] = {
     RESPONSES: CHAT_COMPLETIONS,
     ANTHROPIC_MESSAGES: CHAT_COMPLETIONS,
@@ -79,28 +56,21 @@ COMPAT_UPSTREAMS: dict[str, str] = {
 DIRECT = "direct"
 TRANSLATED = "translated"
 
-#: A connection the deployment provides to every admitted owner. Its key stays
-#: in the control plane: a turn on one is *relayed*.
+#: A connection the deployment provides to every admitted owner; always relayed.
 OPERATOR_CONNECTION_ID = re.compile(r"oconn_[0-9a-f]{32}")
-#: Either kind, as a turn names its source.
+#: Either kind.
 CONNECTION_ID = re.compile(r"[mo]conn_[0-9a-f]{32}")
-#: The same, as a JSON-schema pattern for the routes that accept one.
 CONNECTION_ID_PATTERN = r"^[mo]conn_[0-9a-f]{32}$"
-#: What a turn may run on: a connection, or its agent's subscription
-#: (``cloud_agent_shared.subscriptions``), as a JSON-schema pattern.
+#: What a turn may run on: a connection, or its agent's subscription.
 MODEL_SOURCE_ID_PATTERN = r"^(?:[mo]conn_[0-9a-f]{32}|sub_[a-z][a-z0-9-]{0,31})$"
 #: A translated member's loopback token: an HMAC-SHA256 digest, in hex.
 LOCAL_TOKEN = re.compile(r"[0-9a-f]{64}")
-#: A model id as the upstream spells it. Provider ids carry slashes, colons,
-#: dots and at-signs (``openai/gpt-4.1``, ``models/gemini-2.5-pro``,
-#: ``claude-sonnet@2025``); nothing that could leave a config value.
+#: A model id as the upstream spells it, holding nothing that could leave a config value.
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}")
-#: Per connection. A new key or Base URL re-verifies every model in the save
-#: that makes it, so this bounds one save's provider calls. Sixteen still fits
-#: in one owner's hourly check budget.
+#: Per connection: a new key or Base URL re-verifies every model in one save, within the owner's
+#: hourly check budget.
 MAX_MODELS = 16
-#: Longer than any provider key seen in practice, short enough to bound every
-#: config file and environment it is written into.
+#: Bounds every config file and environment a key is written into.
 MAX_API_KEY_CHARS = 4096
 MAX_BASE_URL_CHARS = 512
 
@@ -112,13 +82,7 @@ def runtime_protocol(runtime: str) -> str | None:
 
 @dataclass(frozen=True)
 class ProtocolPlan:
-    """How one runtime reaches one connection.
-
-    ``client_protocol`` is what the runtime's CLI speaks; ``upstream_protocol``
-    is what the connection offers and the request finally goes out as. They
-    differ only on a translated plan. The connection's declared protocols are
-    the upstream's own and are never rewritten to match the client.
-    """
+    """How one runtime reaches one connection; the two protocols differ only when translated."""
 
     client_protocol: str
     upstream_protocol: str
@@ -135,25 +99,15 @@ class ProtocolPlan:
 
     @property
     def identity(self) -> str:
-        """``<client>><upstream>``: what a claim and its residency must agree on.
-
-        A model's verification can change its plan without changing the
-        connection's credential revision, so a residency is matched to its
-        claim on both.
-        """
+        """What a claim and its residency must agree on: a verification can change it alone."""
         return f"{self.client_protocol}>{self.upstream_protocol}"
 
 
 def protocol_plan(runtime: str, protocols: list[str] | tuple[str, ...]) -> ProtocolPlan | None:
     """The one plan for ``runtime`` on a connection offering ``protocols``, or ``None``.
 
-    Native first: a runtime whose own protocol the connection offers always
-    runs on it directly. Only then, and only for Responses (Codex) and
-    Anthropic Messages (Claude Code), a connection offering Chat Completions
-    is used through the compatibility helper. Every path that asks whether a
-    turn can run -- admission, follow-ups, waiting messages, goal rounds,
-    claims, residencies, Fork, the composer and the connection check -- asks
-    this, so they cannot disagree.
+    Native first. Every path that asks whether a turn can run asks this, so
+    they cannot disagree.
     """
     client = runtime_protocol(runtime)
     if client is None:
@@ -173,13 +127,7 @@ def runtime_plans(protocols: list[str] | tuple[str, ...]) -> dict[str, ProtocolP
 
 
 def anthropic_base_url(base_url: str) -> str:
-    """What ``ANTHROPIC_BASE_URL`` is set to for a connection's Base URL.
-
-    The SDK appends ``/v1/messages`` (and ``/v1/models``), so exactly one
-    trailing ``/v1`` is dropped; any other path, such as a gateway's
-    ``/anthropic`` prefix, is kept as written. Expects a cleaned Base URL,
-    which never ends in ``/``.
-    """
+    """What ``ANTHROPIC_BASE_URL`` is set to: a cleaned Base URL less one trailing ``/v1``."""
     return base_url.removesuffix("/v1")
 
 
@@ -194,13 +142,7 @@ def is_operator_connection_id(value: object) -> bool:
 
 
 def relayed_base_url(base_url: str, relay_url: str) -> str:
-    """Where a member on a relayed connection is told its provider is.
-
-    The connection's own path on the host's model relay: the relay forwards a
-    request to the connection's real origin at the path it arrived on, so
-    every rule about paths (``anthropic_base_url``'s above all) holds
-    unchanged. ``relay_url`` is the host's own configuration, an origin.
-    """
+    """The connection's own path on the host's model relay, which forwards to the real origin."""
     scheme, _, rest = base_url.partition("://")
     del scheme
     _, slash, path = rest.partition("/")
@@ -215,12 +157,8 @@ def valid_api_key(value: str) -> bool:
 class ModelConnectionAccess(BaseModel):
     """One connection, as the claim of a turn running on it hands it to a host.
 
-    ``revision`` is the connection's credential revision. It is part of the
-    member process's fixed launch, so a turn after the key, Base URL or
-    protocols changed starts a new process rather than borrowing one that holds
-    the old key. ``api_key`` is the owner's own secret; it is masked in every
-    durable output of the turn and written only into the member's private
-    environment and activation tmpfs.
+    ``revision`` is part of the member process's fixed launch, so a turn after
+    the key, Base URL or protocols changed starts a new process.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -228,34 +166,20 @@ class ModelConnectionAccess(BaseModel):
     connection_id: str = Field(..., max_length=64)
     revision: int = Field(..., ge=1)
     base_url: str = Field(..., min_length=8, max_length=MAX_BASE_URL_CHARS)
-    #: What the connection's URL speaks: the upstream protocol of the plan.
+    #: The upstream protocol of the plan.
     protocol: str
-    #: The owner's key. On a relayed connection there is none: the claim
-    #: carries nothing here, and the member's CLI holds its residency's model
-    #: relay placeholder instead, which only that relay accepts.
+    #: The owner's key; none on a relayed connection, whose CLI holds a placeholder.
     api_key: Annotated[str, MASKED] = Field("", repr=False, exclude_if=lambda value: not value)
-    #: The control plane keeps this connection's key: the member reaches
-    #: ``base_url``'s path on the host's model relay, never the provider.
-    #: Always so for a connection the deployment provides. So too for an
-    #: owner's connection to a provider whose requests must carry a secret of
-    #: the deployment's, which the relay adds. Left out when false, so any
-    #: other owner connection's claim is what it was before relayed
-    #: connections existed.
+    #: The control plane keeps the key, and the member reaches ``base_url``'s path on the model
+    #: relay, never the provider.
     relayed: bool = Field(False, exclude_if=lambda value: not value)
-    #: What the member's CLI speaks, when the plan translates; empty is direct,
-    #: and then left out, so a direct claim is what it was before translation.
+    #: What the member's CLI speaks, when the plan translates; empty is direct.
     client_protocol: str = Field("", exclude_if=lambda value: not value)
-    #: On a translated plan, the bearer this member's CLI presents to its own
-    #: loopback translator instead of the key. The control plane derives it
-    #: with its own platform key for this member, connection revision, plan
-    #: and model, so a sibling holding the same provider key cannot compute
-    #: it. A secret like the key: masked in output, never in a repr.
+    #: On a translated plan, what this member's CLI presents to its own loopback translator.
+    #: Derived with the control plane's key, so a sibling cannot compute it.
     local_token: Annotated[str, MASKED] = Field("", repr=False, exclude_if=lambda value: not value)
-    #: The turn runs on its owner's own vendor sign-in, which the member's CLI
-    #: holds in its private home (``cloud_agent_shared.subscriptions``):
-    #: ``connection_id`` is the subscription's source id, ``base_url`` the
-    #: vendor's own origin, and there is no key, relay or translation. Left
-    #: out when false, so every connection's claim is what it was before.
+    #: The turn runs on its owner's vendor sign-in: ``connection_id`` is the source id, and there
+    #: is no key, relay or translation.
     subscription: bool = Field(False, exclude_if=lambda value: not value)
 
     @field_validator("connection_id")
@@ -268,8 +192,7 @@ class ModelConnectionAccess(BaseModel):
     @field_validator("base_url")
     @classmethod
     def _base_url(cls, value: str) -> str:
-        # Validated in full by the control plane; here only what a config file
-        # and an argument-free environment need to carry it safely.
+        # The control plane validates it in full; this is what a config file needs.
         if not value.startswith("https://") or any(ord(ch) <= 32 or ord(ch) > 126 for ch in value):
             raise ValueError("a model connection's Base URL must be a plain https URL")
         return value
@@ -290,9 +213,7 @@ class ModelConnectionAccess(BaseModel):
 
     @model_validator(mode="after")
     def _source_kind(self) -> ModelConnectionAccess:
-        # A subscription names its agent's vendor and carries nothing of it:
-        # the login stays with the member, and a kept one travels on its own
-        # (the claim's ``kept_login``). A connection never has the shape of one.
+        # The login stays with the member; a kept one is the claim's ``kept_login``.
         if self.subscription:
             if subscription_runtime(self.connection_id) is None:
                 raise ValueError("a subscription names an agent with a vendor sign-in")
@@ -303,9 +224,7 @@ class ModelConnectionAccess(BaseModel):
             return self
         if CONNECTION_ID.fullmatch(self.connection_id) is None:
             raise ValueError("a model connection id names a connection")
-        # A provided connection is always relayed, with or without a
-        # placeholder. An owner's is relayed when the control plane says so,
-        # and otherwise always carries its key.
+        # A provided connection is always relayed; an owner's is, or carries its key.
         if not self.relayed and OPERATOR_CONNECTION_ID.fullmatch(self.connection_id) is not None:
             raise ValueError("a provided connection is always relayed")
         if not self.relayed and not self.api_key:
@@ -314,7 +233,6 @@ class ModelConnectionAccess(BaseModel):
 
     @model_validator(mode="after")
     def _translated_pair(self) -> ModelConnectionAccess:
-        # Only the two pairs the helper implements; anything else is direct.
         if self.client_protocol and COMPAT_UPSTREAMS.get(self.client_protocol) != self.protocol:
             raise ValueError("unsupported translated model connection plan")
         if bool(self.client_protocol) != bool(self.local_token):
@@ -334,12 +252,7 @@ class ModelConnectionAccess(BaseModel):
         return f"{self.connection_id}@{self.revision}"
 
     def launch_fields(self) -> dict[str, str]:
-        """The process-fixed launch fields a sandbox manager starts a member with.
-
-        Everything but the key, which travels as the launch's own credential.
-        A translated plan adds the CLI's protocol and the member's token; a
-        direct one is unchanged.
-        """
+        """The process-fixed launch fields a sandbox manager starts a member with, less the key."""
         fields = {
             "inference_base_url": self.base_url,
             "inference_protocol": self.protocol,
@@ -360,37 +273,3 @@ class ModelConnectionAccess(BaseModel):
         if self.local_token:
             values[f"model-connection-translator:{self.connection_id}"] = self.local_token
         return values
-
-
-__all__ = [
-    "ANTHROPIC_MESSAGES",
-    "ANTHROPIC_VERSION",
-    "CHAT_COMPLETIONS",
-    "COMPAT_UPSTREAMS",
-    "CONNECTION_ID",
-    "CONNECTION_ID_PATTERN",
-    "DIRECT",
-    "LOCAL_TOKEN",
-    "MAX_API_KEY_CHARS",
-    "MAX_BASE_URL_CHARS",
-    "MAX_MODELS",
-    "MODEL_ID",
-    "MODEL_RELAY_CAPABILITY",
-    "MODEL_RELAY_URL_ENV",
-    "MODEL_SOURCE_ID_PATTERN",
-    "OPERATOR_CONNECTION_ID",
-    "PROTOCOLS",
-    "RESPONSES",
-    "RUNTIME_PROTOCOLS",
-    "TRANSLATED",
-    "ModelConnectionAccess",
-    "ProtocolPlan",
-    "anthropic_base_url",
-    "anthropic_url",
-    "is_operator_connection_id",
-    "protocol_plan",
-    "relayed_base_url",
-    "runtime_plans",
-    "runtime_protocol",
-    "valid_api_key",
-]

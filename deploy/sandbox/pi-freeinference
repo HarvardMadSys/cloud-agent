@@ -1,21 +1,11 @@
 #!/usr/bin/python3 -I
 """Point the pi coding agent at this deployment's gateway, then run it.
 
-pi does not honour ``OPENAI_BASE_URL`` — its built-in providers carry fixed
-endpoints, and the supported route to a custom gateway is a provider entry in
-``~/.pi/agent/models.json`` (see pi's docs/models.md). The gateway address is
-only known at run time, so the config cannot be baked into the sandbox image;
-this wrapper writes it from the environment on every start and ``exec``s the
-real CLI with argv passed through untouched.
-
-Ships in the sandbox image (reviewed and pinned there, like the CLI itself).
-Three properties are deliberate:
-
-- **The prompt never passes through a shell.** argv in, argv out, one exec.
-- **The config never lives in the workspace.** It is written into the
-  member's activation tmpfs.
-- **json.dump does the quoting**, so a model id or URL that would break
-  hand-rolled string templating cannot corrupt the config.
+pi does not honour ``OPENAI_BASE_URL``; a custom gateway is a provider entry in
+``models.json``. This writes it from the environment on every start and
+``exec``s the real CLI with argv untouched, never through a shell. The config
+holds a credential, so it goes to the member's activation tmpfs, never the
+workspace.
 """
 
 import json
@@ -23,8 +13,8 @@ import os
 import shutil
 import sys
 
-#: The packages pi has been published as. It moved to the second in May 2026;
-#: the image's default still comes from the first.
+#: It moved to the second name in May 2026; the image's default is from the
+#: first.
 PI_PACKAGES = ("@mariozechner/pi-coding-agent", "@earendil-works/pi-coding-agent")
 #: The first release that gates a repository's own resources behind project
 #: trust, and the first that accepts ``--approve``.
@@ -49,10 +39,8 @@ def plugin_args() -> list[str]:
 def pi_release() -> tuple[int, ...] | None:
     """The release of the pi on PATH, from its package manifest.
 
-    Read from the file rather than asked of the CLI: ``pi --version`` would
-    start a second Node process before every launch. ``None`` when no manifest
-    of pi's is found above the resolved binary, or its version is not a plain
-    release, which leaves pi's own defaults.
+    ``pi --version`` would start a second Node process before every launch.
+    ``None`` leaves pi's own defaults.
     """
     found = shutil.which("pi")
     if not found:
@@ -78,14 +66,9 @@ def pi_release() -> tuple[int, ...] | None:
 def trust_args() -> list[str]:
     """Read the repository's own pi resources, as pi did before project trust.
 
-    From 0.79.0 pi loads a repository's ``.pi/settings.json``, ``.pi/skills``,
-    ``.agents/skills`` and ``.pi/SYSTEM.md`` only for a trusted project, and
-    in JSON and RPC mode it skips them unless a saved decision says otherwise.
-    0.73.1 read them all, and so do the other agents here, so the decision is
-    made explicit for every run. That is all it changes: ``--no-extensions``
-    still keeps every extension and MCP server a repository names from
-    loading, trusted or not, and ``PI_OFFLINE`` keeps pi from installing the
-    packages a repository's settings list, as it did on 0.73.1.
+    From 0.79.0 pi skips them in JSON and RPC mode unless told otherwise. This
+    does not load a repository's extensions or MCP servers (``--no-extensions``)
+    or install its packages (``PI_OFFLINE``).
     """
     release = pi_release()
     return ["--approve"] if release is not None and release >= PROJECT_TRUST_SINCE else []
@@ -104,21 +87,14 @@ def main() -> None:
         )
         raise SystemExit(64) from None
 
-    # The runtime points PI_CODING_AGENT_DIR at the activation tmpfs. The
-    # generated models.json contains the short-lived turn credential and must
-    # disappear when the chat container stops; native session JSONL lives in
-    # the separately supplied --session-dir under /agent-state.
+    # models.json holds the turn's credential, so it stays in the activation
+    # tmpfs.
     config_dir = os.environ.get("PI_CODING_AGENT_DIR") or os.path.expanduser("~/.pi/agent")
     os.makedirs(config_dir, exist_ok=True)
     entry: dict[str, object] = {"id": model}
     if os.environ.get("PI_GATEWAY_REASONING"):
-        # `--thinking` on its own does nothing. Verified against pi 0.73.1
-        # against a recording endpoint: with the model entry as written above,
-        # every level produced a request with no `reasoning_effort` at all;
-        # adding this made the flag land. The runner sets the variable only
-        # for a turn that asked for a depth, because declaring it always would
-        # make pi send `medium` on every turn — which would quietly change
-        # what every existing job does.
+        # Without this pi 0.73.1 ignores `--thinking`. Only for a turn that
+        # asked for a depth: always set, pi would send `medium` on every turn.
         entry["reasoning"] = True
     config = {
         "providers": {
@@ -133,15 +109,12 @@ def main() -> None:
     with open(os.path.join(config_dir, "models.json"), "w", encoding="utf-8") as handle:
         json.dump(config, handle)
 
-    # jiti, which compiles pi's extensions, caches them by default in one
-    # directory under /tmp that every member shares, and pi 1.x turns on
-    # Node's compile cache, also under /tmp. The runner already turns both
-    # off; so does this wrapper, however pi is started.
+    # jiti's extension cache and Node's compile cache default to directories
+    # under /tmp that every member shares.
     os.environ["JITI_FS_CACHE"] = "false"
     os.environ["NODE_DISABLE_COMPILE_CACHE"] = "1"
-    # pi accepts explicit package directories under --no-extensions (checked on
-    # 0.73.1 and 1.2.0); the CLI resolves each manifest's extensions, skills,
-    # prompts, and themes.
+    # pi accepts explicit package directories under --no-extensions (0.73.1,
+    # 1.2.0).
     os.execvp("pi", ["pi", *plugin_args(), *trust_args(), *sys.argv[1:]])
 
 

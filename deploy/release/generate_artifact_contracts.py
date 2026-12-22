@@ -58,8 +58,7 @@ def normalized_schema(source: Mapping[str, Any]) -> dict[str, Any]:
     artifacts_schema = rendered["properties"]["artifacts"]
     artifacts_schema["minItems"] = len(entries)
     artifacts_schema["maxItems"] = len(entries)
-    # Keep role cardinality first and variant cardinality second for a stable,
-    # review-friendly schema independent of build scheduling order.
+    # Role cardinality first, variants second, for a stable schema.
     ordered = [entry for entry in entries if entry.variant is None] + [
         entry for entry in entries if entry.variant is not None
     ]

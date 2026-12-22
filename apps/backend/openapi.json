@@ -16988,7 +16988,7 @@
         "type": "object"
       },
       "HeartbeatMember": {
-        "description": "What a host heartbeat carries of one listed member.\n\nThe fields the control plane reconciles a member's process and residency\nby, and nothing else: it reads no other member field from a beat, and a\nhost lists every member of every retained group on every beat. They are\ntyped and defaulted as the worker API's member's are\n(``WorkerSandboxMember``).",
+        "description": "What a host heartbeat carries of one listed member: only what the control plane reads.",
         "properties": {
           "activation_generation": {
             "default": 0,
@@ -18924,7 +18924,7 @@
       },
       "KeptLogin": {
         "additionalProperties": false,
-        "description": "What the control plane holds of one owner's sign-in to one agent, as a claim carries it.\n\nCarried by a turn on the subscription of an agent whose sign-in a\ndeployment may keep: ``off`` while this one does not keep it. ``content``\nis the login file in base64 and ``digest`` its SHA-256, both only when a\nsign-in is kept. The file is the owner's credential: masked in every\ndurable output of the turn and written only into the member's tmpfs.",
+        "description": "What the control plane holds of one owner's sign-in to one agent, as a claim carries it.",
         "properties": {
           "content": {
             "default": "",
@@ -19742,7 +19742,7 @@
       },
       "ModelConnectionAccess": {
         "additionalProperties": false,
-        "description": "One connection, as the claim of a turn running on it hands it to a host.\n\n``revision`` is the connection's credential revision. It is part of the\nmember process's fixed launch, so a turn after the key, Base URL or\nprotocols changed starts a new process rather than borrowing one that holds\nthe old key. ``api_key`` is the owner's own secret; it is masked in every\ndurable output of the turn and written only into the member's private\nenvironment and activation tmpfs.",
+        "description": "One connection, as the claim of a turn running on it hands it to a host.\n\n``revision`` is part of the member process's fixed launch, so a turn after\nthe key, Base URL or protocols changed starts a new process.",
         "properties": {
           "api_key": {
             "default": "",
@@ -24696,7 +24696,7 @@
       },
       "SandboxResourceSample": {
         "additionalProperties": false,
-        "description": "One Docker container reading, with rates over its preceding sample interval.\n\nNull counters mean Docker did not measure them. CPU is expressed in cores,\nso one fully occupied CPU reports ``1.0`` regardless of the host's size.\nNetwork and block I/O byte counters are cumulative Docker counters; their\nrates, and CPU, describe the interval between two usable observations.",
+        "description": "One Docker container reading, with CPU in cores and rates over the preceding interval.",
         "properties": {
           "cpu_cores": {
             "anyOf": [

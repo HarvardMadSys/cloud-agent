@@ -74,7 +74,6 @@ from cloud_agent.storage.assembly import Storage
 from cloud_agent.tokens import mint_host_token
 from cloud_agent.workers.profiling_control import ProfilingPolicyWorker
 from cloud_agent_shared import operation_profiling
-from cloud_agent_shared.profiling.policy import reset_policy
 from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
 
 if TYPE_CHECKING:
@@ -185,7 +184,6 @@ async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
     )
     monkeypatch.delenv("AGENT_OPERATION_PROFILING_DEPLOYMENT", raising=False)
     forget_profiling()
-    reset_policy()
 
     from cloud_agent.sandbox_manager import sandbox_manager_routing
 
@@ -274,7 +272,6 @@ async def control_chain(monkeypatch, tmp_path) -> AsyncIterator[_ControlChain]:
         await _reset(pool)
         await pool.close()
         forget_profiling()
-        reset_policy()
 
 
 async def _no_wait(interval: float) -> None:
@@ -429,8 +426,8 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
         published = operation_profiling.policy_store().published()
         assert published is not None and published.run is not None
         assert published.run.run_id == run_id
-        assert published.run.source == operation_profiling.SOURCE_ADMIN
-        assert published.state.config_version == 1
+        assert published.run.manifest.source == operation_profiling.SOURCE_ADMIN
+        assert published.config_version == 1
         # No lease: the experiment's own absolute deadline is what ends
         # collection, including on a node that never hears anything again.
         assert published.run.deadline_mono > time.monotonic()
@@ -647,9 +644,7 @@ async def test_a_measurement_open_when_the_switch_flips_still_lands(
             context = measure.context(fragment)
             assert context is not None
             assert context["run"]["run_id"] == run_id
-            recorder = operation_profiling.start_stage_recording(
-                context, producer="sandbox_manager"
-            )
+            recorder = operation_profiling.start_stage_recording(context)
             assert recorder is not None, "a selected operation keeps its later stages"
             assert recorder.operation == "files.open"
             with recorder.stage("admission"):

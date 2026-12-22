@@ -1,36 +1,15 @@
 """Every version on the menu is one the event parser actually handles.
 
-The gate for adding a version, and the check the sandbox Dockerfile's comment
-has been asking for since it was written.
+Runs each offered version against a fake gateway and feeds what it emits
+through that runtime's own normalizer. The hand-written contract fixtures
+cannot notice that a CLI's event shape changed.
 
-`runtimes.py` normalizes one event shape per runtime. Pinning a version in the
-sandbox image is a claim that it parses — and until now nothing
-tested that against a real CLI: the contract fixtures under
-``tests/fixtures/agent_runtime_streams/`` are hand-written, down to
-``"claude_code_version": "synthetic"``. They pin *our* mapping against a shape
-we wrote down; they cannot notice that the shape changed.
+A line that is not JSON, or an unknown top-level ``type``, fails the version. An
+unclassified ``system`` subtype does not: the parser keeps the first as a raw
+diagnostic and drops repeats.
 
-The cost of being wrong is not hypothetical. An unpinned CLI floated to 2.1.220
-once and every job died at its first model call, with an error naming the model
-rather than the version. Offering a version an admin can select, without having
-run it, puts that failure one dropdown click away.
-
-So: run each offered version against a fake gateway, feed everything it emits
-through that runtime's own normalizer, and require that the result is
-*intelligible*, not merely non-empty.
-
-Two bars, deliberately different:
-
-* **Structural failures fail the version.** A line that is not JSON, or whose
-  top-level ``type`` we do not handle, means the parser is broken for this
-  build — the job would run and its transcript would be noise.
-* **An unclassified ``system`` subtype does not.** That path is designed: the
-  first occurrence is kept as a raw diagnostic and repeats are dropped,
-  precisely so a CLI inventing another progress counter cannot flood the event
-  log. Failing on it would block a version over telemetry nobody reads.
-
-Run by hand — ``pytest -m external tests/external/test_runtime_stream_conformance.py``
-— before adding a version to the image, and after any bump.
+Run by hand, before adding a version to the image and after any bump:
+``pytest -m external tests/external/test_runtime_stream_conformance.py``.
 """
 
 from __future__ import annotations
@@ -51,18 +30,12 @@ pytestmark = pytest.mark.external
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _DOCKERFILE = _REPO_ROOT / "deploy" / "sandbox" / "Dockerfile.agent-sandbox"
 
-#: Raw reasons that mean the parser does not understand this build. Matched as
-#: prefixes because two of them carry the offending value.
+#: Raw reasons that mean the parser does not understand this build, as prefixes.
 _STRUCTURAL = ("not json", "not an object", "unknown type")
 
 
 def _menu() -> list[str]:
-    """The claude-code version the image holds: its reviewed pin.
-
-    Read from the Dockerfile rather than listed here: this suite must cover
-    whatever the image was told to hold, including a bump made an hour ago
-    by someone who has not read this file.
-    """
+    """The claude-code version the image holds, from the Dockerfile."""
     dockerfile = _DOCKERFILE.read_text()
     default = re.search(r"^ARG CLAUDE_CODE_VERSION=(\S+)$", dockerfile, re.MULTILINE)
     assert default, "the sandbox Dockerfile no longer pins CLAUDE_CODE_VERSION"
@@ -133,10 +106,7 @@ def test_the_parser_understands_every_offered_claude_code_version(version, tmp_p
         None,
     )
     assert init is not None, f"claude-code {version} emitted no init event"
-    # The CLI's own statement of what it is. It is the second, independent
-    # source behind every version record — the image label says what was
-    # installed, this says what ran — so a build whose binary disagrees with
-    # its label is caught here rather than in a thread that forgets itself.
+    # What ran, against the label's statement of what was installed.
     assert init.payload.get("runtime_version") == version, (
         f"claude-code {version} reports itself as "
         f"{init.payload.get('runtime_version')!r} in its init event"
@@ -167,8 +137,8 @@ def test_resident_claude_result_usage_is_per_turn_and_long_answers_survive(tmp_p
             start = len(cli.transcript)
             result = cli.turn("say ok")
             assert result is not None and result["is_error"] is False
-            # The fake gateway reports one token each way on each request.
-            # A session-cumulative result would incorrectly report two here.
+            # The gateway reports one token each way per request; a
+            # session-cumulative result would report two.
             assert result["usage"]["input_tokens"] == 1
             assert result["usage"]["output_tokens"] == 1
             normalized = [

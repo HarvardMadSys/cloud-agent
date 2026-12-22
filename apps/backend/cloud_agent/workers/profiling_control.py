@@ -149,8 +149,6 @@ class ProfilingPolicyWorker:
         # experiment an administrator just ended.
         run = snapshot.get("run") if snapshot.get("run_active") else None
         published = self._publish(run, revision=int(snapshot.get("revision") or 0))
-        if published is None:
-            return ERROR_INTERVAL_S
         # The run's own manifest is unusable, so nothing can be collected for
         # it. Retry soon: the alternative is a deployment that silently ignores
         # an administrator's Start for as long as the idle interval.
@@ -160,7 +158,7 @@ class ProfilingPolicyWorker:
         # experiment in force is the state in which a Stop has to land soon.
         return ACTIVE_INTERVAL_S if published.run is not None else IDLE_INTERVAL_S
 
-    def _publish(self, run: Mapping[str, Any] | None, *, revision: int) -> Any:
+    def _publish(self, run: Mapping[str, Any] | None, *, revision: int) -> ControlState:
         """Publish the configuration the control row states at ``revision``."""
         if run is None:
             return policy_store().publish(
@@ -184,8 +182,7 @@ class ProfilingPolicyWorker:
                 )
             )
         return policy_store().publish(
-            ControlState(mode=MODE_ADMIN, config_version=revision, run=parsed),
-            run=parsed,
+            ControlState(mode=MODE_ADMIN, config_version=revision, run=parsed)
         )
 
     async def _wait(self, interval: float) -> None:

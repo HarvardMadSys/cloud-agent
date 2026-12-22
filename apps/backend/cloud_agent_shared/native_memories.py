@@ -1,16 +1,9 @@
 """The notes an agent's CLI keeps in its sandbox, imported as durable memory.
 
-Claude Code keeps an *auto memory* of its own: one Markdown note per lesson,
-with a ``MEMORY.md`` index, in ``<config dir>/projects/<project>/memory/``.
-At the end of each settled turn of a chat with a repository, the host reads
-those notes as the turn's member, and the control plane imports each one as a
-durable memory of that repository
-(``docs/agents/specs/2026-12-12-sandbox-memory-import.md``).
-
-Both sides share what a note may be: its name, its size and how many travel
-at once. The host reads no more than this, and the control plane refuses
-more. Which directory a runtime keeps its notes in is the host's to know,
-and how a note becomes a memory the control plane's.
+The host reads Claude Code's auto memory at the end of each settled turn of a
+chat with a repository, and the control plane imports each note
+(``docs/agents/specs/2026-12-12-sandbox-memory-import.md``). Both hold a note to
+the limits here.
 """
 
 from __future__ import annotations
@@ -23,13 +16,12 @@ from pydantic import BaseModel, ConfigDict, Field
 NATIVE_MEMORY_RUNTIMES = frozenset({"claude-code"})
 #: The most notes one turn's end reads, the most recently modified.
 NATIVE_MEMORY_MAX_NOTES = 64
-#: The largest note read. Claude Code's notes are a few lines each.
+#: The largest note read.
 NATIVE_MEMORY_MAX_NOTE_BYTES = 16 * 1024
 #: The most bytes of notes one turn's end reads in all.
 NATIVE_MEMORY_MAX_TOTAL_BYTES = 256 * 1024
-#: A note's file name: letters, digits, ``.``, ``_`` and ``-``, ending ``.md``.
 NATIVE_MEMORY_NAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}\.md$"
-#: Claude Code's index of its notes, which holds no note of its own.
+#: Claude Code's index, which holds no note of its own.
 NATIVE_MEMORY_INDEX = "MEMORY.md"
 
 _NAME = re.compile(NATIVE_MEMORY_NAME_PATTERN)
@@ -51,19 +43,5 @@ class NativeMemoryNote(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     name: str = Field(..., pattern=NATIVE_MEMORY_NAME_PATTERN)
-    #: Repository-controlled text, never shown whole: only a memory made from
-    #: it is stored.
+    #: Repository-controlled text: only a memory made from it is stored.
     content: str = Field(..., min_length=1, max_length=NATIVE_MEMORY_MAX_NOTE_BYTES, repr=False)
-
-
-__all__ = [
-    "NATIVE_MEMORY_INDEX",
-    "NATIVE_MEMORY_MAX_NOTES",
-    "NATIVE_MEMORY_MAX_NOTE_BYTES",
-    "NATIVE_MEMORY_MAX_TOTAL_BYTES",
-    "NATIVE_MEMORY_NAME_PATTERN",
-    "NATIVE_MEMORY_RUNTIMES",
-    "NativeMemoryNote",
-    "is_note_name",
-    "keeps_native_memory",
-]

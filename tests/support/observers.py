@@ -64,4 +64,4 @@ def acting_control_state() -> ControlState:
     Under Admin control it is the published snapshot; in any other mode it
     is empty, whatever the store holds.
     """
-    return policy._load().control
+    return policy._load()

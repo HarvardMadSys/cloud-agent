@@ -1,21 +1,9 @@
 # syntax=docker/dockerfile:1.7
-# The control plane: the API, the reaper, the publisher.
-#
-# Runtime dependencies are cloud_agent and cloud_agent_shared. Discovery facts
-# live in cloud_agent_shared/runtime_catalog.py; Git/archive algorithms live
-# in cloud_agent_shared/git/. Import-boundary tests prohibit control-plane
-# imports of the host implementation. This image's existing package layout
-# still includes host source; the automatic Server setup archive below also
-# contains it as a separate release artifact.
-#
-# **No agent runtimes, no docker socket, no git credentials at build time.**
-# This image never executes an agent and never checks a repository out.
-# Publishing and optional compute lifecycle credentials arrive at runtime,
-# through configuration or the encrypted credential store, never as a layer.
+# The control plane: the API, the reaper, the publisher. No agent runtime, Docker
+# socket or build-time credential. The host source it carries is never imported
+# (import-boundary tests), and the archive below is for automatic Server setup.
 
-# Keep build inputs out of the runtime filesystem except for the explicit,
-# credential-free archive consumed by automatic Server setup. Its revision is
-# the same argument used by this image's OCI label below.
+# Only this credential-free archive reaches the runtime filesystem.
 FROM python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS host-release
 ARG SOURCE_COMMIT=unknown
 COPY deploy/release/build_host_bundle.py /builder/build_host_bundle.py
@@ -25,10 +13,9 @@ RUN --mount=type=bind,source=.,target=/source,ro \
 
 FROM python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS base
 
-# Build-time only for asyncpg/cryptography wheels that may need compiling on
-# architectures without one, plus git for the publish path's plumbing and
-# pg_dump for Admin -> Database's backup download (Debian's client dumps any
-# server up to its own major version, the bundled 16 included).
+# asyncpg and cryptography compile where they have no wheel; git publishes;
+# pg_dump makes Admin's backup download, of any server up to its own major
+# version.
 ARG DEBIAN_MIRROR=http://deb.debian.org
 RUN sed -i "s|http://deb.debian.org|${DEBIAN_MIRROR%/}|g" /etc/apt/sources.list.d/debian.sources \
     && apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update \
@@ -45,8 +32,6 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# Install the same locked production dependencies CI and the runner use.
-# Source edits retain this dependency layer; neither sync may update uv.lock.
 ARG PIP_DEFAULT_TIMEOUT=120
 ARG UV_HTTP_TIMEOUT=120
 ARG UV_VERSION=0.9.7
@@ -55,15 +40,11 @@ COPY pyproject.toml uv.lock README.md LICENSE ./
 RUN uv sync --frozen --no-dev --no-install-project
 ENV PATH="/app/.venv/bin:$PATH"
 
-# Preserve the image's package layout; runtime dependencies are described above.
 COPY apps/backend/cloud_agent/ apps/backend/cloud_agent/
 COPY apps/backend/cloud_agent_shared/ apps/backend/cloud_agent_shared/
 COPY apps/backend/cloud_agent_host/ apps/backend/cloud_agent_host/
 
-# Alembic owns the schema. Nothing in this service creates a table at startup,
-# so this is not an optional extra — an image without it can only run against
-# a database somebody else migrated. Its configuration is `[tool.alembic]` in
-# the pyproject.toml copied above.
+# Alembic owns the schema; nothing creates a table at startup.
 COPY apps/backend/migrations/ apps/backend/migrations/
 COPY --from=host-release /compute-host-release/ /app/compute-host-release/
 
@@ -72,16 +53,10 @@ RUN uv sync --frozen --no-dev --no-editable \
     && chown -R cloudagent:cloudagent /app \
     && install -d -m 0750 -o cloudagent -g cloudagent /var/lib/cloud-agent/pgadmin-bootstrap
 
-# Never root. This process holds a git credential and a database; a container
-# escape that starts as root is a materially worse day than one that does not.
-# What this image is, in the two places a deployment looks: OCI's own labels,
-# and one of ours naming the artifact's role. A resolver reads both out of the
-# platform image it is about to run and compares them with the release
-# manifest — the revision against the manifest's source commit, the role
-# against the artifact it stands in for — so a build matrix that swaps two
-# digests is caught where the release is consumed rather than where it is
-# deployed. `SOURCE_COMMIT` is supplied by the publication build; an image
-# built by hand says `unknown`, and a resolver refuses it.
+# Never root: this process holds a git credential and a database.
+# A resolver compares these labels with the release manifest, so a build matrix
+# that swaps two digests is caught. A build by hand says `unknown`, which it
+# refuses.
 ARG SOURCE_COMMIT=unknown
 LABEL org.opencontainers.image.source="https://github.com/HarvardMadSys/cloud-agent" \
       org.opencontainers.image.revision="${SOURCE_COMMIT}" \
@@ -91,22 +66,13 @@ USER cloudagent
 
 EXPOSE 8000
 
-# `--no-proxy-headers`: uvicorn otherwise believes `X-Forwarded-For` from a
-# loopback peer and rewrites the client address before the application sees
-# it. Whether to believe a forwarded address is `AGENT_TRUST_PROXY_HEADERS`
-# alone, decided by the deployment that knows whether a proxy it controls
-# actually overwrites the header; anything else would let a caller pick the
-# address the sign-in and mail limits count and the admin audit trail records.
-#
-# The access log stays on. The edge logs only what a browser sends through it,
-# and only where the edge runs; the hosts reach this listener over their
-# tunnels and the web app's server over the Compose network, so this log is
-# the only record of their requests. Compose rotates it (`x-logging`). The
-# keep-alive timeout stays uvicorn's default, 5 s, above the edge's upstream
+# `--no-proxy-headers`: uvicorn would otherwise believe `X-Forwarded-For` from a
+# loopback peer. Only `AGENT_TRUST_PROXY_HEADERS` decides that, or a caller
+# could pick the address the sign-in limits and the audit trail record.
+# The access log stays on: it is the only record of requests from hosts and the
+# web app's server. The keep-alive timeout stays at 5 s, above the edge's
 # keepalive_timeout, so the edge always closes an idle connection first.
-#
-# Prometheus metrics are on port 9464, for scrapers on the Compose network, in
-# this container and in the relays'.
-# Not in EXPOSE, which `docker run -P` would publish: they must stay private.
+# Metrics are on port 9464, kept out of EXPOSE so `docker run -P` does not
+# publish them.
 CMD ["uvicorn", "cloud_agent.app:create_control_plane_app", "--factory", "--no-proxy-headers", \
      "--host", "0.0.0.0", "--port", "8000"]

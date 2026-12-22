@@ -1,24 +1,11 @@
 """MCP servers that run inside the task sandbox: what crosses from admission to the host.
 
-A connection with location ``sandbox`` is not reached through the relay. The
-control plane sends its launch, already checked against the sandbox launch
-policy (``cloud_agent.mcp.launch``), with the claim; the host admits it to the
-sandbox's MCP gateway (``deploy/sandbox/cloud-agent-mcp``) for that member,
-and the member's CLI reaches the gateway as one more MCP server, ``sandbox``,
-beside the relay's ``session``.
-
-A server may use credentials, as every command the agent runs may use the
-owner's environment:
-
-- **Its own keys**, pasted with its configuration, are stored sealed and named
-  in ``env`` as ``secret://NAME``; the claim carries their values in
-  ``secret_env``, decrypted for that claim only.
-- **The chat's environment**: ``${NAME}`` in ``args`` or ``env`` is filled on
-  the host from the member's environment values.
-
-Neither value goes into the gateway's admission, which every slot can read
-(:meth:`SandboxMcpServer.admission`). The host hands them to the slot's runner
-alone (``cloud_agent_host.sandbox_mcp``).
+The control plane sends a launch already checked against the sandbox launch
+policy, and the host admits it to the sandbox's MCP gateway for that member. A
+server's own keys are ``secret://NAME`` entries of ``env``, with their values in
+``secret_env``; ``${NAME}`` in ``args`` or ``env`` is filled on the host from the
+chat's environment. Neither value goes into the gateway's admission, which every
+slot can read; only the slot's runner gets them.
 """
 
 from __future__ import annotations
@@ -33,25 +20,25 @@ from cloud_agent_shared.secret_redaction import MASKED, MIN_SECRET_CHARS
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-#: The gateway's fixed loopback address, and the name the CLIs know it by.
+#: The gateway's fixed loopback address.
 SANDBOX_MCP_URL = "http://127.0.0.1:47801/mcp"
 SANDBOX_MCP_SERVER_NAME = "sandbox"
-#: The package runners a sandbox server may start with: each installs one
-#: pinned package. The gateway refuses anything else whatever it is sent.
+#: The package runners a sandbox server may start with. The gateway refuses
+#: anything else whatever it is sent.
 SANDBOX_MCP_COMMANDS = ("npx", "uvx")
 #: Replaced, when the server starts, with the sandbox browser's CDP URL.
 BROWSER_CDP_PLACEHOLDER = "${CLOUD_AGENT_BROWSER_CDP}"
-#: Where a sandbox server should write its files: kept out of Git, shown in
-#: the workspace files (``CLOUD_AGENT_ARTIFACTS_DIR`` in the image).
+#: Kept out of Git, shown in the workspace files
+#: (``CLOUD_AGENT_ARTIFACTS_DIR``).
 ARTIFACTS_DIR = "/workspace/.cloud-agent-artifacts"
 MAX_SANDBOX_MCP_SERVERS = 16
 MAX_SANDBOX_MCP_ARGS = 64
 MAX_SANDBOX_MCP_ENV = 64
-#: As ``cloud_agent.mcp.models.ALIAS_PATTERN``: the alias the relay would give it.
+#: As ``cloud_agent.mcp.models.ALIAS_PATTERN``.
 ALIAS_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$"
 ENV_NAME_PATTERN = r"^[A-Za-z_][A-Za-z0-9_]{0,127}$"
 SECRET_PREFIX = "secret://"
-#: ``${NAME}``, filled from the chat's environment where the server starts.
+#: Filled from the chat's environment where the server starts.
 ENV_REFERENCE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]{0,127})\}")
 MAX_SECRET_BYTES = 32768
 
@@ -76,8 +63,8 @@ class SandboxMcpServer(BaseModel):
     command: Literal["npx", "uvx"]
     args: tuple[str, ...] = Field(default=(), max_length=MAX_SANDBOX_MCP_ARGS)
     env: dict[str, str] = Field(default_factory=dict, max_length=MAX_SANDBOX_MCP_ENV)
-    #: The values of ``env``'s ``secret://NAME`` entries. Never in a repr, and
-    #: never in the gateway's admission.
+    #: The values of ``env``'s ``secret://NAME`` entries, never in the gateway's
+    #: admission.
     secret_env: Annotated[dict[str, str], MASKED] = Field(
         default_factory=dict, max_length=MAX_SANDBOX_MCP_ENV, repr=False
     )
@@ -132,10 +119,8 @@ class SandboxMcpServer(BaseModel):
     def secrets(self) -> dict[str, str]:
         """This server's own keys by name, for the output redactor.
 
-        A value shorter than an environment Secret may be (``MIN_SECRET_CHARS``)
-        is left out: masking ``"1"`` would blank every 1 in the turn's output,
-        and nothing that short is a key worth hiding. Saving refuses such a
-        value (``cloud_agent.mcp.sandbox_servers.short_key_refusal``).
+        A shorter one than ``MIN_SECRET_CHARS`` is left out: masking ``"1"``
+        would blank every 1 in the output. Saving refuses such a key.
         """
         return {
             f"sandbox-mcp:{self.alias}:{name}": value
@@ -144,10 +129,7 @@ class SandboxMcpServer(BaseModel):
         }
 
     def runner_secrets(self, environment: Mapping[str, str]) -> dict[str, str]:
-        """The values only the slot's runner gets: its keys, and referenced environment.
-
-        The environment values are the chat's own that ``${NAME}`` names.
-        """
+        """The values only the slot's runner gets: its keys, and referenced environment."""
         referenced = environment_references([*self.args, *self.env.values()])
         values = {name: environment[name] for name in sorted(referenced) if name in environment}
         return {**values, **self.secret_env}

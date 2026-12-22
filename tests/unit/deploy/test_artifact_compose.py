@@ -1,14 +1,7 @@
-"""The release Compose file is generated, and differs from the source in two ways.
+"""The release Compose file differs from its source only in `build` and `image`.
 
-`build` is gone and `image` is set from the manifest; everything else — ports,
-mounts, networks, dependencies, third-party images — has to be identical, which
-is what most of this file checks. The one other key that may go is the
-`pull_policy: never` of a service that runs the image another service of its
-role builds: a release pulls that image instead. The awkward half is `build`: Compose
-interpolates a file before it does anything else, so a build argument that
-required a variable would stop a deployment that has the image, and no build
-arguments, from even parsing the file. `up --no-build` does not skip that,
-and the deploy path runs `compose run` for migrations and readiness as well.
+The one other key that may go is the `pull_policy: never` of a service that runs
+the image another service of its role builds.
 """
 
 from __future__ import annotations
@@ -71,13 +64,7 @@ def rendered(stack: str, variant: str | None) -> dict[str, Any]:
 
 @pytest.mark.parametrize(("stack", "variant"), CASES)
 def test_nothing_but_the_build_and_the_image_changed(stack: str, variant: str | None) -> None:
-    """`build` is gone, each role's services run its manifest image, nothing else moved.
-
-    Structure is compared service by service, key by key. A generator that
-    dropped a mount, rewrote a healthcheck or lost a dependency would still
-    produce a file that starts — differently, on a host nobody is watching.
-    This is the assertion that keeps the generated file honest.
-    """
+    """`build` is gone, each role's services run its manifest image, nothing else moved."""
     before = source(stack)
     after = rendered(stack, variant)
     images = ac.images_from_manifest(manifest(), variant)
@@ -122,21 +109,13 @@ def _follows_a_builder(document: dict[str, Any], name: str) -> bool:
     )
 
 
-#: The services each stack runs from someone else's image. The host stack runs
-#: none: its runners, sandbox manager and tunnels all run this release's images.
+#: The services each stack runs from someone else's image.
 THIRD_PARTY = {"control-plane": {"edge", "pgadmin", "postgres"}, "host": set()}
 
 
 @pytest.mark.parametrize("stack", sorted(SOURCES))
 def test_every_third_party_image_is_pinned_by_version_and_index_digest(stack: str) -> None:
-    """A tag alone runs whatever it points to on the day.
-
-    `postgres:16-alpine` took a deployment from 16.15 to 16.16 in the middle of
-    an unrelated deploy: an artifact deployment pulls every image it names again,
-    and the release keeps a third-party image exactly as the source names it. So
-    the source names each by the digest of its multi-architecture index, with the
-    version tag beside it for whoever reads or bumps it.
-    """
+    """A tag alone runs whatever it points to on the day."""
     services = source(stack)["services"]
     owned = {name for names in ac.STACKS[stack].values() for name in names}
 
@@ -169,7 +148,6 @@ def test_a_third_party_image_named_any_other_way_is_refused(image: str | None) -
 
     with pytest.raises(ac.ComposeError, match=r"version tag and the digest.*postgres runs"):
         ac.render(document, "control-plane", images, "root")
-    # The recipe is generated through the same check, so it cannot ship one either.
     with pytest.raises(ac.ComposeError, match="postgres runs"):
         ac.recipe_template(document, "control-plane")
 
@@ -188,13 +166,7 @@ def test_a_third_party_service_on_the_host_is_held_to_the_same_rule() -> None:
 
 
 def test_the_local_stack_runs_the_third_party_images_the_deployment_pins() -> None:
-    """Locally as deployed: the pinned image, never whatever a tag means today.
-
-    The local stack layers on the control plane's file, so its Postgres is that
-    file's; the psql that registers the local host, the engine probe in dev.sh
-    and the local edge's nginx name third-party images of their own, and each
-    must be the one the deployment pins rather than a second, floating name.
-    """
+    """Locally as deployed: the pinned image, never whatever a tag means today."""
     services = source("control-plane")["services"]
     postgres, edge = services["postgres"]["image"], services["edge"]["image"]
     assert ac.is_pinned(postgres) and ac.is_pinned(edge)
@@ -218,9 +190,7 @@ CONTROL_FOLLOWERS = ("migrate", "control-plane", "mcp-relay", "github-relay")
 def test_the_control_image_is_pulled_once_for_every_service_that_runs_it() -> None:
     """The source builds it in `keys` alone; the release pulls it for all five.
 
-    `pull_policy: never` is what keeps a source deployment from pulling a name
-    only `keys` builds. Left in a release file, it would stop `compose pull`
-    fetching the image for the services that carry it.
+    A `pull_policy: never` left in would stop `compose pull` fetching it.
     """
     before = source("control-plane")["services"]
     assert [name for name in ac.STACKS["control-plane"]["control"] if "build" in before[name]] == [
@@ -298,14 +268,7 @@ def test_kata_epoch_mount_is_host_wide_read_only_and_tracks_atomic_replacements(
 
 
 def test_supported_services_receive_the_opt_in_profiling_descriptor() -> None:
-    """Values in a Compose .env are inert unless each producer passes them.
-
-    The mode is part of the same set and for the same reason: it decides whether
-    an administrator's Start and Stop can reach a producer at all, so a producer
-    that never receives it stays in Admin mode no matter what the operator sets. The sandbox manager needs it as much as the runner does -- it is a
-    different container, and a selection it is handed is only honoured while its
-    own mode says a control plane may decide.
-    """
+    """Values in a Compose .env are inert unless each producer passes them."""
     names = {
         "AGENT_OPERATION_PROFILING_RUN",
         "AGENT_OPERATION_PROFILING_SINK",
@@ -384,12 +347,7 @@ def test_host_stacks_share_receipts_without_the_credential_root():
 def test_a_manifest_that_cannot_describe_a_deployment_is_refused(
     mutate, stack: str, variant: str | None
 ) -> None:
-    """A role the stack runs is not optional, and a tag is not a digest.
-
-    The tunnel case renders the host stack on purpose: a missing role only
-    matters to the stack that runs it, and a test that asserted otherwise would
-    be demanding artifacts no deployment here uses.
-    """
+    """A role the stack runs is not optional, and a tag is not a digest."""
     document = manifest()
     mutate(document)
     with pytest.raises(ac.ComposeError):

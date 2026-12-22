@@ -8,7 +8,6 @@ from typing import Any
 import pytest
 
 from cloud_agent_shared.protocol_compat.gate import prepare
-from cloud_agent_shared.protocol_compat.responses_chat import ResponsesStreamTranslator
 from cloud_agent_shared.protocol_compat.stream import (
     ClientStream,
     client_error,
@@ -245,20 +244,3 @@ def test_a_long_answer_streamed_a_token_at_a_time_arrives_exactly():
     message, call = by_type["response.completed"][0]["response"]["output"]
     assert message["content"][0]["text"] == text
     assert call["arguments"] == arguments
-
-
-def test_long_reasoning_is_carried_whole_into_the_assistant_message():
-    """Reasoning is not output, but the persisted message keeps every delta of it."""
-    pieces = [("think ", "\r\n", "🙂", "\\")[i % 4] for i in range(2_000)]
-    translator = ResponsesStreamTranslator(
-        response_id="r", created_at=1, model="m", request_body={}
-    )
-    for piece in pieces:
-        list(translator.feed(f"data: {json.dumps(_chunk({'reasoning_content': piece}))}\n\n"))
-    list(translator.feed(f"data: {json.dumps(_chunk({'content': 'done'}, finish='stop'))}\n\n"))
-    list(translator.finalize())
-    assert translator.assistant_message == {
-        "role": "assistant",
-        "content": "done",
-        "reasoning_content": "".join(pieces),
-    }

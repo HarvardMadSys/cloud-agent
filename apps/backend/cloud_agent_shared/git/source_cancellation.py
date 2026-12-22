@@ -46,12 +46,7 @@ def checked_entries(entries: Iterable[_T], stop: StopSignal | None) -> Iterator[
 
 
 def source_entries(root: str, stop: StopSignal | None) -> Iterator[str]:
-    """Stream a tree's paths without following symlinks or retaining directory listings.
-
-    Each path is ``root`` joined with the entry's name below it. They stay
-    strings: on a large tree, a ``pathlib`` path per entry cost the archive
-    builder more than all of its system calls.
-    """
+    """Stream a tree's paths as strings, which a large tree needs, following no symlink."""
     pending = [os.scandir(root)]
     try:
         while pending:
@@ -72,12 +67,7 @@ def source_entries(root: str, stop: StopSignal | None) -> Iterator[str]:
 
 
 class CancellableArchiveWriter:
-    """Check each tar write, including the chunks copying one large file.
-
-    The caller retains the file and closes it on cancellation. Like the source
-    walk, this is cooperative: an individual filesystem syscall must return
-    before cancellation can be observed.
-    """
+    """Check for cancellation at each tar write, one large file's chunks included."""
 
     def __init__(self, stream: BinaryIO, stop: StopSignal | None) -> None:
         self._stream = stream

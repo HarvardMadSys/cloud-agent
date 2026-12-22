@@ -1,36 +1,16 @@
 /**
- * Bridge pi to this deployment's MCP relay.
+ * Bridge pi, which has no MCP client, to this deployment's MCP relay.
  *
- * pi 0.73.1 has no MCP client of its own -- its README says so, and the
- * supported route is an extension. This is that extension, and it is the only
- * one the runner loads: the adapter passes `--no-extensions`, which disables
- * auto-discovery (the project's `.pi/extensions/`, the global directory, and
- * anything named in a settings file) and leaves an explicit `-e` path as the
- * sole way in.
+ * The adapter passes `--no-extensions` and loads only this extension, with `-e`.
+ * It is a client with the job's own `mcp`-scoped token, not a proxy: the relay
+ * resolves each alias against that job's bindings and holds what the owner
+ * marked for confirmation. The map it reads holds one URL, the relay's merged
+ * endpoint, which already names each tool `<alias>__<tool>`.
  *
- * It is a client, not a proxy. Every call goes to the same relay the other
- * agents use, carrying the same `mcp`-scoped job token, so pi sees exactly the
- * servers its conversation enabled and nothing else -- the relay resolves each
- * alias against that job's own bindings and holds anything the owner marked for
- * confirmation.
- *
- * One entry, at the relay's merged endpoint. That endpoint answers for every
- * connection of the job and namespaces what it lists as `<alias>__<tool>`, so
- * the map this bridge reads holds a single URL: one entry per connection would
- * register each connection's tools once per connection, and the alias this
- * bridge prefixes onto a tool name is the relay's own namespace, not a second
- * one the sandbox invented.
- *
- * Two properties are worth stating because the alternative is silent:
- *
- * - **A tool this extension cannot describe is not offered.** An upstream whose
- *   schema is not an object schema is registered with an empty parameter set
- *   only if it declares no parameters at all; otherwise it is reported and
- *   skipped, because a tool advertised with the wrong arguments is one the
- *   model will call wrongly.
- * - **A relay that cannot be reached fails the run.** Registering nothing would
- *   leave the agent working around tools the task was written around, which
- *   reads as a successful job.
+ * - A tool whose parameters are not an object schema is reported and skipped:
+ *   the model would call it wrongly.
+ * - A relay that cannot be reached fails the run, or the agent would work around
+ *   missing tools and the job would read as a success.
  */
 
 import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
@@ -75,13 +55,9 @@ interface PiContent {
 }
 
 /**
- * One connection to one relay endpoint.
- *
- * The era is detected rather than assumed, the same way the control plane does
- * it: the current revision removed `initialize`, so a server that speaks it
- * answers `-32601`, and a server that speaks the handshake answers
- * `server/discover` with the same error. Sending the wrong one produces a
- * failure that reads like the server's fault.
+ * One connection to one relay endpoint. The protocol era is detected: a server
+ * of the current revision answers `-32601` to `initialize`, and an older one to
+ * `server/discover`.
  */
 class RelayConnection {
   private nextId = 1;
@@ -136,8 +112,7 @@ class RelayConnection {
     await this.connect();
     const tools: McpTool[] = [];
     let cursor: string | undefined;
-    // Bounded: a server that answers the same cursor forever would otherwise
-    // make a session start never finish.
+    // Bounded, for a server that answers the same cursor forever.
     for (let page = 0; page < 64; page += 1) {
       const result = (await this.request(TOOLS_LIST, cursor ? { cursor } : {})) as {
         tools?: unknown;
@@ -169,9 +144,8 @@ class RelayConnection {
       resultType?: unknown;
     };
     if (result?.resultType === "input_required") {
-      // The stateless revision lets a server ask mid-call. Answering needs a
-      // user form, which this bridge has nowhere to put, so the model is told
-      // rather than an approval being invented on its behalf.
+      // The stateless revision lets a server ask mid-call. This bridge has no
+      // user form to answer with, so tell the model; never invent an approval.
       return {
         content: [
           {
@@ -265,12 +239,8 @@ class RelayConnection {
   }
 
   /**
-   * Read the reply for one request id.
-   *
-   * A Streamable HTTP answer is either one JSON object or a request-scoped SSE
-   * stream, and the reply may be preceded by progress notifications. Scanning
-   * for the id rather than assuming the first message is the answer is what
-   * makes the second case work at all.
+   * Read the reply for one request id, from one JSON object or an SSE stream,
+   * where progress notifications may come first.
    */
   private async readReply(
     response: Response,
@@ -388,15 +358,7 @@ function sanitize(value: string): string {
   return cleaned || "tool";
 }
 
-/**
- * The name pi sees, namespaced by the relay entry.
- *
- * At the merged endpoint the tool name already carries the connection's alias,
- * so the composed name reads `<entry>__<alias>__<tool>`. The prefix is kept
- * rather than skipped for the one entry this platform publishes: a name that
- * only sometimes carries a server component is a name nothing downstream can
- * take apart, and pi's registry is the only place a collision would show up.
- */
+/** The name pi sees: `<entry>__<alias>__<tool>`, always prefixed with the entry. */
 function presented(alias: string, tool: string): string {
   const combined = `${sanitize(alias)}__${sanitize(tool)}`;
   return combined.length <= 64 ? combined : combined.slice(0, 64);
@@ -411,10 +373,8 @@ function parametersOf(schema: unknown): Record<string, unknown> {
 }
 
 /**
- * Register every tool this job's connections offer.
- *
- * Load-time, not session-time: a failure has to stop the run rather than leave
- * the agent to discover the absence one call at a time.
+ * Register every tool this job's connections offer. At load time, so a failure
+ * stops the run.
  */
 export default async function bridge(pi: ExtensionAPI): Promise<void> {
   const raw = process.env[MCP_SERVERS_ENV] || "{}";

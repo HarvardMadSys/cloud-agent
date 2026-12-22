@@ -1,17 +1,9 @@
 """Making an in-memory fake reachable the way the real storage layer is.
 
-Production hands every caller the assembly: one object per capability, reached
-by name (``storage.host_pool.get_host(...)``). A test fake usually implements
-several capabilities in one class, because the scenario it stands in for spans
-them -- and it would otherwise have to carry sixteen aliases of itself.
-
-``AllCapabilities`` supplies those aliases. A
-capability name resolves to the fake itself, and any other missing attribute
-still raises ``AttributeError``, so a typo in a fake is still a failure.
-
-The names come from ``cloud_agent.ports`` at import time rather than from a
-list kept here, so a seventeenth capability cannot be reachable in production
-and silently unreachable in a fake.
+Production reaches storage by capability (``storage.host_pool.get_host(...)``),
+while a test fake usually implements several capabilities in one class.
+``AllCapabilities`` resolves every capability name to the fake itself; any other
+missing attribute still raises. The names come from ``cloud_agent.ports``.
 """
 
 from __future__ import annotations
@@ -26,9 +18,8 @@ from cloud_agent.ports.sandbox import TerminalControlRoute
 
 _PORTS = pathlib.Path(__file__).resolve().parents[2] / "apps" / "backend" / "cloud_agent" / "ports"
 
-#: One name per port module, which is also the assembly's attribute name. A
-#: capability whose mirror port was removed is not here: its fake is a
-#: ``create_autospec`` of the caller's Protocol (see ``tests.support.narrow_fakes``).
+#: One name per port module. A capability whose mirror port was removed is not
+#: here (see ``tests.support.narrow_fakes``).
 CAPABILITIES = frozenset(p.stem for p in _PORTS.glob("*.py") if p.name != "__init__.py") | {
     "admin_conversations",
     "admin_runs",
@@ -91,12 +82,7 @@ class AllCapabilities:
     async def terminal_control_route(
         self, *, job_id: str, user_id: str
     ) -> TerminalControlRoute | None:
-        """A terminal control call's one read, from the reads the route once made.
-
-        The fake's job, readiness and host reads. A shared group that records
-        no state reads as running, which is how the fake's start fence treats
-        it, and the fence's ``host_revoked`` state is the group's host removed.
-        """
+        """A terminal control call's one read, from the fake's job, readiness and host reads."""
         if not await self.owns_job(job_id=job_id, user_id=user_id):
             return None
         job = await self.get_job(job_id)  # type: ignore[attr-defined]
@@ -135,13 +121,7 @@ class AllCapabilities:
 
 
 class OneFake(AllCapabilities):
-    """Wrap one flat fake so that every capability name resolves to it.
-
-    For fakes built inline -- a ``SimpleNamespace`` of ``AsyncMock``s, say --
-    where subclassing is not available. Attribute lookup falls through to the
-    wrapped object, so the fake's own methods stay reachable under their own
-    names as well as under a capability.
-    """
+    """Wrap one flat fake so that every capability name resolves to it."""
 
     def __init__(self, inner: Any) -> None:
         """Hold the fake every capability will resolve to."""
@@ -150,10 +130,8 @@ class OneFake(AllCapabilities):
     def __getattr__(self, name: str) -> Any:
         """A capability name is this object; anything else is the fake's own.
 
-        Unless the wrapped fake answers for it itself. That exception is what
-        lets a test model a deployment assembled *without* one capability —
-        ``goals = None`` on the inner object — instead of being handed this
-        wrapper back and quietly getting a fake that pretends to have it.
+        Unless the wrapped fake answers for it itself, as ``goals = None`` does
+        for a deployment assembled without one.
         """
         try:
             return getattr(self._inner, name)
@@ -189,12 +167,7 @@ class EmptySkillLibrary:
 
 
 class EmptyAttachments:
-    """Opt-in upload store for execution fakes whose scenarios attach nothing.
-
-    The claim path asks every turn how many uploads its conversation holds, so
-    a fake that stands in for execution needs an answer even when the scenario
-    is not about uploads at all.
-    """
+    """Opt-in upload store for execution fakes whose scenarios attach nothing."""
 
     async def count_thread_attachments(self, *, thread_id: str) -> int:
         """No conversation in these scenarios carries an upload."""

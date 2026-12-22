@@ -2,15 +2,9 @@
 
     uv run python scripts/ci_shard.py --shard 2/3 -- -m "not external and not dbtest"
 
-Everything after ``--`` is handed to ``pytest --collect-only``, so a shard
-splits exactly the tests that one unsharded run would select. Files are the
-unit, never single tests: both tiers run under ``--dist loadfile``, and the
-database tier's fixtures are written per file.
-
-Files are dealt largest-first to whichever shard has the fewest tests so far,
-ties broken by path. The split is a function of the collected files alone, so
-every shard of a run computes the same one, and between them they cover each
-file exactly once.
+Everything after ``--`` goes to ``pytest --collect-only``. Whole files, because
+both tiers run under ``--dist loadfile``, dealt largest-first to the shard with
+the fewest tests, so every shard computes the same split.
 """
 
 from __future__ import annotations

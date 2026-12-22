@@ -7,18 +7,10 @@
 #   scripts/test-db-local.sh clean                 drop databases of checkouts that no longer exist
 #   scripts/test-db-local.sh up | down
 #
-# One container per machine, shared by every checkout and worktree. Its data
-# lives in memory and nothing is fsynced, because a test database is
-# disposable. Each checkout gets its own databases, named from its path, so
-# worktrees on different branches (and different migration heads) never share
-# tables or an alembic_version row.
-#
-# Every run starts from empty databases. The fixtures migrate a worker's
-# database on first use, so a reused database would carry one run's leftovers
-# into the next. On tmpfs, creating them again costs well under a second.
-#
-# Two runs on the same databases (one worktree, two agents) take turns rather
-# than dropping each other's tables.
+# One container per machine, shared by every checkout, with its data in memory
+# and fsync off. Each checkout gets its own databases, named from its path, so
+# worktrees on different migration heads never share tables. Every run starts
+# from empty databases, and two runs on the same ones take turns.
 #
 # Settings (environment):
 #   TEST_DB_LOCAL_CONTAINER  container name   (cloud-agent-test-postgres)
@@ -26,9 +18,8 @@
 #   TEST_DB_LOCAL_IMAGE      image            (postgres:15, as CI)
 #   TEST_DB_WORKERS          xdist workers    (min(nproc, 12))
 #   TEST_DB_LOCAL_NAME       database name    (derived from the checkout path)
-#
-# TEST_DB_NAME is deliberately not an input: after `eval "$(... env)"` in one
-# worktree it is still set in the shell that moves on to the next one.
+# TEST_DB_NAME is not one: after `eval "$(... env)"` it is still set in a shell
+# that moves on to another worktree.
 
 set -euo pipefail
 
@@ -70,13 +61,11 @@ database_name() {
   else
     name="ca_$(printf '%s' "${ROOT}" | sha1sum | cut -c1-10)_test_db"
   fi
-  # The fixtures' own rule, checked here too because this script drops
-  # databases by this name without going through them.
+  # The fixtures' own rule: this script drops databases by this name.
   if ! [[ "${name}" =~ ^[a-z0-9_]+$ && "${name}" == *_test_* ]]; then
     die "database name '${name}' must be lower-case letters, digits and underscores and contain _test_"
   fi
-  # "<name>_gw<digits>" is a worker's database. A name of that form would put
-  # this checkout's base database inside another checkout's set of workers.
+  # "<name>_gw<digits>" is a worker's database, possibly another checkout's.
   if [[ "${name}" =~ _gw[0-9]+$ ]]; then
     die "database name '${name}' must not end in _gw<digits>, which names a worker's database"
   fi
@@ -94,8 +83,8 @@ export_env() {
 
 up() {
   command -v docker >/dev/null || die "docker is not installed"
-  # Several agents may start at once: whoever loses the `docker run` race
-  # retries until the winner's container shows up (it is not visible at once).
+  # Several agents may start at once: the loser of the `docker run` race retries
+  # until the winner's container shows up.
   local state attempt
   for attempt in $(seq 1 20); do
     state="$(docker container inspect --format '{{.State.Status}}' "${CONTAINER}" 2>/dev/null || true)"
@@ -119,8 +108,7 @@ up() {
   done
   [ -n "$(docker container inspect --format '{{.Id}}' "${CONTAINER}" 2>/dev/null)" ] ||
     die "could not start ${CONTAINER} (is port ${PORT} free? set TEST_DB_LOCAL_PORT)"
-  # Over TCP: during first start-up the image runs a temporary server on the
-  # Unix socket only, which pg_isready would report as ready.
+  # Over TCP: the image first runs a temporary server on the socket only.
   local _
   for _ in $(seq 1 60); do
     if docker exec "${CONTAINER}" pg_isready -q -h 127.0.0.1 -U postgres 2>/dev/null; then
@@ -135,13 +123,11 @@ psql_in() {
   docker exec -i "${CONTAINER}" psql -U postgres -d postgres -qAtX -v ON_ERROR_STOP=1 "$@"
 }
 
-# Hold a PostgreSQL advisory lock on this database until the script exits,
-# or until the next call takes another one. The lock belongs to a psql session
-# reading from this shell (fd 7), so it is released whenever that session ends
-# (the shell going away, however it goes, or fd 7 being replaced): no lock file
-# to go stale. FIFOs rather than `coproc`, which macOS's bash 3.2 lacks.
-#
-# With "try", return 1 at once when another run holds it instead of waiting.
+# Hold an advisory lock on this database until the script exits or the next
+# call. A psql session reading from this shell (fd 7) owns it, so it ends with
+# the shell and no lock file goes stale. FIFOs, because macOS's bash 3.2 lacks
+# `coproc`.
+# With "try", return 1 when another run holds it instead of waiting.
 lock_database() {
   local dir key got
   dir="$(mktemp -d)"
@@ -160,8 +146,7 @@ lock_database() {
   fi
 }
 
-# This checkout's databases: the name and "<name>_gw<digits>", matched
-# literally, never as a pattern.
+# The name and "<name>_gw<digits>", matched literally.
 OWNED="datname = :'name' OR (starts_with(datname, :'name' || '_gw') \
   AND substr(datname, length(:'name') + 4) ~ '^[0-9]+$')"
 
@@ -170,9 +155,8 @@ mark() {
   printf '%s%s' "${OWNER_PREFIX}" "$1"
 }
 
-# Drop this checkout's databases. With a mark, only those still carrying it:
-# `clean` passes the one it read before taking the lock, so a database a new
-# checkout has taken over since is left alone.
+# With a mark, drop only those still carrying it: `clean` read it before taking
+# the lock, and a new checkout may have taken one over since.
 drop_databases() {
   psql_in -v name="${TEST_DB_NAME}" -v mark="${1:-}" <<SQL
 SELECT format('DROP DATABASE %I WITH (FORCE)', datname) FROM pg_database
@@ -182,14 +166,12 @@ WHERE (${OWNED})
 SQL
 }
 
-# Refuse unless every database the drop would remove is this checkout's, or
-# was left by one that no longer exists. Each worker's database is checked as
-# well as the base one: it is dropped with them, and a mark on the base alone
-# says nothing about it.
+# Refuse unless every database the drop would remove is this checkout's or was
+# left by one that no longer exists, each worker's included.
 check_owner() {
   local rows name comment owner
-  # Read in full first: a query that fails inside `done < <(...)` would end
-  # the loop as if no database existed, and the drop would go ahead.
+  # Read in full first: inside `done < <(...)` a failed query would look like no
+  # database, and the drop would go ahead.
   rows="$(
     psql_in -F $'\t' -v name="${TEST_DB_NAME}" <<SQL
 SELECT datname, coalesce(shobj_description(oid, 'pg_database'), '')
@@ -214,8 +196,7 @@ SQL
   done <<<"${rows}"
 }
 
-# Empty databases for this checkout: the base one, which some tests use
-# directly, and one per xdist worker, as CI creates them.
+# The base database, which some tests use directly, and one per xdist worker.
 fresh_databases() {
   local count index
   count="$(workers)"
@@ -232,9 +213,8 @@ fresh_databases() {
   done | psql_in >/dev/null
 }
 
-# The fixtures skip, rather than fail, when they cannot reach their database,
-# so a green pytest alone does not prove the tier ran. CI and
-# scripts/ci-local.sh read their reports with the same script, and a floor.
+# The fixtures skip when they cannot reach their database, so a green pytest
+# does not prove the tier ran.
 check_tier_ran() {
   ${UV_RUN} python scripts/ci_tests_ran.py --running-skips-only "$1"
 }
@@ -242,8 +222,7 @@ check_tier_ran() {
 cmd="${1:-run}"
 [ $# -gt 0 ] && shift
 cd "${ROOT}"
-# Match CI rather than the restrictive umask of an enclosing agent process, and
-# use the repository's CLI pins rather than an enclosing agent's.
+# CI's umask and the repository's CLI pins, not an enclosing agent's.
 umask 022
 unset CODEX_VERSION
 
@@ -254,9 +233,8 @@ case "${cmd}" in
     lock_database
     fresh_databases
     report="$(mktemp)"
-    # The tier stays selected whatever is added (ARGS="-x", a path): without
-    # it, extra arguments would also collect the live external tests. A later
-    # -m of the caller's own replaces it.
+    # Or extra arguments would also collect the live external tests. A later -m
+    # replaces it.
     set -- -m "dbtest and not external" "$@"
     # Not exec: this shell keeps the lock's session open until pytest is done.
     status=0
@@ -269,8 +247,7 @@ case "${cmd}" in
     exit "${status}"
     ;;
   env)
-    # Locked while creating the databases only: the caller's own pytest runs
-    # after this exits, with at most TEST_DB_WORKERS workers.
+    # Locked while creating the databases only: the caller's pytest runs later.
     export_env
     up
     lock_database
@@ -284,8 +261,7 @@ case "${cmd}" in
     echo "${CONTAINER} ready on 127.0.0.1:${PORT}"
     ;;
   down)
-    # The data is in memory: this discards every checkout's databases, and
-    # fails any run in progress in any of them.
+    # Discards every checkout's databases and fails any run in progress.
     docker rm --force "${CONTAINER}" >/dev/null 2>&1 || true
     echo "${CONTAINER} removed"
     ;;
@@ -299,11 +275,9 @@ case "${cmd}" in
     ;;
   clean)
     up
-    # Only databases this script marked, and only when the checkout that
-    # marked them is gone. Anything made another way is never touched. Each
-    # set is dropped under the lock a run of it holds, and only the databases
-    # that still carry the mark read here: a checkout can take a name over
-    # between this scan and the drop.
+    # Only databases this script marked, whose checkout is gone. Each set is
+    # dropped under the lock a run of it holds, and only while it still carries
+    # the mark read here.
     marked="$(
       psql_in -F $'\t' -v prefix="${OWNER_PREFIX}" <<'SQL'
 SELECT DISTINCT regexp_replace(datname, '_gw[0-9]+$', ''),

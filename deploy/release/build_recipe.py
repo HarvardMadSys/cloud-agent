@@ -1,23 +1,11 @@
 """Package the deployment recipe: everything a host needs, and no source.
 
-An artifact deployment has no checkout. It has images pinned by digest, a
-manifest that names them, and this archive — so the archive has to carry the
-Compose files, the deploy scripts, the protocol file, the release renderers,
-and the host's standalone storage-attestation executable.
-What it must not carry is source: the Dockerfiles are absent on purpose, because
-an image that can be built on the host is an image that can disagree with the
-digest the manifest pinned.
+No Dockerfiles: an image built on the host could disagree with the digest the
+manifest pins. The file list is explicit, because a directory walk would ship a
+developer's `.env` or a stray key; `SECRET_SHAPED` backs it up.
 
-The file list is explicit. A directory walk would ship whatever happened to be
-there — a developer's `.env`, a stray key, a note with a hostname in it — and
-the failure would be a leak nobody reviews. `SECRET_SHAPED` is the second line
-of that defence, for the day somebody adds a file to the list without thinking
-about it.
-
-Building twice produces the same bytes: fixed timestamps, fixed owners, sorted
-names. That matters because the sha256 of this archive goes into a release
-manifest, and a hash that changes when nothing changed is a hash nobody can use
-to answer "is this the archive that was reviewed".
+Building twice produces the same bytes, since a release manifest names this
+archive's sha256.
 """
 
 from __future__ import annotations
@@ -44,15 +32,10 @@ if TYPE_CHECKING:  # pragma: no cover - annotations only, and they are strings
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-#: Version of the layout below. A deployer refuses a recipe it does not know how
-#: to use, which is what makes adding a file a decision rather than a detail.
+#: A deployer refuses a recipe layout it does not know.
 RECIPE_FORMAT_VERSION = 1
 
 #: Every file the archive carries, and nothing else.
-#:
-#: No Dockerfiles: images are pulled by digest. No `deploy/local/`: that is the
-#: developer stack, and it builds from source by design. No `deploy/preflight/`:
-#: it is a pre-cutover check rather than part of installing a release.
 RECIPE_FILES: tuple[str, ...] = (
     "deploy/DEPLOY_PROTOCOL",
     "deploy/watch_peer.py",
@@ -131,9 +114,7 @@ def build(root: Path = REPO_ROOT, prefix: str = "recipe") -> bytes:
                     recipe_template(yaml.safe_load(data), stack), sort_keys=False
                 ).encode()
             info.size = len(data)
-            # Fixed metadata, so the same tree hashes the same way. Owners are
-            # zeroed rather than recorded: the person who built the archive is
-            # not part of what a deployment runs.
+            # Fixed metadata, so the same tree hashes the same way.
             info.mtime = 0
             info.uid = info.gid = 0
             info.uname = info.gname = ""

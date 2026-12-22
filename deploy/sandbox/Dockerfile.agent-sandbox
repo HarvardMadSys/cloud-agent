@@ -1,28 +1,12 @@
 # syntax=docker/dockerfile:1.7
 #
-# The image an agent job actually executes in (issue #1041).
-#
-# This is the untrusted side of the system: it runs an agent that will install
-# dependencies and execute code from a repository nobody vetted. Two rules
-# follow from that and shape everything below.
-#
-# 1. **No credentials are baked in.** Scoped inference and MCP credentials
-#    arrive at run time, along with a short-lived, single-repository GitHub App
-#    token with contents/PR write permissions in the owning member's
-#    environment. Account credentials and the App's private key stay outside.
-#    The trusted publisher separately validates the changes it publishes.
-# 2. **Nothing here is trusted at run time.** Every chat uses a retained Docker
-#    container; timeout stops it without removing its writable layer. The
-#    process runs as non-root and (under the kata backend) has its own kernel.
-#
-# Runtimes are pinned rather than floating: an agent CLI that silently updates
-# changes its own event format, and the normalized event mapping in
-# cloud_agent_host/runtimes/ is written against a specific shape.
+# The untrusted side: the image an agent job runs in, executing code from a
+# repository nobody vetted. No credential is baked in; scoped ones arrive at run
+# time. Runtimes are pinned, because the event mapping in
+# cloud_agent_host/runtimes/ is written against a specific format.
 
-# Build the trusted Kata guest observer outside the final image.  The BPF
-# object is CO-RE: it is compiled once here and relocated against the guest
-# kernel's BTF when the host starts it.  clang/libbpf headers never enter the
-# untrusted runtime image.
+# The Kata guest observer, compiled outside the final image. The BPF object is
+# CO-RE: the host relocates it against the guest kernel's BTF.
 FROM debian:12.15-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS guest-observer-build
 
 ARG DEBIAN_MIRROR=http://deb.debian.org
@@ -65,33 +49,13 @@ RUN bash /tmp/build-kilo.sh /src/kilo /tmp/kilo-project-config.patch /opt/kilo
 
 FROM node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
 
-# Pin every agent runtime. Bump deliberately, and re-run the agent-loop
-# conformance suite (a deployment's harness under services/) when you
-# do — that suite exists to catch an event-format change before it reaches a
-# user's job.
-#
-# These were `latest`, which made the comment above a wish rather than a fact,
-# and it cost a real job: `latest` resolved to Claude Code 2.1.220, which sends
-# a `role: "system"` message inside `messages`. The gateway passed it through
-# where it stood and every model call came back
-# `400 System message must be at the beginning` — so each job died at its first
-# turn, with an error that pointed at the model rather than at the CLI version.
-# An unpinned agent CLI is a dependency that changes under you between builds.
-#
-# The defaults live here, beside the event parsers in
-# `cloud_agent_host/runtimes/` that are written against them — those two
-# are the pair that has to agree, so the reviewed value belongs in the same
-# tree as the code it was reviewed against.
-#
-# They remain build arguments so the Dockerfile can derive labels and install
-# paths from one value, but the supported host deploy deliberately refuses a
-# per-machine override. These defaults are part of the shared protocol
-# attestation and must change in source together with
-# `SHARED_SANDBOX_RUNTIME_PINS`. The image carries exactly these versions:
-# another version of Claude Code, Codex, pi or OpenCode is downloaded at runtime
-# from Admin -> Settings -> Agent versions, Kilo runs only its reviewed build,
-# and Grok Build only its pinned release. The check at the end still proves
-# every advertised default is exact and matches the binary on PATH.
+# Bump deliberately, together with `SHARED_SANDBOX_RUNTIME_PINS` and the parsers
+# in `cloud_agent_host/runtimes/`, and re-run the agent-loop conformance suite.
+# An unpinned `latest` once resolved to a Claude Code whose requests the gateway
+# refused, so every job died at its first turn.
+# Build arguments only so labels and install paths come from one value; the host
+# deploy refuses an override. The image carries exactly these versions; others
+# are downloaded from Admin -> Settings -> Agent versions.
 ARG CLAUDE_CODE_VERSION=2.1.337
 ARG CODEX_VERSION=0.174.0
 ARG PI_VERSION=0.73.1
@@ -99,18 +63,10 @@ ARG OPENCODE_VERSION=1.18.9
 ARG KILO_VERSION=7.4.17
 ARG GROK_VERSION=1.0.92
 
-# Tools an agent legitimately needs to understand and change a repository.
-# Ship GitHub CLI so it is available as soon as a sandbox starts. Installing
-# the CLI does not provision GitHub credentials; the runner injects a scoped
-# token into each member's environment for pushes and pull requests.
-# Deliberately not installed: anything that would let it reach the host
-# (docker CLI) or persist beyond the job.
-#
-# The agent runs as non-root with no sudo, and a repository's setup script runs
-# as the same user, so nothing can `apt-get install` once a chat starts. What a
-# typical repository needs to build and test has to be in this image: everyday
-# CLI tools, and the Java and Ruby toolchains Debian ships. Go, Rust and uv
-# follow below as pinned upstream releases.
+# The agent has no root, so nothing can `apt-get install` once a chat starts:
+# what a typical repository needs to build and test has to be here. Left out on
+# purpose: anything that would let it reach the host (docker CLI) or persist
+# beyond the job.
 ARG DEBIAN_MIRROR=http://deb.debian.org
 RUN --mount=type=cache,id=cloud-agent-sandbox-apt,target=/var/cache/apt,sharing=locked \
     rm -f /etc/apt/apt.conf.d/docker-clean \
@@ -163,14 +119,11 @@ RUN --mount=type=cache,id=cloud-agent-sandbox-apt,target=/var/cache/apt,sharing=
     && ln -s /usr/bin/fdfind /usr/local/bin/fd \
     && rm -rf /var/lib/apt/lists/*
 
-# A headless browser, so an agent can open, operate and screenshot the pages
-# its own task serves ("Sandbox browser" in docs/developer/operations.md).
-# Debian's build rather than a pinned upstream download: it exists for amd64
-# and arm64, takes Debian's security updates with every rebuild, and its
-# dependencies are exactly the shared libraries a browser a tool downloads for
-# itself (Playwright's, Puppeteer's) needs, which a member without root could
-# never install. The fonts make text and emoji render as they do for users.
-# Its own layer, so changing the list above does not re-download it.
+# A headless browser ("Sandbox browser" in docs/developer/operations.md).
+# Debian's build: it covers amd64 and arm64, gets security updates with every
+# rebuild, and brings the shared libraries that a browser Playwright or
+# Puppeteer downloads needs too. Its own layer, so changing the list above does
+# not re-download it.
 RUN --mount=type=cache,id=cloud-agent-sandbox-apt,target=/var/cache/apt,sharing=locked \
     apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update \
     && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
@@ -179,17 +132,12 @@ RUN --mount=type=cache,id=cloud-agent-sandbox-apt,target=/var/cache/apt,sharing=
         fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/*
 
-# Go, Rust and uv from their upstream releases: Debian's are years behind what
-# current repositories declare. Each download is pinned by version and checked
-# against its published SHA-256, so a build cannot quietly pick up another
-# release. The versions are shell variables rather than `ARG *_VERSION`, which
-# this file reserves for Agent CLI pins.
-#
-# Every binary is linked into /usr/local/bin. The runner launches the agent with
-# a fixed PATH (`SANDBOX_PATH` in cloud_agent_host/container/sandbox.py), and a login
-# shell resets PATH from /etc/profile, so an `ENV PATH` here would reach
-# neither. Go and uv stay root-owned; caches, modules and `cargo install` go
-# to each member's own home.
+# Go, Rust and uv from upstream, because Debian's are years behind, each checked
+# against its published SHA-256. Shell variables, because this file reserves
+# `ARG *_VERSION` for Agent CLI pins.
+# Linked into /usr/local/bin: the runner's PATH is fixed (`SANDBOX_PATH` in
+# cloud_agent_host/container/sandbox.py) and a login shell resets it, so an `ENV
+# PATH` would reach neither.
 RUN set -eu; \
     go_version=1.27.2; \
     case "$(dpkg --print-architecture)" in \
@@ -203,14 +151,9 @@ RUN set -eu; \
     rm /tmp/go.tar.gz; \
     ln -s /usr/local/go/bin/go /usr/local/go/bin/gofmt /usr/local/bin/
 
-# rustup reads its toolchains from RUSTUP_HOME, which defaults to a directory
-# under HOME that no member has, so it is set image-wide. It is writable by the
-# agent group (gid 10001, created below): a repository's rust-toolchain.toml
-# makes rustup install the channel, components and targets it names on first
-# use, and a setup script that runs rustup-init itself installs into this same
-# RUSTUP_HOME. Read-only, both fail with "Permission denied" before the agent
-# starts. Members of a group already share a writable workspace, so sharing
-# installed toolchains adds no reach between them.
+# Writable by the agent group (gid 10001): a repository's rust-toolchain.toml
+# makes rustup install into it on first use. A group's members already share a
+# writable workspace, so this adds no reach.
 ENV RUSTUP_HOME=/usr/local/rustup
 RUN set -eu; \
     rustup_version=1.29.1; \
@@ -232,9 +175,8 @@ RUN set -eu; \
     find "${RUSTUP_HOME}" -type d -exec chmod g+s {} +; \
     ln -s /usr/local/cargo/bin/* /usr/local/bin/
 
-# uv in its own venv, as the Claude Agent SDK below is, and pnpm/yarn through
-# Node's corepack. Corepack fetches the package manager a repository's
-# `packageManager` field names on first use, into the member's own home.
+# pnpm and yarn come through corepack, which fetches the version a repository's
+# `packageManager` names into the member's home.
 ARG PIP_DEFAULT_TIMEOUT=120
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN python3 -m venv /opt/uv \
@@ -242,37 +184,17 @@ RUN python3 -m venv /opt/uv \
     && ln -s /opt/uv/bin/uv /opt/uv/bin/uvx /usr/local/bin/ \
     && corepack enable
 
-# One prefix per version, the default symlinked onto PATH, and each version
-# checked against its own binary. See the script's header for why the layout is
-# what it does the work — the runner selects a version by prepending
-# `/opt/runtimes/<runtime-id>/<version>/bin`, and nothing in the adapters or the
-# wrappers has to know that happened.
-#
-# Removed afterwards: an agent that can install another CLI version into its own
-# sandbox is an agent that can step outside the version its attempt is stamped
-# with.
-#
-# pi's default comes from `@mariozechner/pi-coding-agent`, where 0.73.1 was the
-# last release before pi moved to `@earendil-works/pi-coding-agent`. Admin
-# updates download from the new name (`runtime_catalog.PI`); a pin that moves
-# here moves to the new name with it.
-#
-# Kilo's reviewed build is mounted read-only from its stage for this RUN alone,
-# and install-runtimes.sh copies it into Kilo's prefix. Copied into the image
-# instead, it would be a layer of its own, about 170 MB, that deleting the files
-# in a later layer only hides: every host would still pull it.
-#
-# Grok Build is xAI's release binary rather than an npm package, and
-# install-runtimes.sh downloads it from the base URL given here and checks it
-# against the SHA-256 it records for that release and architecture.
-#
-# Muse Code and Antigravity are in no image: Meta's terms do not let one carry
-# Muse Code, and Google grants no license to redistribute Antigravity. A server
-# downloads the vendor's release when an admin installs it from Settings →
-# Agent versions (cloud_agent_host.runtime_downloads), and each chat gets its
-# own copy under /opt/runtimes/muse or /opt/runtimes/antigravity, which must
-# already exist, root's alone, for that copy to be activated there
-# (cloud_agent_host.member_setup.runtime_install).
+# One prefix per version, the default symlinked onto PATH (see the script's
+# header). The script is removed afterwards, so an agent cannot install a CLI
+# version other than the one its attempt is stamped with.
+# pi 0.73.1 was the last release as `@mariozechner/pi-coding-agent`; a newer pin
+# moves to `@earendil-works/pi-coding-agent` (`runtime_catalog.PI`).
+# Kilo's reviewed build is mounted for this RUN alone: copied in, it would be a
+# layer of about 170 MB that every host pulls.
+# Muse Code and Antigravity are in no image, because their terms do not allow
+# it. A server downloads them (cloud_agent_host.runtime_downloads), and each
+# chat's copy is activated under a directory that must already exist, root's
+# alone (cloud_agent_host.member_setup.runtime_install).
 COPY deploy/sandbox/install-runtimes.sh /tmp/install-runtimes.sh
 RUN --mount=type=cache,id=cloud-agent-sandbox-npm,target=/root/.npm,sharing=locked \
     --mount=type=bind,from=kilo-build,source=/opt/kilo,target=/opt/kilo \
@@ -286,19 +208,12 @@ RUN --mount=type=cache,id=cloud-agent-sandbox-npm,target=/root/.npm,sharing=lock
     && install -d -o root -g root -m 0755 /opt/runtimes/muse /opt/runtimes/antigravity \
     && rm /tmp/install-runtimes.sh
 
-# Claude's CLI has a live stdin transport but no prompt-free public fork RPC.
-# The exact-version Python SDK supplies that native transcript mutation. Keep
-# it in a dedicated immutable venv so the runtime helper never depends on a
-# package from the repository or the host.
-#
-# The wheel also bundles a Claude CLI of its own, about 214 MB, which the SDK
-# starts only for `query()` and `ClaudeSDKClient`. claude-session-fork imports
-# nothing but `fork_session` and `_resolve_session_file_path`, and neither
-# starts it: both work on the transcript files on disk. So the bundled CLI is
-# deleted in the RUN that installs it, before a layer can keep it. The helper's
-# own import lines then run against what is left, so an SDK bump that moves
-# either name fails the build rather than a user's Fork. A unit test keeps those
-# lines equal to the helper's (tests/unit/test_native_fork_helpers.py).
+# Claude's CLI has no prompt-free fork, so claude-session-fork uses the Python
+# SDK, in a venv of its own.
+# The wheel bundles a Claude CLI of about 214 MB that `fork_session` never
+# starts, so this RUN deletes it. The helper's own import lines then run, so an
+# SDK bump that moves a name fails the build
+# (tests/unit/test_native_fork_helpers.py keeps them equal).
 RUN python3 -m venv /opt/claude-agent-sdk \
     && /opt/claude-agent-sdk/bin/pip install --no-cache-dir \
         "claude-agent-sdk==0.2.148" \
@@ -307,18 +222,10 @@ RUN python3 -m venv /opt/claude-agent-sdk \
     && /opt/claude-agent-sdk/bin/python -I -c \
         'from claude_agent_sdk._internal.sessions import _resolve_session_file_path'
 
-# The version stamp the runner reads (issue #54): image labels, keyed by
-# registry id, derived from the pins above so a label can never disagree with
-# what is installed. The heartbeat reports them, the claim copies them onto
-# each attempt, and native-session admission compares them before handing a
-# session to a resumed turn. An unlabeled image is ineligible to claim work.
-#
-# Two labels per runtime:
-#
-#   .version   what a job gets when nothing selected anything — the default.
-#   .versions  the versions the image itself holds, which the runner reports
-#              beside the ones it downloaded at runtime. The image holds only
-#              its pin, so the two labels carry the same value.
+# What the runner reads, derived from the pins above. The heartbeat reports the
+# labels, the claim copies them onto each attempt, and native-session admission
+# compares them; an unlabeled image cannot claim work.
+# .version is the default, .versions what the image itself holds.
 LABEL org.freeinference.runtime.claude-code.version="${CLAUDE_CODE_VERSION}" \
       org.freeinference.helper.claude-agent-sdk.version="0.2.148" \
       org.freeinference.helper.http-agent-live-bridge.version="5" \
@@ -342,30 +249,25 @@ LABEL org.freeinference.runtime.claude-code.version="${CLAUDE_CODE_VERSION}" \
       org.freeinference.runtime.kilo.versions="${KILO_VERSION}" \
       org.freeinference.runtime.grok.versions="${GROK_VERSION}"
 
-# pi, OpenCode, and Kilo all ignore OPENAI_BASE_URL; each one's supported
-# route to a custom gateway is a provider config file whose content (gateway
-# address, per-job credential, model) is only known at run time. These
-# reviewed wrappers write that file from the environment and exec the real
-# CLI — the runner invokes the wrapper, never the bare binary. The OpenCode
-# and Kilo wrappers additionally disable the models.dev catalog fetch and
-# default-plugin install, so startup fetches neither a catalog nor packages at
-# run time (Kilo's wrapper also kills the fork's extra phone-home paths).
+# These CLIs ignore OPENAI_BASE_URL and take a custom gateway only from a
+# provider config file. Each wrapper writes that file from the environment and
+# execs the real CLI. The OpenCode and Kilo ones also turn off the startup
+# fetches.
 COPY deploy/sandbox/pi-freeinference /usr/local/bin/pi-freeinference
 COPY deploy/sandbox/opencode-freeinference /usr/local/bin/opencode-freeinference
 COPY deploy/sandbox/kilo-freeinference /usr/local/bin/kilo-freeinference
-# pi has no MCP client of its own, so the platform's relay reaches it through
-# this bridge. It is a reviewed part of the image rather than a workspace file,
-# and the adapter loads it with an explicit `-e` while `--no-extensions` shuts
-# out every other extension source — including a repository's `.pi/extensions/`.
+# pi has no MCP client, so it reaches the relay through this bridge. The adapter
+# loads it with `-e`, and `--no-extensions` shuts out every other source, a
+# repository's `.pi/extensions/` included.
 COPY deploy/sandbox/pi-mcp-bridge.ts /usr/local/libexec/pi-mcp-bridge.ts
 COPY deploy/sandbox/http-agent-live-bridge /usr/local/bin/http-agent-live-bridge
 COPY deploy/sandbox/claude-session-fork /usr/local/bin/claude-session-fork
 COPY deploy/sandbox/member-process-reaper /usr/local/bin/member-process-reaper
-# The managed browser's launcher. Root-owned and read-only like the reaper:
-# every member trusts it with the sandbox's CDP token and browser traffic.
+# Root-owned and read-only: every member trusts it with the sandbox's CDP token
+# and browser traffic.
 COPY deploy/sandbox/cloud-agent-browser /usr/local/bin/cloud-agent-browser
-# The MCP gateway for servers a user runs in the sandbox. Root-owned and
-# read-only too: every member's CLI reaches its sandbox servers through it.
+# Root-owned and read-only too: every member's CLI reaches its sandbox servers
+# through it.
 COPY deploy/sandbox/cloud-agent-mcp /usr/local/bin/cloud-agent-mcp
 COPY --from=guest-observer-build /src/freeinference-guest-observer \
      /usr/local/libexec/freeinference-guest-observer
@@ -387,23 +289,15 @@ RUN chmod 0755 /usr/local/bin/pi-freeinference /usr/local/bin/opencode-freeinfer
     && chmod 0444 /usr/local/libexec/pi-mcp-bridge.ts
 
 # `--ignore-user-config` does not suppress a trusted repository's
-# .codex/config.toml. Codex 0.145 applies this requirements allowlist after all
-# config layers, so the empty table is the fail-closed P0 MCP policy.
+# .codex/config.toml. Codex applies this allowlist after all config layers, so
+# the empty table fails closed.
 COPY deploy/sandbox/codex-requirements.toml /etc/codex/requirements.toml
 RUN chmod 0644 /etc/codex/requirements.toml
 
-# Non-root by default. Retained chats keep the workspace in the container
-# writable layer; the agent has no reason to be root, and a kernel escape needs
-# a much better bug when it starts unprivileged.
-#
-# The uid is PINNED, and must match SANDBOX_UID in
-# cloud_agent_host/container/sandbox.py and the base retained-container user. If the two
-# drift, the agent cannot write its workspace and git refuses to run at all
-# ("dubious ownership") — a failure that looks nothing like its cause.
-#
-# Retained chat containers keep both directories in their Docker writable
-# layer (never a host bind or named volume). Create them while still root so
-# every unprivileged member can use the shared group-owned paths.
+# The uid must match SANDBOX_UID in cloud_agent_host/container/sandbox.py, or
+# the agent cannot write its workspace and git reports "dubious ownership".
+# The directories live in the container's writable layer, created here while
+# still root.
 RUN groupadd --gid 10001 agent \
     && useradd --uid 10001 --gid 10001 --create-home --shell /bin/bash agent \
     && slot=0; while [ "$slot" -lt 128 ]; do \
@@ -413,16 +307,14 @@ RUN groupadd --gid 10001 agent \
            "agent-member-$slot"; \
          slot=$((slot + 1)); \
        done \
-    # The sandbox's shared browser runs as its own user, in the agent group so
-    # members can read its endpoint and its downloads. No member's turn-end
-    # reap scans this uid, so the browser outlives the turn that started it.
+    # The shared browser's own user, so no member's turn-end reap stops it; in
+    # the agent group, so members can read its endpoint and downloads.
     && useradd --uid 10002 --gid 10001 --create-home --shell /usr/sbin/nologin agent-browser \
     && chmod 0700 /home/agent-browser \
-    # The sandbox's MCP gateway (agent-mcp), and one runner per slot
-    # (agent-mcp-N) for the servers that slot's member chose. Their own
-    # users, so a server can reach neither the gateway nor another slot, and
-    # no member's turn-end reap stops them; in the agent group, so servers
-    # write the shared workspace and read the browser's endpoint.
+    # The MCP gateway (agent-mcp) and one runner per slot (agent-mcp-N). Their
+    # own users, so a server reaches neither the gateway nor another slot and no
+    # reap stops them; in the agent group for the workspace and the browser's
+    # endpoint.
     && useradd --uid 10003 --gid 10001 --create-home --shell /usr/sbin/nologin agent-mcp \
     && chmod 0700 /home/agent-mcp \
     && install -d -m 0755 -o 0 -g 0 /run/agent-mcp-slots \
@@ -435,11 +327,8 @@ RUN groupadd --gid 10001 agent \
          slot=$((slot + 1)); \
        done \
     && install -d -m 2770 -o 10001 -g 10001 /workspace /agent-state \
-    # Root-owned and unwritable: the sandbox reads its uploads and cannot add,
-    # remove or alter one. docker cp extracts as root, so the daemon can still
-    # populate it. It must exist at build time — docker cp refuses a
-    # destination directory that is not there, and the sandbox user cannot
-    # create one under /.
+    # Root-owned: the sandbox reads its uploads and cannot change them. docker
+    # cp extracts as root, and refuses a directory that does not exist.
     && install -d -m 0555 -o 0 -g 0 /uploads \
     && install -d -m 0700 -o 10001 -g 10001 /run/agent-activation \
     && install -d -m 0711 -o 0 -g 10001 /run/agent-members \
@@ -450,9 +339,7 @@ RUN groupadd --gid 10001 agent \
 USER agent
 WORKDIR /workspace
 
-# Turn off every phone-home an agent CLI does by default. The sandbox reaches
-# the public web, so nothing else stops a CLI reporting telemetry or updating
-# itself in the middle of a job.
+# Turn off every phone-home and self-update an agent CLI does by default.
 ENV CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
     DISABLE_TELEMETRY=1 \
     DISABLE_AUTOUPDATER=1 \
@@ -461,13 +348,9 @@ ENV CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
     CI=1 \
     PI_OFFLINE=1
 
-# The browser contract (v1). One browser serves the sandbox: the host starts
-# its service as agent-browser at every container start
-# (cloud_agent_host/sandbox_browser.py). Its endpoint and token are in the
-# state directory, and a new start writes a new token; its profile is in that
-# user's home, which the retained writable layer keeps. CHROME_PATH is what tools that look for an
-# installed Chrome (chrome-launcher, Karma, Lighthouse) read; nothing here
-# stops a tool or a repository from downloading a browser of its own.
+# The browser contract (v1): cloud_agent_host/sandbox_browser.py starts it at
+# every container start and writes a new token. CHROME_PATH is what tools that
+# look for an installed Chrome read.
 ENV CLOUD_AGENT_BROWSER_CONTRACT=1 \
     CLOUD_AGENT_BROWSER_BIN=/usr/bin/chromium \
     CLOUD_AGENT_BROWSER_STATE_DIR=/run/agent-browser \
@@ -478,30 +361,11 @@ ENV CLOUD_AGENT_BROWSER_CONTRACT=1 \
     CLOUD_AGENT_ARTIFACTS_DIR=/workspace/.cloud-agent-artifacts \
     CHROME_PATH=/usr/bin/chromium
 
-# Fail loudly at build time if a runtime did not land, rather than at 3am when
-# a job claims it and dies — and prove each one *is* the version this image
-# claims to hold.
-#
-# The second half is what makes the pins safe to hand to a deployment. The
-# labels above are derived from the build arguments, and everything downstream
-# treats a label as a statement of fact about the binary: the heartbeat reports
-# it, the claim copies it onto the attempt, and native-session admission compares it
-# before letting a thread resume its own session. Hand-reviewed exact pins made
-# that true by construction. An operator-supplied value does not — `latest`, a
-# range like `^2.1`, or a version npm quietly resolved elsewhere each produce an
-# image whose label is a lie, and the first symptom of that lie is a thread
-# that silently forgets its history (a version mismatch fails closed).
-#
-# So the rule is: the pin must be an exact version, and this proves it before
-# the image exists.
-#
-# `install-runtimes.sh` already made this check against *every* version under
-# its own prefix. This one is not a duplicate: it runs each binary the way a job
-# does, through PATH, and so proves the separate claim that the symlinked
-# default is the version `.version` advertises. An extras list that shadowed the
-# default — a bad symlink, an install ordering mistake — passes there and fails
-# here. The version must appear as a whole token, as in install-runtimes.sh: a
-# substring match would accept `2.1` from a binary reporting `2.1.220`.
+# Every runtime runs through PATH and is exactly the version its label claims.
+# The labels are taken as fact downstream, so `latest` or a range would make
+# threads silently lose their history. install-runtimes.sh checked each prefix;
+# this checks the default on PATH. The version must be a whole token: a
+# substring match would accept `2.1` from `2.1.220`.
 RUN set -eu; \
     check() { \
         got="$("$1" --version 2>&1 | tail -1)"; \
@@ -520,9 +384,8 @@ RUN set -eu; \
     check kilo "${KILO_VERSION}"; \
     check grok "${GROK_VERSION}"
 
-# The toolchains, run the way a job runs them: as the unprivileged user, under
-# the runner's fixed PATH rather than this image's. A tool that only an
-# `ENV PATH` could find fails here instead of in a user's chat.
+# As a job runs them: unprivileged, under the runner's fixed PATH, so a tool
+# only an `ENV PATH` could find fails here.
 RUN set -eu; \
     PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; \
     go version; \
@@ -547,13 +410,10 @@ RUN set -eu; \
     git lfs version; \
     gh --version
 
-# The managed browser, end to end, across users as a sandbox runs it: the
-# service starts as agent-browser, and a member (agent-member-0) runs the
-# self-test. The first client starts Chromium; two clients connect; one loads
-# and screenshots a page and the other cannot reach its session; and a
-# download lands in a directory only the member can write, through the
-# member's courier. Root only switches users here (setpriv); everything it
-# writes goes to /tmp and the member's home, and is removed, so no profile,
+# The managed browser, end to end: it starts as agent-browser, and a member runs
+# the self-test (two clients kept apart, a page loaded and captured, a download
+# received). What root writes is removed, so no profile, token or artifact lands
+# in the image.
 # token or artifact lands in the image.
 USER root
 RUN set -eu; \
@@ -572,9 +432,9 @@ RUN set -eu; \
     as 11001 /home/agent-member-0 cloud-agent-browser self-test \
         || { tail -n 60 "$check/run/daemon.log"; exit 1; }; \
     as 10002 /home/agent-browser cloud-agent-browser service stop; \
-    # The MCP gateway serves its fixed address and refuses an unknown token,
-    # and slot 0's runner starts as its own user. No server is admitted: one
-    # would install a package from the registry.
+    # The MCP gateway serves its address and refuses an unknown token, and slot
+    # 0's runner starts. No server is admitted: one would install from the
+    # registry.
     setpriv --reuid=10003 --regid=10001 --clear-groups env HOME=/home/agent-mcp \
         cloud-agent-mcp service start; \
     code="$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer nobody' \
@@ -592,23 +452,15 @@ RUN set -eu; \
         /run/agent-mcp/gateway.* /run/agent-mcp-slots/0/runner.*
 USER agent
 
-# What this image is, in the two places a deployment looks: OCI's own labels,
-# and one of ours naming the artifact's role. A resolver reads both out of the
-# platform image it is about to run and compares them with the release
-# manifest — the revision against the manifest's source commit, the role
-# against the artifact it stands in for — so a build matrix that swaps two
-# digests is caught where the release is consumed rather than where it is
-# deployed. `SOURCE_COMMIT` is supplied by the publication build; an image
-# built by hand says `unknown`, and a resolver refuses it.
-#
-# Last, after every RUN: a RUN has each ARG declared above it in its
-# environment, so a commit-valued ARG declared earlier invalidated every layer
-# below it on every commit, in every builder and every layer cache.
+# A resolver compares these labels with the release manifest, so a build matrix
+# that swaps two digests is caught. A build by hand says `unknown`, which it
+# refuses.
+# Last, because an ARG is in the environment of every RUN after it: declared
+# earlier, a new commit would invalidate every layer.
 ARG SOURCE_COMMIT=unknown
 LABEL org.opencontainers.image.source="https://github.com/HarvardMadSys/cloud-agent" \
       org.opencontainers.image.revision="${SOURCE_COMMIT}" \
       io.hybridinference.artifact.role="sandbox"
 
-# No ENTRYPOINT: the runner supplies the full argv from the runtime adapter,
-# so this image never decides what an agent run looks like.
+# No ENTRYPOINT: the runner supplies the whole argv.
 CMD ["/bin/bash", "-lc", "echo 'agent sandbox image; the runner supplies the command' && exit 64"]

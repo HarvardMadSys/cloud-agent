@@ -8,16 +8,14 @@ reproduced in `LICENSE.hybridinference` (Copyright (c) 2026 Harvard SEAS).
 
 | This file | Upstream file | Changes |
 |---|---|---|
-| `responses_chat.py` | `apps/backend/serving/responses_translator.py` | Relative imports; `_content_parts_to_text_or_blocks` and `responses_input_to_messages` had a helper (`_image_part_to_block`, `_append_input_item`) split out, unchanged in behavior. |
-| `messages_chat.py` | `apps/backend/serving/adapters/anthropic_translator.py` | Relative import; `normalize_inline_system` and `_translate_message` had a helper (`_split_inline_system`, `_bucket_block`) split out, unchanged in behavior; `extract_anthropic_usage_from_sse` (Gateway billing) removed. **Behavior change:** an image in a `tool_result` is kept as an image part (`_tool_result_images`) instead of the `[image]` placeholder; the ported test `test_request_tool_result_image_block_is_kept_not_replaced` asserts the new behavior. |
+| `responses_chat.py` | `apps/backend/serving/responses_translator.py` | Relative imports; helpers split out (`_image_part_to_block`, `_append_input_item`, `_response_object`); the `previous_response_id` and `store` parameters, the list of dropped fields and the accessors nothing here reads are gone. |
+| `messages_chat.py` | `apps/backend/serving/adapters/anthropic_translator.py` | Relative import; helpers split out (`_split_inline_system`, `_bucket_block`, and the stream translator's block handling); `extract_anthropic_usage_from_sse` (Gateway billing), the input-token estimate, the `usage` property and the `user` and `reasoning_effort` parameters are gone. **Behavior change:** an image in a `tool_result` is kept as an image part (`_tool_result_images`) instead of the `[image]` placeholder; the ported test `test_request_tool_result_image_block_is_kept_not_replaced` asserts the new behavior. |
 | `_messages.py` | `apps/backend/serving/utils/messages.py` | None. |
 | `_token_utils.py` | `apps/backend/serving/utils/token_utils.py` | `extract_reasoning_tokens` and `extract_cache_tokens` rewritten over one lookup helper (`_first_int`, `_nested_cache_read`), same lookups in the same order. |
 
-The helpers were split only to meet this repository's complexity limits
-(McCabe 15, 12 branches), which forbid suppressions in new code. The
-upstream regression tests, ported with import changes only (except the one
-behavior change noted above), live in
-`tests/unit/protocol_compat/test_*_upstream.py` and must keep passing.
+What the translators send and return is upstream's, except for the behavior
+change above. The upstream regression tests, ported for what is still here,
+live in `tests/unit/protocol_compat/test_*_upstream.py` and must keep passing.
 
 Not vendored: `serving/adapters/claude_format.py` (the opposite direction,
 a Chat client calling a Claude upstream) and `serving/utils/tokens.py`

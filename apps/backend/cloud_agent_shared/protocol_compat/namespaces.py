@@ -1,20 +1,10 @@
 """Namespaced Responses function tools, as flat Chat Completions functions and back.
 
-Codex 0.145.0 groups some function tools under a ``namespace`` tool: its
-sub-agent tools (``multi_agent_v1``) and every MCP tool the platform relays
-(``mcp__session``). A call to one comes back as a ``function_call`` item
-carrying the inner ``name`` and a ``namespace`` field, and is replayed that way
-in the conversation history. Chat Completions has only flat function names,
-so each namespaced function is offered upstream under one flat name and
-restored on the way back -- in the streamed items, the final response and,
-through the history, every later request.
-
-The flat name is ``<namespace>__<name>``, reduced to the characters and length
-Chat Completions accepts. When that is not exactly reversible -- a character
-had to be replaced, it had to be shortened, or it would equal another tool's
-name -- a short digest of the namespace and name is appended instead, so two
-different tools never share a flat name and the same tool always gets the
-same one: a history item maps exactly as the tool list does.
+Codex groups its sub-agent tools and every relayed MCP tool under a
+``namespace`` tool. Each is offered upstream as ``<namespace>__<name>`` and
+restored in the answer. When that name would not be reversible, a digest of the
+two is appended, so two tools never share a flat name and one always gets the
+same.
 """
 
 from __future__ import annotations
@@ -115,11 +105,7 @@ def _flatten_choice(choice: Any, names: ToolNames) -> Any:
 
 
 def flatten_request(body: dict[str, Any]) -> tuple[dict[str, Any], ToolNames]:
-    """``body`` with every namespaced function flat, and the names to restore.
-
-    Raises ``NameCollision`` when a namespaced function cannot be given a flat
-    name no other tool already has.
-    """
+    """``body`` with every namespaced function flat, and the names; may raise ``NameCollision``."""
     tools = body.get("tools")
     names = ToolNames(_plain_functions(tools))
     flat = dict(body)
@@ -158,6 +144,3 @@ def restore_payload(payload: dict[str, Any], names: ToolNames) -> dict[str, Any]
     if isinstance(restored.get("output"), list):
         restored["output"] = [restore_item(item, names) for item in restored["output"]]
     return restored
-
-
-__all__ = ["NameCollision", "ToolNames", "flatten_request", "restore_item", "restore_payload"]

@@ -1,24 +1,15 @@
 """What the pinned Claude CLI offers a session the runtime launches.
 
-Two defaults changed between the CLI pinned before (2.1.220) and 2.1.337:
+The launch overrides three CLI defaults, and each check has a control without
+the runtime's setting:
 
-- Behind a custom ``ANTHROPIC_BASE_URL`` the CLI defers most tools behind a
-  tool search, and since 2.1.268 offers its task list (TaskCreate, TaskUpdate,
-  ...) only to older Claude models. A gateway launch sets
-  ``ENABLE_TOOL_SEARCH=false`` and ``CLAUDE_CODE_ENABLE_TODO_TOOLS=1`` so every
-  tool is offered up front, as before.
-- Every session listens on a messaging socket whose path and token it hands to
-  every process it starts. A message sent there reaches the model as another
-  session's request to act on, and by default one from the session's own
-  command is delivered. The launch passes ``crossSessionInbound: "refuse"``.
-
-- From 2.1.267 the CLI records the system prompt on a conversation's first
-  request and sends that record on every resume, so a resumed session would
-  keep the platform instructions it started with. The launch passes
-  ``--system-prompt-snapshot off``.
-
-Each check has a control that drops the runtime's setting, so a CLI that
-changes the default again fails here rather than passing unnoticed.
+- ``ENABLE_TOOL_SEARCH=false`` and ``CLAUDE_CODE_ENABLE_TODO_TOOLS=1`` offer
+  every tool up front, which the CLI does not do behind a gateway.
+- ``crossSessionInbound: "refuse"``: every session hands a messaging socket and
+  its token to the processes it starts, and a message sent there would reach the
+  model as a request.
+- ``--system-prompt-snapshot off``, or a resumed session keeps the platform
+  instructions it started with.
 
 Run by hand with ``pytest -m external tests/external/test_claude_launch_surface.py``
 after a Claude Code version bump.

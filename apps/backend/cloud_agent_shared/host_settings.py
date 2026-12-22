@@ -1,31 +1,15 @@
-"""Runtime settings an admin sets from the dashboard rather than a host's ``.env``.
+"""Runtime settings an admin sets from the dashboard, for every server or for one.
 
-The admin pages set them: the Settings page once for every server, and a
-server's details on the Servers page for that server alone. Each host picks the
-values up from its next heartbeat answer, without a redeploy.
+Hosts pick values up from the next heartbeat answer, which always carries the
+complete effective configuration. Precedence: a value set for one server, the
+value set for all, the built-in default. A host's environment variable is only
+its bootstrap value until the first answer; the first complete heartbeat imports
+non-default ones once as that server's values.
 
-``label`` and ``description`` are what those pages show, so a description says
-when a new value takes effect where that is not the next turn. ``guide`` is the
-guide section the pages link to as "Learn more", as ``page.md#section`` under
-``docs/developer``.
-
-Precedence, highest first:
-
-1. a value set for one server on the admin page;
-2. the value set for all servers;
-3. the built-in default.
-
-The control plane sends the complete effective configuration on every heartbeat.
-A host's environment variable for a setting is only its bootstrap value, used
-until its first settings answer arrives. The host reports those values as
-``settings_local``, and its first complete heartbeat imports the non-default
-ones once as that server's values, unless an administrator has already set or
-reset them. Clearing an admin value never brings an environment value back.
-
-Both images ship this module. The control plane validates an admin's change
-against it, and the host resolves what it receives against it again, so a value
-that reaches a host by any route is still a whole number inside these bounds.
-The bounds are typo guards, not statements about what a machine can carry.
+``label`` and ``description`` are what the admin pages show, and ``guide`` the
+section they link to, as ``page.md#section`` under ``docs/developer``. The
+control plane and the host both check values against the bounds here, which are
+typo guards, not statements about what a machine can carry.
 """
 
 from __future__ import annotations
@@ -37,9 +21,8 @@ from typing import TYPE_CHECKING, Any, Literal
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-#: Which host process applies a setting. The runner reads its values when it
-#: hands a claimed turn to the process that runs it; the sandbox manager is a
-#: separate container and is told its values by the runner.
+#: Which host process applies a setting. The runner tells the sandbox manager
+#: its values.
 SettingScope = Literal["runner", "sandbox_manager", "both"]
 SettingUnit = Literal["seconds", "MiB", "KiB", "count", "millicores"]
 
@@ -57,8 +40,7 @@ class HostSetting:
     minimum: int
     maximum: int
     scope: SettingScope
-    #: Every one is on the Sandbox tab, which this section explains; a setting
-    #: another section explains better names that one.
+    #: The guide section that explains the setting.
     guide: str = "operations.md#sandbox-settings"
 
     def accepts(self, value: object) -> bool:
@@ -71,14 +53,11 @@ class HostSetting:
 
 
 #: The fewest and the most sessions one sandbox can hold. The most is also the
-#: number of member UIDs a sandbox reserves, so a larger group could not be
-#: created. The setting's bounds, the runner's reservation check and the
-#: container spec read these two.
+#: number of member UIDs a sandbox reserves.
 MIN_RESIDENT_SLOTS = 2
 MAX_RESIDENT_SLOTS = 128
 
-#: In the order the admin pages list them: the session's own limits, then the
-#: sandbox's, then the terminals', then the Kata guest network's.
+#: In the order the admin pages list them.
 HOST_SETTINGS: tuple[HostSetting, ...] = (
     HostSetting(
         key="sandbox_cpu_millicores",
@@ -209,7 +188,7 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         unit="seconds",
         default=120,
         # Longer than one heartbeat interval plus one request timeout (30 + 10
-        # seconds): a shorter lease expires before its first renewal lands.
+        # seconds), or a lease expires before its first renewal lands.
         minimum=41,
         # The control plane caps a requested lease at 900 seconds.
         maximum=900,
@@ -242,9 +221,7 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         unit="seconds",
         default=28800,
         minimum=60,
-        # A day, not the week the idle stop allows: this bounds how long a
-        # terminal's credentials stay exposed, so the page cannot stretch it
-        # past what a working day needs.
+        # Bounds how long a terminal's credentials stay exposed.
         maximum=86400,
         scope="sandbox_manager",
     ),
@@ -417,9 +394,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
 
 HOST_SETTINGS_BY_KEY: dict[str, HostSetting] = {setting.key: setting for setting in HOST_SETTINGS}
 
-#: The keys the runner applies itself, and those it hands to the sandbox manager.
-#: ``chat_idle_timeout_s`` is in both: the runner reports it to the control
-#: plane when a turn settles, and the sandbox manager arms its own idle sweep with it.
+#: ``chat_idle_timeout_s`` is in both: the runner reports it when a turn
+#: settles, and the sandbox manager arms its idle sweep with it.
 RUNNER_SETTING_KEYS = frozenset(
     setting.key for setting in HOST_SETTINGS if setting.scope in ("runner", "both")
 )
@@ -429,16 +405,11 @@ SANDBOX_MANAGER_SETTING_KEYS = frozenset(
 
 #: The most keys a stored or reported settings map may carry.
 MAX_SETTINGS_KEYS = 32
-#: A reported value larger than this is not one any setting here could hold.
 _MAX_REPORTED_VALUE = 1e12
 
 
 def validate_admin_change(values: Mapping[str, Any]) -> dict[str, int | None]:
-    """Check an admin's change: known settings, whole numbers in bounds, or ``None``.
-
-    ``None`` clears the value, so the setting falls back to the next level of
-    precedence. Raises ``ValueError`` naming the first problem.
-    """
+    """Check an admin's change; ``None`` clears a value. ValueError names the first problem."""
     if len(values) > MAX_SETTINGS_KEYS:
         raise ValueError(f"at most {MAX_SETTINGS_KEYS} settings can be changed at once")
     checked: dict[str, int | None] = {}
@@ -456,13 +427,7 @@ def validate_admin_change(values: Mapping[str, Any]) -> dict[str, int | None]:
 
 
 def admin_values(raw: Any, keys: Iterable[str] | None = None) -> dict[str, int]:
-    """Read a stored or received map of admin values, keeping only usable ones.
-
-    Tolerant on purpose. A value that was valid when it was saved can stop being
-    one when a release narrows a bound or retires a setting. Dropping such an
-    entry falls back to the next level of precedence, which is what a value
-    nobody can apply should do.
-    """
+    """Read a stored or received map of admin values, dropping any a setting no longer allows."""
     if not isinstance(raw, dict):
         return {}
     wanted = None if keys is None else frozenset(keys)
@@ -492,22 +457,12 @@ def merge_admin_values(global_values: Any, server_values: Any) -> dict[str, int]
 
 
 def resolve(admin: Mapping[str, int], local: Mapping[str, float]) -> dict[str, float]:
-    """Each local setting's effective value: an admin value when one is set.
-
-    ``local`` is the host's own value for every setting it applies — its
-    environment variable or the built-in default — and decides which keys are
-    returned. ``admin`` is expected to come from :func:`admin_values`.
-    """
+    """Each local setting's effective value: an admin value when one is set, else ``local``'s."""
     return {key: admin.get(key, value) for key, value in local.items()}
 
 
 def reported_values(raw: Any) -> dict[str, int | float] | None:
-    """A host's report of the values it uses, reduced to known, finite numbers.
-
-    ``None`` means the host sent no report at all, which is different from an
-    empty one. Integral floats become ints so a value an admin set reads back
-    as the same number.
-    """
+    """A host's report of its values, reduced to known, finite numbers; ``None`` without one."""
     if not isinstance(raw, dict):
         return None
     kept: dict[str, int | float] = {}
@@ -520,21 +475,3 @@ def reported_values(raw: Any) -> dict[str, int | float] | None:
             continue
         kept[key] = int(value) if float(value).is_integer() else float(value)
     return kept
-
-
-__all__ = [
-    "HOST_SETTINGS",
-    "HOST_SETTINGS_BY_KEY",
-    "MAX_RESIDENT_SLOTS",
-    "MAX_SETTINGS_KEYS",
-    "MIN_RESIDENT_SLOTS",
-    "RUNNER_SETTING_KEYS",
-    "SANDBOX_MANAGER_SETTING_KEYS",
-    "HostSetting",
-    "admin_values",
-    "default_values",
-    "merge_admin_values",
-    "reported_values",
-    "resolve",
-    "validate_admin_change",
-]

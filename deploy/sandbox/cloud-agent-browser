@@ -1,45 +1,33 @@
 #!/usr/bin/python3 -I
 """Managed headless Chromium for one sandbox (browser contract v1).
 
-One browser serves the whole sandbox: every member of the group (the chat
-and its Forks) shares it, its tabs and its sign-ins, as they share
-/workspace. It runs as its own user (``agent-browser``), which no member's
-turn-end reap scans, so it outlives the turn and the member that started it.
-
-The platform starts the service once per container start, as that user::
+Every member of the group shares it, its tabs and its sign-ins, as they share
+/workspace. It runs as its own user (``agent-browser``), so it outlives the
+turn and the member that started it. The platform starts the service once per
+container start, as that user::
 
     cloud-agent-browser service start
 
-It serves CDP on loopback straight away and starts Chromium only when the
-first client connects; with no client for the idle timeout Chromium stops
-again and the service waits for the next one. A member's commands:
+It serves CDP on loopback straight away, starts Chromium when the first client
+connects and stops it after the idle timeout. A member's commands:
 
 - ``start`` makes sure Chromium runs and prints a WebSocket URL that any CDP
-  client (Playwright's ``connectOverCDP``, Playwright MCP ``--cdp-endpoint``,
-  Chrome DevTools MCP ``--wsEndpoint``, Puppeteer ``browserWSEndpoint``) can
-  connect to. There is deliberately no HTTP discovery endpoint
+  client can connect to. There is no HTTP discovery endpoint
   (``/json/version``): clients resolve it against the server's root, which
   would drop the token from the path.
 - ``status``, ``stop`` (closes Chromium for every member; the profile stays)
-  and ``self-test`` do what they say.
+  and ``self-test``.
 
-Why a daemon in front of Chromium instead of ``--remote-debugging-port``:
-Chromium's own debug port has no authentication, and anything on the
-container's loopback could drive it. So Chromium speaks CDP only over
-``--remote-debugging-pipe`` to this process, which serves it on loopback
-behind a random path token. The token is in a file the service user owns and
-only the sandbox group can read.
+Chromium's own debug port has no authentication, so Chromium speaks CDP only
+over ``--remote-debugging-pipe`` to this process, which serves it behind a
+random path token that only the sandbox group can read.
 
-A pipe is a single CDP connection, but several tools may want the browser at
-once. Each client therefore gets its own browser-level session
-(``Target.attachToBrowserTarget``); its commands are sent on that session with
-ids rewritten into one space, and every reply and event is routed back to the
-client that owns the session it came from. A client never sees another
-client's sessions. ``Browser.close`` from a client ends only that client's
-connection: the browser belongs to the sandbox, not to one tool.
+Each client gets its own browser-level session on that one pipe
+(``Target.attachToBrowserTarget``): command ids are rewritten into one space,
+and replies and events go only to the client that owns their session.
+``Browser.close`` ends only that client's connection.
 
-It runs isolated (``-I``), like the other helpers in this image, and uses the
-standard library only.
+It runs isolated (``-I``) and uses the standard library only.
 """
 
 from __future__ import annotations
@@ -77,18 +65,11 @@ WORKSPACE = "/workspace"
 #: How long Chromium runs with no client before it stops. The service stays,
 #: and the next client gets a fresh Chromium on the same profile.
 DEFAULT_IDLE_S = 900.0
-#: How long one start waits for Chromium's first answer, counted from when it
-#: began: the sandbox probe and a fallback to --no-sandbox come out of it too.
-#: A first start on a cold, busy machine is slow: on 4-CPU CI runners Chromium
-#: was still starting at 30 s. A start that fails ends within this plus a
-#: STOP_TIMEOUT_S for the Chromium it stops last, and a client never waits for
-#: more than one start (:meth:`Daemon._ensure_browser`). A stop holds up the
-#: whole service, so a client that asks during one (the end of another start,
-#: a member's stop, an idle stop, a crash) waits for it first: at most this
-#: plus two STOP_TIMEOUT_S from when it asks, and the moment a killed Chromium
-#: takes to be reaped. The MCP gateway allows ``start`` more than that
-#: (BROWSER_START_TIMEOUT_S in cloud-agent-mcp), so a start that fails still
-#: says why.
+#: How long one start waits for Chromium's first answer, a fallback to
+#: --no-sandbox included. On cold 4-CPU CI runners Chromium was still starting
+#: at 30 s. A client waits at most this plus two STOP_TIMEOUT_S; the MCP gateway
+#: allows more (BROWSER_START_TIMEOUT_S in cloud-agent-mcp), so a start that
+#: fails still says why.
 READY_TIMEOUT_S = 60.0
 #: How long a Chromium that is told to stop has to exit before it is killed.
 STOP_TIMEOUT_S = 5.0
@@ -96,24 +77,19 @@ STOP_TIMEOUT_S = 5.0
 #: run to tens of megabytes; nothing legitimate comes near this.
 MAX_MESSAGE_BYTES = 128 * 1024 * 1024
 MAX_CLIENTS = 32
-#: What may wait to be written to one client. A client that stops reading is
-#: disconnected past this rather than buffered without bound, and never holds
-#: up another client's replies (:class:`Channel`).
+#: What may wait to be written to one client, which is disconnected past this
+#: (:class:`Channel`).
 MAX_CLIENT_BACKLOG = 2 * MAX_MESSAGE_BYTES
-#: How long a finished download waits for its client's courier to appear and
-#: to copy the file, before the client is told it was canceled.
+#: How long a finished download waits for its client's courier.
 COURIER_WAIT_S = 10.0
 HANDOFF_TIMEOUT_S = 120.0
 DOWNLOAD_COMMANDS = frozenset({"Browser.setDownloadBehavior", "Page.setDownloadBehavior"})
 MAX_REQUEST_HEAD = 16 * 1024
 
-#: Whether the managed browser may run without Chromium's own sandbox when the
-#: guest refuses unprivileged user namespaces (Docker's default seccomp profile
-#: does, under runc and Kata alike). Decided when the browser was added: the
-#: sandbox already runs unvetted repository code as its members, the container and the
-#: Kata VM are the boundary, and a page that escaped Chromium would hold only
-#: the service user, which can do less than a member. ``status`` reports which
-#: mode is in effect.
+#: Whether Chromium may run without its own sandbox when the guest refuses
+#: unprivileged user namespaces, as Docker's default seccomp profile does. The
+#: container and the Kata VM are the boundary, and a page that escaped Chromium
+#: would hold only the service user, which can do less than a member.
 ALLOW_UNSANDBOXED = True
 #: A D-Bus address no client can parse, so every bus call fails at once.
 NO_DBUS = "disabled:"
@@ -121,9 +97,7 @@ NO_DBUS = "disabled:"
 WEBSOCKET_GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 PR_SET_PDEATHSIG = 1
 
-# Flags every managed launch uses. Background networking, component updates,
-# crash upload and metrics are off for the same reason the agent CLIs'
-# telemetry is: nothing in a sandbox should phone home on its own.
+# Nothing in a sandbox should phone home on its own.
 CHROMIUM_FLAGS = (
     "--headless=new",
     "--remote-debugging-pipe",
@@ -156,10 +130,9 @@ INCIDENT_JOURNAL_BYTES = 256 * 1024
 def append_incident(path: str, kind: str, **fields: Any) -> None:
     """Append one incident for the host to collect; never raises.
 
-    The host reads this file as the ``agent`` group, from the last
-    ``(journal, seq)`` it holds (``cloud_agent_host.sandbox_incidents``). A
-    line carries no content: no stderr, no URL. The file is replaced whole, so
-    a reader never sees half a line.
+    The host (``cloud_agent_host.sandbox_incidents``) reads it as the ``agent``
+    group. A line carries no content: no stderr, no URL. Replaced whole, so no
+    reader sees half a line.
     """
     try:
         try:
@@ -289,8 +262,7 @@ def write_shared(path: str, data: str) -> None:
             os.close(fd)
         os.replace(tmp, path)
     except BaseException:
-        # A full disk fails the write. Left behind, this file would fail every
-        # later write's O_EXCL open, long after the disk had room again.
+        # Left behind, this file would fail every later O_EXCL open.
         with contextlib.suppress(OSError):
             os.unlink(tmp)
         raise
@@ -299,8 +271,7 @@ def write_shared(path: str, data: str) -> None:
 def log_line(message: str) -> None:
     """Add a line to the service's log, its stderr, if the disk takes it.
 
-    The log is in the state directory, beside the record, so a full disk
-    refuses both. Neither may keep a start from answering its clients.
+    A full disk must not keep a start from answering its clients.
     """
     with contextlib.suppress(OSError):
         print(f"cloud-agent-browser: {message}", file=sys.stderr, flush=True)
@@ -342,11 +313,7 @@ def read_trusted(path: str, owner: int) -> str | None:
 
 
 def ensure_artifacts(path: str) -> None:
-    """Create the shared artifacts directory and keep it out of Git.
-
-    Best effort: a workspace without Git, or one this member cannot write,
-    leaves the browser usable and the directory to the tool.
-    """
+    """Create the shared artifacts directory and keep it out of Git. Best effort."""
     old = os.umask(0o002)
     try:
         os.makedirs(path, exist_ok=True)
@@ -703,12 +670,9 @@ class Multiplexer:
 def probe_user_namespaces() -> bool:
     """Whether this guest lets an unprivileged process use a user namespace.
 
-    Creating one is not enough: under Ubuntu's AppArmor restriction
-    (``kernel.apparmor_restrict_unprivileged_userns``) ``unshare --user``
-    succeeds, but the namespace has no capabilities, and Chromium's sandbox
-    then aborts with "No usable sandbox". Mapping a user into it is what that
-    restriction refuses, so that is what is probed. A Chromium that still exits
-    sandboxed falls back too (:meth:`Daemon._start_browser`).
+    Creating one is not enough: under Ubuntu's AppArmor restriction it succeeds
+    without capabilities, and Chromium's sandbox then aborts. That restriction
+    refuses mapping a user into it, so probe that.
     """
     try:
         result = subprocess.run(
@@ -735,13 +699,9 @@ def chromium_argv(profile: str, *, sandboxed: bool) -> list[str]:
 def chromium_env(profile: str, environ: dict[str, str] | None = None) -> dict[str, str]:
     """The service's environment, with a home Chromium can write and no D-Bus.
 
-    Chromium's crash handler refuses to start without a writable home, and a
-    uid with no passwd entry gets ``/``. The profile's parent is the service's.
-
-    Headless Chromium needs nothing from D-Bus, but it still calls the session
-    and system buses while it starts, and waits on a bus that accepts a
-    connection without answering: past READY_TIMEOUT_S, so it never answers
-    either. An address it cannot parse fails each call at once.
+    Chromium's crash handler needs a writable home, and a uid with no passwd
+    entry gets ``/``. While it starts, Chromium waits on a D-Bus that accepts a
+    connection without answering; an address it cannot parse fails at once.
     """
     env = dict(os.environ if environ is None else environ)
     home = env.get("HOME", "")
@@ -755,10 +715,8 @@ def chromium_env(profile: str, environ: dict[str, str] | None = None) -> dict[st
 def _child_setup(read_fd: int, write_fd: int) -> None:
     """In the forked child: CDP pipe on fds 3/4, die with the daemon.
 
-    The launch uses ``close_fds=False``: every descriptor Python opened is
-    close-on-exec already (PEP 446), so only these two and stdio survive the
-    exec. Both ends are first moved above 9, so placing one cannot overwrite
-    the other when either already sits on 3 or 4.
+    Both ends are first moved above 9, so placing one cannot overwrite the
+    other.
     """
     with contextlib.suppress(Exception):
         ctypes.CDLL(None, use_errno=True).prctl(PR_SET_PDEATHSIG, signal.SIGKILL)
@@ -771,11 +729,9 @@ def _child_setup(read_fd: int, write_fd: int) -> None:
 class Channel:
     """One client's outbound frames, written by a task of its own.
 
-    The browser's pipe is read by one loop for every client, so that loop must
-    never wait for any client's socket: a client that stops reading an 8 MiB
-    screenshot would otherwise hold every other client's replies until it
-    reads again. Frames queue here instead; a client whose queue passes
-    ``MAX_CLIENT_BACKLOG`` is disconnected.
+    One loop reads the browser's pipe for every client, so it must never wait
+    for any client's socket. A client whose queue passes ``MAX_CLIENT_BACKLOG``
+    is disconnected.
     """
 
     def __init__(self, socket: WebSocket) -> None:
@@ -847,8 +803,7 @@ class Peer:
     #: Each download's suggested file name, by guid.
     names: dict[str, str] = field(default_factory=dict)
     #: Each hand-off's outcome, "completed" or "canceled", by guid. A client
-    #: with several sessions hears of one download once per session, and every
-    #: copy of the event must wait for, and report, the one hand-off.
+    #: with several sessions hears of one download once per session.
     handoffs: dict[str, asyncio.Future[str]] = field(default_factory=dict)
 
 
@@ -1008,14 +963,9 @@ class Daemon:
         if message.get("id") == self._version_id and ready is not None and not ready.done():
             ready.set_result(message)
 
-    # -- downloads across users ---------------------------------------------
-    #
-    # A client names a directory of its own for downloads; Playwright makes
-    # one 0700 in its own temporary directory. Chromium runs as the service's
-    # user and cannot write there, so the download is sent to a staging
-    # directory of the service's instead, and when it finishes, the client's
-    # UID's courier copies it to where the client looks for it, before the
-    # client hears that it finished.
+    # Chromium runs as the service's user and cannot write to a client's 0700
+    # download directory, so downloads are staged here and the client's courier
+    # copies each one before the client hears that it finished.
 
     def _rewrite(self, client: Client, message: dict[str, Any]) -> dict[str, Any]:
         if message.get("method") not in DOWNLOAD_COMMANDS:
@@ -1173,8 +1123,8 @@ class Daemon:
                 close_fds=False,
             )
         except BaseException as exc:
-            # Whatever failed: a preexec_fn that fails raises SubprocessError,
-            # and each start a client retries would leak two more descriptors.
+            # A preexec_fn that fails raises SubprocessError, and each retry
+            # would leak two descriptors.
             os.close(to_chrome_w)
             os.close(from_chrome_r)
             if isinstance(exc, OSError):
@@ -1195,8 +1145,7 @@ class Daemon:
         return reader
 
     async def _pump_browser(self, reader: asyncio.StreamReader, mux: Multiplexer) -> None:
-        # Never waits on a client: each one's frames are written by its own
-        # Channel. Reading on is what keeps every other client's replies moving.
+        # Never waits on a client: each has its own Channel.
         try:
             while True:
                 raw = await reader.readuntil(b"\0")
@@ -1210,8 +1159,7 @@ class Daemon:
             pass
         finally:
             if asyncio.current_task() is self.pump:
-                # Only an exit nobody asked for ends the pump on its own: a
-                # stop or an idle stop cancels it first.
+                # An exit nobody asked for; a stop cancels the pump first.
                 self.pump = None
                 process = self.chromium
                 self._close_browser("chromium exited")
@@ -1239,7 +1187,6 @@ class Daemon:
         if ready.done() and "result" in ready.result():
             return
         if pump.done() and not pump.cancelled():
-            # Only Chromium closing its pipe ends the pump on its own; a stop cancels it.
             raise ChromiumExited(f"Chromium exited before it answered; see {self.paths.log}")
         if not ready.done():
             raise BrowserError(
@@ -1250,11 +1197,8 @@ class Daemon:
     async def _ensure_browser(self) -> bool:
         """Start Chromium unless it runs; False (and the reason logged) if it cannot.
 
-        One start at a time. A client that asks while one is under way takes
-        that start's outcome, and does not start another after it fails, so
-        no client waits for more than one start (READY_TIMEOUT_S says how
-        long). Nor does it join a run that a stop or a crash ended before the
-        client resumed.
+        One start at a time, whose outcome every client that asks meanwhile
+        takes, so no client waits for more than one.
         """
         if self._starting is None:
             if self.browser_running:
@@ -1266,9 +1210,8 @@ class Daemon:
     async def _start_browser(self) -> bool:
         """One start: Chromium answering within READY_TIMEOUT_S, sandboxed if it can be.
 
-        The log and the record are best effort here. Both are in the state
-        directory, and a full disk must neither stop a Chromium that answered
-        nor keep the reason from the clients of one that did not.
+        The log and the record are best effort: a full disk must not stop a
+        Chromium that answered.
         """
         loop = asyncio.get_running_loop()
         began = loop.time()
@@ -1280,20 +1223,15 @@ class Daemon:
             except ChromiumExited:
                 if not (self.sandboxed and ALLOW_UNSANDBOXED):
                     raise
-                # The probe can pass where the sandbox still cannot work:
-                # Chromium aborts with "No usable sandbox" under some
-                # namespace policies. Fall back once, for this service, in
-                # what is left of this start's time. Only an exit says
-                # that; a Chromium that is slow is as slow without one.
+                # The probe can pass where Chromium still aborts with "No usable
+                # sandbox". Fall back once, in what is left of this start's
+                # time.
                 self._close_browser(None)
                 self.sandboxed = False
                 left = deadline - loop.time()
                 if left <= 0:
-                    # Its stop took the rest. One launched now would only be
-                    # stopped at once, a second stop past the deadline for the
-                    # clients to wait for. With time left, however little, one
-                    # is launched: stopped at the deadline, that is the start's
-                    # one stop past it.
+                    # No time left: a Chromium launched now would only be stopped,
+                    # past the deadline its clients wait for.
                     log_line(
                         "Chromium could not start sandboxed (see the log above); no time "
                         "is left to start it with --no-sandbox, so the next start will"
@@ -1323,10 +1261,9 @@ class Daemon:
         except Exception as exc:
             reason = str(exc)
             if not isinstance(exc, BrowserError):
-                # Not a failure a start foresees: no file descriptor left for
-                # the pipe, a preexec_fn that failed. The log gets its
-                # traceback, and every client waiting on this start a reason.
-                # Let through, it would leave their connections open on 3.11.
+                # No descriptor left, say, or a preexec_fn that failed. Log it
+                # and give every waiting client a reason; let through, it would
+                # leave their connections open on 3.11.
                 with contextlib.suppress(OSError):  # the log may be full
                     traceback.print_exc()
                 reason = f"cannot start Chromium: {type(exc).__name__}: {exc}; see {self.paths.log}"
@@ -1461,8 +1398,8 @@ class Daemon:
                 if not isinstance(message, dict):
                     break
                 mux.from_client(client, message)
-                # Backpressure toward the browser is shared and fair: every
-                # client waits for the one pipe. Never for another client.
+                # Backpressure from the one pipe is shared; no client waits for
+                # another.
                 if browser_writer is not None and not browser_writer.is_closing():
                     with contextlib.suppress(ConnectionError):
                         await browser_writer.drain()
@@ -1522,8 +1459,7 @@ class Daemon:
             os.makedirs(self.paths.downloads, mode=0o750, exist_ok=True)
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(self.paths.courier_socket)
-            # Group members connect to hand downloads over; the kernel says who.
-            # Without it the browser still serves; only cross-user downloads stop.
+            # Without it only cross-user downloads stop.
             try:
                 couriers = await asyncio.start_unix_server(
                     self._accept_courier, self.paths.courier_socket
@@ -1771,17 +1707,10 @@ def start(paths: Paths) -> dict[str, Any]:
     return status(paths)
 
 
-# -- the courier: downloads, handed from the service's user to a member's ------
-#
-# Chromium writes a download as the service's user, which cannot write into a
-# client's own private directory (Playwright's is 0700 in the client's
-# temporary directory). The service stages it in its own directory, readable
-# by the sandbox group, and asks the client's UID's courier, a process of
-# that UID, to copy it to the file the client will read. The courier trusts
-# the service only so far: it copies a regular file the service user owns
-# from the service's staging directory, into a directory this UID owns,
-# under a name no file has yet. A compromised browser can make it add a new
-# file to one of this UID's directories, and nothing else.
+# The courier copies a finished download, as the client's own UID, to where the
+# client looks for it. It trusts the service only so far: a regular file the
+# service user owns, from its staging directory, into a directory this UID owns,
+# under a name no file has yet.
 
 
 def _courier_lock(environ: dict[str, str] | None = None) -> str:
@@ -2013,9 +1942,7 @@ _DOWNLOAD_SCRIPT = (
 async def _download_check(client: CdpClient, session: str) -> None:
     """A download into a directory only the caller can write, as Playwright makes one.
 
-    Run by a member, Chromium (the service's user) cannot write there, so this
-    is the courier's hand-off end to end; run by the service's user, it is a
-    plain download.
+    Run by a member, this is the courier's hand-off end to end.
     """
     target = tempfile.mkdtemp(prefix="cloud-agent-browser-download-")
     try:
@@ -2117,11 +2044,10 @@ def main(argv: list[str]) -> int:
     try:
         if command == "_serve":
             ready_fd = int(argv[2])
-            # Chromium must not hold the starting command's pipe open: a
-            # service that died before answering has to read as EOF there.
+            # Or a service that died early would never read as EOF there.
             os.set_inheritable(ready_fd, False)
-            # Downloads land in the shared artifacts directory, where every
-            # member reads and removes them; the profile is 0700 regardless.
+            # Every member reads and removes downloads; the profile is 0700
+            # regardless.
             os.umask(0o007)
             daemon = Daemon(paths, idle_s=float(argv[3]), ready_fd=ready_fd)
             return asyncio.run(daemon.run())

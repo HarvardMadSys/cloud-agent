@@ -28,9 +28,8 @@ compose() {
 }
 
 configure_browser_urls() {
-  # Derive from the effective port on every invocation: explicit shell values
-  # win, while the URLs .env.local holds cannot point a second stack back at
-  # the first one's port.
+  # On every invocation: explicit shell values win, and the URLs in .env.local
+  # cannot point a second stack at the first one's port.
   edge_port=$(local_edge_port)
   AGENT_WEB_BASE_URL=${AGENT_WEB_BASE_URL:-http://127.0.0.1:${edge_port}}
   AGENT_PUBLIC_API_URL=${AGENT_PUBLIC_API_URL:-http://127.0.0.1:${edge_port}/api}
@@ -75,8 +74,8 @@ local_deployment_sha() {
   deployment_sha=$(env_file_value AGENT_DEPLOYMENT_SHA)
   case "$deployment_sha" in
     '' | unknown)
-      # Host bundles accept only an exact reviewed commit or the explicit
-      # development sentinel; never mislabel dirty local source as HEAD.
+      # Host bundles accept an exact commit or this sentinel; never mislabel
+      # dirty local source as HEAD.
       printf '%s\n' unknown
       ;;
     *)
@@ -106,12 +105,10 @@ local_relay_network() {
 }
 
 local_default_dns_server() {
-  # The resolver this Docker engine already hands an ordinary container, which
-  # is by construction one a container can reach: Colima's VM forwarder,
-  # Docker Desktop's, or a Linux host's upstream behind systemd-resolved. A
-  # loopback or IPv6 answer is not one a sandbox can use, and no answer at all
+  # The resolver this Docker engine gives an ordinary container, so one a
+  # sandbox can reach. A loopback or IPv6 answer is unusable, and no answer
   # falls back to a public resolver. The image is the stack's own pinned
-  # Postgres, which this stack pulls anyway.
+  # Postgres.
   detected=$(docker run --rm --network bridge --entrypoint awk \
     postgres:16.16-alpine@sha256:0adbf25a9e96d38823bb813f3ac0ed41fadb665c88f1df7fe6dbfb060cbdc106 \
     '/^nameserver [0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$/ && $2 !~ /^127[.]/ { print $2; exit }' \
@@ -120,8 +117,7 @@ local_default_dns_server() {
 }
 
 append_dns_server_if_missing() {
-  # Detected once and written down, so it is visible, editable, and not a
-  # container start on every invocation.
+  # Written down, so it is visible, editable, and detected once.
   if ! grep -q '^LOCAL_EGRESS_DNS_SERVER=' "$ENV_FILE"; then
     append_env_if_missing LOCAL_EGRESS_DNS_SERVER "$(local_default_dns_server)"
   fi
@@ -330,8 +326,8 @@ wait_ready() {
   base_url=$(local_base_url)
   expected_project=$(local_project_name)
   attempts=0
-  # The edge's published port names this project, so another stack answering
-  # on the same port is not mistaken for this one.
+  # The published port names this project, so another stack on the same port is
+  # not mistaken for this one.
   until [ "$(compose port local-edge 8088 2>/dev/null)" = "127.0.0.1:$(local_edge_port)" ] \
     && curl --fail --silent --show-error "$base_url/api/healthz" >/dev/null; do
     attempts=$((attempts + 1))

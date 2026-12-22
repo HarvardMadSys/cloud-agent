@@ -1,29 +1,15 @@
 """Bring your own subscription: an agent running on its owner's own vendor sign-in.
 
-An owner may run an agent on a subscription they hold with that agent's vendor
-(a Claude plan for Claude Code, a ChatGPT plan for Codex) instead of on a model
-connection. The owner signs in with the vendor's own, unmodified CLI, inside
-the chat's sandbox, by running that CLI's own login command in a terminal the
-platform only relays. The login the CLI stores is kept on that chat member's
-own tmpfs, never in the sandbox's disk, so no checkpoint, archive, deletion
-backup or Fork copy carries it out of the sandbox; it lasts while the sandbox
-runs, and the owner signs in again after it stops. A turn on a subscription
-starts the CLI with no platform key, no Base URL, no relay and no meter, and
-the CLI reaches its vendor with the login it holds.
+The owner signs in with the vendor's own, unmodified CLI in a terminal the
+platform only relays. The login stays on the member's tmpfs, so no checkpoint,
+archive, backup or Fork copy carries it out of the sandbox, and only the one
+file of an agent whose vendor allows it is ever kept
+(``cloud_agent_shared.kept_logins``). A turn on a subscription starts the CLI
+with no platform key, Base URL, relay or meter.
 
-A deployment offers it per agent, off by default: each vendor's terms decide
-whether a hosted service may (see "Bring your own subscription" in
-``docs/developer/operations.md``). Where it also keeps an agent's sign-in
-(``cloud_agent_shared.kept_logins``), the one file the CLI keeps its login in
-is copied out at the end of a turn, stored encrypted by the control plane, and
-put in the owner's next chat before its CLI starts. Never for an agent whose
-vendor forbids it (``SubscriptionVendor.kept_login_file`` is ``None``);
-otherwise Cloud Agent never reads, copies or forwards the login.
-
-A turn names a subscription the way it names a connection, in
-``model_connection_id``: ``sub_`` and the agent (``sub_claude-code``). It is
-never a connection. No row stands behind it, and its one revision is
-:data:`SUBSCRIPTION_REVISION`.
+A turn names a subscription in ``model_connection_id`` as ``sub_`` and the
+agent (``sub_claude-code``); no connection row stands behind it. See "Bring
+your own subscription" in ``docs/developer/operations.md``.
 """
 
 from __future__ import annotations
@@ -31,85 +17,54 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-#: What a turn's ``model_connection_id`` holds when it runs on a subscription.
 SUBSCRIPTION_PREFIX = "sub_"
 SUBSCRIPTION_SOURCE_ID = re.compile(r"sub_[a-z][a-z0-9-]{0,31}")
-#: A subscription has no credential revision: what it runs on is in the
-#: member's own home, which the control plane never sees change.
+#: Fixed: the control plane never sees the login change.
 SUBSCRIPTION_REVISION = 1
-#: Why a turn on a subscription could not start: its member is not signed in.
-#: The host ends the turn with it, and the web app offers sign-in.
+#: Why a turn could not start: its member is not signed in. The web app then offers sign-in.
 SIGN_IN_REQUIRED = "subscription_sign_in_required"
 
 
 @dataclass(frozen=True)
 class SubscriptionVendor:
-    """How one agent's CLI signs in to its vendor, and where it keeps the login.
-
-    ``login`` and ``status`` follow the CLI's binary. ``home_env`` is the
-    variable the platform already points at the member's private provider
-    home: on the sandbox's disk, so everything in it can leave the sandbox in
-    a checkpoint. The login (``credential_files``) is kept on the member's
-    tmpfs instead, one of three ways. With ``login_dir_env``, the CLI keeps
-    its login in the directory that variable names; with ``login_file_env``,
-    in the file that variable names (the first of ``credential_files``, in
-    the member's login directory). Either way a copy found in the home is
-    removed. With neither, each of ``credential_files`` in the home is a
-    symbolic link into that tmpfs, which only works for a CLI that writes the
-    file in place rather than renaming a new one over it. ``login_dir_flag``
-    is for a CLI that keeps its login among the rest of its state, in the
-    directory a flag of its own names: its launch and its sign-in are both
-    given that flag with the login dir, so all of that state is on the tmpfs,
-    but for ``session_dirs``. Each of those, a path in the login dir, is a
-    symbolic link to the same path in the home, so the sessions kept there
-    outlive the sandbox as every other agent's do. ``clear_env`` lists
-    every variable that would make the CLI use something other than that
-    login: a subscription launch sets none of them.
-
-    ``status`` is empty for a CLI with no status command of its own; its live
-    protocol says instead, when its session starts, that nobody is signed in.
-    ``protocol`` is the platform's name for the API the CLI calls at its
-    vendor: bookkeeping only, since nothing relays or translates it.
-    ``cli_env`` is what every command of the CLI runs with on a subscription,
-    its launch and its sign-in alike: the vendor's own lock to the sign-in, and
-    whatever keeps the pinned CLI from replacing itself.
-
-    ``model_efforts`` names, per model id, the reasoning levels the vendor
-    documents for an agent that sets one apart from the model id (in the
-    session's own thinking-level option), in the platform's names, weakest
-    first. A model it does not name runs at Auto only: no level is read from
-    an id.
-
-    ``kept_login_file`` is the one file, relative to the member's login dir,
-    that holds the CLI's login and nothing else of its state, for an agent
-    whose sign-in a deployment may keep across its owner's chats
-    (``cloud_agent_shared.kept_logins``). Only that file is ever kept: the
-    rest of the CLI's state can name another endpoint or a command to run,
-    and a chat's agent can write it. ``None`` for an agent whose vendor
-    forbids a platform storing or relaying its sign-in.
-    """
+    """How one agent's CLI signs in to its vendor, and where it keeps the login."""
 
     runtime: str
-    #: The agent, and the account the owner signs in with, as people name them.
+    #: The account the owner signs in with, and the agent, as people name them.
     agent: str
     account: str
     #: Where the CLI sends its requests on a sign-in; never configured.
     origin: str
+    #: Arguments after the CLI's binary; no ``status`` when it has no such command.
     login: tuple[str, ...]
     status: tuple[str, ...]
+    #: Names the member's provider home, whose contents can leave the sandbox in a checkpoint.
     home_env: str
+    #: Login files kept on the member's tmpfs instead. Without ``login_dir_env``
+    #: or ``login_file_env``, each is a link from the home into it, which holds
+    #: only for a CLI that writes the file in place.
     credential_files: tuple[str, ...]
+    #: Names the directory the CLI keeps its login in.
     login_dir_env: str | None
+    #: Every variable that would make the CLI use something other than the login.
     clear_env: tuple[str, ...]
-    #: The model ids an owner is offered until their signed-in CLI lists those
-    #: their plan offers (``cloud_agent_shared.subscription_models``).
+    #: Offered until the owner's signed-in CLI lists those their plan has.
     default_models: tuple[str, ...]
+    #: The API the CLI calls at its vendor: bookkeeping, since nothing relays it.
     protocol: str
+    #: Names the file the CLI keeps its login in, the first of ``credential_files``.
     login_file_env: str | None = None
+    #: Set for every command of the CLI on a subscription, its sign-in included.
     cli_env: tuple[tuple[str, str], ...] = ()
+    #: Names the directory of all the CLI's state, for one that mixes its login into it.
     login_dir_flag: str | None = None
+    #: Paths in that directory linked into the home, so sessions outlive the sandbox.
     session_dirs: tuple[str, ...] = ()
+    #: Reasoning levels the vendor documents per model id, weakest first.
     model_efforts: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    #: The one file, relative to the login dir, that may be kept across the
+    #: owner's chats; ``None`` where the vendor forbids a platform storing it.
+    #: Never more: the rest of the CLI's state can name an endpoint or a command.
     kept_login_file: str | None = None
 
     def efforts(self, model: str) -> tuple[str, ...]:
@@ -122,19 +77,15 @@ CLAUDE_SUBSCRIPTION = SubscriptionVendor(
     agent="Claude Code",
     account="Claude",
     origin="https://api.anthropic.com",
-    # The pasted-code flow: the CLI prints a URL, the owner signs in at
-    # claude.ai and pastes the code it shows back into the same terminal.
+    # The CLI prints a URL; the owner pastes back the code claude.ai shows.
     login=("auth", "login", "--claudeai"),
     status=("auth", "status"),
     home_env="CLAUDE_CONFIG_DIR",
     credential_files=(".credentials.json",),
-    # Claude Code writes its login to a new file it renames over the old one,
-    # so a link would be replaced; it reads this variable before
-    # CLAUDE_CONFIG_DIR to choose where the login lives (2.1.220).
+    # Claude Code renames a new login file over the old one, which would replace a link (2.1.220).
     login_dir_env="CLAUDE_SECURESTORAGE_CONFIG_DIR",
-    # Anything here outranks the stored login (an API key, a token, a cloud
-    # provider), sends it to another host, or picks a model the plan may
-    # not offer.
+    # Anything here outranks the stored login, sends it to another host, or picks a model the plan
+    # may not offer.
     clear_env=(
         "ANTHROPIC_API_KEY",
         "ANTHROPIC_AUTH_TOKEN",
@@ -147,10 +98,7 @@ CLAUDE_SUBSCRIPTION = SubscriptionVendor(
         "CLAUDE_CODE_USE_VERTEX",
         "CLAUDE_CODE_USE_FOUNDRY",
     ),
-    # The CLI's own aliases, which follow the newest model of each family:
-    # Opus 5.5, Fable 5.2, Sonnet 5.5 and Haiku 5.5 on Claude Code 2.1.321 or
-    # later, the image's 2.1.337 included (Anthropic's model configuration
-    # docs, 2026-12-06).
+    # The CLI's own aliases for the newest model of each family.
     default_models=("opus", "fable", "sonnet", "haiku"),
     protocol="anthropic_messages",
 )
@@ -159,49 +107,34 @@ CODEX_SUBSCRIPTION = SubscriptionVendor(
     agent="Codex",
     account="ChatGPT",
     origin="https://chatgpt.com",
-    # The device-code flow: the CLI prints a URL and a one-time code, the
-    # owner enters the code at that URL, and the CLI finishes by itself.
+    # The CLI prints a URL and a one-time code, and finishes by itself.
     login=("login", "--device-auth"),
     status=("login", "status"),
     home_env="CODEX_HOME",
     credential_files=("auth.json",),
-    # Codex opens auth.json in place to write it (0.145.0), so a link into the
-    # member's tmpfs keeps the login there.
+    # Codex writes auth.json in place (0.145.0), so a link into the member's tmpfs holds.
     login_dir_env=None,
     clear_env=("CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_API_KEY", "OPENAI_BASE_URL"),
-    # OpenAI's newest Codex models for a ChatGPT sign-in, in the picker order
-    # of the image's Codex 0.174.0 (2026-12-06). GPT-6.2's catalog entry
-    # names 0.166.0 as its minimum, and a ChatGPT sign-in no longer runs
-    # the GPT-5.x models (GPT-5.5 retired on 2026-10-14; GPT-5.6 Sol and
-    # Terra left the picker on 2026-12-02).
+    # A ChatGPT sign-in's newest Codex models, in the picker order of Codex 0.174.0 (2026-12-06).
     default_models=("gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna"),
     protocol="responses",
-    # The file the link in the home points at: tokens and account id only.
     kept_login_file="auth.json",
 )
 GROK_SUBSCRIPTION = SubscriptionVendor(
     runtime="grok",
     agent="Grok Build",
     account="Grok",
-    # Where the CLI sends a signed-in account's requests (its installer's
-    # default chat proxy).
+    # Its installer's default chat proxy.
     origin="https://cli-chat-proxy.grok.com",
-    # The device-code flow: the CLI prints a URL and a code, the owner enters
-    # the code there, and the CLI finishes by itself.
     login=("login", "--device-auth"),
-    # Grok Build has no status command: its ACP session answers session/new
-    # with "Authentication required" when nobody is signed in.
+    # Its ACP session answers session/new with "Authentication required" when nobody is signed in.
     status=(),
     home_env="GROK_HOME",
     credential_files=("auth.json",),
     login_dir_env=None,
-    # Grok Build reads and writes its login at the file this names, through a
-    # temporary file beside it and a rename (1.0.92), so that file is put in
-    # the member's login directory on tmpfs.
+    # It renames a new login file over the one this names (1.0.92).
     login_file_env="GROK_AUTH_PATH",
-    # A key, a token, a proxy, an enterprise identity provider or a login
-    # helper would each be used instead of, or alongside, the owner's sign-in
-    # (1.0.92's own list of credential variables included).
+    # Each would be used instead of, or alongside, the owner's sign-in (1.0.92's own list).
     clear_env=(
         "XAI_API_KEY",
         "GROK_AUTH",
@@ -214,43 +147,28 @@ GROK_SUBSCRIPTION = SubscriptionVendor(
         "GROK_OIDC_CLIENT_ID",
         "GROK_AUTH_PROVIDER_COMMAND",
     ),
-    # Grok Build's own lock: it refuses an API key, whatever its config says,
-    # so only a grok.com sign-in runs it; and the image pins its release.
+    # Grok Build refuses an API key under this lock, whatever its config says.
     cli_env=(("GROK_DISABLE_API_KEY_AUTH", "1"), ("GROK_DISABLE_AUTOUPDATER", "1")),
-    # Grok Build's own models on a Grok plan, newest first (xAI's docs,
-    # 2026-12-06): Grok 4.7 has been its default since 1.0.40. The CLI lists
-    # the models the account's plan offers, from xAI's server.
+    # Newest first (xAI's docs, 2026-12-06).
     default_models=("grok-4.7", "grok-4.6", "grok-4.5"),
     protocol="chat_completions",
-    # The file ``GROK_AUTH_PATH`` names; the rest of the home stays per chat.
     kept_login_file="auth.json",
 )
 MUSE_SUBSCRIPTION = SubscriptionVendor(
     runtime="muse",
     agent="Muse Code",
     account="Meta",
-    # Where the CLI sends a signed-in account's requests (its Meta provider's
-    # default).
+    # Its Meta provider's default.
     origin="https://api.meta.ai",
-    # The device-code flow: the CLI prints a URL and a code, the owner approves
-    # the code in their browser, and the CLI finishes by itself.
     login=("login",),
-    # Muse Code has no status command (``muse auth`` only stores API keys):
-    # its ACP session answers session/new with "log in to Muse before opening
-    # a session" when nobody is signed in.
+    # ``muse auth`` only stores API keys; its ACP session says when nobody is signed in.
     status=(),
-    # The chat's own Muse data home on the sandbox's disk, where its sessions
-    # are kept.
     home_env="XDG_DATA_HOME",
-    # Muse Code keeps all of its configuration, its login included, under
-    # ``$XDG_CONFIG_HOME/muse`` (1.4.25), so that variable names the member's
-    # login dir itself, and no file of the login is ever in the data home.
+    # Its whole configuration, login included, is under ``$XDG_CONFIG_HOME/muse`` (1.4.25), so that
+    # variable names the login dir and nothing is linked.
     credential_files=(),
     login_dir_env="XDG_CONFIG_HOME",
-    # An API key, extra headers, another routing or backend lane, flags that
-    # change either, another provider's key or endpoint, or the CLI's own
-    # internal overrides would each be used instead of, or alongside, the
-    # owner's sign-in (1.4.25's own list of variables).
+    # Each would be used instead of, or alongside, the owner's sign-in (1.4.25's own list).
     clear_env=(
         "META_API_KEY",
         "MUSE_CUSTOM_HEADERS",
@@ -269,15 +187,11 @@ MUSE_SUBSCRIPTION = SubscriptionVendor(
         "TBH_EVAL_APPEND_SYSTEM_PROMPT_FILE",
         "TBH_EVAL_APPEND_DEVELOPER_PROMPT_FILE",
     ),
-    # Meta's newest Muse Code models (2026-12-06): Wonder on every plan,
-    # Wonder Full on the Power and Maximum plans, Spark 1.3, and the small
-    # Ember. The CLI takes any id and runs what the account's catalog serves.
+    # Meta's newest Muse Code models (2026-12-06).
     default_models=("muse-wonder-1.0", "muse-wonder-full-1.0", "muse-spark-1.3", "muse-ember-1.0"),
-    # Bookkeeping only: Meta's API is closest to chat completions.
+    # Closest to Meta's own API.
     protocol="chat_completions",
-    # Its login alone (1.4.25's strings): never its ``settings.json``, whose
-    # endpoint settings can redirect its requests or run a bearer command, nor
-    # its skills.
+    # Never its ``settings.json``, which can redirect its requests or run a bearer command.
     kept_login_file="muse/auth.json",
 )
 
@@ -285,43 +199,27 @@ ANTIGRAVITY_SUBSCRIPTION = SubscriptionVendor(
     runtime="antigravity",
     agent="Antigravity",
     account="Google",
-    # Where the CLI sends a signed-in account's requests (Google's Cloud Code
-    # API, its default endpoint).
+    # Google's Cloud Code API, its default endpoint.
     origin="https://cloudcode-pa.googleapis.com",
-    # Google's sign-in for a terminal: the CLI prints a URL, the owner signs in
-    # with Google in their browser and pastes the authorization code it shows
-    # back into the terminal, and the CLI exits.
+    # The CLI prints a URL; the owner pastes back the authorization code Google shows.
     login=("acp", "--login"),
-    # Antigravity has no status command: its ACP session answers session/new
-    # with "Authentication required" when nobody is signed in (1.5.25).
+    # Its ACP session says when nobody is signed in (1.5.25).
     status=(),
-    # The chat's own data home on the sandbox's disk, where its conversations
-    # are kept (``session_dirs``). Antigravity itself reads no such variable.
+    # Only where ``session_dirs`` point; Antigravity reads no such variable.
     home_env="XDG_DATA_HOME",
-    # With no keyring to reach, Antigravity keeps its login in files: its
-    # OAuth token (``antigravity-cli/antigravity-oauth-token``) beside its
-    # settings, auth state and conversations, in the directory its own
-    # ``--gemini-dir`` names, which it writes by renaming new files over old
-    # ones; and its secret store under Go's user config directory
-    # (``$XDG_CONFIG_HOME/antigravity``) (1.5.25). Both name the member's
-    # login dir, so the token is on tmpfs however it is written.
+    # With no keyring, its token is in the ``--gemini-dir`` directory and its secret store under
+    # ``$XDG_CONFIG_HOME/antigravity`` (1.5.25); both name the login dir.
     credential_files=(),
     login_dir_env="XDG_CONFIG_HOME",
     login_dir_flag="--gemini-dir",
-    # Its conversations, their artifacts and their implicit context: what a
-    # later process of the same chat resumes from. Never its token, its
-    # settings or its index of conversations, which stay on tmpfs.
+    # What a later process of the chat resumes from; never its token, settings or index.
     session_dirs=(
         "antigravity-cli/conversations",
         "antigravity-cli/brain",
         "antigravity-cli/implicit",
     ),
-    # An API key or token, Application Default Credentials or a service
-    # account, another Google project, endpoint, account or sign-in mode, a
-    # gateway, proxy or CA, an already running language server, or a keyring
-    # would each be used instead of, or alongside, the owner's sign-in; and
-    # another state directory could keep the login off the tmpfs (1.5.25's
-    # own variables, read from its binary).
+    # Each would be used instead of, or alongside, the owner's sign-in, or could move the login off
+    # the tmpfs (1.5.25's own variables, read from its binary).
     clear_env=(
         "GEMINI_API_KEY",
         "GOOGLE_API_KEY",
@@ -372,23 +270,17 @@ ANTIGRAVITY_SUBSCRIPTION = SubscriptionVendor(
         "ANTIGRAVITY_CSRF_TOKEN",
         "DBUS_SESSION_BUS_ADDRESS",
     ),
-    # The release is pinned here: Antigravity must not replace itself.
     cli_env=(("AGY_CLI_DISABLE_AUTO_UPDATE", "true"),),
-    # Antigravity's newest models, by their own ids, without a thinking level
-    # (Google's model docs, 2026-12-06): Gemini 4 Neon and Carbon on Google AI
-    # Pro and Ultra, and Hydrogen on every plan. Its ACP session offers the
-    # model and the thinking level as two options, and Claude models only to
-    # the IDEs Google names (its ACP guide), so none is listed here.
+    # Google's model docs, 2026-12-06. Its ACP session offers Claude models only to the IDEs Google
+    # names, so none is listed.
     default_models=("gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen"),
-    # The thinking levels Google documents for each (its model docs,
-    # 2026-12-06): Low, Medium (its default) and High, and Extra (``xhigh``,
-    # as its CLI names it) on Neon and Hydrogen.
+    # The levels Google documents for each (2026-12-06).
     model_efforts=(
         ("gemini-4-neon", ("low", "medium", "high", "xhigh")),
         ("gemini-4-carbon", ("low", "medium", "high")),
         ("gemini-4-hydrogen", ("low", "medium", "high", "xhigh")),
     ),
-    # Bookkeeping only: Google's API is closest to chat completions.
+    # Closest to Google's own API.
     protocol="chat_completions",
 )
 
@@ -416,11 +308,7 @@ def is_subscription_source(value: object) -> bool:
 
 
 def subscription_runtime(value: object) -> str | None:
-    """The runtime a subscription source id names, or ``None`` for anything else.
-
-    Only a runtime that has a vendor here: ``sub_opencode`` has the shape and
-    names nothing.
-    """
+    """The runtime a subscription source id names, or ``None`` for anything else."""
     if not is_subscription_source(value):
         return None
     runtime = str(value).removeprefix(SUBSCRIPTION_PREFIX)
@@ -430,22 +318,3 @@ def subscription_runtime(value: object) -> str | None:
 def subscription_vendor(runtime: str) -> SubscriptionVendor | None:
     """The vendor ``runtime``'s CLI signs in to, or ``None`` when it has none."""
     return SUBSCRIPTION_VENDORS.get(runtime)
-
-
-__all__ = [
-    "ANTIGRAVITY_SUBSCRIPTION",
-    "CLAUDE_SUBSCRIPTION",
-    "CODEX_SUBSCRIPTION",
-    "GROK_SUBSCRIPTION",
-    "MUSE_SUBSCRIPTION",
-    "SIGN_IN_REQUIRED",
-    "SUBSCRIPTION_PREFIX",
-    "SUBSCRIPTION_REVISION",
-    "SUBSCRIPTION_SOURCE_ID",
-    "SUBSCRIPTION_VENDORS",
-    "SubscriptionVendor",
-    "is_subscription_source",
-    "subscription_runtime",
-    "subscription_source_id",
-    "subscription_vendor",
-]

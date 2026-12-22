@@ -1,39 +1,17 @@
 #!/usr/bin/env bash
 #
-# Install one agent CLI at every version this image offers, and put the default
-# on PATH.
+# Install one agent CLI at every version this image offers, and put the first,
+# the default, on PATH.
 #
 #   install-runtimes.sh <runtime-id> <npm-package> <binary> <versions-csv>
 #
 # Grok Build is not on npm: its second argument is the base URL of xAI's
 # release binaries instead.
 #
-# Build-time only, and deleted from the image afterwards: an agent that can
-# install another CLI version into its own sandbox is an agent that can escape
-# the version stamp.
-#
-# **Every version lives at its own prefix**, keyed by the runtime id the control
-# plane knows it by:
-#
-#   /opt/runtimes/<runtime-id>/<version>/bin/<binary>
-#
-# so the runner selects one by prepending a directory to the sandbox's PATH and
-# nothing else has to change. All six CLIs resolve their binary through PATH —
-# `binary = "claude"` in runtimes/claude/adapter.py, `grok` at the head of
-# runtimes/acp/adapter.py's argv, and the pi/opencode/kilo wrappers end in
-# `os.execvp("pi", ...)` — so the adapters and the wrappers stay untouched by
-# version selection. That is the whole reason for this layout.
-#
-# **The first version in the list is the default** and is symlinked onto PATH.
-# A job whose attempt carries no version gets it.
-#
-# **Each version is verified against its own binary before it counts.** The
-# labels this image carries are derived from these same arguments, and the
-# version-stamp pipeline treats a label as fact: the heartbeat reports it, the
-# claim writes it onto every attempt, and native-session admission compares it before
-# letting a thread resume its session. A dist-tag or a range would install
-# something the label does not describe, so it is refused here rather than
-# discovered later in a thread that would otherwise resume with the wrong binary.
+# Each version has its own prefix, so the runner selects one by prepending
+# /opt/runtimes/<runtime-id>/<version>/bin to PATH, and is checked against its
+# own binary, because everything downstream takes the image's version labels as
+# fact.
 set -euo pipefail
 
 runtime_id="${1:?runtime id}"
@@ -44,10 +22,8 @@ versions="${4:?comma-separated versions}"
 root="/opt/runtimes/${runtime_id}"
 default=""
 
-# Whether `--version` output names exactly this version, as a whole token:
-# `2.1` is not in `2.1.220`, nor `0.145.0` in `10.145.0` or `0.145.0-alpha.1`.
-# Shared, character for character, with the image's final check in
-# Dockerfile.agent-sandbox, which runs under `sh`.
+# Whether `--version` output names exactly this version, as a whole token. Kept
+# identical to the check in Dockerfile.agent-sandbox, which runs under `sh`.
 reports_version() {
     case " $1 " in
         *[!0-9.]"$2"[!0-9A-Za-z.+-]*) return 0 ;;
@@ -55,8 +31,7 @@ reports_version() {
     return 1
 }
 
-# `read -a` on a comma-separated string, so an empty entry from a stray comma
-# becomes a loud failure below rather than an `npm install pkg@`.
+# An empty entry must fail below rather than become `npm install pkg@`.
 IFS=',' read -r -a wanted <<<"${versions}"
 
 for version in "${wanted[@]}"; do
@@ -65,9 +40,8 @@ for version in "${wanted[@]}"; do
         echo "A stray comma would otherwise install whatever 'pkg@' resolves to." >&2
         exit 1
     fi
-    # npm reads a partial version such as `2.1` as a range, and a dist-tag or a
-    # range installs whatever it resolves to today; only an exact version is
-    # what its label claims.
+    # npm reads `2.1` as a range, and a range or dist-tag installs whatever it
+    # resolves to today.
     if ! [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
         echo "ERROR: ${runtime_id} version '${version}' is not an exact version." >&2
         echo "Name MAJOR.MINOR.PATCH (optionally -PRERELEASE): a partial version, a" >&2
@@ -78,18 +52,15 @@ for version in "${wanted[@]}"; do
 
     prefix="${root}/${version}"
     if [ "${runtime_id}" = kilo ]; then
-        # Kilo runs only its reviewed build, which carries the isolation fix.
-        # Refuse any other version at build time, before advertising it.
+        # Only the reviewed build carries the isolation fix.
         test "${version}" = 7.4.17
         mkdir -p "${prefix}"
         cp -a /opt/kilo/. "${prefix}/"
         ln -sf kilo "${prefix}/bin/kilocode"
     elif [ "${runtime_id}" = grok ]; then
-        # One static executable per architecture. xAI's own installer checks no
-        # digest, so each release is pinned here by the SHA-256 of the artifact
-        # x.ai served on 2026-12-06; a version without digests of its own is
-        # refused rather than installed unchecked. The mirror xAI's installer
-        # falls back to serves the same files, and the digest decides either way.
+        # xAI's own installer checks no digest, so each release is pinned by the
+        # SHA-256 of what x.ai served on 2026-12-06, and one without digests is
+        # refused.
         case "${version}/$(dpkg --print-architecture)" in
             1.0.92/amd64)
                 arch=x86_64
@@ -131,9 +102,8 @@ for version in "${wanted[@]}"; do
     fi
 done
 
-# The default onto PATH. Symlinked rather than installed twice: these binaries
-# are large (claude-code alone is ~260MB), and npm's bin entries resolve their
-# package through their own real path, so a link behaves exactly like the file.
+# Symlinked, because these binaries are large (claude-code alone is about
+# 260MB); npm's bin entries resolve through their real path.
 for path in "${root}/${default}/bin/"*; do
     ln -sf "${path}" "/usr/local/bin/$(basename "${path}")"
 done

@@ -94,7 +94,9 @@ def _host(
         "KATA_SETUP_SCRIPT": str(kata_script),
         "DOCKER_LOG": str(tmp_path / "docker.log"),
         "AGENT_ENROLL_TOKEN": "test-enrollment-token",
-        "COMPOSE_ENVIRONMENT": dotenv + "\nAGENT_ENROLL_TOKEN=test-enrollment-token\n",
+        # As Compose resolves the file: a quoted pair is syntax, not value.
+        "COMPOSE_ENVIRONMENT": dotenv.replace('"', "")
+        + "\nAGENT_ENROLL_TOKEN=test-enrollment-token\n",
         # Otherwise the caller's own environment decides the backend and the
         # .env precedence under test never runs.
         "AGENT_SANDBOX_BACKEND": "",
@@ -192,9 +194,8 @@ def test_an_explicit_container_backend_is_allowed_but_says_what_it_costs(tmp_pat
 def test_the_backend_is_read_from_dotenv_the_way_compose_reads_it(tmp_path: Path) -> None:
     """Preflight must gate on the value the runner will actually be given.
 
-    Quoted, because .env files are written both ways and gating on `"kata"`
-    while compose sees `kata` would skip the check on exactly the hosts that
-    need it.
+    So it asks Compose, and never parses the file itself: gating on `"kata"`
+    while Compose sees `kata` would skip the check.
     """
     env = _host(tmp_path, dotenv='AGENT_SANDBOX_BACKEND="kata"\n', kata_check_passes=False)
 
@@ -202,3 +203,4 @@ def test_the_backend_is_read_from_dotenv_the_way_compose_reads_it(tmp_path: Path
 
     assert result.returncode != 0
     assert "not provisioned for Kata" in result.stderr
+    assert "compose --env-file .env -f - config --environment" in _docker_calls(tmp_path)

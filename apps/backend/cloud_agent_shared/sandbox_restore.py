@@ -1,11 +1,4 @@
-"""What the control plane and a host agree on to move a stopped group.
-
-A group whose host is gone can continue on another host from its latest
-checkpoint. The control plane decides which checkpoint covers a group and
-which host may restore it; the host's sandbox manager downloads, checks and
-loads it. Both read the facts below, so they live here rather than in either
-implementation package.
-"""
+"""What the control plane and a host agree on to move a stopped group to another host."""
 
 from __future__ import annotations
 
@@ -17,53 +10,34 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key, recorded_version_id
 
-#: The start fence a workspace request took, sent with it to a sandbox manager
-#: route that may start the group's container. The fence labels only the run
-#: that request is admitted to, so a checkpoint names no request whose work it
-#: does not hold, and a start under a fence sealed by a stop is refused.
+#: The start fence a workspace request took. It labels only the run that request
+#: is admitted to, and a start under a fence sealed by a stop is refused.
 START_FENCE_HEADER: Final = "X-Agent-Start-Seq"
 
-#: The checkpoint archive and receipt format every current host understands.
 CHECKPOINT_FORMAT_VERSION: Final = 1
 RestoreFormatVersion = Annotated[int, Field(ge=1)]
 
 
 def parse_start_fence(value: str | None) -> int | None:
-    """The start fence a request header names, or ``None`` when it names none.
-
-    A request without a usable fence is still served; its run is left
-    unlabelled, so no checkpoint of it covers the group.
-    """
+    """The start fence a request header names; without one its run is covered by no checkpoint."""
     if value is None or not value.isascii() or not value.isdigit() or len(value) > 18:
         return None
     return int(value)
 
 
-#: How long a cold group waits after its first, second and third failed restore
-#: before a host may claim it again. A restore fails on a registry or S3
-#: outage as readily as on a broken checkpoint. Spaced only by the queue's short
-#: retry delay, every claim fell inside an outage of a minute or two and the
-#: chat was lost for good. These waits spread the attempts over more than half
-#: an hour, which a passing outage does not outlast; a checkpoint that is really
-#: broken still ends lost, only later.
+#: How long a cold group waits after each failed restore. Spread over more than
+#: half an hour, so a passing registry or S3 outage does not use them all up.
 RESTORE_RETRY_DELAYS_S: Final = (30.0, 300.0, 1800.0)
 
-#: Claims a cold group gets before it is marked lost: the first, and one after
-#: each wait above. A restore that fails before the turn is admitted returns
-#: the turn to the queue, so without a bound one unreadable checkpoint would
-#: be retried forever.
+#: Claims a cold group gets before it is marked lost.
 MAX_RESTORE_ATTEMPTS: Final = len(RESTORE_RETRY_DELAYS_S) + 1
 
-#: Why a host hands a turn back when its sandbox manager could not recreate the
-#: group. It counts as a failed restore. A claim handed back for any other reason
-#: before its host reserved the group never reached the checkpoint, and counts
-#: as none.
+#: The only release reason that counts as a failed restore.
 RESTORE_FAILED_RELEASE_REASON: Final = "sandbox_restore_failed"
 
-#: A base image another host can fetch by itself: a registry host with a dot,
-#: a repository, and a digest. A locally built image has no such name, and a
-#: group created from one cannot leave its host. The same text is used as a
-#: PostgreSQL regular expression.
+#: A base image another host can fetch: a registry host with a dot, a repository
+#: and a digest. A locally built one has no such name. Also used as a PostgreSQL
+#: regular expression.
 PULLABLE_IMAGE_PATTERN: Final = (
     r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:[0-9]{1,5})?"
     r"/[a-z0-9]+([._/-][a-z0-9]+)*@sha256:[0-9a-f]{64}$"
@@ -104,8 +78,7 @@ class SandboxCheckpointReceipt(BaseModel):
         pattern=r"^cloud-agent/sandbox/v2/[0-9a-f]{64}/g[0-9]+/[0-9a-f]{32}\.oci\.tar$",
         max_length=256,
     )
-    #: The version S3 committed. A restore reads exactly this version, so a
-    #: receipt without one is refused (``recorded_version_id``).
+    #: The version S3 committed, which a restore reads exactly.
     version_id: str = Field(..., min_length=1, max_length=1024)
     sha256: str = Field(..., pattern=r"^[0-9a-f]{64}$")
     size_bytes: int = Field(..., ge=1)
@@ -115,9 +88,8 @@ class SandboxCheckpointReceipt(BaseModel):
     members: list[SandboxCheckpointMember] = Field(default_factory=list, max_length=128)
     durations_ms: dict[str, int] = Field(default_factory=dict, max_length=16)
     format_version: Literal[1] = CHECKPOINT_FORMAT_VERSION
-    #: The control plane's start fence for the run this checkpoint ends. The
-    #: checkpoint covers the group only while that fence is still current;
-    #: ``None`` (the fence was unknown here) never covers it.
+    #: The start fence of the run this checkpoint ends. It covers the group only
+    #: while that fence is current; ``None`` never does.
     start_seq: int | None = Field(None, ge=0)
 
     @field_validator("version_id")
@@ -131,9 +103,8 @@ class SandboxCheckpointReceipt(BaseModel):
     def _key_is_this_checkpoints(self) -> Self:
         """The key must be the one this sandbox's checkpoint is written to.
 
-        A restore of the group is signed a read of the recorded key, so a
-        receipt naming any other object, such as another sandbox's checkpoint,
-        would hand that object to whichever host restores this group.
+        A restore is signed a read of the recorded key, so any other would hand
+        another sandbox's checkpoint to whichever host restores this group.
         """
         expected = checkpoint_object_key(
             sandbox_id=self.sandbox_id,
@@ -154,8 +125,8 @@ class SandboxCheckpointReceipt(BaseModel):
     def as_dict(self) -> dict[str, Any]:
         """Return the stable JSON form the store keeps and heartbeat carries."""
         payload = self.model_dump(mode="json")
-        # The host has always emitted datetime.isoformat(), including +00:00.
-        # Pydantic's JSON mode shortens that offset to Z, so pin the wire bytes.
+        # Pydantic's JSON mode shortens +00:00 to Z, which would change the wire
+        # bytes.
         payload["created_at"] = self.created_at.isoformat()
         return payload
 
@@ -171,8 +142,7 @@ class CheckpointRestore(BaseModel):
     sha256: str = Field(..., pattern=r"^[0-9a-f]{64}$")
     size_bytes: int = Field(..., gt=0)
     base_image: str = Field(..., min_length=1, max_length=512)
-    # Any version the control plane recorded is carried; the host calls
-    # require_supported before it reads an archive.
+    # The host calls require_supported before it reads an archive.
     format_version: RestoreFormatVersion
 
     def require_supported(self) -> Self:
@@ -182,17 +152,3 @@ class CheckpointRestore(BaseModel):
         if not pullable_image(self.base_image):
             raise ValueError("checkpoint base image is not a pullable digest")
         return self
-
-
-__all__ = [
-    "CHECKPOINT_FORMAT_VERSION",
-    "MAX_RESTORE_ATTEMPTS",
-    "PULLABLE_IMAGE_PATTERN",
-    "RESTORE_FAILED_RELEASE_REASON",
-    "RESTORE_RETRY_DELAYS_S",
-    "CheckpointRestore",
-    "RestoreFormatVersion",
-    "SandboxCheckpointMember",
-    "SandboxCheckpointReceipt",
-    "pullable_image",
-]

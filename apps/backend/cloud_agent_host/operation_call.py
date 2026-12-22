@@ -32,7 +32,6 @@ from cloud_agent_shared.operation_profiling import (
     PROFILING_ANSWER_RECORDED_HEADER,
     PROFILING_ANSWER_STAGES_HEADER,
     PROFILING_ANSWER_TRUNCATED_HEADER,
-    SANDBOX_MANAGER_PRODUCER,
     StageRecorder,
     answer_from_headers,
     context_call_id,
@@ -42,9 +41,6 @@ from cloud_agent_shared.operation_profiling import (
 )
 
 logger = logging.getLogger(__name__)
-
-#: Producer name the sandbox manager writes into a fragment it contributes.
-PRODUCER = SANDBOX_MANAGER_PRODUCER
 
 #: The headers a sandbox manager answers in, for the one route whose answer cannot
 #: travel in a body. Name-bound here so the sandbox manager route reads as the contract
@@ -182,7 +178,7 @@ def open_call(context: Any, *, operations: Any) -> SandboxManagerCall:
     named = str(parsed.get("operation") or "").strip()
     if named and named not in offered:
         return UNSELECTED
-    recorder = start_stage_recording(parsed, producer=PRODUCER)
+    recorder = start_stage_recording(parsed)
     if recorder is None:
         return UNSELECTED
     if recorder.operation and recorder.operation not in offered:
@@ -206,7 +202,6 @@ def closed() -> SandboxManagerCall:
 
 __all__ = [
     "MAX_STAGES_HEADER_CHARS",
-    "PRODUCER",
     "RESPONSE_CALL_ID_HEADER",
     "RESPONSE_OPERATION_HEADER",
     "RESPONSE_RECORDED_HEADER",

@@ -1,9 +1,7 @@
 """Stream a trusted, credential-scrubbed checkout into a chat container.
 
-The source preparer may use an ephemeral directory in its own infrastructure
-container, but the resulting chat has no host worktree.  This module turns the
-prepared checkout into a bounded tar whose ownership is normalized for the
-sandbox uid; Docker's archive API is the only boundary into ``/workspace``.
+A bounded tar with the sandbox uid as owner; Docker's archive API is the only
+boundary into ``/workspace``.
 """
 
 from __future__ import annotations
@@ -35,20 +33,18 @@ if TYPE_CHECKING:
     from cloud_agent_shared.git.source_cancellation import StopSignal
 
 
-#: Counts the working tree *and* the fetched commit's Git objects, so the
-#: largest checkout that fits is well under this. A host may raise it.
+#: Counts the working tree and the fetched commit's Git objects. A host may
+#: raise it.
 DEFAULT_MAX_SOURCE_ARCHIVE_BYTES = (
     HOST_SETTINGS_BY_KEY["source_import_max_mib"].default * 1024 * 1024
 )
 DEFAULT_MAX_SOURCE_ARCHIVE_ENTRIES = 1_000_000
 DEFAULT_MAX_SOURCE_MANIFEST_BYTES = 64 * 1024 * 1024
 DEFAULT_MAX_BASE_BUNDLE_BYTES = 1024 * 1024 * 1024
-#: Uploads are bounded far below the checkout. Every turn's files are imported
-#: together, so the control plane admits a conversation's uploads only while the
-#: archive built from them, headers and all (:func:`upload_archive_size`), fits
-#: this; the host refuses a larger one in case that ever stops holding.
+#: The control plane admits uploads while the archive built from them fits this
+#: (:func:`upload_archive_size`); the host refuses a larger one again.
 DEFAULT_MAX_UPLOAD_ARCHIVE_BYTES = 64 * 1024 * 1024
-#: How the upload archive is written. Its exact length depends on both.
+#: The archive's exact length depends on it.
 _UPLOAD_FORMAT: Final = tarfile.PAX_FORMAT
 _UPLOAD_ENCODING: Final = "utf-8"
 _FULL_OBJECT_ID = re.compile(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})")
@@ -104,7 +100,6 @@ def _write_source_manifest(
     """Validate one streamed tree walk and spool only its bounded path records."""
     estimated = 0
     manifest_bytes = 0
-    # The walk joins each name below the checkout to this prefix.
     prefix = os.path.join(root, "")
     entry_paths = _entries(root) if stop is None else _entries(root, stop=stop)
     for entries, path in enumerate(checked_entries(entry_paths, stop), start=1):
@@ -136,8 +131,7 @@ def _write_source_manifest(
         check_source_stop(stop)
         manifest.write(_MANIFEST_LENGTH.pack(len(relative)))
         manifest.write(relative)
-    # Measured to the end, not the first byte over: this tells the user that
-    # the repository itself, rather than a transient operation, is too large.
+    # Measured to the end, so the error says how large the repository is.
     if estimated > max_bytes:
         raise SandboxError(
             f"source checkout ({_human_size(estimated)} including its Git objects) exceeds "
@@ -157,13 +151,10 @@ def _normalize_source_member(member: tarfile.TarInfo, *, uid: int, gid: int) -> 
     member.gid = gid
     member.uname = ""
     member.gname = ""
-    # Reproducible metadata and no setuid/setgid bits crossing the boundary.
+    # No setuid or setgid bits cross the boundary.
     member.mode &= 0o1777
-    # Whole seconds, which the ustar header holds. A fractional one, as every
-    # stat returns, costs each member a 1 KiB pax header, written to the spool,
-    # copied into the container and counted against the size limit. Git there
-    # compares every file's content after the copy whatever its mtime: its
-    # inode, ctime and owner no longer match the index.
+    # Whole seconds fit the ustar header; a fraction costs each member a 1 KiB
+    # pax header, counted against the limit.
     member.mtime = int(member.mtime)
     return member
 
@@ -195,7 +186,7 @@ def _write_source_tar(
             names = _manifest_names(manifest, stop=stop)
             for name in checked_entries(names, stop):
                 archive.add(prefix + name, arcname=name, recursive=False, filter=normalize)
-                # A write-only source archive never reads TarFile's random-access index.
+                # A write-only archive never reads TarFile's member index.
                 archive.getmembers().clear()
                 if out.tell() - start > max_bytes:
                     raise over_limit
@@ -218,13 +209,10 @@ def build_source_archive(
     max_manifest_bytes: int = DEFAULT_MAX_SOURCE_MANIFEST_BYTES,
     stop: StopSignal | None = None,
 ) -> int:
-    """Write a normalized tar of one prepared checkout to ``out``, complete or refuse.
+    """Write a normalized tar of one prepared checkout to ``out``; return the bytes written.
 
-    The tar goes to the caller's file rather than into memory: a checkout near
-    the limit would otherwise be held in the turn process, twice, before Docker
-    read any of it. The validated path manifest is bounded and disk-backed, so
-    metadata memory does not grow with repository entry count. Returns the bytes
-    written. After a refusal ``out`` may hold a partial archive and must be discarded.
+    Neither the tar nor the path manifest is held in memory. After a refusal
+    ``out`` may hold a partial archive and must be discarded.
     """
     check_source_stop(stop)
     root = pathlib.Path(workdir).resolve()
@@ -271,18 +259,10 @@ def build_base_bundle(
 ) -> BinaryIO:
     """Build a bounded credential-free Git bundle in a seekable temporary file.
 
-    Follow-up turns run against the conversation's base commit, while the
-    retained workspace intentionally keeps the Agent CLI's own HEAD, index
-    and working tree. Shipping only this object's bundle lets a workspace
-    that lacks the base resolve it without cloning in the sandbox or
-    rewriting any of that owner-visible Git state.
-
-    ``prerequisite`` names a commit the receiving workspace already holds. The
-    bundle then carries only what ``commit`` adds on top of it instead of
-    the whole tree a second time, which for a large repository is gigabytes against a limit of
-    one. Git refuses to unbundle it into a workspace that lacks the
-    prerequisite, so a wrong guess fails closed. Without one the bundle holds
-    everything ``commit`` reaches in this checkout.
+    It lets a retained workspace resolve the conversation's base without
+    touching its HEAD, index or tree. ``prerequisite`` names a commit the
+    workspace holds, so only what ``commit`` adds is sent; Git refuses the
+    bundle where it is missing.
     """
     root = pathlib.Path(workdir).resolve()
     if max_bytes <= 0:
@@ -353,20 +333,9 @@ def write_upload_archive(
 ) -> None:
     """Write a root-owned, read-only tar, retaining only the current upload body.
 
-    Three differences from :func:`build_source_archive`, each deliberate:
-
-    * **Root-owned and unwritable.** The sandbox has no read-only mounts —
-      ``_verify_mounts`` refuses bind mounts and volumes outright — so the only
-      thing that can make ``/uploads`` read-only is ownership and mode. Members
-      are ``uid 0``/``gid 0`` at ``0444`` and ``0555``, which the sandbox user
-      can read and cannot alter. An agent that wants to change an upload has to
-      copy it first, which keeps the change explicit.
-    * **No symlinks.** The checkout came from a trusted clone; this content came
-      from whoever used the browser. A symlink member is refused rather than
-      followed, so an upload cannot point at anything outside ``/uploads``.
-    * **Directories are emitted, not implied.** Extraction would otherwise
-      create intermediate directories with its own defaults, and a directory the
-      sandbox can write into is a directory it can add files to.
+    The sandbox refuses every mount, so ownership and mode are what make
+    ``/uploads`` read-only. Directories are emitted, since extraction would make
+    writable ones, and a symlink is refused: an upload must not point outside.
     """
     if max_bytes <= 0:
         raise ValueError("upload archive size limit must be positive")
@@ -418,12 +387,8 @@ def _upload_member(name: str, *, size: int | None = None) -> tarfile.TarInfo:
 def upload_archive_size(files: Iterable[tuple[str, int]]) -> int:
     """The exact length of what :func:`build_upload_archive` writes for these paths and sizes.
 
-    Every folder level is an entry with a header of its own, and a name past
-    100 characters, or one that is not ASCII, adds a pax header to it. So
-    almost no content can make an archive over its limit, and the control
-    plane, which holds paths and sizes, admits a conversation's uploads by
-    this. A folder header's length depends only on its name's shape, so each
-    shape is measured once: the deepest set it admits has 51,000 folders.
+    A folder header's length depends only on its name's shape, so each shape is
+    measured once.
     """
     headers: dict[tuple[bool, int, int], int] = {}
     directories: set[str] = set()
@@ -443,19 +408,6 @@ def upload_archive_size(files: Iterable[tuple[str, int]]) -> int:
         member = _upload_member(str(name), size=length)
         total += len(member.tobuf(_UPLOAD_FORMAT, _UPLOAD_ENCODING))
         total += -(-length // tarfile.BLOCKSIZE) * tarfile.BLOCKSIZE
-    # Closing writes two zero blocks, then pads the archive to a whole record.
+    # Closing writes two zero blocks, then pads to a whole record.
     total += 2 * tarfile.BLOCKSIZE
     return -(-total // tarfile.RECORDSIZE) * tarfile.RECORDSIZE
-
-
-__all__ = [
-    "DEFAULT_MAX_BASE_BUNDLE_BYTES",
-    "DEFAULT_MAX_SOURCE_ARCHIVE_BYTES",
-    "DEFAULT_MAX_SOURCE_ARCHIVE_ENTRIES",
-    "DEFAULT_MAX_SOURCE_MANIFEST_BYTES",
-    "DEFAULT_MAX_UPLOAD_ARCHIVE_BYTES",
-    "build_base_bundle",
-    "build_source_archive",
-    "build_upload_archive",
-    "upload_archive_size",
-]

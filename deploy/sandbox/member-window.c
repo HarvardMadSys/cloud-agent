@@ -1,35 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-/* Trusted driver for the guest observer's member execution windows.
+/* The only program the guest observer lets open or sample a member execution
+ * window, one datagram per request. The exit status says whether the request
+ * was accepted, not whether its counters were available.
  *
- * The observer itself owns the census and the journal; this program is the
- * only thing allowed to ask it for one. Keeping the request in a second small
- * binary rather than in the observer's own argv means the long-running
- * observer never has to be restarted to start or stop measuring a member, and
- * it means the credential the observer checks is a program the image ships
- * rather than a shell command line the host composes.
- *
- * Every subcommand sends exactly one datagram and reports the acknowledgement
- * as an exit status, so a caller learns whether the request was accepted -
- * not whether the counters inside it were available. Those are different
- * questions, and only the journal answers the second one.
- *
- *   sample   <uid> <measurement_id>   take one more census of an open window
- *   register <uid> <measurement_id>   open a window and take its baseline
- *   close    <uid> <measurement_id>   stop tracking a window
- *   probe    <uid>                    report which counters this guest reads
- *   serve                             answer the requests above, one per line
- *
- * ``serve`` exists for the host's census, which asks about every running
- * member once a second. Starting this program for each of those cost the host
- * a Docker CLI process per member per second, and the guest a process tree -
- * the runtime's wrapper, then this program - whose every fork, exec and exit
- * the observer journals beside the census record itself. Under ``serve`` one
- * process answers them all: each line on standard input carries exactly the
- * one-shot form's arguments, separated by single spaces, and is answered with
- * one line on standard output carrying exactly the exit status that form
- * would have returned. Each request still opens its own socket, so an answer
- * the observer sends too late can never be read as a later request's.
- */
+ * sample <uid> <measurement_id>: take one more census of an open window.
+ * register <uid> <measurement_id>: open a window and take its baseline.
+ * close <uid> <measurement_id>: stop tracking a window.
+ * probe <uid>: report which counters this guest reads.
+ * serve: answer such requests from standard input, one per line, each with one
+ * line holding the exit status. The host samples every member once a second,
+ * and a process per sample would itself fill the journal. Each request opens
+ * its own socket, so a late answer is never read as another request's. */
 
 #define _GNU_SOURCE
 
@@ -48,8 +29,7 @@
 #include "guest-observer.h"
 
 #define REQUEST_TIMEOUT_MS 1500
-/* Longer than any request line: "register", a uid, a 63-byte measurement
- * identifier and a sequence number come to about 100 bytes. */
+/* The longest request line is about 100 bytes. */
 #define SERVE_LINE_BYTES 256
 
 static int connect_window_socket(void)
@@ -73,11 +53,8 @@ static int connect_window_socket(void)
         close(fd);
         return -1;
     }
-    /* The observer answers every request, and an unbound datagram socket has
-     * no address to answer to: it arrives with msg_namelen == 0, which the
-     * observer refuses outright. Binding an empty abstract address lets the
-     * kernel assign one on the trusted side of the sandbox, so the reply has
-     * somewhere to go without naming a path the agent could collide with. */
+    /* The observer refuses a sender with no address, so let the kernel assign
+     * an abstract one, which the agent cannot collide with. */
     {
         struct sockaddr_un local = {.sun_family = AF_UNIX};
 
@@ -162,10 +139,7 @@ static int send_request(const struct fi_window_request *request)
         close(fd);
         return 1;
     }
-    /* The observer answers every accepted request, including a census that
-     * found nothing: an absent answer means the request never ran, and a
-     * caller that treated silence as success would report an unmeasured
-     * window as an empty one. */
+    /* No answer means the request never ran. */
     answered = recv(fd, &status, sizeof(status), 0);
     close(fd);
     if (answered != (ssize_t)sizeof(status)) {
@@ -229,9 +203,8 @@ static int run_request(int argc, char **argv)
     return send_request(&request);
 }
 
-/* One request line as the one-shot form's argv: split on single spaces, so an
- * empty argument (a doubled, leading or trailing space) stays an empty
- * argument and is refused exactly as the same empty argv would be. */
+/* Split on single spaces, so an empty argument stays empty and is refused as
+ * the same argv would be. */
 static int serve_line(char *line, char *program)
 {
     char *args[SERVE_LINE_BYTES + 2];
@@ -260,9 +233,8 @@ static int serve(char *program)
     while ((length = getline(&line, &capacity, stdin)) >= 0) {
         int status = 2;
 
-        /* Only a whole line of text is a request. One cut off by the end of
-         * input, holding a NUL, or longer than any request is refused, so
-         * that every line still gets exactly one answer. */
+        /* A line cut off, holding a NUL or too long is refused, so every line
+         * still gets exactly one answer. */
         if (length > 0 && length <= SERVE_LINE_BYTES && line[length - 1] == '\n' &&
             strlen(line) == (size_t)length) {
             line[length - 1] = '\0';

@@ -1,16 +1,11 @@
 """SSH servers an owner registered, as one sandbox group is allowed to reach them.
 
-The control plane sends a group's whole SSH state on every change and at every
-turn: which public ``IPv4:port`` pairs its bridge may reach, and which servers
-each resident member may log in to with which key. The host remembers the
-newest state it was sent, so a late delivery cannot reopen what a newer one
-closed, and it writes keys only for the member whose turn a state starts, so
-every key in a member's sandbox is one its running turn masks. See
-"SSH servers" in ``docs/developer/operations.md``.
-
-Every value here ends up in an nftables element, an OpenSSH configuration file
-or a ``known_hosts`` line, so each is validated to a shape that cannot carry a
-second directive, a newline or a path.
+The control plane sends a group's whole SSH state on every change and turn, and
+the host keeps the newest, so a late delivery cannot reopen what a newer one
+closed. Every value ends up in an nftables element, an OpenSSH configuration or
+a ``known_hosts`` line, so each is validated to a shape that cannot carry a
+second directive, a newline or a path. See "SSH servers" in
+``docs/developer/operations.md``.
 """
 
 from __future__ import annotations
@@ -30,10 +25,9 @@ from cloud_agent_shared.egress import PROTECTED_IPV4
 from cloud_agent_shared.secret_redaction import MASKED
 
 #: What an agent types after ``ssh``. No dot, so it never shadows a real host
-#: name such as ``github.com``.
+#: name.
 SERVER_NAME = re.compile(r"[a-z][a-z0-9-]{1,31}")
-#: A login name OpenSSH passes through unchanged: no whitespace, ``%`` token,
-#: quote or leading dash.
+#: A login name OpenSSH passes through unchanged.
 USERNAME = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]{0,31}")
 HOST_KEY_TYPES = (
     "ssh-ed25519",
@@ -42,9 +36,8 @@ HOST_KEY_TYPES = (
     "ecdsa-sha2-nistp521",
     "ssh-rsa",
 )
-#: The signature algorithms OpenSSH accepts for each pinned host key type.
-#: Plain ``ssh-rsa`` (SHA-1) signatures are off by default in current OpenSSH,
-#: so an RSA host key is verified with its SHA-2 signatures.
+#: The signature algorithms accepted for each pinned host key type. SHA-1
+#: ``ssh-rsa`` signatures are off in current OpenSSH.
 HOST_KEY_ALGORITHMS = {
     "ssh-ed25519": "ssh-ed25519",
     "ecdsa-sha2-nistp256": "ecdsa-sha2-nistp256",
@@ -52,15 +45,13 @@ HOST_KEY_ALGORITHMS = {
     "ecdsa-sha2-nistp521": "ecdsa-sha2-nistp521",
     "ssh-rsa": "rsa-sha2-512,rsa-sha2-256",
 }
-#: The highest member slot a retained sandbox creates a user for.
 MAX_SLOT_ID = 127
 _PRIVATE_KEY = re.compile(
     r"-----BEGIN OPENSSH PRIVATE KEY-----\n[A-Za-z0-9+/=\n]+-----END OPENSSH PRIVATE KEY-----\n"
 )
 _MAX_PRIVATE_KEY_CHARS = 16384
 _MAX_HOST_KEY_CHARS = 8192
-#: Protocol bounds, not product limits: far beyond any real selection, they
-#: only keep one request from being unbounded.
+#: Protocol bounds, not product limits.
 _MAX_SERVERS_PER_MEMBER = 1024
 _MAX_MEMBERS = MAX_SLOT_ID + 1
 _PROTECTED = tuple(ipaddress.IPv4Network(block) for block in PROTECTED_IPV4)
@@ -166,11 +157,7 @@ class SshServerAccess(BaseModel):
         return self
 
     def digest(self) -> str:
-        """Names this exact entry, key included, without revealing the key.
-
-        Two states agree on a server only if every field matches: a new key, a
-        new name or a new host key is a different entry.
-        """
+        """Names this exact entry, key included, without revealing the key."""
         canonical = json.dumps(self.model_dump(), sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode()).hexdigest()
 
@@ -225,9 +212,8 @@ class SshAccess(BaseModel):
     def with_slot(self, thread_id: str, slot_id: int) -> SshAccess:
         """This state with ``thread_id``'s member placed in ``slot_id``.
 
-        A claim is computed before the turn reserves its member slot; the
-        runner fills it in. Another member listed in that slot is a member the
-        claim saw before this one took the slot over, so it is dropped.
+        A claim is computed before the turn reserves its slot, so a member listed
+        in that slot is one this turn replaced, and is dropped.
         """
         members = [
             member.model_copy(update={"slot_id": slot_id})
@@ -245,21 +231,3 @@ class SshAccess(BaseModel):
             for member in self.members
             for server in member.servers
         }
-
-
-__all__ = [
-    "HOST_KEY_ALGORITHMS",
-    "HOST_KEY_TYPES",
-    "MAX_SLOT_ID",
-    "SERVER_NAME",
-    "USERNAME",
-    "SshAccess",
-    "SshAccessError",
-    "SshMemberAccess",
-    "SshServerAccess",
-    "host_key_fingerprint",
-    "require_host_key",
-    "require_public_ipv4",
-    "require_server_name",
-    "require_username",
-]

@@ -1,20 +1,10 @@
 """Sandbox incidents: what went wrong in a chat's sandbox, as a host reports it.
 
-A host observes a few kinds of trouble in each retained sandbox (Docker's
-``oom`` and unexpected ``die`` events, resource peaks near a limit, and the
-journals the browser service and the MCP runners keep) and reports each as
-one row with its heartbeat. The control plane stores the row in the sandbox's
-append-only event table and confirms it; the host forgets it only then.
-
-Every row is final when the host makes it. Repeats are counted on the host and
-sent as one ``<kind>.repeated`` row when their window closes, and rows past a
-sandbox's hourly cap as one ``dropped`` row, so nothing is ever counted by
-changing a stored row. A row's id is deterministic, so a row sent twice is the
-same row.
-
-A row is content-free: no stderr, no URL, no command line, no environment. A
-program's stderr may hold its keys. See "Sandbox incidents" in
-``docs/developer/operations.md``.
+A host sends each incident with its heartbeat until the control plane confirms
+it. Every row is final: repeats go as one ``<kind>.repeated`` row and those past
+an hourly cap as one ``dropped`` row, and ids are deterministic, so a row sent
+twice is one row. A row holds no stderr, URL, command line or environment, any
+of which may hold a key.
 """
 
 from __future__ import annotations
@@ -23,7 +13,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, ValidationError
 
-#: What a host observes. ``memory_high`` and ``pids_high`` are its own peaks.
+#: ``memory_high`` and ``pids_high`` are the host's own peaks.
 INCIDENT_KINDS = frozenset(
     {
         "out_of_memory",
@@ -46,7 +36,7 @@ KINDS_TOLD_TO_AGENT = frozenset(
 )
 MCP_PHASES = frozenset({"start", "crashed"})
 MAX_INCIDENTS_PER_BEAT = 256
-#: A heartbeat answer's word that this control plane stored the incidents.
+#: A heartbeat answer's word that the incidents are stored.
 INCIDENTS_ACCEPTED: Literal["accepted"] = "accepted"
 
 _DETAIL_KEYS = frozenset(
@@ -118,19 +108,3 @@ def parse_incidents(raw: object) -> list[SandboxIncident]:
         if incident.is_valid():
             parsed.append(incident)
     return parsed
-
-
-__all__ = [
-    "DROPPED_KIND",
-    "INCIDENTS_ACCEPTED",
-    "INCIDENT_KINDS",
-    "KINDS_SHOWN_TO_USER",
-    "KINDS_TOLD_TO_AGENT",
-    "MCP_PHASES",
-    "MEMBER_KINDS",
-    "REPEATED_SUFFIX",
-    "SandboxIncident",
-    "base_kind",
-    "known_kind",
-    "parse_incidents",
-]

@@ -1,9 +1,7 @@
 """Serialize supported Kata updates and publish their host-wide generation.
 
-Only the installer writes this directory. Runners mount the directory
-read-only and never treat an updating generation as qualification evidence.
-Atomic replacement keeps readers from seeing half a marker; flock serializes
-installations.
+Only the installer writes this directory; runners mount it read-only and never
+treat an updating generation as evidence.
 """
 
 from __future__ import annotations
@@ -35,11 +33,7 @@ def _trusted(info: os.stat_result, *, directory: bool = False, owner: int | None
 
 
 def open_directory(root: Path, *, create: bool = False) -> int | None:
-    """Open each fixed component without following symlinks, anchored at root.
-
-    The extract root is the installer's existing test seam. Production uses
-    `/`, requires root, and all ancestors belong to root.
-    """
+    """Open each fixed component without following symlinks, anchored at root."""
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     owner = 0 if root == Path("/") else os.geteuid()
     descriptor = os.open(root, flags)
@@ -152,7 +146,6 @@ def main(argv: list[str] | None = None) -> int:
             write_epoch(directory, state="updating", generation=str(uuid.uuid4()))
             return 0
         with install_lock(directory) as lock:
-            # Refuse a symlinked or malformed marker before the installer runs.
             read_epoch(directory)
             if not command:
                 parser.error("install requires the installer command")

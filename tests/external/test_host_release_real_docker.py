@@ -1,23 +1,13 @@
 """Releasing a node stops its runner and leaves its inventory readable, on real Docker.
 
-Each test gets a node of its own: a Docker-in-Docker container with an empty
-daemon. The control plane's own ``quiesce`` and ``inventory`` run there as
-they run on a real node, through a transport that executes the same command
-line it would send over SSH. Inside the node:
+Each test gets a Docker-in-Docker node of its own, where the control plane's
+``quiesce`` and ``inventory`` run the command line they would send over SSH:
 
-* a ``runner`` Compose service under the deployment's project that, like a
-  runner whose credential was refused before #844, creates a self-test
-  sandbox on every start and exits, so ``unless-stopped`` restarts it;
+* a ``runner`` Compose service that creates a self-test sandbox on every start
+  and exits, so ``unless-stopped`` restarts it;
 * the ``sandbox-manager`` service, which release must leave running.
 
-The self-test's labels are not written out here: they are captured from the
-runner's own probe (``_probe_guest_observer_once``), so this test follows
-any change to them. So are those of a runtime download's install and check
-containers (``RuntimeDownloads``) and of a chat's copy source (``tree_copy``).
-
-Unit tests stand in for Docker with a fake whose stopped runner stays stopped
-and whose listing cannot race a removal. Staging found both false
-(2026-10-20) while every unit test passed.
+The labels are captured from the code that writes them.
 
 Run by hand with ``pytest -m external tests/external/test_host_release_real_docker.py``.
 Needs Docker with ``--privileged`` and the local image ``alpine:3.20``
@@ -134,13 +124,7 @@ def _sandbox_labels(namespace: str) -> list[str]:
 
 
 def _download_work(namespace: str) -> tuple[list[str], list[str], list[str]]:
-    """What a runtime download gives the work it leaves, from ``RuntimeDownloads`` itself.
-
-    The labels of an install container (the fetch and the install scripts),
-    those of the container a kept tree is committed from, and the changes
-    that commit makes to the candidate image. Its check is given the install
-    containers' label (``_install``) on top of the candidate's.
-    """
+    """What a runtime download gives the work it leaves, from ``RuntimeDownloads`` itself."""
     downloads = RuntimeDownloads(
         docker=shutil.which("true") or "/bin/true", image=BASE, namespace=namespace, image_menu=dict
     )
@@ -273,12 +257,8 @@ class NodeTransport:
 def node_image() -> str:
     if shutil.which("docker") is None or _docker("image", "inspect", BASE, check=False).returncode:
         pytest.skip(f"needs Docker and the local image {BASE}")
-    # Built even though CI builds it in a step of its own first, so that an
-    # edited Dockerfile is never run from a stale image that happens to carry
-    # the tag. In CI the four workers still each run this build, at the same
-    # time, but as cached rebuilds of an image that already exists: the step
-    # keeps them from creating it at once. A failure shows Docker's own
-    # message, which a bare `CalledProcessError` would hide.
+    # A cached rebuild in CI; built anyway, so an edited Dockerfile is never run
+    # from a stale image. A failure shows Docker's own message.
     build = _docker("build", "-q", "-t", NODE_IMAGE, str(NODE_CONTEXT), check=False)
     if build.returncode:
         pytest.fail(f"docker build of {NODE_IMAGE} failed:\n{build.stderr}", pytrace=False)
@@ -317,8 +297,7 @@ def node(node_image: str) -> Iterator[Node]:
 def _start_stack(node: Node, *, self_tests: bool = True) -> None:
     """The deployment's Compose project: a restarting runner and its sandbox manager.
 
-    Without ``self_tests`` the runner stays up and creates nothing, as one
-    that qualified the host and went on to download a runtime.
+    Without ``self_tests`` the runner stays up and creates nothing.
     """
     probe = " ".join(_probe_labels(PROJECT))
     # What a refused runner did on every start: qualify the host with a fresh
@@ -452,8 +431,7 @@ async def test_release_keeps_owner_sandboxes_and_other_deployments(node):
         "other-check",
     }
     inventory = await bootstrap.inventory(NODE, PROFILE, INTENT)
-    # Still found and still refused: quiescing excuses only its own self-tests
-    # and download work.
+    # Quiescing excuses only its own self-tests and download work.
     assert inventory.complete
     assert (inventory.retained_containers, inventory.unknown_containers) == (2, 6)
     assert set(inventory.blocked_reasons) == {

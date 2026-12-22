@@ -804,7 +804,6 @@ def test_a_stage_recorder_collects_durations_without_a_measurement(monkeypatch):
         raise RuntimeError("docker refused")
 
     assert [item["name"] for item in recorder.stages] == ["container_create", "container_start"]
-    assert recorder.names() == ["container_create", "container_start"]
     assert [item["outcome"] for item in recorder.stages] == ["ok", "error"]
 
 
@@ -1070,7 +1069,7 @@ def test_a_measurement_retains_one_deeply_immutable_run_snapshot(monkeypatch):
     assert measurement.run_manifest is run.manifest
     assert profiling.manifest_for_measurement(measurement) == run.manifest.to_catalogue_payload()
     admission = measurement.run_manifest.admission_instances[0]
-    assert admission is run.admission_instances[0]
+    assert admission is run.manifest.admission_instances[0]
     assert admission == AdmissionInstance(instance=PRODUCER_INSTANCE_ID, max_operations=7)
     assert admission.to_payload() == {
         "instance": PRODUCER_INSTANCE_ID,
@@ -1285,7 +1284,6 @@ def test_a_recorder_that_lapses_mid_call_reports_that_it_stopped(monkeypatch, cl
         clock.advance(500)
 
     assert [item["name"] for item in recorder.stages] == ["container_start"]
-    assert recorder.names() == ["container_start"]
     assert recorder.expired() is True
     assert recorder.skipped == 1
     assert recorder.stopped_early() is True
@@ -1408,9 +1406,9 @@ def test_a_local_sub_stage_is_attributed_to_its_own_producer(monkeypatch, caplog
     measurement = profiling.start_operation(operation="files.list", producer="control-plane")
     assert profiling.bind(measurement, job_id="ajob_1")
 
-    observer = profiling.stage_observer(measurement, producer="sandbox_manager")
-    assert observer is not None
-    with observer.stage("admission"):
+    with profiling.attributed_stage(
+        measurement, "files.list", "admission", producer="sandbox_manager"
+    ):
         pass
     profiling.finish(measurement, outcome="completed")
 

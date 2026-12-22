@@ -77,8 +77,7 @@ class Gateway(_Recorder):
         super()._on_mcp(handler, body)
 
     def start(self) -> tuple[int, int]:
-        # Bind port zero directly: probing and releasing a free port first
-        # lets another listener (or the next probe) claim it before we bind.
+        # Bind port zero directly: another listener could claim a probed port.
         self._servers = [
             ThreadingHTTPServer(("0.0.0.0", 0), _handler(callback))
             for callback in (self._on_mcp, self._on_model)
@@ -341,9 +340,8 @@ def _resident_turns(
         "/agent-state/mcp-test",
         "/home/agent-member-0/activation",
     )
-    # Production always starts from a Git checkout and supplies this exact
-    # shared-workspace trust entry. Without it Kilo treats '/' as the project
-    # root and snapshots the entire image, which is a broken test fixture.
+    # As production; without it Kilo treats '/' as the project root and
+    # snapshots the entire image.
     _docker("exec", "--user", "11001:10001", container, "git", "init", "/workspace")
     _docker(
         "exec",
@@ -403,11 +401,9 @@ for directory in (".kilo", ".kilocode"):
         for key in [*env, "HOME"]:
             command.extend(["--env", key])
         if runtime == "kilo":
-            # `debug config` boots a whole Kilo instance and can exit while its
-            # background snapshot work is taking Kilo's cross-process lock,
-            # leaving an empty lock directory that Kilo treats as held for
-            # 60 s. The next turn then trips the 10 s slow-snapshot question
-            # and waits out its 120 s timeout. No Kilo process is running here.
+            # `debug config` can exit while its background snapshot work takes
+            # Kilo's cross-process lock, leaving an empty lock directory that
+            # Kilo treats as held for 60 s. No Kilo process is running here.
             resolved = subprocess.run(
                 [
                     *command,
@@ -592,8 +588,8 @@ async def test_resident_mcp_call_followup_resume_and_fork(
     async def traced_relay(scope, receive, send):
         if scope["type"] == "http" and scope["method"] == "POST":
             request_connections.append(tuple(scope["client"]))
-            # Uvicorn binds receive to its request cycle. Retain the transport
-            # itself so a closed connection's Python id cannot be recycled.
+            # Retain the transport itself, so a closed connection's id cannot be
+            # recycled.
             request_transports.append(receive.__self__.transport)
         await relay_app(scope, receive, send)
 
@@ -605,9 +601,8 @@ async def test_resident_mcp_call_followup_resume_and_fork(
     approver = None
     decisions = []
     try:
-        # The relay's own startup binds the empty database to accounts, as a
-        # deployment's does before anyone signs up; it refuses a database that
-        # already holds owner rows without that binding. So seed once it is up.
+        # Startup binds the empty database to accounts, and refuses one that
+        # already holds owner rows, so seed once it is up.
         while not server.started:
             assert not serving.done(), "the relay exited before it started"
             await asyncio.sleep(0.02)
@@ -655,8 +650,7 @@ async def test_resident_mcp_call_followup_resume_and_fork(
         async def rotate_token() -> str:
             nonlocal current_token
             old_token = current_token
-            # Each relaunched process gets a residency of its own, whose
-            # credential replaces the last process's: that one buys nothing.
+            # Each relaunched process gets a residency credential of its own.
             current_token = await _rotate_residency(pool, old_token)
             async with httpx.AsyncClient() as client:
                 refused = await client.post(
@@ -759,12 +753,9 @@ async def test_resident_mcp_call_followup_resume_and_fork(
         assert token not in model_transcript
         assert "upstream-secret-token" not in model_transcript
         if runtime == "kilo":
-            # Kilo's Bun HTTP pool can race a relay's idle socket closure.
-            # Check actual TCP transports, not just the generated config:
-            # each protocol request must use a fresh connection, with no
-            # application retry that could repeat a dispatched tool write.
-            # A fresh connection may recycle an earlier client's source port;
-            # its peer tuple alone does not identify the underlying connection.
+            # Kilo's Bun HTTP pool can race a relay's idle socket closure, so
+            # each protocol request must use a fresh connection. Count
+            # transports: a new connection may reuse a source port.
             assert len(request_transports) == len(
                 {id(transport) for transport in request_transports}
             ), [

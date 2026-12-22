@@ -22,7 +22,6 @@ from typing import TYPE_CHECKING
 import uvicorn
 from fastapi import FastAPI
 
-from cloud_agent_host import sandbox_manager_profiling_policy
 from cloud_agent_host.archive.sandbox_archive_presigned import (
     PresignedS3ArchiveClient,
     RelayArchiveSigner,
@@ -436,10 +435,6 @@ def create_app(
     app.state.sandbox_checkpoint_store = checkpoint_store
     app.state.sandbox_deletion_archive_service = SandboxDeletionBackupService(shared_supervisor)
     app.state.sandbox_resource_collector = None
-    # Until a policy arrives, this sandbox manager holds none, which reads as "not
-    # collecting". That is what stops a sandbox manager that started before its runner
-    # from briefly measuring for an experiment nobody told it about.
-    sandbox_manager_profiling_policy.install_policy_provider()
     applied_settings = context.settings.applied
     terminals.configure(
         idle_ttl_s=idle_ttl_s,

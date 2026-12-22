@@ -1,50 +1,35 @@
 #!/usr/bin/env bash
 #
 # The job-started hook of the shared self-hosted CI fleet (`chameleon`
-# runners): it refuses every job that would run code from another
-# repository's pull request.
-#
-# Why this exists: the fleet's machines build and publish releases, keep a
-# Docker Hub login in their runner accounts' home, and run jobs under accounts
-# in the `docker` group, which is root on the machine. A workflow's `runs-on`
-# cannot keep a fork's code off them: a fork's pull request can add a workflow
-# that asks for these runners, and by default GitHub runs it without approval
-# once its author has had a pull request merged. The organization's
-# runner-group settings are the intended boundary (issue #464 of
-# HarvardMadSys/cloud-agent); until they are in place, this hook is the one a
-# fork cannot edit.
+# runners): it refuses every job that would run code from another repository's
+# pull request. A job is root on these machines, which publish releases, and a
+# fork's pull request can add a workflow that asks for them. Until the
+# organization's runner groups keep forks out (issue #464 of
+# HarvardMadSys/cloud-agent), this is the one boundary a fork cannot edit.
 #
 # deploy/ci-runner/provision.sh installs it, root-owned, and names it in every
 # runner's .env as ACTIONS_RUNNER_HOOK_JOB_STARTED. The runner runs it with
-# `bash -e`, as the runner account and outside any job container, after it
-# has written the event payload and before the job's first step.
+# `bash -e`, as the runner account and outside any job container, before the
+# job's first step.
 #
-# It refuses a job, whichever repository sent it, when:
+# It refuses a job when:
 #   * the event is pull_request, pull_request_target, pull_request_review or
 #     pull_request_review_comment, and the pull request's head repository is
 #     not the repository running the job: a fork, or a fork since deleted;
-#   * the event is workflow_run, and the run that triggered it has such a
-#     head repository (a run for a fork's pull request);
+#   * the event is workflow_run, and the run that triggered it has such a head
+#     repository;
 #   * the payload of either cannot be read, or the runner names no event.
-# Everything else runs: push, workflow_dispatch, schedule, merge_group, and a
-# pull request from a branch of the repository itself, whose author can push
-# to the repository anyway. Events that run the default branch's workflow
-# files, such as issue_comment, run too: such a workflow must not check out a
-# pull request's code on these runners.
+# Everything else runs, events that use the default branch's workflow files
+# included: such a workflow must not check out a pull request's code here.
 #
-# A refusal does more than fail the hook. A failed hook fails the job, but the
-# runner still runs each later step whose condition holds after a failure:
-# `if: always()` or `if: failure()`, and an action's `pre:` step, whose
-# `pre-if` defaults to `always()`. The refused workflow sets those conditions,
-# so a refusal also kills the job's worker process (Runner.Worker, this
-# hook's parent) once the error has had time to reach GitHub, and nothing of
-# the job runs.
+# Failing the hook fails the job, but later steps with `if: always()` or
+# `if: failure()` still run, and so do `pre:` steps. So a refusal also kills the
+# job's worker process (Runner.Worker, this hook's parent).
 
 set -euo pipefail
 
-# Prints `allow`, or `refuse: <why>`, for a pull_request* or workflow_run
-# event. Python's isolated mode ignores PYTHON* variables, the user's site
-# directory and the working directory.
+# Prints `allow`, or `refuse: <why>`. Python's isolated mode ignores PYTHON*
+# variables, the user's site directory and the working directory.
 judge() {
   python3 -I - "$GITHUB_EVENT_NAME" "${GITHUB_REPOSITORY:-}" "${GITHUB_EVENT_PATH:-}" <<'PY'
 import json
@@ -107,9 +92,8 @@ print("allow" if reason is None else f"refuse: {reason}")
 PY
 }
 
-# Kills this job's worker, the hook's parent, and with it every later step.
-# Anything else that runs the hook, such as a person trying it by hand, is
-# left alone.
+# Kills the hook's parent only when that is a job's worker, not a person trying
+# it by hand.
 stop_job() {
   local worker="$PPID" name=""
   read -r name 2>/dev/null <"/proc/${worker}/comm" || true
@@ -122,9 +106,8 @@ stop_job() {
   kill -KILL "$worker" 2>/dev/null || true
 }
 
-# The reason names nothing from the payload but repository names, which
-# judge() reduces to the characters GitHub allows in them, so it cannot carry a
-# workflow command of its own.
+# judge() reduces repository names, all it takes from the payload, to the
+# characters GitHub allows, so the reason cannot carry a workflow command.
 refuse() {
   printf '::error title=Job refused by this self-hosted runner::%s\n' \
     "${1^}. This runner takes no job for a pull request from another repository; run those on GitHub-hosted runners."

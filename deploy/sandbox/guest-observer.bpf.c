@@ -33,8 +33,8 @@ struct sched_entity {
 } __attribute__((preserve_access_index));
 
 struct task_struct {
-    /* 5.14 renamed the field; both shapes are declared so the guard below
-     * can pick whichever this kernel's BTF carries. */
+    /* 5.14 renamed the field; the guard below picks the one in this kernel's
+     * BTF. */
     unsigned int __state;
     long state;
     int pid;
@@ -101,15 +101,9 @@ static __always_inline void fill_task(
     bpf_core_read_str(event->comm, sizeof(event->comm), &task->comm);
 }
 
-/* What this task consumed, read at the one moment the kernel has settled it.
- *
- * Every field is guarded by its presence in the guest's BTF: a kernel built
- * without task I/O accounting still loads this program and the loader reports
- * that counter as unavailable, never as zero. maxrss is settled by whichever
- * thread empties the group, so the host keeps the maximum seen across the
- * group's exits. CPU is deliberately not read here: utime/stime are tick
- * accounted and read zero for most sub-millisecond processes; the scheduler
- * runtime is read at TASK_DEAD below, once it is final. */
+/* What this task consumed. A counter missing from this kernel's BTF is reported
+ * as unavailable. The host keeps the highest maxrss of the group's exits. CPU
+ * is read at TASK_DEAD below, once it is final. */
 static __always_inline void fill_exit_counters(
     struct fi_process_event *event,
     struct task_struct *task)
@@ -122,10 +116,9 @@ static __always_inline void fill_exit_counters(
                 event->maxrss_pages = BPF_CORE_READ(signal, maxrss);
                 event->counters |= FI_COUNTER_MAXRSS;
             }
-            /* do_exit decrements live before the tracepoint, so zero here
-             * means this exit emptied the group. Two threads racing out can
-             * both read zero; the host treats the flag as "dead as of this
-             * event", which is true for both. */
+            /* do_exit decrements live before the tracepoint. Two threads racing
+             * out can both read zero, and "dead as of this event" is true for
+             * both. */
             if (bpf_core_field_exists(signal->live.counter)) {
                 event->group_dead = BPF_CORE_READ(signal, live.counter) == 0;
                 event->counters |= FI_COUNTER_GROUP;
@@ -198,13 +191,9 @@ int observe_exit(struct bpf_raw_tracepoint_args *ctx)
     return 0;
 }
 
-/* The scheduler's runtime for a task is final only once the task has been
- * dequeued for the last time — dequeue_entity runs update_curr — which is
- * where sched_switch sees it in TASK_DEAD. This is the same number the
- * kernel's own cputime_adjust scales utime/stime to, so it matches what
- * /proc and wait4() report in total, including for a 400 µs process that
- * never received a tick. The predicate is the only work done on the hot
- * path for every other context switch. */
+/* Final only once the task has left the CPU for the last time. It matches what
+ * /proc and wait4() report in total, even for a 400 µs process that never got a
+ * tick. For every other context switch, the predicate is all that runs. */
 SEC("raw_tracepoint/sched_switch")
 int observe_switch(struct bpf_raw_tracepoint_args *ctx)
 {

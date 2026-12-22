@@ -1,27 +1,14 @@
 """The values an artifact deployment takes from its release, and nothing else.
 
-A deployment in artifact mode has no source checkout, so it cannot derive any of
-this: which image each role runs, which commit those images contain, and which
-mount shape the console was built for. All of it comes from the release manifest
-— and that is a security property, not a convenience. A host `.env` that could
-name a different image, or a different SHA, would let the machine that is *being
-deployed* choose what runs on it, and the exact-SHA readiness fence would then
-be comparing a value the deployment set against a value the deployment set.
+Which image each role runs, which commit they contain and which mount path the
+web app was built for all come from the manifest, as a security property: a host
+that could name its own image or SHA would make the exact-SHA readiness fence
+compare two values the host set.
 
-So this module emits a small environment file for the deploy scripts to source
-*after* their own `.env`, and it refuses when the ambient environment already
-disagrees: an operator who set `AGENT_CONTROL_IMAGE` by hand meant something by
-it, and silently overriding them is how a deployment ends up somewhere nobody
-intended.
-
-Values are validated before they are written, because these are shell variables
-and the manifest is a document from somewhere else. Nothing here may contain a
-character the shell would treat as syntax.
-
-The document is checked against the published schema first, and the values a
-host has already configured are passed in explicitly — from the same dotenv
-files the deploy script loads — because `os.environ` never sees a shell
-variable, and a conflict that cannot be seen cannot be refused.
+The deploy scripts source the fragment this emits after their own `.env`. It
+refuses when the resolved environment already disagrees, when the manifest does
+not match the published schema, and when a value holds a character the shell
+would treat as syntax.
 """
 
 from __future__ import annotations
@@ -37,20 +24,16 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:  # pragma: no cover - annotations only, and they are strings
     from collections.abc import Mapping, Sequence
 
-#: The published contract this module checks a manifest against before mapping it.
 SCHEMA_PATH = Path(__file__).resolve().parent / "manifest.schema.json"
 
 _IMAGE_RE = re.compile(r"^[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}$")
 
-#: The mount shape each variant is built for: only `root`, at the root of its
-#: hostname. The manifest schema states this pairing too; it is repeated here
-#: because this is the code that would act on it.
+#: The manifest schema states this pairing too.
 WEB_BASE_PATHS = {"root": ""}
 _COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 
-#: Which manifest roles become which variable, per stack. The names match the
-#: ones the Compose files already interpolate, so a generated release Compose
-#: file picks them up without a second translation.
+#: Which manifest roles become which variable, by the names Compose
+#: interpolates.
 STACK_ROLES: dict[str, dict[str, str]] = {
     "control-plane": {
         "control": "AGENT_CONTROL_IMAGE",
@@ -75,18 +58,11 @@ def _checked(name: str, value: str, pattern: re.Pattern[str], what: str) -> str:
 
 
 def parsed_ambient(pairs: Sequence[str]) -> dict[str, str]:
-    """The **resolved** environment, as `docker compose config --environment` prints it.
+    """The resolved environment, as `docker compose config --environment` prints it.
 
-    Not a dotenv file, and deliberately so. Compose resolves interpolation by its
-    own rules — an exported variable beats a `.env` entry, `$VAR` and `${VAR}`
-    both expand, and a value may be built from another one in the same file.
-    Reading `.env` here would be a second implementation of those rules, and the
-    first thing it got wrong was the precedence: this module let the file win,
-    Compose lets the environment win, so a host that named another image passed
-    the check and then deployed it.
-
-    Values are already resolved; quotes in the output belong to the value.
-    Removing them would accept an explicitly configured, invalid image or SHA.
+    Reading `.env` here would be a second implementation of Compose's rules, and
+    one that let the file win over the environment once passed a host's own
+    image. Quotes in the output belong to the value.
     """
     values: dict[str, str] = {}
     for pair in pairs:
@@ -100,15 +76,8 @@ def parsed_ambient(pairs: Sequence[str]) -> dict[str, str]:
 def validate_manifest(manifest: Mapping[str, Any], schema_path: Path | None = None) -> None:
     """Refuse a document that is not a release manifest at all.
 
-    The mapping below needs four fields; the document has ten, and the ones it
-    does not read — the protocol, the recipe, the runtime catalog — are what a
-    deployment is entitled to assume. Treating a partial document as a manifest
-    is how a deployment ends up running images from a release that was never
-    published as one.
-
-    `jsonschema` is a development dependency, so a deploy host needs it named in
-    the recipe's requirements; an environment that cannot import it refuses
-    rather than skipping the check.
+    Without `jsonschema`, which the recipe's requirements name, it refuses
+    rather than skip the check.
     """
     path = schema_path or SCHEMA_PATH
     try:
@@ -192,11 +161,8 @@ def environment_for(
 def render(environment: Mapping[str, str]) -> str:
     """A shell fragment, validated above, safe to `source`.
 
-    `export`, not a bare assignment: the readiness probe, `deploy.sh`'s own
-    `from_env` lookups and Compose itself all read these from the environment of
-    a child process, and a shell variable that was never exported is invisible
-    to every one of them. Sourcing a fragment of plain assignments produced a
-    deployment whose SHA was set for the script and unset for the stack.
+    `export`, because the readiness probe, `from_env` and Compose read these
+    from a child's environment.
     """
     return "".join(f"export {key}={value}\n" for key, value in sorted(environment.items()))
 
@@ -226,9 +192,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         manifest = json.loads(arguments.manifest.read_text())
         validate_manifest(manifest)
-        # `os.environ` is a fallback, not an authority: what Compose resolved is
-        # what the deployment will use, and where the two disagree the resolved
-        # value is the one to compare against.
+        # What Compose resolved wins: the deployment will use it.
         ambient = {**os.environ, **parsed_ambient(arguments.ambient)}
         environment = environment_for(manifest, arguments.stack, arguments.variant, ambient=ambient)
     except (ReleaseEnvError, json.JSONDecodeError) as error:

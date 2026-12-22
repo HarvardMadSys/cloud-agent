@@ -1,23 +1,11 @@
-"""A Chat Completions answer, as the client protocol's answer -- or as its failure.
+"""A Chat Completions answer, as the client protocol's answer or as its failure.
 
-The vendored stream translators close an answer on whatever the upstream
-stopped with: given a stream that simply ends, the Responses translator emits
-``response.completed`` and the Messages one ``end_turn``. A provider that
-dropped the connection mid-answer would then look to the CLI like a model that
-had finished. ``ClientStream`` checks every payload before a translator sees
-it and decides the ending itself:
+The translators close an answer on whatever the upstream stopped with, so a
+dropped connection would look like a model that had finished. ``ClientStream``
+checks every payload first and reports success only when choice 0 reached a
+defined ``finish_reason`` and nothing went wrong before the stream ended.
 
-- choice 0 reached a ``finish_reason`` Chat Completions defines, and nothing
-  went wrong before the stream ended: the translator's own close
-  (``completed``, ``incomplete`` for ``length``, ``tool_use`` ...);
-- anything else -- an ``error`` payload, a malformed payload or choice, a
-  choice other than 0, an unknown finish reason, a stream that broke off or
-  ended without finishing (``fail``), even after a finish reason -- a failure
-  in the client's own vocabulary: Responses ``response.failed`` and ``error``,
-  Messages ``error``. Never a success.
-
-Nothing the upstream said is copied into a failure: its text may echo the key
-or anything else, so a failure names only what happened.
+Nothing the upstream said is copied into a failure, since it may echo the key.
 """
 
 from __future__ import annotations
@@ -38,15 +26,12 @@ from .responses_chat import (
 if TYPE_CHECKING:
     from .namespaces import ToolNames
 
-#: The ends of an answer Chat Completions defines; anything else is not one.
 FINISH_REASONS = frozenset({"stop", "length", "tool_calls", "content_filter", "function_call"})
 
 _INCOMPLETE = "The model provider's stream ended before the answer finished."
 _UPSTREAM_ERROR = "The model provider reported an error inside the stream."
 _MALFORMED = "The model provider's stream could not be read."
-#: What a vendored translator raises on a provider shape it did not expect
-#: (a nested ``tool_calls`` that is not a list of objects, say): the answer is
-#: then unreadable, reported as such, never a traceback.
+#: What a translator raises on a provider shape it did not expect.
 _TRANSLATOR_ERRORS = (AttributeError, TypeError, KeyError, IndexError, ValueError)
 
 
@@ -137,7 +122,6 @@ class ClientStream:
                 created_at=now_ts(),
                 model=model,
                 request_body=request_body,
-                store=False,
             )
             if client == RESPONSES
             else None
@@ -255,7 +239,6 @@ def _whole_answer(
             created_at=now_ts(),
             model=model,
             request_body=request_body,
-            store=False,
         )
         return restore_payload(response, names) if names else response
     return openai_response_to_anthropic(chat, model=model)
@@ -291,12 +274,3 @@ def parse_frames(frames: list[str]) -> list[dict[str, Any]]:
                 if data and data != "[DONE]":
                     payloads.append(json.loads(data))
     return payloads
-
-
-__all__ = [
-    "FINISH_REASONS",
-    "ClientStream",
-    "client_error",
-    "client_response",
-    "parse_frames",
-]

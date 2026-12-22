@@ -1,15 +1,10 @@
 """The pinned Claude CLI compacts at the window it assumed before 2.1.285.
 
-Claude Code 2.1.285 gave a session behind a custom ``ANTHROPIC_BASE_URL`` the
-1M context window of a model that has one, and 2.1.323 assumes 1M rather than
-200K for a model id it does not recognize, the ids a gateway serves. Every
-Cloud Agent launch sets its own ``ANTHROPIC_BASE_URL``, and the platform does
-not know a gateway model's real window; a session that compacts only near 1M
-behind an upstream that serves less "can fail every turn until ``/clear``"
-(2.1.323). So the runtime keeps the 200K the pinned CLI assumed before
-(``CLAUDE_CODE_DISABLE_1M_CONTEXT``), and the CLI's own report of the window,
-``result.modelUsage[*].contextWindow``, says so. The control shows the variable
-is what holds it there.
+Later releases assume 1M tokens behind a custom ``ANTHROPIC_BASE_URL`` or for an
+unknown model id. The platform does not know a gateway model's real window, and
+a session that compacts only near 1M can fail every turn, so the runtime sets
+``CLAUDE_CODE_DISABLE_1M_CONTEXT``. The control shows the variable is what
+holds the window at 200K.
 
 Run by hand with ``pytest -m external tests/external/test_claude_context_window.py``
 after a Claude Code version bump.

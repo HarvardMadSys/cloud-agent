@@ -1,17 +1,11 @@
 """Accounts, sessions and model connections for server tests without a database.
 
-Owner routes admit a request on an account session and the account's current
-permissions, and every turn runs on one of the owner's model connections. A
-server test over an in-memory store installs these three pieces:
-
 - :class:`FakeOwners`, the account directory (``app.state.owners``), whose
-  answers a test sets per account: permissions, an unavailable subject, or an
-  outage;
-- :class:`SessionAccounts`, the part of the account store a session lookup
-  reads, so a real browser cookie or bearer authenticates through the real
-  dependencies;
-- :class:`FakeConnections`, the part of the connection store admission reads,
-  holding one verified connection per owner.
+  answers a test sets per account;
+- :class:`SessionAccounts`, what a session lookup reads, so a real cookie or
+  bearer authenticates through the real dependencies;
+- :class:`FakeConnections`, what admission reads, with one verified connection
+  per owner.
 """
 
 from __future__ import annotations
@@ -41,9 +35,7 @@ SESSION_SECRET = "owner-session-secret-for-tests-0123456789"
 CONNECTION_ID = "mconn_" + "0" * 32
 #: The model that connection lists and has verified for every Agent.
 CONNECTION_MODEL = "provider-model"
-#: Everything that connection lists, each verified on every API: the model ids
-#: server tests have always submitted, so a case about something else names a
-#: model the owner's connection serves.
+#: Everything that connection lists, each verified on every API.
 CONNECTION_MODELS = (CONNECTION_MODEL, "glm-5.1", "qwen-next", "m")
 #: The connection's provider key: plainly a test value.
 TEST_PROVIDER_KEY = "sk-test-owner-provider-key-0001"
@@ -85,10 +77,8 @@ def account_record(
 class FakeOwners:
     """The account directory, answering from what a test set.
 
-    ``permissions`` maps an account to what it holds; an account absent from
-    it holds ``agent.use``. ``unavailable`` accounts are refused as a subject
-    that cannot sign in, and ``outage`` makes every read fail as an unreadable
-    store does.
+    An account absent from ``permissions`` holds ``agent.use``. ``unavailable``
+    accounts cannot sign in, and ``outage`` makes every read fail.
     """
 
     permissions: dict[str, list[str]] = field(default_factory=dict)
@@ -128,12 +118,7 @@ class FakeOwners:
 
 
 class SessionAccounts:
-    """The account-store reads a session lookup makes, in memory.
-
-    :meth:`sign_in` returns a browser cookie value of the real shape, naming a
-    browser with that one account active; the real ``get_current_user``
-    hashes it under the test secret and finds the account here.
-    """
+    """The account-store reads a session lookup makes, in memory."""
 
     def __init__(self) -> None:
         """Start with no account and no browser."""
@@ -171,9 +156,8 @@ class SessionAccounts:
         return self.accounts.get(user_id)
 
 
-#: One in-memory account store per test process, for tests whose fake storage
-#: is assembled inline: they add ``local_accounts=SESSIONS`` and sign in with
-#: :meth:`SessionAccounts.sign_in`. Tokens are random, so tests never share one.
+#: One store per test process, for fakes assembled inline. Its tokens are
+#: random, so tests never share one.
 SESSIONS = SessionAccounts()
 
 
@@ -198,18 +182,14 @@ def connection_row(
         "credential_revision": 1,
         "model_checks": {model: {**supported, "revision": 1} for model in models},
     }
-    # Without a connection key in this test, admission still reads the row;
-    # only a claim, which hands the key over, would need it.
+    # Only a claim needs the key; admission reads the row without it.
     with contextlib.suppress(CredentialCipherError):
         row["api_key_ciphertext"] = model_connection_cipher().encrypt(TEST_PROVIDER_KEY)
     return row
 
 
 class FakeConnections:
-    """The connection-store read admission makes, in memory.
-
-    Every owner has :data:`CONNECTION_ID`, and no other connection.
-    """
+    """The connection-store read admission makes, in memory."""
 
     async def get_model_connection(
         self, *, user_id: str, connection_id: str
@@ -221,8 +201,7 @@ class FakeConnections:
 def on_connection(body: dict[str, Any]) -> dict[str, Any]:
     """A job or message body that names the owner's verified connection.
 
-    The body's model is kept, so a case about the model still tests it; a body
-    naming none gets the connection's own.
+    A body that names no model gets the connection's.
     """
     return {"model": CONNECTION_MODEL, "model_connection_id": CONNECTION_ID, **body}
 

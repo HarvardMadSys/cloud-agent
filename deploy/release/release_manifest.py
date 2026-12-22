@@ -1,36 +1,14 @@
 """Build one release manifest from what a build actually produced.
 
-A release is one document. FreeInference pins the sha256 of this document's
-bytes and nothing else, so everything a deployment needs to know about a
-version lives here: the commit, every artifact pinned by digest, the platforms
-each was built on, the Agent CLIs the sandbox contains, the deployment recipe,
-and what the release has actually been exercised against.
+A distribution pins the sha256 of this document, so it holds everything a
+deployment needs: the commit, every artifact by digest, their platforms, the
+sandbox's Agent CLIs, the recipe and the verified upgrades.
 
-What this module checks, and what it deliberately does not:
-
-* **It checks the shape of a release.** Every role present exactly once, web
-  present once per mount shape, no digest reused across roles, each artifact
-  built on exactly the platforms it is expected on, image references that are
-  digest references under this organization's registry. A missing artifact is
-  not a smaller release — it is a release that would leave a machine half
-  updated — so these are refusals, not warnings.
-* **It validates its own output against the published schema.** That schema is
-  the document a consumer holds, so the generator checks its own work against it
-  before writing anything: a publication job must not be able to produce a
-  manifest that a distribution refuses later, on a machine nobody is watching.
-* **It reads versions from their real sources.** `deploy_protocol` comes from
-  `deploy/DEPLOY_PROTOCOL`, `database_revision` from Alembic's own script
-  directory, and the runtime catalog from the sandbox image's labels, which the
-  build derives from the effective build arguments. None of them is typed here,
-  because a typed version is a version that can disagree with the artifact it
-  describes.
-* **It does not verify the images.** This runs where the images were built, on
-  their way out. That a digest exists, that its index really carries the
-  declared platforms, and that each platform image's
-  `org.opencontainers.image.revision` equals `source_commit` are facts about
-  the registry, and they are checked where the release is *consumed* — by the
-  distribution's resolver, which must treat this document as a claim rather
-  than as evidence.
+It refuses an incomplete or contradictory release, and validates its output
+against the published schema that consumers hold. Versions come from their
+sources, never typed here: `deploy/DEPLOY_PROTOCOL`, Alembic's scripts, and the
+sandbox image's labels. Facts about the registry, such as whether a digest
+exists, are checked by the distribution's resolver.
 """
 
 from __future__ import annotations
@@ -56,11 +34,8 @@ if TYPE_CHECKING:  # pragma: no cover - annotations only, and they are strings
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-#: The repository a release is built and published from, spelled exactly as
-#: GitHub spells `GITHUB_REPOSITORY`, from which the publication workflow builds
-#: `--publisher-run-url`. This generator writes it and accepts a run URL under
-#: it only, as the schema does. It is the trust anchor, so it is typed here
-#: rather than read from the environment.
+#: The trust anchor, so typed here rather than read from the environment,
+#: spelled as `GITHUB_REPOSITORY` is.
 SOURCE_REPOSITORY = "HarvardMadSys/cloud-agent"
 SCHEMA_VERSION = 1
 RECIPE_FORMAT_VERSION = 1
@@ -69,39 +44,24 @@ if artifact_catalog.manifest_schema_version() != SCHEMA_VERSION:
         "release manifest schema version and artifact catalog contract version disagree"
     )
 
-#: Every image this release carries is published under this registry path.
-#: Which package or tag it lands in is storage layout — a deployment addresses
-#: artifacts by digest, so that part is free to change without a code change.
+#: Deployments address artifacts by digest, so packages and tags may change.
 REGISTRY_PREFIX = "ghcr.io/harvardmadsys/"
 
-#: The value, read from that file rather than typed here: the file is what the
-#: deploy scripts compare against, and a manifest that named a different
-#: protocol would describe a deployment that cannot install it.
+#: The file the deploy scripts compare against.
 DEPLOY_PROTOCOL_FILE = REPO_ROOT / "deploy" / "DEPLOY_PROTOCOL"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 
-#: The published contract, and the document this module validates its own output
-#: against before writing it.
+#: The published contract.
 SCHEMA_PATH = REPO_ROOT / "deploy" / "release" / "manifest.schema.json"
 
-#: The roles a release must carry, and the platforms each is built on.
-#:
-#: Exact rather than a minimum: this is the set the publication flow builds and
-#: starts, and "the control plane is arm64 while the hosts are amd64" is a fact
-#: about the deployment, not a preference. A release that wants a second
-#: platform has to add it to the build first, which is the point — declaring a
-#: platform nobody built is how a single-platform image gets called multi-arch.
+#: The roles a release must carry, and exactly the platforms each is built on.
 EXPECTED_PLATFORMS: dict[str, tuple[str, ...]] = artifact_catalog.expected_platforms()
 
-#: Web is built per mount shape, because `basePath` is resolved while the
-#: bundle is compiled. One artifact per entry here, and the manifest names the
-#: variant so a deployment pins the one it serves rather than guessing.
+#: Web is built once per mount path, which `basePath` compiles in.
 WEB_VARIANTS: dict[str, str] = artifact_catalog.web_variants()
 
-#: The sandbox image's runtime labels. Duplicated from
-#: `cloud_agent_host.container.sandbox` on purpose — this module is imported by a
-#: publication job that has no business loading the host package — and
-#: `test_release_manifest.py` fails if the two ever disagree.
+#: Duplicated from `cloud_agent_host.container.sandbox`, which a publication job
+#: does not load; `test_release_manifest.py` keeps them equal.
 RUNTIME_LABEL_PREFIX = "org.freeinference.runtime."
 RUNTIME_LABEL_SUFFIX = ".version"
 RUNTIME_MENU_LABEL_SUFFIX = ".versions"
@@ -123,16 +83,7 @@ def deploy_protocol(path: Path = DEPLOY_PROTOCOL_FILE) -> str:
 
 
 def database_revision(pyproject: Path = PYPROJECT) -> str:
-    """The Alembic revision this release migrates to.
-
-    Asked of Alembic rather than parsed or typed. A release that named a
-    revision the migration scripts do not head at would have a preflight
-    compare two different things and call it agreement; two heads is a
-    repository state that cannot be released at all, so it raises.
-    """
-    # `[tool.alembic]` anchors `script_location` at the file with `%(here)s`,
-    # so the answer does not depend on the working directory: a deploy job
-    # runs this from wherever it happens to be.
+    """The Alembic revision this release migrates to. Two heads cannot be released."""
     config = Config(toml_file=str(pyproject))
     try:
         head = ScriptDirectory.from_config(config).get_current_head()
@@ -146,12 +97,7 @@ def database_revision(pyproject: Path = PYPROJECT) -> str:
 def read_runtime_catalog(labels: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     """The Agent CLIs inside the sandbox image, from that image's own labels.
 
-    Two labels per runtime, and both are needed: `.version` is what a session
-    runs when it asks for nothing in particular, `.versions` is the menu the
-    image installed. The build writes them from the same arguments it installs
-    from, and refuses to finish if a binary reports a version its label does
-    not, so this is the image describing itself rather than this module
-    guessing from a Dockerfile default that CI may have overridden.
+    `.version` is the default, `.versions` every version the image installed.
     """
     defaults: dict[str, str] = {}
     menus: dict[str, list[str]] = {}
@@ -196,8 +142,7 @@ def read_runtime_catalog(labels: Mapping[str, Any]) -> dict[str, dict[str, Any]]
                 f"{runtime_id} defaults to {default!r}, which its own menu {versions!r} "
                 "does not contain"
             )
-        # Order is the image's, default first, and is kept rather than sorted:
-        # the admin surface shows the menu in this order.
+        # In the image's order, default first, which the admin page shows.
         catalog[runtime_id] = {"default": default, "versions": versions}
     return catalog
 
@@ -221,10 +166,8 @@ def _image_digest(image: str, role: str) -> str:
 def validate_artifacts(raw: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """Check the artifact set, and return it in the manifest's own shape.
 
-    Four ways a build can produce something that looks complete and is not:
-    a role missing, a role duplicated (two control planes, one of which the
-    manifest silently drops), a web variant missing or built twice, and one
-    image published under two roles. Each is refused by name.
+    Refuses a missing or duplicated role or web variant, and one image under two
+    roles.
     """
     by_role: dict[str, list[dict[str, Any]]] = {}
     for entry in raw:
@@ -313,10 +256,10 @@ def build_manifest(
     protocol: str | None = None,
     revision: str | None = None,
 ) -> dict[str, Any]:
-    """Assemble the manifest. Raises `ManifestError` rather than writing one.
+    """Assemble the manifest.
 
-    `protocol` and `revision` are injectable for tests; production passes
-    neither and gets the file and the migration scripts.
+    Raises `ManifestError` rather than writing one. Only tests pass `protocol`
+    and `revision`.
     """
     if not _COMMIT_RE.match(source_commit or ""):
         raise ManifestError(
@@ -370,23 +313,8 @@ def load_schema(path: Path = SCHEMA_PATH) -> dict[str, Any]:
 def validate_against_schema(manifest: Mapping[str, Any], path: Path = SCHEMA_PATH) -> None:
     """Refuse a document the published schema would reject.
 
-    The checks above and the schema are two implementations of one contract,
-    and the schema is the one a consumer holds. Validating here means a
-    publication job cannot write a document that a distribution refuses later:
-    the failure lands on the machine that produced it, while the build is still
-    in front of the person who can fix it.
-
-    The two do not overlap by accident. Anything expressible in the schema —
-    field types, digest and URL shapes, `uniqueItems` on the compatibility and
-    runtime-version lists, exactly one artifact per role — is checked there as
-    well, and this call is what keeps the generator from drifting away from it.
-    What the schema cannot express (a runtime default appearing in its own
-    menu) stays in the functions above.
-
-    `jsonschema` is a dev dependency, not a runtime one: it is needed here and
-    in the test suite, while the shipped images install only `pip install .`.
-    An environment that cannot import it fails rather than skipping the check —
-    an unvalidated manifest is exactly what this function exists to prevent.
+    `jsonschema` is a dev dependency; without it this fails rather than skip the
+    check.
     """
     try:
         import jsonschema
@@ -463,8 +391,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"refusing to write a release manifest: {error}", file=sys.stderr)
         return 1
 
-    # Written last and in one piece: a half-written manifest is a consumable
-    # document with a correct-looking hash, which is worse than none.
+    # Written last and in one piece: a half-written manifest would still have a
+    # hash.
     arguments.output.write_text(json.dumps(manifest, indent=2, sort_keys=False) + "\n")
     print(
         f"wrote {arguments.output}: {len(manifest['artifacts'])} artifacts, "

@@ -1,8 +1,6 @@
 name: Warm pull-request caches
 
-# Keep cache warming outside CI: Publish waits for the entire CI workflow to
-# conclude, so even a continue-on-error job in it would delay publication while
-# a hosted VM is queued or the cache build is running.
+# Outside CI, because Publish waits for the whole CI workflow to conclude.
 on:
   push:
     branches: [dev]
@@ -19,18 +17,10 @@ env:
   UV_VERSION: "0.9.7"
   NODE_VERSION: "22"
 
-# A hosted VM uses the image and cache paths that pull requests restore. A
-# trusted job on a persistent runner caches under that runner's own paths, and
-# an arm64 job under its architecture, both of which are part of the cache
-# key. Fill the uv and npm entries under dev's scope once per push, and export
-# the sandbox build's intermediate layers. CI's sandbox builds, all on hosted
-# VMs, only import those layers, a dev push's as well as a pull request's.
-# Without them a build starts from scratch, which slows the run a release
-# waits for.
-#
-# No release consumes this workflow's result or layers. Publication builds on
-# hosted VMs, each cell through a builder of its own, and restores nothing
-# from the Actions cache.
+# A hosted VM, with the cache paths pull requests use, since paths and
+# architecture are part of the cache key. Fills the uv and npm entries under
+# dev's scope and exports the sandbox build's layers for CI's sandbox builds. No
+# release uses them.
 jobs:
   pr-caches:
     name: Warm pull-request caches
@@ -43,7 +33,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # The paths the pull-request jobs set: they are part of each entry's key.
       - name: Use the pull-request cache paths
         run: |
           echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
@@ -77,9 +66,8 @@ jobs:
           docker buildx create --name pr-caches --driver docker-container --use >/dev/null
           docker buildx inspect pr-caches --bootstrap >/dev/null
 
-      # `cacheonly`: the layers are the product, and nothing loads or pushes an
-      # image. `mode=max` keeps the intermediate stages, so a cell skips the
-      # Kilo and guest-observer builds as well as the final stage.
+      # `cacheonly`: the layers are the product. `mode=max` keeps the
+      # intermediate stages too.
       - name: Export the sandbox layers pull requests import
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
