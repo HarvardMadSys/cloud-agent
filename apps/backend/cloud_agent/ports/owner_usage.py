@@ -20,13 +20,21 @@ class OwnerUsageQueries(Protocol):
     async def containers(
         self, user_id: str, *, cursor: OwnerContainerCursor | None, limit: int
     ) -> OwnerContainerList:
-        """A page of the owner's containers, active first, with counts over all."""
+        """A page of the owner's containers, active first, with counts and sums over all of them.
+
+        One repeatable-read snapshot, so the counts, the current sums and the
+        page describe the same moment.
+        """
         ...
 
     async def resource_history(
         self, user_id: str, *, buckets: list[tuple[datetime, datetime]]
     ) -> OwnerResourceHistory:
-        """Running time and measured CPU and memory for each UTC day bucket."""
+        """Running time and measured CPU and memory for each UTC day bucket.
+
+        Running time comes from lifecycle events, and measured use from daily
+        totals.
+        """
         ...
 
     async def first_record_at(self, user_id: str) -> datetime | None:

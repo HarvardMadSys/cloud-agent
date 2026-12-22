@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 from contextlib import aclosing, asynccontextmanager
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
-from cloud_agent.ports.mcp_catalog import McpCatalogSave, McpCatalogSync, StoredMcpCatalog
+from cloud_agent.ports.mcp_catalog import (
+    McpCatalogRepository,
+    McpCatalogSave,
+    McpCatalogSync,
+    StoredMcpCatalog,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Sequence
@@ -16,20 +21,15 @@ if TYPE_CHECKING:
 _BATCH = 1024
 
 
-class PostgresMcpCatalogRepository:
+class PostgresMcpCatalogRepository(McpCatalogRepository):
     """Store one complete snapshot so readers never see half a sync."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         self._pool = pool
 
+    @override
     @asynccontextmanager
     async def read_mcp_catalog(self) -> AsyncIterator[StoredMcpCatalog | None]:
-        """Open one consistent read of the last complete snapshot and its source fence.
-
-        The entries stream in order through a cursor, so this process never
-        holds every entry's fields at once. Both statements read one snapshot
-        of the database: the entries the snapshot row's generation saved.
-        """
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
@@ -50,8 +50,8 @@ class PostgresMcpCatalogRepository:
                     batches=batches,
                 )
 
+    @override
     async def begin_mcp_catalog_sync(self) -> McpCatalogSync:
-        """Issue a database-ordered generation for the current Registry setting."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """SELECT revision, "values" ->> 'mcp_registry_url' AS registry_url,
@@ -66,19 +66,17 @@ class PostgresMcpCatalogRepository:
             generation=int(row["generation"]),
         )
 
+    @override
     async def save_mcp_catalog(
         self, batches: Iterable[Sequence[str]], sync: McpCatalogSync
     ) -> McpCatalogSave:
-        """Publish only while the scan's authoritative settings still hold.
-
-        The shared lock makes the settings check and cache write one ordered
-        operation with an administrator's settings update. The database-issued
-        generation, rather than a process clock, fences concurrent scanners:
-        the snapshot row is written first, so a fenced-out scan writes no
-        entry, and its lock keeps a newer scan's entries out until this one
-        commits. Each entry is a row, so no single value grows with the
-        directory; a batch is written per round trip.
-        """
+        # The shared lock makes the settings check and cache write one ordered
+        # operation with an administrator's settings update. The database-issued
+        # generation, rather than a process clock, fences concurrent scanners:
+        # the snapshot row is written first, so a fenced-out scan writes no
+        # entry, and its lock keeps a newer scan's entries out until this one
+        # commits. Each entry is a row, so no single value grows with the
+        # directory.
         async with self._pool.acquire() as conn, conn.transaction():
             current = await conn.fetchrow(
                 """SELECT revision, "values" ->> 'mcp_registry_url' AS registry_url

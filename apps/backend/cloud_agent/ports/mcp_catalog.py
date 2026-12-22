@@ -52,11 +52,16 @@ class McpCatalogRepository(Protocol):
     """Keep the last complete directory across restarts and failed syncs."""
 
     def read_mcp_catalog(self) -> AbstractAsyncContextManager[StoredMcpCatalog | None]:
-        """Open one consistent read of the last complete snapshot and its source fence."""
+        """Open one consistent read of the last complete snapshot and its source fence.
+
+        The entries stream in order through a cursor, so this process never
+        holds every entry's fields at once. Both statements read one snapshot
+        of the database: the entries the snapshot row's generation saved.
+        """
         ...
 
     async def begin_mcp_catalog_sync(self) -> McpCatalogSync:
-        """Issue a monotonic scan generation for the authoritative settings row."""
+        """Issue a monotonic, database-ordered scan generation for the authoritative settings row."""
         ...
 
     async def save_mcp_catalog(

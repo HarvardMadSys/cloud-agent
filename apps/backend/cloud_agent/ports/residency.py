@@ -33,12 +33,22 @@ class ResidencyRepository(Protocol):
         """Take (or rotate) a chat's residency; ``None`` = not earned.
 
         Residency is something the exact worker attempt earns by *currently*
-        running the thread's turn on this host. Attempt id, lease generation,
-        current-job ownership, membership ownership, status, and lease expiry
-        are checked in the same transaction as rotation, so a delayed request
-        from a superseded attempt cannot take over its successor's residency.
-        The membership generation only ever increments, so every credential
-        handed out for an earlier generation stops being accepted.
+        running the thread's turn on this host, while that host is still
+        enrolled and nobody has stopped the turn. Attempt id, lease
+        generation, current-job ownership, membership ownership, status, lease
+        expiry, the job's state and Stop, and the host's enrollment are
+        checked in the same transaction as rotation, so a delayed request from
+        a superseded attempt cannot take over its successor's residency, and a
+        removed machine's saved worker token cannot open a new one. The
+        membership generation only ever increments, so every credential handed
+        out for an earlier generation stops being accepted.
+
+        Stop is read from the job, as every relay reads it
+        (:data:`~cloud_agent.storage._sql.fences.LIVE_ATTEMPT`). The lease
+        says nothing about it: a stopped turn's heartbeat still renews the
+        lease, under which its host releases the activation and finishes the
+        turn. Without the job's flag, that host could open a residency after
+        the Stop, and be handed the owner's current key with it.
 
         ``runtime_id`` and ``runtime_version`` are accepted for the worker
         contract and not stored: the sandbox the membership belongs to is the
@@ -57,14 +67,15 @@ class ResidencyRepository(Protocol):
 
         Returns the ``(thread_id, generation)`` of every residency extended;
         one missing from the answer was not extended. Only the generation that
-        holds a residency extends it.
-        ``host`` narrows the write to the machine the row names: a beat is a
-        holder's statement, and a guessed (thread, generation) from anywhere
-        else must extend nothing. Expiry is equally final: a hot row waiting
-        for the reaper cannot use a late beat to regain authority.
+        holds a residency extends it. ``host`` narrows the write to the machine
+        the row names: a beat is a holder's statement, and a guessed (thread,
+        generation) from anywhere else must extend nothing. Expiry is equally
+        final: a hot row waiting for the reaper cannot use a late beat to
+        regain authority.
 
-        The rows are locked in thread order, and a failure is raised, never
-        answered as "not extended": a host tears a sandbox down on that
+        The rows are locked in thread order, and the beat runs again if
+        Postgres picks it as a deadlock's victim. Any other failure is raised,
+        never answered as "not extended": a host tears a sandbox down on that
         answer.
         """
         ...
@@ -105,10 +116,12 @@ class ResidencyRepository(Protocol):
     ) -> set[tuple[str, str, int]]:
         """Return which ``(sandbox_id, thread_id, generation)`` residencies are still open.
 
-        Open is the generation its member still holds, not yet released. A
-        closed one stays closed, so this rules a release out without a lock;
-        whether an open one may be released is
-        ``release_shared_residency_if_quiescent``'s to decide.
+        Open is the generation its member still holds, not yet released. Read
+        without locks, and enough to rule a release out: a member never
+        changes group, its generation only grows, and a released generation
+        is never held again, so one this read finds closed stays closed.
+        Whether an open one may be released is
+        :meth:`release_shared_residency_if_quiescent`'s to decide.
         """
         ...
 
