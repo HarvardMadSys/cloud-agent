@@ -1,7 +1,8 @@
 'use client';
 
-import { useId, useState, type MouseEvent } from 'react';
+import { useId, useRef, useState, type MouseEvent } from 'react';
 import { useT } from '@/components/providers';
+import { glideAround } from '@/lib/glide';
 import type { ActivityOverview } from './activityOverview';
 import type { ActivityTask } from './toolActivity';
 import {
@@ -120,6 +121,7 @@ function TodoDetail({ id, task }: { id: string; task: ActivityTask }) {
 function TodoRow({ task }: { task: ActivityTask }) {
   const t = useT();
   const detailId = useId();
+  const row = useRef<HTMLLIElement>(null);
   const [open, setOpen] = useState(false);
   const more = Boolean(
     task.description || task.owner || task.blockedBy.length || task.blocks.length,
@@ -158,14 +160,17 @@ function TodoRow({ task }: { task: ActivityTask }) {
   );
   const rowClass = 'flex w-full min-w-0 items-start gap-2.5 rounded-lg px-3 py-2 text-left';
   return (
-    <li>
+    <li ref={row}>
       {more ? (
         <button
           type="button"
-          onClick={() => setOpen((shown) => !shown)}
+          onClick={() => {
+            glideAround(row.current, { closing: [document.getElementById(detailId)] });
+            setOpen((shown) => !shown);
+          }}
           aria-expanded={open}
           aria-controls={detailId}
-          className={`ui-focus-ring ${rowClass} transition-colors hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11`}
+          className={`ui-focus-ring ${rowClass} ui-press-wide hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11`}
         >
           {line}
         </button>

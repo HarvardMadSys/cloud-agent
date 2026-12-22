@@ -22,6 +22,8 @@ async function openAt(page: Page, width: number) {
   await page.getByRole('button', { name: 'Open workspace' }).click();
   const workspace = page.getByRole('region', { name: 'Task workspace' });
   await expect.poll(async () => (await workspace.boundingBox())?.width).toBe(width);
+  // It slides in; its tabs are measured once it is there.
+  await settled(workspace);
   return workspace.getByRole('tablist', { name: 'Workspace views' });
 }
 

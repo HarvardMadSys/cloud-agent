@@ -9,6 +9,11 @@ import { useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
 
 import { useT } from '@/components/providers';
+import {
+  SLIDING_INDICATOR,
+  SLIDING_STRIP,
+  useSlidingIndicator,
+} from '@/components/ui/useSlidingIndicator';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatBytes } from '@/lib/metricFormat';
 import { saveFile } from '@/lib/saveFile';
@@ -270,11 +275,17 @@ export function TabStrip<T extends string>({
   onSelect: (tab: T) => void;
 }) {
   const t = useT();
+  // One rule slides under the tabs, which another step can have others of.
+  const rule = useSlidingIndicator<HTMLDivElement>(
+    active,
+    tabs.map((tab) => t(tab.label)).join('\n'),
+  );
   return (
     <div
+      ref={rule.strip}
       role="tablist"
       aria-label={t('stepDetails.views')}
-      className="flex gap-1 overflow-x-auto border-b border-gray-200 px-3 dark:border-white/10"
+      className={`flex gap-1 overflow-x-auto border-b border-gray-200 px-3 dark:border-white/10 ${SLIDING_STRIP}`}
       onKeyDown={(event) => {
         const keys = tabs.map((tab) => tab.key);
         const index = keys.indexOf(active);
@@ -300,15 +311,20 @@ export function TabStrip<T extends string>({
           aria-controls={`${idPrefix}-panel-${tab.key}`}
           tabIndex={active === tab.key ? 0 : -1}
           onClick={() => onSelect(tab.key)}
-          className={`shrink-0 border-b-2 px-2.5 py-2 text-[12px] transition-colors ${
+          className={`ui-press-wide shrink-0 border-b-2 px-2.5 py-2 text-[12px] ${
             active === tab.key
-              ? 'border-gray-900 font-medium text-gray-900 dark:border-gray-100 dark:text-gray-50'
+              ? 'border-gray-900 font-medium text-gray-900 group-data-[sliding]/strip:border-transparent dark:border-gray-100 dark:text-gray-50 dark:group-data-[sliding]/strip:border-transparent'
               : 'border-transparent text-secondary hover:text-foreground'
           }`}
         >
           {t(tab.label)}
         </button>
       ))}
+      <span
+        ref={rule.indicator}
+        aria-hidden="true"
+        className={`${SLIDING_INDICATOR} -mt-0.5 h-0.5 bg-gray-900 dark:bg-gray-100`}
+      />
     </div>
   );
 }
@@ -324,11 +340,13 @@ export function TabPanel({
 }) {
   return (
     <div
+      // Another tab is another panel, which fades in and starts from its top.
+      key={tab}
       id={`${idPrefix}-panel-${tab}`}
       role="tabpanel"
       aria-labelledby={`${idPrefix}-tab-${tab}`}
       tabIndex={0}
-      className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-[12px] focus:outline-none"
+      className="ui-enter min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-[12px] focus:outline-none"
     >
       {children}
     </div>

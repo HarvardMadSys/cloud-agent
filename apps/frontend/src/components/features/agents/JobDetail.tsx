@@ -7,6 +7,7 @@ import { JobDetailProviders } from './job-detail/JobDetailProviders';
 import { JobDetailSidePanels } from './job-detail/JobDetailSidePanels';
 import { JobSubagentPane, useSubagentPane } from './job-detail/JobSubagentPane';
 import { JobTranscript } from './job-detail/JobTranscript';
+import { PaneMotion } from './job-detail/PaneMotion';
 import { useJobConversation } from './job-detail/useJobConversation';
 import { useJobDetailPanels } from './job-detail/useJobDetailPanels';
 import { useJobRunActions } from './job-detail/useJobRunActions';
@@ -290,18 +291,27 @@ export function JobDetail({
           `minmax(0, 1fr)`, and each pane beside it that is open and in the
           row adds a track of its own width. Opening a pane narrows the
           conversation's track, so its views lay out again in what is left
-          and nothing of them runs under the pane. A pane shown as a sheet or
-          in full screen is fixed, so it takes no track. */}
+          and nothing of them runs under the pane. A pane shown as a sheet is
+          fixed, so it takes no track; one in full screen is too, and leaves
+          its place empty for when it returns. */}
       <div
         ref={layoutContainerRef}
         className="grid min-h-0 flex-1 grid-flow-col grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-clip"
       >
+        <PaneMotion
+          panels={panels}
+          showingSubagent={showingSubagent}
+          activityVisible={activityVisible}
+          subagentsVisible={subagentPane.visible}
+          loading={eventsLoading}
+        />
         {/* The rail's positioning layer: a sibling of the scroller, so it never
             adds to the transcript's scrollHeight, and inside the Chat column,
             so it stays beside the conversation when the workspace opens. */}
         <div className="relative flex min-h-0 min-w-0">
           <div
             ref={scroll.containerRef}
+            data-conversation=""
             role="region"
             aria-label={t('conversationPage.progress')}
             // A scrollable region belongs in the tab order: without it the

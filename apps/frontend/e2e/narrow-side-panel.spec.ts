@@ -181,6 +181,8 @@ test.describe('at 1280 px', () => {
 
     const workspace = page.getByRole('region', { name: 'Task workspace' });
     const conversation = page.getByRole('region', { name: 'Task progress' });
+    await expect(workspace).toBeVisible();
+    await settled(workspace);
     const pane = await box(workspace);
     expect(pane.width).toBe(560);
     expect(pane.x + pane.width).toBe(1280);

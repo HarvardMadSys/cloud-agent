@@ -19,7 +19,7 @@ export function StepLinkButton({ step }: { step: TrajectoryStep }) {
         type="button"
         onClick={() => void copyText(stepLink(step), t('stepDetails.stepLink'), t)}
         aria-label={label}
-        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-gray-100"
+        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted ui-press hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-gray-100"
       >
         <svg
           aria-hidden="true"

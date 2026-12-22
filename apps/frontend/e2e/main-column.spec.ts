@@ -239,6 +239,7 @@ for (const width of [1084, 1024]) {
       await page.getByRole('button', { name: /^Changes/ }).click();
       const pane = page.locator('#job-workspace-pane');
       await expect(pane).toBeVisible();
+      await settled(page.locator('body'));
       const narrow = await box(column);
       const beside = await box(pane);
       // The column gave the pane its width, and the two do not overlap.
@@ -276,6 +277,8 @@ test.describe('the to-dos and subagents pane', () => {
     await page.getByRole('button', { name: 'Show to-dos' }).click();
     await expect(pane).toBeVisible();
     await expect(pane).toHaveAttribute('role', 'region');
+    // The pane slides in, and the column slides aside.
+    await settled(page.locator('body'));
     const narrow = await box(column);
     const beside = await box(pane);
     expect(narrow.width).toBeLessThan(wide.width - 250);

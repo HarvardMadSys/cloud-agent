@@ -559,6 +559,37 @@
       var(--ui-shadow-md);
   }
 
+  /* While the follow-up composer changes shape (`ComposerMorph`), two copies of
+     its frame are drawn behind its content in place of its own, each clipped
+     to its part, and look as the frame does. */
+  .ui-composer[data-morphing] {
+    isolation: isolate;
+    border-color: transparent;
+    background: none;
+    box-shadow: none;
+    transition: none;
+  }
+
+  [data-composer-shell] {
+    @apply pointer-events-none absolute -inset-x-[13px] -z-10 overflow-hidden;
+  }
+
+  .ui-composer-shell {
+    @apply absolute inset-x-3 rounded-2xl border border-border bg-surface;
+    box-shadow: var(--ui-shadow-sm);
+  }
+
+  .ui-composer:hover .ui-composer-shell {
+    border-color: rgb(var(--ui-border-control));
+  }
+
+  .ui-composer:focus-within .ui-composer-shell {
+    border-color: rgb(var(--ui-focus));
+    box-shadow:
+      0 0 0 1px rgb(var(--ui-focus)),
+      var(--ui-shadow-md);
+  }
+
   /* The follow-up composer's controls keep one row from the `sm` width up.
      In a narrow composer, beside the workspace or the inspector, the words
      that repeat a control's name or tooltip give way. */
@@ -630,13 +661,6 @@
       ui-dialog-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
   }
 
-  /* A sheet drawn over the page from its right edge slides in from there. */
-  .ui-sheet-enter {
-    animation:
-      ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
-      ui-sheet-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
-  }
-
   /* A phone's task list, which takes the page's place from the left edge. */
   .ui-drawer-enter {
     animation:
@@ -680,12 +704,6 @@
   @keyframes ui-dialog-in {
     from {
       transform: translateY(8px) scale(0.98);
-    }
-  }
-
-  @keyframes ui-sheet-in {
-    from {
-      transform: translateX(var(--ui-shift-lg));
     }
   }
 
@@ -894,7 +912,6 @@
   .ui-pop,
   .ui-scrim,
   .ui-dialog-panel,
-  .ui-sheet-enter,
   .ui-drawer-enter,
   .ui-arrive,
   .backdrop\:ui-scrim::backdrop {
@@ -902,12 +919,6 @@
   }
 
   /* The same behind a breakpoint, which the selectors above do not match. */
-  @media (max-width: 1023.98px) {
-    .max-lg\:ui-sheet-enter {
-      animation: ui-fade-in var(--ui-duration-fast) var(--ui-ease) backwards !important;
-    }
-  }
-
   @media (max-width: 767.98px) {
     .max-md\:ui-drawer-enter {
       animation: ui-fade-in var(--ui-duration-fast) var(--ui-ease) backwards !important;
@@ -1247,4 +1258,10 @@
    cut. */
 [data-gliding] {
   overflow-y: clip;
+}
+
+/* While the conversation slides aside for a pane (`PaneMotion`), what it draws
+   past its scroller's edge is cut there and brings no scrollbar. */
+[data-gliding-x] {
+  overflow-x: hidden;
 }
