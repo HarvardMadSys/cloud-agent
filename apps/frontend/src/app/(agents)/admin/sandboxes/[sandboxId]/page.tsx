@@ -6,46 +6,23 @@ import { useMemo } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
-import { conversationHref } from '@/lib/api/adminConversations';
-import type {
-  AdminSandbox,
-  AdminSandboxMember,
-  AdminSandboxTrajectoryEvent,
-} from '@/lib/api/adminSandboxes';
 
 import { AdminNavigation } from '../../AdminNavigation';
-import { countOf } from '../../hosts/format';
-import { formatBytes } from '../present';
+import { ADMIN_PAGE } from '../../AdminPageHeader';
+import { DETAIL_COLUMN, HEAD_ACTIONS, PAGE_HEAD, Status } from '../../console';
+import { useServerNames } from '../../serverNames';
+import { AdminRequired, BUTTON, ErrorNotice } from '../../shared';
 import { isDeletionPending, observedAt } from '../sandboxActions';
-import { AdminRequired, BUTTON, CARD, ErrorNotice, number, Time, TimeWithUtc } from '../../shared';
 
 import { DeleteSandboxSection } from './DeleteSandboxSection';
+import { DeletionNotices } from './DeletionNotices';
 import { deletionControls, deletionRequest } from './deletionRequest';
+import { MemberSessions } from './MemberSessions';
+import { SandboxFacts } from './SandboxFacts';
 import { orderedEvents } from './trajectoryEvents';
+import { TrajectorySection } from './TrajectorySection';
 import { useDeletionPoll } from './useDeletionPoll';
 import { useSandboxTrajectory } from './useSandboxTrajectory';
-import { AccountName } from '../../accountNames';
-import { HostName, useServerNames } from '../../serverNames';
-
-function eventLabel(value: string): string {
-  const label = value.trim().replace(/[._-]+/g, ' ');
-  return label ? label[0].toUpperCase() + label.slice(1) : 'Lifecycle event';
-}
-
-function stateLabel(value: string): string {
-  return value.replaceAll('_', ' ');
-}
-
-function detailValue(value: unknown): string {
-  if (value === null) return 'null';
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return String(value);
-  }
-}
 
 export default function AdminSandboxTrajectoryPage() {
   const { state } = useAuth();
@@ -107,161 +84,82 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
 
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
-      <section className="mx-auto w-full max-w-6xl px-6 py-12 lg:px-12 lg:py-16">
-        <h1 className="text-3xl font-semibold tracking-tight text-gray-900 dark:text-gray-50">
-          Admin
-        </h1>
-        <AdminNavigation current="sandboxes" />
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
-          <span className="flex flex-wrap items-center gap-4">
-            <Link
-              href="/admin/sandboxes"
-              className="text-sm text-crimson hover:underline dark:text-crimson-light"
-            >
-              ← All sandboxes
-            </Link>
+      <section className={ADMIN_PAGE}>
+        <Link
+          href="/admin/sandboxes"
+          className="ui-focus-ring inline-flex min-h-11 items-center rounded text-sm text-secondary hover:text-foreground hover:underline"
+        >
+          ← All sandboxes
+        </Link>
+        <div className={PAGE_HEAD}>
+          <header className="min-w-0">
+            <h1 className="break-words text-[1.375rem] font-semibold leading-7 tracking-[-0.02em] text-foreground">
+              {sandbox ? (sandbox.title ?? sandbox.id) : 'Sandbox'}
+            </h1>
+            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm leading-5 text-foreground">
+              {sandbox && (
+                <Status tone={sandbox.active_attempt_count > 0 ? 'active' : 'off'}>
+                  {deletionComplete ? 'deleted' : sandbox.state.replaceAll('_', ' ')}
+                </Status>
+              )}
+              <span className="break-all font-mono text-xs text-muted">
+                {sandbox?.id ?? sandboxId}
+              </span>
+            </p>
+          </header>
+          <div className={HEAD_ACTIONS}>
             <Link
               href={`/admin/audit?${new URLSearchParams({ target_type: 'sandbox', target_id: sandboxId }).toString()}`}
-              className="text-sm text-secondary hover:underline"
+              className="ui-focus-ring inline-flex min-h-11 items-center rounded px-2 text-sm text-secondary hover:text-foreground hover:underline"
             >
               Audit history
             </Link>
-          </span>
-          <button
-            type="button"
-            className={BUTTON}
-            disabled={loading || deleting}
-            onClick={() => {
-              setActionError(null);
-              setRevision((value) => value + 1);
-            }}
-          >
-            Refresh trajectory
-          </button>
+            <button
+              type="button"
+              className={BUTTON}
+              disabled={loading || deleting}
+              onClick={() => {
+                setActionError(null);
+                setRevision((value) => value + 1);
+              }}
+            >
+              Refresh trajectory
+            </button>
+          </div>
+        </div>
+        <AdminNavigation current="sandboxes" />
+
+        <div className="mt-4 flex flex-col gap-3 [&>[role=alert]]:my-0">
+          {loadError && <ErrorNotice>{loadError}</ErrorNotice>}
+          {actionError && <ErrorNotice>{actionError}</ErrorNotice>}
+          {loading && !trajectory && (
+            <p role="status" className="text-sm text-muted">
+              Loading sandbox trajectory…
+            </p>
+          )}
+          {sandbox && <DeletionNotices sandbox={sandbox} />}
         </div>
 
-        {loadError && <ErrorNotice>{loadError}</ErrorNotice>}
-        {actionError && <ErrorNotice>{actionError}</ErrorNotice>}
-        {loading && !trajectory && (
-          <p role="status" className="mt-6 text-sm text-gray-500 dark:text-gray-400">
-            Loading sandbox trajectory…
-          </p>
-        )}
-
         {trajectory && sandbox && (
-          <>
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              <h2 className="break-words text-xl font-semibold text-gray-900 dark:text-gray-50">
-                {sandbox.title ?? sandbox.id}
-              </h2>
-              <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700 dark:bg-white/10 dark:text-gray-200">
-                {deletionComplete ? 'deleted' : stateLabel(sandbox.state)}
-              </span>
-            </div>
-            <p className="mt-2 break-all font-mono text-xs text-gray-500 dark:text-gray-400">
-              {sandbox.id}
-            </p>
-
-            {deletionComplete && (
-              <div
-                role="status"
-                className="mt-5 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700 dark:border-white/10 dark:bg-white/5 dark:text-gray-200"
-              >
-                Sandbox deleted
-                {sandbox.deleted_at && (
-                  <>
-                    {' '}
-                    <Time value={sandbox.deleted_at} />
-                  </>
-                )}
-                .{' '}
-                {sandbox.deletion_discard
-                  ? 'The retained container was removed without an S3 archive. Workspace files and native session history on the host are gone.'
-                  : 'Its workspace files and native session history were archived and verified in S3 before the retained container was removed.'}{' '}
-                Live native resume is no longer available.
-                <span className="mt-1 block text-xs text-secondary">
-                  Chat history and lifecycle history remain available for administrative audit.
-                </span>
-              </div>
-            )}
-
-            {deletionState === 'pending' && (
-              <div
-                role="status"
-                className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-300"
-              >
-                {sandbox.deletion_requested_at && (
-                  <>
-                    Deletion requested <Time value={sandbox.deletion_requested_at} />.{' '}
-                  </>
-                )}
-                {sandbox.deletion_discard
-                  ? 'Deleting the retained container without an S3 archive. Workspace files will not be uploaded.'
-                  : 'Archiving to S3. The retained container will be deleted only after the upload is verified.'}
-              </div>
-            )}
-
-            {deletionState === 'archived' && (
-              <div
-                role="status"
-                className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-300"
-              >
-                Archive verified in S3. Waiting for the host to delete the retained container.
-              </div>
-            )}
-
-            {deletionState === 'failed' && (
-              <ErrorNotice>
-                Deletion failed:{' '}
-                {sandbox.deletion_error ??
-                  'The archive could not be verified. Confirm again to retry.'}
-              </ErrorNotice>
-            )}
-            {deletionPending && sandbox.deletion_error && (
-              <ErrorNotice>Deletion is waiting to retry: {sandbox.deletion_error}</ErrorNotice>
-            )}
-            {sandbox.deletion_archive_key && <DeletionReceipt sandbox={sandbox} />}
-
-            <dl className={`${CARD} mt-5 grid grid-cols-2 gap-5 p-5 text-sm lg:grid-cols-4`}>
-              {[
-                ['Owner', <AccountName key="owner" id={sandbox.user_id} />],
-                ['Repository', sandbox.repo ?? 'None (Scratch)'],
-                [
-                  'Host',
-                  <HostName key="host" host={sandbox.host} server={servers.get(sandbox.host)} />,
-                ],
-                [
-                  'Runtime',
-                  sandbox.runtime_version
-                    ? `${sandbox.runtime_id} ${sandbox.runtime_version}`
-                    : sandbox.runtime_id,
-                ],
-                ['Container', sandbox.container_name],
-                ['Members', String(memberCount)],
-                ['Created', <TimeWithUtc key="created" value={sandbox.created_at} />],
-                [
-                  'Last activity',
-                  <TimeWithUtc key="last-activity" value={sandbox.last_activity_at} />,
-                ],
-                [
-                  'Latest checkpoint',
-                  checkpoint ? (
-                    <>
-                      {formatBytes(checkpoint.size_bytes)},{' '}
-                      <TimeWithUtc value={checkpoint.captured_at} />
-                    </>
-                  ) : (
-                    'None'
-                  ),
-                ],
-              ].map(([label, value]) => (
-                <div key={String(label)} className="min-w-0">
-                  <dt className="text-xs text-secondary">{label}</dt>
-                  <dd className="mt-1 break-words text-gray-800 dark:text-gray-200">{value}</dd>
-                </div>
-              ))}
-            </dl>
-
+          <div className={`mt-4 ${DETAIL_COLUMN}`}>
+            <SandboxFacts
+              sandbox={sandbox}
+              memberCount={memberCount}
+              checkpoint={checkpoint}
+              servers={servers}
+            />
+            <MemberSessions
+              members={trajectory.members}
+              totalCount={trajectory.member_history_count}
+              truncated={trajectory.member_history_truncated}
+            />
+            <TrajectorySection
+              events={events}
+              observedAt={trajectory.observed_at}
+              more={Boolean(trajectory.next_cursor)}
+              loadingMore={loadingMore}
+              onLoadMore={() => void loadMore()}
+            />
             <DeleteSandboxSection
               sandbox={sandbox}
               deleting={deleting}
@@ -272,182 +170,9 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
               deletionRetryExhausted={deletionRetryExhausted}
               onDelete={requestDeletion}
             />
-
-            <Members
-              members={trajectory.members}
-              totalCount={trajectory.member_history_count}
-              truncated={trajectory.member_history_truncated}
-            />
-
-            <section className="mt-8" aria-labelledby="sandbox-trajectory-heading">
-              <div className="flex flex-wrap items-end justify-between gap-3">
-                <div>
-                  <h3
-                    id="sandbox-trajectory-heading"
-                    className="text-lg font-semibold text-gray-900 dark:text-gray-50"
-                  >
-                    Trajectory
-                  </h3>
-                  <p className="mt-1 text-sm text-secondary">
-                    Recorded lifecycle, ordered from earliest to latest.
-                  </p>
-                </div>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Observed <Time value={trajectory.observed_at} />
-                </p>
-              </div>
-              {events.length ? (
-                <ol
-                  aria-label="Sandbox trajectory"
-                  className="mt-5 divide-y divide-gray-100 rounded-2xl border border-gray-200 bg-white dark:divide-white/5 dark:border-white/10 dark:bg-gray-900"
-                >
-                  {events.map((event) => (
-                    <TrajectoryEvent key={event.id} event={event} />
-                  ))}
-                </ol>
-              ) : (
-                <p className="mt-5 text-sm text-secondary">
-                  No lifecycle events are recorded for this sandbox.
-                </p>
-              )}
-              {trajectory.next_cursor && (
-                <div className="mt-5 flex justify-center">
-                  <button
-                    type="button"
-                    className={BUTTON}
-                    disabled={loadingMore}
-                    onClick={() => void loadMore()}
-                  >
-                    {loadingMore ? 'Loading…' : 'Load more events'}
-                  </button>
-                </div>
-              )}
-            </section>
-          </>
+          </div>
         )}
       </section>
     </div>
-  );
-}
-
-function DeletionReceipt({ sandbox }: { sandbox: AdminSandbox }) {
-  return (
-    <div className={`${CARD} mt-3 break-all p-4 text-xs text-secondary`}>
-      <p>
-        S3 archive: <code>{sandbox.deletion_archive_key}</code>
-      </p>
-      {sandbox.deletion_sha256 && (
-        <p className="mt-1">
-          SHA-256: <code>{sandbox.deletion_sha256}</code>
-        </p>
-      )}
-      {sandbox.deletion_size_bytes != null && (
-        <p className="mt-1">Archive size: {number(sandbox.deletion_size_bytes)} bytes</p>
-      )}
-    </div>
-  );
-}
-
-function Members({
-  members,
-  totalCount,
-  truncated,
-}: {
-  members: AdminSandboxMember[];
-  totalCount: number;
-  truncated: boolean;
-}) {
-  return (
-    <section className="mt-8" aria-labelledby="sandbox-members-heading">
-      <h3
-        id="sandbox-members-heading"
-        className="text-lg font-semibold text-gray-900 dark:text-gray-50"
-      >
-        Member sessions ({totalCount})
-      </h3>
-      {truncated && (
-        <p className="mt-2 text-sm text-amber-700 dark:text-amber-300" role="status">
-          Showing {members.length} of{' '}
-          {countOf(totalCount, 'historical member session', 'historical member sessions')}. The
-          complete count is retained even though this view is limited.
-        </p>
-      )}
-      {members.length ? (
-        <ul
-          aria-label="Sandbox member sessions"
-          className="mt-4 divide-y divide-gray-100 rounded-2xl border border-gray-200 bg-white dark:divide-white/5 dark:border-white/10 dark:bg-gray-900"
-        >
-          {members.map((member) => (
-            <li key={member.thread_id} className="px-5 py-3 text-sm">
-              <Link
-                href={conversationHref(member.thread_id)}
-                className="font-medium text-crimson hover:underline dark:text-crimson-light"
-              >
-                {member.title ?? member.thread_id}
-              </Link>
-              <AccountName
-                id={member.user_id}
-                className="ml-2 inline-block max-w-56 align-bottom text-xs text-gray-500 dark:text-gray-400"
-              />
-              <span className="mt-1 block text-xs text-secondary">
-                Resident: {member.resident_state ?? 'unknown'} · Context:{' '}
-                {member.context_status ?? 'unknown'} · Agent: {member.native_state ?? 'unknown'}
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="mt-3 text-sm text-secondary">No member sessions are currently attached.</p>
-      )}
-    </section>
-  );
-}
-
-function TrajectoryEvent({ event }: { event: AdminSandboxTrajectoryEvent }) {
-  const details = Object.entries(event.details ?? {});
-  return (
-    <li className="relative px-5 py-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h4 className="font-medium text-gray-900 dark:text-gray-100">
-          {eventLabel(event.event_type)}
-        </h4>
-        <Time
-          value={event.created_at}
-          className="text-xs tabular-nums text-gray-500 dark:text-gray-400"
-        />
-      </div>
-      {(event.from_state || event.to_state) && (
-        <p className="mt-1 text-sm text-gray-700 dark:text-gray-200">
-          {event.from_state ? stateLabel(event.from_state) : 'unknown'}
-          {' → '}
-          {event.to_state ? stateLabel(event.to_state) : 'unknown'}
-        </p>
-      )}
-      <p className="mt-1 text-xs text-secondary">
-        Source: {event.source}
-        {event.actor_id?.startsWith('admin:') ? (
-          <>
-            {' · Actor: '}
-            <AccountName id={event.actor_id} />
-          </>
-        ) : (
-          event.actor_id && ` · Actor: ${event.actor_id}`
-        )}
-        {` · Generation ${event.generation}`}
-        {' · '}Event #{event.id}
-      </p>
-      {details.length > 0 && (
-        <dl className="mt-3 grid gap-x-5 gap-y-2 rounded-lg bg-gray-50 p-3 text-xs sm:grid-cols-2 dark:bg-white/[0.03]">
-          {details.map(([label, value]) => (
-            <div key={label} className="min-w-0">
-              <dt className="font-medium text-secondary">{eventLabel(label)}</dt>
-              <dd className="mt-0.5 whitespace-pre-wrap break-words font-mono text-gray-800 dark:text-gray-200">
-                {detailValue(value)}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </li>
   );
 }

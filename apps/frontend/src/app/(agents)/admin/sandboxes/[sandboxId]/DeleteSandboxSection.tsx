@@ -5,7 +5,8 @@ import { useState } from 'react';
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 
 import { useAccountNames } from '../../accountNames';
-import { CARD, DANGER_BUTTON } from '../../shared';
+import { FINE_PRINT, Section } from '../../console';
+import { DANGER_BUTTON } from '../../shared';
 import { TypedConfirmation } from '../../TypedConfirmation';
 import {
   DISCARD_PROMPT,
@@ -64,53 +65,43 @@ export function DeleteSandboxSection({
   const { deleting, deletionRetryExhausted } = flags;
   const discardHeld = discardBlocked !== null || deletionRetryExhausted;
   return (
-    <section className={`${CARD} mt-6 p-5`} aria-labelledby="sandbox-delete-heading">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="max-w-2xl">
-          <h3
-            id="sandbox-delete-heading"
-            className="text-sm font-semibold text-gray-900 dark:text-gray-100"
-          >
-            Archive and delete sandbox
-          </h3>
-          <p className="mt-1 text-xs leading-relaxed text-secondary">
-            Uploads and verifies workspace files and native session history in S3 before deleting
-            the retained container. Live native resume will no longer be available. A sandbox still
-            recorded as running is deleted only after the host proves that exact container is
-            already stopped or dead, and idle.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={deleting || deleteBlocked !== null}
-            onClick={() => void onDelete(false)}
-            className={DANGER_BUTTON}
-          >
-            {deleteLabel(sandbox, flags)}
-          </button>
-          <button
-            type="button"
-            aria-expanded={typing}
-            disabled={deleting || discardHeld}
-            onClick={() => setTyping(true)}
-            className={DANGER_BUTTON}
-          >
-            {sandbox.deletion_state === 'pending' && sandbox.deletion_discard
-              ? 'Deleting without archive…'
-              : 'Delete without archive'}
-          </button>
-        </div>
+    <Section id="sandbox-delete-heading" title="Archive and delete sandbox">
+      <p className={`max-w-3xl ${FINE_PRINT}`}>
+        Uploads and verifies workspace files and native session history in S3 before deleting the
+        retained container. Live native resume will no longer be available. A sandbox still recorded
+        as running is deleted only after the host proves that exact container is already stopped or
+        dead, and idle.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={deleting || deleteBlocked !== null}
+          onClick={() => void onDelete(false)}
+          className={DANGER_BUTTON}
+        >
+          {deleteLabel(sandbox, flags)}
+        </button>
+        <button
+          type="button"
+          aria-expanded={typing}
+          disabled={deleting || discardHeld}
+          onClick={() => setTyping(true)}
+          className={DANGER_BUTTON}
+        >
+          {sandbox.deletion_state === 'pending' && sandbox.deletion_discard
+            ? 'Deleting without archive…'
+            : 'Delete without archive'}
+        </button>
       </div>
-      <p className="mt-3 text-xs leading-relaxed text-secondary">
+      <p className={`mt-3 max-w-3xl ${FINE_PRINT}`}>
         {discardDescription(
           sandbox,
           'Delete without archive destroys the host copy. It does not upload workspace files or native session history.',
         )}
       </p>
-      {deleteBlocked && <p className="mt-3 text-xs text-secondary">{deleteBlocked}</p>}
+      {deleteBlocked && <p className={`mt-2 max-w-3xl ${FINE_PRINT}`}>{deleteBlocked}</p>}
       {typing && (
-        <div className="mt-4">
+        <div className="mt-4 max-w-3xl">
           <TypedConfirmation
             label="Delete without archive"
             consequence={discardSummary(1)}
@@ -133,6 +124,6 @@ export function DeleteSandboxSection({
           />
         </div>
       )}
-    </section>
+    </Section>
   );
 }

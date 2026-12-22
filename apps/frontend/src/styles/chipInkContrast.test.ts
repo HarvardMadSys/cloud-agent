@@ -62,7 +62,7 @@ describe('inks on a tint', () => {
     // Notices, badges and chips across the app and the admin pages: an empty
     // pass means a broken walk. The settings and admin pages say a state in
     // words beside a dot, with no tint, so they are not among them.
-    expect(expressions.length).toBeGreaterThan(60);
+    expect(expressions.length).toBeGreaterThan(40);
     expect(
       expressions.flatMap(({ where, classes }) =>
         underAA(classes).map((failure) => `${where} ${failure}`),
