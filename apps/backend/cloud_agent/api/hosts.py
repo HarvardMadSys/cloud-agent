@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import secrets
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -234,18 +235,39 @@ async def heartbeat_host(
         # A forget, a removal or a re-enrollment landed mid-request, so nothing below may be
         # extended on this credential's word.
         raise _unauthorized("This host credential is no longer valid.")
-    # Docker is the lifecycle authority for retained containers, the database the scheduling
-    # and fencing one; absence is never deletion.
-    retained_rows = body.retained_sandboxes or []
-    await job_store.sandbox.reconcile_thread_sandbox_observations(
-        host=updated["host"],
+    retained = await _reconcile_retained_groups(
+        job_store, updated["host"], body.retained_sandboxes or []
+    )
+    return await _heartbeat_response(job_store, updated, body, retained)
+
+
+@dataclass(frozen=True, slots=True)
+class _RetainedGroupsBeat:
+    """What a beat's retained groups changed, as its answer reports it."""
+
+    residencies_lost: list[ResidencyBeat]
+    stops: list[RetainedSandboxStop]
+    checkpoints_held: list[str]
+    incidents_stored: bool
+
+
+async def _reconcile_retained_groups(
+    store: _HostsStorage, host: str, retained_rows: list[RetainedSandboxBeat]
+) -> _RetainedGroupsBeat:
+    """Join the groups a beat reports with what the database holds about them.
+
+    Docker is the lifecycle authority for retained containers, the database the scheduling
+    and fencing one; absence is never deletion.
+    """
+    await store.sandbox.reconcile_thread_sandbox_observations(
+        host=host,
         observations=[_sandbox_observation(retained) for retained in retained_rows],
     )
-    checkpoints_held = await _record_checkpoints(job_store, updated["host"], retained_rows)
+    checkpoints_held = await _record_checkpoints(store, host, retained_rows)
     incidents_stored = await record_heartbeat_incidents(
-        job_store.sandbox_incidents, updated["host"], retained_rows
+        store.sandbox_incidents, host, retained_rows
     )
-    await _release_stopped_residencies(job_store, updated["host"], retained_rows)
+    await _release_stopped_residencies(store, host, retained_rows)
     # A starting process has not proved itself live yet.
     live = [
         (member.thread_id, member.residency_generation)
@@ -254,20 +276,34 @@ async def heartbeat_host(
         for member in retained.members
         if member.residency_generation > 0 and member.resident_state == "live"
     ]
-    lost = await _extend_residencies(
-        job_store, updated["host"], live, ttl_seconds=residency_ttl_s()
+    lost = await _extend_residencies(store, host, live, ttl_seconds=residency_ttl_s())
+    return _RetainedGroupsBeat(
+        residencies_lost=lost,
+        stops=await _due_retained_stops(store, host, retained_rows),
+        checkpoints_held=checkpoints_held,
+        incidents_stored=incidents_stored,
     )
-    retained_stops = await _due_retained_stops(job_store, updated["host"], retained_rows)
-    # The policy the beat's own write read, under the same lock. A part that did not decode is
-    # read again here, which fails the answer only after the beat's own work is done.
+
+
+async def _heartbeat_response(
+    store: _HostsStorage,
+    updated: dict[str, Any],
+    body: HostHeartbeatRequest,
+    retained: _RetainedGroupsBeat,
+) -> HostHeartbeatResponse:
+    """The answer to a beat whose own work is done.
+
+    Made of the policy the beat's own write read, under the same lock. A part that did not
+    decode is read again here, which fails the answer only after the beat's own work is done.
+    """
     policy = updated["runner_policy"]
-    runtime_downloads = await _runtime_downloads(job_store, updated["host"], policy)
+    runtime_downloads = await _runtime_downloads(store, updated["host"], policy)
     host_settings = policy["host_settings"]
     if host_settings is None:
-        host_settings = await job_store.host_pool.host_settings()
+        host_settings = await store.host_pool.host_settings()
     archive = policy["sandbox_archive_settings"]
     if archive is None:
-        archive = await job_store.host_pool.sandbox_archive_settings()
+        archive = await store.host_pool.sandbox_archive_settings()
     return HostHeartbeatResponse(
         host=updated["host"],
         status=updated["status"],
@@ -278,15 +314,15 @@ async def heartbeat_host(
         sandbox_archive_settings=HostSandboxArchiveSettings.model_validate(archive),
         runtime_downloads=runtime_downloads,
         runtime_registry_url=configured_registry_url(),
-        residencies_lost=lost,
-        retained_sandboxes_stop=retained_stops,
+        residencies_lost=retained.residencies_lost,
+        retained_sandboxes_stop=retained.stops,
         heartbeat_interval_seconds=HEARTBEAT_INTERVAL_S,
         # Rate-limited inside the probe, since a beat must not depend on a second service.
         sandbox_manager_error=await _probed_sandbox_manager_error(
             updated["host"], body.sandbox_manager_url
         ),
-        incidents=INCIDENTS_ACCEPTED if incidents_stored else None,
-        checkpoints_held=checkpoints_held,
+        incidents=INCIDENTS_ACCEPTED if retained.incidents_stored else None,
+        checkpoints_held=retained.checkpoints_held,
         control_plane_instance=CONTROL_PLANE_INSTANCE,
     )
 
