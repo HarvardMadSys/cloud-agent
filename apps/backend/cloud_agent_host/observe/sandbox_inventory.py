@@ -170,9 +170,15 @@ def _drain_child(
         max_stderr_bytes=max_stderr_bytes,
         max_lines=max_lines,
     )
-    status = _read_pipes(child, output, deadline=deadline)
-    if status is None:
-        status = _wait_for_exit(child, deadline=deadline)
+    try:
+        status = _read_pipes(child, output, deadline=deadline)
+        if status is None:
+            status = _wait_for_exit(child, deadline=deadline)
+    except BaseException:
+        # Such as a selector that cannot be created with no descriptor left.
+        # Nothing else holds the child, so it would outlive its deadline.
+        _kill_child(child)
+        raise
     if status is not CommandStatus.OK or child.poll() is None:
         _kill_child(child)
     stderr = bytes(output.stderr[:max_stderr_bytes]).decode("utf-8", "replace").strip()
