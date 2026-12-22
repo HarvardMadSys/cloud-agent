@@ -10,7 +10,12 @@ import { UserMessage } from '../conversation/MessageBubbles';
 import { NoReplyNotice } from '../conversation/NoReplyNotice';
 import { ThreadTurn } from '../conversation/ThreadTurn';
 import { endedWithoutReply } from '../conversation/turnReply';
-import { hasLostContext, isSuccessfulState, ownerRunNote } from '../conversationJob';
+import {
+  hasLostContext,
+  isActiveJobState,
+  isSuccessfulState,
+  ownerRunNote,
+} from '../conversationJob';
 import { hasForkWorkspace, offersCurrentFork, offersFork } from '../fork/forkAvailability';
 import {
   eventBlockKey,
@@ -317,6 +322,8 @@ export function JobTranscript({
     -1,
   );
   const live = isLiveTranscript(job, selectedAttemptIsCurrent);
+  // An earlier attempt has ended even while the turn runs again.
+  const ended = !(selectedAttemptIsCurrent && isActiveJobState(job.state));
   const statusShown = showsLiveStatus(live, visibleEvents, presentation);
   // What the running turn adds fades in (`useArrivals`). The rows the
   // subagent pane shows for now are known, so closing it fades nothing.
@@ -381,7 +388,7 @@ export function JobTranscript({
                   ? usage.underReply
                   : undefined
               }
-              endsTurn={!live && lastVisibleMessageIndex < 0 && message.id === currentReplyId}
+              endsTurn={ended && lastVisibleMessageIndex < 0 && message.id === currentReplyId}
               busy={forking}
               onFork={
                 message.role === 'assistant' &&
@@ -480,7 +487,7 @@ export function JobTranscript({
                 busy={forking}
                 firstRun={firstRun}
                 footer={index === lastVisibleMessageIndex ? usage.underReply : undefined}
-                endsTurn={!live && index === lastVisibleMessageIndex}
+                endsTurn={ended && index === lastVisibleMessageIndex}
                 onFork={
                   event.kind === 'message' &&
                   index === lastVisibleMessageIndex &&
