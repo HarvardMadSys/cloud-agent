@@ -33,7 +33,14 @@ def _short_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
 def _over(pool: asyncpg.Pool) -> Readiness:
     alive: Any = [LoopState(name, True, None, 0) for name in ESSENTIAL_LOOPS]  # type: ignore[arg-type]
     loops: Any = SimpleNamespace(states=lambda: alive)
-    return Readiness(partial(ask_database, pool), loops, timeout_seconds=_TIMEOUT_S, ttl_seconds=0)
+    # These tests are about the database; a configured deployment is the setup.
+    return Readiness(
+        partial(ask_database, pool),
+        loops,
+        unconfigured=list,
+        timeout_seconds=_TIMEOUT_S,
+        ttl_seconds=0,
+    )
 
 
 @contextlib.asynccontextmanager
