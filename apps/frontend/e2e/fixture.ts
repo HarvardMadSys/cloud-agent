@@ -5,8 +5,8 @@ import { expect } from './network-change';
 export const USE_CASE = 'How will you use Browser Regression Fixture?';
 
 /**
- * Standard, one row per step, as an account's stored choice. It is also the level of an account that
- * has chosen none; a spec stores it to say that it relies on the rows. The key is
+ * Standard, one row per step, as an account's stored choice. It is also the level of an account
+ * that has chosen none; a spec stores it to say that it relies on the rows. The key is
  * `transcriptPresentationDefaultKey` for the fixture's user.
  */
 export const STANDARD_ACTIVITY = [

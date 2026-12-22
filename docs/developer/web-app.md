@@ -724,15 +724,15 @@ transcript's window, and a reader following the end stays at it. The note
 that a sandbox stopped for inactivity shows under the box once the reader
 starts writing ([Idle sandboxes](#idle-sandboxes-and-tasks-that-cant-continue)).
 
-With the turn rail, **Back to bottom** sits under it, 16px above the
-composer, in the 2.5rem the column leaves the rail at its right. Without the
-rail it has the same place from 53rem of Chat (848px at the default root font
-size), where the column's own margin holds it (`backToBottomBeside` in
-`TranscriptOverlays.tsx`). In both it covers neither the text nor a row's **Show tool call** and **View execution**
-at the right edge. In a narrower Chat it sits over the transcript, at the right
-end of the composer's top edge, above the status line; the text beside it shows
-down to the composer and can be pressed, and the column keeps its full width.
-It is solid, with a shadow.
+With the turn rail, **Back to bottom** sits under it, 16px above the composer,
+in the 2.5rem the column leaves the rail at its right. Without the rail it has
+the same place from 53rem of Chat (848px at the default root font size), where
+the column's own margin holds it (`backToBottomBeside` in
+`TranscriptOverlays.tsx`). In both it covers neither the text, a step's row nor
+**View execution** at the right edge. In a narrower Chat it sits over the
+transcript, at the right end of the composer's top edge, above the status line;
+the text beside it shows down to the composer and can be pressed, and the
+column keeps its full width. It is solid, with a shadow.
 
 The row that holds the chat column and its side panels is a grid of one row.
 The chat column is the first track, `minmax(0, 1fr)`, and each pane open
@@ -828,7 +828,7 @@ focus, scrolls the transcript away from the end while it follows, it holds
 where it landed. While holding, a reflow keeps the row at the reading line
 where it was; if that row is gone, the transcript goes to the start of the
 row's turn, or of the nearest remaining turn. A disclosure the reader opens or
-closes in a turn, such as **Show tool calls**, instead stays where it is on
+closes in a turn, such as a step's row, instead stays where it is on
 screen while what it opens or closes lays out, for half a second or until the
 reader's next scroll or jump (`heldDisclosure.ts`). That holds while the
 transcript follows the end too, where following would carry the toggle off
@@ -900,9 +900,10 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   `started_at` (`claimedAt.tsx`). Where no claim is known the row counts from
   the first phase and names the figure **workspace prepared in**. The time
   before the claim is the queue's and shows as **Queued**. The row carries
-  every phase's reading anchor. The **Detailed** view lists the phases one per
-  row. A setup that never got ready, because it failed or was stopped, also
-  keeps one row per phase, so the step that failed stays visible.
+  every phase's reading anchor. **Compact** has it in the line of the work it
+  belongs to. A setup that never got ready, because it failed or was stopped,
+  keeps one row per phase at every level, so the step that failed stays
+  visible.
 - The model provider's retries of one request (`api_retry` lifecycle events)
   fold into one row that updates in place, such as "The model provider is
   busy. Retrying (6 of 15), next try in 18s." The countdown runs from the
@@ -910,43 +911,46 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   reads in the past tense: "The model provider was busy. Retried 6 times." A
   503 reads as temporarily unavailable. The row has no Stop button; the
   page's Stop applies.
-- Diagnostics show only in the **Detailed** view: a Claude Code
+- Diagnostics show in the Trajectory and at no level of Chat: a Claude Code
   `[ede_diagnostic]` reason in an error result, the host's count of a turn's
   failed tool calls ("1 tool call failed") and the
-  `shared_tool_errors_observed` milestone. A failed call stays visible on its
-  own chip. When an error result also has other reasons, Chat shows those.
-- While the selected attempt runs, one line says what the agent is doing, and
-  it is the last line of the Chat transcript. While a tool call runs, the line
-  names it: a command by its text (**Running** `npm test`), another call by
-  its summary. Otherwise it reads **Thinking…** or **Receiving LLM response**.
-  Before the sandbox is ready it reads **Setting up sandbox…**, and the line
-  is hidden while a setup row says the same. From there to the agent's first
-  output it names two steps, described below. From the agent's closing
-  `result` record until the job ends it reads **Finishing…**, and after Stop
-  **Stopping…**. Only the **Detailed** view, which lists every record, shows
-  the **Agent finished** row. The line's timer counts from the recorded start
-  of the named call or of the step it names, during setup from the run's start,
-  and otherwise from when the page first showed the line. The words are a
-  polite live region; the timer and the output below are not announced. The
-  Trajectory shows the line as the last row of its step list, Context above
-  the composer, and Side chat after its turns. In the Trajectory, a running
-  call or a streaming answer that is already the list's last step counts the
-  time on its own row instead, so the list does not name it twice
-  (`TrajectoryLiveRow.tsx`). While the list shows one subagent's steps, the
-  line is above the composer. The line hides while a retry row is the last row
-  of Chat, since that row says what is happening.
-- Below that line is a running command's latest output: its last line that is
-  not empty, cut to the width, with the lines before it in the tooltip
-  (`LatestOutputLine.tsx`). It changes at most once every 300 ms. Its place is
-  kept for the whole run, so output that appears or ends moves nothing. The
-  Trajectory's own row shows the last three lines in a box of fixed height.
-  Three agents' events carry a command's output while it runs. Codex sends each
-  piece (`item/commandExecution/outputDelta`). OpenCode and Kilo send all of
-  the output again with each piece, and the host keeps the first 4,000
-  characters of that record, so once a command has printed more than fits, the
-  line says that the output shows when the command ends
-  (`bridgeToolOutput.ts`). For every other agent the line has no place, since
-  no stored event carries a call's output before the call ends.
+  `shared_tool_errors_observed` milestone. A failed call says so on its own
+  row. When an error result also has other reasons, Chat shows those.
+- While the selected attempt runs, one line says what the agent is doing. In
+  Chat it is said in one place (`steps/liveSpeaker.ts`): on the running call's
+  own row, which counts its time; in **Compact**, on the line of the current
+  stretch of work; and otherwise on a line of its own, the last of the
+  transcript. While a tool call runs, the line names it: a command by its text
+  (**Running** `npm test`), another call by its summary. Otherwise it reads
+  **Thinking…** or **Receiving LLM response**. Before the sandbox is ready it
+  reads **Setting up sandbox…**, and the line is hidden while a setup row says
+  the same. From there to the agent's first output it names two steps,
+  described below. From the agent's closing `result` record until the job ends
+  it reads **Finishing…**, and after Stop **Stopping…**. The closing record
+  itself, **Agent finished**, is in the Trajectory and not in Chat. The line's
+  timer counts from the recorded start of the named call or of the step it
+  names, during setup from the run's start, and otherwise from when the page
+  first showed the line. The words are a polite live region; the timer and the
+  output below are not announced. The Trajectory shows the line as the last row
+  of its step list, Context above the composer, and Side chat after its turns.
+  In the Trajectory, a running call or a streaming answer that is already the
+  list's last step counts the time on its own row instead, so the list does not
+  name it twice (`TrajectoryLiveRow.tsx`). While the list shows one subagent's
+  steps, the line is above the composer. The line hides while a retry row is
+  the last row of Chat, since that row says what is happening.
+- Below that line, or with the running call's own row, is a running command's
+  latest output: its last line that is not empty, cut to the width, with the
+  lines before it in the tooltip (`LatestOutputLine.tsx`). It changes at most
+  once every 300 ms. Below the line its place is kept for the whole run, so
+  output that appears or ends moves nothing. The Trajectory's own row shows the
+  last three lines in a box of fixed height. Three agents' events carry a
+  command's output while it runs. Codex sends each piece
+  (`item/commandExecution/outputDelta`). OpenCode and Kilo send all of the
+  output again with each piece, and the host keeps the first 4,000 characters
+  of that record, so once a command has printed more than fits, the line says
+  that the output shows when the command ends (`bridgeToolOutput.ts`). For
+  every other agent the line has no place, since no stored event carries a
+  call's output before the call ends.
 
 Between **Sandbox ready** and the agent's first output, the status line and
 the header's pill name each step from recorded events, never from a timer
@@ -976,6 +980,139 @@ overview's **Other** lane. A run that completed or was stopped is grey there,
 and each failed call keeps its own red mark. While the row does not say how
 the attempt ended, because the turn is still settling or a later attempt
 replaced it, the step reads **Tool errors** in grey (`runOutcome.ts`).
+
+### The three levels of Chat
+
+The activity control in the header opens the menu **Show in chat**, with three
+levels. **Standard** is the level of an account that has chosen none. Choosing a
+level in a task makes it the account's default, for every task, unless **This
+task only** is on, which keeps the choice to that task. Both are kept in the
+browser (`transcriptPresentation.tsx`). A level changes what Chat draws, not how
+the agent runs.
+
+| In Chat | Compact | Standard | Detailed |
+| --- | --- | --- | --- |
+| Messages the user sent, the final answer, changed files | Shown | Shown | Shown |
+| Questions, an error that ended the run, commands left in the background | Shown | Shown | Shown |
+| Steps | One line for each stretch of work | One row each, with its result | The same rows, open |
+| Steps that failed | Counted in the line | A red row with the reason | The end of the output too |
+| What the agent says as it works | In the line | Shown | Shown |
+| Sandbox setup | In the line, unless it failed | One row | One row |
+| Reasoning | Not shown | Not shown | Its first line, which opens in full |
+
+Going up a level only adds: what one level draws is at every level above it, in
+the same order. The rows are made once from the turn's events, the same for
+every level, and the level then decides how they are drawn
+(`steps/chatRows.ts`). Request payloads, process figures, IDs, diagnostics and
+each update of the to-do list are in the Trajectory instead.
+
+**Compact** folds each stretch of work into one line that counts its steps,
+such as "15 steps, 2 failed and recovered" (`steps/WorkStretch.tsx`). What the
+agent says along the way is in the line too. Only a turn that completed says
+**recovered**; in any other the line reads "15 steps, 2 failed". While the
+agent works, the line of the current stretch says what it is doing, and after
+how many steps. A stretch that has only the agent's words and no step reads
+**Agent notes**. Work folds the same way in running, completed, failed and
+stopped turns. The line opens to the rows **Standard** draws. The final answer
+is what the agent says after its last step, so an answer shows as it is
+written.
+
+A step is one row (`steps/StepRow.tsx`): an icon for the kind of call, a title,
+its result and how long it took. The title is the description the agent wrote
+for a command, and otherwise words made from the call, such as "Edit
+wordstats.py"; the command itself is in the open row. The result is a few plain
+words, such as "5 failed, 1 passed", an exit code, or the lines an edit adds and
+removes (`steps/stepReading.ts`). A row says nothing of a result that was only
+received, since receiving one does not mean the call worked.
+
+Two or more neighbouring edits of one file are one row with their count.
+Reasoning or a to-do call between two edits does not separate them, but a
+message or another step does. A call that writes a whole file has a row of its
+own. A step count is the number of calls its rows stand for, so a row of six
+edits counts as six. To-do calls draw no row and are not counted, since the
+to-do list opens from the line above the message box. A subagent's own calls
+are not counted in the main agent's line.
+
+Only a failed call is red, with the reason as its result. A call the owner's
+Stop ended reads **Stopped by you** in grey: the owner asked to stop the turn
+(`cancel_requested`), the call belongs to the turn's last attempt, and the call
+was cancelled or had no result when that attempt ended. A call stopped any
+other way, such as when a turn runs out of time, reads **Cancelled**, also
+grey. A call whose runtime answered that it had nothing to do reads
+**Skipped**, also grey ([Reading a tool call](#reading-a-tool-call)).
+
+What a step did opens under its row: a command with the last 10 lines of its
+output, or 20 when it failed, and an edit with the first 12 lines of its diff.
+A button there shows the rest, and **Open in Trajectory** opens the call's own
+step in the inspector. **Detailed** starts with every step open, and the other
+levels with every step closed. Any row opens at any level, and one the reader
+opened or closed stays so when the level changes or new steps arrive
+(`steps/rowDisclosure.tsx`).
+
+Reasoning is one line in **Detailed**, which opens in full
+(`steps/ReasoningLine.tsx`). A row carries the reading anchor of each event it
+stands for, so a change of level keeps the reader's place.
+
+Sources: [`transcriptPresentation.tsx`](../../apps/frontend/src/components/features/agents/conversation/transcriptPresentation.tsx),
+[`chatRows.ts`](../../apps/frontend/src/components/features/agents/conversation/steps/chatRows.ts),
+[`StepRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/steps/StepRow.tsx)
+and [`WorkStretch.tsx`](../../apps/frontend/src/components/features/agents/conversation/steps/WorkStretch.tsx).
+
+### Reading a tool call
+
+The inspector's **Hierarchy** leads from a call's step up to the message that
+made it (`useJobDetailPanels.ts`). Trajectory's rows and the inspector read a
+common call by what it asked for. A command shows its description, if it has
+one, and `$ command`; a file read shows the file and the lines it asked for; a
+write or an edit shows the file and how many lines it adds and removes. This
+covers Claude Code's, OpenCode's, Kilo's and pi's command, read, write and edit
+tools, Codex's commands, and an ACP agent's call whose recorded `kind` is
+`execute`, `read` or `edit`. An MCP call and any other tool show their
+arguments as JSON. A trajectory row stays one line. A command's row ends with
+the last line of its output that has a letter or a digit, and a file call's row
+shows its result only when the call failed. A message or a to-do shows its
+inline code in the code font, without the backticks (`inlineCode.tsx`). The
+inspector shows a write or an edit as a diff of up to 200 lines, and a
+command's exit code when the runtime recorded one: Codex's `exit_code`, or the
+`Exit code N` line that starts a failed Claude Code result. A command's output
+shows its last 12 lines in the inspector's summary, whose **Result** tab has
+the rest. For a failed command whose result recorded its stderr apart, the
+inspector shows the end of the stderr instead (`toolCallReading.ts`,
+`ToolCallReadingView.tsx`, `toolStepReading.ts`).
+
+Claude Code reports a call it stopped as a failed result whose text tells the
+model so, such as "[Request interrupted by user for tool use]", or, for a call
+stopped while it ran, "The user doesn't want to proceed with this tool use…"
+followed by a note that corrects it. The host's Claude adapter records such a
+result with `native_tool_status: cancelled`, and the host does not count it
+among a turn's failed tool calls. That text is written for the model and is not
+the call's output. A call's details say no output was recorded before it
+stopped; the text itself is in the inspector's **Result** tab. A subagent's
+reply leaves it out too, and Trajectory's timeline does not draw a cancelled
+call as an error. A cancelled result that is not an error, as Codex records an
+interrupted call, is the call's own output and shows as output
+(`stopNotice.ts`). Results stored before the host recorded them as cancelled
+still read as failed.
+
+Claude Code also answers an edit that would change nothing, such as an **Edit**
+whose old and new text are the same, with an error result: `<tool_use_error>No
+changes to make: …`. The file is already as the agent wanted it, so the call
+did not fail. The host's Claude adapter records an error result whose text,
+leading whitespace aside, starts with `<tool_use_error>No changes to make:`
+with `native_tool_status: skipped`, and the host does not count it among a
+turn's failed tool calls. The web app reads that recorded status, never the
+result's words: the call's row in Chat reads **Skipped** in grey, the
+Trajectory's row says **Skipped** in grey with no red edge, and the **Errors**
+chip, the `e` key and the overview's red marks pass over it
+(`trajectoryStepRecords.ts`, `transcriptFold.ts`). In the Context tab's **File
+activity** such an edit reads **skipped** in grey, and a cancelled call
+**cancelled**; neither counts as a write or as failed
+(`file_activity/normalize.py`). The `failed_tool_calls` of `GET …/thread/stats`
+still counts both, since leaving them out would rebuild every stored usage
+rollup; nothing in the web app shows it. Claude Code checks for identical
+strings before it looks for the file, so an edit whose two strings are the same
+reads as skipped even when its path was wrong. Results stored before the host
+recorded them as skipped still read as failed.
 
 ### To-dos and subagents
 
@@ -1011,102 +1148,13 @@ its name. Trajectory links a child step to its delegating step through runtime
 ownership records: Claude Code records the delegating call, and Codex the
 subagent's thread.
 
-In the Chat column, a run of tool calls is a list of chips that wraps onto as
-many rows as it needs, so no chip sits past the column's edge. **Show tool
-calls** follows the last chip on its row, and moves below the chips when the
-row has no room for it. A run of four or more calls shows its latest two chips,
-which say what it did last or is waiting on, and every call, however far back,
-that starts a subagent or did not finish cleanly: an error, a cancellation, a
-call still waiting, or one with no recorded result. Two or more chips between
-fold into chips that count them, so a kept call splits a fold and every chip
-stays where its call is in the run; a single call between keeps its chip,
-since a chip counting it would say less. A counting chip opens them in place,
-and **Show fewer** folds them again; the **Detailed** view starts with them
-open. A folded call keeps its reading anchor, laid over the chip that counts it
-(`ToolChipList.tsx`). A subagent's own calls fold the same way, in its
-conversation and in its box.
-
-A chip starts with an icon for the kind of call: a read, a search, a command,
-an edit, the web, a subagent, a task list, an MCP tool or anything else. It
-names the tool in bold and then, muted, what the call was about: the command,
-the file, the query or address, or the task in progress; an MCP tool shows as
-`server · tool`. A call that took a second or more shows how long. A received
-result draws no mark, since receiving one does not mean the call worked. A
-failed call, or one whose result could not be paired with it, says so in words
-on a tinted chip; only a failed call is red. A call the owner's Stop ended
-reads **Stopped by you** on a plain grey chip: the owner asked to stop the
-turn (`cancel_requested`), the call belongs to the turn's last attempt, and
-the call was cancelled or had no result when that attempt ended. A call
-stopped any other way, such as when a turn runs out of time, reads
-**Cancelled**, also grey. A call whose runtime answered that it had nothing
-to do reads **Skipped**, also grey (see below). A call still waiting shows a
-spinner, and one with no recorded result a dashed circle. A call that starts a subagent is violet
-(`ToolCallChip.tsx`, `TranscriptFold`).
-
-Selecting a chip opens that call's own step in the inspector, whose
-**Hierarchy** leads up to the message that made it (`useJobDetailPanels.ts`).
-Trajectory's rows, the inspector and the **Detailed** view read a common call
-by what it asked for. A command shows its description, if it has one, and
-`$ command`; a file read shows the file and the lines it asked for; a write or
-an edit shows the file and how many lines it adds and removes. This covers
-Claude Code's, OpenCode's, Kilo's and pi's command, read, write and edit tools,
-Codex's commands, and an ACP agent's call whose recorded `kind` is `execute`,
-`read` or `edit`. An MCP call and any other tool show their arguments as JSON.
-A trajectory row stays one line. A command's row ends with the last line of
-its output that has a letter or a digit, and a file call's row shows its result
-only when the call failed. A message or a to-do shows its inline code in the
-code font, without the backticks (`inlineCode.tsx`).
-The inspector and the **Detailed** view show a write or an edit as
-a diff of up to 200 lines, and a command's exit code when the runtime recorded
-one: Codex's `exit_code`, or the `Exit code N` line that starts a failed Claude
-Code result. A command's output shows its last lines: 12 in the inspector's
-summary, whose **Result** tab has the rest, and 8 in the **Detailed** view,
-which opens the earlier ones in place. For a failed command whose result
-recorded its stderr apart, the inspector shows the end of the stderr instead
-(`toolCallReading.ts`, `ToolCallReadingView.tsx`, `toolStepReading.ts`).
-
-Claude Code reports a call it stopped as a failed result whose text tells the
-model so, such as "[Request interrupted by user for tool use]", or, for a call
-stopped while it ran, "The user doesn't want to proceed with this tool use…"
-followed by a note that corrects it. The host's Claude adapter records such a
-result with `native_tool_status: cancelled`, and the host does not count it
-among a turn's failed tool calls. That text is written for the model and is
-not the call's output. A call's details say no output was recorded before it
-stopped, and only the **Detailed** view shows the text, under **Message sent
-to agent**. A subagent's reply leaves it out too, and Trajectory's timeline
-does not draw a cancelled call as an error. A cancelled result that is not an
-error, as Codex records an interrupted call, is the call's own output and
-shows as output (`stopNotice.ts`, `CallLogEntry.tsx`, `ToolRun.tsx`). Results
-stored before the host recorded them as cancelled still read as failed.
-
-Claude Code also answers an edit that would change nothing, such as an
-**Edit** whose old and new text are the same, with an error result:
-`<tool_use_error>No changes to make: …`. The file is already as the agent
-wanted it, so the call did not fail. The host's Claude adapter records an
-error result whose text, leading whitespace aside, starts with
-`<tool_use_error>No changes to make:` with `native_tool_status: skipped`, and
-the host does not count it among a turn's failed tool calls. The web app reads
-that recorded status, never the result's words: the call's chip reads
-**Skipped** in grey, the Trajectory's row says **Skipped** in grey with no red
-edge, and the **Errors** chip, the `e` key and the overview's red marks pass
-over it (`trajectoryStepRecords.ts`, `transcriptFold.ts`). In the Context
-tab's **File activity** such an edit reads **skipped** in grey, and a
-cancelled call **cancelled**; neither counts as a write or as failed
-(`file_activity/normalize.py`). The `failed_tool_calls` of
-`GET …/thread/stats` still counts both, since leaving them out would rebuild
-every stored usage rollup; nothing in the web app shows it. Claude Code
-checks for identical strings before it looks for the file, so an edit whose
-two strings are the same reads as skipped even when its path was wrong.
-Results stored before the host recorded them as skipped still read as failed.
-
-When Chat shows a subagent's own calls, it draws them under the call that
-started the subagent rather than among the main agent's calls: a violet header
-names the subagent's task, its type, how many calls it made, how long its
-starting call took and the subagent's recorded status, or the starting call's
-mark when no status is recorded. Its calls follow behind a violet rule and fold
-like any run; in the **Detailed** view the header is the starting call's card
-(`SubagentCall.tsx`). A subagent with no calls in Chat, such as one that failed
-before making any, keeps its starting call as a chip in the run.
+In Chat, a call that started a subagent is a row like any step's, with a violet
+mark (`steps/SubagentStep.tsx`). It names the subagent's task, its type, how
+many calls it made and its recorded status, or how the starting call ended when
+no status is recorded, and how long the starting call took. The instructions the
+subagent was given and what it returned open under the row. When Chat shows the
+subagent's own calls, they are rows there too rather than among the main agent's
+steps.
 
 ### The subagent pane
 
@@ -1114,11 +1162,11 @@ From 1024px wide, a turn with subagents opens the **Subagents** pane beside
 Chat, with one box for each subagent of the shown turn and attempt; the
 header's toggle counts them. A box shows the subagent's title, status,
 duration, number of calls, type and model, the instructions it was given, and
-its own transcript: reasoning, messages and calls. Each box scrolls on its own
+its own transcript, drawn at the level Chat shows. Each box scrolls on its own
 and follows its newest record while the reader is at its end. While the pane
 shows, Chat leaves the subagents' own calls to it, keeping the calls that
-started them. A box's arrow opens the subagent's conversation in Chat, and the box shows
-**Current** while it is open.
+started them. A box's arrow opens the subagent's conversation in Chat, and the
+box shows **Current** while it is open.
 
 The workspace, the inspector and the **To-dos and subagents** pane take the
 right-hand region while they are open; opening the subagent pane closes them.
@@ -1749,7 +1797,7 @@ several turns:
 4. Use **Back to bottom** or scroll to the end: following resumes.
 5. Try columns on both sides of 720px, reading areas on both sides of 200px,
    and touch input.
-6. Expand a tool row, resize the composer, and toggle the workspace while
+6. Open a step, resize the composer, and toggle the workspace while
    reading history: the text stays in place.
 7. With about 100 turns loaded, check mark spacing, rail scrolling and
    keyboard access.
