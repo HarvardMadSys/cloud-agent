@@ -664,6 +664,19 @@
     animation: ui-label-out var(--ui-duration-fast) var(--ui-ease) forwards;
   }
 
+  /* A mark taking another's place: a spinner's check, a copy's tick. */
+  .ui-icon-in {
+    animation:
+      ui-fade-in var(--ui-duration-fast) var(--ui-ease) backwards,
+      ui-icon-in var(--ui-duration-snappy) var(--ui-spring-snappy) backwards;
+  }
+
+  @keyframes ui-icon-in {
+    from {
+      transform: scale(0.8);
+    }
+  }
+
   @keyframes ui-label-out {
     to {
       opacity: 0;

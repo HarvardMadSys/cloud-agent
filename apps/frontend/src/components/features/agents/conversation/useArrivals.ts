@@ -7,8 +7,9 @@
 // opens, and the turn once it is stored: rows are mounted again in all of
 // those, so an entrance tied to mounting would replay for old content. The
 // fade is therefore started here, from the keys of the turn's events, on the
-// rows already drawn. It is opacity only: the reading position is found from
-// each row's top (`transcriptGeometry`), which a transform would move.
+// rows already drawn. A transcript row also settles the last few pixels: the
+// reading position is found from each row's top, and `transcriptGeometry` takes
+// a glide off what it reads. The other lists only fade.
 
 import {
   createContext,
@@ -19,6 +20,7 @@ import {
   type RefObject,
 } from 'react';
 
+import { arriveInOrder } from '@/lib/glide';
 import { motionAllowed, UI_DURATION_ENTER_MS, UI_EASE } from '@/lib/motion';
 
 /**
@@ -27,16 +29,19 @@ import { motionAllowed, UI_DURATION_ENTER_MS, UI_EASE } from '@/lib/motion';
  */
 export const EventsRead = createContext(false);
 
+function outermost(rows: readonly HTMLElement[]): HTMLElement[] {
+  return rows.filter((row) => !rows.some((other) => other !== row && other.contains(row)));
+}
+
 /**
  * Fades `rows` in, outermost only: a new chip in a new group arrives with the
  * group. Also for the step list, whose rows are placed by their tops too.
  */
 export function fadeIn(rows: readonly HTMLElement[]) {
   if (!rows.length) return;
-  for (const row of rows) {
+  for (const row of outermost(rows)) {
     // With reduced motion, content is there at once, as `ui-enter` is.
     if (!motionAllowed(row)) continue;
-    if (rows.some((other) => other !== row && other.contains(row))) continue;
     try {
       row.animate([{ opacity: 0 }, { opacity: 1 }], {
         duration: UI_DURATION_ENTER_MS,
@@ -72,7 +77,16 @@ export function useAddedFade(
   root: RefObject<Element | null>,
   attribute: string,
   keys: readonly string[],
-  { ready = true, known = NONE }: { ready?: boolean; known?: readonly string[] } = {},
+  {
+    ready = true,
+    known = NONE,
+    settle = false,
+  }: {
+    ready?: boolean;
+    known?: readonly string[];
+    /** Each also settles into place, one just after another. */
+    settle?: boolean;
+  } = {},
 ) {
   const seen = useRef(new Set<string>());
   const wasReady = useRef(false);
@@ -85,8 +99,11 @@ export function useAddedFade(
     for (const key of known) seen.current.add(key);
     const arrive = ready && wasReady.current;
     wasReady.current = ready;
-    if (arrive && fresh.size > 0 && root.current) fadeIn(drawnWith(root.current, attribute, fresh));
-  }, [root, attribute, keys, known, ready]);
+    if (!arrive || fresh.size === 0 || !root.current) return;
+    const rows = drawnWith(root.current, attribute, fresh);
+    if (settle) arriveInOrder(outermost(rows));
+    else fadeIn(rows);
+  }, [root, attribute, keys, known, ready, settle]);
 }
 
 /**
@@ -101,7 +118,7 @@ export function useArrivals(
   live: boolean,
 ) {
   const read = useContext(EventsRead);
-  useAddedFade(root, 'data-block-key', keys, { ready: read && live, known });
+  useAddedFade(root, 'data-block-key', keys, { ready: read && live, known, settle: true });
 }
 
 /**
