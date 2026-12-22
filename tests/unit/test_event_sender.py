@@ -330,8 +330,7 @@ def test_finish_stores_the_turns_events_and_preview_tails_before_it_ends():
     """The error a failing turn reported precedes its end, and a held-back tail is not lost."""
     plane = _Plane()
     control = _control(plane)
-    control._secret_values = {"TOKEN": "supersecretvalue"}
-    control._redactor = SecretRedactor(control._secret_values)
+    control.add_secrets({"TOKEN": "supersecretvalue"})
     try:
         # "super" might begin the secret, so the preview redactor holds it back.
         control.append_event(
