@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from fastapi import HTTPException
 from tests.support.sandbox_manager_stand_ins import RecordingTerminalProcess, RunningTerminalProcess
 from tests.unit.test_agent_sandbox_manager import _SlowSpawner, _Spawner, _wait_for
 
@@ -721,3 +722,43 @@ async def test_empty_binding_fork_reaches_coordination_without_environment_prepa
     assert failure.value.detail["error"]["type"] == "fork_in_progress"
     broker.prepare_environment.assert_not_awaited()
     store.session_fork.claim_session_fork_materialization.assert_awaited_once()
+
+
+def test_a_terminal_whose_output_cannot_be_read_never_starts(tmp_path, monkeypatch):
+    """No shell runs unlisted, no slot or receipt is held, and the run can be made again."""
+    receipts = ActionReceipts(tmp_path)
+    manager = _TerminalManager(
+        idle_ttl_s=30, hard_ttl_s=60, max_sessions=1, action_receipts=receipts
+    )
+    bound = BoundEnvironment(
+        binding_id="b", actions=[EnvironmentAction(id="deploy", name="Deploy", command="deploy")]
+    )
+    process = RunningTerminalProcess()
+    backend = _Spawner(process)
+    args = {
+        "rows": 24,
+        "cols": 80,
+        "backend": backend,
+        "environment": bound,
+        "action_id": "deploy",
+        "run_id": "one-run",
+    }
+    start = threading.Thread.start
+
+    def refuse(thread):
+        if thread.name.startswith("workspace-terminal-"):
+            raise RuntimeError("can't start new thread")
+        start(thread)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(threading.Thread, "start", refuse)
+        # What the route releases the workspace's activity token for.
+        with pytest.raises(HTTPException) as raised:
+            manager.create("workspace", "/workspace", **args)
+
+    assert raised.value.status_code == 502
+    assert isinstance(raised.value.__cause__, RuntimeError)
+    assert backend.processes == [process], "no shell was started"
+    assert receipts.read("workspace", "term_one-run") is None
+    assert manager.create("workspace", "/workspace", **args)["state"] == "running"
+    manager.close()

@@ -32,6 +32,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from cloud_agent_host.bounded_output import ReadyThread
 from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import (
     SANDBOX_GID,
@@ -262,16 +263,17 @@ def _context(
         # the probe credential included — is ever a process argument.
         for key in sorted(values):
             command += ["--env", key]
-        process = subprocess.Popen(
-            [*command, box.id, *argv],
-            env={**os.environ, **values},
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            bufsize=1,
-        )
-        return _PopenProcess(process, container=box.id)
+        with ReadyThread("sandbox-stderr") as stderr_thread:
+            process = subprocess.Popen(
+                [*command, box.id, *argv],
+                env={**os.environ, **values},
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                bufsize=1,
+            )
+            return _PopenProcess(process, container=box.id, stderr_thread=stderr_thread)
 
     return LaunchContext(
         workdir=_WORKDIR,

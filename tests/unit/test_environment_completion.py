@@ -29,13 +29,15 @@ from types import SimpleNamespace
 import pytest
 
 from cloud_agent_host import environment_process
+from cloud_agent_host.bounded_output import OutputPump, TextTail
 from cloud_agent_host.container.sandbox import SandboxError, _PopenProcess
 from cloud_agent_host.environment_preparation import run_step
 from cloud_agent_host.environment_process import EnvironmentProcess
 
 #: What a guest wait exits with when no receipt came (``environment_process._WAIT``).
 NOT_YET = 3
-from cloud_agent_host.setup import run_setup
+from cloud_agent_host.setup import _Output, run_setup
+from cloud_agent_shared.secret_redaction import SecretRedactor
 
 #: How long a script's last output takes to arrive once its receipt is read:
 #: the tens of milliseconds bytes take to cross a docker or kata exec.
@@ -1024,3 +1026,73 @@ def test_the_guest_wait_reads_once_and_no_more_than_a_receipt(tmp_path):
     linked = _wait_script(status, 0)
     assert linked.returncode not in (0, NOT_YET)
     assert linked.stdout == b""
+
+
+@pytest.mark.parametrize("missed", [0, 1], ids=["running", "reaped-before-it-started"])
+@pytest.mark.parametrize(
+    "thread",
+    ["retained-setup-output", "environment-receipt-wait", "environment-service-output"],
+)
+def test_a_phase_nothing_can_watch_is_reaped(local, monkeypatch, thread, missed):
+    """A host out of threads leaves no script or service running, and says why.
+
+    The first reap can come before Docker has started the helper. It finds
+    nothing then, and only the attached exec's end shows that a later one did.
+    """
+    error = RuntimeError("can't start new thread")
+    start = threading.Thread.start
+    reap = local.reap
+    reaps = []
+
+    def refuse(starting):
+        if starting.name == thread:
+            raise error
+        start(starting)
+
+    def late():
+        reaps.append(None)
+        if len(reaps) > missed:
+            reap()
+
+    monkeypatch.setattr(threading.Thread, "start", refuse)
+    monkeypatch.setattr(local, "reap", late)
+    monkeypatch.setattr(environment_process, "_ABANDON_WAIT_S", 0.5)
+
+    with pytest.raises(RuntimeError) as raised:
+        run_setup(
+            script="sleep 60 & echo started",
+            workdir="/workspace",
+            backend=local,
+            timeout_s=30,
+            phase="start",
+        )
+
+    assert raised.value is error
+    # The helper ends only once nothing holds its pipe: the service has ended too.
+    assert local.popen.returncode == -signal.SIGKILL
+    assert len(reaps) == missed + 1
+
+
+def test_a_phase_whose_reap_never_works_still_ends_its_client(local, monkeypatch):
+    monkeypatch.setattr(environment_process, "_ABANDON_WAIT_S", 0.05)
+
+    def refuse():
+        raise SandboxError("the container does not answer")
+
+    process = local.spawn_environment_script(phase="setup", script="sleep 60", env={})
+    with monkeypatch.context() as patched:
+        patched.setattr(local, "reap", refuse)
+        process.abandon()
+    assert local.popen.returncode is not None
+
+
+@pytest.mark.parametrize("over", [None, "reaped", "handed_over", "ended"])
+def test_only_a_script_still_running_is_abandoned(over):
+    """A report that fails once the script is over stops no service it started."""
+    process = SimpleNamespace(abandoned=0)
+    process.abandon = lambda: setattr(process, "abandoned", process.abandoned + 1)
+    output = _Output(OutputPump(iter(()), name="output"), SecretRedactor({}), TextTail(), None)
+    if over is not None:
+        setattr(output, over, True)
+    output.abandon(process)
+    assert process.abandoned == (over is None)

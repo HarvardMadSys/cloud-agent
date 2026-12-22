@@ -222,6 +222,7 @@ def test_plugin_deadline_kills_and_reaps_even_when_output_is_already_closed():
 
     class Process:
         waited = False
+        abandon = SandboxProcess.abandon
 
         def chunks(self):
             return iter(())

@@ -17,7 +17,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.bounded_output import OutputPump, TextTail
+from cloud_agent_host.bounded_output import OutputPump, TextTail, pump_process
 from cloud_agent_host.container.sandbox import SandboxSpec
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
@@ -167,10 +167,21 @@ class _Output:
 
     def hand_over(self) -> None:
         """Give the stream to a started service, whose output is drained, not kept."""
-        self.handed_over = True
         threading.Thread(
             target=_drain_service, args=(self.pump,), daemon=True, name="environment-service-output"
         ).start()
+        # Only once something drains it: a service nothing reads is stopped.
+        self.handed_over = True
+
+    def abandon(self, process: Any) -> None:
+        """Stop a script that nothing holds to its limit or a stop any more.
+
+        One already reaped has ended, and so has one whose stream did; what a
+        start left running keeps running.
+        """
+        if not (self.reaped or self.handed_over or self.ended):
+            self.pump.close(drain=True)
+            process.abandon()
 
 
 def _hand_over(
@@ -243,9 +254,8 @@ def run_setup(
     deadline = time.monotonic() + timeout_s
     tail = TextTail()
     redactor = SecretRedactor(secrets or {})
-    output = _Output(
-        OutputPump(process.byte_chunks(), name="retained-setup-output"), redactor, tail, on_output
-    )
+    pump = pump_process(process, process.byte_chunks(), name="retained-setup-output")
+    output = _Output(pump, redactor, tail, on_output)
 
     def stopped() -> bool:
         return (cancel is not None and cancel.is_set()) or (stop is not None and stop())
@@ -284,6 +294,9 @@ def run_setup(
             if chunk is None:
                 break
             output.consume(chunk)
+    except BaseException:
+        output.abandon(process)
+        raise
     finally:
         if not output.handed_over:
             output.pump.close()

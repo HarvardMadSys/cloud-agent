@@ -23,7 +23,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, BinaryIO
 
-from cloud_agent_host.bounded_output import OutputPump
+from cloud_agent_host.bounded_output import pump_process
 from cloud_agent_host.container.chat_sandbox import (
     CHAT_WORKDIR,
     ChatSandboxManager,
@@ -206,6 +206,21 @@ SANDBOX_GIT_ENV = {
 
 class WorktreeError(Exception):
     """Raised when the job's repository could not be materialized."""
+
+
+class SandboxGitError(WorktreeError):
+    """Raised when a command run in the sandbox ended with a nonzero exit."""
+
+    def __init__(self, message: str, exit_code: int) -> None:
+        super().__init__(message)
+        self.exit_code = exit_code
+
+
+#: What Git exits with for ``cat-file -e <sha>^{commit}`` when it cannot resolve
+#: the commit. ``docker exec`` has no failure of its own with this status: it
+#: exits 1 when the daemon refuses it, 126 or 127 when the command cannot run,
+#: and 128 plus the signal when the command is killed.
+_GIT_FATAL = 128
 
 
 def _run_git(
@@ -707,14 +722,11 @@ def _read_bounded(process: Any, *, what: str, deadline_s: float, max_bytes: int)
     """
     chunks: list[str] = []
     total = 0
-    output = OutputPump(process.chunks(), name="agent-git-read")
+    output = pump_process(process, process.chunks(), name="agent-git-read")
     deadline = time.monotonic() + deadline_s
     try:
         while True:
             if time.monotonic() > deadline:
-                output.close(drain=True)
-                process.kill()
-                process.wait()
                 raise WorktreeError(
                     f"{what} exceeded {deadline_s:.0f}s; the working tree's git "
                     "configuration is agent-controlled and may be hostile"
@@ -727,21 +739,22 @@ def _read_bounded(process: Any, *, what: str, deadline_s: float, max_bytes: int)
                 break
             total += len(chunk.encode())
             if total > max_bytes:
-                output.close(drain=True)
-                process.kill()
-                process.wait()
                 raise WorktreeError(
                     f"{what} exceeded {max_bytes} bytes of output; refusing to "
                     "buffer unbounded agent output"
                 )
             chunks.append(chunk)
+    except BaseException:
+        output.close(drain=True)
+        process.abandon()
+        raise
     finally:
         output.close()
 
     exit_code = process.wait()
     if exit_code != 0:
         stderr = process.stderr_text().strip()
-        raise WorktreeError(f"{what} failed (exit {exit_code}): {stderr[-500:]}")
+        raise SandboxGitError(f"{what} failed (exit {exit_code}): {stderr[-500:]}", exit_code)
     return "".join(chunks)
 
 
@@ -768,6 +781,10 @@ def _sandbox_has_commit(workdir: str, commit: str, backend: SandboxBackend) -> b
     member can reconfigure and remove packs from: a missing commit is only
     reported missing, never fetched from a remote it names
     (:data:`SANDBOX_GIT_ENV`). The caller imports it as a bundle.
+
+    Only Git's own answer means missing. A probe that ran out of time or
+    output, or that Docker could not run, raises: after an import, a base read
+    as missing costs the chat its context.
     """
     if not _COMMIT_SHA.fullmatch(commit):
         return False
@@ -785,7 +802,9 @@ def _sandbox_has_commit(workdir: str, commit: str, backend: SandboxBackend) -> b
             deadline_s=_GIT_TIMEOUT_S,
             max_bytes=65536,
         )
-    except WorktreeError:
+    except SandboxGitError as exc:
+        if exc.exit_code != _GIT_FATAL:
+            raise
         return False
     return True
 
