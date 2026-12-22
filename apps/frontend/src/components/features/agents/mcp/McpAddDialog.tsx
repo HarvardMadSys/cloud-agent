@@ -284,7 +284,7 @@ export function McpAddDialog({
                 setMode(item.key);
                 setError(null);
               }}
-              className={`-mb-px shrink-0 whitespace-nowrap border-b-2 py-3 text-sm ${mode === item.key ? 'border-gray-900 font-medium text-gray-900 dark:border-gray-100 dark:text-gray-100' : 'border-transparent text-secondary'}`}
+              className={`-mb-px shrink-0 whitespace-nowrap border-b-2 py-3 text-sm ${mode === item.key ? 'border-accent font-medium text-foreground' : 'border-transparent text-secondary'}`}
             >
               {item.label}
             </button>
