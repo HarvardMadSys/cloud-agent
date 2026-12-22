@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 
+import { TabStrip } from '@/components/ui/TabStrip';
 import { config } from '@/config/env';
 import {
   createAutomaticComputeSetup,
@@ -23,8 +24,6 @@ import {
   ErrorNotice,
   Field,
   inputClass,
-  PRESSED_TAB,
-  PRESSED_TABS,
   primaryClass,
   revealInvalidControl,
   WARNING_TEXT,
@@ -256,6 +255,11 @@ async function encode(file: File): Promise<string> {
   return btoa(binary);
 }
 
+const SETUP_METHODS = [
+  { value: 'automatic', label: 'Automatic setup' },
+  { value: 'manual', label: 'Manual setup' },
+] as const;
+
 export default function ComputeSetup({
   catalog,
   connections,
@@ -273,26 +277,14 @@ export default function ComputeSetup({
 
   return (
     <div className="space-y-5">
-      <div className={PRESSED_TABS} aria-label="Server setup method">
-        <button
-          className={`ui-focus-ring ${PRESSED_TAB}`}
-          type="button"
-          disabled={busy}
-          aria-pressed={!manual}
-          onClick={() => setManual(false)}
-        >
-          Automatic setup
-        </button>
-        <button
-          className={`ui-focus-ring ${PRESSED_TAB}`}
-          type="button"
-          disabled={busy}
-          aria-pressed={manual}
-          onClick={() => setManual(true)}
-        >
-          Manual setup
-        </button>
-      </div>
+      <TabStrip
+        kind="pressed"
+        label="Server setup method"
+        items={SETUP_METHODS}
+        current={manual ? 'manual' : 'automatic'}
+        onChange={(method) => setManual(method === 'manual')}
+        disabled={busy}
+      />
       <div hidden={manual}>
         <AutomaticComputeSetup
           connections={connections}

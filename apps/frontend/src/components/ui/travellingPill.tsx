@@ -4,8 +4,9 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { motionAllowed, UI_DURATION_SNAPPY_MS, UI_SPRING_SNAPPY } from '@/lib/motion';
 
 /**
- * A filled pill that travels between the segments of a bar of radio buttons
- * when another is chosen.
+ * A filled pill that travels between the segments of a bar when another is
+ * chosen: along a row, down a column or from one row of a wrapped bar to
+ * another.
  *
  * At rest each segment draws its own ground, so a bar that wraps, resizes or
  * has not been laid out needs nothing measured. The pill is drawn only while
@@ -18,26 +19,39 @@ import { motionAllowed, UI_DURATION_SNAPPY_MS, UI_SPRING_SNAPPY } from '@/lib/mo
  *
  * The bar takes `PILL_BAR` and the hook's `bar` ref, and holds a
  * `TravellingPill` before its segments, each positioned (`relative`) and
- * holding its radio button.
+ * naming its value in `data-segment`.
  */
 export const PILL_BAR = 'group/pills relative';
 
 /** The width of an end: the radius of its corners (`rounded-md`). */
 const END = 8;
 
-const PART = 'absolute left-0 top-0 h-full bg-surface-raised';
+const PART = 'absolute left-0 top-0 h-full';
 
-export function TravellingPill({ pill }: { pill: RefObject<HTMLSpanElement> }) {
+/** The ground of the bar's chosen segment: a card on a tray, or a tint on the page. */
+const LOOKS = {
+  raised: { part: 'bg-surface-raised', shadow: 'drop-shadow-sm' },
+  quiet: { part: 'bg-surface-hover', shadow: '' },
+};
+
+export function TravellingPill({
+  pill,
+  look = 'raised',
+}: {
+  pill: RefObject<HTMLSpanElement>;
+  look?: keyof typeof LOOKS;
+}) {
+  const { part, shadow } = LOOKS[look];
   return (
     // Cut to the bar, whose end the spring would carry the pill past.
     <div
       aria-hidden="true"
-      className="pointer-events-none invisible absolute inset-0 overflow-hidden rounded-[inherit] drop-shadow-sm group-data-[travelling]/pills:visible"
+      className={`pointer-events-none invisible absolute inset-0 overflow-hidden rounded-[inherit] group-data-[travelling]/pills:visible ${shadow}`}
     >
       <span ref={pill} className="absolute inset-x-0 top-0">
-        <span className={`${PART} w-px origin-left`} />
-        <span className={`${PART} w-2 rounded-l-md`} />
-        <span className={`${PART} w-2 rounded-r-md`} />
+        <span className={`${PART} ${part} w-px origin-left`} />
+        <span className={`${PART} ${part} w-2 rounded-l-md`} />
+        <span className={`${PART} ${part} w-2 rounded-r-md`} />
       </span>
     </div>
   );
@@ -49,9 +63,9 @@ interface Place {
   width: number;
 }
 
-function segmentOf(bar: HTMLElement, value: string): HTMLElement | null {
-  const radios = bar.querySelectorAll<HTMLInputElement>('input[type="radio"]');
-  return [...radios].find((radio) => radio.value === value)?.parentElement ?? null;
+function segmentOf(bar: HTMLElement, value: string | undefined): HTMLElement | null {
+  const segments = bar.querySelectorAll<HTMLElement>('[data-segment]');
+  return [...segments].find((segment) => segment.dataset.segment === value) ?? null;
 }
 
 function placeOf(segment: HTMLElement | null): Place | null {
@@ -81,7 +95,7 @@ function transformsAt({ x, y, width }: Place): string[] {
  * or from wherever it has got to. With reduced motion, or where nothing can
  * be measured, the new segment simply has its ground.
  */
-export function useTravellingPill(value: string) {
+export function useTravellingPill(value: string | undefined) {
   const bar = useRef<HTMLDivElement>(null);
   const pill = useRef<HTMLSpanElement>(null);
   const last = useRef(value);

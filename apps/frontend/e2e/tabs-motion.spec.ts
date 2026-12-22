@@ -1,0 +1,105 @@
+import { type Locator, type Page } from '@playwright/test';
+import { heldAdministrator, readsOf } from './adminPages';
+import { settled } from './motion';
+import { expect, test } from './network-change';
+
+// The shared tabs and lists of sections: what marks the current item slides to the one chosen.
+
+async function openAdmin(page: Page, path: '/admin/settings' | '/admin/activity') {
+  const { answer } = await heldAdministrator(page, 'few');
+  for (const read of [...readsOf('/admin/settings'), ...readsOf('/admin/sandboxes')])
+    await answer(read);
+  await page.goto(path);
+}
+
+/** Chooses `item` and tells, by the slide's own clock, where its ground starts and ends. */
+function groundSlide(item: Locator) {
+  return item.evaluate(async (chosen) => {
+    const bar = chosen.closest<HTMLElement>('.group\\/pills')!;
+    const parts = [...bar.querySelectorAll('[aria-hidden="true"] > span > span')];
+    const drawn = () => {
+      const [, start, end] = parts.map((part) => part.getBoundingClientRect());
+      return { left: start.left, top: start.top, right: end.right, bottom: end.bottom };
+    };
+    const box = (element: Element) => {
+      const { left, top, right, bottom } = element.getBoundingClientRect();
+      return { left, top, right, bottom };
+    };
+    const from = box(bar.querySelector('[aria-selected="true"], [aria-pressed="true"]')!);
+    (chosen as HTMLElement).click();
+    const deadline = performance.now() + 5_000;
+    while (!parts[0].getAnimations().length) {
+      if (performance.now() > deadline) throw new Error('The click started no slide.');
+      await new Promise(requestAnimationFrame);
+    }
+    const slides = parts.flatMap((part) => part.getAnimations());
+    for (const slide of slides) slide.pause();
+    for (const slide of slides) slide.currentTime = 0;
+    const startsAt = drawn();
+    for (const slide of slides) slide.currentTime = slide.effect!.getComputedTiming().endTime!;
+    const endsAt = drawn();
+    for (const slide of slides) slide.finish();
+    return { from, startsAt, endsAt, to: box(chosen) };
+  });
+}
+
+for (const width of [1280, 390]) {
+  test(`the current settings section’s ground slides to the one chosen at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await openAdmin(page, '/admin/settings');
+    const list = page.getByRole('navigation', { name: 'Settings sections' });
+    const tab = (name: string) => list.getByRole('tab', { name, exact: true });
+    await expect(tab('General')).toHaveAttribute('aria-selected', 'true');
+    // The last one is in another row where the list wraps, and further down where it does not.
+    for (const name of ['Admin tokens', 'Accounts']) {
+      await settled(list);
+      const { from, startsAt, endsAt, to } = await groundSlide(tab(name));
+      for (const side of ['left', 'top', 'right'] as const) {
+        expect(Math.abs(startsAt[side] - from[side]), `${name} from ${side}`).toBeLessThan(1);
+        expect(Math.abs(endsAt[side] - to[side]), `${name} to ${side}`).toBeLessThan(1);
+      }
+      expect(Math.abs(to.top - from.top)).toBeGreaterThan(20);
+      await expect(tab(name)).toHaveAttribute('aria-selected', 'true');
+      await expect(list.locator('[data-travelling]')).toHaveCount(0);
+    }
+  });
+}
+
+test('the rule under a page’s views slides to the one chosen, and a narrow strip shows it whole', async ({
+  page,
+}) => {
+  await openAdmin(page, '/admin/activity');
+  const strip = page.getByRole('group', { name: 'Level' });
+  const rule = strip.locator('[data-placed]');
+  const under = async (name: string) => {
+    const [line, tab] = await Promise.all([
+      rule.boundingBox(),
+      strip.getByRole('button', { name }).boundingBox(),
+    ]);
+    return Math.abs(line!.x - tab!.x) + Math.abs(line!.width - tab!.width);
+  };
+  // Too narrow for the last one, which is cut off until it is chosen.
+  await strip.evaluate((element) => (element.style.width = '9rem'));
+  const sandboxes = strip.getByRole('button', { name: 'Sandboxes' });
+  await expect(sandboxes).not.toBeInViewport({ ratio: 1 });
+  await expect(rule).not.toHaveAttribute('data-animate');
+  expect(await under('Sessions')).toBeLessThan(1);
+  await sandboxes.evaluate((button) => (button as HTMLElement).click());
+  await expect(rule).toHaveAttribute('data-animate');
+  await settled(strip);
+  expect(await under('Sandboxes')).toBeLessThan(1);
+  await expect(sandboxes).toBeInViewport({ ratio: 1 });
+});
+
+test('with reduced motion the section’s ground is on the one chosen at once', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openAdmin(page, '/admin/settings');
+  const list = page.getByRole('navigation', { name: 'Settings sections' });
+  const travelled = await list.getByRole('tab', { name: 'Admin tokens' }).evaluate((tab) => {
+    (tab as HTMLElement).click();
+    return tab.parentElement!.hasAttribute('data-travelling');
+  });
+  expect(travelled).toBe(false);
+});

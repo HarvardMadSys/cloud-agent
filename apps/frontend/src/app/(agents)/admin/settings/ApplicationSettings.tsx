@@ -4,6 +4,7 @@ import { CancelledError, QueryClient, useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
+import { SectionList } from '@/components/ui/SectionList';
 import {
   setAgentAdminSettings,
   type AdminSettingDefinition,
@@ -494,32 +495,18 @@ export default function ApplicationSettings(options: ApplicationSettingsOptions)
       <ApplicationSettingsFeedback settings={settings} />
       {groups.size > 0 && (
         <div className="mt-6 grid gap-6 lg:grid-cols-[180px_minmax(0,1fr)]">
-          <nav
-            aria-label="Application setting categories"
-            className="flex gap-1 overflow-x-auto rounded-lg bg-surface-muted p-1 lg:flex-col lg:self-start"
-          >
-            {[...groups].map(([category, definitions]) => (
-              <button
-                key={category}
-                type="button"
-                aria-pressed={currentCategory === category}
-                aria-controls={`application-settings-category-${encodeURIComponent(category)}`}
-                onClick={() => settings.selectCategory(category)}
-                className={`ui-focus-ring flex min-h-11 shrink-0 items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm font-medium transition-colors ${
-                  currentCategory === category
-                    ? 'bg-surface text-foreground shadow-sm'
-                    : 'text-secondary hover:text-foreground'
-                }`}
-              >
-                <span>{category}</span>
-                <span
-                  aria-hidden="true"
-                  className="rounded bg-surface-muted px-1.5 py-0.5 text-xs text-muted"
-                >
-                  {definitions.filter((field) => settings.isSettingVisible(field.key)).length}
-                </span>
-              </button>
-            ))}
+          <nav aria-label="Application setting categories" className="lg:self-start">
+            <SectionList
+              kind="pressed"
+              items={[...groups].map(([category, definitions]) => ({
+                value: category,
+                label: category,
+                count: definitions.filter((field) => settings.isSettingVisible(field.key)).length,
+                controls: `application-settings-category-${encodeURIComponent(category)}`,
+              }))}
+              current={currentCategory}
+              onChange={settings.selectCategory}
+            />
           </nav>
           <div className="min-w-0">
             {/* Keep fields mounted so switching categories preserves unsaved edits. */}

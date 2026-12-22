@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { AgentGitWorkspaceApi } from '@/lib/api/agents';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -287,46 +288,17 @@ export function GitPanel({
         </button>
       </header>
 
-      <div
-        className="-mx-1 flex items-center gap-1"
-        role="tablist"
-        aria-label={t('gitPanel.views')}
-      >
-        {views.map((item, index) => (
-          <button
-            key={item}
-            type="button"
-            role="tab"
-            id={`${gitId}-tab-${item}`}
-            aria-controls={`${gitId}-panel-${item}`}
-            aria-selected={view === item}
-            tabIndex={view === item ? 0 : -1}
-            onClick={() => setView(item)}
-            onKeyDown={(event) => {
-              const next =
-                event.key === 'ArrowRight'
-                  ? (index + 1) % views.length
-                  : event.key === 'ArrowLeft'
-                    ? (index + views.length - 1) % views.length
-                    : event.key === 'Home'
-                      ? 0
-                      : event.key === 'End'
-                        ? views.length - 1
-                        : null;
-              if (next === null) return;
-              event.preventDefault();
-              setView(views[next]);
-              document.getElementById(`${gitId}-tab-${views[next]}`)?.focus();
-            }}
-            className={`ui-focus-ring min-h-8 rounded-md px-2.5 text-xs font-medium capitalize transition-colors [@media(pointer:coarse)]:min-h-11 ${
-              view === item
-                ? 'bg-surface-hover text-foreground'
-                : 'text-secondary hover:text-foreground'
-            }`}
-          >
-            {t(`gitPanel.view.${item}`)}
-          </button>
-        ))}
+      <div className="flex items-center gap-1">
+        <SegmentedControl
+          kind="tab"
+          size="sm"
+          idPrefix={gitId}
+          label={t('gitPanel.views')}
+          items={views.map((item) => ({ value: item, label: t(`gitPanel.view.${item}`) }))}
+          value={view}
+          onChange={setView}
+          className="[&_button]:capitalize"
+        />
         {view === 'diff' && files.length ? (
           <LineCounts of={stat} className="ml-auto pr-1 text-[12px]" />
         ) : null}

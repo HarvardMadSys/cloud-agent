@@ -17,7 +17,7 @@ import {
   STATUS_LABEL,
   StoredRecord,
   TabPanel,
-  TabStrip,
+  StepTabs,
   TruncationNote,
   ValueBlock,
   recordedAt,
@@ -255,7 +255,7 @@ export function TrajectoryInspector({
           </div>
           <CloseButton buttonRef={closeButtonRef} onClose={onClose} />
         </header>
-        <TabStrip
+        <StepTabs
           idPrefix={`run-${selection.jobId}`}
           tabs={RUN_TABS}
           active={selection.tab}
@@ -326,7 +326,7 @@ export function TrajectoryInspector({
         onClearFilter={onClearFilter}
         focusAfter={closeButtonRef}
       />
-      <TabStrip
+      <StepTabs
         idPrefix={idPrefix}
         tabs={tabsForStep(step)}
         active={activeTab}

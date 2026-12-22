@@ -14,7 +14,7 @@ import { ToolbarChevron } from './ToolbarChevron';
 import { AUTO_EFFORT, effortLabel, type useOfferedEffort } from './effort';
 import { NEW_MODELS_SECTION } from './NewModelsSection';
 import { ModelChoices, ReasoningChoice } from './RunSettingsChoices';
-import { SegmentedChoice } from './SegmentedChoice';
+import { ChoiceRows } from './ChoiceRows';
 import { PlanBadge } from './SubscriptionMode';
 import type { ComposerModes } from './useComposerMode';
 import type { useComposerModel } from './useComposerModel';
@@ -258,7 +258,7 @@ export function RunSetting({
           aria-hidden
           // As tall as one row of segments, so it stays level with the first
           // row when they wrap or a note follows them.
-          className="shrink-0 truncate px-2 py-2 text-xs font-medium leading-4 text-secondary [@media(pointer:coarse)]:py-3.5"
+          className="shrink-0 truncate px-2 py-2 text-xs font-medium leading-4 text-secondary [@media(pointer:coarse)]:py-4"
         >
           {label}
         </span>
@@ -327,17 +327,15 @@ export function TaskRunSettings({
       >
         <RunSettingColumns>
           <RunSetting name="agent">
-            <SegmentedChoice
+            <ChoiceRows
+              // Choosing an agent can move the composer onto a plan or drop a level, so passing one
+              // with the arrow keys must not choose it.
               name={`${id}-agent`}
               label={t('composer.agent')}
               value={modes.runtime}
               options={modes.agents}
               optionLabels={modes.agentLabels}
               optionNotes={modes.agentNotes}
-              // Choosing an agent can move the composer onto a plan or drop a level, so passing one
-              // with the arrow keys must not choose it.
-              manual
-              layout="list"
               onChange={modes.chooseAgent}
             />
           </RunSetting>

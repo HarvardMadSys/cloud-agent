@@ -2,12 +2,12 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { ModelEffortOfferApi } from '@/lib/api/agents';
 import { AUTO_EFFORT, effortLabel } from './effort';
 import { autoOnlyNote } from './EffortPicker';
 import { NewModelsSection } from './NewModelsSection';
 import { PickerList } from './PickerList';
-import { SegmentedChoice } from './SegmentedChoice';
 import type { useComposerModel } from './useComposerModel';
 import type { NewModels } from './useNewModels';
 
@@ -93,16 +93,17 @@ export function ReasoningChoice({
   const t = useT();
   const options = [AUTO_EFFORT, ...(offer.status === 'supported' ? offer.levels : [])];
   const chosen = value || AUTO_EFFORT;
-  const labels = Object.fromEntries(options.map((level) => [level, effortLabel(level, t)]));
   const note = autoOnlyNote(offer, connectionId, t);
   return (
     <>
-      <SegmentedChoice
+      <SegmentedControl
+        kind="radio"
         name={name}
         label={t('composer.reasoning')}
+        size="sm"
+        layout="wrap"
         value={chosen}
-        options={options}
-        optionLabels={labels}
+        items={options.map((level) => ({ value: level, label: effortLabel(level, t) }))}
         onChange={(next) => onChange(next === AUTO_EFFORT ? '' : next)}
       />
       {note ? (

@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
 import { AfterLoadingDialog } from '@/components/ui/dialogMotion';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import {
   getEnvironmentHistory,
@@ -99,7 +100,6 @@ export function EnvironmentDialog({
   const tabs: Tab[] = global
     ? ['variables', ...(value.id ? (['history'] as const) : [])]
     : ['variables', 'scripts', 'actions', 'test', ...(value.id ? (['history'] as const) : [])];
-  const tabButtons = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
   const importToggle = useRef<HTMLButtonElement>(null);
   const testButton = useRef<HTMLButtonElement>(null);
 
@@ -268,7 +268,7 @@ export function EnvironmentDialog({
         setRestoring={setRestoring}
         adopt={adopt}
         perform={perform}
-        focusHistoryTab={() => tabButtons.current.history?.focus()}
+        focusHistoryTab={() => document.getElementById(`${titleId}-tab-history`)?.focus()}
       />
     ),
   };
@@ -326,51 +326,18 @@ export function EnvironmentDialog({
             </p>
           ) : null}
           {tabs.length > 1 ? (
-            <div
-              role="tablist"
-              aria-label={t('environment.tabs')}
-              className="flex gap-1 overflow-x-auto rounded-lg border border-border bg-surface-muted p-1"
-            >
-              {tabs.map((id, index) => (
-                <button
-                  key={id}
-                  ref={(element) => {
-                    tabButtons.current[id] = element;
-                  }}
-                  type="button"
-                  role="tab"
-                  id={`${titleId}-tab-${id}`}
-                  aria-controls={`${titleId}-panel`}
-                  aria-selected={tab === id}
-                  tabIndex={tab === id ? 0 : -1}
-                  onClick={() => setTab(id)}
-                  onKeyDown={(event) => {
-                    const next: Partial<Record<string, number>> = {
-                      ArrowRight: (index + 1) % tabs.length,
-                      ArrowLeft: (index - 1 + tabs.length) % tabs.length,
-                      Home: 0,
-                      End: tabs.length - 1,
-                    };
-                    const target = next[event.key];
-                    if (target === undefined) return;
-                    event.preventDefault();
-                    setTab(tabs[target]);
-                    tabButtons.current[tabs[target]]?.focus();
-                  }}
-                  className={`ui-focus-ring min-h-8 shrink-0 rounded-md px-3 text-sm font-medium transition-colors [@media(pointer:coarse)]:min-h-11 ${
-                    tab === id
-                      ? 'bg-surface text-foreground shadow-subtle'
-                      : 'text-secondary hover:bg-surface-hover hover:text-foreground'
-                  }`}
-                >
-                  {t(TAB_LABELS[id])}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              kind="tab"
+              idPrefix={titleId}
+              label={t('environment.tabs')}
+              items={tabs.map((id) => ({ value: id, label: t(TAB_LABELS[id]) }))}
+              value={tab}
+              onChange={setTab}
+            />
           ) : null}
         </div>
         <div
-          id={`${titleId}-panel`}
+          id={`${titleId}-panel-${tab}`}
           role={tabs.length > 1 ? 'tabpanel' : undefined}
           aria-labelledby={tabs.length > 1 ? `${titleId}-tab-${tab}` : undefined}
           className="min-h-0 flex-1 overflow-y-auto px-6 pb-5 pt-2"

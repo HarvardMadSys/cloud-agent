@@ -50,14 +50,6 @@ export const TEXT_LINK =
   'ui-focus-ring rounded text-accent underline underline-offset-2 hover:text-accent-hover';
 
 /**
- * A switch between a panel's views: underlined, as the admin pages' view tabs
- * are, and marked by `aria-pressed` because each is a button.
- */
-export const PRESSED_TABS = 'flex flex-wrap gap-x-5 border-b border-border';
-export const PRESSED_TAB =
-  '-mb-px inline-flex min-h-11 items-center border-b-2 border-transparent text-sm text-secondary transition-colors hover:text-foreground aria-pressed:border-accent aria-pressed:font-medium aria-pressed:text-foreground';
-
-/**
  * One section of a panel or a form: a heading with its actions at the far
  * end, a hairline, then its content. Drawn as the admin detail pages' sections
  * are, with the heading one level down because a panel's title is the `h2`.

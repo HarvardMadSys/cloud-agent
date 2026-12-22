@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useT } from '@/components/providers/LocaleProvider';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import {
   listBrowserAccounts,
   loginAccount,
@@ -289,20 +290,18 @@ export function LocalLogin({
         </AccountNotice>
       )}
       {phone && (
-        <div role="tablist" aria-label={t('login.method')} className="auth-method-tabs">
-          {(['password', 'phone'] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              role="tab"
-              aria-selected={method === value}
-              className="ui-button auth-method-tab"
-              onClick={() => setMethod(value)}
-            >
-              {value === 'password' ? t('login.withPassword') : t('login.withPhone')}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          kind="tab"
+          size="lg"
+          layout="fill"
+          label={t('login.method')}
+          items={[
+            { value: 'password', label: t('login.withPassword') },
+            { value: 'phone', label: t('login.withPhone') },
+          ]}
+          value={method}
+          onChange={setMethod}
+        />
       )}
       {phone && method === 'phone' ? (
         <>

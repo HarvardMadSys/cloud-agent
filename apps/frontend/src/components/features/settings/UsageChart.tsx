@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { UsageBucket } from '@/lib/api/ownerUsage';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import {
@@ -14,7 +15,6 @@ import {
   type ChartDay,
   type ChartMetric,
 } from './usagePresent';
-import { SEGMENTED, segmentClass } from './UsageParts';
 
 const CHART_LABEL: Record<ChartMetric, TranslationKey> = {
   tokens: 'settings.usage.chart.tokens',
@@ -89,26 +89,13 @@ function MetricSwitch({
 }) {
   const { t } = useLocale();
   return (
-    // Scrolls sideways when narrow; its padding leaves room for a focus ring.
-    <div className="-m-1 min-w-0 overflow-x-auto p-1 [scrollbar-width:none]">
-      <div role="group" aria-label={t('settings.usage.chartMetric')} className={SEGMENTED}>
-        {CHART_METRICS.map((item) => (
-          <button
-            key={item}
-            type="button"
-            aria-pressed={item === metric}
-            onClick={(event) => {
-              onChange(item);
-              reveal(event.currentTarget);
-            }}
-            onFocus={(event) => reveal(event.currentTarget)}
-            className={segmentClass(item === metric)}
-          >
-            {t(CHART_LABEL[item])}
-          </button>
-        ))}
-      </div>
-    </div>
+    <SegmentedControl
+      kind="pressed"
+      label={t('settings.usage.chartMetric')}
+      items={CHART_METRICS.map((item) => ({ value: item, label: t(CHART_LABEL[item]) }))}
+      value={metric}
+      onChange={onChange}
+    />
   );
 }
 
@@ -188,10 +175,6 @@ function DateTicks({ days, name }: { days: ChartDay[]; name: (day: ChartDay) => 
 }
 
 /** Scrolls the switcher to a button it cuts; a browser leaves a partly shown one as it is. */
-function reveal(button: HTMLButtonElement) {
-  button.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-}
-
 /**
  * Where a bucket's label sits: centred under its bar, and moved off centre only
  * as far as it takes to stay inside the chart. In `translateX` a percentage is
