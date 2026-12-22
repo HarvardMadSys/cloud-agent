@@ -32,7 +32,7 @@ rewriting it would refuse every record that was already in flight -- the exact
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.domain.profiling_control import (
     CONTROL_OUTCOME_APPLIED,
@@ -49,6 +49,7 @@ from cloud_agent.domain.profiling_control import (
     TERMINAL_LIFECYCLES,
     ControlCommandResult,
 )
+from cloud_agent.ports.profiling_control import ProfilingControl
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -57,7 +58,7 @@ if TYPE_CHECKING:
     import asyncpg
 
 
-class PostgresProfilingControlRepository:
+class PostgresProfilingControlRepository(ProfilingControl):
     """The deployment control row and its command log."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
@@ -66,13 +67,8 @@ class PostgresProfilingControlRepository:
 
     # -- control row -------------------------------------------------------
 
+    @override
     async def get_control_state(self, *, deployment: str) -> dict[str, Any] | None:
-        """Return the deployment's control row, or ``None`` when none exists.
-
-        ``None`` is not "off": it means this deployment has never been
-        commanded, which is what the Admin surface reports as "not configured"
-        rather than inventing an off state for a row that was never written.
-        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
@@ -97,6 +93,7 @@ class PostgresProfilingControlRepository:
                 )
         return _control_row(row) if row is not None else None
 
+    @override
     async def start_run(
         self,
         *,
@@ -108,7 +105,6 @@ class PostgresProfilingControlRepository:
         actor_id: str | None,
         now: datetime,
     ) -> ControlCommandResult:
-        """Create the experiment, move the control row and record the command."""
         async with self._pool.acquire() as conn, conn.transaction():
             # Advisory lock on the deployment, taken before the row lock and
             # released with the transaction. The row lock alone would still let
@@ -222,6 +218,7 @@ class PostgresProfilingControlRepository:
                 state=state,
             )
 
+    @override
     async def stop_run(
         self,
         *,
@@ -233,7 +230,6 @@ class PostgresProfilingControlRepository:
         now: datetime,
         reason: str,
     ) -> ControlCommandResult:
-        """Stop the named run, or explain why it is not the run to stop."""
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended($1, 1))",
@@ -327,10 +323,10 @@ class PostgresProfilingControlRepository:
                 state=state,
             )
 
+    @override
     async def expire_run(
         self, *, deployment: str, run_id: str, now: datetime
     ) -> ControlCommandResult:
-        """Land the terminal state of a run whose deadline has passed."""
         async with self._pool.acquire() as conn, conn.transaction():
             control = await _lock_control(conn, deployment=deployment)
             if control is None:
@@ -402,8 +398,8 @@ class PostgresProfilingControlRepository:
 
     # -- runs --------------------------------------------------------------
 
+    @override
     async def count_stored_measurements(self, *, run_id: str) -> int:
-        """Return how many frozen records this experiment actually stored."""
         async with self._pool.acquire() as conn:
             return int(
                 await conn.fetchval(
@@ -416,8 +412,8 @@ class PostgresProfilingControlRepository:
                 or 0
             )
 
+    @override
     async def get_run(self, *, run_id: str) -> dict[str, Any] | None:
-        """Return one experiment manifest with its lifecycle, or ``None``."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
@@ -432,8 +428,8 @@ class PostgresProfilingControlRepository:
             )
         return _run_detail_row(row) if row is not None else None
 
+    @override
     async def list_runs(self, *, deployment: str, limit: int = 20) -> list[dict[str, Any]]:
-        """Return the deployment's experiments, most recently started first."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 """

@@ -7,8 +7,9 @@ they were; only the class holding them changed.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
+from cloud_agent.ports.host_capacity import HostCapacityRepository
 from cloud_agent.schemas.capacity_protocol import history_window
 
 if TYPE_CHECKING:
@@ -82,28 +83,15 @@ async def insert_capacity_history_point(
     return inserted is not None
 
 
-class PostgresHostCapacityRepository:
+class PostgresHostCapacityRepository(HostCapacityRepository):
     """Host capacity: what each machine is actually doing."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
+    @override
     async def prune_capacity_history(self, *, older_than_seconds: float, limit: int = 2000) -> int:
-        """Delete one bounded batch of history older than the retention window.
-
-        Bounded because this runs beside the reaper and the maintenance loops on the
-        same database: an unbounded ``DELETE`` after a control-plane outage
-        would hold locks for as long as it took to remove the backlog, and the
-        work it delayed is recovering jobs.
-
-        Args:
-            older_than_seconds: Retention window.
-            limit: Rows this call may remove.
-
-        Returns:
-            How many rows were removed.
-        """
         async with self._pool.acquire() as conn:
             # The delete is a data-modifying CTE and the count comes from the
             # outer SELECT. Returning the deleted rows and calling ``fetchval``
@@ -129,27 +117,10 @@ class PostgresHostCapacityRepository:
             )
         return 0 if removed is None else int(removed)
 
+    @override
     async def host_capacity_history(
         self, *, host: str, range_seconds: int
     ) -> dict[str, Any] | None:
-        """Read one host's stored capacity history for the current epoch.
-
-        The epoch and the points come from a single read-only repeatable-read
-        view, which is what stops a re-enrollment landing between them from
-        returning a window labelled with one generation and filled from
-        another.
-
-        Args:
-            host: Enrollment name.
-            range_seconds: Window length ending at the read's own minute.
-
-        Returns:
-            ``{"capacity_epoch", "since", "until", "observed_at", "rows"}``,
-            or ``None`` when no such host exists. A host that has never
-            reported capacity answers with an empty point list rather than
-            ``None``: it exists, and "not measured" is a different answer from
-            "not here".
-        """
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),

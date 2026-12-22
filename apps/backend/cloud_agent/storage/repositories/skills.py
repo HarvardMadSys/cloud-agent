@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 import asyncpg
 
+from cloud_agent.ports.skills import SkillRepository
 from cloud_agent.skills.models import (
     SkillConflict,
     SkillError,
@@ -19,15 +20,15 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 
-class PostgresSkillRepository:
+class PostgresSkillRepository(SkillRepository):
     """Serialize one owner's library writes and fence every edit by revision."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Share the control plane's connection pool."""
         self._pool = pool
 
+    @override
     async def list_skills(self, *, user_id: str) -> list[dict[str, Any]]:
-        """Return lightweight summaries of the owner's live skills."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT id, name, description, source, source_url, source_revision, default_enabled, "
@@ -39,10 +40,10 @@ class PostgresSkillRepository:
             )
         return [dict(row) for row in rows]
 
+    @override
     async def select_skills(
         self, *, user_id: str, skill_ids: list[int] | None
     ) -> list[dict[str, Any]]:
-        """Read bodies only for owned defaults or explicitly selected IDs."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT * FROM agent_skills WHERE user_id = $1 AND deleted_at IS NULL "
@@ -53,8 +54,8 @@ class PostgresSkillRepository:
             )
         return [dict(row) for row in rows]
 
+    @override
     async def get_skill(self, *, user_id: str, skill_id: int) -> dict[str, Any] | None:
-        """Read a live skill only when it belongs to this owner."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT * FROM agent_skills WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL",
@@ -95,8 +96,8 @@ class PostgresSkillRepository:
                 f"Default skill instructions must total no more than {skill_size_label(max_bytes)}."
             )
 
+    @override
     async def create_skill(self, *, user_id: str, values: dict[str, Any]) -> dict[str, Any]:
-        """Insert a skill, enforcing names, library size, and default limits."""
         try:
             async with self._pool.acquire() as conn, conn.transaction():
                 await self._lock(conn, user_id)
@@ -129,10 +130,10 @@ class PostgresSkillRepository:
             raise SkillConflict("A skill with this name already exists.") from exc
         return dict(row)
 
+    @override
     async def update_skill(
         self, *, user_id: str, skill_id: int, revision: int, values: dict[str, Any]
     ) -> dict[str, Any] | None:
-        """Update a live skill at the revision read, or return None if absent."""
         try:
             async with self._pool.acquire() as conn, conn.transaction():
                 await self._lock(conn, user_id)
@@ -173,8 +174,8 @@ class PostgresSkillRepository:
             raise SkillConflict("A skill with this name already exists.") from exc
         return dict(row)
 
+    @override
     async def delete_skill(self, *, user_id: str, skill_id: int, revision: int) -> bool:
-        """Soft-delete at the expected revision, leaving turn snapshots intact."""
         async with self._pool.acquire() as conn, conn.transaction():
             await self._lock(conn, user_id)
             row = await conn.fetchrow(
