@@ -19,10 +19,14 @@ from __future__ import annotations
 
 import time
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.ports.admin_queries import UsageQueryTooLarge, UsageQueryUnavailable
+from cloud_agent.ports.admin_queries import (
+    AdminUsageQueries,
+    UsageQueryTooLarge,
+    UsageQueryUnavailable,
+)
 from cloud_agent.storage._sql.attempt_rollups import (
     STALE_STATE_SQL,
     partition_attempt_rollups,
@@ -158,7 +162,7 @@ _PROVIDED_COST_SQL = """
 MIN_BATCH_RUNS = 100
 
 
-class PostgresAdminUsageQueries:
+class PostgresAdminUsageQueries(AdminUsageQueries):
     """Read-only aggregates over the Agent database's existing pool."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
@@ -180,6 +184,7 @@ class PostgresAdminUsageQueries:
             await conn.execute(f"SET LOCAL statement_timeout = {STATEMENT_TIMEOUT_MS}")
             yield conn
 
+    @override
     async def selection(
         self,
         *,
@@ -192,25 +197,6 @@ class PostgresAdminUsageQueries:
         max_runs: int,
         max_attempts: int,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        """Read one selection's jobs and their attempts' usage from one view.
-
-        Every statement shares one read-only repeatable-read transaction, so
-        the job metadata the aggregate counts and the usage it sums can only
-        describe the same instant: never a run still ``running`` beside the
-        usage its finished attempt had already reported.
-
-        The cohort is read first, then its attempts are counted before any is
-        read. An oversized selection is refused rather than trimmed, so no total
-        is quietly computed from a subset of the runs that matched.
-
-        Returns:
-            The cohort rows, and one row per attempt with ``job_id``,
-            ``attempt_id``, ``attempt_no``, ``saw_usage`` and its token counters.
-
-        Raises:
-            UsageQueryTooLarge: If the selection exceeds any budget.
-            UsageQueryUnavailable: If a statement fails or exceeds its timeout.
-        """
         try:
             async with self._read() as conn:
                 cohort = await self._cohort(
@@ -297,6 +283,7 @@ class PostgresAdminUsageQueries:
             rollups.extend(await refresh_attempt_rollups(conn, stale))
         return attempts, rollups, stale
 
+    @override
     async def batched_selection(
         self,
         *,
@@ -308,28 +295,6 @@ class PostgresAdminUsageQueries:
         max_attempts: int,
         deadline: float,
     ) -> AsyncIterator[tuple[list[dict[str, Any]], list[dict[str, Any]]]]:
-        """Yield one owner's selection, or every owner's, as consecutive bounded batches.
-
-        ``user_id`` ``None`` selects every owner's runs, as :meth:`selection`
-        does without a user filter.
-
-        Every batch is read in the same read-only repeatable-read transaction,
-        so the batches together describe one instant exactly as a single
-        selection would. A batch holds at most ``max_runs`` runs and
-        ``max_attempts`` attempts; one that would not is retried at half the
-        size, down to :data:`MIN_BATCH_RUNS`. Nothing is skipped: the batches
-        partition every run the predicate selects. Rollups reduced on the way
-        are stored once the read is over, as :meth:`selection` stores them.
-
-        Yields:
-            Each batch's cohort rows and their attempt rows, shaped as
-            :meth:`selection` returns them.
-
-        Raises:
-            UsageQueryTooLarge: If even the smallest batch exceeds a budget.
-            UsageQueryUnavailable: If a statement fails, times out, or the
-                whole read passes ``deadline`` (a ``time.monotonic`` instant).
-        """
         stale: list[dict[str, Any]] = []
         refreshed: list[AttemptStatsRollup] = []
         try:
@@ -381,12 +346,8 @@ class PostgresAdminUsageQueries:
         if stale:
             await self._keep_rollups(stale, refreshed)
 
+    @override
     async def account_states(self, account_ids: list[str]) -> dict[str, tuple[str, str]]:
-        """Each listed account's state and application state; an id with no account is absent.
-
-        Raises:
-            UsageQueryUnavailable: If the read fails or exceeds its timeout.
-        """
         if not account_ids:
             return {}
         try:
@@ -396,6 +357,7 @@ class PostgresAdminUsageQueries:
             raise UsageQueryUnavailable from error
         return {str(row["id"]): (str(row["status"]), str(row["admission"])) for row in rows}
 
+    @override
     async def provided_cost(
         self,
         *,
@@ -406,11 +368,6 @@ class PostgresAdminUsageQueries:
         user_ids: list[str],
         models: list[str],
     ) -> list[dict[str, Any]]:
-        """What the model relay recorded for provided models over whole UTC days.
-
-        Raises:
-            UsageQueryUnavailable: If the read fails or exceeds its timeout.
-        """
         try:
             async with self._read() as conn:
                 rows = await conn.fetch(

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 from cloud_agent.domain.cursors import encode_cursor
+from cloud_agent.ports.admin_queries import AdminSandboxQueries
 from cloud_agent.schemas.admin_sandboxes import (
     SANDBOX_TRAJECTORY_MEMBER_LIMIT,
     AdminSandboxCheckpoint,
@@ -32,18 +33,25 @@ if TYPE_CHECKING:
     import asyncpg
 
 
-class PostgresAdminSandboxQueries:
+class PostgresAdminSandboxQueries(AdminSandboxQueries):
     """Read one row per shared group, independent of job history."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Use the shared Agent database pool."""
         self._pool = pool
-        self.inventory = PostgresAdminSandboxInventory(pool)
+        self._inventory = PostgresAdminSandboxInventory(pool)
 
+    @override
+    @property
+    def inventory(self) -> PostgresAdminSandboxInventory:
+        return self._inventory
+
+    @override
     async def list_running(self, *, cursor: SandboxCursor | None, limit: int) -> AdminSandboxList:
-        """Include retained idle groups and paginate before joining their members."""
+        # Include retained idle groups and paginate before joining their members.
         return await self.list_sandboxes(cursor=cursor, limit=limit, state="running")
 
+    @override
     async def list_sandboxes(
         self,
         *,
@@ -52,7 +60,7 @@ class PostgresAdminSandboxQueries:
         state: SandboxStateFilter,
         include_archived: bool = False,
     ) -> AdminSandboxList:
-        """Read a bounded lifecycle-filtered page with a matching count."""
+        # Read a bounded lifecycle-filtered page with a matching count.
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
@@ -109,8 +117,9 @@ class PostgresAdminSandboxQueries:
             next_cursor=next_cursor,
         )
 
+    @override
     async def detail(self, sandbox_id: str) -> AdminSandboxDetail | None:
-        """Inspect one group and its current bounded membership in a single snapshot."""
+        # Inspect one group and its current bounded membership in a single snapshot.
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
@@ -168,6 +177,7 @@ class PostgresAdminSandboxQueries:
             ],
         )
 
+    @override
     async def trajectory(
         self,
         sandbox_id: str,
@@ -175,7 +185,7 @@ class PostgresAdminSandboxQueries:
         cursor: SandboxTrajectoryCursor | None,
         limit: int,
     ) -> AdminSandboxTrajectoryPage | None:
-        """Page events and return an origin-first, bounded membership summary."""
+        # Page events and return an origin-first, bounded membership summary.
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),

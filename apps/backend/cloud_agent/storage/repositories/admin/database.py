@@ -8,11 +8,12 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from time import perf_counter
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 from uuid import UUID
 
 import asyncpg
 
+from cloud_agent.ports.admin_queries import AdminDatabaseQueries
 from cloud_agent.schemas.admin_database import (
     INTEGER_TYPES,
     MAX_RESULT_BYTES,
@@ -120,7 +121,7 @@ def _cell(value: Any) -> Any:
     return value
 
 
-class PostgresAdminDatabaseQueries:
+class PostgresAdminDatabaseQueries(AdminDatabaseQueries):
     """One reviewed browser capability over the existing connection pool."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
@@ -170,13 +171,15 @@ class PostgresAdminDatabaseQueries:
                 visible.append(table)
         return DatabaseTables(tables=visible)
 
+    @override
     async def list_tables(self) -> DatabaseTables:
-        """Intersect current public base-table metadata with the reviewed policy."""
+        # Intersect current public base-table metadata with the reviewed policy.
         async with self._read() as conn:
             return await self._schema(conn, list(REVIEWED_TABLES))
 
+    @override
     async def query(self, request: DatabaseQuery) -> DatabaseQueryResult:
-        """Build one SELECT from reviewed identifiers and typed bound values."""
+        # Build one SELECT from reviewed identifiers and typed bound values.
         started = perf_counter()
         if request.table not in REVIEWED_TABLES:
             raise DatabaseQueryInvalid("Table is not available in the database browser.")
