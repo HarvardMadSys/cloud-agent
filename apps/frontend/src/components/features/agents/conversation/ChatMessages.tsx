@@ -432,6 +432,7 @@ function EventRowView({
     return (
       <AssistantMessage
         text={event.text}
+        streaming={event.streaming}
         footer={footer}
         endsTurn={endsTurn}
         blockKey={blockKey}

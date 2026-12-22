@@ -11,6 +11,7 @@ import type { AttachedFile } from '../types';
 import { RewindIcon } from './messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
 import { SentAttachments } from './SentAttachments';
+import { useTextReveal } from './useTextReveal';
 
 /**
  * Copies a message. The icon pressed says it worked, and so does the page's
@@ -90,14 +91,22 @@ function MessageContent({ text }: { text: string }) {
   );
 }
 
+/** The reply's text. One still being written is drawn at a steady pace, not piece by piece. */
+function ReplyText({ text, streaming }: { text: string; streaming: boolean }) {
+  return <Markdown text={text} shown={useTextReveal(text, streaming)} />;
+}
+
 export function AssistantMessage({
   text,
+  streaming = false,
   extraActions,
   footer,
   endsTurn = false,
   blockKey,
 }: {
   text: string;
+  /** The text is still being written, and what it has so far is a preview. */
+  streaming?: boolean;
   extraActions?: ReactNode;
   footer?: ReactNode;
   /** The last message of a turn that has ended: Copy stands in the row under it. */
@@ -124,7 +133,7 @@ export function AssistantMessage({
       data-block-key={blockKey}
       className={`group relative text-gray-800 dark:text-gray-200 ${interim ? 'py-2' : 'py-3'}`}
     >
-      <Markdown text={text} />
+      <ReplyText text={text} streaming={streaming} />
       {footer ? (
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           {footer}

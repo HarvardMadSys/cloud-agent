@@ -14,6 +14,7 @@ import {
   type MarkdownBlock,
   type MarkdownOutline,
 } from './markdownBlocks';
+import { revealedBlocks } from './markdownReveal';
 
 const WorkspaceLinkContext = createContext<((path: string) => void) | null>(null);
 
@@ -222,15 +223,23 @@ const MarkdownSection = memo(
     previous.block.source === next.block.source && previous.workspaceLinks === next.workspaceLinks,
 );
 
-export function Markdown({ text }: { text: string }) {
+export function Markdown({
+  text,
+  shown = text.length,
+}: {
+  text: string;
+  /** How many of its characters are drawn so far, for an answer still being written. */
+  shown?: number;
+}) {
   const workspaceLinks = useContext(WorkspaceLinkContext) !== null;
   // A streaming answer parses only the blocks it is still writing. The outline is reused only when
   // the text extends it, so a discarded render leaves nothing wrong in the ref.
   const outline = useRef<MarkdownOutline | null>(null);
-  const blocks = useMemo(() => {
+  const parsed = useMemo(() => {
     outline.current = outlineMarkdown(outline.current, text);
-    return outline.current.blocks;
+    return outline.current;
   }, [text]);
+  const blocks = revealedBlocks(parsed, shown);
   return (
     <div
       data-markdown=""

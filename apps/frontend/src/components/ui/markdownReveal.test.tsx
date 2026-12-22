@@ -1,0 +1,128 @@
+// @vitest-environment jsdom
+// An answer still being written is drawn up to a place inside what has arrived
+// (`markdownReveal.ts`): always the start of what its whole text renders.
+import { cleanup, render } from '@testing-library/react';
+import { afterEach, expect, it } from 'vitest';
+
+import { Markdown } from './Markdown';
+
+afterEach(cleanup);
+
+const ANSWER = [
+  '## What changed',
+  '',
+  'The parser reads **both forms** and keeps `the older one`, see [the review](https://x.test/r).',
+  'A second line with ~~struck~~ words\\',
+  'and a hard break.',
+  '',
+  '- first item',
+  '- second with *stress*',
+  '  1. nested one',
+  '',
+  '> A quote, then',
+  '> a second line.',
+  '',
+  '```ts',
+  'export function parse(text: string) {',
+  '',
+  '  return text.split(",");',
+  '}',
+  '```',
+  '',
+  '| Form | Reads |',
+  '| :--- | ----: |',
+  '| old | yes |',
+  '| new | **yes** |',
+  '',
+  '![A chart](https://x.test/c.png)',
+  '',
+  'Closing words.',
+].join('\n');
+
+/** Streams `text` in pieces of `size`, each drawn a character at a time from the last. */
+function* reveal(text: string, size: number) {
+  const { container, rerender } = render(<Markdown text={text.slice(0, size)} />);
+  const drawn = () => container.firstElementChild as HTMLElement;
+  for (let from = size; from < text.length; from += size) {
+    const piece = text.slice(0, from + size);
+    const whole = render(<Markdown text={piece} />);
+    const target = whole.container.firstElementChild as HTMLElement;
+    for (let shown = from + 1; shown <= piece.length; shown += 1) {
+      rerender(<Markdown text={piece} shown={shown} />);
+      yield { shown, piece, drawn: drawn(), target };
+    }
+    whole.unmount();
+  }
+}
+
+it.each([40, 90, 400])('draws the start of the whole text, in pieces of %i', (size) => {
+  for (const { shown, piece, drawn, target } of reveal(ANSWER, size)) {
+    const at = JSON.stringify(piece.slice(0, shown));
+    expect(target.textContent!.startsWith(drawn.textContent!.trimEnd()), at).toBe(true);
+    if (shown === piece.length) expect(drawn.isEqualNode(target), at).toBe(true);
+  }
+});
+
+it('draws more as the place moves on, and never less', () => {
+  let last = { piece: '', length: 0 };
+  for (const { piece, drawn } of reveal(ANSWER, 90)) {
+    const { length } = drawn.textContent!;
+    // Only a new piece can turn what was drawn as typed into a mark, which is shorter.
+    if (piece === last.piece) expect(length).toBeGreaterThanOrEqual(last.length);
+    last = { piece, length };
+  }
+});
+
+it('draws no half of a mark whose other half has arrived', () => {
+  const text = 'Start. Now **bold words** and [a link](https://x.test/long/path) end.';
+  const { container, rerender } = render(<Markdown text="Start." />);
+  for (let shown = 6; shown <= text.length; shown += 1) {
+    rerender(<Markdown text={text} shown={shown} />);
+    expect(container.textContent).not.toMatch(/[*[\]()]/);
+  }
+  expect(container.querySelector('a')?.textContent).toBe('a link');
+});
+
+it('draws code by the line and a table by the row', () => {
+  const lead = 'Run:\n\n';
+  const text = `${lead}\`\`\`sh\nnpm ci\nnpm test\n\`\`\`\n\n| a | b |\n| - | - |\n| one | two |\n`;
+  const { container, rerender } = render(<Markdown text={lead} />);
+  const code = new Set<string>();
+  const rows = new Set<string>();
+  for (let shown = lead.length; shown <= text.length; shown += 1) {
+    rerender(<Markdown text={text} shown={shown} />);
+    code.add(container.querySelector('pre')?.textContent ?? '');
+    rows.add([...container.querySelectorAll('tr')].map((row) => row.textContent).join('|'));
+  }
+  expect([...code]).toEqual(['', 'npm ci', 'npm ci\nnpm test']);
+  expect([...rows]).toEqual(['', 'ab', 'ab|onetwo']);
+});
+
+it('takes back nothing of a block that the last piece cut', () => {
+  const text = '```ts\nconst first = 1;\n\nconst second = 2;\n```\n\n- one two\n- three four\n';
+  for (const size of [4, 11, 25]) {
+    let length = 0;
+    for (const { shown, drawn } of reveal(text, size)) {
+      // Words only: the end of a piece can cut a fence, whose start is drawn as typed.
+      const { length: next } = drawn.textContent!.replace(/[^a-z]/g, '');
+      expect(next, JSON.stringify(text.slice(0, shown))).toBeGreaterThanOrEqual(length);
+      length = next;
+    }
+    cleanup();
+  }
+});
+
+it('keeps the elements that are drawn while more of the text appears', () => {
+  const lead = '# Title\n\nFirst paragraph.\n\n';
+  const text = `${lead}Second paragraph, which goes on.\n\nThird.`;
+  const { container, rerender } = render(<Markdown text={lead} />);
+  rerender(<Markdown text={text} shown={lead.length + 7} />);
+  const [first, second] = container.querySelectorAll('p');
+  expect(second.textContent).toBe('Second ');
+  rerender(<Markdown text={text} shown={lead.length + 17} />);
+  expect(container.querySelectorAll('p')[0]).toBe(first);
+  expect(container.querySelectorAll('p')[1]).toBe(second);
+  rerender(<Markdown text={text} />);
+  expect(container.querySelectorAll('p')[1]).toBe(second);
+  expect(second.textContent).toBe('Second paragraph, which goes on.');
+});

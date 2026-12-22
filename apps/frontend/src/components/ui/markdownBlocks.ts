@@ -23,6 +23,8 @@ export interface MarkdownBlock {
   key: number;
   /** The block's text, up to the next block's first line. */
   source: string;
+  /** Where the parsed text starts in the whole text: what the tree's positions count from. */
+  origin?: number;
   /** The parsed block. Without it react-markdown parses `source`. */
   tree?: MarkdownTree;
 }
@@ -121,6 +123,7 @@ function tailBlocks(
     // The text's first block keeps the key the whole text rendered under.
     key: offset === 0 && from === 0 ? 0 : offset + starts[from],
     source: tail.slice(lines[from], lines[to] ?? tail.length),
+    origin: offset,
     tree: { type: 'root', children: nodes.slice(from, to) },
   });
   const blocks = grouped > 0 ? [block(0, grouped)] : [];

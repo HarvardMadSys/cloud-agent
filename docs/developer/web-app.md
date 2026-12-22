@@ -754,6 +754,24 @@ checks this, **Back to bottom**'s place and the rail's hover in a browser.
 The transcript's own scrolling is instant, never animated: an animation would
 race the reader and the output that keeps moving its target.
 
+While the transcript follows, output is followed in the task that adds it to
+the page (a `MutationObserver` in `useConversationScroll`), so the status line
+under a reply stays where it is on every frame and nothing counts as a layout
+shift. Growth that adds nothing to the page, such as a late font, is followed by
+the `ResizeObserver`, after the frame's own callbacks and before it is painted.
+
+A reply arrives in pieces while it is written, at most five a second. The words
+of each piece are drawn over the time the next one takes to come, at most 0.4
+seconds (`useTextReveal.ts`), so the transcript moves up mostly a line or two
+at a time. A piece is parsed once, when it arrives, and the place reached is
+cut out of the parsed text (`markdownReveal.ts`); a line of code and a table's
+row are drawn whole. **Copy** takes all the text that has arrived. The complete
+message is drawn at once, and so is every piece with reduced motion, on a
+hidden page, and where more than 2,000 characters arrive together. Where frames
+come late, the words are drawn in fewer steps.
+[`streamed-reply.spec.ts`](../../apps/frontend/e2e/streamed-reply.spec.ts)
+checks both in a browser.
+
 The Trajectory's step list follows the same rules (`useTrajectoryScroll.ts`).
 While a run is live the list opens at its end and follows new steps. Scrolling
 up holds the reader's place, and so does opening a step, from a link too. The

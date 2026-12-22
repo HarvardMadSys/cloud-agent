@@ -1442,6 +1442,33 @@ msgstr ""
 "scroll.spec.ts) 在浏览器中检查这一点、**Back to bottom** "
 "的位置以及导轨的悬停效果。对话记录自身的滚动都是瞬时的，从不使用动画：动画会和读者的操作冲突，而持续到来的输出也会不断移动动画的目标位置。"
 
+#: ../developer/web-app.md:757
+msgid ""
+"While the transcript follows, output is followed in the task that adds it"
+" to the page (a `MutationObserver` in `useConversationScroll`), so the "
+"status line under a reply stays where it is on every frame and nothing "
+"counts as a layout shift. Growth that adds nothing to the page, such as a"
+" late font, is followed by the `ResizeObserver`, after the frame's own "
+"callbacks and before it is painted."
+msgstr ""
+"对话记录跟随末尾期间，页面加入新输出的同一个任务里就会跟上（`useConversationScroll` 中的 `MutationObserver`），所以回复下方的状态行在每一帧都停在原处，也没有任何变化被计为布局偏移。没有给页面加入内容的增长，例如较晚加载的字体，由 `ResizeObserver` 跟上：在这一帧自身的回调之后、绘制之前。"
+
+#: ../developer/web-app.md:763
+msgid ""
+"A reply arrives in pieces while it is written, at most five a second. The"
+" words of each piece are drawn over the time the next one takes to come, "
+"at most 0.4 seconds (`useTextReveal.ts`), so the transcript moves up "
+"mostly a line or two at a time. A piece is parsed once, when it arrives, and the "
+"place reached is cut out of the parsed text (`markdownReveal.ts`); a line"
+" of code and a table's row are drawn whole. **Copy** takes all the text "
+"that has arrived. The complete message is drawn at once, and so is every "
+"piece with reduced motion, on a hidden page, and where more than 2,000 "
+"characters arrive together. Where frames come late, the words are drawn "
+"in fewer steps. [`streamed-reply.spec.ts`](../../apps/frontend/e2e"
+"/streamed-reply.spec.ts) checks both in a browser."
+msgstr ""
+"回复在写作期间分段到达，每秒最多五段。每一段的文字在下一段到达所需的时间内逐步绘出，最长 0.4 秒（`useTextReveal.ts`），所以对话记录每次大多只上移一两行。每一段只在到达时解析一次，再从解析结果中截取到当前位置（`markdownReveal.ts`）；一行代码和表格的一行总是整行绘出。**Copy** 复制的是已经到达的全部文字。完整的消息会立即全部绘出；开启减弱动态效果时、页面隐藏时，以及一次到达超过 2,000 个字符时，每一段也会立即绘出。如果帧来得较晚，文字就分更少的步数绘出。[`streamed-reply.spec.ts`](../../apps/frontend/e2e/streamed-reply.spec.ts) 在浏览器中检查这两点。"
+
 #: ../developer/web-app.md:712
 msgid ""
 "The Trajectory's step list follows the same rules "

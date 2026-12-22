@@ -40,6 +40,7 @@ import {
   glideDisclosure,
   heldScrollTop,
   holdDisclosure,
+  holdsDisclosure,
   type HeldDisclosure,
 } from './heldDisclosure';
 
@@ -336,6 +337,27 @@ export function useConversationScroll({
     [enterMode, readGeometry, restoreReadingPosition, writeScrollTop],
   );
 
+  /**
+   * Keep the end in view in the task that adds output below it. The ResizeObserver would do so
+   * before the paint too, but only after the frame's callbacks had read the page at the old offset,
+   * and the browser counts each such correction as a layout shift. The rest of the bookkeeping, and
+   * every other kind of change, stays with the observer.
+   */
+  const pinGrowth = useCallback(
+    (target: HTMLElement) => {
+      if (!activeRef.current || modeRef.current !== 'following') return;
+      if (lastContentHeightRef.current === 0 || landAtEndRef.current) return;
+      if (holdsDisclosure(heldRef.current, generationRef.current)) return;
+      const { scrollHeight, clientHeight, scrollTop } = target;
+      if (scrollHeight <= lastContentHeightRef.current) return;
+      const previousEnd = maxScrollTop(lastContentHeightRef.current, lastClientHeightRef.current);
+      // Past that end where this hook has pinned growth the observer has yet to see.
+      if (scrollTop < Math.max(previousEnd, lastScrollTopRef.current) - BOTTOM_EPSILON_PX) return;
+      writeScrollTop(target, maxScrollTop(scrollHeight, clientHeight));
+    },
+    [writeScrollTop],
+  );
+
   const absorbUnseenLayout = useCallback(
     (target: HTMLElement, expected: boolean) => {
       if (lastContentHeightRef.current === 0 || landAtEndRef.current) return;
@@ -570,8 +592,13 @@ export function useConversationScroll({
     observer.observe(container);
     if (content !== null) observer.observe(content);
     if (composer !== null) observer.observe(composer);
-    return () => observer.disconnect();
-  }, [absorbLayout, active, composer, container, scheduleSync]);
+    const output = new MutationObserver(() => pinGrowth(container));
+    output.observe(container, { childList: true, characterData: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      output.disconnect();
+    };
+  }, [absorbLayout, active, composer, container, pinGrowth, scheduleSync]);
 
   useEffect(() => {
     if (container === null || !active) return undefined;

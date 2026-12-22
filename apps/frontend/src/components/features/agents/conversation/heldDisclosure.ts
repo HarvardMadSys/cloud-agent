@@ -93,6 +93,15 @@ export function openedHeight(held: HeldDisclosure): number {
   return now - (controls === held.controls ? held.height : 0);
 }
 
+/** Whether a press still holds its toggle in place. */
+export function holdsDisclosure(
+  held: HeldDisclosure | null,
+  generation: number,
+): held is HeldDisclosure {
+  if (held === null || held.generation !== generation || !held.element.isConnected) return false;
+  return performance.now() <= held.until;
+}
+
 /**
  * The scroll offset that puts a held toggle back, or null when the hold is over. Null too while
  * the transcript follows the end and that would leave the toggle on screen, counting only what the
@@ -107,8 +116,7 @@ export function heldScrollTop(
     following,
   }: { generation: number; maxScroll: number; following: boolean },
 ): number | null {
-  if (held === null || held.generation !== generation || !held.element.isConnected) return null;
-  if (performance.now() > held.until) return null;
+  if (!holdsDisclosure(held, generation)) return null;
   if (following && held.offset - openedHeight(held) >= 0) return null;
   const moved =
     held.element.getBoundingClientRect().top -
