@@ -94,9 +94,6 @@ for (const width of [1440, 404]) {
     const labelLeft = async (within: Locator) =>
       (await box(within.locator('.font-mono').first())).x;
     expect(await labelLeft(group)).toBeCloseTo(await labelLeft(single), 0);
-    if (process.env.CALL_GROUP_SHOTS) {
-      await page.screenshot({ path: `${process.env.CALL_GROUP_SHOTS}/group-folded-${width}.png` });
-    }
 
     await group.click();
     await expect(group).toHaveAttribute('aria-expanded', 'true');
@@ -108,15 +105,9 @@ for (const width of [1440, 404]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     );
-    if (process.env.CALL_GROUP_SHOTS) {
-      await page.screenshot({ path: `${process.env.CALL_GROUP_SHOTS}/group-open-${width}.png` });
-    }
 
     // A call inside opens in the detail panel as any other does.
     await calls.nth(2).click();
     await expect(calls.nth(2)).toHaveAttribute('aria-current', 'true');
-    if (process.env.CALL_GROUP_SHOTS) {
-      await page.screenshot({ path: `${process.env.CALL_GROUP_SHOTS}/group-step-${width}.png` });
-    }
   });
 }
