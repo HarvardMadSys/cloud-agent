@@ -5,8 +5,10 @@
 // browser, so opening a step from a row and coming back finds it open. Folded,
 // its sections are not mounted, and read nothing.
 
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers';
+import { glideAround, settleIn } from '@/lib/glide';
+import { UI_SHIFT_SM_PX } from '@/lib/motion';
 
 export const DIAGNOSTICS_OPEN_STORAGE_KEY = 'agents.context.diagnostics.open';
 
@@ -22,7 +24,11 @@ export function Diagnostics({ children }: { children: ReactNode }) {
   const { t } = useLocale();
   const id = useId();
   const [open, setOpen] = useState(readOpen);
+  const body = useRef<HTMLDivElement>(null);
+  const pressed = useRef(false);
   const toggle = () => {
+    pressed.current = true;
+    glideAround(body.current, { closing: [...(body.current?.children ?? [])] });
     setOpen(!open);
     try {
       window.localStorage.setItem(DIAGNOSTICS_OPEN_STORAGE_KEY, open ? '0' : '1');
@@ -30,8 +36,12 @@ export function Diagnostics({ children }: { children: ReactNode }) {
       // A browser that stores nothing keeps the choice while the view is shown.
     }
   };
+  // Only what a press opens fades in: a view that starts open is simply there.
+  useLayoutEffect(() => {
+    if (pressed.current && open && body.current) settleIn(body.current, -UI_SHIFT_SM_PX);
+  }, [open]);
   return (
-    <div className="min-w-0">
+    <div data-context-section="" className="min-w-0">
       <h3>
         <button
           type="button"
@@ -48,7 +58,7 @@ export function Diagnostics({ children }: { children: ReactNode }) {
         </button>
       </h3>
       {/* A display class would override `hidden`, so the folded region has none. */}
-      <div id={id} hidden={!open} className={open ? 'mt-3 grid gap-3' : undefined}>
+      <div ref={body} id={id} hidden={!open} className={open ? 'mt-3 grid gap-3' : undefined}>
         {open ? children : null}
       </div>
     </div>

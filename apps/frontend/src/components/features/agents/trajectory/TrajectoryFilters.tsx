@@ -12,8 +12,7 @@ import { LANE_TONE } from './OverviewStrip';
 import type { TrajectoryLane } from './trajectory';
 import { STEP_FILTERS, filterName, type StepFilter } from './trajectoryNavigation';
 
-const CHIP =
-  'ui-focus-ring inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-[12px] transition-colors';
+const CHIP = 'ui-focus-ring inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-[12px]';
 
 /** A chip's look: pressed, an error count to notice, or at rest. */
 function chipTone(filter: StepFilter, pressed: boolean, count: number): string {
@@ -52,7 +51,7 @@ export function StepFilterChips({
             data-step-filter={item}
             title={item === 'other' ? t('trajectory.filter.otherTitle') : undefined}
             onClick={() => onChange(pressed ? null : item)}
-            className={`${CHIP} shrink-0 ${chipTone(item, pressed, counts[item])}`}
+            className={`${CHIP} ui-press-wide shrink-0 ${chipTone(item, pressed, counts[item])}`}
           >
             {item === 'errors' ? null : (
               <span
@@ -88,7 +87,7 @@ export function ShowKeysButton({
         aria-label={keysLabel}
         aria-keyshortcuts={singleKeys ? '?' : undefined}
         aria-haspopup="dialog"
-        className={`${CHIP} shrink-0 font-mono text-muted hover:bg-surface-hover hover:text-foreground`}
+        className={`${CHIP} ui-press shrink-0 font-mono text-muted hover:bg-surface-hover hover:text-foreground`}
       >
         ?
       </button>
@@ -139,7 +138,7 @@ export function LaneLabel({
       aria-pressed={pressed}
       title={tip}
       onClick={() => onFilter(pressed ? null : lane)}
-      className={`ui-focus-ring -mx-1 flex h-5 w-[calc(100%+0.5rem)] items-center gap-2 rounded px-1 text-left transition-colors hover:bg-surface-hover ${
+      className={`ui-focus-ring -mx-1 flex h-5 w-[calc(100%+0.5rem)] items-center gap-2 rounded px-1 text-left ui-press-wide hover:bg-surface-hover ${
         pressed ? 'bg-surface-hover ring-1 ring-border-control' : ''
       }`}
     >

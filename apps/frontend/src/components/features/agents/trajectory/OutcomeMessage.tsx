@@ -25,7 +25,7 @@ function skipBelowCut(box: HTMLElement): () => void {
   };
 }
 
-export function OutcomeMessage({ text }: { text: string }) {
+export function OutcomeMessage({ text, onFold }: { text: string; onFold?: () => void }) {
   const t = useT();
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -71,8 +71,11 @@ export function OutcomeMessage({ text }: { text: string }) {
           type="button"
           aria-expanded={expanded}
           aria-controls={id}
-          onClick={() => setExpanded(!expanded)}
-          className="ui-focus-ring mt-1 rounded px-1 py-0.5 text-secondary transition-colors hover:text-foreground"
+          onClick={() => {
+            onFold?.();
+            setExpanded(!expanded);
+          }}
+          className="ui-focus-ring mt-1 rounded px-1 py-0.5 text-secondary ui-press hover:text-foreground"
         >
           {t(expanded ? 'trajectory.outcomeCard.showLess' : 'trajectory.outcomeCard.showMore')}
         </button>

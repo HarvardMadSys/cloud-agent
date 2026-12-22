@@ -9,11 +9,12 @@
 // Selecting a row no longer opens an inline panel: the detail goes to the
 // right-hand inspector, so the list keeps its place while a step is read.
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react';
 
 import { useT } from '@/components/providers';
 import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import { isLiveRunState } from '../runState';
+import { MovingList } from './MovingList';
 import { NewSteps } from './NewSteps';
 import type { TrajectoryStep } from './trajectorySteps';
 import { executionSteps, filterSteps } from './trajectoryStepText';
@@ -172,7 +173,13 @@ export function TrajectoryView({
     topKey: planView.topKey,
   });
   const { bringIntoView } = scroll;
-  const { toggle, toggleCurrent, toggleAll } = useSectionToggles(planView, selectedKey, scroll);
+  const [foldCount, onFold] = useReducer((count: number) => count + 1, 0);
+  const { toggle, toggleCurrent, toggleAll } = useSectionToggles(
+    planView,
+    selectedKey,
+    scroll,
+    onFold,
+  );
   const divider = inherited ? <TrajectoryForkDivider inherited={inherited} /> : null;
   const model = useMemo(() => deriveTimeline(steps, mode, compressed), [steps, mode, compressed]);
   const timed = useMemo(() => hasRecordedTiming(steps), [steps]);
@@ -357,30 +364,33 @@ export function TrajectoryView({
       {/* A container, so a list the open inspector narrows gives its durations'
           room to the summaries rather than cutting both short. */}
       <div className="[container-type:inline-size]">
-        <TrajectoryList
-          items={planView.items}
-          steps={steps}
-          plan={plan}
-          results={{ jobs, outputs, onOpenFile }}
-          isOpen={folds.isOpen}
-          onToggle={toggle}
-          groups={planView.groups}
-          liveKey={planView.liveKey}
-          narrowed={narrowed}
-          selectedKey={selectedKey}
-          focused={focused}
-          running={running}
-          divider={divider}
-          onSelect={select}
-          onOpenRun={onOpenRun}
-        />
-        {planView.dividerAfter ? divider : null}
-        {visible.length === 0 ? (
-          <p className="px-3 py-6 text-center text-[12px] text-secondary">
-            {emptyListNote(t, { total: steps.length, subagentFilter, query })}
-          </p>
-        ) : null}
-        {liveRow}
+        <MovingList filter={filter} folds={foldCount}>
+          <TrajectoryList
+            items={planView.items}
+            steps={steps}
+            plan={plan}
+            results={{ jobs, outputs, onOpenFile }}
+            isOpen={folds.isOpen}
+            onToggle={toggle}
+            onFold={onFold}
+            groups={planView.groups}
+            liveKey={planView.liveKey}
+            narrowed={narrowed}
+            selectedKey={selectedKey}
+            focused={focused}
+            running={running}
+            divider={divider}
+            onSelect={select}
+            onOpenRun={onOpenRun}
+          />
+          {planView.dividerAfter ? divider : null}
+          {visible.length === 0 ? (
+            <p data-list-note="" className="px-3 py-6 text-center text-[12px] text-secondary">
+              {emptyListNote(t, { total: steps.length, subagentFilter, query })}
+            </p>
+          ) : null}
+          {liveRow}
+        </MovingList>
       </div>
       <NewSteps count={scroll.newSteps} dockHeight={scroll.dockHeight} onGo={goToEnd} />
     </section>

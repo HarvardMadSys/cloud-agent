@@ -14,7 +14,7 @@ import type { DomainRange, TimelineMode, TimelineModel } from './trajectoryTimel
 
 /** A control above the picture: quiet, small, and secondary to it. */
 const CONTROL =
-  'ui-focus-ring flex h-5 min-w-[1.25rem] items-center justify-center rounded-md px-1.5 text-[12px] leading-none text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent aria-pressed:bg-surface-hover aria-pressed:font-medium aria-pressed:text-foreground';
+  'ui-focus-ring flex h-5 min-w-[1.25rem] items-center justify-center rounded-md px-1.5 text-[12px] leading-none text-muted ui-press hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent aria-pressed:bg-surface-hover aria-pressed:font-medium aria-pressed:text-foreground';
 
 /** A tick label this close to an edge is aligned to that edge, so it is not cut off. */
 const EDGE_LABEL_FRACTION = 0.04;

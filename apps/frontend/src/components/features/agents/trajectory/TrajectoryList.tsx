@@ -4,7 +4,7 @@
 // to-do under one header that folds them, and in a run with to-dos the
 // checklist below its prompt and the outcome below its last step.
 
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 
 import type { AgentJobApi } from '@/lib/api/agents';
 import type {
@@ -36,6 +36,8 @@ export interface TrajectoryListProps {
   results: RunResults;
   isOpen: (section: TodoSection) => boolean;
   onToggle: (section: TodoSection) => void;
+  /** Told that the reader opens or folds something else in the list, for it to move with that. */
+  onFold: () => void;
   /** The groups of repeated calls: a folded one is its line alone. */
   groups: CallGroupFolds;
   /** The section a live run is on. */
@@ -69,10 +71,6 @@ function SectionItem({
   const t = useT();
   const { focused, narrowed, liveKey, onToggle } = list;
   const inside = focused && section.steps.some((step) => focused.has(step.key));
-  // The reader opened the section with a press, so its rows fade in. One that
-  // starts open, or that a run or a selected step opens, draws as it is. No
-  // more than a fade: the list holds its place by its rows' tops.
-  const [pressed, setPressed] = useState(false);
   return (
     <div data-section="">
       <SectionHeader
@@ -82,17 +80,14 @@ function SectionItem({
         ongoing={section.key === liveKey}
         tone={rows.every((row) => row.tone) ? rows[0].tone : ''}
         range={focused === null ? undefined : inside ? 'inside' : 'outside'}
-        onToggle={() => {
-          setPressed(!open);
-          onToggle(section);
-        }}
+        onToggle={() => onToggle(section)}
       />
       {open ? (
         <div
           id={sectionRowsId(section)}
           role="group"
           aria-label={todoName(t, section)}
-          className={`ml-[15px] border-l border-border ${pressed ? 'ui-enter' : ''}`}
+          className="ml-[15px] border-l border-border"
         >
           {children}
         </div>
@@ -126,7 +121,10 @@ function Item({ item, list }: { item: ListItem; list: TrajectoryListProps }) {
                 ? 'inside'
                 : 'outside'
           }
-          onToggle={() => groups.toggle(group)}
+          onToggle={() => {
+            list.onFold();
+            groups.toggle(group);
+          }}
         />
       ) : null;
     const step =
@@ -170,6 +168,7 @@ function Item({ item, list }: { item: ListItem; list: TrajectoryListProps }) {
           outputs={results.outputs?.get(jobId)}
           onSelectStep={onSelect}
           onOpenFile={results.onOpenFile}
+          onFold={list.onFold}
         />
       ) : null}
     </>

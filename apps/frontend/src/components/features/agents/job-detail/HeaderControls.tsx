@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useLocale, useT } from '@/components/providers';
 import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -249,6 +249,9 @@ function StopFace({ label, shortcut }: { label: string; shortcut: boolean }) {
  * pressed. Below 42rem, where Stop drops its Esc hint, the place holds Stop
  * alone (`agent-conversation-stopping-size`): a phone's row has no room to
  * keep for Stopping…, which widens the button while the run stops.
+ *
+ * Once the run is over the button keeps the word it had: it is still seen while
+ * its place fades, and Stop would read there as an offer to stop again.
  */
 export function StopSlot({
   live,
@@ -260,6 +263,9 @@ export function StopSlot({
   onStop: () => void;
 }) {
   const t = useT();
+  const [said, setSaid] = useState(stopping);
+  if (live && said !== stopping) setSaid(stopping);
+  const held = live ? stopping : said;
   const sizes = [
     <span key="stop" className={STOP_BUTTON}>
       <StopFace label={t('jobPage.stop')} shortcut />
@@ -274,12 +280,12 @@ export function StopSlot({
           disabled control, and it keeps focus here until its place hides. */}
       <button
         type="button"
-        onClick={stopping ? undefined : onStop}
-        aria-disabled={stopping || undefined}
+        onClick={held ? undefined : onStop}
+        aria-disabled={held || undefined}
         title={t('jobPage.stopTitle')}
         className={`${STOP_BUTTON} ui-button-held w-full`}
       >
-        <StopFace label={t(stopping ? 'jobPage.stopping' : 'jobPage.stop')} shortcut={!stopping} />
+        <StopFace label={t(held ? 'jobPage.stopping' : 'jobPage.stop')} shortcut={!held} />
       </button>
     </HeaderSlot>
   );

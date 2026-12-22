@@ -5,10 +5,12 @@
 // choice is remembered (`overviewPreference`), so a reader who keeps it open
 // finds it open on the next task.
 
-import { useEffect, useId, useRef, type ComponentProps, type Ref } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type ComponentProps, type Ref } from 'react';
 
 import { useT } from '@/components/providers';
 import type { AgentJobApi } from '@/lib/api/agents';
+import { glideAround, settleIn } from '@/lib/glide';
+import { UI_SHIFT_SM_PX } from '@/lib/motion';
 import { ExecutionOverview } from './ExecutionOverview';
 import { OverviewChevron, OverviewStrip } from './OverviewStrip';
 import { useOverviewExpanded } from './overviewPreference';
@@ -26,11 +28,19 @@ export function TrajectoryOverviewCard({
   const [expanded, setExpanded] = useOverviewExpanded();
   // The heading button of whichever of the two is shown.
   const headingRef = useRef<HTMLButtonElement | null>(null);
+  const shell = useRef<HTMLDivElement>(null);
   const toggled = useRef(false);
+  // The strip and the card take one place: the one that goes fades out in it
+  // as the other fades in, and the toolbar and the steps below slide.
   const toggle = (next: boolean): void => {
     toggled.current = true;
+    glideAround(shell.current, { closing: [shell.current?.firstElementChild] });
     setExpanded(next);
   };
+  useLayoutEffect(() => {
+    const shown = shell.current?.firstElementChild;
+    if (toggled.current && shown instanceof HTMLElement) settleIn(shown, -UI_SHIFT_SM_PX);
+  }, [expanded]);
 
   // The strip and the card each have their own heading button, so the one the
   // reader pressed is gone once it has worked: focus goes to the other.
@@ -41,7 +51,7 @@ export function TrajectoryOverviewCard({
   }, [expanded]);
 
   return (
-    <div>
+    <div ref={shell}>
       {expanded ? (
         <ExpandedCard
           jobs={jobs}
@@ -90,7 +100,7 @@ function ExpandedCard({
             aria-controls={bodyId}
             onClick={onFold}
             title={t('trajectory.overviewFold')}
-            className="ui-focus-ring flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] font-medium text-foreground transition-colors hover:bg-surface-hover"
+            className="ui-focus-ring flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] font-medium text-foreground ui-press hover:bg-surface-hover"
           >
             <OverviewChevron open />
             {t('trajectory.overview')}

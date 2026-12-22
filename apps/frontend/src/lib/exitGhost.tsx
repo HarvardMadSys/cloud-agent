@@ -7,7 +7,24 @@ import { motionAllowed, UI_DURATION_EXIT_MS, UI_EASE } from '@/lib/motion';
 const GHOST = 'data-exit-ghost';
 
 /** What a copy must not keep: it is a picture, not a second control. */
-const IDENTITY = ['id', 'role', 'name', 'for', 'tabindex', 'data-testid', 'data-modal-popup'];
+const IDENTITY = [
+  'id',
+  'role',
+  'name',
+  'for',
+  'tabindex',
+  'data-testid',
+  'data-modal-popup',
+  // What names a row of the transcript or the step list to the code that finds
+  // and places rows.
+  'data-block-key',
+  'data-turn-key',
+  'data-step-key',
+  'data-section-key',
+  'data-call-group',
+  'data-turn-job',
+  'data-run-outcome',
+];
 
 /** A copy larger than this is not worth making for a 170ms fade. */
 const MAX_NODES = 1500;

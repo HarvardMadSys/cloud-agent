@@ -28,6 +28,7 @@ import { ContextDashboard } from './dashboard/ContextDashboard';
 import { useThreadStats } from '../conversation/useThreadStats';
 import { LedgerUsage, useRunUsage } from '../conversation/LedgerUsage';
 import type { OpenPoint, OpenTurn } from './ContextSections';
+import { useLateSections } from './lateContent';
 import {
   ThreadContextProvider,
   useHasThreadContextStore,
@@ -98,6 +99,7 @@ function ContextViewBody({ job, onOpenPoint, onOpenTurn }: ContextViewProps) {
   const runUsage = useRunUsage();
   const [selection, setSelection] = useState<{ key: string; index: number } | null>(null);
   const trendRef = useRef<HTMLDivElement>(null);
+  const sections = useLateSections<HTMLDivElement>(view !== null);
 
   if (!view) return <ContextState missing={missing} error={error} retry={retry} />;
   const nowMs = Date.parse(view.generated_at);
@@ -113,7 +115,7 @@ function ContextViewBody({ job, onOpenPoint, onOpenTurn }: ContextViewProps) {
     trendRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
   };
   return (
-    <div className="mx-auto grid w-full max-w-6xl gap-6 pb-8">
+    <div ref={sections} className="mx-auto grid w-full max-w-6xl gap-6 pb-8">
       <ContextOverview view={view} />
       <ContextDashboard
         job={job}

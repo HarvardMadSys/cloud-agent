@@ -3,9 +3,11 @@
 import { Component, type ReactNode, type RefObject } from 'react';
 import { inertCopy, isInertCopy } from '@/lib/exitGhost';
 import {
+  fadeAllowed,
   motionAllowed,
   UI_DURATION_ENTER_MS,
   UI_DURATION_EXIT_MS,
+  UI_DURATION_FAST_MS,
   UI_DURATION_SMOOTH_MS,
   UI_EASE,
   UI_SHIFT_SM_PX,
@@ -62,7 +64,7 @@ export function glideShift(element: Element): number {
 }
 
 /** Ends every glide where it was going. */
-function finishGlides() {
+export function finishGlides() {
   for (const animation of [...running.values()]) animation.cancel();
 }
 
@@ -106,6 +108,21 @@ export function arriveInOrder(rows: readonly HTMLElement[]) {
   });
 }
 
+/**
+ * Fades `element` in, settling from `from` px below its place (negative:
+ * above). With reduced motion it only fades, over `UI_DURATION_FAST_MS`.
+ */
+export function settleIn(element: HTMLElement, from = 0) {
+  if (!fadeAllowed(element)) return;
+  const moves = motionAllowed(element);
+  // To whatever opacity it has: a row outside a selected interval is faint.
+  element.animate([{ opacity: 0, offset: 0 }], {
+    duration: moves ? UI_DURATION_ENTER_MS : UI_DURATION_FAST_MS,
+    easing: UI_EASE,
+  });
+  if (moves && from !== 0) slideFrom(element, from);
+}
+
 interface Box {
   top: number;
   left: number;
@@ -125,7 +142,7 @@ export interface GlideOptions {
   /** How far up the page the surroundings go. The nearest scroller's content by default. */
   within?: Element | null;
   /** What the change may close or remove, besides the rows in the element. */
-  closing?: readonly (HTMLElement | null | undefined)[];
+  closing?: readonly (Element | null | undefined)[];
 }
 
 function boxOf(element: Element): Box {
@@ -173,7 +190,7 @@ function partsAround(
 ): Part[] | null {
   const parts: Part[] = [];
   const add = (node: Element, leaves: boolean) => {
-    if (!(node instanceof HTMLElement) || isInertCopy(node)) return;
+    if (!(node instanceof HTMLElement) || isInertCopy(node) || !drawn(node)) return;
     const box = boxOf(node);
     if (box.width === 0 || box.height === 0) return;
     parts.push({ element: node, key: node.getAttribute('data-block-key'), box, leaves });
@@ -197,13 +214,22 @@ function partsAround(
   return parts.length > MOST_PARTS ? null : parts;
 }
 
+/** Whether `element` is drawn: not in a hidden box, nor in a closed `<details>`. */
+function drawn(element: Element): boolean {
+  return element.checkVisibility?.() ?? element.getClientRects().length > 0;
+}
+
+function copyable(element: Element): boolean {
+  return element.querySelectorAll('*').length <= MOST_NODES;
+}
+
 function* ancestors(element: Element, top: Element) {
   for (let node = element.parentElement; node && node !== top; node = node.parentElement)
     yield node;
 }
 
 /** Runs `then` once the page has been laid out again, before it is painted. */
-function afterLayout(element: Element, then: () => void) {
+export function afterLayout(element: Element, then: () => void) {
   const observer = new ResizeObserver(() => {
     // Observers answer in the order they were made, so a scroll position an
     // earlier one keeps (`useConversationScroll`) is already written.
@@ -214,8 +240,12 @@ function afterLayout(element: Element, then: () => void) {
 }
 
 /** Draws what left where it was, cut to what was in view, and fades it out. */
-function fadeAway(parts: Part[], host: Element, view: Box) {
-  const shown = parts.filter((part) => part.element.querySelectorAll('*').length <= MOST_NODES);
+export function fadeAway(
+  parts: readonly Pick<Part, 'element' | 'box'>[],
+  host: Element,
+  view: Box,
+) {
+  const shown = parts.filter((part) => copyable(part.element));
   if (!shown.length) return;
   const top = Math.max(view.top, Math.min(...shown.map(({ box }) => box.top)));
   const bottom = Math.min(
@@ -267,7 +297,7 @@ function fadeAway(parts: Part[], host: Element, view: Box) {
 }
 
 /** While what is in `root` moves, nothing sliding past its end makes the page longer. */
-function clipWhileMoving(root: HTMLElement) {
+export function clipWhileMoving(root: HTMLElement) {
   if (root.dataset.gliding !== undefined) return;
   root.dataset.gliding = '';
   const release = () => {
@@ -283,7 +313,7 @@ function clipWhileMoving(root: HTMLElement) {
 }
 
 function stillThere(part: Part, element: Element): HTMLElement | null {
-  if (part.element.isConnected) return part.element.getClientRects().length ? part.element : null;
+  if (part.element.isConnected) return drawn(part.element) ? part.element : null;
   if (part.key === null) return null;
   return element.querySelector<HTMLElement>(`[data-block-key="${CSS.escape(part.key)}"]`);
 }
@@ -295,7 +325,10 @@ export function glideAround(element: HTMLElement | null, options: GlideOptions =
   const scroller = scrollerOf(element);
   const root = options.within ?? childHolding(scroller, element);
   if (!(root instanceof HTMLElement) || !root.contains(element)) return;
-  const closing = new Set((options.closing ?? []).filter((node): node is HTMLElement => !!node));
+  // One too large to copy leaves row by row instead: only what is in view is drawn.
+  const closing = new Set(
+    (options.closing ?? []).filter((node): node is Element => !!node && copyable(node)),
+  );
   const parts = partsAround(element, root, closing);
   if (!parts) return;
   const began = performance.now();
@@ -314,8 +347,8 @@ export function glideAround(element: HTMLElement | null, options: GlideOptions =
     // the new one starts from where that had drawn it.
     const slides = moved.flatMap(({ target, from }) => {
       const own = running.get(target);
-      const drawn = boxOf(target);
-      const to = own ? { ...drawn, top: drawn.top - ownShift(target) } : drawn;
+      const at = boxOf(target);
+      const to = own ? { ...at, top: at.top - ownShift(target) } : at;
       if (!inView(from, view) && !inView(to, view)) return [];
       // From out of view, it comes in from just past the edge.
       const start = Math.max(view.top - to.height, Math.min(from.top, view.top + view.height));
@@ -325,11 +358,13 @@ export function glideAround(element: HTMLElement | null, options: GlideOptions =
       if (!placedApart(target) && !menuOpen(target)) slideFrom(target, by);
     }
     if (slides.length) clipWhileMoving(root);
-    if (left.length) fadeAway(left, element, view);
+    // Beside the element, which may itself be hidden now.
+    if (left.length) fadeAway(left, element.parentElement ?? root, view);
   });
 }
 
-function ownShift(element: Element): number {
+/** How far below its place `element`'s own glide draws it, leaving out what holds it. */
+export function ownShift(element: Element): number {
   const { transform } = getComputedStyle(element);
   return transform && transform !== 'none' ? new DOMMatrixReadOnly(transform).f : 0;
 }
@@ -346,7 +381,13 @@ interface GlideOnChangeProps {
   on: string | number;
   /** The element the change happens in. */
   target: RefObject<HTMLElement | null>;
-  /** Off where the change is not one the reader watches, such as history being read. */
+  /** What the page shows; another one is a new page, not a change to this one. */
+  scope?: string;
+  /**
+   * Whether the reader is watching changes come, rather than history being
+   * read. Asked of the state before the change, so the one that ends a run
+   * still counts.
+   */
   enabled?: boolean;
   within?: () => Element | null;
   children?: ReactNode;
@@ -359,7 +400,8 @@ interface GlideOnChangeProps {
  */
 export class GlideOnChange extends Component<GlideOnChangeProps> {
   getSnapshotBeforeUpdate(previous: GlideOnChangeProps): null {
-    if (previous.on !== this.props.on && this.props.enabled !== false) {
+    const { on, scope } = this.props;
+    if (previous.on !== on && previous.scope === scope && previous.enabled !== false) {
       glideAround(this.props.target.current, { within: this.props.within?.() });
     }
     return null;

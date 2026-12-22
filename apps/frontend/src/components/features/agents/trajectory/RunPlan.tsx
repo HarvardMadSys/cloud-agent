@@ -101,6 +101,7 @@ export function RunOutcomeCard({
   outputs,
   onSelectStep,
   onOpenFile,
+  onFold,
 }: {
   job: AgentJobApi | undefined;
   /** Classes that fade a run another task ran; else empty. */
@@ -109,6 +110,8 @@ export function RunOutcomeCard({
   outputs?: RecordedTurnOutputs | null;
   onSelectStep: (key: string) => void;
   onOpenFile?: (selection: RecordedFileSelection) => void;
+  /** Told that the reader opens or folds the message. */
+  onFold?: () => void;
 }) {
   const t = useT();
   const outcome = job ? runOutcomeOf(job) : null;
@@ -139,12 +142,12 @@ export function RunOutcomeCard({
             <button
               type="button"
               onClick={() => onSelectStep(message.step.key)}
-              className="ui-focus-ring shrink-0 rounded px-1.5 py-0.5 text-secondary transition-colors hover:bg-gray-100 hover:text-foreground dark:hover:bg-white/10"
+              className="ui-focus-ring shrink-0 rounded px-1.5 py-0.5 text-secondary ui-press hover:bg-gray-100 hover:text-foreground dark:hover:bg-white/10"
             >
               {t('trajectory.outcomeCard.openStep')}
             </button>
           </div>
-          <OutcomeMessage key={message.step.key} text={message.text} />
+          <OutcomeMessage key={message.step.key} text={message.text} onFold={onFold} />
         </>
       ) : null}
       {onOpenFile ? <TurnDeliverables job={job} outputs={outputs} onOpenFile={onOpenFile} /> : null}

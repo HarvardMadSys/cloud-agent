@@ -4,10 +4,7 @@
 // tool, how many calls, how many failed and how long they took. It opens and
 // folds their rows, which are drawn under it.
 
-import { useLayoutEffect, useRef } from 'react';
-
 import { useT } from '@/components/providers';
-import { fadeIn } from '../conversation/useArrivals';
 import { formatDuration } from '@/lib/metricFormat';
 import type { CallGroup } from './callGroups';
 import { failedCount, sectionDuration } from './planSections';
@@ -33,34 +30,14 @@ export function CallGroupHeader({
   const [first] = group.steps;
   const failed = failedCount(group);
   const duration = formatDuration(sectionDuration(group));
-  const frame = useRef<HTMLDivElement>(null);
-  /** The reader pressed the line to open the group, and its rows are not drawn yet. */
-  const pressed = useRef(false);
-  // The calls a press shows fade in under the line. They are the rows that
-  // follow it, each marked as one of a group. A group that starts open, or
-  // that a selected step opens, draws as it is.
-  useLayoutEffect(() => {
-    if (!pressed.current) return;
-    pressed.current = false;
-    const rows: HTMLElement[] = [];
-    let next = frame.current?.nextElementSibling;
-    while (next instanceof HTMLElement && next.dataset.grouped !== undefined) {
-      rows.push(next);
-      next = next.nextElementSibling;
-    }
-    fadeIn(rows);
-  }, [open]);
   return (
-    <div ref={frame} className={range === 'outside' ? 'opacity-25' : undefined}>
+    <div className={range === 'outside' ? 'opacity-25' : undefined}>
       <button
         type="button"
         data-call-group={group.key}
         data-timeline-focus={range}
         aria-expanded={open}
-        onClick={() => {
-          pressed.current = !open;
-          onToggle();
-        }}
+        onClick={onToggle}
         className={`ui-focus-ring flex min-h-8 w-full scroll-mb-52 scroll-mt-[calc(var(--trajectory-header)+0.5rem)] items-baseline gap-3 py-1.5 pl-3 pr-3 text-left text-[12px] transition-colors hover:bg-surface-hover ${tone}`}
       >
         {/* The role column of a step's row, empty as a call's is. */}

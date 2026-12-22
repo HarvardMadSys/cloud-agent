@@ -117,7 +117,7 @@ export function TurnHeader({
         <button
           type="button"
           onClick={() => onOpenRun(step.jobId, step.turnNo)}
-          className="ui-focus-ring -mr-1.5 ml-auto rounded-md px-1.5 py-0.5 text-[12px] text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+          className="ui-focus-ring -mr-1.5 ml-auto rounded-md px-1.5 py-0.5 text-[12px] text-secondary ui-press hover:bg-surface-hover hover:text-foreground"
         >
           {t('trajectory.runDetails')}
         </button>
