@@ -1,9 +1,7 @@
-// The Context Trend's data model. Adapted from bowenliang123/dsh-context
-// `trendChart.tsx` (`aggregateByTurn`, `deltaOf`, `trendMaxima`), `trendWindow.ts`
-// and `dna.ts` (`deltaBandsOf`) (Apache-2.0, commit
-// 32982aa6aa2c70fbda6b81281de98a72ea625001). Inputs are ours: each request's
-// recorded categories (estimate), its observed input (exact), and the
-// event-derived step time.
+// The Context Trend's data model. Adapted from bowenliang123/dsh-context `trendChart.tsx`,
+// `trendWindow.ts` and `dna.ts` (Apache-2.0, commit 32982aa6aa2c70fbda6b81281de98a72ea625001).
+// Recorded categories are an estimate, the observed input is exact, and step times come from
+// events.
 
 import type { ContextPointApi, DnaBandsApi } from '@/lib/api/agents';
 
@@ -18,10 +16,8 @@ export interface TrendColumn {
   cats: number[] | null;
   /** Observed input (exact) or its change. */
   observed: number;
-  /** The context window the CLI reported with the request; null when it reported none. */
   window: number | null;
   afterCompaction: boolean;
-  /** Event-derived step time, ms. */
   stepMs: number | null;
   /** Requests a turn column stands for. */
   requests: number;
@@ -110,12 +106,11 @@ export function maxima(columns: TrendColumn[], from = 0, to = columns.length - 1
   return m;
 }
 
-/** Under this share of a window, drawing the window would flatten the plot. */
 const WINDOW_SCALE_SHARE = 0.1;
 
 /**
- * The scale's top with the reported windows in it, so their line shows. A
- * window more than ten times the largest request is left above the plot.
+ * The scale's top with the reported windows in it, so that their line shows. A window more than ten
+ * times the largest request is left above the plot.
  */
 export function withWindows(total: number, columns: TrendColumn[]): number {
   return columns.reduce(
@@ -137,9 +132,9 @@ export function windowRuns(columns: TrendColumn[]): { from: number; to: number; 
   return runs;
 }
 
-/** About `count` round values from `-down` to `up`, 0 among them. */
-export function axisTicks(up: number, down = 0, count = 4): number[] {
-  const rough = Math.max(1, (up + down) / count);
+/** About four round values from `-down` to `up`, 0 among them. */
+export function axisTicks(up: number, down = 0): number[] {
+  const rough = Math.max(1, (up + down) / 4);
   const power = 10 ** Math.floor(Math.log10(rough));
   const step = [1, 2, 5, 10].map((n) => n * power).find((n) => n >= rough) ?? rough;
   const ticks: number[] = [];
@@ -147,11 +142,11 @@ export function axisTicks(up: number, down = 0, count = 4): number[] {
   return ticks;
 }
 
-/** The overview's window: the latest `size` columns by default. */
-const OVERVIEW_DEFAULT = 120;
+/** How many of the latest columns show by default. */
+const DEFAULT_COLUMNS = 120;
 
-export function initialWindow(n: number, size = OVERVIEW_DEFAULT): { from: number; to: number } {
-  return n <= size ? { from: 0, to: Math.max(0, n - 1) } : { from: n - size, to: n - 1 };
+export function initialWindow(n: number): { from: number; to: number } {
+  return { from: Math.max(0, n - DEFAULT_COLUMNS), to: Math.max(0, n - 1) };
 }
 
 export function clampWindow(from: number, to: number, n: number): { from: number; to: number } {
@@ -161,10 +156,8 @@ export function clampWindow(from: number, to: number, n: number): { from: number
 }
 
 /**
- * The column a selected request is shown at: its own column by step, or the
- * turn column that contains it. A turn column stands for that turn's last
- * request, so an earlier request of the turn is not an exact column index.
- * -1 when the request is not in this chart.
+ * The column a selected request is shown at: its own by step, or its turn's, which stands for the
+ * turn's last request. -1 when the request is not in this chart.
  */
 export function columnOf(
   columns: TrendColumn[],
@@ -176,8 +169,6 @@ export function columnOf(
   if (exact >= 0) return exact;
   const point = points.find((candidate) => candidate.index === selected);
   if (!point) return -1;
-  // Turn columns keep their turn's last request index, at or after every
-  // request of that turn.
   return columns.findIndex((column) => column.turnNo === point.turn_no && column.index >= selected);
 }
 
@@ -208,8 +199,8 @@ export function windowAround(
 }
 
 /**
- * The browsing range before Overview was turned on, kept as both column and
- * turn bounds so it can be put back on the other granularity later.
+ * The browsing range before Overview, kept as both columns and turns so that it can be put back on
+ * the other granularity.
  */
 export interface SavedRange {
   granularity: Granularity;
@@ -219,7 +210,6 @@ export interface SavedRange {
   toTurn: number;
 }
 
-/** Remember the shown columns (inclusive) before the whole history replaces them. */
 export function savedRangeOf(
   columns: TrendColumn[],
   from: number,
@@ -241,11 +231,8 @@ export function savedRangeOf(
 }
 
 /**
- * Put a saved browsing range back once Overview is turned off. The same
- * granularity restores the same columns; another granularity restores the
- * turns the range covered, or the requests of those turns by step. Requests
- * appended meanwhile stay outside it. A range that retained history no longer
- * covers falls back to the latest columns.
+ * Put a saved range back: the same columns, or on another granularity the turns it covered. A range
+ * that the retained history no longer covers falls back to the latest columns.
  */
 export function restoreBrowsingWindow(
   saved: SavedRange | null,
@@ -260,12 +247,10 @@ export function restoreBrowsingWindow(
     from = columns.findIndex((column) => column.index >= saved.fromIndex);
     to = lastAtOrBefore(columns, (column) => column.index <= saved.toIndex);
   } else {
-    // By turn a range covers whole turns, whichever granularity saved it.
     from = columns.findIndex((column) => column.turnNo >= saved.fromTurn);
     to = lastAtOrBefore(columns, (column) => column.turnNo <= saved.toTurn);
   }
-  // No overlap with the retained history (every column is before or after the
-  // saved range, or there are no columns at all): show the latest columns.
+  // No overlap with the retained history.
   if (from < 0 || to < 0 || from > to) return initialWindow(n);
   return clampWindow(from, to, n);
 }
@@ -313,9 +298,8 @@ export function stackedRuns(
 }
 
 /**
- * Where the reported input is above the stacked areas: one polygon per unbroken
- * stretch, between the areas' top and the reported line. A stretch ends where
- * the two lines cross, which can be between two columns.
+ * Where the reported input is above the areas: one polygon per unbroken stretch. A stretch ends
+ * where the two lines cross, which can be between two columns.
  */
 export function gapRuns(
   columns: TrendColumn[],

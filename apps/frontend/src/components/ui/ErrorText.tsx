@@ -1,10 +1,5 @@
 import type { HTMLAttributes, ReactNode } from 'react';
 
-/**
- * The mark before an error: an exclamation point in a circle, in the text's
- * colour and at the text's size. Assistive technology skips it, since the
- * message itself says what failed.
- */
 export function ErrorIcon({ className = '' }: { className?: string }) {
   return (
     <svg
@@ -26,12 +21,7 @@ type ErrorTextProps = HTMLAttributes<HTMLElement> & {
   children: ReactNode;
 };
 
-/**
- * An error message: the error colour, with the error mark before its first
- * line, so colour is not the only sign that something failed. The mark sits in
- * the line, so the caller's alignment and truncation still apply. The caller
- * gives the role: an alert is announced, and not every error should be.
- */
+/** An error message with a mark, so colour is not its only sign. The caller gives the role. */
 export function ErrorText({ as: Tag = 'p', className = '', children, ...props }: ErrorTextProps) {
   return (
     <Tag {...props} className={`text-status-error ${className}`}>
@@ -41,12 +31,7 @@ export function ErrorText({ as: Tag = 'p', className = '', children, ...props }:
   );
 }
 
-/**
- * A line that says how something went, or that it failed. It stays one
- * element either way, so a live region already in the page is the one that
- * speaks: an error is an alert in the error colour with its mark, anything
- * else a status in the caller's quiet ink.
- */
+/** One element for both outcomes, so a live region already in the page is the one that speaks. */
 export function StatusLine({
   error,
   className = '',

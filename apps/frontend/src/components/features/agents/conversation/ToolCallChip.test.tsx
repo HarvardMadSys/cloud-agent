@@ -5,20 +5,12 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { AgentEvent } from '../types';
-import { EventList, EventRow } from './ChatMessages';
+import { EventList } from './ChatMessages';
 import type { TranscriptPresentation } from './transcriptPresentation';
-
-// A chip says what kind of tool a call used, the tool's name and what the call
-// ran on, how long it took, and how it ended as its record says. A received
-// result draws no mark: receiving one says nothing of success.
 
 type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
 
 const jobId = 'ajob_1';
-const renderEvent = (event: AgentEvent, _index: number, blockKey: string) => (
-  <EventRow event={event} blockKey={blockKey} />
-);
-
 function call(sourceEventId: number, change: Partial<ToolUseEvent> = {}): ToolUseEvent {
   return {
     kind: 'tool_use',
@@ -33,7 +25,7 @@ function call(sourceEventId: number, change: Partial<ToolUseEvent> = {}): ToolUs
 }
 
 function chips(events: AgentEvent[], presentation?: TranscriptPresentation): HTMLElement[] {
-  render(<EventList {...{ events, jobId, renderEvent, presentation }} />);
+  render(<EventList {...{ events, jobId, presentation }} />);
   return within(screen.getByRole('list', { name: 'Tool calls' })).getAllByRole('listitem');
 }
 
@@ -106,7 +98,7 @@ describe('a tool call chip', () => {
       call(5, { resultState: 'not_recorded', output: undefined }),
       call(6, { resultState: 'waiting', output: undefined }),
     ];
-    render(<EventList {...{ events, jobId, renderEvent }} presentation="detailed" />);
+    render(<EventList {...{ events, jobId }} presentation="detailed" />);
     const list = screen.getByRole('list', { name: 'Tool calls' });
     const marks = within(list).getAllByRole('listitem').slice(0, 6).map(outcome);
 
@@ -150,7 +142,6 @@ describe('a tool call chip', () => {
     render(
       <EventList
         jobId={jobId}
-        renderEvent={renderEvent}
         events={[
           {
             kind: 'tool_use',
@@ -189,7 +180,6 @@ describe('a tool call chip', () => {
     render(
       <EventList
         jobId={jobId}
-        renderEvent={renderEvent}
         events={[
           call(1, { tool: 'Bash', input: { command: 'false' }, durationMs: 2000 }),
           call(2, { tool: 'Bash', resultState: 'failed', outputIsError: true, output: ['boom'] }),

@@ -9,9 +9,6 @@ import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { SshServersSection } from './SshServersSection';
 
-// A failed read on a Chinese page: the client's own words for it are Chinese,
-// and one with no words at all still says the section's own sentence.
-
 vi.mock('@/lib/api/sshServers', () => ({
   listSshServers: vi.fn(),
   createSshServer: vi.fn(),

@@ -27,8 +27,7 @@ export function SearchControls({
   onIncludeArchivedChange: (value: boolean) => void;
   onClose: () => void;
   onInputKeyDown: KeyboardEventHandler<HTMLInputElement>;
-  /** The list's grouping and order, which sit beside the search field. */
-  viewMenu?: ReactNode;
+  viewMenu: ReactNode;
 }) {
   const t = useT();
   const currentOnly = scope === 'current';
@@ -65,7 +64,7 @@ export function SearchControls({
           <input
             ref={inputRef}
             value={query}
-            // The API's limit: a longer search is refused, not truncated.
+            // The API refuses a longer search.
             maxLength={CONVERSATION_SEARCH_MAX_CHARS}
             aria-label={t('sidebar.search')}
             placeholder={t('sidebar.searchPlaceholder')}

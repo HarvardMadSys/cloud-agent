@@ -1,43 +1,40 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { accountSignInUrl } from '@/lib/auth/signin';
-
-import { AdminNavigation, adminSectionAt } from './AdminNavigation';
 import { AdminSectionLinks } from '@/components/features/admin/AdminSectionLinks';
+import { adminSectionAt } from '@/components/features/admin/adminSections';
+import { useMountedRef } from '@/lib/useMountedRef';
+
+import { AdminNavigation } from './AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from './AdminPageHeader';
 import { CARD } from './shared';
 
-/** Seconds before each automatic try: doubling at first, then every 30 seconds. */
 export const RETRY_DELAYS_S = [2, 4, 8, 15, 30];
 
 /**
- * Whether a failed session read means the service could not be reached: no
- * answer, a timeout, too many requests or a server error. Any other answer,
- * such as a 403, means the service refused this browser's session.
+ * No answer, a timeout, too many requests or a server error. Any other answer, such as a 403, means
+ * the service refused this browser's session.
  */
 export function unreachable(status: number | null | undefined): boolean {
   return status == null || status === 408 || status === 429 || status >= 500;
 }
 
 interface Retry {
-  /** A read is under way. */
   checking: boolean;
   /** Whole seconds until the next automatic try, or null while none is planned. */
   wait: number | null;
-  /** Tries since this notice appeared that ended without an answer that opens the page. */
   failures: number;
   tryNow: () => void;
 }
 
 /**
- * Reads the session again with `retry`: at once on `tryNow`, and, while
- * `automatic`, after each delay of `RETRY_DELAYS_S` in turn. Try again starts
- * the delays over.
+ * Reads the session again at once on `tryNow`, and, while `automatic`, after each delay of
+ * `RETRY_DELAYS_S` in turn. Try again starts the delays over.
  */
 function useRetry(retry: () => Promise<void>, automatic: boolean): Retry {
   const [checking, setChecking] = useState(false);
@@ -45,13 +42,7 @@ function useRetry(retry: () => Promise<void>, automatic: boolean): Retry {
   const [step, setStep] = useState(0);
   const [due, setDue] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const mounted = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const mounted = useMountedRef();
 
   // A read that opens the page unmounts this notice before it returns.
   const run = useCallback(
@@ -64,7 +55,7 @@ function useRetry(retry: () => Promise<void>, automatic: boolean): Retry {
       setFailures((count) => count + 1);
       setStep((current) => (manual ? 0 : current + 1));
     },
-    [retry],
+    [retry, mounted],
   );
 
   useEffect(() => {
@@ -105,7 +96,6 @@ function TryAgain({ retry, primary }: { retry: Retry; primary: boolean }) {
   );
 }
 
-/** What the service answered, as the notice says it. */
 function answer(status: number | null | undefined): string {
   return status == null ? 'got no answer' : `failed with HTTP ${status}`;
 }
@@ -132,7 +122,6 @@ function Unreachable({ status, retry }: { status: number | null | undefined; ret
       </p>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <TryAgain retry={retry} primary />
-        {/* Only where the deployment names a status page. */}
         {branding.statusUrl && (
           <a
             href={branding.statusUrl}
@@ -179,15 +168,9 @@ function Refused({
 }
 
 /**
- * What an admin page shows when the session cannot be read: the admin
- * sections, which still lead to the other pages, and why the page waits. When
- * the service cannot be reached it reads the session again by itself, and the
- * page opens as soon as the service answers. A refused session waits for the
- * administrator to sign in again or try again.
- *
- * It is shown in place of the page, before admin access is confirmed, so it
- * reads nothing an administrator alone may read. English only, as the
- * console's other notices are.
+ * What an admin page shows when the session cannot be read. It is shown before admin access is
+ * confirmed, so it reads nothing an administrator alone may read. English only, as the console's
+ * other notices are.
  */
 export function AdminSessionOutage() {
   const { state, retrySession } = useAuth();
@@ -207,7 +190,6 @@ export function AdminSessionOutage() {
           setupNotice={false}
           queueNotice={false}
         />
-        {/* The shell and its sidebar are not shown with this notice. */}
         <AdminSectionLinks
           current={section?.key ?? null}
           layout="row"

@@ -1,6 +1,3 @@
-// The Chinese for `./contextParity.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { contextParityEn } from './contextParity';
 
 export const contextParityZhCN: Record<keyof typeof contextParityEn, string> = {

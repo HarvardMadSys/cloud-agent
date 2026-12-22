@@ -1,20 +1,11 @@
-// What a common tool call asked for, read from its recorded name and
-// arguments: the command a shell call ran, the file and lines a read covered,
-// and the change a write or an edit asked for. The views draw these instead of
-// the arguments written out as JSON. Any other call reads as null and keeps
-// its generic rendering.
-//
-// The tools are those of the agent CLIs this app runs: Claude Code (`Bash`,
-// `Read`, `Write`, `Edit`, `MultiEdit`), Codex (`commandExecution`, which the
-// transcript names Shell, and the older `shell` and `exec_command`), OpenCode
-// and Kilo (`bash`, `read`, `write`, `edit`), pi (`bash`, `read`, `write`,
-// `edit`), and an ACP agent, whose call is named by a title and says its kind
-// (`execute`, `read`, `edit`) beside it. Nothing here says how a call ended: a
-// reading is what the call asked for, never what it did.
+// What a common tool call asked for, never what it did, read from its recorded name and arguments.
+// Covers Claude Code, Codex, OpenCode, Kilo and pi by tool name, and an ACP agent by the kind it
+// records beside a free-text title. Any other call reads as null.
 
 import type { Translator } from '@/lib/i18n/translate';
 
 import type { DiffLine } from '../types';
+import { toolKey } from './toolActivity';
 import { asParsedRecord as record, firstText as text } from '../trajectory/payload';
 
 export type ToolCallReading =
@@ -23,25 +14,22 @@ export type ToolCallReading =
   | {
       kind: 'change';
       path: string;
-      /** Each replacement the call asked for; a write is one from nothing. */
       edits: TextEdit[];
       /** A write replaces the whole file, whose earlier lines no record holds. */
       write: boolean;
     };
 
-/** One replacement a change asked for. */
 export interface TextEdit {
   before: string;
   after: string;
 }
 
-/** The lines a read asked for, numbered from 1; no end means to the end of what it read. */
+/** Numbered from 1; no end means to the end of what it read. */
 export interface LineRange {
   start: number;
   end?: number;
 }
 
-/** What the views need of a call to read it. */
 export interface RecordedCall {
   tool: string;
   input?: unknown;
@@ -66,11 +54,7 @@ const READ_TOOLS = new Set(['read', 'read_file', 'readfile']);
 const WRITE_TOOLS = new Set(['write', 'write_file', 'writefile']);
 const EDIT_TOOLS = new Set(['edit', 'edit_file', 'editfile', 'multiedit']);
 
-function toolKey(tool: string): string {
-  return tool.split(/\.|__/).at(-1)?.toLowerCase() ?? '';
-}
-
-/** A string as it is, and no other value: an edit of nothing into text is still an edit. */
+/** An edit of nothing into text is still an edit, so an empty string counts. */
 function rawText(...values: unknown[]): string | undefined {
   return values.find((value): value is string => typeof value === 'string');
 }
@@ -80,8 +64,8 @@ function lineNumber(value: unknown): number | undefined {
 }
 
 /**
- * Tools whose input can be the command line itself: Codex records a command
- * item's command that way, and the transcript names that call Shell.
+ * Tools whose input can be the command line itself: Codex records a command item's command that
+ * way.
  */
 const COMMAND_LINE_TOOLS = new Set(['commandexecution', 'shell']);
 
@@ -95,7 +79,6 @@ function commandOf(tool: string, input: unknown): string | undefined {
   const value = record(input);
   const command = value.command ?? value.cmd;
   if (Array.isArray(command) && command.every((part) => typeof part === 'string')) {
-    // An argument vector, joined as a command line that runs the same words.
     return text(command.map(shellWord).join(' '));
   }
   if (command !== undefined) return text(command);
@@ -107,9 +90,8 @@ function pathOf(input: Record<string, unknown>): string | undefined {
 }
 
 /**
- * The lines a read asked for. Claude Code, OpenCode, Kilo and pi all take
- * `offset` as the first line, counted from 1 (0 reads from the start), and
- * `limit` as the most lines to read.
+ * Claude Code, OpenCode, Kilo and pi all take `offset` as the first line, counted from 1 (0 reads
+ * from the start), and `limit` as the most lines to read.
  */
 function rangeOf(input: Record<string, unknown>): LineRange | undefined {
   const offset = lineNumber(input.offset);
@@ -134,17 +116,14 @@ function editsOf(input: Record<string, unknown>): TextEdit[] {
 
 type CallKind = 'command' | 'read' | 'write' | 'edit';
 
-/**
- * The kinds an ACP agent records that are read here. An edit that carries a
- * whole file is read as a write.
- */
 const NATIVE_KINDS = new Map<string, CallKind>([
   ['execute', 'command'],
   ['read', 'read'],
   ['edit', 'edit'],
 ]);
 
-function kindOf(key: string): CallKind | null {
+/** What a tool of this name (`toolKey`) does, or null for any other tool. */
+export function callKindOf(key: string): CallKind | null {
   if (COMMAND_TOOLS.has(key)) return 'command';
   if (READ_TOOLS.has(key)) return 'read';
   if (WRITE_TOOLS.has(key)) return 'write';
@@ -172,7 +151,7 @@ function readFile(
     return { kind: 'read' as const, path, ...(lines ? { lines } : {}) };
   }
   const edits = editsOf(value);
-  // An ACP edit that carries a whole file, as a write does, is read as one.
+  // An ACP edit that carries a whole file is read as a write.
   const content = rawText(value.content);
   if (kind === 'write' || edits.length === 0) {
     return content === undefined
@@ -184,24 +163,20 @@ function readFile(
 
 function readCall({ tool, input, mcpServer, nativeKind }: RecordedCall): ToolCallReading | null {
   if (tool.startsWith('mcp__') || mcpServer) return null;
-  // An ACP agent's call is named by a free-text title, so the kind it records
-  // decides, and nothing is read from the title.
+  // An ACP agent's call is named by a free-text title, so the kind it records decides.
   const key = nativeKind ? '' : toolKey(tool);
-  const kind = nativeKind ? (NATIVE_KINDS.get(nativeKind) ?? null) : kindOf(key);
+  const kind = nativeKind ? (NATIVE_KINDS.get(nativeKind) ?? null) : callKindOf(key);
   if (kind === 'command') return readCommand(key, input);
   return kind === null ? null : readFile(key, kind, input);
 }
 
-// A recorded call's arguments never change, and a long trajectory draws its
-// rows again for every streamed event, so each call is read once: by its
-// arguments when they are an object, and by the call's own record when they
-// are text, which a search would otherwise parse again at every keystroke.
+// Each call is read once, though a long trajectory draws its rows again for every streamed event:
+// keyed by its arguments when they are an object, else by the call's own record.
 const readings = new WeakMap<
   object,
   { name: string; input: unknown; reading: ToolCallReading | null }
 >();
 
-/** Read a call's recorded arguments as the call they describe, or null for any other call. */
 export function readToolCall(call: RecordedCall): ToolCallReading | null {
   const { input } = call;
   const key = input && typeof input === 'object' ? input : call;
@@ -224,11 +199,7 @@ export function linesOf(value: string): string[] {
 /** Above this many pairs of lines, an edit is drawn as removed then added, without matching. */
 const MATCHED_LINE_PAIRS = 250_000;
 
-/**
- * The lines an edit keeps, removes and adds, matched as the longest run of
- * lines common to both sides, so lines an edit repeats only to locate itself
- * read as kept rather than as removed and added again.
- */
+/** The lines an edit keeps, removes and adds, matched as the longest common run of lines. */
 export function lineDiff(before: string, after: string): DiffLine[] {
   const old = linesOf(before);
   const next = linesOf(after);
@@ -276,7 +247,6 @@ export interface ChangeDiff {
   removed: number;
 }
 
-// Matched once per change: `readToolCall` hands the same edits back for the same call.
 const diffs = new WeakMap<TextEdit[], ChangeDiff>();
 
 export function changeDiff(reading: Extract<ToolCallReading, { kind: 'change' }>): ChangeDiff {
@@ -298,9 +268,8 @@ export function changeDiff(reading: Extract<ToolCallReading, { kind: 'change' }>
 const CLAUDE_EXIT_LINE = /^Exit code (\d+)(?:\n|$)/;
 
 /**
- * The exit code a command's records state: the runtime's own field (Codex),
- * or the line Claude Code writes first in a failed command's result. A
- * result that states none, as Claude Code's successful ones, has none.
+ * The runtime's own field (Codex), or the line Claude Code writes first in a failed command's
+ * result.
  */
 export function recordedExitCode(
   exitCode: number | null | undefined,
@@ -313,8 +282,8 @@ export function recordedExitCode(
 }
 
 /**
- * A command's output without the "Exit code N" line Claude Code starts a failed
- * result with, which the call's exit code badge already shows.
+ * A command's output without the "Exit code N" line, which the call's exit code badge already
+ * shows.
  */
 export function withoutExitLine(output: string, isError: boolean | undefined): string {
   return isError ? output.replace(CLAUDE_EXIT_LINE, '') : output;
@@ -332,14 +301,13 @@ export function lastLines(value: string, count: number): { lines: string[]; tota
   return { lines: lines.slice(-count), total: lines.length };
 }
 
-/** The lines a read asked for, in words. */
 export function lineRangeText(t: Translator, lines: LineRange): string {
   return lines.end === undefined
     ? t('toolCall.fromLine', { start: lines.start })
     : t('toolCall.lines', { start: lines.start, end: lines.end });
 }
 
-/** A call's one-line reading, as a search finds it: what its row shows, in the same words. */
+/** A call's one-line reading, as a search finds it: the same words its row shows. */
 export function toolCallRowText(t: Translator, reading: ToolCallReading): string {
   if (reading.kind === 'command') {
     return [reading.description, `$ ${reading.command}`].filter(Boolean).join(' ');

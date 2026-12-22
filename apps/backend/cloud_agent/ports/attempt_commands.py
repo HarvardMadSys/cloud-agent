@@ -64,7 +64,9 @@ class AttemptCommands(Protocol):
 
         Returns the job dict extended with ``attempt_id``, ``attempt_no`` and
         ``lease_generation``, or ``None`` when the queue is empty. Concurrent
-        workers are safe via ``FOR UPDATE SKIP LOCKED``.
+        workers are safe via ``FOR UPDATE SKIP LOCKED``. A turn whose
+        conversation stays busy is passed over for the next eligible one, at
+        most ``CLAIM_CANDIDATES`` in one call.
 
         A queued follow-up becomes eligible only after every earlier turn in
         its thread is terminal. Checking all unfinished earlier turns also
@@ -79,18 +81,18 @@ class AttemptCommands(Protocol):
         without portable storage, sending that follow-up to the newly selected
         host would be data loss disguised as failover.
 
-        The policy read is the first statement of the *claiming* transaction and
-        takes the row shared, so it cannot be overtaken by a switch committing
-        between the check and the dequeue. The same query uses that decision to
-        exclude new chats from the old host while still admitting only retained
-        groups whose immutable ``host`` is that old host.
+        The policy lock is the first statement of the *claiming* transaction
+        and is held shared to its end, so the policy read after it cannot be
+        overtaken by a switch committing between the check and the dequeue. The
+        same query uses that decision to exclude new chats from the old host
+        while still admitting only retained groups whose immutable ``host`` is
+        that old host.
 
         **The pool gate sits after the pin and answers the same way.**
         A reported host must be ``online`` and have a free slot under the lower
-        of its reported executor count and the size an operator asked for, and the job it
-        takes must require nothing the host did not declare. All three refusals
-        return ``None`` — the same "nothing for you" a drained or unpinned
-        runner already gets — because a runner has no useful different
+        of its reported executor count and the size an operator asked for. Both
+        refusals return ``None`` — the same "nothing for you" a drained or
+        unpinned runner already gets — because a runner has no useful different
         behaviour for "the queue is empty" and "the queue has work you cannot
         run". Capacity and capability are operator-visible on the admin
         surface, which is where the question is answerable.
@@ -102,6 +104,16 @@ class AttemptCommands(Protocol):
         requires the Kata runtime plus unequal host/guest kernels. The mutable
         heartbeat row is not evidence for a particular replica during a
         rolling deploy.
+
+        ``max_running_turns_per_user`` is how many turns of one owner may run
+        at once, ``0`` for no limit; the caller reads it from the
+        ``turns.max_running_per_user`` setting. An account's own cap replaces
+        it (:mod:`cloud_agent.storage._sql.turn_caps`).
+        ``running_turn_exceptions`` says whether any account may have one:
+        while it is false and the deployment has no cap, the claim looks at no
+        cap at all. The turns of an owner at the cap are skipped and stay
+        queued until one of the owner's running turns ends. The cap is only
+        read here, so lowering it stops nothing.
         """
         ...
 
@@ -155,6 +167,11 @@ class AttemptCommands(Protocol):
         (superseded, finished, or generation mismatch) — the worker must stop
         immediately. On success also returns ``cancel_requested`` so workers
         learn about cancellation without extra polling.
+
+        The machine the attempt runs on must also still be enrolled. The
+        worker token proves only the fence, and outlives the host credential
+        it was issued under; without this predicate a removed host could keep
+        its leases — and with them everything they renew — alive forever.
         """
         ...
 
@@ -214,6 +231,12 @@ class AttemptCommands(Protocol):
         requeue while attempts remain, ``cancelled`` if cancellation was
         pending, ``failed`` once ``max_attempts`` is exhausted. Returns a
         summary per reaped attempt.
+
+        Each attempt is reaped in a transaction of its own. One the database
+        refuses -- a deadlock against a live writer -- stays expired for the
+        next pass, instead of taking back every attempt this pass closed. The
+        jobs of those that committed have their streams woken to read the
+        control event, once the pass has given its connection back.
         """
         ...
 
@@ -231,6 +254,10 @@ class AttemptCommands(Protocol):
         Returns the global event id (the SSE ``Last-Event-ID`` cursor), or
         ``None`` when the caller lost the lease. The row lock on the attempt
         serializes ``seq`` assignment for the single legitimate writer.
+
+        An append the database aborted as a deadlock's victim is tried again:
+        its runner takes a refused append as a lost turn, and marks the chat's
+        retained context lost.
         """
         ...
 
@@ -241,13 +268,15 @@ class AttemptCommands(Protocol):
         lease_generation: int,
         events: Sequence[tuple[str, dict[str, Any] | None, int | None]],
     ) -> AppendedEvents | None:
-        """Append ``(event_type, payload, event_seq)`` events in order, in one transaction.
+        """Append a runner's batch of events in order, in one transaction.
 
-        Each event is stored as :meth:`append_event` stores it, side effects
-        included, under one fence check. Returns their ids in the order given,
-        with whether the job has been asked to stop, or ``None`` when the
-        caller lost the lease, and then stores none. A runner's event uploads
-        come here.
+        One fence check and one commit, so one wake-up, for the whole batch,
+        where each event used to cost all three. Each event is stored as
+        :meth:`append_event` stores it, replays and side effects included, so a
+        batch is retried whole: the events it already stored answer with their
+        ids. Returns the ids in the order given, with whether the job has been
+        asked to stop, or ``None`` when the caller lost the lease. A deadlock's
+        victim is tried again, as a single append is.
         """
         ...
 
@@ -350,6 +379,7 @@ class AttemptCommands(Protocol):
 
         Claiming already excludes these rows. This periodic safety net gives
         them a terminal answer using the partial queued indexes, without a
-        cleanup scan on every claim poll.
+        cleanup scan on every claim poll: the turns a Fork sibling had queued
+        when a writer for another chat lost the group they share.
         """
         ...

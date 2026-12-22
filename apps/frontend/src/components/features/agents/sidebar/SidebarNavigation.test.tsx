@@ -16,10 +16,13 @@ import { DEFAULT_KEYBOARD_SHORTCUTS } from '@/lib/keyboardShortcuts';
 import { onPlatform } from '@/lib/platformTestSupport';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentConversationApi, AgentJobApi, AgentSessionListOptions } from '@/lib/api/agents';
-import type { AgentProjectApi } from '@/lib/api/agents/threads';
+import type { AgentProjectApi, AgentThreadApi } from '@/lib/api/agents/threads';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { jobRow } from '@/test/agentJobs';
 import { chooseRowAction, openViewOptions } from '@/test/sidebarRows';
+function threadOf(title: string, job: AgentJobApi): AgentThreadApi {
+  return { thread_id: job.thread_id, title, jobs: [job], messages: [] };
+}
 const api = vi.hoisted(() => ({
   list: vi.fn(),
   projects: vi.fn(),
@@ -335,11 +338,7 @@ describe('sidebar navigation interactions', () => {
   it('keeps a late previous-owner response out of the sidebar and detail', async () => {
     api.pathname = '/a';
     let resolveOldJob!: (job: AgentJobApi) => void;
-    let resolveOldThread!: (thread: {
-      thread_id: string;
-      title: string;
-      jobs: AgentJobApi[];
-    }) => void;
+    let resolveOldThread!: (thread: AgentThreadApi) => void;
     api.get.mockReturnValueOnce(
       new Promise<AgentJobApi>((resolve) => {
         resolveOldJob = resolve;
@@ -362,7 +361,7 @@ describe('sidebar navigation interactions', () => {
 
     const bobJob = { ...base[0].job, title: 'Bob task', title_source: 'manual' } as AgentJobApi;
     api.get.mockResolvedValue(bobJob);
-    api.thread.mockResolvedValue({ thread_id: 'thread-a', title: 'Bob task', jobs: [bobJob] });
+    api.thread.mockResolvedValue(threadOf('Bob task', bobJob));
     api.list.mockResolvedValue({
       conversations: [{ ...base[0], job: bobJob, title: 'Bob task' }],
       next_cursor: null,
@@ -379,7 +378,7 @@ describe('sidebar navigation interactions', () => {
     const aliceJob = { ...base[0].job, title: 'Alice task', title_source: 'manual' } as AgentJobApi;
     await act(async () => {
       resolveOldJob(aliceJob);
-      resolveOldThread({ thread_id: 'thread-a', title: 'Alice task', jobs: [aliceJob] });
+      resolveOldThread(threadOf('Alice task', aliceJob));
     });
     expect(screen.getByTestId('detail-request-reader')).toHaveTextContent('Bob task');
     expect(screen.queryByText('Alice task')).not.toBeInTheDocument();
@@ -389,7 +388,7 @@ describe('sidebar navigation interactions', () => {
     api.pathname = '/a';
     const job: AgentJobApi = { ...base[0].job, title_source: 'manual' };
     let resolveJob!: (job: AgentJobApi) => void;
-    let resolveThread!: (thread: { thread_id: string; title: string; jobs: AgentJobApi[] }) => void;
+    let resolveThread!: (thread: AgentThreadApi) => void;
     api.get.mockReturnValueOnce(
       new Promise<AgentJobApi>((resolve) => {
         resolveJob = resolve;
@@ -412,7 +411,7 @@ describe('sidebar navigation interactions', () => {
     expect(api.events).not.toHaveBeenCalled();
     await act(async () => resolveJob(job));
     expect(api.events).not.toHaveBeenCalled();
-    await act(async () => resolveThread({ thread_id: 'thread-a', title: 'Task a', jobs: [job] }));
+    await act(async () => resolveThread(threadOf('Task a', job)));
     await waitFor(() => expect(screen.getByTestId('detail-request-reader')).toHaveTextContent('a'));
     expect(api.events).toHaveBeenCalledOnce();
     expect(api.list).toHaveBeenCalledTimes(2);
@@ -422,11 +421,12 @@ describe('sidebar navigation interactions', () => {
       ...base.find((row) => row.job.id === id)!.job,
       title_source: 'manual',
     }));
-    api.thread.mockImplementation(async (id: string) => ({
-      thread_id: `thread-${id}`,
-      title: `Task ${id}`,
-      jobs: [{ ...base.find((row) => row.job.id === id)!.job, title_source: 'manual' }],
-    }));
+    api.thread.mockImplementation(async (id: string) =>
+      threadOf(`Task ${id}`, {
+        ...base.find((row) => row.job.id === id)!.job,
+        title_source: 'manual',
+      }),
+    );
     act(() => receiveSync());
     await waitFor(() => expect(api.projects).toHaveBeenCalledTimes(2));
     expect(api.get).toHaveBeenCalledTimes(2);
@@ -578,7 +578,6 @@ describe('sidebar navigation interactions', () => {
     api.list.mockClear();
     api.projects.mockClear();
 
-    // Each stored reply bumps the conversation; none of them relabels a row.
     for (let revision = 2; revision <= 6; revision += 1) {
       await act(async () => {
         receiveThreadChange({ ...thread, revision, updated_at: `2026-10-14T10:00:0${revision}Z` });
@@ -593,7 +592,6 @@ describe('sidebar navigation interactions', () => {
     expect(api.projects).toHaveBeenCalledOnce();
     expect(api.list).toHaveBeenCalledTimes(2);
 
-    // A rename is read at once.
     api.list.mockClear();
     api.projects.mockClear();
     await act(async () => {
@@ -1126,8 +1124,8 @@ describe('sidebar navigation interactions', () => {
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'In one list' }));
     await screen.findByRole('link', { name: 'Task a · owner/repo' });
     const saved = JSON.parse(localStorage.getItem(sidebarPreferencesKey('alice'))!);
-    expect(saved.tasks).toBeUndefined();
-    expect(saved.projects).toBeUndefined();
+    expect(saved.tasks).toEqual({});
+    expect(saved.projects).toEqual([]);
     openViewOptions();
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Manual' }));
     const manual = JSON.parse(localStorage.getItem(sidebarPreferencesKey('alice'))!);

@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
-import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
-import { terminalListing } from '@/test/terminals';
+import { settledTurn } from '@/test/jobDetailPage';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  getAgentAttemptTelemetry,
   getAgentJobGit,
   type AgentJobApi,
   type AgentThreadApi,
@@ -15,72 +13,6 @@ import {
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { toDisplayJob } from './adapt/jobAdapter';
 import { JobDetail } from './JobDetail';
-
-// Every turn ends with one footer row, whatever its state and whether it is
-// stored or the newest: what it is doing while it runs, then its actions in
-// one order, and View execution at the right. An earlier turn keeps its
-// workspace actions once a newer turn starts, and says they read the
-// workspace as it is now. `conversation/TurnFooter.test.tsx` covers the
-// measurements themselves.
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/newest-turn',
-}));
-
-vi.mock('@/lib/api/agents', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/agents')>()),
-  getAgentConfig: vi.fn().mockResolvedValue(
-    agentConfig({
-      repos: ['owner/repository'],
-      runtimes: ['codex'],
-      ...offering(['test-model']),
-      github_connected: true,
-      github_install_url: null,
-    }),
-  ),
-  getAgentJobGit: vi.fn(),
-  listAgentJobArtifactImages: vi.fn().mockResolvedValue({ images: [], truncated: false }),
-  getAgentJobGitMetadata: vi.fn().mockResolvedValue({
-    available: false,
-    branch: '',
-    changes: [],
-    change_count: 0,
-  }),
-  getAgentTrajectoryTimings: vi.fn().mockRejectedValue(new Error('Timing unavailable')),
-  getAgentJob: vi.fn().mockRejectedValue(new Error('Timing unavailable')),
-  getAgentAttemptTelemetry: vi.fn(),
-  getAgentJobUsage: vi.fn().mockResolvedValue(null),
-  refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
-  getAgentThreadStats: vi.fn().mockResolvedValue(null),
-  getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
-  listAgentTerminals: vi.fn().mockResolvedValue(terminalListing()),
-  getAgentJobFiles: vi.fn().mockResolvedValue({ path: '', kind: 'directory', entries: [] }),
-}));
-
-vi.mock('@/lib/api/questions', () => ({
-  listThreadQuestions: vi.fn().mockResolvedValue({ questions: [] }),
-  answerThreadQuestion: vi.fn(),
-}));
-
-vi.mock('@/lib/api/mcp', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/mcp')>()),
-  listMcpInvocations: vi.fn().mockResolvedValue({ invocations: [] }),
-  getMcpThreadBindings: vi.fn().mockResolvedValue({ bindings: [] }),
-  listMcpConnections: vi.fn().mockResolvedValue({ connections: [] }),
-}));
-
-vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/pendingMessages')>()),
-  getThreadQueue: vi.fn().mockImplementation(async (threadId: string) => ({
-    thread_id: threadId,
-    pending_messages: [],
-    queue_paused_reason: null,
-    latest_job_id: null,
-    latest_turn_no: null,
-    latest_job_state: null,
-  })),
-}));
 
 const LIVE_PATCH = [
   'diff --git a/src/app.ts b/src/app.ts',
@@ -96,37 +28,14 @@ const LIVE_PATCH = [
 const WORKSPACE_NOW = 'Shows the workspace as it is now; later runs may have changed it.';
 
 function rawJob(id: string, turn: number, overrides: Partial<AgentJobApi> = {}): AgentJobApi {
-  return {
-    id,
+  return settledTurn(id, turn, {
     thread_id: 'footer-thread',
-    parent_job_id: turn === 1 ? null : 'earlier-turn',
-    turn_no: turn,
-    revision: 1,
-    thread_revision: 1,
-    repo: 'owner/repository',
-    task_prompt: `Question for turn ${turn}`,
     title: 'Turn footers',
     runtime: 'codex',
-    model: 'test-model',
-    model_connection_id: TEST_CONNECTION,
-    base_ref: 'dev',
-    base_sha: 'abcdef123',
-    output_branch: 'agent/footer-thread',
-    state: 'succeeded',
-    conversation_state: 'idle',
-    cancel_requested: false,
-    current_attempt_id: turn * 100,
-    attempt_telemetry: [],
-    published_pr_url: null,
-    detail: null,
-    metadata: null,
-    created_at: null,
-    updated_at: null,
     ...overrides,
-  };
+  });
 }
 
-/** One of the newest turn's calls, as its log records it. */
 function toolCall(job: AgentJobApi, seq: number): AgentThreadEventApi {
   return {
     id: job.turn_no! * 100 + seq,
@@ -173,14 +82,22 @@ function conversation(
     }),
   };
   return {
-    job: toDisplayJob(current, { patch: LIVE_PATCH, events, thread, threadEvents: events }),
+    job: toDisplayJob(current, {
+      gitMetadata: {
+        available: true,
+        branch: 'main',
+        changes: [{ code: ' M', path: 'src/app.ts' }],
+      },
+      events,
+      thread,
+      threadEvents: events,
+    }),
     events,
     threadJobs: jobs,
     userId: 'footer-owner',
   };
 }
 
-/** The row a turn ends with. */
 function footerOf(jobId: string): HTMLElement {
   const footer = document.querySelector<HTMLElement>(`[data-block-key="${jobId}:footer"]`);
   if (!footer) throw new Error(`No footer for ${jobId}`);
@@ -199,16 +116,6 @@ beforeEach(() => {
       patch: LIVE_PATCH,
       commits: [],
     });
-  vi.mocked(getAgentAttemptTelemetry)
-    .mockReset()
-    .mockImplementation(async (_jobId, attemptId) => ({
-      attempt_id: attemptId,
-      attempt_no: 1,
-      continuity_mode: null,
-      context_status: null,
-      duration_ms: null,
-      resources: null,
-    }));
 });
 
 afterEach(cleanup);
@@ -222,12 +129,10 @@ describe('the footer every turn ends with', () => {
       [earlier, 'Run 1'],
       [newest, 'Run 2'],
     ] as const) {
-      // Each turn's own footer, closing its own section.
       expect(screen.getByRole('region', { name: turn })).toContainElement(footer);
       const buttons = within(footer).getAllByRole('button');
       expect(buttons[0]).toHaveAccessibleName('View changes');
       expect(buttons.at(-1)).toHaveAccessibleName('View execution');
-      // One row on the left holds the turn's actions, View execution last.
       const row = buttons.at(-1)!.parentElement!;
       expect(row.parentElement).toBe(footer);
       expect(row).toContainElement(buttons[0]);
@@ -251,7 +156,6 @@ describe('the footer every turn ends with', () => {
     const earlier = footerOf('earlier-turn');
     const viewChanges = within(earlier).getByRole('button', { name: 'View changes' });
     expect(viewChanges).toHaveAccessibleDescription(WORKSPACE_NOW);
-    // The running turn offers no actions of its own yet.
     expect(
       within(footerOf('newest-turn')).queryByRole('button', { name: 'View changes' }),
     ).not.toBeInTheDocument();
@@ -286,14 +190,12 @@ describe('the footer every turn ends with', () => {
         within(footer).getByRole('button', { name: 'Tool call measurements' }),
       ).toBeInTheDocument(),
     );
-    // One line says what the agent is doing: the transcript's, which names the
-    // newest call still running. The footer does not say it a second time.
+    // The transcript's line says what the agent is doing; the footer does not repeat it.
     expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent(
       'Running npm test -- 3',
     );
     expect(within(footer).queryByText('In progress')).not.toBeInTheDocument();
     expect(within(footer).getAllByRole('button').at(-1)).toHaveAccessibleName('View execution');
-    // Not a box around the count alone: the count is a line of the footer.
     const count = within(footer).getByRole('button', { name: 'Tool call measurements' });
     expect(count.closest('section')).not.toHaveClass('border');
     expect(count).toHaveAttribute('aria-expanded', 'false');
@@ -305,16 +207,12 @@ describe('the footer every turn ends with', () => {
     const { rerender } = render(
       <JobDetail {...conversation({ state: 'running', conversation_state: 'running' })} />,
     );
-    // Nothing recorded yet: the sandbox is being set up, which the transcript's
-    // status line and the header's pill both say; the footer does not.
     expect(await screen.findByRole('status', { name: 'Agent status' })).toHaveTextContent(
       'Setting up sandbox…',
     );
     expect(screen.getByRole('group', { name: 'Run status' })).toHaveTextContent('Setting up');
     expect(within(footerOf('newest-turn')).queryByText('In progress')).not.toBeInTheDocument();
 
-    // A queued turn says it is waiting to start, and its footer does not
-    // contradict that.
     rerender(
       <JobDetail
         {...conversation({
@@ -343,7 +241,6 @@ describe('the footer every turn ends with', () => {
     expect(screen.getByRole('button', { name: 'Hide' })).toHaveFocus();
 
     rerender(<JobDetail {...conversation({}, { calls: 3 })} />);
-    // Settled, the measurements have their own box above the turn's results.
     expect(footerOf('newest-turn')).not.toHaveTextContent('In progress');
     expect(screen.getByRole('region', { name: 'Tool call measurements' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Hide' })).toHaveFocus();

@@ -24,21 +24,18 @@ function settings(over: Partial<SandboxArchiveSettings> = {}): SandboxArchiveSet
 
 const CARD = 'Sandbox archives';
 
-/** A save the page accepts. */
 function saving() {
   return vi.fn<(update: SandboxArchiveSettingsUpdate) => Promise<ReviewOutcome>>(async () => ({
     saved: true,
   }));
 }
 
-/** The card, open for editing: it is read-only until Edit. */
 function edit(card: ReactElement) {
   const view = render(card);
   startEditing(CARD);
   return view;
 }
 
-/** Review changes, then Apply changes if the drafts pass their checks and the review opens. */
 function save() {
   fireEvent.click(screen.getByRole('button', { name: `Review ${CARD} changes` }));
   const review = screen.queryByRole('dialog', { name: 'Review changes' });
@@ -52,7 +49,6 @@ describe('sandbox archive settings card', () => {
     render(<SandboxArchiveSettingsCard settings={settings()} busy={false} onSave={saving()} />);
 
     expect(screen.getByLabelText('S3 bucket')).toHaveValue('archive-bucket');
-    // Read-only until Edit, with nothing to review yet.
     expect(screen.getByLabelText('S3 bucket')).toHaveAttribute('readonly');
     expect(screen.getByLabelText('Enable sandbox archives')).toBeDisabled();
     expect(
@@ -79,7 +75,6 @@ describe('sandbox archive settings card', () => {
     expect(screen.getByLabelText('Expected bucket owner').closest('details')).toBeNull();
     expect(screen.getByLabelText('Customer-managed KMS key ARN').closest('details')).toBeNull();
     expect(screen.getByRole('heading', { name: 'Archive storage' })).toBeVisible();
-    // Upload size tuning is collapsed under Advanced until opened.
     expect(screen.getByText('Advanced').closest('summary')).toHaveTextContent('Advanced3 settings');
     for (const label of [
       'Maximum archive bytes',
@@ -118,7 +113,6 @@ describe('sandbox archive settings card', () => {
     const hosts = [
       { host: 'runner-a', sandbox_archive_settings_applied_revision: 7 },
       { host: 'runner-b', sandbox_archive_settings_applied_revision: 6 },
-      // Never confirmed a revision: it waits like any other.
       { host: 'runner-c', sandbox_archive_settings_applied_revision: null },
     ] as AgentRunnerHost[];
     render(
@@ -203,7 +197,6 @@ describe('sandbox archive settings card', () => {
       revision: 7,
     };
 
-    /** The card at revision 7, its draft naming `bucket`, then told the change was refused. */
     function refused(bucket = 'example-archives', over: Partial<SandboxArchiveSettings> = {}) {
       const view = edit(
         <SandboxArchiveSettingsCard settings={settings(over)} busy={false} onSave={saving()} />,
@@ -227,11 +220,9 @@ describe('sandbox archive settings card', () => {
       expect(field).toHaveAccessibleDescription(expect.stringContaining(refusal.message));
       expect(screen.getByRole('alert')).toHaveTextContent(refusal.message);
 
-      // Another bucket is a new request; the refusal was about this one.
       fireEvent.change(field, { target: { value: 'example-archives-2' } });
       expect(field).toHaveAttribute('aria-invalid', 'false');
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-      // Back at the refused bucket, the refusal applies again.
       fireEvent.change(field, { target: { value: 'example-archives' } });
       expect(screen.getByRole('alert')).toHaveTextContent(refusal.message);
     });
@@ -249,7 +240,6 @@ describe('sandbox archive settings card', () => {
     it('goes once the refused bucket is the saved one', () => {
       const { field, rerender } = refused();
 
-      // Another administrator saved that bucket since.
       rerender(
         <SandboxArchiveSettingsCard
           settings={settings({ s3_uri: 's3://example-archives/cloud-agent/sandbox', revision: 8 })}
@@ -368,7 +358,6 @@ describe('sandbox archive settings card', () => {
     fireEvent.click(screen.getByText('Advanced'));
     expect(maximum).toBeVisible();
     fireEvent.change(maximum, { target: { value: '1073741824' } });
-    // An unsaved limit keeps its section open.
     fireEvent.click(screen.getByText('Advanced'));
 
     expect(screen.getByLabelText('Maximum archive bytes')).toBe(maximum);
@@ -453,7 +442,6 @@ describe('sandbox archive settings card', () => {
 
     expect(screen.getByText('No changes yet')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: `Review ${CARD} changes` })).toBeDisabled();
-    // Nor does Enter in a field open an empty review.
     fireEvent.submit(maximum.closest('form')!);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });

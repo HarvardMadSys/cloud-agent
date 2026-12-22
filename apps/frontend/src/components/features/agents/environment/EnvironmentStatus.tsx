@@ -11,11 +11,6 @@ import type {
 } from '@/lib/api/environments';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-// One vocabulary for every state an environment surface shows. Tests, setup
-// steps and actions report overlapping lowercase states from the server; the
-// reader should see the same words and colours for the same state wherever it
-// appears, and never the raw API value.
-
 type Tone = 'success' | 'error' | 'progress' | 'neutral' | 'warning';
 
 const STATES: Record<string, { key: TranslationKey; tone: Tone }> = {
@@ -55,10 +50,7 @@ const VARIABLE_COUNTS = {
   import: ['environment.confirmImportOne', 'environment.confirmImport'],
 } as const;
 
-/**
- * A number of variables, "1 variable" or "3 variables": what an environment or
- * version holds, or, as `import`, the Import button's "Import 1 variable".
- */
+/** What an environment or version holds, or, as `import`, the Import button's label. */
 export function variableCount(
   t: Translator,
   count: number,
@@ -88,7 +80,6 @@ export function Badge({
   );
 }
 
-/** Marks a team's shared environment, naming the team. */
 export function TeamBadge({ name }: { name: string }) {
   const t = useT();
   const label = t('environment.teamBadge', { team: name });
@@ -101,11 +92,10 @@ export function TeamBadge({ name }: { name: string }) {
   );
 }
 
-/** A server state as a coloured label; an unrecognised state is shown as sent. */
+/** An unrecognised state is shown as sent. */
 export function StateBadge({ state }: { state: string }) {
   const t = useT();
-  // Own entries only, here and for phases: `__proto__` must not find
-  // Object.prototype's.
+  // Own entries only, here and for phases: `__proto__` must not find Object.prototype's.
   const known = Object.hasOwn(STATES, state) ? STATES[state] : undefined;
   return <Badge tone={known?.tone ?? 'neutral'}>{known ? t(known.key) : state}</Badge>;
 }
@@ -115,10 +105,7 @@ export function usePhaseLabel(): (phase: string) => string {
   return (phase) => (Object.hasOwn(PHASES, phase) ? t(PHASES[phase]) : phase);
 }
 
-/**
- * What the last test says about the saved version a list row shows, as a
- * sentence and its tone.
- */
+/** What the last test says about the saved version a list row shows. */
 export function testStatus(
   environment: EnvironmentConfig,
   globalRevision: number,
@@ -127,8 +114,7 @@ export function testStatus(
   if (!test) return { key: 'environment.test.never', tone: 'neutral' };
   if (ACTIVE_STATES.includes(test.state))
     return { key: 'environment.test.running', tone: 'progress' };
-  // A pass for another version, or another set of global variables, says
-  // nothing about this one.
+  // A pass for another version, or other global variables, says nothing about this one.
   if (test.revision !== environment.revision || test.global_revision !== globalRevision)
     return { key: 'environment.test.outdated', tone: 'warning' };
   if (test.state === 'succeeded') return { key: 'environment.test.passed', tone: 'success' };
@@ -136,7 +122,6 @@ export function testStatus(
   return { key: 'environment.test.cancelled', tone: 'neutral' };
 }
 
-/** `testStatus` as a coloured label. */
 export function TestBadge({
   environment,
   globalRevision,
@@ -150,9 +135,8 @@ export function TestBadge({
 }
 
 /**
- * Whether new tasks of an environment skip its installation, as a sentence,
- * its tone, and what a pointer held over it adds: when it was built, or why
- * the build failed.
+ * Whether new tasks of an environment skip its installation. The title says when it was built, or
+ * why the build failed.
  */
 export function snapshotStatus(snapshot?: EnvironmentSnapshotSummary | null): {
   key: TranslationKey;
@@ -173,18 +157,6 @@ export function snapshotStatus(snapshot?: EnvironmentSnapshotSummary | null): {
       title: snapshot.detail ?? undefined,
     };
   return { key: 'environment.snapshot.building', tone: 'progress' };
-}
-
-/** `snapshotStatus` as a coloured label. */
-export function SnapshotBadge({ snapshot }: { snapshot?: EnvironmentSnapshotSummary | null }) {
-  const t = useT();
-  const { key, tone, title } = snapshotStatus(snapshot);
-  const badge = <Badge tone={tone}>{t(key)}</Badge>;
-  return snapshot?.state === 'ready' || snapshot?.state === 'failed' ? (
-    <span title={title}>{badge}</span>
-  ) : (
-    badge
-  );
 }
 
 /** A step satisfied without running: installed from a snapshot, or before a restore. */

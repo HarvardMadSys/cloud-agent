@@ -1,10 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-// The provider is the seam between the server-resolved identity and the client
-// shell. Two things have to hold: the config it is handed is what the shell
-// reads, and a component rendered *outside* it shows the neutral identity
-// rather than inheriting a real deployment's brand.
+// A component rendered outside the provider shows the neutral identity rather than a real
+// deployment's brand.
 
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -50,8 +48,6 @@ describe('SiteConfigProvider', () => {
   });
 
   it('shows the neutral identity when no provider is above it', () => {
-    // A route added above the root layout, a story or a stray render must not
-    // inherit a name it was never given.
     render(<Probe />);
 
     expect(screen.getByTestId('app-name')).toHaveTextContent(NEUTRAL_SITE_CONFIG.branding.appName);

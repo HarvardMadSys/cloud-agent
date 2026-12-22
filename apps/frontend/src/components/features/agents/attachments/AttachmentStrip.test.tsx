@@ -102,11 +102,8 @@ describe('AttachmentStrip', () => {
         .getAllByRole('img')
         .map((image) => image.getAttribute('alt')),
     ).toEqual(['one.png', 'two.png']);
-    // A picture is drawn from its preview, and its name is not repeated as a
-    // chip label.
     expect(screen.getByRole('img', { name: 'one.png' })).toHaveAttribute('src', 'blob:1');
     expect(screen.queryByText('one.png')).not.toBeInTheDocument();
-    // An image that could not be decoded joins the files, as a chip.
     expect(within(files!).getByText('notes.md')).toBeInTheDocument();
     expect(within(files!).getByText('broken.png')).toBeInTheDocument();
   });
@@ -120,7 +117,6 @@ describe('AttachmentStrip', () => {
     );
     fireEvent.error(screen.getByRole('img', { name: 'broken.png' }));
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
-    // The entry itself is untouched: it is still attached and still sends.
     expect(screen.getByText('broken.png')).toBeInTheDocument();
     expect(screen.getByText('10 B')).toBeInTheDocument();
   });
@@ -134,7 +130,6 @@ describe('AttachmentStrip', () => {
       />,
     );
     const button = screen.getByRole('button', { name: 'Remove shot.png' });
-    // Reachable and operable from the keyboard.
     button.focus();
     expect(button).toHaveFocus();
     fireEvent.click(button);
@@ -149,7 +144,6 @@ describe('AttachmentStrip', () => {
       />,
     );
     expect(screen.getByText('uploading…')).toBeInTheDocument();
-    // Announced, not only drawn.
     expect(screen.getByText('uploading…').closest('[aria-hidden="true"]')).toBeNull();
     rerender(
       <AttachmentStrip
@@ -184,14 +178,12 @@ describe('AttachmentStrip', () => {
       fireEvent.click(button);
     };
 
-    // Pictures come first, then file chips. The item that takes the removed
-    // one's place gets focus...
+    // The item that takes the removed one's place gets focus, else the one before it, else the
+    // message box.
     press('Remove one.png');
     expect(screen.getByRole('button', { name: 'Remove three.png' })).toHaveFocus();
-    // ...or the one before it, when the last was removed...
     press('Remove notes.md');
     expect(screen.getByRole('button', { name: 'Remove three.png' })).toHaveFocus();
-    // ...and the message box once nothing is attached.
     press('Remove three.png');
     expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus();
   });
@@ -212,17 +204,9 @@ describe('AttachmentStrip', () => {
   });
 });
 
-/**
- * A picture that turns into a chip, or an upload that lands or is refused,
- * leaves the count alone. Left to the ResizeObserver, the new contents would be
- * drawn once in an unstyled frame before the space eases to them, and a shorter
- * strip would clamp the offset of a transcript at its end.
- */
 describe('AttachmentStrip when its rows change without a change in count', () => {
-  // jsdom lays nothing out. The contents measure as a picture row over a chip
-  // row while a picture is drawn, as two rows of chips while a chip still says
-  // it is uploading, and as one chip row otherwise; the frame measures what it
-  // is held at.
+  // jsdom lays nothing out: the contents measure as a picture row over a chip row, two chip rows
+  // while one still says it is uploading, or one chip row.
   const PICTURES_AND_CHIPS = 175;
   const TWO_CHIP_ROWS = 73;
   const CHIP_ROW = 39;
@@ -333,7 +317,6 @@ describe('AttachmentStrip when its rows change without a change in count', () =>
     expect(motions).toEqual([]);
     expect(document.querySelector<HTMLElement>('[data-attachment-strip]')!.style.height).toBe('');
 
-    // The last one lands: every chip shows its size, and they fit one row.
     reads = [];
     rerender(<AttachmentStrip entries={landed(3)} onRemove={vi.fn()} />);
     expect(reads).toEqual([`${TWO_CHIP_ROWS}px`]);

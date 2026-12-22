@@ -19,6 +19,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { MemoryScopePanel } from './MemoryScopePanel';
+import { held, press } from '@/test/heldRequest';
 
 // Chinese loads on demand, and these tests read it synchronously.
 beforeAll(async () => {
@@ -42,15 +43,9 @@ function memory(changes: Partial<AgentMemory> = {}): AgentMemory {
     id: 'm1',
     repo: 'alice/api',
     content: 'Use pnpm, not npm.',
-    description: 'Use pnpm, not npm.',
-    status: 'active',
     origin: 'agent',
-    source_job_ids: ['job-1'],
     version: 2,
-    created_at: '2026-10-14T00:00:00Z',
-    updated_at: '2026-10-14T00:00:00Z',
     last_used_at: '2026-10-14T08:00:00Z',
-    archived_at: null,
     ...changes,
   };
 }
@@ -65,8 +60,6 @@ const written = memory({
 const old = memory({
   id: 'm0',
   content: 'Use npm.',
-  status: 'archived',
-  archived_at: '2026-10-13T00:00:00Z',
 });
 const scope: AgentMemoryScope = {
   repo: 'alice/api',
@@ -126,12 +119,8 @@ describe('one scope of durable memories', () => {
   });
 
   it('keeps focus in the new-memory field through an add, ready for the next one', async () => {
-    let save!: (saved: AgentMemory) => void;
-    vi.mocked(addMemory).mockReturnValueOnce(
-      new Promise<AgentMemory>((resolve) => {
-        save = resolve;
-      }),
-    );
+    const save = held<AgentMemory>();
+    vi.mocked(addMemory).mockReturnValueOnce(save.promise);
     render(panel());
     await screen.findByText(saved.content);
     const input = screen.getByRole('textbox', { name: 'New memory' });
@@ -144,18 +133,15 @@ describe('one scope of durable memories', () => {
     expect(input).toHaveAttribute('readonly');
     expect(input).toBeEnabled();
     expect(input).toHaveFocus();
-    save(memory({ id: 'm3', content: 'Run make check.' }));
+    save.resolve(memory({ id: 'm3', content: 'Run make check.' }));
     await waitFor(() => expect(input).toHaveValue(''));
     expect(input).not.toHaveAttribute('readonly');
     expect(input).toHaveFocus();
 
-    // Pressing Add, which is disabled while the memory is sent, hands focus
-    // back to the field once it is saved.
     vi.mocked(addMemory).mockResolvedValueOnce(memory({ id: 'm4', content: 'Use tabs.' }));
     fireEvent.change(input, { target: { value: 'Use tabs.' } });
     const add = screen.getByRole('button', { name: 'Add' });
-    add.focus();
-    fireEvent.click(add);
+    press(add);
     await waitFor(() => expect(input).toHaveValue(''));
     expect(addMemory).toHaveBeenLastCalledWith('alice/api', 'Use tabs.', expect.any(AbortSignal));
     expect(input).toHaveFocus();
@@ -192,7 +178,6 @@ describe('one scope of durable memories', () => {
     const waiting = memory({
       id: 'p1',
       content: 'Use bun.',
-      status: 'pending',
       origin: 'native',
       version: 0,
       last_used_at: null,
@@ -202,7 +187,7 @@ describe('one scope of durable memories', () => {
       .mockResolvedValueOnce({ ...scope, pending: [waiting, other] })
       .mockResolvedValueOnce({ ...scope, pending: [other] })
       .mockResolvedValueOnce({ ...scope, pending: [] });
-    vi.mocked(approveMemory).mockResolvedValueOnce({ ...waiting, status: 'active', version: 1 });
+    vi.mocked(approveMemory).mockResolvedValueOnce({ ...waiting, version: 1 });
     vi.mocked(deleteMemory).mockResolvedValueOnce(undefined);
     render(panel());
     const section = await screen.findByRole('region', { name: 'Waiting for your approval' });

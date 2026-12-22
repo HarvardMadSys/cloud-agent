@@ -1,8 +1,5 @@
 'use client';
 
-// The tool detail's Timing tab: when the call started and finished, how long
-// it took, and which records say so. The Summary tab shows the same rows.
-
 import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
 
@@ -64,13 +61,9 @@ export function ToolTimingRows({ step, telemetry, exactTiming }: TimingProps) {
   );
 }
 
-/** The Timing tab's content, for the panel that holds it. */
 export function ToolTimingTab({ step, telemetry, exactTiming }: TimingProps) {
   const t = useT();
-  // Only the readings that need a caveat get a sentence. Exact hook timing has
-  // no exposed boundaries, and a call whose records disagree claims no
-  // measurement at all. An interval bracketed by two stored records is named by
-  // the Timing source row, so it is not explained again here.
+  // Only the readings that need a caveat get a sentence.
   const timingNote = exactTiming
     ? t('stepDetails.hookNote')
     : step.ambiguity

@@ -1,19 +1,10 @@
-import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
+import { noUnknownCalls } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 
-// Only a browser lays out the workspace's tab bar. The pane can be dragged
-// down to 360 pixels, where Environment ran past the bar's edge and was cut
-// off ("Environm…"). There the views show as icons; at the default width, as
-// words. Either way every tab lies wholly inside the bar.
-
 const VIEWS = ['Git', 'Terminal', 'Files', 'Environment'];
 
-async function state(request: APIRequestContext) {
-  return (await request.get('/__fixture/state')).json();
-}
-
-/** The workspace beside the conversation at `width` pixels, and its views. */
 async function openAt(page: Page, width: number) {
   await page.addInitScript((value) => {
     window.localStorage.setItem('agents.workspace.width', value);
@@ -31,7 +22,6 @@ function view(views: Locator, name: string) {
   return views.getByRole('tab', { name: new RegExp(`^${name}`) });
 }
 
-/** Every view's tab lies inside the bar, and the bar has nothing hidden to scroll to. */
 async function expectEveryViewShown(views: Locator) {
   const bar = (await views.boundingBox())!;
   for (const name of VIEWS) {
@@ -42,12 +32,7 @@ async function expectEveryViewShown(views: Locator) {
   expect(await views.evaluate((bar) => bar.scrollWidth - bar.clientWidth)).toBe(0);
 }
 
-test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-test.afterEach(async ({ request }) => {
-  expect((await state(request)).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -61,7 +46,6 @@ test('at its narrowest the workspace shows each view as an icon, named in a tool
     const tab = view(views, name);
     await expect(tab.locator('svg')).toBeVisible();
     await expect(tab).toHaveAttribute('title', name);
-    // The words stay for screen readers, in a box too small to see.
     const words = (await tab.getByText(name, { exact: true }).boundingBox())!;
     expect(words.width, name).toBeLessThanOrEqual(1);
   }
@@ -105,10 +89,6 @@ test('the current view is marked by its underline alone, and no view changes wid
   await view(views, 'Terminal').click();
   await expect(view(views, 'Terminal')).toHaveAttribute('aria-selected', 'true');
   expect(await widths()).toEqual(before);
-  // The picked tab has the bar's ground, not a fill of its own. One rule
-  // marks it, shared by the strip: it slides from the tab that was current
-  // and comes to rest under the picked one, as wide as it, and no tab draws a
-  // rule of its own meanwhile.
   const look = (tab: Locator) =>
     tab.evaluate((element) => {
       const style = getComputedStyle(element);
@@ -133,8 +113,8 @@ test.describe('with forced colours', () => {
 
   test('only the current view has an underline, in the highlight colour', async ({ page }) => {
     const views = await openAt(page, 560);
-    // Forced colours draw a transparent border in the text's colour, which
-    // would underline every view.
+    // Forced colours draw a transparent border in the text's colour, which would underline every
+    // view.
     const underlines = () =>
       views.evaluate((bar) => {
         const probe = document.createElement('span');
@@ -161,12 +141,10 @@ test.describe('with forced colours', () => {
     await expect.poll(underlines).toEqual(['canvas', 'highlight', 'canvas', 'canvas']);
   });
 
-  // Git's and Files' own tabs mark the current one with a fill, which forced
-  // colours drop.
+  // A fill marks the current tab, which forced colours drop.
   test('the current tab of Git and of Files is outlined in the highlight colour', async ({
     page,
   }) => {
-    // A workspace of one file, which Files lists beside its tabs.
     await page.route('**/api/v1/agent/jobs/source/files**', (route) =>
       route.fulfill({
         json: {
@@ -180,8 +158,8 @@ test.describe('with forced colours', () => {
     const views = await openAt(page, 560);
     const workspace = page.getByRole('region', { name: 'Task workspace' });
     /**
-     * Each tab of `list`, with how it is outlined: inside its edge in the
-     * highlight colour, the current tab's mark, or outside it, the focus ring.
+     * How each tab is outlined: inside its edge in the highlight colour is the current tab's mark,
+     * outside it the focus ring.
      */
     const outlined = (list: Locator) =>
       list.evaluate((element) => {
@@ -211,7 +189,6 @@ test.describe('with forced colours', () => {
     await expect.poll(() => outlined(git)).toEqual(marked(picked));
     await git.getByRole('tab').nth(1).click();
     await expect.poll(() => outlined(git)).toEqual(marked(1));
-    // Reached from the keyboard, the current tab shows its focus ring instead.
     await page.keyboard.press('ArrowLeft');
     await expect(git.getByRole('tab').nth(0)).toBeFocused();
     await expect.poll(() => outlined(git)).toEqual(marked(0, 'focus ring'));

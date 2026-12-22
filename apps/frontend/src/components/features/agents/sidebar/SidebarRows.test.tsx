@@ -36,13 +36,11 @@ const JOB: AgentJob = {
   branch: 'agent/job-1',
   runtime: 'claude-code',
   model: 'model',
-  sandbox: '',
   attempts: [],
   events: [],
   diffFiles: [],
-  gates: [],
 };
-beforeEach(() => mocks.review.mockReturnValue(null));
+beforeEach(() => mocks.review.mockReturnValue(false));
 afterEach(cleanup);
 describe('literal search highlighting', () => {
   it('keeps original offsets after Unicode letters whose lowercase form changes length', () => {
@@ -72,11 +70,9 @@ describe('literal search highlighting', () => {
 describe('conversation status in sidebar rows', () => {
   it.each([
     ['failed', 'failed', 'Failed'],
-    // A stopped turn reads as stopped, not as the idle it shared with done.
     ['cancelled', 'idle', 'Stopped'],
     ['done', 'idle', 'Done'],
     ['needs_review', 'idle', 'Done'],
-    // A row whose latest turn the list has not caught up with yet.
     ['running', 'idle', 'Idle'],
     ['cancelled', 'running', 'Running'],
     ['done', 'queued', 'Queued'],
@@ -105,7 +101,6 @@ describe('conversation status in sidebar rows', () => {
         />,
       );
       if (label === 'Idle') {
-        // Nothing has run, so there is no mark. Its state is still read with the row.
         expect(screen.queryByRole('img')).not.toBeInTheDocument();
         expect(screen.getByText(label)).toHaveClass('sr-only');
         expect(screen.getByRole('link', { name: JOB.title })).toHaveAccessibleDescription(label);
@@ -165,7 +160,6 @@ describe('conversation status in sidebar rows', () => {
   });
 
   it.each([
-    // A finished turn has no mark, so no colour: see "where a row keeps its marks".
     ['cancelled', 'idle', 'Stopped', 'text-status-warning'],
     ['failed', 'failed', 'Failed', 'text-status-error'],
     ['running', 'running', 'Running', 'text-status-info'],
@@ -195,7 +189,6 @@ describe('conversation status in sidebar rows', () => {
       );
       const icon = screen.getByRole('img', { name: label });
       expect(icon.querySelector('svg')).toHaveClass(colour);
-      // Only a running chat pulses, and not for a reader who asked for reduced motion.
       if (label === 'Running') expect(icon).toHaveClass('motion-reduce:animate-none');
       else expect(icon.className).not.toMatch(/animate-/);
     },
@@ -356,13 +349,11 @@ describe('where a row keeps its marks', () => {
   it('draws a stopped run as a small hollow ring and steps its title back', () => {
     const view = render(<TaskRow row={row({ state: 'cancelled' })} {...actions} />);
     const ring = screen.getByRole('img', { name: /^Stopped/ }).firstElementChild!;
-    // Amber like the header's pill, and nothing inside the ring.
     expect(ring).toHaveClass('text-status-warning');
     expect([...ring.children].map((child) => child.tagName)).toEqual(['circle']);
     expect(ring.firstElementChild).not.toHaveAttribute('fill');
     expect(screen.getByRole('link', { name: JOB.title })).toHaveClass('text-muted');
 
-    // Every other row is in the ordinary ink, and so is a stopped one that is open.
     view.rerender(<TaskRow row={row({ state: 'done' })} {...actions} />);
     expect(screen.getByRole('link', { name: JOB.title })).toHaveClass('text-foreground');
     view.rerender(<TaskRow row={row({ state: 'cancelled' })} {...actions} activeKey={OPEN_ROW} />);
@@ -378,55 +369,53 @@ describe('where a row keeps its marks', () => {
 });
 
 describe('sessions waiting for human review', () => {
-  it.each([['question', 'Waiting for your answer']] as const)(
-    'keeps a selected %s marker visible after opening the session',
-    (review, reason) => {
-      mocks.review.mockReturnValue(review);
-      const row = {
-        key: 'conversation-1',
-        job: {
-          ...JOB,
-          state: 'running' as const,
-          conversationState: 'running' as const,
-          threadId: 'thread-1',
-          currentAttemptId: 5,
-        },
-        jobIds: [JOB.id],
-        archived: false,
-        lastActivityAt: null,
-      };
-      const onRead = vi.fn();
-      const props = {
-        row,
-        activeKey: row.key,
-        isUnread: () => true,
-        onRead,
-        archiving: null,
-        pinning: null,
-        deleting: null,
-        onArchive: vi.fn(),
-        onSetPinned: vi.fn(),
-        onDelete: vi.fn(),
-      };
-      const { rerender } = render(<TaskRow {...props} />);
-      const marker = screen.getByRole('status', { name: reason });
-      expect(marker).toBeVisible();
-      expect(marker).toHaveTextContent('Needs review');
-      expect(marker).toHaveAttribute('title', reason);
-      expect(screen.getByRole('link', { name: JOB.title })).toHaveAttribute('aria-current', 'page');
-      expect(screen.queryByLabelText('Unread result')).not.toBeInTheDocument();
+  it('keeps a selected marker visible after opening the session', () => {
+    const reason = 'Waiting for your answer';
+    mocks.review.mockReturnValue(true);
+    const row = {
+      key: 'conversation-1',
+      job: {
+        ...JOB,
+        state: 'running' as const,
+        conversationState: 'running' as const,
+        threadId: 'thread-1',
+        currentAttemptId: 5,
+      },
+      jobIds: [JOB.id],
+      archived: false,
+      lastActivityAt: null,
+    };
+    const onRead = vi.fn();
+    const props = {
+      row,
+      activeKey: row.key,
+      isUnread: () => true,
+      onRead,
+      archiving: null,
+      pinning: null,
+      deleting: null,
+      onArchive: vi.fn(),
+      onSetPinned: vi.fn(),
+      onDelete: vi.fn(),
+    };
+    const { rerender } = render(<TaskRow {...props} />);
+    const marker = screen.getByRole('status', { name: reason });
+    expect(marker).toBeVisible();
+    expect(marker).toHaveTextContent('Needs review');
+    expect(marker).toHaveAttribute('title', reason);
+    expect(screen.getByRole('link', { name: JOB.title })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByLabelText('Unread result')).not.toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole('link', { name: JOB.title }));
-      expect(onRead).toHaveBeenCalledWith(row);
-      rerender(<TaskRow {...props} isUnread={() => false} />);
-      expect(screen.getByRole('status', { name: reason })).toBeVisible();
+    fireEvent.click(screen.getByRole('link', { name: JOB.title }));
+    expect(onRead).toHaveBeenCalledWith(row);
+    rerender(<TaskRow {...props} isUnread={() => false} />);
+    expect(screen.getByRole('status', { name: reason })).toBeVisible();
 
-      mocks.review.mockReturnValue(null);
-      rerender(<TaskRow {...props} isUnread={() => false} />);
-      expect(screen.queryByRole('status', { name: reason })).not.toBeInTheDocument();
-      expect(screen.getByLabelText('Running')).toHaveClass('ui-pulse');
-    },
-  );
+    mocks.review.mockReturnValue(false);
+    rerender(<TaskRow {...props} isUnread={() => false} />);
+    expect(screen.queryByRole('status', { name: reason })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Running')).toHaveClass('ui-pulse');
+  });
 });
 
 describe('conversation links', () => {
@@ -483,9 +472,8 @@ describe('row actions at rest', () => {
   const more = () => screen.getByRole('button', { name: `More actions for ${JOB.title}` });
   const quick = (name: 'Pin task' | 'Unpin task' | 'Archive task') =>
     screen.getByRole('button', { name });
-  // A desktop row's buttons show on hover or focus. Tailwind's `disabled:`
-  // outranks `opacity-0`, so a bare `disabled:opacity-*` would show a disabled
-  // button at rest, drawn over the row's title and time.
+  // Tailwind's `disabled:` outranks `opacity-0`, so a bare `disabled:opacity-*` would show a
+  // disabled button at rest, over the row's title.
   function shownAtRestWhenDisabled(button: HTMLElement): string[] {
     return [...button.classList].filter((name) => name.startsWith('disabled:opacity-'));
   }
@@ -517,15 +505,12 @@ describe('row actions at rest', () => {
     render(<TaskRow row={row} {...actions} />);
     for (const button of [quick('Pin task'), quick('Archive task')]) {
       expect(button).toHaveAttribute('tabindex', '-1');
-      // A press on either does not start a drag of the row.
       expect(button).toHaveAttribute('data-row-action');
       expect(button).toHaveAttribute('title', button.getAttribute('aria-label'));
-      // Neither shows in the narrow drawer or on a touch screen.
       expect(button).toHaveClass('max-md:hidden', '[@media(pointer:coarse)]:hidden');
     }
     expect(more()).not.toHaveAttribute('tabindex');
     expect(more().className).not.toMatch(/hidden/);
-    // The three sit together at the end of the row, outside its link.
     const box = more().parentElement!;
     expect(box).toHaveClass('absolute', 'inset-y-0', 'right-0');
     expect(box).toContainElement(quick('Pin task'));
@@ -543,16 +528,16 @@ describe('row actions at rest', () => {
     fireEvent.click(more());
     fireEvent.click(screen.getByRole('menuitem', { name: 'Pin task' }));
     expect(onSetPinned.mock.calls).toEqual([
-      [row.key, JOB.id, JOB.repo, true],
-      [row.key, JOB.id, JOB.repo, true],
+      [row.key, JOB.id, true],
+      [row.key, JOB.id, true],
     ]);
 
     fireEvent.click(quick('Archive task'));
     fireEvent.click(more());
     fireEvent.click(screen.getByRole('menuitem', { name: 'Archive task' }));
     expect(onArchive.mock.calls).toEqual([
-      [row.key, JOB.id, row.jobIds],
-      [row.key, JOB.id, row.jobIds],
+      [row.key, JOB.id],
+      [row.key, JOB.id],
     ]);
 
     onSetPinned.mockClear();
@@ -561,10 +546,9 @@ describe('row actions at rest', () => {
     fireEvent.click(more());
     fireEvent.click(screen.getByRole('menuitem', { name: 'Unpin task' }));
     expect(onSetPinned.mock.calls).toEqual([
-      [row.key, JOB.id, JOB.repo, false],
-      [row.key, JOB.id, JOB.repo, false],
+      [row.key, JOB.id, false],
+      [row.key, JOB.id, false],
     ]);
-    // A click on a row button opens no menu and deletes nothing.
     fireEvent.click(quick('Unpin task'));
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(onDelete).not.toHaveBeenCalled();
@@ -601,7 +585,6 @@ describe('row actions at rest', () => {
 
   it('keeps More enabled and hidden at rest while the row’s delete is being confirmed', () => {
     render(<TaskRow row={row} {...actions} deleting={row.key} />);
-    // The confirmation is modal, and gives focus back to More.
     expect(more()).toBeEnabled();
     expect(more()).toHaveClass('opacity-0');
     expect(shownAtRestWhenDisabled(more())).toEqual([]);
@@ -650,7 +633,6 @@ describe('a row’s title and time under its buttons', () => {
   ])('keeps %s’s width for the title on hover: the buttons cover the time', (_kind, pinnedAt) => {
     render(<TaskRow row={{ ...row, job: { ...JOB, pinnedAt } }} {...actions} />);
     const link = screen.getByRole('link', { name: JOB.title });
-    // The row reserves no room that hover or focus would take from the title.
     expect(link.className).not.toMatch(/group-(hover|focus-within):pr-/);
     expect(link).toHaveClass('pr-2', 'max-md:pr-12', '[@media(pointer:coarse)]:pr-12');
     // The time and the unread dot are hidden in place, so the title beside
@@ -720,7 +702,6 @@ describe('permanent deletion from a row', () => {
     fireEvent.click(remove);
     expect(onDelete).toHaveBeenCalledWith(row);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-    // The confirmation that opens gives focus back to what held it.
     expect(more()).toHaveFocus();
   });
 
@@ -732,11 +713,9 @@ describe('permanent deletion from a row', () => {
     fireEvent.keyDown(more(), { key: 'ArrowUp' });
     const remove = screen.getByRole('menuitem', { name: 'Permanently delete…' });
     expect(remove).toHaveFocus();
-    // The row reorders on Alt + an arrow; search results move focus on the arrows.
     fireEvent.keyDown(remove, { key: 'ArrowDown' });
     const pin = screen.getByRole('menuitem', { name: 'Pin task' });
     expect(pin).toHaveFocus();
-    // Inside the menu Alt + an arrow moves as the arrow does, wrapping from the first item.
     fireEvent.keyDown(pin, { key: 'ArrowUp', altKey: true });
     expect(onKeyDown).not.toHaveBeenCalled();
     expect(remove).toHaveFocus();
@@ -752,7 +731,6 @@ describe('permanent deletion from a row', () => {
     const rowBox = container.firstElementChild as HTMLElement;
     const content = screen.getByRole('link').firstElementChild as HTMLElement;
     expect(rowBox).toHaveAttribute('aria-busy', 'false');
-    // The content pulses only while the row is busy.
     expect(content).toHaveClass('group-aria-busy:ui-pulse');
     expect(rowBox).toHaveClass('group');
     rerender(<TaskRow row={row} {...actions} archiving={row.key} />);

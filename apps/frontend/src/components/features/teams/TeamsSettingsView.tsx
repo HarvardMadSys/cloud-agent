@@ -145,8 +145,6 @@ function Teams() {
           </SettingsGroup>
         </SettingsSection>
       ) : (
-        // Teams are divided by hairlines; an open one lays its sections out
-        // under its own line, each with the one bordered group it needs.
         <ul
           className="mt-10 divide-y divide-border border-y border-border"
           aria-label={t('teams.listLabel')}
@@ -204,10 +202,8 @@ function CreateTeam({
   const [saving, setSaving] = useState(false);
   const labelId = useId();
   const input = useRef<HTMLInputElement>(null);
-  // The form opens from the page's New team button: typing starts at once.
   useEffect(() => input.current?.focus(), []);
-  // One key per intended team: a retry after a lost response finds the first
-  // create instead of making a second team.
+  // A retry after a lost response finds the first create instead of making a second team.
   const requestKey = useRef(newRequestKey());
 
   return (

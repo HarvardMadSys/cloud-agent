@@ -1,10 +1,5 @@
 'use client';
 
-// The pieces every section of the Usage page is built from: the strip of
-// figures at the top of a group, a load error, the one range control the
-// history and the context insights share, the segmented control, and where
-// focus goes once a list's Show more is gone.
-
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useEffect, useState, type RefObject } from 'react';
 import { useLocale } from '@/components/providers';
@@ -35,10 +30,8 @@ const ERROR_KEY: Partial<Record<string, TranslationKey>> = {
 };
 
 /**
- * What a failed read says, as a key: a card keeps it and `LoadError`
- * translates it as it is shown, so a change of language says it again and
- * reads nothing again. The server's own message is English prose for logs and
- * is never shown.
+ * What a failed read says, as a key translated when shown. The server's own message is English
+ * prose for logs and is never shown.
  */
 export function errorKey(cause: unknown): TranslationKey {
   if (!(cause instanceof APIError)) return 'settings.usage.loadError';
@@ -47,13 +40,11 @@ export function errorKey(cause: unknown): TranslationKey {
   return cause.statusCode === 503 ? 'usage.error.unavailable' : 'settings.usage.loadError';
 }
 
-// A hairline to the right of and under each cell, drawn in the strip's one-pixel
-// gaps. A strip with a background in the gaps would show it as a grey block
-// wherever the last row has fewer cells than columns.
+// Hairlines drawn in the strip's one-pixel gaps: a background there would show as a grey block
+// where the last row has fewer cells.
 const CELL_LINES =
   'shadow-[1px_0_0_0_rgb(var(--ui-border)),0_1px_0_0_rgb(var(--ui-border)),1px_1px_0_0_rgb(var(--ui-border))]';
 
-/** The figures at the top of a group: one row of cells, wrapping to more when narrow. */
 export function StatStrip({ busy, children }: { busy?: boolean; children: React.ReactNode }) {
   return (
     <dl
@@ -105,7 +96,6 @@ export const MORE_ROW =
 /** A list row that takes focus by script only: see `useFocusAdded`. */
 export const LIST_ROW = 'ui-focus-ring -outline-offset-2 bg-surface px-4 py-3';
 
-/** The track and the buttons of a segmented control. */
 export const SEGMENTED = 'inline-flex flex-wrap rounded-[10px] bg-surface-hover p-0.5';
 export function segmentClass(selected: boolean): string {
   return `ui-focus-ring min-h-7 rounded-lg px-2.5 text-[13px] font-medium transition-colors motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11 ${
@@ -113,16 +103,11 @@ export function segmentClass(selected: boolean): string {
   }`;
 }
 
-/** A line of small print under a group. */
 export const FOOTNOTE = 'max-w-2xl text-pretty px-4 text-[13px] leading-5 text-muted';
 
 /**
- * Focus for a list read a page at a time. Its Show more is marked
- * aria-disabled while a page is read, not disabled, so it keeps focus: a
- * browser takes focus from a disabled button. When the last page is read,
- * Show more goes with it, and focus moves to the first row that page added:
- * pass that row's `data-row` to the function returned here. Rows take focus by
- * script only (tabIndex -1). Focus the owner moved elsewhere meanwhile stays.
+ * When the last page is read, Show more goes, and focus moves to the first row that page added:
+ * pass that row's `data-row` to the returned function. Focus the owner moved meanwhile stays.
  */
 export function useFocusAdded(list: RefObject<HTMLElement>) {
   const [added, setAdded] = useState<string | null>(null);
@@ -137,7 +122,6 @@ export function useFocusAdded(list: RefObject<HTMLElement>) {
   return setAdded;
 }
 
-/** A failed read, from `errorKey`, in the language on screen: a row of its group. */
 export function LoadError({ error, onRetry }: { error: TranslationKey; onRetry: () => void }) {
   const { t } = useLocale();
   return (
@@ -159,7 +143,6 @@ export function LoadError({ error, onRetry }: { error: TranslationKey; onRetry: 
   );
 }
 
-/** The one range the history and the context insights read, as a dropdown. */
 export function RangeSelect({
   id,
   value,
@@ -185,10 +168,7 @@ export function RangeSelect({
   );
 }
 
-/**
- * What interval the numbers below cover, in UTC days, as the server resolved
- * it, and, for a chart, what one bar stands for.
- */
+/** What interval the numbers cover, in UTC days, and for a chart what one bar stands for. */
 export function RangeNote({
   period,
   bars = true,

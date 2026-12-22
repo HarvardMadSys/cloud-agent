@@ -1,6 +1,3 @@
-// Stored records for the tests that pin every field of the trajectory steps
-// built from them, and the pin itself.
-
 import {
   buildTrajectoryStepsWhole,
   type StoredEvent,
@@ -11,12 +8,11 @@ import type { AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 
 const START = Date.parse('2026-08-19T10:00:00.000Z');
 
-/** The time a record with this id was stored: one second per id. */
+/** One second per id. */
 export function at(id: number): string {
   return new Date(START + id * 1000).toISOString();
 }
 
-/** A record of job `a`'s first turn and attempt unless `over` says otherwise. */
 export function record(
   id: number,
   event_type: string,
@@ -75,10 +71,8 @@ export function unlabelled(event: AgentThreadEventApi): AgentJobEventApi {
 }
 
 /**
- * Every field of each step, with the fields every step has grouped so a step
- * reads in a few lines. A step's records are pinned by id, and a record that
- * is not one of the stored objects is marked. `order` pins the order in which
- * the step's fields were set.
+ * Every field of each step, with those every step has grouped. Records are pinned by id, and one
+ * that is not a stored object is marked; `order` pins the order in which the fields were set.
  */
 function pin(steps: TrajectoryStep[], stored: StoredEvent[]) {
   return steps.map((step) => {
@@ -119,7 +113,6 @@ function pin(steps: TrajectoryStep[], stored: StoredEvent[]) {
   });
 }
 
-/** The steps `buildTrajectoryStepsWhole` makes of the stored records, pinned field by field. */
 export function pinnedSteps(stored: StoredEvent[], context?: TurnContext) {
   return pin(buildTrajectoryStepsWhole(stored, context), stored);
 }

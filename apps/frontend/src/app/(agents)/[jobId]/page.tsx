@@ -16,10 +16,8 @@ import { useShownTaskOpening } from '@/components/features/agents/taskOpening';
 import { useAgentJob } from '@/components/features/agents/useAgentJob';
 
 export default function AgentJobPage() {
-  // Moving to another turn replaces the address within this mounted
-  // conversation (`showTurn`). Next synchronizes usePathname with that URL;
-  // useParams still describes the original route segment until a full router
-  // navigation happens.
+  // `showTurn` replaces the address within this mounted conversation: usePathname follows it,
+  // while useParams keeps the original segment.
   const pathname = usePathname();
   const jobId = pathname?.split('/').filter(Boolean).at(-1) ?? '';
   const { state } = useAuth();
@@ -29,15 +27,12 @@ export default function AgentJobPage() {
 
 function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) {
   const t = useT();
-  // An address can name an earlier turn of its conversation: a bookmark, a link
-  // copied before a follow-up, or a tab that did not move on. The page shows the
-  // conversation, so it opens the newest turn, keeping the query (`?view=`).
+  // An address can name an earlier turn; the page opens the newest one, keeping the query
+  // (`?view=`).
   const { job, events, threadJobs, history, loading, error, reload } = useAgentJob(jobId, {
     onNewerTurn: showTurn,
   });
   const firstRead = loading && !job;
-  // The task being opened, from the sidebar or after Run, in place of this
-  // page's conversation: see `useShownTaskOpening`.
   const opening = useShownTaskOpening(jobId, !firstRead);
   useDocumentTitle(opening?.title || job?.title || { key: 'pageTitle.chat' });
   useEffect(() => {
@@ -49,9 +44,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
   }, [job, jobId, loading, error, userId]);
   useFoldSidebarWhenSandboxStarts(job);
 
-  // Keep the conversation visible while fetching its next turn: only a task's
-  // first read, or a move to another task, draws the outline. This also
-  // requires keeping the route mounted when submitting a follow-up.
+  // Only a task's first read, or a move to another task, draws the outline.
   if (opening || firstRead) return <TaskOpeningView opening={opening} />;
 
   if (error && (!job || job.id !== jobId)) {
@@ -85,10 +78,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
     );
   }
 
-  // Keyed on the *conversation*, not the turn. The per-turn state this used
-  // to reset by remounting is reset by an effect in JobDetail instead, so
-  // moving to the next turn of a thread no longer throws away the view the
-  // reader is looking at — including which tab they had open.
+  // Keyed on the conversation, so moving to its next turn keeps the open view.
   return (
     <>
       {error && (

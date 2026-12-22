@@ -1,9 +1,3 @@
-// The session: who the HttpOnly cookie says this browser is.
-//
-// Page JavaScript never holds the session token. Sign-in is in
-// `@/lib/api/accounts`; what is left here are the two calls that read or drop
-// the session cookie.
-
 import { agentApiBase } from '@/config/env';
 import { jsonOrThrow, safeFetch } from './client';
 import { expectOk } from './request';
@@ -22,16 +16,11 @@ export interface SessionUserApi {
   email?: string;
   waitlist?: WaitlistEntry;
   agent_access?: AgentAccessApi;
-  /** How the account signs in. */
   identity?: AccountIdentity;
-  /** Whether it holds administration. */
   is_local_admin?: boolean;
 }
 
-/**
- * Who the cookie says we are. A 401 here means "not signed in", not an error.
- * `signal` ends a read that waits too long.
- */
+/** Null when not signed in. `signal` ends a read that waits too long. */
 export async function getSessionUser(signal?: AbortSignal): Promise<SessionUserApi | null> {
   const resp = await safeFetch(`${agentApiBase}/v1/session/me`, {
     credentials: 'include',
@@ -54,11 +43,8 @@ export async function getSessionUser(signal?: AbortSignal): Promise<SessionUserA
 }
 
 /**
- * Drop the session cookie.
- *
- * Only the server's answer ends the session. A request that failed — an outage,
- * a proxy's error page, no network — has left this browser signed in, so it
- * is reported rather than treated as done.
+ * Only the server's answer ends the session: a failed request has left this browser signed in, so
+ * it is reported.
  */
 export async function endSession(): Promise<void> {
   const resp = await safeFetch(`${agentApiBase}/v1/session/logout`, {

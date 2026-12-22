@@ -1,13 +1,8 @@
 'use client';
-// The interface language follows a local account from browser to browser, as
-// HybridInference keeps it with the account (`PUT /user/preferences/locale`)
-// and plans the sync from its `LocaleChoice {owner, stored}`. At sign-in the
-// browser's choice is carried into the account only when it is nobody's
-// stored choice yet, was made signed out or in this same account, and is
-// newer than the account's (the server keeps whichever is newer); otherwise
-// the account's language applies here and the browser records it as that
-// account's. Several accounts on one browser therefore never overwrite each
-// other's language. Choosing another while signed in saves it.
+// The interface language follows an account from browser to browser. At sign-in the browser's
+// choice is carried into the account only when it was made signed out or in this account, is not
+// stored yet, and is newer; otherwise the account's language applies here. Accounts sharing a
+// browser never overwrite each other's.
 import { useEffect, useRef } from 'react';
 import { saveAccountLocale } from '@/lib/api/accountSelf';
 import {
@@ -24,7 +19,7 @@ function newer(mine: string | null, theirs: string | null | undefined): boolean 
   return mine !== null && (!theirs || Date.parse(mine) > Date.parse(theirs));
 }
 
-/** Whether the browser's choice belongs in this account rather than to another. */
+/** Whether the browser's choice belongs in this account rather than another. */
 function carriable(choice: LocaleChoice, accountId: string): boolean {
   return !choice.stored && (choice.owner === '' || choice.owner === accountId);
 }
@@ -32,9 +27,8 @@ function carriable(choice: LocaleChoice, accountId: string): boolean {
 type Identity = { locale?: string | null; locale_chosen_at?: string | null } | undefined;
 
 /**
- * What a sign-in does: apply the account's language (`apply`), save the
- * browser's into the account (`save`, with its time when it is carried), or
- * leave both alone.
+ * What a sign-in does: apply the account's language, save the browser's (with its time when
+ * carried), or leave both alone.
  */
 function planSignIn(
   accountId: string,
@@ -47,17 +41,14 @@ function planSignIn(
   const mine = choice.chosenAt !== null && carriable(choice, accountId);
   const carry = mine && newer(choice.chosenAt, keptAt) && locale !== kept;
   if (kept && isLocale(kept) && !carry) return { apply: { locale: kept, chosenAt: keptAt } };
-  // Nothing of this account's to apply: keep its language unset rather than
-  // give it a choice another account on this browser made.
+  // The browser's choice is another account's: leave this account's unset.
   if (choice.chosenAt !== null && !mine) return null;
   return { save: carry ? choice.chosenAt : null };
 }
 
 export function AccountLocaleSync() {
   const { state } = useAuth();
-  // The language this browser asked for, not the one on screen: the two differ
-  // while a dictionary loads, and a sign-in then must neither miss the choice
-  // nor let the load land on top of the account's own language.
+  // The language asked for, not the one on screen: they differ while a dictionary loads.
   const { requestedLocale: locale, setLocale } = useLocale();
   const user = state.user;
   const applied = useRef<string | null>(null);
@@ -75,13 +66,11 @@ export function AccountLocaleSync() {
       if (plan === null) return;
       if ('apply' in plan) {
         if (plan.apply.locale !== locale) setLocale(plan.apply.locale);
-        // This browser now shows the account's own choice, made when it says.
         markLocaleChoice({ chosenAt: plan.apply.chosenAt, owner: user.id, stored: true });
         return;
       }
       chosenAt = plan.save;
     } else if (saved.current !== locale) {
-      // A change made while signed in is this account's own choice.
       chosenAt = readLocaleChoice().chosenAt;
       markLocaleChoice({ owner: user.id, stored: false });
     }

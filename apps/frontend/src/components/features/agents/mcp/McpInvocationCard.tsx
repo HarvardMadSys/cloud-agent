@@ -3,7 +3,6 @@
 import type { McpCapabilityKind, McpInvocationApi } from '@/lib/api/mcp';
 import { useNow } from '@/lib/useNow';
 
-/** What a held call does to its capability, as the card's sentence puts it. */
 const INVOCATION_VERBS: Record<McpCapabilityKind, string> = {
   tool: 'call',
   prompt: 'use the prompt',
@@ -11,12 +10,10 @@ const INVOCATION_VERBS: Record<McpCapabilityKind, string> = {
   resource_template: 'read',
 };
 
-/** The name a held call's server goes by on its card. */
 function connectionName(invocation: McpInvocationApi): string {
   return invocation.connection_label ?? `Connection ${invocation.connection_id}`;
 }
 
-/** What the held call does, in the sentence its card and notices use. */
 function invocationAction(invocation: McpInvocationApi): string {
   const kind = invocation.capability_kind;
   // Own entries only: a kind of `__proto__` must not find Object.prototype's.
@@ -25,10 +22,8 @@ function invocationAction(invocation: McpInvocationApi): string {
 }
 
 /**
- * The server's own hints about a capability, phrased for the person deciding.
- *
- * Only hints the server stated are shown: the protocol's defaults would label
- * every unannotated tool destructive, which says nothing about the tool.
+ * Only hints the server stated: the protocol's defaults would label every unannotated tool
+ * destructive.
  */
 function capabilityHints(annotations: Record<string, unknown>): string[] {
   const hints: string[] = [];
@@ -47,20 +42,17 @@ const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 
-/** A short duration: `45 s`, `4 min`, `2 h`. */
 function duration(ms: number, round: (value: number) => number): string {
   if (ms < MINUTE) return `${Math.max(1, round(ms / SECOND))} s`;
   if (ms < HOUR) return `${round(ms / MINUTE)} min`;
   return `${round(ms / HOUR)} h`;
 }
 
-/** The reader's local date and time for a hover title, or the raw value. */
 function localTime(iso: string): string {
   const time = Date.parse(iso);
   return Number.isFinite(time) ? new Date(time).toLocaleString() : iso;
 }
 
-/** When a held call was made and how long it has left, kept current while it waits. */
 function HeldCallTiming({
   createdAt,
   expiresAt,
@@ -97,7 +89,7 @@ function HeldCallTiming({
   );
 }
 
-/** What the server says the held capability is, and its hints. Untrusted text. */
+/** What the server says the held capability is. Untrusted text. */
 function HeldCapabilityDetails({ invocation }: { invocation: McpInvocationApi }) {
   const annotations = invocation.capability_annotations ?? {};
   const title = typeof annotations.title === 'string' ? annotations.title.trim() : '';
@@ -121,7 +113,6 @@ function HeldCapabilityDetails({ invocation }: { invocation: McpInvocationApi })
   );
 }
 
-/** The arguments a held call would be sent with, or why there are none to show. */
 function HeldCallArguments({ invocation }: { invocation: McpInvocationApi }) {
   const { arguments: args } = invocation;
   return (
@@ -142,7 +133,6 @@ function HeldCallArguments({ invocation }: { invocation: McpInvocationApi }) {
   );
 }
 
-/** The same decision details in a conversation and the owner's inbox. */
 export function McpInvocationCard({
   invocation,
   busy,

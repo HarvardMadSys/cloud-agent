@@ -1,10 +1,7 @@
 'use client';
 
-// What the turns stored, each item once, by category: an estimate from
-// characters. CLI system prompts and tool definitions are never stored, so no
-// category stands for them. It is not billed usage: the tokens and cache the
-// providers reported are the history's, above, and each conversation's own
-// cost and cache hit are in its row.
+// What the turns stored, each item once, by category: an estimate from characters, not billed
+// usage. CLI system prompts and tool definitions are never stored.
 
 import { useLocale } from '@/components/providers';
 import type { ContextComposition } from '@/lib/api/ownerUsage';
@@ -81,7 +78,6 @@ export function Bar({ parts, label }: { parts: CompositionSlice[]; label: string
   );
 }
 
-/** Every recorded category, its estimated tokens and its share. */
 function Legend({ parts }: { parts: CompositionSlice[] }) {
   const { t } = useLocale();
   return (

@@ -1,9 +1,6 @@
 // @vitest-environment jsdom
-//
-// A growing Markdown text is parsed a block at a time (markdownBlocks.ts). It
-// must render exactly what parsing the whole text renders, wherever the stream
-// stops: at every prefix of each sample, one character at a time and in larger
-// pieces, against a fresh react-markdown render of that prefix.
+// A growing Markdown text is parsed a block at a time (markdownBlocks.ts). It must render exactly
+// what parsing the whole text renders, wherever the stream stops.
 
 import { StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -282,7 +279,6 @@ afterEach(() => {
   reference.remove();
 });
 
-/** What parsing the whole text renders: one react-markdown over all of it. */
 function renderWhole(text: string): string {
   flushSync(() =>
     referenceRoot.render(<ReactMarkdown {...markdownOptions(false)}>{text}</ReactMarkdown>),
@@ -290,21 +286,18 @@ function renderWhole(text: string): string {
   return reference.innerHTML;
 }
 
-/** The streamed component, kept mounted, updated to `text`. */
 function renderStreamed(text: string, strict: boolean): string {
   const markdown = <Markdown text={text} />;
   flushSync(() => root.render(strict ? <StrictMode>{markdown}</StrictMode> : markdown));
   return (host.firstElementChild as HTMLElement).innerHTML;
 }
 
-/** Freeze `value` and everything it holds. */
 function deepFreeze(value: unknown) {
   if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return;
   Object.freeze(value);
   for (const child of Object.values(value)) deepFreeze(child);
 }
 
-/** What `block` renders from its tree, or from its text, under StrictMode (which renders twice). */
 function renderBlock(block: MarkdownBlock, workspaceLinks: boolean, fromTree = true): string {
   const options = markdownOptions(workspaceLinks);
   if (fromTree) options.remarkPlugins = blockPlugins(block);
@@ -343,8 +336,6 @@ describe('a streamed answer renders what its whole text renders', () => {
     for (const sample of Object.values(SAMPLES)) {
       root.unmount();
       root = createRoot(host);
-      // Every prefix is checked one character at a time above; here what
-      // matters is mounting with half the text, then growing from there.
       const half = Math.floor(sample.length / 2);
       for (let end = half; ; end = Math.min(end + 7, sample.length)) {
         const prefix = sample.slice(0, end);
@@ -422,8 +413,6 @@ describe('what is parsed again', () => {
       outline = outlineMarkdown(outline, text);
     }
     expect(answer.length).toBeGreaterThan(5000);
-    // The text after the last settled boundary is the block being written and
-    // at most the one before it, not the answer so far.
     expect(longest).toBeLessThan(400);
   });
 
@@ -445,7 +434,6 @@ describe('what is parsed again', () => {
   });
 
   it('settles nothing behind a line that could still continue the block before it', () => {
-    // `1` could still grow into `1. b`, an item of the list above it.
     const listed = outlineMarkdown(outlineMarkdown(null, '1. a'), '1. a\n\n1');
     expect(listed.settledBlocks).toBe(0);
     // Without a blank line, the next line decides what this one is.

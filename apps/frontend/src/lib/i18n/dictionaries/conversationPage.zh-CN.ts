@@ -1,7 +1,3 @@
-// The Chinese for `./conversationPage.ts`. Only `./zh-CN.ts` imports it,
-// through `./conversationActivity.zh-CN.ts`, so only readers of Chinese
-// download it.
-
 import type { conversationPageEn } from './conversationPage';
 
 export const conversationPageZhCN: Record<keyof typeof conversationPageEn, string> = {
@@ -9,8 +5,6 @@ export const conversationPageZhCN: Record<keyof typeof conversationPageEn, strin
   'conversationPage.activity': 'Agent 活动',
   'conversationPage.usage': '用量',
   'conversationPage.runUsage': '本次运行用量',
-  'conversationPage.modelCalls.one': '{count} 次模型调用',
-  'conversationPage.modelCalls.other': '{count} 次模型调用',
   'conversationPage.inputTokens': '输入 {count} Token',
   'conversationPage.outputTokens': '输出 {count} Token',
   'conversationPage.reportedByAgent': '由 Agent 上报。',

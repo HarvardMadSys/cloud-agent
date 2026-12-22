@@ -9,8 +9,6 @@ describe('changeCountLabel', () => {
     expect(changeCountLabel(999, 'zh-Hans')).toBe('999');
   });
 
-  // A workspace whose Git lists generated files can count thousands: the badge
-  // says about how many and that there are more, and its tooltip the number.
   it('rounds thousands down to two figures, with a plus when it rounded something off', () => {
     expect(changeCountLabel(2464, 'en')).toBe('2.4K+');
     expect(changeCountLabel(1000, 'en')).toBe('1K');

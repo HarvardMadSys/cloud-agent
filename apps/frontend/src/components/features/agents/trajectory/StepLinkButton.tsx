@@ -6,10 +6,7 @@ import { copyText } from './StepDetailParts';
 import { stepLink } from './trajectoryNavigation';
 import type { TrajectoryStep } from './trajectorySteps';
 
-/**
- * Copies this page's address with the step's fragment. Opening it selects the
- * step in the Trajectory tab, after the page has moved on to a newer run too.
- */
+/** Copies this page's address with the step's fragment. */
 export function StepLinkButton({ step }: { step: TrajectoryStep }) {
   const t = useT();
   const label = t('stepDetails.copyLink');

@@ -54,7 +54,6 @@ function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
     runtimes: ['claude-code'],
     github_connected: false,
     github_install_url: '/agents/integrations',
-    // Unless a test offers them, this deployment offers no model connections.
     model_connections_enabled: false,
     ...overrides,
   });
@@ -105,7 +104,6 @@ describe('GettingStarted', () => {
 
     const section = await screen.findByRole('region', { name: 'Getting started' });
     expect(section).toHaveTextContent('0/3');
-    // One step at a time: the later ones are not listed yet.
     expect(screen.queryByText('Grant a repository')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Connect GitHub' }));
     fireEvent.click(screen.getByRole('button', { name: 'Continue to GitHub' }));
@@ -114,12 +112,9 @@ describe('GettingStarted', () => {
       expect(leaveFor).toHaveBeenCalledWith('https://github.test/login/oauth/authorize'),
     );
     expect(githubAccessUrl).toHaveBeenCalledWith('connect');
-    // Back to the new-task page, where the next step is.
     expect(JSON.parse(sessionStorage.getItem('agents.github.return')!).value).toBe('/');
   });
 
-  // GitHub's page names the App and asks to act on the owner's behalf. The
-  // step says first what that allows, and only its own button goes there.
   it('opens a GitHub step in place, saying what it allows, before anything leaves', async () => {
     newcomer();
     vi.mocked(githubAccessUrl).mockResolvedValue('https://github.test/login/oauth/authorize');
@@ -144,7 +139,6 @@ describe('GettingStarted', () => {
       within(panel!).getByRole('button', { name: 'Continue to GitHub' }),
     ).toHaveAccessibleDescription(about);
 
-    // Pressed again, it closes, still without going anywhere.
     fireEvent.click(step);
     expect(step).toHaveAttribute('aria-expanded', 'false');
     expect(step).not.toHaveAttribute('aria-controls');
@@ -217,7 +211,6 @@ describe('GettingStarted', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Connect GitHub' }));
     expect(screen.getByRole('button', { name: 'Continue to GitHub' })).toBeInTheDocument();
 
-    // Back from GitHub, connected: the repository is next, and starts closed.
     vi.mocked(getAgentConfig).mockResolvedValue(config({ github_connected: true }));
     nav.pathname = '/connected';
     view.rerender(
@@ -287,10 +280,7 @@ describe('GettingStarted', () => {
     expect(screen.queryByText('Run your first task')).not.toBeInTheDocument();
   });
 
-  it.each([
-    // A connection of theirs could run once enabled: they have one already.
-    [1, 'Enable your model connection'],
-  ])(
+  it.each([[1, 'Enable your model connection']])(
     'with %i runnable disabled connections, says "%s" and goes to model connections',
     async (disabled, label) => {
       newcomer({
@@ -354,7 +344,6 @@ describe('GettingStarted', () => {
 
     sidebar();
 
-    // The model step is behind them: the next one is GitHub.
     expect(await screen.findByRole('region', { name: 'Getting started' })).toHaveTextContent('1/4');
     expect(screen.queryByRole('link', { name: 'Connect a model' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Connect GitHub' })).toBeInTheDocument();
@@ -398,7 +387,6 @@ describe('GettingStarted', () => {
     sidebar();
     await waitFor(() => expect(listAgentConversations).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole('region', { name: 'Getting started' })).not.toBeInTheDocument();
-    // The note is for the moment of skipping, not for every visit after it.
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
@@ -439,7 +427,6 @@ describe('GettingStarted', () => {
     } finally {
       vi.useRealTimers();
     }
-    // Only the note has gone: the row is still put away.
     expect(screen.queryByRole('region', { name: 'Getting started' })).not.toBeInTheDocument();
   });
 

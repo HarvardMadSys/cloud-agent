@@ -1,45 +1,10 @@
-// How a turn's event stream waits before it reconnects, and what it reports
-// when the server refuses it. Each wait is drawn at random below a ceiling
-// (`reconnectDelay`), so every test here says where in its range the draw falls.
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as client from '../client';
 import { StreamRefusedError } from '../reconnect';
 import { drawReconnectsAt } from '../reconnectTestSupport';
 import { streamAgentJob } from './events';
-
-function sseResponse(chunks: string[]): Response {
-  const encoder = new TextEncoder();
-  let index = 0;
-  const stream = new ReadableStream<Uint8Array>({
-    pull(controller) {
-      if (index >= chunks.length) {
-        controller.close();
-        return;
-      }
-      controller.enqueue(encoder.encode(chunks[index++]));
-    },
-  });
-  return new Response(stream, {
-    status: 200,
-    headers: { 'Content-Type': 'text/event-stream' },
-  });
-}
-
-function frame(id: number, eventType: string, payload: Record<string, unknown>): string {
-  const data = JSON.stringify({
-    id,
-    attempt_id: 1,
-    seq: id,
-    event_type: eventType,
-    payload,
-    created_at: null,
-  });
-  return `id: ${id}\nevent: ${eventType}\ndata: ${data}\n\n`;
-}
-
-const FINISHED = 'event: job_finished\ndata: {"state":"succeeded","published_pr_url":"u"}\n\n';
+import { FINISHED, frame, sseResponse } from '../responseTestSupport';
 
 let fetchWithAuth: ReturnType<typeof vi.spyOn>;
 
@@ -52,7 +17,6 @@ afterEach(() => {
 });
 
 describe('streamAgentJob with every wait at its ceiling', () => {
-  // The fixed schedule these tests were written for.
   beforeEach(() => drawReconnectsAt(1));
 
   it.each(['EOF', 'read error'])(
@@ -104,7 +68,7 @@ describe('streamAgentJob with every wait at its ceiling', () => {
         await vi.advanceTimersByTimeAsync(5_000);
         expect(fetchWithAuth).toHaveBeenCalledTimes(delays.length + 1);
         for (const request of fetchWithAuth.mock.calls) {
-          expect(request[1]).toBe('/v1/agent/jobs/ajob_1/stream?after=42');
+          expect(request[0]).toBe('/v1/agent/jobs/ajob_1/stream?after=42');
         }
         expect(responses.every((response) => !response.body?.locked)).toBe(true);
         if (end === 'read error') {
@@ -150,7 +114,7 @@ describe('streamAgentJob with every wait at its ceiling', () => {
       await vi.advanceTimersByTimeAsync(1);
       await expect(stream).resolves.toBeUndefined();
 
-      expect(fetchWithAuth.mock.calls.map((request: unknown[]) => request[1])).toEqual([
+      expect(fetchWithAuth.mock.calls.map((request: unknown[]) => request[0])).toEqual([
         '/v1/agent/jobs/ajob_1/stream?after=10',
         '/v1/agent/jobs/ajob_1/stream?after=10',
         '/v1/agent/jobs/ajob_1/stream?after=10',
@@ -169,7 +133,6 @@ describe('streamAgentJob reconnecting', () => {
   it('draws each wait at random below its ceiling, the first after a drop included', async () => {
     vi.useFakeTimers();
     try {
-      // Half of each ceiling: 50 ms where the first wait used to be 100 ms.
       drawReconnectsAt(0);
       fetchWithAuth.mockImplementation(async () => sseResponse([]));
       const controller = new AbortController();

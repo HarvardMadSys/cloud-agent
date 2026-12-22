@@ -1,9 +1,7 @@
 'use client';
 
-// Parts of the Context Browser (`dashboard/ContextBrowser.tsx`): the provider's
-// input, the CLI's own account, and the reconstructed items. None of it is
-// called the live window. Each stored item opens its trajectory step, or its
-// turn, and expands into the text the platform stored.
+// Parts of the Context Browser (`dashboard/ContextBrowser.tsx`): the provider's input, the CLI's
+// own account and the reconstructed items. None of it is called the live window.
 
 import { useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
@@ -16,7 +14,7 @@ import {
   type ReconstructedCompositionApi,
   type RequestCompositionApi,
 } from '@/lib/api/agents';
-import type { TranslationKey } from '@/lib/i18n/translate';
+import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
 import type { OpenPoint, OpenTurn } from './ContextSections';
 import { ForkParentLink } from '../fork/ForkParent';
@@ -27,7 +25,6 @@ import {
   categoryLabel,
   type EntryOrder,
   nativeCategories,
-  nativeState,
   withPage,
   type BarSegment,
 } from './requestPresent';
@@ -57,7 +54,6 @@ function Bar({ segments, label }: { segments: BarSegment[]; label: string }) {
   );
 }
 
-/** The request's input as the provider reported it, and how it was billed. */
 export function ProviderInput({ request }: { request: ContextPointApi }) {
   const { t } = useLocale();
   return (
@@ -78,11 +74,19 @@ export function ProviderInput({ request }: { request: ContextPointApi }) {
 
 export function NativeSection({ composition }: { composition: RequestCompositionApi }) {
   const { t } = useLocale();
-  const state = nativeState(composition);
+  const { native: snapshot, native_status: status } = composition;
   let body: React.ReactNode;
-  if (state.kind === 'not_collected' || state.kind === 'not_settled' || state.kind === 'pending')
-    body = <Note>{t(`contextRequest.native.${state.kind}`)}</Note>;
-  else if (state.kind === 'not_offered')
+  if (snapshot?.status === 'ok')
+    body = (
+      <NativeSnapshot
+        snapshot={snapshot}
+        turn={composition.request.turn_no}
+        relation={composition.native_relation}
+      />
+    );
+  else if (status === 'not_collected' || status === 'not_settled' || status === 'pending')
+    body = <Note>{t(`contextRequest.native.${status}`)}</Note>;
+  else if (status === 'not_offered')
     body = (
       <Note>
         {composition.runtime === 'pi'
@@ -90,16 +94,8 @@ export function NativeSection({ composition }: { composition: RequestComposition
           : t('contextRequest.native.not_offered', { runtime: composition.runtime ?? '—' })}
       </Note>
     );
-  else if (state.kind === 'failed')
-    body = <Note>{t('contextRequest.native.failed', { status: state.status })}</Note>;
   else
-    body = (
-      <NativeSnapshot
-        snapshot={state.snapshot}
-        turn={composition.request.turn_no}
-        relation={composition.native_relation}
-      />
-    );
+    body = <Note>{t('contextRequest.native.failed', { status: snapshot?.status ?? status })}</Note>;
   return (
     <div className="mt-4">
       <h4 className="text-xs font-semibold text-foreground">{t('contextRequest.native')}</h4>
@@ -110,7 +106,7 @@ export function NativeSection({ composition }: { composition: RequestComposition
 
 /** When the read was made relative to this request; it is never live occupancy. */
 function readNote(
-  t: ReturnType<typeof useLocale>['t'],
+  t: Translator,
   turn: number,
   relation: RequestCompositionApi['native_relation'],
 ): string {
@@ -189,7 +185,6 @@ function CategoryRow({ name, value }: { name: string; value: string }) {
   );
 }
 
-/** The CLI's named sources: files, tools, skills, messages; largest first. */
 function NativeEntries({ snapshot }: { snapshot: NativeSnapshotApi }) {
   const { t } = useLocale();
   const entries = snapshot.entries ?? [];
@@ -223,7 +218,6 @@ function NativeEntries({ snapshot }: { snapshot: NativeSnapshotApi }) {
   );
 }
 
-/** Search the listed entries' names and previews, and choose their order. */
 export function EntryControls({
   query,
   onQuery,
@@ -249,11 +243,7 @@ export function EntryControls({
       <div role="group" aria-label={t('contextRequest.order')} className="flex gap-1">
         {(['largest', 'transcript'] as const).map((value) => (
           <FilterChip key={value} active={order === value} onClick={() => onOrder(value)}>
-            {t(
-              value === 'largest'
-                ? 'contextRequest.order.largest'
-                : 'contextRequest.order.transcript',
-            )}
+            {t(`contextRequest.order.${value}`)}
           </FilterChip>
         ))}
       </div>
@@ -261,7 +251,6 @@ export function EntryControls({
   );
 }
 
-/** Where the items start; the browser's notes say what a compaction can keep. */
 export function BoundaryNote({ rebuilt }: { rebuilt: ReconstructedCompositionApi }) {
   const { t } = useLocale();
   const boundary = rebuilt.boundary;
@@ -368,18 +357,18 @@ export function EntryRow({
   );
 }
 
-/** The stored text of one item, a window at a time. */
 function EntryContent({ jobId, eventId }: { jobId: string; eventId: number }) {
   const { t, locale } = useLocale();
   const [pages, setPages] = useState<EventContentApi[]>([]);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
-  // A window that did not continue the text: not joined, and said so.
+  // The last window read did not continue the text, so it was not joined.
   const [gap, setGap] = useState(false);
-  // Only the newest read answers: the item is read again when the page
-  // refreshes with another of the task's runs as its job.
+  // Only the newest read answers: the item is read again when the page refreshes with another of
+  // the task's runs as its job.
   const reads = useRef(0);
-  const next = pages.length === 0 ? 0 : pages[pages.length - 1].next_offset;
+  const last = pages.at(-1);
+  const next = last ? last.next_offset : 0;
   const load = (offset: number) => {
     const read = ++reads.current;
     setLoading(true);
@@ -389,11 +378,7 @@ function EntryContent({ jobId, eventId }: { jobId: string; eventId: number }) {
       (page) => {
         if (read !== reads.current) return;
         setLoading(false);
-        if (!page) {
-          setFailed(true);
-          return;
-        }
-        // Only the newest read answers, so `pages` is still what it asked after.
+        if (!page) return setFailed(true);
         const joined = withPage(pages, page);
         if (joined === pages) setGap(true);
         else setPages(joined);
@@ -412,7 +397,6 @@ function EntryContent({ jobId, eventId }: { jobId: string; eventId: number }) {
   }, [jobId, eventId]);
   if (failed) return <Note>{t('contextRequest.error')}</Note>;
   const text = pages.map((page) => page.text).join('');
-  const last = pages[pages.length - 1];
   return (
     <div className="mt-1">
       <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded border border-border bg-surface-muted p-2 font-mono text-[12px] text-foreground">
@@ -429,7 +413,7 @@ function EntryContent({ jobId, eventId }: { jobId: string; eventId: number }) {
       ) : null}
       {gap ? <Note>{t('contextRequest.entry.gap')}</Note> : null}
       {loading ? <Note>{t('contextRequest.entry.loading')}</Note> : null}
-      {!loading && next !== null && pages.length > 0 ? (
+      {!loading && last && next !== null ? (
         <button
           type="button"
           onClick={() => load(next)}

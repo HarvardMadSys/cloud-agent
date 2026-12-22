@@ -1,31 +1,9 @@
-import { config } from '@/config/env';
+import { getJsonOrNull } from '../request';
 
-import { fetchWithAuth, jsonOrThrow } from '../client';
-
-const API_BASE = config.apiBase;
-
-// One conversation's Context view, as GET /v1/agent/jobs/{id}/thread/context
-// returns it. Every number keeps its kind: a request's prompt size is what the
-// CLI relayed from the provider for that request, the latest one is the latest
-// *observed* context (never the live window), a window and its share exist only
-// when the CLI reported one, and the composition is an estimate of stored text.
+// A request's prompt size is what the CLI relayed from the provider; a composition is an estimate
+// of stored text.
 
 export type ContextSupport = 'reported' | 'partly_reported' | 'not_reported';
-
-export interface RuntimeContextCapabilityApi {
-  runtime: string;
-  turns: number;
-  request_usage: ContextSupport;
-  subagent_split: 'reported' | 'not_applicable' | 'not_reported';
-  compaction_events: ContextSupport;
-  compaction_sizes: ContextSupport;
-  context_window: ContextSupport;
-  window_reported_turns: number;
-  /** The CLI's own account of a request, read without holding the conversation. */
-  native_composition: ContextSupport | 'names_only';
-  snapshot_turns: number;
-  live_occupancy: 'not_collected';
-}
 
 export interface ContextPointApi {
   index: number;
@@ -46,37 +24,18 @@ export interface ContextPointApi {
   after_compaction: boolean;
   /** Recorded content before this request by `category_keys` (estimate); null when not kept. */
   categories?: number[] | null;
-  /** Event-derived step time inside its attempt, ms. */
   step_ms?: number | null;
-  /** The provider's response id where the CLI reported it (Claude Code). */
-  usage_id?: string | null;
 }
 
 export interface LatestContextApi {
   point: ContextPointApi;
-  window_share: number | null;
   compacted_after: boolean;
   turn_active: boolean;
 }
 
 export interface ContextTurnApi {
-  job_id: string;
-  turn_no: number;
-  created_at: string | null;
-  runtime: string | null;
-  model: string | null;
   state: string | null;
-  copied: boolean;
-  attempts: number;
   requests: number;
-  subagent_requests: number;
-  first_prompt_tokens: number | null;
-  last_prompt_tokens: number | null;
-  peak_prompt_tokens: number | null;
-  change_tokens: number | null;
-  compactions: number;
-  context_window: number | null;
-  first_index: number | null;
 }
 
 export interface ContextCompactionApi {
@@ -95,24 +54,10 @@ export interface ContextCompactionApi {
   observed_after: number | null;
 }
 
-export interface ContextChangeApi {
-  direction: 'growth' | 'drop';
-  delta_tokens: number;
-  from_index: number;
-  to_index: number;
-  compaction_between: boolean;
-}
-
 interface ContextCoverageApi {
-  turns: number;
-  attempts: number;
   attempts_observed: number;
   main_requests: number;
   subagent_requests: number;
-  compactions: number;
-  compactions_unknown_outcome: number;
-  points_omitted: number;
-  unparsed_raw: number;
 }
 
 export type ContextEventKind = 'injection' | 'compaction' | 'prune' | 'model_switch' | 'mode';
@@ -125,9 +70,8 @@ export const CONTEXT_EVENT_KINDS: readonly ContextEventKind[] = [
 ];
 
 /**
- * One context event, with only the sizes its record carries: a compaction's
- * sizes as the CLI reported them (`tokens_basis` `cli`), an injection's as an
- * estimate from its characters (`estimate`), nothing otherwise.
+ * A compaction's sizes are the CLI's (`tokens_basis` `cli`), an injection's an estimate from its
+ * characters.
  */
 export interface ContextEventApi {
   kind: ContextEventKind;
@@ -163,31 +107,16 @@ export interface EventCapabilityApi {
 
 /** The conversation's tokens two ways, never added together. */
 export interface SessionTokensApi {
-  basis: string;
   recorded: { key: string; tokens: number; items: number }[];
   recorded_total: number;
   not_recorded: string[];
   turns_read: number;
   turns: number;
   truncated: boolean;
-  provider: {
-    requests: number;
-    input_tokens: number;
-    cache_read_tokens: number;
-    cache_write_tokens: number;
-    output_tokens: number;
-    output_unreported: number;
-    subagent_requests: number;
-    subagent_input_tokens: number;
-    subagent_output_tokens: number;
-    cache_hit: number | null;
-  };
-  reported_by: string;
 }
 
 export type TimingKind = 'reasoning' | 'text' | 'toolarg' | 'tools' | 'unsplit';
 
-/** Where the executions' time went (GET …/thread/context/timing). */
 export interface ThreadTimingApi {
   active_ms: number;
   totals: Record<TimingKind, number>;
@@ -199,66 +128,44 @@ export interface ThreadTimingApi {
   segments_merged: boolean;
 }
 
-/** The items requests carried, keyed by stored event (GET …/thread/context/dna). */
 export interface DnaBandsApi {
-  basis: string;
   requests: {
     index: number;
-    event_id: number;
     items: [string, string, number][];
-    folded_items: number;
     folded_tokens: number;
   }[];
-  events_capped: boolean;
 }
 
 export interface ThreadContextApi {
-  thread_id: string;
   generated_at: string;
-  capabilities: RuntimeContextCapabilityApi[];
   latest: LatestContextApi | null;
   peak: ContextPointApi | null;
   turns: ContextTurnApi[];
   requests: ContextPointApi[];
   compactions: ContextCompactionApi[];
-  largest_changes: ContextChangeApi[];
   coverage: ContextCoverageApi;
-  /** Order of every point's `categories`. */
   category_keys: string[];
   tokens: SessionTokensApi | null;
   events: ContextEventApi[];
-  /** Every kind's count, zero included. */
   event_counts: Record<ContextEventKind, number>;
   events_omitted: number;
   event_capabilities: EventCapabilityApi[];
 }
 
-/** The Context view of the caller's conversation holding ``jobId``; null when absent. */
-export async function getAgentThreadContext(
+/** Null when the conversation is not the caller's. */
+export function getAgentThreadContext(
   jobId: string,
   signal?: AbortSignal,
 ): Promise<ThreadContextApi | null> {
-  const resp = await fetchWithAuth(
-    API_BASE,
-    `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/context`,
-    { signal, cache: 'no-store' },
-  );
-  if (resp.status === 404) return null;
-  return jsonOrThrow<ThreadContextApi>(resp);
+  return getJsonOrNull(`/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/context`, signal);
 }
-
-// One request's composition, as GET .../thread/context/requests/{event_id}
-// returns it: the provider's reported input, the CLI's own snapshot when one
-// was taken, and stored content reconstructed in transcript order.
 
 export interface NativeSnapshotCategoryApi {
   key: string;
   tokens: number | null;
-  chars?: number;
   entries?: number;
-  /** False: the CLI does not expose this category; its size is unknown. */
+  /** False: the CLI does not expose this category, so its size is unknown. */
   exposed: boolean;
-  labels?: string[];
 }
 
 export interface NativeSnapshotEntryApi {
@@ -266,31 +173,16 @@ export interface NativeSnapshotEntryApi {
   label: string;
   source?: string;
   tokens: number | null;
-  chars?: number;
-  token_basis?: string;
   preview?: string;
-  deferred?: boolean;
-  pruned?: boolean;
-  synthetic?: boolean;
-  is_error?: boolean;
 }
 
 export interface NativeSnapshotApi {
-  v: number;
-  source: string;
   status: string;
-  detail?: string;
   /** `names_only`: named, never sized; otherwise an estimate from text. */
   token_basis?: string;
-  /** `turn_start`: read as the turn started, for its first request. */
-  observed?: string;
-  total_tokens?: number | null;
-  context_window?: number | null;
   categories?: NativeSnapshotCategoryApi[];
   entries?: NativeSnapshotEntryApi[];
-  entries_total?: number;
   entries_omitted?: number;
-  excluded?: Record<string, number>;
   mcp_servers?: { name: string; status: string | null }[];
 }
 
@@ -300,7 +192,6 @@ export interface CompositionEntryApi {
   event_id: number | null;
   job_id: string;
   turn_no: number;
-  chars: number;
   tokens: number;
   truncated: boolean;
   preview: string;
@@ -315,55 +206,37 @@ export interface CompositionCategoryApi {
 }
 
 export interface ReconstructedCompositionApi {
-  basis: 'stored_events_transcript_order';
-  token_basis: string;
   categories: CompositionCategoryApi[];
   entries: CompositionEntryApi[];
-  entries_total: number;
   entries_omitted: number;
-  estimated_tokens: number;
   boundary: {
-    job_id: string;
     turn_no: number;
-    seq: number;
-    event_id: number | null;
-    source: string;
     may_preserve_recent: boolean;
   } | null;
-  excluded: Record<string, { entries: number; chars: number }>;
+  excluded: Record<string, { entries: number }>;
   copied_turns: number;
   events_capped: boolean;
 }
 
 /**
- * What the request's attempt sent ahead of the conversation, as the member's
- * request meter measured it: the system prompt and each tool schema, by size
- * only (estimates). Absent when the meter measured none, as for a CLI on its
- * vendor's own host.
+ * What the request's attempt sent ahead of the conversation, by size only (estimates); absent when
+ * the meter measured none.
  */
 export interface MeasuredPrefixApi {
-  source: 'member_request_meter';
-  token_basis: string;
-  event_id: number | null;
-  protocol: string | null;
-  mode: string | null;
   system_chars: number;
   system_tokens: number;
   system_parts: number;
   tool_count: number;
-  tool_chars: number;
   tool_tokens: number;
-  /** The largest tool schemas, by name. */
-  tools: { label: string; chars: number; tokens: number }[];
+  tools: { label: string; tokens: number }[];
   tools_omitted: number;
-  /** Other prefixes the attempt's requests sent: delegated agents', a title's. */
+  /** Prefixes of the attempt's other requests: delegated agents', a title's. */
   other_prefixes: number;
 }
 
 /**
- * What the platform wrapped the carried runs' prompts in (memories, skills,
- * the attached files' paths, notes), by the Context view's category, from the
- * sizes recorded as each attempt started; its text is not stored.
+ * What the platform wrapped the prompts in (memories, skills, file paths), by category; the text is
+ * not stored.
  */
 export interface PlatformContextApi {
   key: 'inject' | 'skill';
@@ -371,13 +244,11 @@ export interface PlatformContextApi {
 }
 
 export interface RequestCompositionApi {
-  thread_id: string;
   request: ContextPointApi;
   runtime: string | null;
   native: NativeSnapshotApi | null;
-  /** The read came as the turn started: requests and a compaction since then are not in it. */
+  /** Read as the turn started: later requests and compactions are not in it. */
   native_relation: {
-    event_id: number | null;
     requests_before: number;
     compacted_since: boolean;
   } | null;
@@ -388,9 +259,6 @@ export interface RequestCompositionApi {
 }
 
 export interface EventContentApi {
-  event_id: number;
-  event_type: string;
-  phase: string | null;
   offset: number;
   text: string;
   total_chars: number;
@@ -398,67 +266,42 @@ export interface EventContentApi {
   next_offset: number | null;
 }
 
-/** What one request carried; null when it is not the caller's. */
-export async function getRequestComposition(
+export function getRequestComposition(
   jobId: string,
   eventId: number,
   signal?: AbortSignal,
 ): Promise<RequestCompositionApi | null> {
-  const resp = await fetchWithAuth(
-    API_BASE,
+  return getJsonOrNull(
     `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/context/requests/${eventId}`,
-    { signal, cache: 'no-store' },
+    signal,
   );
-  if (resp.status === 404) return null;
-  return jsonOrThrow<RequestCompositionApi>(resp);
 }
 
-/** A window of one stored event's text; null when it is not the caller's. */
-export async function getEventContent(
+export function getEventContent(
   jobId: string,
   eventId: number,
   offset = 0,
-  signal?: AbortSignal,
 ): Promise<EventContentApi | null> {
-  const resp = await fetchWithAuth(
-    API_BASE,
+  return getJsonOrNull(
     `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/context/content/${eventId}?offset=${offset}`,
-    { signal, cache: 'no-store' },
   );
-  if (resp.status === 404) return null;
-  return jsonOrThrow<EventContentApi>(resp);
 }
 
-/** Where the conversation's execution time went; null when it is not the caller's. */
-export async function getThreadContextTiming(
+export function getThreadContextTiming(
   jobId: string,
   signal?: AbortSignal,
 ): Promise<ThreadTimingApi | null> {
-  const resp = await fetchWithAuth(
-    API_BASE,
-    `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/context/timing`,
-    { signal, cache: 'no-store' },
-  );
-  if (resp.status === 404) return null;
-  return jsonOrThrow<ThreadTimingApi>(resp);
+  return getJsonOrNull(`/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/context/timing`, signal);
 }
 
-/** The items of view requests `from`..`to` (at most 60). */
-export async function getThreadContextDna(
+export function getThreadContextDna(
   jobId: string,
   from: number,
   to: number,
   signal?: AbortSignal,
 ): Promise<DnaBandsApi | null> {
-  const resp = await fetchWithAuth(
-    API_BASE,
+  return getJsonOrNull(
     `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/context/dna?from=${from}&to=${to}`,
-    { signal, cache: 'no-store' },
+    signal,
   );
-  if (resp.status === 404) return null;
-  return jsonOrThrow<DnaBandsApi>(resp);
 }
-
-// The conversation's File Activity lives in its own module: it is a distinct
-// read with its own wire types, and the Context view mounts one section of it.
-export * from './fileActivity';

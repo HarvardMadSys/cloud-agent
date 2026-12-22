@@ -1,6 +1,4 @@
-import { config } from '@/config/env';
-import { fetchWithAuth, jsonOrThrow } from './client';
-import { expectOk } from './request';
+import { jsonRequest, requestJson, requestOk } from './request';
 
 export interface SelectedSkillApi {
   id: number;
@@ -17,7 +15,6 @@ export interface SkillSummaryApi extends SelectedSkillApi {
   source_revision: string | null;
   default_enabled: boolean;
   created_at: string;
-  updated_at: string;
 }
 
 export interface SkillApi extends SkillSummaryApi {
@@ -39,47 +36,35 @@ export interface SkillImportPreviewApi extends SkillContent {
 
 const PATH = '/v1/agent/skills';
 
-async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
-  const json = body === undefined ? undefined : JSON.stringify(body);
-  const response = await fetchWithAuth(config.apiBase, path, {
-    method,
-    ...(json === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: json }),
-  });
-  return jsonOrThrow<T>(response);
-}
-
 export async function listSkills(): Promise<SkillSummaryApi[]> {
-  return (await request<{ skills: SkillSummaryApi[] }>(PATH)).skills;
+  return (await requestJson<{ skills: SkillSummaryApi[] }>(PATH)).skills;
 }
 
 export function getSkill(id: number): Promise<SkillApi> {
-  return request<SkillApi>(`${PATH}/${id}`);
+  return requestJson(`${PATH}/${id}`);
 }
 
 export function createSkill(
   body: SkillContent & { source?: 'created' | 'uploaded'; default_enabled: boolean },
 ): Promise<SkillApi> {
-  return request<SkillApi>(PATH, 'POST', body);
+  return requestJson(PATH, jsonRequest('POST', body));
 }
 
 export function updateSkill(
   id: number,
   body: Partial<SkillContent> & { revision: number; default_enabled?: boolean },
 ): Promise<SkillApi> {
-  return request<SkillApi>(`${PATH}/${id}`, 'PATCH', body);
+  return requestJson(`${PATH}/${id}`, jsonRequest('PATCH', body));
 }
 
 export async function deleteSkill(id: number, revision: number): Promise<void> {
-  const response = await fetchWithAuth(config.apiBase, `${PATH}/${id}?revision=${revision}`, {
-    method: 'DELETE',
-  });
-  await expectOk(response);
+  await requestOk(`${PATH}/${id}?revision=${revision}`, { method: 'DELETE' });
 }
 
 export function previewSkillImport(
   body: { url: string } | { content: string },
 ): Promise<SkillImportPreviewApi> {
-  return request<SkillImportPreviewApi>(`${PATH}/import/preview`, 'POST', body);
+  return requestJson(`${PATH}/import/preview`, jsonRequest('POST', body));
 }
 
 export function importGitHubSkill(body: {
@@ -88,5 +73,5 @@ export function importGitHubSkill(body: {
   name: string;
   default_enabled: boolean;
 }): Promise<SkillApi> {
-  return request<SkillApi>(`${PATH}/import`, 'POST', body);
+  return requestJson(`${PATH}/import`, jsonRequest('POST', body));
 }

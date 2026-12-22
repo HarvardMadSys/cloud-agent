@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { deferred } from '@/test/deferred';
 import { listThreadQuestions, type AgentQuestionsApi } from './questions';
 import {
   createQuestionReadScope,
@@ -8,16 +9,6 @@ import {
 } from './questionReadScope';
 
 vi.mock('./questions', () => ({ listThreadQuestions: vi.fn() }));
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (cause: Error) => void;
-  const promise = new Promise<T>((done, failed) => {
-    resolve = done;
-    reject = failed;
-  });
-  return { promise, resolve, reject };
-}
 
 const SNAPSHOT: AgentQuestionsApi = { job_id: 'job', attempt_id: 1, questions: [] };
 
@@ -115,7 +106,6 @@ describe('one question clock per conversation', () => {
     expect(page).toHaveBeenCalledTimes(2);
     expect(row).toHaveBeenCalledTimes(2);
     expect(listThreadQuestions).toHaveBeenCalledTimes(2);
-    // Without the page, the row's own pace is enough.
     leavePage();
     await vi.advanceTimersByTimeAsync(11_999);
     expect(row).toHaveBeenCalledTimes(2);
@@ -177,7 +167,6 @@ describe('one question clock per conversation', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(page).toHaveBeenCalledOnce();
     expect(notification).toHaveBeenCalledTimes(2);
-    // Shown again, the page catches up at once and returns to its own pace.
     visibility.mockReturnValue('visible');
     document.dispatchEvent(new Event('visibilitychange'));
     expect(page).toHaveBeenCalledTimes(2);
@@ -220,7 +209,6 @@ describe('one question clock per conversation', () => {
   });
 });
 
-/** A change stream whose hints flow or stop when the test says. */
 function changeStream(flowing: boolean) {
   const listeners = new Set<() => void>();
   const pushes: QuestionPushes = {
@@ -250,14 +238,11 @@ describe('question clocks while hints flow', () => {
     expect(page).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(1);
     expect(page).toHaveBeenCalledTimes(2);
-    // A hint still reads at once.
     reads.invalidate('thread', true);
     expect(page).toHaveBeenCalledTimes(3);
-    // Hints stop: the page's own pace returns at once.
     stream.set(false);
     await vi.advanceTimersByTimeAsync(2_000);
     expect(page).toHaveBeenCalledTimes(4);
-    // Flowing again, the clock slows down to the backstop.
     stream.set(true);
     await vi.advanceTimersByTimeAsync(58_000);
     expect(page).toHaveBeenCalledTimes(4);
@@ -277,7 +262,6 @@ describe('question clocks while hints flow', () => {
     await vi.advanceTimersByTimeAsync(15_000);
     expect(page).toHaveBeenCalledTimes(2);
     expect(row).toHaveBeenCalledTimes(2);
-    // Without the conversation on screen, the row keeps the backstop.
     leavePage();
     await vi.advanceTimersByTimeAsync(59_999);
     expect(row).toHaveBeenCalledTimes(2);
@@ -308,7 +292,6 @@ describe('question clocks while hints flow', () => {
     expect(page).toHaveBeenCalledTimes(2);
     expect(row).toHaveBeenCalledTimes(2);
     expect(notification).toHaveBeenCalledTimes(3);
-    // Without `refresh`, nothing reads until its clock ticks.
     reads.invalidate();
     expect(notification).toHaveBeenCalledTimes(3);
     for (const stop of leave) stop();

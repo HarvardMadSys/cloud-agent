@@ -10,11 +10,6 @@ import {
 import { providedFacts, providedNote } from './modelMenu';
 import { choiceKey, listedChoices, modelPicker, NO_MODEL, turnModelPicker } from './modelSource';
 
-// What a Model menu says beside its models: each source's heading, the
-// administrator's note on a provided model, and, in the new-task menu, how a
-// plan's sign-in goes. Beside those, a provided model shows only the context
-// size and prices its provider lists.
-
 const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) =>
   translate('en', key, vars);
 const OWN = 'mconn_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';

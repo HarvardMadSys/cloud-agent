@@ -95,7 +95,6 @@ function view() {
 }
 
 it('says in Chinese that skills did not load, and offers to load them again', async () => {
-  // A proxy's error page: no words of the service's own to show.
   vi.mocked(listSkills)
     .mockRejectedValueOnce(new APIError('SERVICE_UNAVAILABLE', 'HTTP 502: ', 502))
     .mockResolvedValue([]);

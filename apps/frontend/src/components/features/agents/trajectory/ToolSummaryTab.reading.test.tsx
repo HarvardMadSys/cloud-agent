@@ -3,30 +3,12 @@ import '@testing-library/jest-dom/vitest';
 
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { event } from '@/test/storedEvents';
 
-import type { AgentThreadEventApi } from '@/lib/api/agents';
 import { ToolStepDetails } from './ToolStepDetails';
 import { buildTrajectorySteps } from './trajectorySteps';
 
-// A tool step's Summary reads a common call as what it asked for: a command
-// as its description, `$ command` and the exit code its result states, with
-// the end of what it printed as the result's preview; a change as its file,
-// counts and diff; a read as its file and lines.
-
 afterEach(cleanup);
-
-function event(over: Partial<AgentThreadEventApi> & { id: number }): AgentThreadEventApi {
-  return {
-    attempt_id: 1,
-    seq: over.id,
-    event_type: 'message',
-    payload: {},
-    created_at: '2026-08-19T10:00:00.000Z',
-    job_id: 'ajob_1',
-    turn_no: 1,
-    ...over,
-  } as AgentThreadEventApi;
-}
 
 function summary(name: string, input: unknown, result?: Record<string, unknown>) {
   const events = [
@@ -74,7 +56,6 @@ describe('the Summary of a common call', () => {
     expect(within(section('Command')).getByText('Exit code 1')).toBeVisible();
     expect(resultPreview().querySelector('pre')!.textContent).toBe('boom');
     cleanup();
-    // A result that is only the exit code line is shown as recorded.
     summary('Bash', { command: 'false' }, { content: 'Exit code 1', is_error: true });
     expect(resultPreview()).not.toHaveTextContent('End of output');
     expect(resultPreview()).toHaveTextContent('Exit code 1');
@@ -111,7 +92,6 @@ describe('the Summary of a common call', () => {
     );
     const change = section('File change');
     expect(change).toHaveTextContent('src/app.ts+1 −1');
-    // A labelled group, whose changed lines say how they changed to a screen reader.
     const diff = within(change).getByRole('group', { name: 'Change to src/app.ts' });
     expect(diff.textContent).toBe(' aRemoved: -bAdded: +c');
     expect(within(diff).getByText('Removed:')).toHaveClass('sr-only');

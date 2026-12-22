@@ -1,5 +1,4 @@
-// What the control plane answers for owner model connections, for browser
-// fixtures. Statuses mirror `application.model_connection_status`.
+// Statuses mirror `application.model_connection_status`.
 
 export const ALL_AGENTS = ['claude-code', 'codex', 'kilo', 'opencode', 'pi'];
 
@@ -78,12 +77,10 @@ export function messagesOnly(model: string) {
 
 type Status = ReturnType<typeof unverified>;
 
-/** A model whose verification found no API an agent can use. */
 export function refusedStatus(model: string, message: string, category = 'no_tool_call') {
   return { ...unverified(model), status: 'unsupported', category, message };
 }
 
-/** The 422 a save answers when a model could not be verified: nothing was stored. */
 export function verificationRefusal(models: Status[]) {
   return {
     detail: {
@@ -96,7 +93,6 @@ export function verificationRefusal(models: Status[]) {
   };
 }
 
-/** A saved connection, with each model's status. */
 export function connectionView(fields: {
   id: string;
   name: string;
@@ -115,7 +111,6 @@ export function connectionView(fields: {
   };
 }
 
-/** The owner's connection list, with the deployment's default limits. */
 export function connectionList(
   connections: ReturnType<typeof connectionView>[],
   fields: { max_models?: number } = {},
@@ -130,11 +125,7 @@ export function connectionList(
   };
 }
 
-/**
- * What `/config` offers a composer for one connection: the agents that can run
- * each model and, beside them, each pair's reasoning levels. These providers
- * declared none, so every pair offers Auto alone.
- */
+/** These providers declared no levels, so every pair offers Auto alone. */
 export function offers(modelRuntimes: Record<string, string[]>) {
   const auto = { status: 'unknown', levels: [] as string[], reason: 'not_read' };
   return {
@@ -148,11 +139,6 @@ export function offers(modelRuntimes: Record<string, string[]>) {
   };
 }
 
-/**
- * All of `/config`, which the control plane always sends whole: its limits,
- * every agent able to take MCP servers, and nothing else offered. A spec
- * overrides what it exercises.
- */
 export function agentConfig(fields: Record<string, unknown>) {
   return {
     environment_limits: {},

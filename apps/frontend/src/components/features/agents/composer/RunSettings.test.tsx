@@ -62,11 +62,9 @@ describe('RunSettings', () => {
     render(<Settings models={['glm-5.4', 'kimi-k3']} />);
     const panel = openPanel();
     expect(screen.getByRole('listbox', { name: 'Model' })).toHaveFocus();
-    // Nothing in the panel opens a menu of its own.
     expect(panel.querySelector('[aria-haspopup]')).toBeNull();
     fireEvent.click(screen.getByRole('option', { name: 'kimi-k3' }));
     expect(chip()).toHaveAccessibleDescription('codex · kimi-k3');
-    // The panel stays open for the next choice.
     expect(screen.getByRole('option', { name: 'kimi-k3' })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -91,15 +89,12 @@ describe('RunSettings', () => {
       'codex',
       'pi',
     ]);
-    // The agents come first, then the models, in one row of two columns.
     const [agent, model] = [...panel.querySelectorAll('[data-run-setting]')];
     expect(agent).toHaveAttribute('data-run-setting', 'agent');
     expect(model).toHaveAttribute('data-run-setting', 'model');
     expect(agent.parentElement).toBe(model.parentElement);
-    // Neither column spends a line on its name: the room is the models'.
     expect(agent).not.toHaveTextContent('Agent');
     expect(model).not.toHaveTextContent('Model');
-    // The chosen agent is checked for the eye too.
     const chosen = screen.getByRole('radio', { name: 'codex' }).closest('label')!;
     expect(chosen.querySelector('svg')).not.toBeNull();
     expect(panel.querySelectorAll('[data-run-setting="agent"] svg')).toHaveLength(1);
@@ -121,7 +116,6 @@ describe('RunSettings', () => {
     const list = screen.getByRole('listbox', { name: 'Model' });
     expect(search).toHaveFocus();
     expect(search).toHaveAttribute('aria-activedescendant', screen.getAllByRole('option')[0].id);
-    // The list takes no focus of its own while the field speaks for it.
     expect(list).not.toHaveAttribute('aria-activedescendant');
     expect(list).not.toHaveAttribute('tabindex');
     fireEvent.keyDown(search, { key: 'ArrowDown' });
@@ -134,7 +128,6 @@ describe('RunSettings', () => {
     openPanel();
     const codex = screen.getByRole('radio', { name: 'codex' });
     act(() => codex.focus());
-    // Passing an agent does not choose it: choosing one can change more than the agent.
     expect(fireEvent.keyDown(codex, { key: 'ArrowDown' })).toBe(false);
     const pi = screen.getByRole('radio', { name: 'pi' });
     expect(pi).toHaveFocus();
@@ -160,7 +153,6 @@ describe('RunSettings', () => {
     expect(chip()).toHaveAccessibleDescription('codex · Choose model 3 new models available');
     expect(chip()).toHaveAttribute('title', expect.stringMatching(/· 3 new models available$/));
     expect(container.querySelector('[data-new-models]')).not.toBeNull();
-    // The panel says so too, as focus enters it.
     expect(openPanel()).toHaveAccessibleDescription('3 new models available');
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     rerender(<Settings models={['glm-5.4']} unseen={1} />);
@@ -172,8 +164,6 @@ describe('RunSettings', () => {
     expect(chip()).toHaveAccessibleDescription('codex · Choose model');
   });
 
-  // The chip draws the agent and the model; Auto, the default level, is for
-  // the description and the title, and a chosen level is drawn after them.
   it('leaves Auto off the chip’s face and keeps it in its description', () => {
     const settings = (level: string, quiet: boolean) => (
       <RunSettings

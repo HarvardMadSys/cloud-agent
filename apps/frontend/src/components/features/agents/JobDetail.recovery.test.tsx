@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { answerQueue } from '@/test/jobDetailPage';
+import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -11,104 +12,31 @@ import { listSkills } from '@/lib/api/skills';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from './types';
 
-// A run that stopped: its card's Resume, Retry and fork from an earlier run,
-// and the follow-up composer's commands that act on the task. Each part has
-// its own tests beside it (`job-detail/runRecovery.test.ts`,
-// `goal/useComposerActionCommands.test.tsx`).
-
-const navigation = vi.hoisted(() => ({ push: vi.fn() }));
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => navigation,
-  usePathname: () => '/ajob_2',
-}));
-
-vi.mock('@/lib/api/agents', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/agents')>()),
-  forkAgentJob: vi.fn(),
-  getAgentJob: vi.fn().mockRejectedValue(new Error('offline')),
-  getAgentJobGit: vi.fn().mockRejectedValue(new Error('offline')),
-  getAgentJobGitMetadata: vi.fn().mockRejectedValue(new Error('offline')),
-  listAllAgentThreadEvents: vi.fn(),
-  getAgentConfig: vi.fn().mockResolvedValue(
-    agentConfig({
-      repos: ['owner/repository'],
-      runtimes: ['claude-code'],
-      ...offering(['qwen-test']),
-      github_connected: true,
-    }),
-  ),
-  getAgentAttemptTelemetry: vi.fn().mockRejectedValue(new Error('offline')),
-  getAgentJobUsage: vi.fn().mockResolvedValue(null),
-  refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
-  getAgentThreadStats: vi.fn().mockResolvedValue(null),
-  getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
-  getAgentTrajectoryTimings: vi.fn().mockRejectedValue(new Error('offline')),
-}));
-
-vi.mock('@/lib/api/mcp', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/mcp')>()),
-  listMcpInvocations: vi.fn().mockResolvedValue({ invocations: [] }),
-  getMcpThreadBindings: vi.fn().mockResolvedValue({ bindings: [] }),
-  listMcpConnections: vi.fn().mockResolvedValue({ connections: [] }),
-}));
-
-vi.mock('@/lib/api/questions', () => ({
-  listThreadQuestions: vi.fn().mockResolvedValue({ questions: [], attempt_id: 1 }),
-  answerThreadQuestion: vi.fn(),
-}));
-
-vi.mock('@/lib/api/skills', () => ({ listSkills: vi.fn().mockResolvedValue([]) }));
+answerQueue('ajob_2', 'cancelled', { latest_turn_no: 2 });
 
 vi.mock('@/lib/saveFile', () => ({ saveFile: vi.fn() }));
 
-vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/pendingMessages')>()),
-  getThreadQueue: vi.fn().mockImplementation(async (threadId: string) => ({
-    thread_id: threadId,
-    pending_messages: [],
-    queue_paused_reason: null,
-    latest_job_id: 'ajob_2',
-    latest_turn_no: 2,
-    latest_job_state: 'cancelled',
-  })),
-  submitThreadMessage: vi.fn(),
-}));
-
 const HISTORY = [
-  { id: 1, role: 'user' as const, content: 'Find the bug', jobId: 'ajob_1', createdAt: null },
-  { id: 2, role: 'assistant' as const, content: 'Found it', jobId: 'ajob_1', createdAt: null },
+  { id: 1, role: 'user' as const, content: 'Find the bug', jobId: 'ajob_1' },
+  { id: 2, role: 'assistant' as const, content: 'Found it', jobId: 'ajob_1' },
 ];
 
 /** A conversation's second run, stopped by its owner after it changed a file. */
 function stoppedRun(overrides: Partial<AgentJob> = {}): AgentJob {
-  return {
+  return displayJob({
     id: 'ajob_2',
     threadId: 'athr_1',
     turnNo: 2,
     title: 'Fix the bug',
     prompt: 'Fix the bug and add a test',
     state: 'cancelled',
-    conversationState: 'idle',
     stateNote: 'Stopped by you',
-    repo: 'owner/repository',
-    baseRef: 'dev',
-    baseSha: 'abcdef1',
-    branch: 'agent/athr_1',
-    runtime: 'claude-code',
-    model: 'qwen-test',
-    modelConnectionId: TEST_CONNECTION,
-    sandbox: 'container',
     sandboxId: 'asbx_1',
     workspaceShared: true,
     nativeForkAvailable: false,
     nativeForkUnavailable: 'not_succeeded',
-    attempts: [{ no: 1, status: 'finished' }],
-    currentAttemptNo: 1,
     events: [{ kind: 'message', text: 'Editing the parser.', attemptNo: 1 }],
     diffFiles: ['src/parser.ts'],
-    diffStat: { add: 3, del: 1 },
-    gates: [],
     threadMessages: HISTORY,
     historyTurns: [
       {
@@ -121,7 +49,7 @@ function stoppedRun(overrides: Partial<AgentJob> = {}): AgentJob {
       },
     ],
     ...overrides,
-  };
+  });
 }
 
 const card = () => screen.getByText('Run stopped').parentElement!;
@@ -171,7 +99,6 @@ describe('the card of a stopped run', () => {
         { requestId: 'resume:v1:athr_1:ajob_2' },
       ),
     );
-    // The draft is the owner's next message, not this action's.
     expect(box()).toHaveValue('my unsent draft');
   });
 
@@ -206,7 +133,6 @@ describe('the card of a stopped run', () => {
         source_revision: null,
         default_enabled: true,
         created_at: '',
-        updated_at: '',
       },
     ]);
     render(
@@ -219,7 +145,6 @@ describe('the card of a stopped run', () => {
     );
     const retry = within(card()).getByRole('button', { name: 'Retry' });
     await waitFor(() => expect(retry).not.toHaveAttribute('aria-disabled'));
-    // The owner turns the run's one skill off for what comes next.
     fireEvent.click(screen.getByRole('button', { name: 'Add to message' }));
     fireEvent.click(screen.getByRole('menuitem', { name: /Skills\s*1/ }));
     fireEvent.click(await screen.findByRole('switch'));
@@ -260,7 +185,6 @@ describe('the card of a stopped run', () => {
   });
 
   it('keeps the fork unavailable, with the page’s reason, while a run goes in the workspace', async () => {
-    // Another chat sharing the workspace is running: the server says so.
     render(<JobDetail userId="alice" job={stoppedRun({ nativeForkUnavailable: 'running' })} />);
     const fork = within(card()).getByRole('button', { name: 'Fork from run 1' });
     expect(fork).toHaveAttribute('aria-disabled', 'true');

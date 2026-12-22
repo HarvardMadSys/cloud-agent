@@ -23,10 +23,8 @@ interface SettingOption {
   label: string;
 }
 
-// Named choices for free-text settings whose usual values are internal names.
-// The server still accepts any value (an email provider it has no transport
-// for, say), so a saved value outside this list stays selectable instead of
-// being replaced.
+// Named choices for free-text settings whose usual values are internal names. The server accepts
+// any value, so a saved one outside this list stays selectable.
 const NAMED_OPTIONS = new Map<string, SettingOption[]>([
   [
     'accounts.email_provider',
@@ -37,7 +35,6 @@ const NAMED_OPTIONS = new Map<string, SettingOption[]>([
   ],
 ]);
 
-/** The dropdown for a setting with named choices, keeping its saved value; else `null`. */
 export function namedOptions(key: string, saved: string): SettingOption[] | null {
   const options = NAMED_OPTIONS.get(key);
   if (!options) return null;
@@ -45,7 +42,6 @@ export function namedOptions(key: string, saved: string): SettingOption[] | null
   return [...options, { value: saved, label: `${saved || '(empty)'} (current value)` }];
 }
 
-/** How a saved value reads: its named choice where it has one. */
 export function valueLabel(key: string, value: AdminSettingValue): string {
   const named = NAMED_OPTIONS.get(key)?.find((option) => option.value === value);
   return named?.label ?? displayValue(value);

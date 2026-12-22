@@ -1,10 +1,5 @@
-// A log's events folded into transcript rows: a tool result joins its call,
-// an answer's pieces grow one row until the complete message replaces it, and
-// native reasoning folds into its item. `TranscriptFold` keeps the fold
-// between batches, so a running turn folds only what it appended.
-
 import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
-import type { AgentEvent } from '../types';
+import type { AgentEvent, ToolUseEvent } from '../types';
 import { asRecord } from '../trajectory/payload';
 import {
   createProtocolProjection,
@@ -23,12 +18,8 @@ import {
 } from './events';
 
 /**
- * The span between a tool call and its result, when both carry a time.
- *
- * Message-level by construction: the window opens when the model asked for
- * the call rather than when the sandbox began running it, so it includes
- * whatever thinking preceded execution. Returns an empty object rather than
- * a null field so a row without usable times carries no duration at all.
+ * Message-level: the window opens when the model asked for the call, so it includes the thinking
+ * before the sandbox ran it.
  */
 function durationBetween(
   startedAt: string | null | undefined,
@@ -41,10 +32,9 @@ function durationBetween(
   return { durationMs: end - start };
 }
 
-/** What a result recorded beyond its text, for the call it answers: kept only where recorded. */
 function recordedResultFields(
   row: Extract<AgentEvent, { kind: 'tool_result' }>,
-): Partial<Extract<AgentEvent, { kind: 'tool_use' }>> {
+): Partial<ToolUseEvent> {
   return {
     ...(row.truncated ? { outputTruncated: true } : {}),
     ...(row.structuredOutput !== undefined ? { structuredOutput: row.structuredOutput } : {}),
@@ -56,7 +46,6 @@ function nativeItemKey(event: AgentJobEventApi, id: string): string {
   return `${'job_id' in event ? event.job_id : ''}:${event.attempt_id}:${id}`;
 }
 
-/** A native item snapshot carries complete channels rather than text deltas. */
 function reasoningSnapshot(
   stored: AgentJobEventApi,
   projected: AgentJobEventApi,
@@ -95,10 +84,8 @@ function reasoningSnapshot(
   };
 }
 
-type ToolUseRow = Extract<AgentEvent, { kind: 'tool_use' }>;
 type ThinkingRow = Extract<AgentEvent, { kind: 'thinking' }>;
 
-/** The projected kinds the transcript folds: calls, their results, and reasoning. */
 const ACTIVITY_TYPES = ['tool_use', 'tool_result', 'thinking'];
 
 interface ReasoningUpdate {
@@ -107,7 +94,6 @@ interface ReasoningUpdate {
   parts?: unknown[];
 }
 
-/** What one reasoning record says, per channel: one piece, or a snapshot's blocks. */
 function reasoningUpdates(row: ThinkingRow, event: AgentJobEventApi): ReasoningUpdate[] {
   const snapshotBlocks = event.payload?.reasoning_blocks;
   if (!Array.isArray(snapshotBlocks)) {
@@ -123,7 +109,6 @@ function reasoningUpdates(row: ThinkingRow, event: AgentJobEventApi): ReasoningU
   });
 }
 
-/** Add an update to an item's channels: a delta extends its part, a snapshot its channel. */
 function mergeReasoning(
   channels: Map<string, Map<number, string>>,
   update: ReasoningUpdate,
@@ -153,19 +138,15 @@ function mergeReasoning(
 }
 
 /**
- * A runtime's own word for the turn it was told to stop, recorded as its
- * error: OpenCode and Kilo's "Aborted", pi's "Request was aborted", a CLI's
- * `AbortError`. Read only in an attempt the owner's Stop ended.
+ * A runtime's own word for a turn it was told to stop: OpenCode and Kilo's "Aborted", pi's
+ * "Request was aborted", a CLI's `AbortError`.
  */
 const RUNTIME_ABORT = /\babort(?:ed)?\b|aborterror/i;
 
 /**
- * A row of an attempt the owner's Stop ended (`ownerStopped`), as that stop
- * is said once: the agent's closing `result` is no "Agent finished" milestone,
- * since the work did not finish, and the runtime's report that it was aborted
- * becomes the same "Stopped by you" marker as the platform's own record of the
- * stop, which the fold then shows once (`TranscriptFold.add`). Every other row
- * is kept as it is; null drops the row.
+ * A row of an attempt the owner's Stop ended: the closing `result` is no "Agent finished"
+ * milestone, and the runtime's abort report becomes the "Stopped by you" marker. Null drops the
+ * row.
  */
 function ownerStopRow(
   row: AgentEvent,
@@ -183,26 +164,14 @@ function ownerStopRow(
 }
 
 /**
- * Transcript rows, folded from a log one batch of events at a time.
- *
- * A running turn projects its log again for every event it streams. The fold
- * keeps what folding needs between batches (the rows, where each call and
- * answer stands, the attempts), so an appended event folds into the rows the
- * earlier ones made instead of the whole log being read again.
- *
- * Read whole, a log settles a few facts before any row is made: its attempts
- * and their order, which native items a record identifies, how often each call
- * and result was recorded, and each collaboration call's arguments. An appended
- * event can change one of those for a row already made. `append` then returns
- * null, and the caller folds the whole log into a new fold, which reads it
- * exactly as `displayEvents` does.
+ * Transcript rows, folded from a log one batch at a time, so a running turn folds only what it
+ * appended. An appended event can change a fact an earlier row was made from (attempt order,
+ * native identity, call counts); `append` then returns null and the caller folds the whole log
+ * into a new fold.
  */
 export class TranscriptFold {
-  /** The rows so far. Folding replaces a row where it stands or appends one. */
   readonly rows: AgentEvent[] = [];
-  /** Counts the changes to `rows`, so a caller can tell whether a batch made any. */
   version = 0;
-  private readonly job: AgentJobApi | undefined;
   private readonly protocol = createProtocolProjection();
   private readonly ids = new Set<number>();
   private readonly attemptNos = new Map<number, number>();
@@ -213,35 +182,26 @@ export class TranscriptFold {
   private readonly lastToolByAttempt = new Map<number, number>();
   private readonly reasoningByItem = new Map<string, number>();
   private readonly reasoningChannelsByItem = new Map<string, Map<string, Map<number, string>>>();
-  // The row each answer still being written occupies, by attempt and preview.
-  // An answer's first piece has no row yet, and searching back for one read
-  // every row before it, once per answer and again for each streamed event.
+  // The row each unfinished answer occupies, by attempt and preview: searching back for it read
+  // every earlier row for each streamed event.
   private readonly streamingPreviewRows = new Map<string, number>();
-  // The answers whose complete message is folded, by attempt and preview.
   private readonly completedAnswers = new CompletedAnswers<true>();
-  // How each background task whose end is recorded ended, by attempt and task
-  // id, for a call whose result is folded after that end. A task id names a
-  // task of its own attempt's process only.
+  // How each ended background task ended, by attempt and task id: a task id is unique only within
+  // its attempt's process.
   private readonly endedTasks = new Map<string, string>();
 
-  constructor(job?: AgentJobApi) {
-    this.job = job;
-  }
+  constructor(private readonly job?: AgentJobApi) {}
 
-  /** The attempts read so far, oldest first. */
   attempts(): number[] {
     return [...this.attemptNos.keys()];
   }
 
-  /**
-   * Fold the events appended to the log, in order. Returns each event's
-   * protocol projection, or null when the batch changes a row already made.
-   */
+  /** Fold the events appended to the log; null when the batch changes a row already made. */
   append(events: readonly AgentJobEventApi[]): AgentJobEventApi[] | null {
     if (!this.observe(events)) return null;
     const projected = events.map((event) => this.protocol.project(event));
-    // Chat has its own answer-preview folding. Project native reasoning and
-    // tools without projecting message fragments a second time.
+    // The rows fold answer pieces themselves, so message fragments are not projected a second
+    // time.
     const activity = new Map<number, AgentJobEventApi>();
     projected.forEach((event, index) => {
       const read = reasoningSnapshot(events[index], event);
@@ -254,17 +214,15 @@ export class TranscriptFold {
     return projected;
   }
 
-  /** Read what the batch says about the whole log; false when that renumbers or rereads a row. */
+  /** Read what the batch says about the whole log; false when that changes a row already made. */
   private observe(events: readonly AgentJobEventApi[]): boolean {
     const attempts = new Set<number>();
     for (const event of events) {
-      // An event read again would be folded twice.
       if (this.ids.has(event.id)) return false;
       if (!this.attemptNos.has(event.attempt_id)) attempts.add(event.attempt_id);
     }
     for (const event of events) this.ids.add(event.id);
-    // Attempts are numbered in order: one that sorts before an attempt
-    // already numbered would renumber that attempt's rows.
+    // An attempt that sorts before one already numbered would renumber its rows.
     const added = [...attempts].sort((a, b) => a - b);
     if (added.length > 0 && added[0] < this.lastAttempt) return false;
     for (const id of added) this.attemptNos.set(id, this.attemptNos.size + 1);
@@ -273,9 +231,8 @@ export class TranscriptFold {
   }
 
   /**
-   * Count each call and result, and say whether that changes a call already
-   * made: a call recorded once can carry its native identity, and one recorded
-   * or answered more than once has no result it can be sure of.
+   * Count each call and result; true when that changes a call already made. Only a call recorded
+   * once can carry its native identity, and only one answered once is sure of its result.
    */
   private count(activity: Iterable<AgentJobEventApi>): boolean {
     const before = new Map<string, [number, number]>();
@@ -317,7 +274,7 @@ export class TranscriptFold {
     this.add(row);
   }
 
-  private addCall(row: ToolUseRow, event: AgentJobEventApi): void {
+  private addCall(row: ToolUseEvent, event: AgentJobEventApi): void {
     const key = `${row.attemptNo}:${row.id}`;
     if (event.payload?.native_tool_request === true && row.id && this.callCounts.get(key) === 1) {
       row.activityKey = `${event.attempt_id}:${row.id}`;
@@ -337,45 +294,30 @@ export class TranscriptFold {
     if (row.attemptNo !== undefined) this.lastToolByAttempt.set(row.attemptNo, rowIndex);
   }
 
-  /** Whether the call belongs to the job's live attempt, so its result may still arrive. */
   private awaitsResult(event: AgentJobEventApi): boolean {
-    const job = this.job;
-    return (
-      job !== undefined && job.state === 'running' && job.current_attempt_id === event.attempt_id
-    );
+    return this.job?.state === 'running' && this.job.current_attempt_id === event.attempt_id;
   }
 
-  /**
-   * Whether the owner's Stop ended this attempt: the owner asked the job to
-   * stop, this is the attempt that ran last, and the job did not finish
-   * anyway. A Stop that came too late leaves a finished turn as it was.
-   */
+  /** A Stop that came too late leaves a finished turn as it was. */
   private endedByOwnerStop(attemptId: number): boolean {
-    const job = this.job;
-    return (
-      job?.cancel_requested === true &&
-      job.current_attempt_id === attemptId &&
-      job.state !== 'succeeded'
-    );
+    return this.ownerAskedToStop(attemptId) && this.job?.state !== 'succeeded';
+  }
+
+  private ownerAskedToStop(attemptId: number): boolean {
+    return this.job?.cancel_requested === true && this.job.current_attempt_id === attemptId;
   }
 
   /**
-   * `stoppedByOwner` for a call of this attempt that ended as `state`, when
-   * the owner's Stop ended it. The job says the owner asked it to stop and
-   * which attempt ran last; the call was then cancelled, or had no result when
-   * that attempt ended. A call still waiting stays waiting until the attempt
-   * settles.
+   * `stoppedByOwner` for a call that was cancelled, or had no result when the stopped attempt
+   * ended.
    */
   private ownerStop(
     attemptId: number,
-    state: ToolUseRow['resultState'],
-  ): Pick<ToolUseRow, 'stoppedByOwner'> {
-    const job = this.job;
-    const stopped =
-      (state === 'cancelled' || state === 'not_recorded') &&
-      job?.cancel_requested === true &&
-      job.current_attempt_id === attemptId;
-    return stopped ? { stoppedByOwner: true } : {};
+    state: ToolUseEvent['resultState'],
+  ): Pick<ToolUseEvent, 'stoppedByOwner'> {
+    return (state === 'cancelled' || state === 'not_recorded') && this.ownerAskedToStop(attemptId)
+      ? { stoppedByOwner: true }
+      : {};
   }
 
   private foldResult(
@@ -414,11 +356,6 @@ export class TranscriptFold {
         ...recordedResultFields(row),
         resultState,
         ...this.ownerStop(storedEvent.attempt_id, resultState),
-        // Folding is where the pair still exists. Downstream only sees the
-        // surviving tool_use row, so a consumer that wanted to time the
-        // call — the turn footer does — would find nothing left to pair
-        // with and render every call as unfinished. The window is resolved
-        // here, while both ends are in hand.
         ...durationBetween(target.at, row.at),
       }),
     );
@@ -426,9 +363,8 @@ export class TranscriptFold {
   }
 
   /**
-   * A background task's recorded end has no row of its own: it marks the
-   * call that started the task. That call's result is usually folded first;
-   * if the end came first, `withTaskEnd` marks the call as its result folds.
+   * Mark the call that started a background task with the task's end. If the end came first,
+   * `withTaskEnd` marks the call as its result folds.
    */
   private foldTaskEnd(event: AgentJobEventApi): boolean {
     const payload = event.payload ?? {};
@@ -446,8 +382,7 @@ export class TranscriptFold {
     return true;
   }
 
-  /** The call, marked with how its background task ended when that end is already recorded. */
-  private withTaskEnd(row: ToolUseRow): ToolUseRow {
+  private withTaskEnd(row: ToolUseEvent): ToolUseEvent {
     const taskId = backgroundTaskId(row);
     const status =
       taskId === undefined ? undefined : this.endedTasks.get(`${row.attemptNo}:${taskId}`);
@@ -455,12 +390,8 @@ export class TranscriptFold {
   }
 
   /**
-   * Pieces of an answer grow one row, and the complete message takes that
-   * row's place. True when the row needs no place of its own.
-   *
-   * Pieces merge by preview id. A piece of an answer whose complete message is
-   * already folded adds nothing to it (see `CompletedAnswers`). A blank piece
-   * starts no row either, which would show an empty answer.
+   * Pieces of an answer grow one row and the complete message takes its place; true when the row
+   * needs no place of its own.
    */
   private foldAnswer(row: Extract<AgentEvent, { kind: 'message' }>, event: AgentJobEventApi) {
     const previewKey = `${row.attemptNo}:${row.previewId}`;
@@ -471,8 +402,8 @@ export class TranscriptFold {
     if (previewIndex === undefined || preview?.kind !== 'message') {
       return row.streaming === true && !row.text.trim();
     }
-    // The first piece's id stays the row's identity, live and on reload,
-    // so completing the answer never moves the reading anchor.
+    // The first piece's id stays the row's identity, so completing the answer never moves the
+    // reading anchor.
     this.replace(
       previewIndex,
       !row.streaming
@@ -485,7 +416,6 @@ export class TranscriptFold {
     return true;
   }
 
-  /** Fold native reasoning into its item's row; true when the row needs no place of its own. */
   private foldReasoning(row: ThinkingRow, event: AgentJobEventApi, storedEvent: AgentJobEventApi) {
     const nativeId = firstText(event.payload, 'native_item_id');
     if (nativeId) {
@@ -536,13 +466,10 @@ export class TranscriptFold {
   }
 
   private add(row: AgentEvent): void {
-    // Same for a milestone repeated back to back: the platform's "started" and
-    // the CLI's "init" both mean "setting up environment", so they rendered as
-    // two identical ticked-off steps.
+    // The platform's "started" and the CLI's "init" can say the same thing back to back.
     const previous = this.rows[this.rows.length - 1];
-    // Retries of one request are one status that changes: the latest notice
-    // takes the row's place and the first notice's id stays the row's
-    // identity, live and on reload, so the reading anchor never moves.
+    // Retries of one request are one changing status, which keeps the first notice's id for the
+    // reading anchor.
     if (
       row.kind === 'model_retry' &&
       previous?.kind === 'model_retry' &&
@@ -578,42 +505,29 @@ export class TranscriptFold {
   }
 }
 
-/** Preserve attempt boundaries and fold updates into their recorded activity. */
 export function displayEvents(events: AgentJobEventApi[], job?: AgentJobApi): AgentEvent[] {
   const fold = new TranscriptFold(job);
-  // A new fold reads its first batch whole, so it never asks to start again.
   fold.append(events);
   return fold.rows;
 }
 
-/** A delegated agent's recorded identity: the call that started it and its Codex threads. */
 interface SubagentOwner {
   callId?: string;
   threads: readonly string[];
 }
 
-/**
- * Whether a record's owner fields assign it to this subagent: to the
- * delegating call (`callId`) or, for Codex, to one of the threads that call
- * started.
- */
 export function ownedBySubagent(
   payload: Record<string, unknown> | null | undefined,
   owner: SubagentOwner,
 ): boolean {
   const parent = firstText(payload ?? {}, 'parent_tool_use_id');
   const thread = firstText(payload ?? {}, 'agent_thread_id');
-  // One call may start several threads, and each thread's records name that
-  // call. Once the threads are known, a record belongs to its own thread.
+  // One call may start several threads, and each thread's records name that call.
   if (thread && owner.threads.length) return owner.threads.includes(thread);
   return Boolean(parent) && parent === owner.callId;
 }
 
-/**
- * One subagent's own transcript, read as if that subagent were the
- * conversation: the records `ownedBySubagent` assigns to it. Its turn
- * milestones stay runtime bookkeeping rather than rows.
- */
+/** One subagent's own transcript, read as if that subagent were the conversation. */
 export function subagentDisplayEvents(
   events: AgentJobEventApi[],
   owner: SubagentOwner,

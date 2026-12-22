@@ -7,9 +7,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { showRun, type ShownRun } from './shownRun';
 import { ConversationStatusIcon } from './sidebar/ConversationStatusIcon';
 
-// The sidebar row of the conversation the task page shows reads the page's
-// turn, so the row and the page show a run's end together.
-
 const listed: ShownRun = {
   id: 'turn-2',
   threadId: 'thread',
@@ -18,7 +15,6 @@ const listed: ShownRun = {
   conversationState: 'running',
 };
 
-/** What each test showed, withdrawn after it. */
 const withdrawals: (() => void)[] = [];
 function show(run: ShownRun): () => void {
   let withdraw = () => {};
@@ -41,11 +37,9 @@ describe('the open conversation’s sidebar icon', () => {
     render(<ConversationStatusIcon job={listed} />);
     expect(icon()).toHaveAccessibleName('Running');
 
-    // The page read the end of the run before the list did.
     const withdraw = show({ ...listed, state: 'needs_review', conversationState: 'idle' });
     expect(icon()).toHaveAccessibleName('Done');
 
-    // The page leaves: the list's own reading again.
     withdraw();
     expect(icon()).toHaveAccessibleName('Running');
   });
@@ -63,7 +57,6 @@ describe('the open conversation’s sidebar icon', () => {
       <ConversationStatusIcon job={{ ...listed, state: 'failed', conversationState: 'failed' }} />,
     );
     expect(icon()).toHaveAccessibleName('Failed');
-    // A list that has not read the end yet still follows the page.
     rerender(<ConversationStatusIcon job={{ ...listed, state: 'queued' }} />);
     expect(icon()).toHaveAccessibleName('Running');
   });

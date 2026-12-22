@@ -10,8 +10,7 @@ import {
 } from './conversationJob';
 import type { AgentJobState, ConversationState } from './types';
 
-// One entry per value of each state type: the compiler rejects a table that
-// misses one or names one the type does not have.
+// The compiler rejects a table that misses a state or names an unknown one.
 const SHOWN_TURN_ACTIVE: Record<AgentJobState, boolean> = {
   queued: true,
   running: true,

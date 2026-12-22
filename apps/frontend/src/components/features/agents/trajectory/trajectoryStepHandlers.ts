@@ -1,8 +1,5 @@
-// One handler per type of stored record. Each adds its record to a build: as a
-// new step, or as one more record of the step it belongs to.
-//
-// The handlers share the build's step list and the maps that find a step by
-// its key, so a build reads its records one at a time, in their stored order.
+// One handler per type of stored record. Each adds its record to a build, as a new step or as one
+// more record of the step it belongs to, in the records' stored order.
 
 import { asText, isTruncatedPayload } from './payload';
 import { AnswerSteps } from './streamedAnswer';
@@ -34,7 +31,6 @@ import { toolErrorCount } from './runOutcome';
 
 type TurnInput = NonNullable<TurnContext['inputs']>[number];
 
-/** The steps of one read, as its records are added. */
 export interface StepBuild {
   context: TurnContext;
   /** Each call's results, output and records, indexed before any step is built. */
@@ -120,17 +116,15 @@ function addInput(
   step.truncated ||= isTruncatedPayload(payload);
 }
 
-/** A message the owner sent into the running turn: its own user step, where the turn took it. */
 function addSteer(build: StepBuild, event: StoredEvent, payload: Record<string, unknown>): void {
   const step = steerStep(event, payload);
   build.byKey.set(step.key, step);
   build.steps.push(step);
 }
 
-/** A message or thinking record: a piece of an answer, or a block of a native message. */
 function addMessage(build: StepBuild, event: StoredEvent, payload: Record<string, unknown>): void {
-  // An answer still being written: one step per answer, grown by its pieces,
-  // until the complete message with the same preview id takes its place.
+  // An answer still being written: one step, grown by its pieces, until the complete message with
+  // the same preview id takes its place.
   const previewId = event.event_type === 'message' ? asText(payload.preview_id) : '';
   const previewKey = `preview:${scopeOf(event)}:${previewId}`;
   if (previewId && typeof payload.stream_state === 'string') {
@@ -179,7 +173,7 @@ function addAnswerPiece(
   build.byKey.set(previewKey, step);
 }
 
-/** One more record of a native message's step, with its block and what it says of the step. */
+/** One more record of a native message's step. */
 function mergeAssistantBlock(
   build: StepBuild,
   current: TrajectoryStep,
@@ -216,8 +210,8 @@ function mergeAssistantBlock(
 }
 
 /**
- * A native item's block takes the place of the step's block of the same type
- * and channel, extended by it when it is a delta.
+ * A native item's block takes the place of the step's block of the same type and channel, extended
+ * by it when it is a delta.
  */
 function putChannelBlock(
   current: TrajectoryStep,
@@ -245,14 +239,13 @@ function addToolCall(build: StepBuild, event: StoredEvent, payload: Record<strin
   const key = toolStepKey(event, callId);
   const existing = build.toolStepByKey.get(key);
   if (existing) {
-    // The same call id twice in one attempt: keep both records on the step
-    // and stop claiming a verified pairing.
+    // The same call id twice in one attempt: keep both records and stop claiming a verified
+    // pairing.
     existing.sourceEvents.push(event);
     existing.ambiguity = 'duplicate_call';
     return;
   }
-  // DSH groups tool-call blocks by their owning model message. A tool
-  // item ID only identifies the call; it cannot create a model message.
+  // A tool item id only identifies the call; it cannot create a model message.
   const usageId = usageIdOf(payload);
   const parentKey = usageId ? assistantKeyOf(event, usageId) : '';
   if (parentKey && !build.byKey.has(parentKey)) pushAssistant(build, event, usageId);
@@ -274,7 +267,7 @@ function addToolResult(
   payload: Record<string, unknown>,
 ): void {
   const callId = asText(payload.tool_use_id);
-  if (callId && build.toolStepByKey.has(toolStepKey(event, callId))) return; // joined to its call
+  if (callId && build.toolStepByKey.has(toolStepKey(event, callId))) return;
   build.steps.push(orphanResultStep(event, payload, callId));
 }
 
@@ -284,8 +277,6 @@ function addToolOutput(
   event: StoredEvent,
   payload: Record<string, unknown>,
 ): void {
-  // The call indexes all its fragments before rendering; an orphan stays
-  // available as a runtime record instead of inventing a completed result.
   const id = asText(payload.tool_use_id);
   if (build.calls.callCounts.has(`${scopeOf(event)}:${id}`)) return;
   addRecord(build, event, payload);
@@ -312,8 +303,8 @@ function addRecord(build: StepBuild, event: StoredEvent, payload: Record<string,
 }
 
 /**
- * An error: the host's count of the attempt's failed calls ends the attempt as
- * its run's outcome (`runOutcome.ts`); any other error is a step of its own.
+ * The host's count of the attempt's failed calls ends the attempt as its run's outcome
+ * (`runOutcome.ts`); any other error is a step of its own.
  */
 function addError(build: StepBuild, event: StoredEvent, payload: Record<string, unknown>): void {
   const toolErrors = toolErrorCount(asText(payload.detail || payload.text));
@@ -332,9 +323,8 @@ function addError(build: StepBuild, event: StoredEvent, payload: Record<string, 
 }
 
 /**
- * The handler of each record type. A type not listed, such as `usage`,
- * `lifecycle` or `raw`, is read by `addRecord`; a map, unlike an object, finds
- * no handler for a type that names an `Object.prototype` member.
+ * A type not listed, such as `usage`, `lifecycle` or `raw`, is read by `addRecord`. A map, unlike
+ * an object, finds no handler for a type that names an `Object.prototype` member.
  */
 const HANDLERS = new Map<string, RecordHandler>([
   ['input', addInput],

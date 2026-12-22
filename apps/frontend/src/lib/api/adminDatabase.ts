@@ -1,7 +1,6 @@
-import { agentApiBase } from '@/config/env';
-import { fetchWithAuth, jsonOrThrow } from './client';
-import { expectOk } from './request';
-import { attachmentFilename } from './agents/workspace';
+import { fetchWithAuth } from './client';
+import { getJson, jsonRequest, requestJson } from './request';
+import { readDownload } from './agents/workspace';
 
 export interface DatabaseTools {
   enabled: boolean;
@@ -17,14 +16,9 @@ export async function setupPgAdmin(
   password: string,
   signal?: AbortSignal,
 ): Promise<DatabaseTools> {
-  return jsonOrThrow<DatabaseTools>(
-    await fetchWithAuth(agentApiBase, '/admin/agent/database-tools/setup', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-      signal,
-      cache: 'no-store',
-    }),
+  return requestJson(
+    '/admin/agent/database-tools/setup',
+    jsonRequest('POST', { email, password }, signal),
   );
 }
 
@@ -82,69 +76,40 @@ export interface DatabaseQueryResult {
 }
 
 export async function getDatabaseTools(signal?: AbortSignal): Promise<DatabaseTools> {
-  return jsonOrThrow<DatabaseTools>(
-    await fetchWithAuth(agentApiBase, '/admin/agent/database-tools', { signal, cache: 'no-store' }),
-  );
+  return getJson('/admin/agent/database-tools', signal);
 }
 
 export async function getDatabaseTables(signal?: AbortSignal): Promise<DatabaseTables> {
-  return jsonOrThrow<DatabaseTables>(
-    await fetchWithAuth(agentApiBase, '/admin/agent/database/tables', {
-      signal,
-      cache: 'no-store',
-    }),
-  );
+  return getJson('/admin/agent/database/tables', signal);
 }
 
 export async function queryDatabase(
   query: DatabaseQuery,
   signal?: AbortSignal,
 ): Promise<DatabaseQueryResult> {
-  return jsonOrThrow<DatabaseQueryResult>(
-    await fetchWithAuth(agentApiBase, '/admin/agent/database/query', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(query),
-      signal,
-      cache: 'no-store',
-    }),
-  );
+  return requestJson('/admin/agent/database/query', jsonRequest('POST', query, signal));
 }
 
-/** Whether Settings allow a backup download, and whether the control plane has pg_dump. */
 export interface DatabaseBackupStatus {
   enabled: boolean;
   available: boolean;
 }
 
 export async function getDatabaseBackupStatus(signal?: AbortSignal): Promise<DatabaseBackupStatus> {
-  return jsonOrThrow<DatabaseBackupStatus>(
-    await fetchWithAuth(agentApiBase, '/admin/agent/database-backup', {
-      signal,
-      cache: 'no-store',
-    }),
-  );
+  return getJson('/admin/agent/database-backup', signal);
 }
 
 /**
- * A full pg_dump of the Agent database, in its custom format.
- *
- * Fetched rather than opened as a link, so a refusal (turned off, or a backup
- * already running) is reported on the page instead of replacing it, and a dump
- * that fails part way rejects instead of saving a cut file.
+ * Fetched rather than opened as a link, so that a refusal is reported on the page and a dump that
+ * fails part way rejects instead of saving a cut file.
  */
 export async function downloadDatabaseBackup(
   signal?: AbortSignal,
 ): Promise<{ blob: Blob; filename: string }> {
-  const resp = await fetchWithAuth(agentApiBase, '/admin/agent/database-backup', {
+  const resp = await fetchWithAuth('/admin/agent/database-backup', {
     method: 'POST',
     signal,
     cache: 'no-store',
   });
-  await expectOk(resp);
-  return {
-    blob: await resp.blob(),
-    filename:
-      attachmentFilename(resp.headers.get('Content-Disposition')) ?? 'cloud-agent-database.dump',
-  };
+  return readDownload(resp, 'cloud-agent-database.dump');
 }

@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
-/** A titled group of related settings, always visible. */
 export function SettingsSection({
   title,
   description,
@@ -26,11 +25,8 @@ export function SettingsSection({
 export type ReportPending = (id: string, pending: boolean) => void;
 
 /**
- * Settings most deployments keep at their defaults, placed after the ones they
- * change and collapsed until opened. What it holds stays mounted while it is
- * collapsed, so drafts in it survive, and the page opens it before focusing a
- * field inside for a link or a search result. While it holds an unsaved
- * change or an error it stays open, so neither is ever out of sight.
+ * Settings most deployments keep at their defaults, collapsed until opened. What it holds stays
+ * mounted while collapsed, so drafts survive; an unsaved change or an error keeps it open.
  */
 export function AdvancedSettings({
   count,
@@ -41,13 +37,11 @@ export function AdvancedSettings({
   className = 'mt-4',
   children,
 }: {
-  /** How many settings it holds, for its summary. */
   count: number;
   description: string;
-  /** Whether it is open, when its owner decides that; otherwise it keeps its own state. */
+  /** Without this it keeps its own state. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  /** Whether it holds an unsaved change or an error, which keeps it open. */
   pending?: boolean;
   className?: string;
   children: ReactNode;
@@ -104,8 +98,8 @@ export function AdvancedSettings({
 }
 
 /**
- * Whether any editor in a section holds an unsaved change or an error, and the
- * callback each editor reports that through with `useReportPending`.
+ * Whether any editor in a section holds an unsaved change or an error, and the callback editors
+ * report that through with `useReportPending`.
  */
 export function usePendingEditors(): [boolean, ReportPending] {
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
@@ -121,7 +115,6 @@ export function usePendingEditors(): [boolean, ReportPending] {
   return [pending.size > 0, report];
 }
 
-/** Reports that one editor is pending while it is, and withdraws that afterwards. */
 export function useReportPending(id: string, pending: boolean, report?: ReportPending) {
   useEffect(() => {
     if (!pending || !report) return;

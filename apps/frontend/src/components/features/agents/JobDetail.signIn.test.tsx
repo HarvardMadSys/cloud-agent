@@ -1,21 +1,35 @@
 // @vitest-environment jsdom
-import { agentConfig } from '@/test/connectionConfig';
-import { terminal, terminalListing, openedTerminal } from '@/test/terminals';
+import { answerQueue, pageConfig } from '@/test/jobDetailPage';
+import { displayJob } from '@/test/displayJob';
+import { terminal, openedTerminal } from '@/test/terminals';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { openAgentTerminal, streamAgentTerminal } from '@/lib/api/agents';
+import { getAgentConfig, openAgentTerminal, streamAgentTerminal } from '@/lib/api/agents';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { jobRow } from '@/test/agentJobs';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from './types';
 
-// The whole path of the one-click sign-in on a turn that failed because the
-// chat's agent was not signed in: the card's button opens the chat's Terminal
-// tab with the agent's login running, and the login's success sends the failed
-// message again. Each part has its own tests beside it.
+answerQueue('ajob_sign', 'failed');
+vi.mocked(getAgentConfig).mockResolvedValue(
+  pageConfig({
+    runtimes: ['codex'],
+    model_connections: [],
+    subscription_sources: [
+      {
+        id: 'sub_codex',
+        name: 'ChatGPT',
+        agent: 'Codex',
+        models: ['gpt-5.5'],
+        model_runtimes: { 'gpt-5.5': ['codex'] },
+        model_efforts: {},
+      },
+    ],
+  }),
+);
 
 vi.mock('@xterm/xterm', () => ({
   Terminal: class MockTerminal {
@@ -49,106 +63,23 @@ vi.mock('@xterm/addon-fit', () => ({
   },
 }));
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/ajob_sign',
-}));
-
-vi.mock('@/lib/api/agents', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/agents')>()),
-  getAgentConfig: vi.fn().mockResolvedValue(
-    agentConfig({
-      repos: ['owner/repository'],
-      runtimes: ['codex'],
-      github_connected: true,
-      subscription_sources: [
-        {
-          id: 'sub_codex',
-          name: 'ChatGPT',
-          agent: 'Codex',
-          models: ['gpt-5.5'],
-          model_runtimes: { 'gpt-5.5': ['codex'] },
-          model_efforts: {},
-        },
-      ],
-    }),
-  ),
-  getAgentJob: vi.fn().mockRejectedValue(new Error('offline')),
-  getAgentJobGit: vi.fn().mockRejectedValue(new Error('offline')),
-  getAgentJobGitMetadata: vi.fn().mockRejectedValue(new Error('offline')),
-  getAgentTrajectoryTimings: vi.fn().mockRejectedValue(new Error('offline')),
-  getAgentAttemptTelemetry: vi.fn().mockRejectedValue(new Error('offline')),
-  getAgentJobUsage: vi.fn().mockResolvedValue(null),
-  refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
-  getAgentThreadStats: vi.fn().mockResolvedValue(null),
-  getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
-  getAgentJobFiles: vi.fn().mockResolvedValue({ path: '', kind: 'directory', entries: [] }),
-  listAgentTerminals: vi.fn().mockResolvedValue(terminalListing()),
-  openAgentTerminal: vi.fn(),
-  deleteAgentTerminal: vi.fn().mockResolvedValue(undefined),
-  resizeAgentTerminal: vi.fn().mockResolvedValue(undefined),
-  writeAgentTerminalInput: vi.fn().mockResolvedValue(undefined),
-  streamAgentTerminal: vi.fn(),
-}));
-
-vi.mock('@/lib/api/questions', () => ({
-  listThreadQuestions: vi.fn().mockResolvedValue({ questions: [] }),
-  answerThreadQuestion: vi.fn(),
-}));
-
-vi.mock('@/lib/api/mcp', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/mcp')>()),
-  listMcpInvocations: vi.fn().mockResolvedValue({ invocations: [] }),
-  getMcpThreadBindings: vi.fn().mockResolvedValue({ bindings: [] }),
-  listMcpConnections: vi.fn().mockResolvedValue({ connections: [] }),
-}));
-
-vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/pendingMessages')>()),
-  getThreadQueue: vi.fn().mockImplementation(async (threadId: string) => ({
-    thread_id: threadId,
-    pending_messages: [],
-    queue_paused_reason: null,
-    latest_job_id: 'ajob_sign',
-    latest_turn_no: 1,
-    latest_job_state: 'failed',
-  })),
-  submitThreadMessage: vi.fn(),
-}));
-
-vi.mock('@/lib/api/skills', () => ({ listSkills: vi.fn().mockResolvedValue([]) }));
-
 const DETAIL =
   "Codex is not signed in to ChatGPT in this chat. Open this chat's Terminal tab, choose " +
   'Sign in to ChatGPT, finish signing in there, and send your message again. A sign-in ' +
   "lasts while this chat's sandbox runs. (subscription_sign_in_required)";
 
-/** A chat's first turn, failed before its agent started: not signed in. */
-const FAILED: AgentJob = {
+const FAILED = displayJob({
   id: 'ajob_sign',
   threadId: 'athr_sign',
-  turnNo: 1,
   title: 'Write the schema notes',
   prompt: 'Write the schema notes',
   state: 'failed',
-  conversationState: 'failed',
   stateNote: DETAIL,
   failureCause: 'subscription_sign_in_required',
-  repo: 'owner/repository',
-  baseRef: 'dev',
-  baseSha: 'abcdef1',
-  branch: 'agent/athr_sign',
   runtime: 'codex',
   model: 'gpt-5.5',
   modelConnectionId: 'sub_codex',
-  sandbox: 'container',
-  attempts: [{ no: 1, status: 'finished' }],
-  currentAttemptNo: 1,
-  events: [],
-  diffFiles: [],
-  diffStat: { add: 0, del: 0 },
-  gates: [],
-};
+});
 
 beforeEach(() => {
   vi.mocked(openAgentTerminal)
@@ -207,10 +138,8 @@ describe('the sign-in on a turn that failed for want of it', () => {
   });
 });
 
-// The header's pill reads the turn on screen, with what the page knows of the
-// conversation's later turns: only its latest turn waits for a sign-in.
+// Only the conversation's latest turn waits for a sign-in.
 describe('the header’s status pill after a turn failed for want of a sign-in', () => {
-  /** A turn of the conversation, as the thread read returns it, failed with `detail`. */
   const row = (id: string, turnNo: number, detail: string) =>
     jobRow({
       id,

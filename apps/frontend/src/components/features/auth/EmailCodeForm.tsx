@@ -1,12 +1,8 @@
 'use client';
-// The six-digit code a verification mail shows beside its link, typed in
-// place of opening the link: read on a phone, entered on the laptop that signed
-// up. The server takes a code from the same browsers as the link, the one that
-// signed the account up or one signed in to it, and anywhere else refuses it
-// with `verification_needs_password` until the account's password comes with
-// it; a refusal leaves the code usable. `email_link_required` says no code
-// proves this address, only the mail's link: a listed administrator address,
-// or an account that has entered too many wrong codes.
+// The six-digit code a verification mail shows beside its link. From a browser that neither signed
+// the account up nor is signed in to it, the server also wants the password
+// (`verification_needs_password`); a refusal leaves the code usable. `email_link_required` means
+// only the mail's link proves this address.
 import { useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useT } from '@/components/providers/LocaleProvider';
@@ -18,11 +14,7 @@ import { PasswordInput } from './PasswordInput';
 
 const CODE_LENGTH = 6;
 
-/**
- * Verify an address with its mail's code. `email` is the address when the page
- * already knows it, as after signing up or signing in; otherwise it is asked
- * for. `onVerified` runs once the address is verified, and the form then says so.
- */
+/** `email` is the address when the page already knows it; otherwise it is asked for. */
 export function EmailCodeForm({
   email: knownEmail,
   onVerified,
@@ -103,7 +95,7 @@ export function EmailCodeForm({
           pattern="[0-9]{6}"
           required
           value={code}
-          // A pasted "123 456" keeps its digits; anything past six is not a code.
+          // A pasted "123 456" keeps its digits.
           onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, CODE_LENGTH))}
         />
       </AccountField>

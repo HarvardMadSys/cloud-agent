@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { storedOnClock } from '@/test/storedEvents';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -14,10 +15,6 @@ import { TrajectoryView } from './TrajectoryView';
 import type { StepFilter } from './trajectoryNavigation';
 import { buildTrajectorySteps } from './trajectorySteps';
 
-// A run with to-dos reads as its plan: the checklist below its prompt, a
-// section of steps per to-do, and the outcome at its end. Whatever reaches a
-// step inside a folded section opens it.
-
 vi.mock('@/lib/api/agents', () => ({
   AGENT_TRAJECTORY_TIMING_BATCH_SIZE: 100,
   getAgentTrajectoryTimings: vi.fn().mockRejectedValue(new Error('not measured')),
@@ -26,19 +23,8 @@ vi.mock('@/lib/api/agents', () => ({
 afterEach(cleanup);
 
 let id = 0;
-function event(event_type: string, payload: Record<string, unknown>): AgentThreadEventApi {
-  id += 1;
-  return {
-    id,
-    seq: id,
-    attempt_id: 1,
-    job_id: 'job-1',
-    turn_no: 1,
-    event_type,
-    payload,
-    created_at: new Date(Date.UTC(2026, 7, 19, 10, 0, id)).toISOString(),
-  } as AgentThreadEventApi;
-}
+const event = (type: string, payload: Record<string, unknown>) =>
+  storedOnClock((id += 1), type, payload);
 function call(callId: string, name: string, input: unknown, content = 'ok', is_error = false) {
   return [
     event('tool_use', { id: callId, name, input }),
@@ -135,7 +121,6 @@ describe('a finished run with to-dos', () => {
     expect(header(/^#1 Generate logs/)).not.toHaveTextContent('failed');
     expect(header(/^#2 Write analyze\.py/)).toHaveTextContent('1 failed4 steps');
     expect(row('gen')).toBeNull();
-    // The steps before the first to-do stay in the list.
     expect(row('n1')).not.toBeNull();
 
     fireEvent.click(header(/^#1/));
@@ -386,7 +371,6 @@ describe('the keys', () => {
     }
     press('/');
     expect(screen.getByRole('searchbox')).toHaveFocus();
-    // In the field they are letters.
     fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'O', shiftKey: true });
     expect(row('gen')).toBeNull();
   });

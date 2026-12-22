@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { listRepoBranches, type AgentConfigApi, type RepoBranchesApi } from '@/lib/api/agents';
 import { agentConfig } from '@/test/connectionConfig';
+import { deferred } from '@/test/deferred';
 import { useBranchChoice, useBranchList } from './useBranchChoice';
 
 vi.mock('@/lib/api/agents', () => ({ listRepoBranches: vi.fn() }));
@@ -39,16 +40,6 @@ function renderBranches(initial: Props, draft: Props['draft'] = null) {
     },
     { initialProps: initial },
   );
-}
-
-function deferred() {
-  let resolve: (value: RepoBranchesApi) => void = () => {};
-  let reject: (cause: unknown) => void = () => {};
-  const promise = new Promise<RepoBranchesApi>((ok, fail) => {
-    resolve = ok;
-    reject = fail;
-  });
-  return { promise, resolve, reject };
 }
 
 describe('useBranchChoice', () => {
@@ -115,7 +106,7 @@ describe('useBranchList', () => {
   });
 
   it('drops the last repository’s branches at once and ignores its late answer', async () => {
-    const late = deferred();
+    const late = deferred<RepoBranchesApi>();
     vi.mocked(listRepoBranches)
       .mockResolvedValueOnce({ default: 'release', branches: ['release'] })
       .mockReturnValueOnce(late.promise)
@@ -139,7 +130,7 @@ describe('useBranchList', () => {
   });
 
   it('ignores a late failure for a repository no longer chosen', async () => {
-    const late = deferred();
+    const late = deferred<RepoBranchesApi>();
     vi.mocked(listRepoBranches)
       .mockReturnValueOnce(late.promise)
       .mockReturnValueOnce(new Promise(() => {}));
@@ -150,7 +141,7 @@ describe('useBranchList', () => {
   });
 
   it('stops listening when unmounted', async () => {
-    const late = deferred();
+    const late = deferred<RepoBranchesApi>();
     vi.mocked(listRepoBranches).mockReturnValueOnce(late.promise);
     const hook = renderBranches({ repo: 'owner/a' });
     const before = hook.result.current;

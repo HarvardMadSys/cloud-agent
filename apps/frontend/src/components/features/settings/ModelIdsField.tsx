@@ -20,7 +20,7 @@ function RemoveIcon() {
   );
 }
 
-/** One model ID as a compact chip, with the result of the last refused save, if any. */
+/** One model ID as a chip, with the result of the last refused save, if any. */
 function ModelChip({
   model,
   result,
@@ -53,7 +53,6 @@ function ModelChip({
         disabled={disabled}
         aria-label={t('connections.removeModel', { model })}
         onClick={onRemove}
-        // A small icon in a touch-sized target, kept inside the chip's height.
         className="ui-focus-ring -my-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-muted hover:text-foreground disabled:opacity-50"
       >
         <RemoveIcon />
@@ -71,10 +70,8 @@ interface ModelSuggest {
 }
 
 /**
- * Model IDs: one line to type an ID, Enter or **Add** to keep it as a chip.
- * An ID still in the line when the form is saved counts too (`pending`).
- * Below it, the provider's own list can be loaded to pick IDs from; typing
- * in the line narrows it, and any ID can still be typed by hand.
+ * Model IDs: Enter or **Add** keeps a typed ID as a chip. One still in the line when the form is
+ * saved counts too.
  */
 export function ModelIdsField({
   models,
@@ -95,8 +92,7 @@ export function ModelIdsField({
   /** A model ID the form or the server found malformed. */
   invalid: boolean;
   disabled: boolean;
-  /** Left out where there is no provider list to ask: IDs are typed by hand. */
-  suggest?: ModelSuggest;
+  suggest: ModelSuggest;
   onModels: (models: string[]) => void;
   onDraft: (draft: string) => void;
 }) {
@@ -180,22 +176,20 @@ export function ModelIdsField({
       <p id={`${id}-hint`} className="mt-1 text-[13px] leading-5 text-secondary">
         {t('connections.modelsHint', { max })}
       </p>
-      {suggest ? (
-        <ModelSuggestions
-          {...suggest}
-          models={models}
-          draft={draft}
-          max={max}
-          disabled={disabled}
-          onPick={(model) => {
-            if (full) return;
-            setMalformed(false);
-            onModels(withModel(models, model));
-            // The line was narrowing the list; picking is what it was typed for.
-            onDraft('');
-          }}
-        />
-      ) : null}
+      <ModelSuggestions
+        {...suggest}
+        models={models}
+        draft={draft}
+        max={max}
+        disabled={disabled}
+        onPick={(model) => {
+          if (full) return;
+          setMalformed(false);
+          onModels(withModel(models, model));
+          // The line was narrowing the list; picking is what it was typed for.
+          onDraft('');
+        }}
+      />
     </div>
   );
 }

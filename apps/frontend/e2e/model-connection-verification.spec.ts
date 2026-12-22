@@ -1,3 +1,4 @@
+import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
 import {
@@ -11,12 +12,7 @@ import {
   verificationRefusal,
 } from './modelConnectionFixtures';
 
-// Verify before saving, in the real Next app. The owner gives a name, a Base
-// URL, a key and model IDs; "Verify and save" asks the server, which verifies
-// every model first and stores nothing unless each has an agent that can use
-// it. A refusal keeps every input. Model IDs can be picked from the
-// provider's own list, which saves nothing. No protocol is asked for or named,
-// in the form or on the card.
+// Verify before saving: a refusal stores nothing and keeps every input.
 
 const connectionId = `mconn_${'e'.repeat(32)}`;
 const name = 'Mixed provider';
@@ -68,13 +64,7 @@ const TEXT = {
 
 const ALL_AGENT_NAMES = 'Claude Code, Codex, Kilo Code, OpenCode, pi';
 
-test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-
-test.afterEach(async ({ request }) => {
-  expect((await (await request.get('/__fixture/state')).json()).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 for (const locale of ['en', 'zh-CN'] as const) {
   for (const variant of [
@@ -109,7 +99,6 @@ for (const locale of ['en', 'zh-CN'] as const) {
         const input = route.request().postDataJSON();
         created.push(input);
         if ((input.models as string[]).includes('bad-model')) {
-          // Verified first; one model is unusable, so nothing is stored.
           return route.fulfill({
             status: 422,
             json: verificationRefusal([
@@ -153,7 +142,6 @@ for (const locale of ['en', 'zh-CN'] as const) {
       const region = page.getByRole('region', { name: text.region, exact: true });
       await page.getByRole('button', { name: text.add, exact: true }).click();
       const form = region.locator('form');
-      // Compact: no protocol control, radio, checkbox, textarea or native menu.
       await expect(form.getByRole('checkbox')).toHaveCount(0);
       await expect(form.getByRole('radio')).toHaveCount(0);
       await expect(form.locator('textarea, select, datalist')).toHaveCount(0);
@@ -161,7 +149,6 @@ for (const locale of ['en', 'zh-CN'] as const) {
       await page.getByLabel(text.name, { exact: true }).fill(name);
       await page.getByLabel('Base URL', { exact: true }).fill(baseUrl);
       await page.getByLabel('API key', { exact: true }).fill('fixture-key-not-a-credential');
-      // Picking from the provider's list only fills the form.
       await form.getByRole('button', { name: text.load, exact: true }).click();
       await form.getByRole('button', { name: text.pick('chat-model'), exact: true }).click();
       expect(listings).toEqual([{ base_url: baseUrl, api_key: 'fixture-key-not-a-credential' }]);
@@ -179,7 +166,6 @@ for (const locale of ['en', 'zh-CN'] as const) {
 
       await form.getByRole('button', { name: text.verifySave, exact: true }).click();
       await expect(form.getByRole('alert')).toContainText(text.refused);
-      // Nothing was saved, and every input is still there to fix and retry.
       await expect(page.getByRole('article', { name })).toHaveCount(0);
       await expect(page.getByLabel('API key', { exact: true })).toHaveValue(
         'fixture-key-not-a-credential',
@@ -205,17 +191,14 @@ for (const locale of ['en', 'zh-CN'] as const) {
           models: ['chat-model', 'claude-model'],
         },
       ]);
-      // Each model's row names the agents it works with.
       const rowOf = (model: string) => card.getByRole('listitem').filter({ hasText: model });
       await expect(rowOf('chat-model')).toContainText(ALL_AGENT_NAMES);
       await expect(rowOf('claude-model')).toContainText('Claude Code');
       await expect(rowOf('claude-model')).not.toContainText('Codex');
-      // No diagnostics on the card: no expander, no API names.
       await expect(card.locator('details, summary')).toHaveCount(0);
       await expect(card).not.toContainText(PROTOCOL_NAMES);
       await region.screenshot({ path: testInfo.outputPath('connection-saved.png') });
 
-      // A new key is verified first; its refusal leaves the saved card as it was.
       await card.getByRole('button', { name: text.edit, exact: true }).click();
       await page.getByLabel('API key', { exact: true }).fill('fixture-replacement-key');
       await form.getByRole('button', { name: text.verifySave, exact: true }).click();
@@ -224,7 +207,6 @@ for (const locale of ['en', 'zh-CN'] as const) {
       await form.getByRole('button', { name: text.cancel, exact: true }).click();
       await expect(rowOf('chat-model')).toContainText(ALL_AGENT_NAMES);
 
-      // A rename alone saves without verifying.
       await card.getByRole('button', { name: text.edit, exact: true }).click();
       await page.getByLabel(text.name, { exact: true }).fill('Renamed provider');
       await form.getByRole('button', { name: text.save, exact: true }).click();
@@ -268,16 +250,13 @@ for (const locale of ['en', 'zh-CN'] as const) {
         return route.fulfill({ status: 422, json: { detail: 'Fixture captured the choice.' } });
       });
       await page.goto('/?repo=fixture%2Frepository');
-      // The agent and the models are in the run settings chip's panel.
       const settings = page.getByRole('button', { name: text.settings, exact: true });
       const panel = page.getByRole('dialog', { name: text.settings, exact: true });
-      // A segment is chosen by its visible label, as a pointer does.
       const agent = (name: string) =>
         panel.getByRole('radiogroup', { name: 'Agent' }).getByText(name, { exact: true });
       const models = panel.getByRole('listbox', { name: text.model, exact: true });
       await settings.click();
       await agent('Codex').click();
-      // The connection's own models, named alone: no other connection lists them.
       await expect(models.getByRole('option', { name: 'chat-model', exact: true })).toBeVisible();
       await expect(models.getByRole('option', { name: /claude-model/ })).toHaveCount(0);
       await expect(models).not.toContainText(PROTOCOL_NAMES);
@@ -293,7 +272,6 @@ for (const locale of ['en', 'zh-CN'] as const) {
         model_connection_id: connectionId,
       });
 
-      // Codex cannot run the Messages-only model: the pick is kept, marked, and holds Run.
       await settings.click();
       await agent('Codex').click();
       await expect(models.getByRole('option', { selected: true })).toContainText(text.unavailable);
@@ -302,9 +280,6 @@ for (const locale of ['en', 'zh-CN'] as const) {
   }
 }
 
-// Moved from dropdowns.spec.ts with the dropdown scope split, and adapted to
-// verify-before-save. These cases run with an admin session and empty admin
-// settings, the setup they were written against.
 test.describe('verification without a protocol menu', () => {
   test.beforeEach(async ({ page }) => {
     await page.route('**/api/v1/session/me', (route) =>
@@ -351,7 +326,6 @@ test.describe('verification without a protocol menu', () => {
           return route.fulfill({ json: connectionList(saved ? [saved] : []) });
         }
         posted.push(route.request().postDataJSON());
-        // The server verifies before it answers; the form waits for it.
         await allowed;
         saved = connectionView({
           id: connectionId,

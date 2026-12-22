@@ -7,10 +7,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { getAgentAttemptTelemetry } from '@/lib/api/agents';
-import type { AgentJobApi, AgentThreadEventApi } from '@/lib/api/agents';
+import type { AgentJobApi } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { jobRow } from '@/test/agentJobs';
+import { event as storedEvent } from '@/test/storedEvents';
 
 import { TrajectoryInspector } from './TrajectoryInspector';
 import type { InspectorSelection, RunTab, StepTab } from './trajectoryInspectorTabs';
@@ -37,18 +38,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-function event(over: Partial<AgentThreadEventApi> & { id: number }): AgentThreadEventApi {
-  return {
-    attempt_id: 1,
-    seq: over.id,
-    event_type: 'message',
-    payload: {},
-    created_at: '2026-08-19T10:00:00.000Z',
-    job_id: 'ajob_1',
-    turn_no: 7,
-    ...over,
-  } as AgentThreadEventApi;
-}
+const event = (over: Parameters<typeof storedEvent>[0]) => storedEvent({ turn_no: 7, ...over });
 
 const CURRENT_JOB = {
   id: 'ajob_1',
@@ -101,7 +91,6 @@ function Harness({
   );
 }
 
-/** A Claude-shaped message with one tool call that answered successfully. */
 const ASSISTANT_WITH_TOOL = [
   event({
     id: 1,
@@ -223,7 +212,6 @@ describe('TrajectoryInspector', () => {
     expect(screen.queryByRole('tab', { name: 'Raw' })).toBeNull();
     expect(screen.getByText('Hierarchy')).toBeInTheDocument();
     expect(screen.getByText('Completed')).toBeInTheDocument();
-    // The command is read above, so its arguments as JSON are left to the Payload tab.
     expect(screen.getByText(/pytest -q/)).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 4, name: 'Payload' })).toBeNull();
     const resultSection = screen
@@ -286,7 +274,6 @@ describe('TrajectoryInspector', () => {
       />,
     );
 
-    // Hierarchy is a labelled row in the summary, beside Status.
     expect(screen.getByText('Hierarchy').nextElementSibling).toHaveTextContent('Not recorded');
     expect(screen.queryByRole('button', { name: 'Assistant message ›' })).toBeNull();
   });
@@ -374,8 +361,8 @@ describe('TrajectoryInspector', () => {
       />,
     );
 
-    // Two readings for one call id name no single duration, so the tab falls
-    // back to the interval the stored records bracket instead of picking one.
+    // Two readings for one call id name no single duration: the stored records' interval shows
+    // instead.
     await waitFor(() => expect(getAgentAttemptTelemetry).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByText('Agent session timestamps')).toBeInTheDocument());
     expect(screen.getByText('Duration').nextElementSibling).toHaveTextContent('2s');
@@ -390,8 +377,7 @@ describe('TrajectoryInspector', () => {
       <Harness events={REUSED_CALL} initial={{ kind: 'step', stepKey: key, tab: 'timing' }} />,
     );
 
-    // The projection declines to claim a duration for this call, so the
-    // sandbox's own measurement cannot put one back.
+    // The projection claims no duration here, so the sandbox's cannot put one back.
     await waitFor(() => expect(getAgentAttemptTelemetry).toHaveBeenCalled());
     await waitFor(() => expect(screen.getAllByText('Not recorded').length).toBeGreaterThan(1));
     expect(screen.getByText('Duration').nextElementSibling).toHaveTextContent('Not recorded');
@@ -508,7 +494,6 @@ describe('TrajectoryInspector', () => {
     expect(onClearFilter).toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Close details' })).toHaveFocus();
 
-    // The Tools chip keeps a tool call, so nothing is hidden.
     view.unmount();
     render(
       <Harness
@@ -520,7 +505,6 @@ describe('TrajectoryInspector', () => {
     expect(screen.queryByRole('note')).not.toBeInTheDocument();
   });
 
-  /** One unknown event, recorded by attempt 48213, with its details open. */
   function renderEventStep(jobs: AgentJobApi[] = []) {
     const events = [event({ id: 1, event_type: 'mystery', attempt_id: 48213, payload: { x: 1 } })];
     const key = buildTrajectorySteps(events)[0].key;
@@ -582,9 +566,6 @@ describe('TrajectoryInspector', () => {
     const key = buildTrajectorySteps(events)[0].key;
     render(<Harness events={events} initial={{ kind: 'step', stepKey: key, tab: 'summary' }} />);
 
-    // The step is that report, so the strip is exactly the two views that read
-    // it: no Summary or Raw around them. Selecting the step lands on the first
-    // of the two rather than on a tab that is not offered.
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
       'System prompt',
       'Tools',
@@ -634,7 +615,7 @@ describe('TrajectoryInspector', () => {
 });
 
 describe('TrajectoryInspector in Chinese', () => {
-  // Chinese loads on demand, and these tests read it synchronously.
+  // Loaded first: these tests read Chinese synchronously.
   beforeAll(async () => {
     await loadDictionary('zh-CN');
   });
@@ -714,7 +695,6 @@ describe('TrajectoryInspector in Chinese', () => {
     const activity = (await screen.findByText('子 Agent 活动')).closest('section')!;
     fireEvent.click(within(activity).getByText('子 Agent 消息'));
     expect(await screen.findByRole('heading', { name: '子 Agent 消息' })).toBeInTheDocument();
-    // The call that delegated it is named by its tool, as recorded.
     fireEvent.click(screen.getByRole('button', { name: 'Agent · 第 1 步' }));
     expect(await screen.findByRole('heading', { name: 'Agent' })).toBeInTheDocument();
   });

@@ -15,6 +15,7 @@ import {
 import { useAgentJob } from './useAgentJob';
 import { useAgentProjects } from './useAgentProjects';
 import { jobRow } from '@/test/agentJobs';
+import { deferred } from '@/test/deferred';
 
 vi.mock('@/lib/api/agents', () => ({
   listAgentProjects: vi.fn(),
@@ -32,14 +33,6 @@ function job(id: string): AgentJobApi {
     repo: 'owner/repo',
     state: 'succeeded',
   });
-}
-
-function pending<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
 }
 
 beforeEach(() => {
@@ -73,12 +66,11 @@ describe('session mutations across active history caches', () => {
     act(() => announceAgentSessionsChanged({ threadIds: ['thread-first'], title: 'Renamed task' }));
     await waitFor(() => expect(getAgentJob).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.job?.diffFileDetails).toEqual([]);
     expect(getAgentJobGitMetadata).toHaveBeenCalledTimes(2);
   });
 
   it('invalidates a deletion before the first detail response establishes the thread ID', async () => {
-    const stale = pending<AgentJobApi>();
+    const stale = deferred<AgentJobApi>();
     vi.mocked(getAgentJob)
       .mockReturnValueOnce(stale.promise)
       .mockRejectedValue(new Error('Session no longer available'));
@@ -95,7 +87,7 @@ describe('session mutations across active history caches', () => {
   it.each([true, false])(
     'refreshes an early archive change to %s and ignores the stale response',
     async (archived) => {
-      const stale = pending<AgentJobApi>();
+      const stale = deferred<AgentJobApi>();
       const archivedAt = '2026-09-10T00:00:00Z';
       vi.mocked(getAgentJob)
         .mockReturnValueOnce(stale.promise)

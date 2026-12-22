@@ -1,12 +1,7 @@
 import { MAX_DROP_DEPTH, type DroppedFiles } from '@/lib/dataTransferFiles';
 import type { Translator } from '@/lib/i18n/translate';
 
-/**
- * The files to attach from a drop, once `notify` has been told how many items
- * the drop could not add and why. Reading a drop leaves out a file the browser
- * cannot read and anything nested too deep, and the person who dropped them
- * would otherwise never learn they are missing.
- */
+/** The files to attach from a drop, once `notify` has been told what the drop left out and why. */
 export function droppedFiles(
   { files, skipped }: DroppedFiles,
   notify: (notice: string) => void,

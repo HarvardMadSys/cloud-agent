@@ -1,28 +1,17 @@
 import type { ReactNode } from 'react';
 import { APIError } from '@/lib/utils/errors';
 
-/** Whether a failed admin request says this account has no admin access (401 or 403). */
 export function accessDenied(error: unknown): boolean {
   return error instanceof APIError && (error.statusCode === 401 || error.statusCode === 403);
 }
 
 export const CARD = 'ui-card rounded-2xl';
-// Shared semantic controls retain a solid, offset theme-aware focus indicator.
 export const BUTTON = 'ui-button ui-button-secondary min-h-11';
-//: A button whose action deletes something: the design system's red.
 export const DANGER_BUTTON = 'ui-button ui-button-danger min-h-11';
-//: A compact select for a toolbar, sized to sit beside a segmented control.
 export const TOOLBAR_SELECT = 'ui-input min-h-11 px-3 transition-colors hover:border-accent';
-//: An icon-only toolbar button; its label lives in aria-label and the tooltip.
 export const ICON_BUTTON = 'ui-icon-button ui-button-ghost h-11 w-11 shrink-0';
 export const INPUT = 'ui-input min-h-11 w-full placeholder:text-muted';
 
-/**
- * What an account without admin access sees instead of an admin page: the
- * admin layout shows it for every Admin page, and a page shows it when its
- * reads are refused, so by default it names no page in particular. A page
- * that says what it withholds passes its own `message`.
- */
 export function AdminRequired({
   message = 'This page is visible to admins only.',
 }: {
@@ -38,10 +27,7 @@ export function AdminRequired({
   );
 }
 
-/**
- * An error, with a Retry button that reads again. Without `onRetry` it shows
- * no button, as a settings form does once it holds what it read.
- */
+/** Without `onRetry` it shows no button, as a settings form does once it holds what it read. */
 export function RetryAlert({ children, onRetry }: { children: ReactNode; onRetry?: () => void }) {
   return (
     <div
@@ -69,8 +55,6 @@ export function ErrorNotice({ children }: { children: ReactNode }) {
   );
 }
 
-// One tinted pill per state. The leading dot is decorative: it makes the
-// column scannable at a glance without adding text the reader has to parse.
 const RUN_STATE_STYLES: Record<string, { badge: string; dot: string }> = {
   succeeded: {
     badge:
@@ -104,8 +88,6 @@ const RUN_STATE_FALLBACK = RUN_STATE_STYLES.queued;
 export function RunState({ state, quiet = false }: { state: string; quiet?: boolean }) {
   const style = RUN_STATE_STYLES[state] ?? RUN_STATE_FALLBACK;
   if (quiet) {
-    // In a list the row is already the frame: the dot carries the colour and
-    // the word stays grey, so a column of states reads as one quiet line each.
     return (
       <span className="inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
         <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${style.dot}`} />
@@ -124,9 +106,8 @@ export function RunState({ state, quiet = false }: { state: string; quiet?: bool
 }
 
 const DATE_FORMS = {
-  // `Dec 10, 2026, 7:00:00 AM EST`: the long time style names the zone.
+  // The long time style names the zone.
   exact: { dateStyle: 'medium', timeStyle: 'long' },
-  // `Dec 10, 7:00 AM EST`, for a label without room for the year and seconds.
   short: {
     month: 'short',
     day: 'numeric',
@@ -134,7 +115,6 @@ const DATE_FORMS = {
     minute: '2-digit',
     timeZoneName: 'short',
   },
-  // `12/10/2026`, the day alone, for a table column; the time is on hover.
   day: { year: 'numeric', month: 'numeric', day: 'numeric' },
 } satisfies Record<string, Intl.DateTimeFormatOptions>;
 
@@ -145,13 +125,8 @@ function readable(value: string | null | undefined): value is string {
 }
 
 /**
- * An instant in the viewer's local time, with its zone named, or in UTC when
- * `utc` is set. Every admin page formats its instants here: in English, or in
- * the administrator's language on a page that follows it and passes `locale`,
- * never in the browser's default language.
- *
- * Usage groups turns by UTC day and labels those days as UTC. An instant shown
- * here names its own zone, so it is not read as one of those days.
+ * An instant in the viewer's local time with its zone named, or in UTC. Never in the browser's
+ * default language: English, or `locale` on a page that follows the administrator's.
  */
 export function dateTime(
   value: string | null | undefined,
@@ -166,16 +141,15 @@ export function dateTime(
   return new Date(value).toLocaleString(locale, utc ? { ...options, timeZone: 'UTC' } : options);
 }
 
-/** What hovering a time shows: its exact local time, and the same instant in UTC below it. */
+/** The exact local time, and the same instant in UTC below it. */
 export function timeTitle(value: string | null | undefined, locale?: string): string | undefined {
   if (!readable(value)) return undefined;
   return `${dateTime(value, { locale })}\n${dateTime(value, { locale, utc: true })}`;
 }
 
 /**
- * An instant on an admin page: what `children` says (a relative time or a
- * shorter form), or else the exact local time. Hovering it shows the exact
- * local time and UTC. `fallback` stands in for a missing or unreadable one.
+ * `children` (a relative time or a shorter form), or else the exact local time; hovering shows both
+ * exact readings.
  */
 export function Time({
   value,
@@ -201,10 +175,8 @@ export function Time({
 }
 
 /**
- * An instant in a details view, which has room for both readings: the exact
- * local time, and the same instant in UTC on the line below. Elsewhere the UTC
- * reading is on hover only, which touch, keyboard and screen-reader users do
- * not reach; here they can read it to match a log kept in UTC.
+ * For a details view: touch, keyboard and screen-reader users cannot reach the UTC reading on
+ * hover.
  */
 export function TimeWithUtc({ value }: { value: string | null | undefined }) {
   if (!readable(value)) return <Time value={value} />;
@@ -218,10 +190,7 @@ export function TimeWithUtc({ value }: { value: string | null | undefined }) {
   );
 }
 
-/**
- * How long ago, as the short label a list row can afford: `4m ago`, `5h ago`,
- * `3d ago`, then the local calendar day. The exact instant belongs on hover.
- */
+/** `4m ago`, `5h ago`, `3d ago`, then the local calendar day. */
 export function ago(value: string | null | undefined, now: number = Date.now()): string {
   const time = Date.parse(value ?? '');
   if (!Number.isFinite(time)) return 'Unavailable';
@@ -235,14 +204,8 @@ export function ago(value: string | null | undefined, now: number = Date.now()):
   return new Date(time).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
-/**
- * A count as the English admin pages say it, `1,234`, whatever the browser's
- * language: like {@link dateTime}, never in the host locale's default, which
- * would read `1.234` on a German browser beside English words.
- */
+/** `1,234`, never in the browser's own locale, which would read `1.234` beside English words. */
 export function number(value: number | null | undefined): string {
-  // Any finite number is shown, including a negative one. Hiding a value the
-  // code produced behind "Unavailable" is how a wrong count goes unnoticed.
   return typeof value === 'number' && Number.isFinite(value)
     ? value.toLocaleString('en-US')
     : 'Unavailable';

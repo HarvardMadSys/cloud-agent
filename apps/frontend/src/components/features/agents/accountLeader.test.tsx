@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
-// Several tabs of one browser, each a separate instance of the agents modules,
-// sharing Web Locks and BroadcastChannel (`@/test/browserTabs`). One tab per
-// account holds the change stream and watches for notifications; the others
-// hear the stream from it, and take over when it closes.
+// Each tab is a separate instance of the agents modules, sharing Web Locks and BroadcastChannel
+// (`@/test/browserTabs`).
 import { act, render } from '@testing-library/react';
 import { type ComponentType, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -187,7 +185,6 @@ async function closeTab(name: string) {
   await settle();
 }
 
-/** The conversation changes a tab is told about. */
 function heard(name: string): string[] {
   const ids: string[] = [];
   tabs.get(name)!.push.onAgentRecordsChanged((change) => {
@@ -196,7 +193,6 @@ function heard(name: string): string[] {
   return ids;
 }
 
-/** Each value `live` takes in a tab, from now on. */
 function watchLive(name: string): boolean[] {
   const { push } = tabs.get(name)!;
   const seen: boolean[] = [];
@@ -232,7 +228,6 @@ describe('one tab per account does the account-wide work', () => {
     expect(shared.streams).toHaveLength(1);
     expect(shared.open).toBe(1);
     expect(locks.holder('cloud-agent:agents-leader:owner')).toBe('tab-1');
-    // One bootstrap, and each running conversation's questions read once.
     expect(shared.list.mock.calls).toEqual([[undefined]]);
     expect(shared.questions).toHaveBeenCalledTimes(2);
     expect(first.isAgentPushLive()).toBe(true);
@@ -271,8 +266,6 @@ describe('one tab per account does the account-wide work', () => {
     expect(live).toEqual([true]);
     expect(first.isAgentPushLive()).toBe(true);
 
-    // Down for good this time. A tab that opens meanwhile is told what the
-    // others show, and every tab is told otherwise when the grace runs out.
     act(() => stream.onDisconnect());
     await act(async () => vi.advanceTimersByTimeAsync(2_000));
     const third = await openTab('tab-3');
@@ -312,7 +305,6 @@ describe('one tab per account does the account-wide work', () => {
     await openTab('tab-1');
     await openTab('tab-2');
 
-    // The leading tab notifies a turn it was pushed, between two readings.
     await act(async () => vi.advanceTimersByTimeAsync(1_000));
     server.finish('a');
     await act(async () => {
@@ -321,8 +313,6 @@ describe('one tab per account does the account-wide work', () => {
     });
     expect(shared.shown).toEqual([JSON.stringify(['turn', 'a', 10])]);
 
-    // Another turn finishes, and the leading tab closes a second later,
-    // before it reads again.
     await act(async () => vi.advanceTimersByTimeAsync(1_000));
     server.finish('b');
     await act(async () => vi.advanceTimersByTimeAsync(1_000));

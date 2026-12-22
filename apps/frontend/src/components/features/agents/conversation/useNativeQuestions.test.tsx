@@ -39,7 +39,7 @@ const pending: AgentQuestionsApi = {
 
 it('shares row and detail polls and bypasses the cached question after an accepted answer', async () => {
   vi.mocked(listThreadQuestions).mockResolvedValue(pending);
-  vi.mocked(answerThreadQuestion).mockResolvedValue({ accepted: true, reason: null });
+  vi.mocked(answerThreadQuestion).mockResolvedValue({ accepted: true });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <AgentReadProvider userId="alice">{children}</AgentReadProvider>
   );

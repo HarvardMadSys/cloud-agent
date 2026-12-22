@@ -13,6 +13,7 @@ import {
   verifySshServer,
   type SshServerApi,
 } from './sshServers';
+import { lastCall } from './responseTestSupport';
 
 vi.mock('./client', async (original) => ({
   ...(await original<typeof import('./client')>()),
@@ -30,25 +31,16 @@ const server: SshServerApi = {
   pinned_address: null,
   host_key: null,
   scan: null,
-  public_key: 'ssh-ed25519 AAAA',
   install_command: 'echo ...',
   pending_public_key: null,
   pending_install_command: null,
-  last_check_at: null,
   last_check_error: null,
   last_check_message: null,
   revision: 3,
-  created_at: '2026-10-15T00:00:00Z',
-  updated_at: '2026-10-15T00:00:00Z',
 };
 
 function answer(body: unknown) {
   vi.mocked(fetchWithAuth).mockImplementation(async () => new Response(JSON.stringify(body)));
-}
-
-function lastCall() {
-  const [, path, init] = vi.mocked(fetchWithAuth).mock.calls.at(-1)!;
-  return { path, init: init ?? {}, body: init?.body ? JSON.parse(String(init.body)) : undefined };
 }
 
 describe('SSH server API client', () => {

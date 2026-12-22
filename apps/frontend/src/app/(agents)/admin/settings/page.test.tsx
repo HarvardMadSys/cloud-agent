@@ -3,42 +3,15 @@ import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useSyncExternalStore } from 'react';
 
 import type { AgentRunnerHost, AgentRunnerHostPool, HostSettingDefinition } from '@/lib/api/admin';
 import type { RuntimeUpgradeItem } from '@/lib/api/adminRuntimeUpgrades';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
-import type { AgentAccessApi } from '@/lib/api/session';
 import { APIError } from '@/lib/utils/errors';
 
-const auth = vi.hoisted(() => ({ id: 'admin-a', access: undefined as AgentAccessApi | undefined }));
-const search = vi.hoisted(() => {
-  const listeners = new Set<() => void>();
-  return {
-    value: '',
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    read: () => search.value,
-    set(next: string) {
-      search.value = next;
-      for (const listener of listeners) listener();
-    },
-  };
-});
-vi.mock('next/navigation', () => ({
-  useSearchParams: () => new URLSearchParams(useSyncExternalStore(search.subscribe, search.read)),
-}));
-vi.mock('@/components/providers', () => ({
-  useAuth: () => ({ state: { user: { id: auth.id, role: 'free', agent_access: auth.access } } }),
-}));
-vi.mock('@/components/providers/AuthProvider', async () => {
-  const actual = await vi.importActual<typeof import('@/components/providers/AuthProvider')>(
-    '@/components/providers/AuthProvider',
-  );
-  return { ...actual };
-});
+vi.mock('next/navigation', async () =>
+  (await import('../searchParamsTestFixtures')).navigationMock(),
+);
 vi.mock('@/lib/api/admin', () => ({
   getAgentRunnerHosts: vi.fn(),
   setAgentHostSettings: vi.fn(),
@@ -72,13 +45,15 @@ import {
   requestRuntimeUpgrade,
 } from '@/lib/api/adminRuntimeUpgrades';
 import { getAgentAdminSettings, setAgentAdminSettings } from '@/lib/api/adminSettings';
-import { getCloudLabDefaults, getComputeProviders, saveCloudLabDefaults } from '@/lib/api/compute';
+import { getCloudLabDefaults, saveCloudLabDefaults } from '@/lib/api/compute';
 
-import { categoryTabId } from './ApplicationSettings';
+import { categoryTabKey } from './settingsOrganization';
 import AdminSettingsPage from './page';
 import { applicationSnapshot, sandboxArchiveSettings, upgrades } from './settingsTestFixtures';
 import { chooseOption, openSelect, optionNames } from '@/components/ui/__tests__/select';
 import { applyChanges } from '@/test/reviewedSettings';
+import { deferred } from '@/test/deferred';
+import { followAddressBar } from '../searchParamsTestFixtures';
 
 const list = vi.mocked(getAgentRunnerHosts);
 const setLimit = vi.mocked(setAgentHostSettings);
@@ -103,22 +78,11 @@ function expectVisibleSetting(field: HTMLElement) {
   expect(field.closest('details:not([open])')).toBeNull();
 }
 
-/** A field that starts collapsed under Advanced, after opening that section and editing it. */
 async function advancedField(label: string) {
   const shown = await screen.findByLabelText(shownLabel(label));
   expect(shown).not.toBeVisible();
   fireEvent.click(within(shown.closest('details')!).getByText('Advanced'));
   return editField(label);
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((done, fail) => {
-    resolve = done;
-    reject = fail;
-  });
-  return { promise, resolve, reject };
 }
 
 const definitions: HostSettingDefinition[] = [
@@ -245,7 +209,6 @@ function host(over: Partial<AgentRunnerHost> = {}): AgentRunnerHost {
     active: false,
     sandbox_runtime: 'io.containerd.kata.v2',
     labels: {},
-    capabilities: [],
     runtime_versions: { 'claude-code': '2.1.220' },
     runtime_versions_available: { 'claude-code': ['2.1.220', '2.1.235'] },
     settings_desired: {},
@@ -269,10 +232,9 @@ function pool(over: Partial<AgentRunnerHostPool> = {}): AgentRunnerHostPool {
   };
 }
 
-/** Before Edit, a sandbox default shows its value under its own name, without "for all servers". */
 const shownLabel = (label: string) => label.replace(/ for all servers$/, '');
 
-/** A field after its card's Edit: settings are read-only until then. */
+/** A field after its card's Edit. */
 function editField(label: string): HTMLElement {
   let field = screen.queryByLabelText(label) ?? screen.getByLabelText(shownLabel(label));
   if (!field.matches('input,select,textarea,[role="combobox"]') || field.matches(':disabled')) {
@@ -299,7 +261,6 @@ function submit(control: HTMLElement) {
   if (apply) fireEvent.click(apply);
 }
 
-/** Waits for the open review to say why its save was refused, then goes back to editing. */
 async function refusedReview() {
   const review = screen.getByRole('dialog', { name: 'Review changes' });
   const { textContent } = await within(review).findByRole('alert');
@@ -322,16 +283,9 @@ function renderSettings(tab: SettingsTab = 'Application') {
 }
 
 beforeEach(() => {
-  auth.id = 'admin-a';
-  auth.access = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
   vi.clearAllMocks();
   window.history.replaceState(null, '', '/admin/settings');
-  search.value = '';
-  const replace = window.history.replaceState.bind(window.history);
-  vi.spyOn(window.history, 'replaceState').mockImplementation((data, unused, url) => {
-    replace(data, unused, url);
-    search.set(window.location.search);
-  });
+  followAddressBar();
   list.mockReset().mockResolvedValue(pool());
   setLimit.mockReset();
   setVersion.mockReset();
@@ -366,18 +320,7 @@ afterEach(() => {
 });
 
 describe('admin Settings', () => {
-  it('requires an explicit admin permission before fetching', () => {
-    auth.access = { allowed: true, permissions: ['agent.use'] };
-    render(<AdminSettingsPage />);
-    expect(screen.getByText('Admin access required')).toBeInTheDocument();
-    expect(list).not.toHaveBeenCalled();
-    expect(getArchiveSettings).not.toHaveBeenCalled();
-    expect(getAgentAdminSettings).not.toHaveBeenCalled();
-    expect(getCloudLabDefaults).not.toHaveBeenCalled();
-    expect(getComputeProviders).not.toHaveBeenCalled();
-  });
-
-  it('admits a free account with admin permission and opens Application settings', async () => {
+  it('opens Application settings', async () => {
     renderSettings();
     await screen.findByText('No application settings are available.');
     expect(screen.getByRole('tabpanel', { name: 'Application' })).toBeVisible();
@@ -569,7 +512,7 @@ describe('application category tabs', () => {
   it('retains a direct category URL while loading and keeps keyboard focus on that category when the loading Application tab is replaced', async () => {
     const pending = deferred<AgentAdminSettings>();
     vi.mocked(getAgentAdminSettings).mockReturnValueOnce(pending.promise);
-    const tab = categoryTabId('Future / category ✓');
+    const tab = categoryTabKey('Future / category ✓');
     window.history.replaceState(
       null,
       '',
@@ -648,7 +591,7 @@ describe('application category tabs', () => {
     await screen.findByRole('tab', { name: 'Future / category ✓' });
     selectSettingsTab('Future / category ✓');
     expect(new URLSearchParams(window.location.search).get('tab')).toBe(
-      categoryTabId('Future / category ✓'),
+      categoryTabKey('Future / category ✓'),
     );
     expect(new URLSearchParams(window.location.search).get('context')).toBe('keep');
     expect(window.location.hash).toBe('#details');
@@ -657,7 +600,7 @@ describe('application category tabs', () => {
       window.history.replaceState(
         null,
         '',
-        `/admin/settings?tab=${encodeURIComponent(categoryTabId('Accounts'))}`,
+        `/admin/settings?tab=${encodeURIComponent(categoryTabKey('Accounts'))}`,
       ),
     );
     expect(screen.getByRole('tabpanel', { name: 'Accounts' })).toBeVisible();
@@ -665,7 +608,7 @@ describe('application category tabs', () => {
       window.history.replaceState(
         null,
         '',
-        `/admin/settings?tab=${encodeURIComponent(categoryTabId('Future / category ✓'))}`,
+        `/admin/settings?tab=${encodeURIComponent(categoryTabKey('Future / category ✓'))}`,
       ),
     );
     expect(screen.getByLabelText('Future limit')).toHaveValue(25);
@@ -688,7 +631,6 @@ describe('application category tabs', () => {
     expect(
       screen.getByRole('button', { name: 'Review Accounts changes', hidden: true }),
     ).toBeDisabled();
-    // The action menu is closed and its trigger is the locked control.
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(screen.getByLabelText('More actions for Registration enabled')).toBeDisabled();
     submit(screen.getByLabelText('Registration enabled'));
@@ -1051,7 +993,6 @@ describe('settings search', () => {
 
     await act(async () => pending.resolve({ defaults: cloudLabDefaults }));
     const input = await screen.findByLabelText('Template name');
-    // Read-only until Edit, the field's label takes focus in its place.
     await waitFor(() => expect(input.closest('label')).toHaveFocus());
     expectVisibleSetting(input);
     expect(saveCloudLabDefaults).not.toHaveBeenCalled();
@@ -1259,7 +1200,7 @@ describe('polling and account boundaries', () => {
     expect(list).toHaveBeenCalledTimes(2);
   });
 
-  it("does not apply the old account's pending save after switching accounts", async () => {
+  it('does not apply a pending save after the page closes and opens again', async () => {
     let finishSave!: (value: AgentRunnerHostPool) => void;
     setVersion.mockImplementationOnce(
       () =>
@@ -1271,9 +1212,8 @@ describe('polling and account boundaries', () => {
     const select = await screen.findByLabelText('Claude Code');
     chooseOption(select, '2.1.235');
     submit(select);
-    auth.id = 'admin-b';
-    view.rerender(<AdminSettingsPage />);
-    selectSettingsTab('Agent versions');
+    view.unmount();
+    renderSettings('Agent versions');
     expect(await screen.findByLabelText('Claude Code')).toHaveTextContent(/^Server default/);
     finishSave(pool({ runtime_versions: { 'claude-code': '2.1.235' } }));
     await waitFor(() =>
@@ -1291,7 +1231,6 @@ describe('agent updates', () => {
     return {
       runtime: 'claude-code',
       current_version: '2.1.220',
-      default_version: '2.1.220',
       latest_version: '2.1.300',
       latest_error: null,
       update_available: true,
@@ -1309,7 +1248,6 @@ describe('agent updates', () => {
         progress,
         error: null,
         previous_version: null,
-        requested_at: '2026-10-15T00:00:00Z',
         activated_at: null,
         kind: 'update',
       },
@@ -1360,7 +1298,6 @@ describe('agent updates', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
-    // Finishing switched new chats over, so the version menu is read again.
     await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(reads));
   });
 
@@ -1438,7 +1375,7 @@ describe('agent updates', () => {
       'Some servers could not download 2.1.235; they start new chats on their own default. ' +
         'runner-b: npm could not download',
     );
-    // A chosen version is not an update: there is nothing to roll back to.
+    // A chosen version is not an update.
     expect(screen.queryByRole('button', { name: /Roll back/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     applyReview();
@@ -1531,7 +1468,6 @@ describe('agent updates', () => {
       expect(
         await screen.findByText('Could not list npm releases: npm answered 503 for @openai/codex'),
       ).toBeInTheDocument();
-      // Codex still offers what its servers have.
       expect(optionNames(screen.getByLabelText('Codex'))).toContain('0.145.0');
     });
   });

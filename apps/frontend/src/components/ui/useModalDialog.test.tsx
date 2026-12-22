@@ -6,6 +6,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useModalDialog } from './useModalDialog';
+import { press } from '@/test/heldRequest';
 
 function Modal({
   title,
@@ -87,18 +88,15 @@ describe('shared modal ownership', () => {
     document.body.style.overflow = 'scroll';
     const { container } = render(<Nested />);
     const opener = screen.getByRole('button', { name: 'Open parent' });
-    opener.focus();
-    fireEvent.click(opener);
+    press(opener);
     expect(container).toHaveAttribute('inert');
     expect(document.body.style.overflow).toBe('hidden');
 
     const parent = screen.getByRole('dialog', { name: 'Parent' });
     const childOpener = within(parent).getByRole('button', { name: 'Open child' });
-    childOpener.focus();
-    fireEvent.click(childOpener);
+    press(childOpener);
     expect(screen.getByTestId('Parent-overlay')).toHaveAttribute('inert');
     expect(screen.getByRole('button', { name: 'Close Child' })).toHaveFocus();
-    // Even a programmatic focus attempt cannot leave the top dialog.
     opener.focus();
     expect(screen.getByRole('button', { name: 'Close Child' })).toHaveFocus();
 

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { rewritePrompt, type RewritePromptResult } from '@/lib/api/promptRewrite';
 import { APIError } from '@/lib/utils/errors';
+import { deferred } from '@/test/deferred';
 import { PromptRewrite } from './PromptRewrite';
 
 vi.mock('@/lib/api/promptRewrite', () => ({ rewritePrompt: vi.fn() }));
@@ -22,15 +23,7 @@ const OPTIMIZED = [
   '- Show revenue by week for the last 12 weeks.',
 ].join('\n');
 
-function deferred() {
-  let resolve!: (result: RewritePromptResult) => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<RewritePromptResult>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
-}
+type Deferred = ReturnType<typeof deferred<RewritePromptResult>>;
 
 function start() {
   fireEvent.click(screen.getByRole('button', { name: 'Improve prompt' }));
@@ -108,8 +101,6 @@ it('offers the improved prompt beside the unchanged draft, and only Use this put
     },
     expect.any(AbortSignal),
   );
-  // The result waits beside the draft, whole, in a box of its own that the
-  // keyboard can scroll; it took the focus the trigger gave up.
   expect(onApply).not.toHaveBeenCalled();
   expect(draft()).toHaveValue(initial.value);
   const region = preview()!;
@@ -148,7 +139,6 @@ it('Keep mine sets the result aside and leaves the draft as it was', async () =>
   expect(draft()).toHaveValue(initial.value);
   expect(draft()).toHaveFocus();
   expect(onActiveChange).toHaveBeenLastCalledWith(false);
-  // Nothing was replaced, so there is nothing to revert.
   expect(screen.queryByRole('button', { name: 'Revert' })).not.toBeInTheDocument();
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Improve prompt' })).toBeEnabled();
@@ -185,8 +175,6 @@ it('Revert puts the owner’s draft back, and is offered only until the improved
   expect(screen.queryByRole('button', { name: 'Revert' })).not.toBeInTheDocument();
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
 
-  // Used again and then edited: the edit is the owner's now, and Revert would
-  // throw it away.
   await act(async () => start());
   fireEvent.click(screen.getByRole('button', { name: 'Use this' }));
   expect(screen.getByRole('button', { name: 'Revert' })).toBeInTheDocument();
@@ -208,7 +196,6 @@ it('reverts to the owner’s own draft after improving the improved prompt again
     expect.objectContaining({ prompt: OPTIMIZED }),
     expect.any(AbortSignal),
   );
-  // While the second result is on offer, the first one's Revert waits.
   expect(screen.queryByRole('button', { name: 'Revert' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Use this' }));
   expect(draft()).toHaveValue(`${OPTIMIZED}\n- Weekly totals.`);
@@ -217,7 +204,7 @@ it('reverts to the owner’s own draft after improving the improved prompt again
 });
 
 it('leaves focus where the owner moved it while the result was on its way', async () => {
-  const request = deferred();
+  const request = deferred<RewritePromptResult>();
   rewrite.mockReturnValueOnce(request.promise);
   render(
     <>
@@ -233,7 +220,7 @@ it('leaves focus where the owner moved it while the result was on its way', asyn
 });
 
 it('drops a rewrite in flight once the draft is sent, and never offers its late result', async () => {
-  const request = deferred();
+  const request = deferred<RewritePromptResult>();
   const onApply = vi.fn();
   const onActiveChange = vi.fn();
   rewrite.mockReturnValueOnce(request.promise);
@@ -241,7 +228,6 @@ it('drops a rewrite in flight once the draft is sent, and never offers its late 
   start();
   expect(screen.getByRole('status')).toHaveTextContent('Improving…');
   const signal = rewrite.mock.calls[0][1];
-  // The composer disables its controls while it sends the draft as it is.
   view.rerender(<Composer onApply={onApply} onActiveChange={onActiveChange} disabled />);
   expect(signal?.aborted).toBe(true);
   expect(onActiveChange).toHaveBeenLastCalledWith(false);
@@ -313,13 +299,12 @@ it('collects every clarification answer before generating and offering a compreh
 });
 
 it('blocks repeated requests while pending and cancels without offering a late response', async () => {
-  const request = deferred();
+  const request = deferred<RewritePromptResult>();
   rewrite.mockReturnValueOnce(request.promise);
   const onApply = vi.fn();
   const onActiveChange = vi.fn();
   render(<PromptRewrite {...initial} onApply={onApply} onActiveChange={onActiveChange} />);
   start();
-  // While it works, the button is named by its progress.
   const working = screen.getByRole('button', { name: 'Improving…' });
   expect(working).toBeDisabled();
   expect(screen.getByRole('checkbox')).toBeDisabled();
@@ -339,7 +324,7 @@ it('blocks repeated requests while pending and cancels without offering a late r
 // The progress used to be a line of its own beside the controls, which wrapped
 // under them and moved the composer down while the request ran.
 it('shows its progress inside the button, with Cancel beside it, and adds no line of its own', async () => {
-  const request = deferred();
+  const request = deferred<RewritePromptResult>();
   rewrite.mockReturnValueOnce(request.promise);
   render(<Composer onApply={vi.fn()} />);
   const controls = screen.getByRole('button', { name: 'Improve prompt' }).parentElement!;
@@ -350,8 +335,6 @@ it('shows its progress inside the button, with Cancel beside it, and adds no lin
   expect(working).toHaveAttribute('aria-busy', 'true');
   expect(working).toHaveAccessibleName('Improving…');
   expect(screen.queryByRole('button', { name: 'Improve prompt' })).not.toBeInTheDocument();
-  // Screen readers still hear it start, from a region only they see, kept in
-  // the controls' own row.
   const status = screen.getByRole('status');
   expect(status).toHaveTextContent('Improving…');
   expect(status).toHaveClass('sr-only');
@@ -363,7 +346,6 @@ it('shows its progress inside the button, with Cancel beside it, and adds no lin
   const idle = screen.getByRole('button', { name: 'Improve prompt' });
   expect(idle).toBe(working);
   expect(idle).not.toHaveAttribute('aria-busy');
-  // What is left to say is the preview's own hint.
   expect(screen.getByRole('status')).toHaveTextContent(
     'Your draft is unchanged until you choose Use this.',
   );
@@ -371,7 +353,7 @@ it('shows its progress inside the button, with Cancel beside it, and adds no lin
 });
 
 it('says it is preparing questions in the button, then shows the work in Generate prompt', async () => {
-  const asked = deferred();
+  const asked = deferred<RewritePromptResult>();
   rewrite.mockReturnValueOnce(asked.promise);
   render(<Composer onApply={vi.fn()} />);
   fireEvent.click(screen.getByRole('checkbox', { name: 'Ask clarification questions first' }));
@@ -390,10 +372,9 @@ it('says it is preparing questions in the button, then shows the work in Generat
   fireEvent.change(screen.getByRole('textbox', { name: 'Which metrics matter?' }), {
     target: { value: 'Revenue' },
   });
-  const generated = deferred();
+  const generated = deferred<RewritePromptResult>();
   rewrite.mockReturnValueOnce(generated.promise);
   fireEvent.click(screen.getByRole('button', { name: 'Generate prompt' }));
-  // The work shows in the button that was pressed, and only there.
   const generating = screen.getByRole('button', { name: 'Improving…' });
   expect(generating).toBeDisabled();
   expect(generating).toHaveAttribute('aria-busy', 'true');
@@ -447,15 +428,14 @@ it('cancels clarification questions without changing the draft', async () => {
 // of all while a streaming turn keeps the page busy. Inside one `act` scope
 // the response is not drawn before the click.
 it.each([
-  ['questions', (request: ReturnType<typeof deferred>) => request.resolve(questions)],
-  ['an error', (request: ReturnType<typeof deferred>) => request.reject(new Error('Try later'))],
+  ['questions', (request: Deferred) => request.resolve(questions)],
+  ['an error', (request: Deferred) => request.reject(new Error('Try later'))],
   [
     'an improved prompt',
-    (request: ReturnType<typeof deferred>) =>
-      request.resolve({ kind: 'prompt', prompt: OPTIMIZED }),
+    (request: Deferred) => request.resolve({ kind: 'prompt', prompt: OPTIMIZED }),
   ],
 ])('cancels %s that landed just before Cancel was clicked', async (_, land) => {
-  const request = deferred();
+  const request = deferred<RewritePromptResult>();
   rewrite.mockReturnValueOnce(request.promise);
   const onActiveChange = vi.fn();
   render(<PromptRewrite {...initial} onApply={vi.fn()} onActiveChange={onActiveChange} />);
@@ -481,7 +461,7 @@ it.each([
 ])(
   'discards an outstanding response after the draft, model or source changes: %j',
   async (next) => {
-    const request = deferred();
+    const request = deferred<RewritePromptResult>();
     const onApply = vi.fn();
     const onActiveChange = vi.fn();
     rewrite.mockReturnValueOnce(request.promise);
@@ -592,7 +572,7 @@ it('preserves clarification answers after generation fails', async () => {
 });
 
 it('aborts on unmount and ignores a completed response', async () => {
-  const request = deferred();
+  const request = deferred<RewritePromptResult>();
   const onApply = vi.fn();
   const onActiveChange = vi.fn();
   rewrite.mockReturnValueOnce(request.promise);
@@ -616,7 +596,6 @@ it('requires a draft, a model on a connection, and enabled controls to start rew
   expect(screen.getByRole('button', { name: 'Improve prompt' })).toBeDisabled();
   view.rerender(<PromptRewrite {...initial} connectionId={null} onApply={onApply} />);
   expect(screen.getByRole('button', { name: 'Improve prompt' })).toBeDisabled();
-  // An agent's own subscription is signed in only inside a chat's sandbox.
   view.rerender(<PromptRewrite {...initial} connectionId="sub_claude-code" onApply={onApply} />);
   expect(screen.getByRole('button', { name: 'Improve prompt' })).toBeDisabled();
   view.rerender(<PromptRewrite {...initial} disabled onApply={onApply} />);

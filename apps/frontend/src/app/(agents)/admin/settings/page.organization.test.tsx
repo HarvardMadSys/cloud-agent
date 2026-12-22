@@ -2,41 +2,15 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useSyncExternalStore } from 'react';
 
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import { getAgentAdminSettings, setAgentAdminSettings } from '@/lib/api/adminSettings';
 import AdminSettingsPage from './page';
+import { followAddressBar } from '../searchParamsTestFixtures';
 
-const search = vi.hoisted(() => {
-  const listeners = new Set<() => void>();
-  return {
-    value: '',
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    read: () => search.value,
-    set(next: string) {
-      search.value = next;
-      for (const listener of listeners) listener();
-    },
-  };
-});
-vi.mock('next/navigation', () => ({
-  useSearchParams: () => new URLSearchParams(useSyncExternalStore(search.subscribe, search.read)),
-}));
-vi.mock('@/components/providers', () => ({
-  useAuth: () => ({
-    state: {
-      user: {
-        id: 'admin-a',
-        role: 'free',
-        agent_access: { allowed: true, permissions: ['agent.use', 'agent.admin'] },
-      },
-    },
-  }),
-}));
+vi.mock('next/navigation', async () =>
+  (await import('../searchParamsTestFixtures')).navigationMock(),
+);
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: vi.fn(),
   setAgentAdminSettings: vi.fn(),
@@ -62,8 +36,8 @@ vi.mock('@/lib/api/compute', async () => (await import('./settingsTestFixtures')
 
 type Field = [key: string, category: string, label: string, kind?: 'boolean' | 'integer'];
 
-// Real registry keys and categories, in registry order, which names tuning
-// such as request timeouts before the settings administrators change.
+// Real registry keys and categories, in registry order, which names tuning before the settings
+// administrators change.
 const FIELDS: Field[] = [
   ['log_level', 'Operations', 'Control-plane log level'],
   ['github_request_timeout_s', 'Source control', 'GitHub request timeout (seconds)', 'integer'],
@@ -118,13 +92,11 @@ function open(path = '/admin/settings', settings = snapshot()) {
   render(<AdminSettingsPage />);
 }
 
-/** A tab's panel, shown or not: a hidden panel has no accessible name to find it by. */
 function panel(name: string): HTMLElement {
   const tab = screen.getByRole('tab', { name });
   return document.getElementById(tab.getAttribute('aria-controls')!)!;
 }
 
-/** The collapsible section a field belongs to, or null when it is always in view. */
 function section(label: string): HTMLDetailsElement | null {
   return screen.getByLabelText(label).closest('details');
 }
@@ -135,12 +107,7 @@ function summary(label: string): HTMLElement {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  search.value = '';
-  const replace = window.history.replaceState.bind(window.history);
-  vi.spyOn(window.history, 'replaceState').mockImplementation((data, unused, url) => {
-    replace(data, unused, url);
-    search.set(window.location.search);
-  });
+  followAddressBar();
 });
 afterEach(() => {
   cleanup();
@@ -169,17 +136,14 @@ describe('settings categories', () => {
       'Operations',
       'Admin tokens',
     ]);
-    // No groups within it, and no links that repeat the admin navigation. The
-    // navigation names it, once, so screen readers do not read the name twice.
+    // The navigation names it once, so screen readers do not read the name twice.
     expect(screen.getAllByRole('tablist')).toHaveLength(1);
     expect(screen.getAllByLabelText('Settings sections')).toEqual([sections]);
     expect(within(sections).queryByRole('heading')).not.toBeInTheDocument();
     expect(within(sections).queryByRole('link')).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
-    // Branding and the public addresses share the first tab.
     expect(within(panel('General')).getByLabelText('Application name')).toBeVisible();
     expect(within(panel('General')).getByLabelText('Web app URL')).toBeVisible();
-    // A tab where nothing is tuning has no Advanced section.
     for (const tab of ['General', 'Agent versions']) {
       expect(within(panel(tab)).queryByText('Advanced')).not.toBeInTheDocument();
     }
@@ -194,8 +158,6 @@ describe('settings categories', () => {
     for (const label of ['GitHub App ID', 'MCP registry URL', 'Web search provider']) {
       expect(within(panel('Integrations')).getByLabelText(label)).toBeInTheDocument();
     }
-    // The keys generated on first start come after what administrators change,
-    // collapsed.
     fireEvent.click(screen.getByRole('tab', { name: 'Operations' }));
     const operations = panel('Operations');
     const logging = within(operations).getByLabelText('Control-plane log level');
@@ -213,7 +175,6 @@ describe('settings categories', () => {
       'General',
     ]);
     expect(screen.getByText(/the addresses it is reached at/)).toBeVisible();
-    // One refresh and no review notice repeated on every card.
     expect(screen.getAllByRole('button', { name: 'Refresh settings' })).toHaveLength(1);
     expect(screen.queryByText('Changes require review')).not.toBeInTheDocument();
 
@@ -232,7 +193,6 @@ describe('settings categories', () => {
     open('/admin/settings?tab=sandbox');
     await screen.findByLabelText('New session isolation policy');
     expect(within(panel('Sandbox')).getByLabelText('New session isolation policy')).toBeVisible();
-    // Neither category is given a tab of its own.
     expect(screen.getAllByRole('tab', { name: 'Compute' })).toHaveLength(1);
     for (const name of ['Execution', 'CloudLab']) {
       expect(screen.queryByRole('tab', { name })).not.toBeInTheDocument();
@@ -248,9 +208,7 @@ describe('settings categories', () => {
 });
 
 describe('important settings first, tuning under Advanced', () => {
-  // Source control's registry order names the tuning first; Integrations,
-  // Content and Operations each gather several registry categories, and
-  // Operations has tuning from three of them.
+  // Integrations, Content and Operations each gather several registry categories.
   it.each([
     ['Integrations', 'GitHub App ID', 'GitHub request timeout (seconds)'],
     ['Content', 'Maximum upload file size (bytes)', 'Abandoned upload retention (hours)'],
@@ -265,7 +223,6 @@ describe('important settings first, tuning under Advanced', () => {
     expect(tuning).not.toBeVisible();
     expect(section(advanced)).not.toHaveAttribute('open');
     expect(summary(advanced)).toHaveTextContent(/^Advanced\d+ settings?$/);
-    // The registry lists the tuning first; the page does not.
     expect(shown.compareDocumentPosition(tuning) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     fireEvent.click(summary(advanced));
@@ -320,7 +277,6 @@ describe('reaching a collapsed setting', () => {
               key: 'security',
               label: 'Session security',
               required: true,
-              configured: false,
               needs_setup: true,
               missing: [{ key: 'trust_proxy_headers', label: 'Trust forwarded client addresses' }],
             },
@@ -350,13 +306,12 @@ describe('edits under Advanced', () => {
     const input = screen.getByRole('spinbutton', { name: label });
     fireEvent.change(input, { target: { value: '5' } });
 
-    // Collapsing would hide the draft, so the section stays open and says why.
+    // Collapsing would hide the draft, so the section stays open.
     fireEvent.click(summary(label));
     expect(input).toBeVisible();
     expect(summary(label)).toHaveTextContent('Unsaved changes');
     expect(summary(label)).toHaveAttribute('aria-disabled', 'true');
 
-    // Its error is in view too, and so is the draft after visiting another tab.
     fireEvent.click(screen.getByRole('button', { name: 'Review Alert timing changes' }));
     expect(within(section(label)!).getByRole('alert')).toHaveTextContent(
       'Enter a value of at least 60.',
@@ -409,6 +364,7 @@ describe('edits under Advanced', () => {
       { log_level: 'DEBUG' },
       1,
       expect.any(AbortSignal),
+      undefined,
     );
   });
 });

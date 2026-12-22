@@ -60,18 +60,8 @@ import { teamsEn } from './teams';
 import { sshServersEn } from './sshServers';
 
 /**
- * The source dictionary.
- *
- * English is the key set: every other language is typed as a total map over
- * these keys, so adding a string here fails the type-check until it has been
- * translated everywhere. That is deliberate — a language that silently falls
- * back for half its screens is worse than one we never shipped, because the
- * reader cannot tell the difference between "untranslated" and "broken".
- *
- * Placeholders are `{name}` and are substituted by `translate()`.
- *
- * The keys live in the area files imported above, each named for the part of
- * the product its strings belong to; this object only spreads them.
+ * English is the key set: every other language is typed as a total map over it, so a string added
+ * here fails the type-check until it is translated. Placeholders are `{name}`; see `translate()`.
  */
 export const en = {
   ...accountParityEn,

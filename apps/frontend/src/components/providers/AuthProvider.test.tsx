@@ -14,6 +14,7 @@ import { peekComposerDraft, rememberReturn } from '@/components/features/agents/
 import { endSession, getSessionUser } from '@/lib/api/session';
 import { APIError } from '@/lib/utils/errors';
 import { AuthProvider, hasAgentPermission, RETRY_TIMEOUT_MS, useAuth } from './AuthProvider';
+import { held } from '@/test/heldRequest';
 
 const getMe = vi.mocked(getSessionUser);
 
@@ -152,14 +153,14 @@ describe('a failed session read', () => {
     getMe.mockRejectedValueOnce(new APIError('SERVICE_UNAVAILABLE', 'HTTP 503', 503));
     renderConsumer();
     await waitFor(() => expect(current().error).toBe('unavailable'));
-    let answer!: (me: { id: string }) => void;
-    getMe.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const answer = held<{ id: string }>();
+    getMe.mockReturnValueOnce(answer.promise);
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry quietly' }));
     expect(getMe).toHaveBeenCalledTimes(2);
     expect(current()).toMatchObject({ loading: false, error: 'unavailable', errorStatus: 503 });
 
-    await act(async () => answer({ id: 'u1' }));
+    await answer.answer({ id: 'u1' });
     expect(current()).toMatchObject({ loading: false, isAuthenticated: true });
     expect(current()).not.toHaveProperty('error');
   });
@@ -204,7 +205,6 @@ it('retains only the documented identity fields of a session', async () => {
     </AuthProvider>,
   );
   await waitFor(() => expect(current().loading).toBe(false));
-  // The account's email is part of its identity; a stray name or role is not.
   expect(current().user).toEqual({
     id: 'u1',
     email: 'sentinel@example.test',
@@ -227,7 +227,6 @@ it('clears only the signing-out user’s unsent side and composer drafts', async
   ];
   const other = composerDraftStorageKey('other-owner', 'new-task');
   for (const key of [...own, other]) localStorage.setItem(key, saved);
-  // The copies noted for a trip to GitHub, kept in the tab.
   const trip = {
     task: 'private draft',
     repo: 'o/n',
@@ -256,9 +255,8 @@ it('clears only the signing-out user’s unsent side and composer drafts', async
   sessionStorage.clear();
 });
 
-// The session is a signed token, and only the server's answer deletes the
-// cookie carrying it. Showing a signed-out app after a failed request left
-// the session working for whoever next opened this browser.
+// Only the server's answer deletes the session cookie: showing a signed-out app after a failed
+// request would leave the session working for whoever next opened this browser.
 it('stays signed in, drafts kept, when the server did not end the session', async () => {
   getMe.mockResolvedValue({ id: 'draft-owner' });
   vi.mocked(endSession).mockRejectedValueOnce(
@@ -295,7 +293,6 @@ it('stays signed in, drafts kept, when the server did not end the session', asyn
 describe('AuthProvider and the browser’s other Agents tabs', () => {
   const access: AgentAccessApi = { allowed: true, permissions: ['agent.use'] };
 
-  // Another tab of the same browser, as BroadcastChannel sees one.
   function announceFromAnotherTab(userId: string | null) {
     const tab = new BroadcastChannel('cloud-agent:session');
     tab.postMessage({ userId });
@@ -394,9 +391,10 @@ describe('AuthProvider and the browser’s other Agents tabs', () => {
   });
 
   function slowRead() {
-    let answer!: (me: { id: string; agent_access: AgentAccessApi } | null) => void;
-    getMe.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
-    return (me: { id: string; agent_access: AgentAccessApi } | null) => act(async () => answer(me));
+    const answer = held<{ id: string; agent_access: AgentAccessApi } | null>();
+    getMe.mockReturnValueOnce(answer.promise);
+    return (me: { id: string; agent_access: AgentAccessApi } | null) =>
+      act(async () => answer.resolve(me));
   }
 
   it('lets a sign-out in another tab outlast a first read asked before it', async () => {
@@ -518,9 +516,9 @@ describe('a page whose request carried no session cookie', () => {
   const hint = () => screen.getByTestId('hint').textContent;
 
   function pending() {
-    let answer: (user: { id: string } | null) => void = () => {};
-    getMe.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
-    return (user: { id: string } | null) => act(async () => answer(user));
+    const answer = held<{ id: string } | null>();
+    getMe.mockReturnValueOnce(answer.promise);
+    return (user: { id: string } | null) => act(async () => answer.resolve(user));
   }
 
   it('says so only until the read loading it started answers', async () => {

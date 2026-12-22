@@ -1,6 +1,5 @@
-// The identities a stored record is matched on, and the keys of the steps built
-// from them. Identity is scoped to `jobId + attemptId`, because a retried turn
-// repeats its tool ids and its native message ids.
+// The identities a stored record is matched on, scoped to job and attempt because a retried turn
+// repeats its tool and message ids, and the keys of the steps built from them.
 
 import type { AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import { asRecord, asText } from './payload';
@@ -44,12 +43,9 @@ export function assistantKeyOf(event: StoredEvent, usageId: string): string {
     : `assistant:${jobIdOf(event)}:${event.attempt_id}:event:${event.id}`;
 }
 
-// Adapted tool rows can address their diagnostic step without constructing the
-// rest of the trajectory. Native protocol rows supply their projected call id.
+// Native protocol rows supply their projected call id.
 export function toolStepKey(event: StoredEvent, callId = callIdOf(event)): string {
   const scope = `tool:${jobIdOf(event)}:${event.attempt_id}`;
-  // A call with no recorded id has no identity to share, so the record's own
-  // event id keeps it a step of its own instead of folding it into the call
-  // that happened to be stored before it.
+  // A call with no recorded id is a step of its own.
   return callId ? `${scope}:${callId}` : `${scope}:event:${event.id}`;
 }

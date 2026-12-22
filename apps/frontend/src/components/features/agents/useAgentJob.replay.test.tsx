@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
+import '@/test/turnReads';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   getAgentJob,
-  getAgentJobGitMetadata,
   getAgentJobThread,
   listAllAgentThreadEvents,
   streamAgentJob,
@@ -18,20 +18,7 @@ import { jobRow } from '@/test/agentJobs';
 import { resumeAfter } from './conversation/threadHistory';
 import { useAgentJob } from './useAgentJob';
 
-vi.mock('@/lib/api/agents', () => ({
-  getAgentJob: vi.fn(),
-  getAgentJobGitMetadata: vi.fn(),
-  getAgentJobThread: vi.fn(),
-  listAllAgentThreadEvents: vi.fn(),
-  streamAgentJob: vi.fn(),
-}));
-
-beforeEach(() => {
-  vi.clearAllMocks();
-  vi.mocked(getAgentJobGitMetadata).mockResolvedValue({
-    available: false,
-  } as Awaited<ReturnType<typeof getAgentJobGitMetadata>>);
-});
+beforeEach(() => vi.resetAllMocks());
 
 afterEach(() => cleanup());
 
@@ -111,7 +98,6 @@ describe('useAgentJob reading the conversation again', () => {
       stored(5, turns[1]),
     ];
     serve(turns, log);
-    // The turn's stream is refused with a 502, so the conversation is read again.
     vi.mocked(streamAgentJob)
       .mockImplementationOnce(async (_id, options) => {
         log.push(late);
@@ -122,7 +108,6 @@ describe('useAgentJob reading the conversation again', () => {
 
     await waitFor(() => expect(readCursors()).toHaveLength(2));
     await waitFor(() => expect(result.current.loading).toBe(false));
-    // The ended turn is kept as it was; the running one is read from its start.
     expect(readCursors()).toEqual([0, 2]);
     expect(ids(result.current.events)).toEqual([1, 2, 3, 4, 5]);
   });
@@ -157,7 +142,6 @@ describe('useAgentJob reading the conversation again', () => {
     rerender({ id: next.id });
     await waitFor(() => expect(result.current.job?.id).toBe(next.id));
     await waitFor(() => expect(result.current.loading).toBe(false));
-    // Turn 2 was read again when it ended, and not once it had.
     expect(readCursors()).toEqual([0, 2, 6]);
     expect(ids(result.current.events)).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });

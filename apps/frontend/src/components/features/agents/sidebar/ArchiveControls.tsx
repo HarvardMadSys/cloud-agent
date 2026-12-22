@@ -9,7 +9,6 @@ import {
   MENU_ACTIONS,
 } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
-import { AGENT_SESSION_SELECTION_LIMIT } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
@@ -191,8 +190,8 @@ export function scratchJobIds(jobs: { id: string; repo: string | null | undefine
 }
 
 /**
- * Said only when a task being deleted has no repository: its files are in its
- * workspace alone and go with it. One such task offers its download here.
+ * A task being deleted with no repository has its files in its workspace alone. One such task
+ * offers its download here.
  */
 function ScratchFilesNotice({ count, jobIds }: { count: number; jobIds: string[] }) {
   const t = useT();
@@ -209,9 +208,8 @@ function ScratchFilesNotice({ count, jobIds }: { count: number; jobIds: string[]
 }
 
 /**
- * The confirmation for a permanent delete. Its buttons use `ui-focus-ring`:
- * the sidebar opens it too, and the rule that keeps the ring off a clicked
- * control there removes that outline, not a box-shadow ring (pointerFocus.ts).
+ * The confirmation for a permanent delete. Its buttons use `ui-focus-ring`: the sidebar's rule that
+ * keeps the ring off a clicked control removes an outline, not a box-shadow ring (pointerFocus.ts).
  */
 export function ArchiveDeleteDialog({
   count,
@@ -219,7 +217,6 @@ export function ArchiveDeleteDialog({
   scope,
   titles = [],
   busy,
-  limitExceeded = false,
   scratchJobIds = [],
   error,
   onCancel,
@@ -230,7 +227,6 @@ export function ArchiveDeleteDialog({
   scope: string;
   titles?: string[];
   busy: boolean;
-  limitExceeded?: boolean;
   /** A turn of each task being deleted that has no repository, whose files go with it. */
   scratchJobIds?: string[];
   error: string | null;
@@ -333,11 +329,6 @@ export function ArchiveDeleteDialog({
             <p>{counted(t, skipped, 'archive.deleteSkippedOne', 'archive.deleteSkipped')}</p>
           ) : null}
           <ScratchFilesNotice count={count} jobIds={scratchJobIds} />
-          {limitExceeded ? (
-            <ErrorText>
-              {t('archive.bulkLimit', { count: AGENT_SESSION_SELECTION_LIMIT })}
-            </ErrorText>
-          ) : null}
         </div>
         {titles.length > 0 ? (
           <ul className="mt-4 space-y-1.5 rounded-lg bg-gray-50 p-3 text-xs text-gray-700 dark:bg-white/5 dark:text-gray-200">
@@ -372,7 +363,7 @@ export function ArchiveDeleteDialog({
             <button
               type="button"
               onClick={onConfirm}
-              disabled={busy || limitExceeded}
+              disabled={busy}
               className="ui-focus-ring rounded-lg bg-red-600 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-60 dark:bg-red-400 dark:text-gray-950 dark:hover:bg-red-300"
             >
               {busy

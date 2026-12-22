@@ -56,12 +56,8 @@ function LevelMark({ level }: { level: 'high' | 'nearlyFull' }) {
 }
 
 /**
- * The meter's text: the size, then the reported window, the share and, from
- * 70%, a word for how full it is. Below 42rem the header has no room for the
- * window and the word, and a mark stands for the word
- * (`agent-conversation-meter-detail` and `-mark` in `globals.css`). Nor may
- * a header with its title and controls on one row, and the tightest of those
- * shows the share without the size (`-size`).
+ * The size, the reported window, the share and, from 70%, a word for how full it is. The
+ * `-detail`, `-mark` and `-size` classes in `globals.css` drop parts as the header narrows.
  */
 function Face({ request, level }: { request: LatestRequest; level: Level }) {
   const t = useT();
@@ -85,7 +81,7 @@ function Face({ request, level }: { request: LatestRequest; level: Level }) {
   );
 }
 
-/** As wide as the meter gets: the widest size, window, share and word. */
+/** As wide as the meter gets. */
 const WIDEST: LatestRequest = {
   tokens: 888_800,
   window: 999_900,
@@ -102,13 +98,9 @@ const STAND_INS: [LatestRequest, Level][] = [
 ];
 
 /**
- * The size of the main agent's latest finished request in the task header, on
- * the window its agent reported when it reported one. It opens the Context
- * tab. It says in its name and tooltip that it is a request's size, not what
- * the window holds now, which no agent reports. Its place keeps one width, so
- * the title and the status pill beside it do not move when the first request
- * finishes or the number grows; with nothing recorded the place is empty. A
- * header too narrow for both leaves the meter out, for the title's sake.
+ * The size of the main agent's latest finished request, on the window its agent reported. Its name
+ * and tooltip say that it is a request's size, not what the window holds now, which no agent
+ * reports. Its place keeps one width, so the title beside it does not move.
  */
 export function ContextMeter({ onOpen }: { onOpen: () => void }) {
   const t = useT();

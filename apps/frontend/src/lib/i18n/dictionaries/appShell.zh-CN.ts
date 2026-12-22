@@ -1,14 +1,9 @@
-// The Chinese for `./appShell.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { appShellEn } from './appShell';
 
 export const appShellZhCN: Record<keyof typeof appShellEn, string> = {
-  'nav.aria': '产品导航',
   'nav.skipToWorkspace': '跳转到工作区',
   'nav.status': '服务状态',
   'nav.docs': '使用文档',
-  'nav.agents': '任务',
   'nav.admin': '管理后台',
   'nav.logOut': '退出登录',
   'nav.logOutFailed': '退出登录失败，你仍处于登录状态，请重试。',

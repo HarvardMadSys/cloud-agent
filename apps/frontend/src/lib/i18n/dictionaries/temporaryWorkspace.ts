@@ -1,7 +1,3 @@
-// Scratch, the project without a repository: how the pickers and the task list
-// name it, the notice before such a task is deleted, and downloading its
-// workspace.
-
 export const temporaryWorkspaceEn = {
   'temporaryWorkspace.name': 'Scratch',
   'temporaryWorkspace.option': 'Scratch',

@@ -1,4 +1,3 @@
-import { config } from '@/config/env';
 import { fetchWithAuth, jsonOrThrow } from './client';
 
 export type EnvironmentPhase = 'setup' | 'runtime' | 'both';
@@ -7,22 +6,20 @@ export interface EnvironmentVariable {
   secret: boolean;
   phase: EnvironmentPhase;
   value: string | null;
-  is_set?: boolean;
   source?: 'global' | 'environment';
 }
 export interface VariableEdit extends Omit<EnvironmentVariable, 'value'> {
   operation: 'keep' | 'replace' | 'remove';
   value?: string | null;
   original_name?: string;
-  /** The saved type, so returning to it with nothing typed keeps the saved value. */
+  /** The saved type, so that returning to it with nothing typed keeps the saved value. */
   original_secret?: boolean;
-  /** The saved value of an ordinary variable; a Secret's is never known here. */
+  /** A Secret's is never known here. */
   original_value?: string;
 }
 /**
- * The edits a save sends. A removed row that was never saved has nothing to
- * remove, and a saved name removed and then added again is that new row's
- * replacement: sending either would be refused, and the row is not shown.
+ * Leaves out what a save would be refused for: removing a row that was never saved, and removing a
+ * saved name that was added again.
  */
 function variableEditPayload(variables: VariableEdit[]) {
   const live = new Set(variables.filter((v) => v.operation !== 'remove').map((v) => v.name));
@@ -51,17 +48,11 @@ export interface EnvironmentStep {
   detail?: string;
   /** False when the step was satisfied without running, as from a snapshot. */
   ran?: boolean;
-  /** The installation snapshot a setup step was satisfied from. */
   snapshot_id?: string;
 }
-/** The latest installation snapshot of an environment's current setup. */
 export interface EnvironmentSnapshotSummary {
-  id: string;
   state: 'queued' | 'building' | 'ready' | 'failed';
-  created_at: string;
   ready_at?: string | null;
-  last_used_at?: string | null;
-  size_bytes?: number | null;
   detail?: string | null;
 }
 export interface EnvironmentRun {
@@ -72,15 +63,13 @@ export interface EnvironmentRun {
   base_sha: string;
   cleanup_complete?: boolean;
   host?: string | null;
-  image_digest?: string;
 }
-/** The team that owns a shared environment. */
 export interface EnvironmentTeam {
   id: string;
   name: string;
 }
 export interface EnvironmentConfig {
-  /** Null until the environment is first saved, as for global variables never saved. */
+  /** Null until first saved. */
   id: string | null;
   name: string;
   repo: string | null;
@@ -96,26 +85,19 @@ export interface EnvironmentConfig {
   snapshot?: EnvironmentSnapshotSummary | null;
   default_revision?: number;
   latest_test?: { id: string; state: string; revision: number; global_revision: number } | null;
-  /** When this version was saved; present on version history entries. */
+  /** On version history entries. */
   created_at?: string;
-  /**
-   * The team whose environment this is; null or absent for your own. A new
-   * one is created for this team, which only its owner and admins may do.
-   */
+  /** The team whose environment this is; null or absent for your own. */
   team?: EnvironmentTeam | null;
-  /** False for a team environment you may use but only its owner and admins may change. */
   can_edit?: boolean;
 }
-/** An environment the control plane has stored, as every response that lists or saves one has. */
 export type SavedEnvironment = EnvironmentConfig & { id: string };
 export interface EnvironmentBinding {
   binding_id: string | null;
   environment_id?: string | null;
   environment_name?: string | null;
-  /** The team whose shared environment the conversation uses. */
   team?: EnvironmentTeam | null;
   revision?: number;
-  global_revision?: number;
   required?: boolean;
   environment_archived?: boolean;
   has_new_version?: boolean;
@@ -125,7 +107,7 @@ export interface EnvironmentBinding {
   setup_script: string;
   start_script: string;
   actions: EnvironmentAction[];
-  /** Each action's latest run, without its output. */
+  /** Without their output. */
   action_runs?: ActionRun[];
   steps: EnvironmentStep[];
 }
@@ -133,9 +115,6 @@ export interface ActionRun {
   id: string;
   action_id?: string;
   state: string;
-  terminal_id?: string;
-  job_id?: string;
-  exit_code?: number | null;
   output: string;
 }
 async function call<T>(
@@ -145,7 +124,7 @@ async function call<T>(
   key?: string,
   signal?: AbortSignal,
 ): Promise<T> {
-  const response = await fetchWithAuth(config.apiBase, `/v1/agent/${path}`, {
+  const response = await fetchWithAuth(`/v1/agent/${path}`, {
     method,
     signal,
     cache: 'no-store',
@@ -159,16 +138,13 @@ export const listEnvironments = (repo?: string) =>
   call<{
     environments: SavedEnvironment[];
     globals: EnvironmentConfig;
-    /** Whether this deployment keeps installation snapshots at all. */
     snapshots_enabled?: boolean;
   }>(`environments${repo ? `?repo=${encodeURIComponent(repo)}` : ''}`);
-/** Build a fresh installation snapshot of the environment as it is now. */
 export const rebuildEnvironmentSnapshot = (id: string) =>
   call<{ snapshot_id: string; base_sha: string }>(`environments/${id}/snapshot`, 'POST', {});
-/** Delete an environment's snapshots; new tasks then install in full. */
+/** New tasks then install in full. */
 export const deleteEnvironmentSnapshot = (id: string) =>
   call<void>(`environments/${id}/snapshot`, 'DELETE');
-/** The owner's global variables alone, for a task that has no repository. */
 export const getGlobalEnvironment = () => call<EnvironmentConfig>('environment-globals');
 export const saveEnvironment = (
   value: Omit<EnvironmentConfig, 'variables'> & { variables: VariableEdit[] },
@@ -222,7 +198,7 @@ export const copyEnvironment = (
   repo: string,
   name: string,
   key: string,
-  /** Copies into this team, as its owner or an admin; omitted copies to yourself. */
+  /** Omitted copies to yourself. */
   teamId?: string | null,
 ) =>
   call<SavedEnvironment>(
@@ -231,9 +207,9 @@ export const copyEnvironment = (
     { revision, repo, name, ...(teamId ? { team_id: teamId } : {}) },
     key,
   );
-export const getEnvironmentHistory = (id: string, global = false, before?: number) =>
+export const getEnvironmentHistory = (id: string, global = false) =>
   call<{ versions: SavedEnvironment[] }>(
-    `${global ? 'environment-globals' : `environments/${id}`}/versions${before ? `?before=${before}` : ''}`,
+    `${global ? 'environment-globals' : `environments/${id}`}/versions`,
   );
 export const restoreEnvironment = (
   id: string,
@@ -279,10 +255,8 @@ export const suggestEnvironmentScript = (repo: string) =>
     { repo },
   );
 /**
- * The key of each test request not yet answered with its run, by environment
- * version. A test whose response was lost may be running; the retry carries
- * the same key, so the control plane answers with that run instead of
- * refusing a second test while the dialog cannot see or cancel the first.
+ * A test whose response was lost may be running: the retry carries the same key, so the control
+ * plane answers with that run instead of refusing a second one.
  */
 const pendingTests = new Map<string, string>();
 
@@ -294,8 +268,7 @@ export async function testEnvironment(
   const scope = `${environment_id}:${environment_revision}:${global_revision}`;
   const key = pendingTests.get(scope) ?? crypto.randomUUID();
   pendingTests.set(scope, key);
-  // Kept on any failure: the control plane records a key only with the run it
-  // made, so resending one it never recorded is simply a new request.
+  // Kept on any failure: the control plane records a key only with the run it made.
   const run = await call<EnvironmentRun>(
     'environment-runs',
     'POST',

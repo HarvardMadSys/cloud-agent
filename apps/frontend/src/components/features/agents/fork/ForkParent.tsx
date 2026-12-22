@@ -9,23 +9,18 @@ import type { ForkParent, InheritedSteps } from './forkLineage';
 
 const ForkParentContext = createContext<ForkParent | null>(null);
 
-/** The task the shown fork came from, for the views that mention it; null when it is not a fork. */
 export const ForkParentProvider = ForkParentContext.Provider;
 
-export function useForkParent(): ForkParent | null {
+function useForkParent(): ForkParent | null {
   return useContext(ForkParentContext);
 }
 
-/** "Forked from “title”", or what the page can say without the title. */
-export function forkedFromText(t: Translator, parent: ForkParent): string {
+function forkedFromText(t: Translator, parent: ForkParent): string {
   if (parent.title) return t('fork.from', { title: parent.title });
   return t(parent.state === 'missing' ? 'fork.fromDeleted' : 'fork.fromAnother');
 }
 
-/**
- * A link to the task the shown fork came from, opened at its newest turn.
- * Nothing when the page shows no fork or that task was deleted.
- */
+/** Nothing when the page shows no fork or the task it came from was deleted. */
 export function ForkParentLink({ className = '' }: { className?: string }) {
   const t = useT();
   const parent = useForkParent();
@@ -41,9 +36,8 @@ export function ForkParentLink({ className = '' }: { className?: string }) {
 }
 
 /**
- * The fork's mark in its header: it shares its workspace with the task it came
- * from. A fork does not copy files, so a change in either shows in both.
- * `shared`: the fork still has that workspace.
+ * A fork copies no files, so a change in either task shows in both. `shared`: the fork still has
+ * that workspace.
  */
 export function SharedWorkspaceBadge({ shared }: { shared: boolean }) {
   const t = useT();
@@ -55,8 +49,7 @@ export function SharedWorkspaceBadge({ shared }: { shared: boolean }) {
   return (
     <Tooltip content={detail}>
       <span
-        // A note named by its text, which may be shown only as its icon.
-        // Focusable so a keyboard reaches the tooltip; it does nothing else.
+        // Focusable so a keyboard reaches the tooltip.
         role="note"
         aria-label={t('fork.sharedWorkspace')}
         tabIndex={0}
@@ -90,10 +83,7 @@ const INHERITED_NOTE = {
   failed: 'fork.inheritedUnavailable',
 } as const;
 
-/**
- * The line in a fork's trajectory between the steps it inherited and its own:
- * where it was forked from and at which turn, with a link to that task.
- */
+/** The line in a fork's trajectory between the steps it inherited and its own. */
 export function TrajectoryForkDivider({ inherited }: { inherited: InheritedSteps }) {
   const t = useT();
   const parent = useForkParent();

@@ -4,31 +4,22 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/accounts';
 import * as self from '@/lib/api/accountSelf';
-import type { AccountIdentity, AuthOptions } from '@/lib/api/accounts';
+import type { AuthOptions } from '@/lib/api/accounts';
 import { announceProfileSaved } from '@/lib/api/profileEvents';
 import { getUserProfile, type UserProfile } from '@/lib/api/userProfile';
 import { AccountSecurity } from './AccountSecurity';
-
-// The Account page's header names the account and shows its picture as the
-// account menu does (#1681): the name saved in My settings, else the sign-up
-// name, and the uploaded photo or the account's companion.
+import { accountIdentity } from '@/test/accounts';
 
 vi.mock('@/lib/api/accounts', () => ({ getAuthOptions: vi.fn() }));
 vi.mock('@/lib/api/accountSelf', () => ({ getOwnAccount: vi.fn() }));
 vi.mock('@/lib/api/userProfile', () => ({ getUserProfile: vi.fn() }));
 
 const OPTIONS = { email_delivery: true, phone: { enabled: false } } as unknown as AuthOptions;
-const ACCOUNT: AccountIdentity = {
-  locale: null,
+const ACCOUNT = accountIdentity({
   email: 'jason@example.edu',
-  email_verified: true,
-  login_name: null,
-  phone: null,
-  has_password: true,
-  identity_verified: true,
   user_name: 'Jason',
   label: 'jason@example.edu',
-};
+});
 const PROFILE: UserProfile = {
   email: 'jason@example.edu',
   first_name: '',

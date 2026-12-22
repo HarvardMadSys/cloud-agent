@@ -69,12 +69,9 @@ import type { FollowUpSubmission } from './runRecovery';
 import type { useJobRunActions } from './useJobRunActions';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-/** What the next message runs with, before the model: the thread's harness. */
 /**
- * How a draft can join the running turn: steered in, or, when it chose another
- * model or source, queued as the next turn (never answered on the live one).
- * The steer chord is standing help, kept with the prompt options; being queued
- * instead is shown beside the box, since it changes what Send does.
+ * How a draft can join the running turn: steered in, or, when it chose another model or source,
+ * queued as the next turn.
  */
 function steerNote(
   canSendNow: boolean,
@@ -90,7 +87,7 @@ function queuedNote(canSendNow: boolean, otherModel: boolean, t: ReturnType<type
   return canSendNow && otherModel ? t('modelSource.steerQueued') : '';
 }
 
-/** The standing note under the follow-up box: what the next message runs with. */
+/** What the next message runs with. */
 export function runtimeNote(job: AgentJob, t: ReturnType<typeof useT>): string {
   const runtime = connectionAgentName(job.runtime);
   // A chat stopped before it ran saved nothing to restore.
@@ -108,13 +105,8 @@ function saysStatus(view: ComposerView, oneAgent: boolean): boolean {
 }
 
 /**
- * Composer controls and dialogs; request handling remains with the page.
- *
- * The draft's text is read here and nowhere above, so typing draws the
- * composer again and leaves the conversation and the workspace alone. The box
- * itself holds what is typed (`useDraftTextBox`), so no render, whether a
- * streamed frame's or a keystroke's that React refused, can write older text
- * into it.
+ * Composer controls and dialogs; request handling remains with the page. The draft's text is read
+ * here and nowhere above, so typing draws only the composer again.
  */
 export function JobComposer({
   job,
@@ -158,7 +150,6 @@ export function JobComposer({
   mcp: ReturnType<typeof useThreadComposerMcp>;
   ssh?: ComposerSsh;
   queue: ReturnType<typeof usePendingMessages>;
-  /** `/goal <objective>` on this conversation; a refusal is thrown, not drawn. */
   applyGoalObjective: (objective: string) => Promise<void>;
   composerRef: (element: HTMLElement | null) => void;
   followUpBox: MutableRefObject<HTMLTextAreaElement | null>;
@@ -182,24 +173,19 @@ export function JobComposer({
   steerNow: (command: GoalCommandControls['submit']) => void;
   insertGoalCommand: () => void;
   onReload?: () => void;
-  /** The shown turn's to-dos, whose progress the status line on top of the box gives. */
+  /** The shown turn's to-dos, for the status line. */
   todo?: ComposerTodosControl;
   /**
-   * What the page shows above it. A subagent's conversation hides it, kept
-   * mounted with its draft. Chat's transcript and the Trajectory's list end by
-   * saying what the agent is doing; Context says it above the box.
+   * What the page shows above it. A subagent's conversation hides the composer, kept mounted with
+   * its draft.
    */
   view: ComposerView;
-  /** One subagent is read: the Trajectory lists only its steps, without the run's status. */
+  /** The Trajectory lists one subagent's steps, without the run's status. */
   oneAgent?: boolean;
   /** The commands that act on the task (`useJobCommandActions`); this box adds `/model`. */
   commands?: ComposerActions;
-  /**
-   * Where the run stands (`runState`): said above the box where the view does
-   * not (`saysStatus`), and, while it is live, the status line's time counts up.
-   */
   run: RunState;
-  /** Back to bottom on the top edge, where the turn rail does not show (`ComposerBackToBottom`). */
+  /** Shown on the top edge, where the turn rail does not show. */
   backToBottom?: ReactNode;
 }) {
   const t = useT();
@@ -224,14 +210,13 @@ export function JobComposer({
     effortOffer,
   } = settings;
   const { restoring, unarchive } = runActions;
-  // Steering puts the draft into the running turn, which answers on its own
-  // model, source and reasoning level. A draft that chose another goes as the
-  // next turn instead, so it never runs or is billed where its owner did not choose.
+  // Steering puts the draft into the running turn, which answers on its own model, source and
+  // reasoning level. A draft that chose another goes as the next turn, so it is never billed where
+  // its owner did not choose.
   const otherModel =
     Boolean(modelOverride(inherited, choice).model) ||
     'reasoning_effort' in effortOverride(inherited.reasoningEffort, effort);
-  // A rewrite in flight, or its questions or result waiting, keeps the prompt
-  // options open. Send still sends the draft as it is.
+  // A rewrite in flight, or its questions or result waiting, keeps the prompt options open.
   const [rewriting, setRewriting] = useState(false);
   const canSteer = queue.canSendNow && !otherModel;
   const followUp = useComposerDraftValue(draft);
@@ -242,7 +227,6 @@ export function JobComposer({
   const openContext = useOpenThreadContext();
   const modelCommand = useModelCommand(Boolean(modelPicker));
   const actions: ComposerActions = { ...commands, model: modelCommand.action };
-  // A command that cannot act now says why where `/goal` says what it misses.
   const showCommandReason = useCommandReason(actions, goalHint, setGoalHint);
   const goalCommand = useGoalCommand({
     value: followUp,
@@ -251,15 +235,13 @@ export function JobComposer({
     onNeedsObjective: () => setGoalHint(t('goal.needsObjective')),
     onApply: applyGoalObjective,
     onError: setActionError,
-    // `/context` opens the main Context tab; nothing is sent.
     onContext: openContext,
     actions,
     onUnavailable: showCommandReason,
   });
   const [skillsOpen, setSkillsOpen] = useState(false);
-  // The dialogs the + menu opens give focus back to the message box: the menu
-  // item that opened them is gone, and on the Trajectory tab the + button may
-  // be hidden by the time they close (composerRest.ts).
+  // The dialogs the + menu opens give focus back to the message box, since the + button may be
+  // hidden by the time they close.
   const permissions = useMcpPermissionsDialog(job, followUpBox);
   const [dropping, setDropping] = useState(false);
   const options = useComposerOptions(rewriting);
@@ -274,13 +256,9 @@ export function JobComposer({
   const queued = queuedNote(queue.canSendNow, otherModel, t);
   return (
     <>
-      {/* The transcript scrolls under these sticky controls, so they occlude
-          it with the page's own surface: the same color as the page, never a
-          tint, gradient or blur, so it reads as page rather than a band.
-          Their box takes in the column's 16px bottom padding (`-mb-4
-          pb-6`), so it ends at the transcript's lower edge both at the end
-          and while a reader scrolls back, and the composer does not move
-          between the two. */}
+      {/* The transcript scrolls under these sticky controls, so they occlude it with the page's
+          own surface and take in the column's bottom padding (`-mb-4 pb-6`), which keeps the
+          composer still while a reader scrolls. */}
       <div
         ref={composerRef}
         data-composer-dock=""
@@ -289,10 +267,6 @@ export function JobComposer({
       >
         {backToBottom}
         <LiveAgentStatus job={job} run={run} hidden={!saysStatus(view, oneAgent)} />
-        {/* `/goal` on its own is not an objective. It is consumed
-                    rather than sent to the model, and this is where the owner
-                    is told what is missing — beside the box the token is still
-                    sitting in. A command that cannot act now says why here. */}
         {goalHint ? (
           <p className="mb-2 text-[12px] text-secondary" role="status">
             {goalHint}
@@ -304,15 +278,10 @@ export function JobComposer({
           attemptId={questionTurn.attemptId}
           active={questionTurn.active && !isArchived}
         />
-        {/* Its own card above the composer rather than inside it: the
-                    queue is what the conversation will send next, not part of
-                    the message being written. */}
         <PendingMessageQueue
           queue={queue}
           disabled={closed}
           liveTurn={inherited}
-          // Over the Trajectory's steps and the Context dashboard it is one
-          // line until opened, so it stays clear of what is read above it.
           compact={restingView(view)}
         />
         <SandboxAsleepNote job={job} id={`${noteId}-asleep`} writing={followUp.trim().length > 0} />
@@ -339,10 +308,6 @@ export function JobComposer({
                   repairing: job.goalTurn?.kind === 'repair' && isActive,
                 }}
                 onChanged={() => {
-                  // The goal belongs to the conversation, so the page's own
-                  // reload is what re-reads it. Reimplementing
-                  // fetch-and-adapt here would be a second reader of the
-                  // same endpoint, and the two would drift.
                   onReload?.();
                 }}
               />
@@ -401,8 +366,7 @@ export function JobComposer({
                     .then((dropped) => droppedFiles(dropped, setActionError, t))
                     .then(attachments.add)
                     .catch(() => {
-                      // The browser could not list what was dropped: its words
-                      // for that are its own, not the reader's.
+                      // The browser's own words for this are not in the reader's language.
                       setActionError(t('attach.dropFailed'));
                     })
                     .finally(() => setReadingFiles(false));
@@ -424,9 +388,7 @@ export function JobComposer({
                   textareaRef={followUpBoxRef}
                   // While empty, Escape here stops the running turn (escapeStopsRun.ts).
                   {...escapeStopsRunMark(attachments.entries.length)}
-                  // One line, growing to eight (useAutoGrow.ts), or to 40% of a
-                  // short window, and then it scrolls.
-                  rows={box.rows}
+                  rows={1}
                   onPaste={(event) => {
                     if (submitting) return;
                     attachments.onPaste(event);
@@ -435,9 +397,7 @@ export function JobComposer({
                     setFollowUp(event.target.value);
                     if (goalHint) setGoalHint(null);
                   }}
-                  // The menu owns the keys while it is showing: Enter
-                  // confirms the highlighted command rather than sending
-                  // half of one to the model.
+                  // The menu owns the keys while it is showing.
                   onKeyDown={(event) => {
                     goalCommand.onKeyDown(event);
                     if (event.defaultPrevented) return;
@@ -446,12 +406,7 @@ export function JobComposer({
                       void steerNow(goalCommand.submit);
                     }
                   }}
-                  // The list is this box's own popup, and the highlighted
-                  // row is named to it — the caret never leaves here.
-                  // `aria-expanded` is deliberately not used: the textbox
-                  // role does not support it, and `aria-controls` pointing
-                  // at a list that is only in the DOM while it is open says
-                  // the same thing without lying.
+                  // No `aria-expanded`: the textbox role does not support it.
                   aria-autocomplete="list"
                   aria-controls={goalCommand.open ? goalCommand.menuId : undefined}
                   aria-activedescendant={goalCommand.activeId}
@@ -472,10 +427,8 @@ export function JobComposer({
                   hidden={rest.resting}
                   returnFocus={followUpBox}
                 />
-                {/* One surface with the box: no rule between them. One row from
-                  the `sm` width up, however narrow the column beside the
-                  workspace or the inspector: words that repeat a control's
-                  name or tooltip give way first (`ui-composer-controls`). */}
+                {/* One row from the `sm` width up: words that repeat a control's name give way
+                    first (`ui-composer-controls`). */}
                 <div
                   hidden={rest.resting}
                   className={`ui-composer-controls ${box.controls} flex-wrap items-end gap-1 px-2.5 pb-2 pt-1 sm:flex-nowrap sm:items-center`}
@@ -507,7 +460,6 @@ export function JobComposer({
                       onActiveChange={setRewriting}
                       focusDraft={() => followUpBox.current?.focus()}
                     />
-                    {/* Standing help for the next message; the box is described by it. */}
                     <p
                       id={`${noteId}-note`}
                       className="px-3 pt-1 text-[12px] leading-4 text-secondary"
@@ -521,11 +473,8 @@ export function JobComposer({
                   <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1 sm:flex-nowrap">
                     {modelPicker ? (
                       <>
-                        {/* The harness stays the thread's; the model is offered
-                          again. A model change restarts this member's CLI and
-                          native-resumes it in the same retained workspace; it
-                          does not replace or clone the sandbox. The model's
-                          name is cut short before anything wraps. */}
+                        {/* A model change restarts this member's CLI and native-resumes it in
+                            the same workspace. */}
                         <span className="flex min-w-0">
                           <Picker
                             compact
@@ -619,9 +568,6 @@ export function JobComposer({
             />
           </Suspense>
         ) : null}
-        {/* A goal write's refusal is drawn inside the editor that made
-                    it, beside the words it refused; this line is the composer's
-                    own failures, including a command's. */}
         {actionError ? (
           <ErrorText className="mt-2 text-center text-xs" role="alert">
             {ownerFailureMessage(actionError)}

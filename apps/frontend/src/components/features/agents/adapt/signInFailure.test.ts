@@ -5,10 +5,6 @@ import { RUNNING_JOB as JOB } from '@/test/agentJobs';
 import { toDisplayJob } from './jobAdapter';
 import { failureCauseOf, ownerFailureMessage } from './jobState';
 
-// A turn that found its agent not signed in to the owner's own subscription:
-// the page reads the runner's reason, and how many files the turn's message
-// carried, to offer the sign-in and say what then becomes of the message.
-
 /** The runner's SubscriptionSignInRequired, verbatim, as each kind of chat reads it. */
 const DETAILS = [
   "Codex is not signed in to ChatGPT in this chat. Open this chat's Terminal tab, choose " +
@@ -37,8 +33,8 @@ describe('a turn that failed for want of a sign-in', () => {
       {
         ...JOB,
         attachments: [
-          { id: 1, path: 'data.csv', size_bytes: 12 },
-          { id: 2, path: 'notes/plan.md', content_type: 'text/markdown', size_bytes: 40 },
+          { path: 'data.csv', size_bytes: 12 },
+          { path: 'notes/plan.md', size_bytes: 40 },
         ],
       },
       {},

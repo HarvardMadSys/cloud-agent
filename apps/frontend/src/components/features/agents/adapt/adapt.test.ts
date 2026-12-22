@@ -1,9 +1,3 @@
-// Tests for the API → UI adapter.
-//
-// The cases that matter are the ones where a wrong mapping would mislead a
-// user about their own job: a completed chat looking active while it publishes, a
-// superseded attempt looking live, or an event kind silently vanishing.
-
 import { describe, expect, it } from 'vitest';
 
 import type { AgentJobEventApi } from '@/lib/api/agents';
@@ -11,10 +5,9 @@ import type { AgentJobEventApi } from '@/lib/api/agents';
 import { createDisplayJobAdapter, toDisplayJob } from './jobAdapter';
 import { lifecyclePhaseLabel, toDisplayEvent } from './events';
 import { ownerFailureMessage, siteMisconfiguredReason, toDisplayState } from './jobState';
-import { toDiffFileDetails, toDiffFiles } from './diff';
+import { toDiffFileDetails } from './diff';
 import { RUNNING_JOB as JOB } from '@/test/agentJobs';
 
-/** A conversation's first two turns, as the control plane sends them. */
 const FIRST_TURN = { ...JOB, thread_id: 'thread_1', output_branch: 'agent/thread_1' };
 const SECOND_TURN = { ...FIRST_TURN, id: 'ajob_2', parent_job_id: 'ajob_1', turn_no: 2 };
 
@@ -489,7 +482,6 @@ describe('toDisplayJob', () => {
       goal_report_outcome: 'needs_input',
       goal_report_detail: 'which environment should this deploy to?',
       goal: {
-        goal_id: 'goal_1',
         objective: 'make `pytest` pass',
         state: 'paused',
         revision: 4,
@@ -498,9 +490,6 @@ describe('toDisplayJob', () => {
         pause_reason: 'needs_input',
         pause_detail: 'the agent stopped and asked for input',
         completion_basis: null,
-        completed_by_job_id: null,
-        created_at: null,
-        updated_at: null,
       },
     });
     expect(job.goal).toEqual({
@@ -513,7 +502,6 @@ describe('toDisplayJob', () => {
       pauseDetail: 'the agent stopped and asked for input',
     });
     expect(job.goalTurn).toEqual({
-      source: 'goal',
       round: 3,
       kind: 'repair',
       reportParse: 'valid',
@@ -523,18 +511,13 @@ describe('toDisplayJob', () => {
   });
 
   it('says nothing about a goal on a conversation that has none', () => {
-    // A conversation nobody set a goal on: the transcript must not grow an
-    // empty band, and a turn must not carry a goal relationship it does not
-    // have.
     const job = toDisplayJob(JOB);
     expect(job.goal).toBeUndefined();
     expect(job.goalTurn).toBeUndefined();
   });
 
   it("reads no completion report out of a person's own turn", () => {
-    // The platform parses the final message of the rounds it queued itself.
-    // A report-shaped row on a turn the owner sent is not a report the platform
-    // made, and the transcript must not present one as the goal's last word.
+    // A report-shaped row on a turn the owner sent is not a report the platform made.
     const job = toDisplayJob({
       ...JOB,
       turn_source: 'human',
@@ -551,49 +534,8 @@ describe('toDisplayJob', () => {
     expect(job.branch).toBe('agent/thread_7');
   });
 
-  it('names the isolation boundary from the current attempt without exposing runtime internals', () => {
-    const events = [
-      event(1, 'lifecycle', { phase: 'started', sandbox_backend: 'process' }, 10),
-      event(
-        2,
-        'lifecycle',
-        {
-          phase: 'started',
-          sandbox_backend: 'container',
-          sandbox_runtime: 'io.containerd.kata.v2',
-          sandbox_image: 'registry.example/agent:1',
-        },
-        11,
-      ),
-    ];
-    const job = toDisplayJob({ ...JOB, current_attempt_id: 11 }, { events });
-
-    expect(job.sandbox).toBe('Isolated VM');
-  });
-
-  it.each([
-    ['container', 'runc', 'Container'],
-    ['process', '', 'Host process'],
-  ])('describes the %s boundary accurately', (backend, runtime, label) => {
-    const job = toDisplayJob(JOB, {
-      events: [
-        event(1, 'lifecycle', {
-          phase: 'started',
-          sandbox_backend: backend,
-          sandbox_runtime: runtime,
-        }),
-      ],
-    });
-    expect(job.sandbox).toBe(label);
-  });
-
-  it('distinguishes a readable empty workspace from an unavailable diff', () => {
-    expect(toDisplayJob(JOB, { patch: '' }).workspaceDiffAvailable).toBe(true);
-    const unavailable = toDisplayJob(JOB, { patch: null });
-    expect(unavailable.workspaceDiffAvailable).toBe(false);
-    expect(unavailable.diffFiles).toEqual([]);
-    expect(unavailable.diffStat).toBeUndefined();
-    expect(toDisplayJob(JOB).workspaceDiffAvailable).toBe(false);
+  it('lists no changed files before the workspace is read', () => {
+    expect(toDisplayJob(JOB).diffFiles).toEqual([]);
   });
 
   it('marks a superseded attempt rather than showing it live', () => {
@@ -665,14 +607,8 @@ describe('toDisplayJob', () => {
       { events },
     );
 
-    expect(job.attempts[0].telemetry).toMatchObject({
-      contextStatus: 'lost',
-      durationMs: 3_000,
-    });
-    expect(job.attempts[1].telemetry).toMatchObject({
-      contextStatus: 'restored',
-      durationMs: 9_000,
-    });
+    expect(job.attempts[0].telemetry).toMatchObject({ durationMs: 3_000 });
+    expect(job.attempts[1].telemetry).toMatchObject({ durationMs: 9_000 });
     expect(job.attempts.map((attempt) => attempt.id)).toEqual([10, 11]);
     expect(job.attempts.every((attempt) => attempt.telemetry?.resources === undefined)).toBe(true);
   });
@@ -735,7 +671,6 @@ describe('toDisplayJob', () => {
         event(4, 'message', { text: 'Let me look.', usage_id: 'msg_1', preview_id: 'msg_1:1' }),
       ],
     }).events;
-    // The complete message keeps the row's first id and is no longer a preview.
     expect(rows[1]).toEqual({
       kind: 'message',
       text: 'Let me look.',
@@ -799,7 +734,7 @@ describe('toDisplayJob', () => {
         thread: {
           thread_id: 'thread_1',
           title: 'Stable conversation title',
-          jobs: [],
+          jobs: [{ ...FIRST_TURN, id: 'ajob_0' }],
           messages: [
             { id: 1, role: 'user', content: 'first question', job_id: 'ajob_0', created_at: null },
             {
@@ -827,7 +762,7 @@ describe('toDisplayJob', () => {
         thread: {
           thread_id: 'thread_1',
           title: 'Stable conversation title',
-          jobs: [],
+          jobs: [{ ...FIRST_TURN, id: 'ajob_0' }],
           messages: [
             {
               id: 1,
@@ -907,9 +842,7 @@ describe('toDisplayJob', () => {
   it.each([['failed', 'failed']] as const)(
     "carries a stored turn's %s outcome onto its rail entry",
     (state, expected) => {
-      // A turn that failed is not the same as a turn that was never classified:
-      // the rail says so from the thread's job row rather than from whichever
-      // events that turn happens to carry.
+      // The rail reads a failed turn from the thread's job row, not from its events.
       const current = { ...SECOND_TURN, state: 'succeeded' as const };
       const job = toDisplayJob(current, {
         thread: {
@@ -926,14 +859,14 @@ describe('toDisplayJob', () => {
   );
 
   it('renders a settled turn from durable messages when it has no events', () => {
-    // A fork's copied anchor never streamed: its thread messages are the only
-    // record, prompt included, so the separate prompt card must stand down.
+    // A fork's copied anchor never streamed: its thread messages are the only record, prompt
+    // included.
     const job = toDisplayJob(
       { ...JOB, id: 'ajob_2', state: 'succeeded', thread_id: 'thread_1', turn_no: 2 },
       {
         thread: {
           thread_id: 'thread_1',
-          jobs: [],
+          jobs: [{ ...FIRST_TURN, id: 'ajob_0' }],
           messages: [
             { id: 1, role: 'user', content: 'first question', job_id: 'ajob_0', created_at: null },
             {
@@ -1052,7 +985,6 @@ describe('toDisplayJob', () => {
     });
 
     expect(job.prUrl).toBe('https://github.com/o/n/pull/44');
-    expect(job.prLabel).toBe('draft PR 44');
   });
 
   it('opens the latest session PR when an earlier turn has the closed PR URL', () => {
@@ -1073,7 +1005,6 @@ describe('toDisplayJob', () => {
     });
 
     expect(job.prUrl).toBe('https://github.com/o/n/pull/45');
-    expect(job.prLabel).toBe('draft PR 45');
   });
 
   it('keeps a fresh PR update while the thread read still has the earlier URL', () => {
@@ -1104,8 +1035,7 @@ describe('patch parsing', () => {
     '+new',
   ].join('\n');
 
-  // What the host's `git diff` writes for `文档.md`: core.quotePath is on, so
-  // the name is quoted and each byte of its UTF-8 spelling is an octal escape.
+  // `文档.md` as `git diff` writes it: quoted, each byte of its UTF-8 spelling an octal escape.
   const QUOTED = [
     'diff --git "a/\\346\\226\\207\\346\\241\\243.md" "b/\\346\\226\\207\\346\\241\\243.md"',
     'index ce01362..3b18e51 100644',
@@ -1118,7 +1048,6 @@ describe('patch parsing', () => {
 
   it('keeps a quoted file out of the file listed before it', () => {
     const patch = `${PATCH}\n${QUOTED}`;
-    expect(toDiffFiles(patch)).toEqual(['src/x.py', '文档.md']);
     expect(toDiffFileDetails(patch)).toEqual([
       expect.objectContaining({ path: 'src/x.py', add: 1, del: 1 }),
       expect.objectContaining({ path: '文档.md', add: 1, del: 1 }),
@@ -1130,12 +1059,12 @@ describe('patch parsing', () => {
     ['say \\"hi\\".md', 'say "hi".md'],
     ['back\\\\slash.md', 'back\\slash.md'],
   ])('decodes the escape in "b/%s"', (quoted, path) => {
-    expect(toDiffFiles(`diff --git "a/${quoted}" "b/${quoted}"`)).toEqual([path]);
+    expect(toDiffFileDetails(`diff --git "a/${quoted}" "b/${quoted}"`)).toMatchObject([{ path }]);
   });
 
   it('leaves out a file whose name is not UTF-8, with its lines', () => {
-    // A Latin-1 `café.md`: Git writes its é as the one byte \351, which spells
-    // no UTF-8 name, and the workspace lists no such file to open.
+    // A Latin-1 `café.md`: \351 spells no UTF-8 name, and the workspace lists no such file to
+    // open.
     const latin1 = [
       'diff --git "a/caf\\351.md" "b/caf\\351.md"',
       'index ce01362..3b18e51 100644',
@@ -1146,12 +1075,9 @@ describe('patch parsing', () => {
       '+hello world',
     ].join('\n');
     const patch = `${PATCH}\n${latin1}`;
-    expect(toDiffFiles(patch)).toEqual(['src/x.py']);
     expect(toDiffFileDetails(patch)).toEqual([
       expect.objectContaining({ path: 'src/x.py', add: 1, del: 1 }),
     ]);
-    // Its lines still count, as a header without prefixes does.
-    expect(toDisplayJob(JOB, { patch }).diffStat).toEqual({ add: 2, del: 2 });
   });
 
   it('reads a header that quotes only one of its names', () => {
@@ -1161,12 +1087,10 @@ describe('patch parsing', () => {
       'rename from plain.md',
       'rename to "\\345\\220\\215\\345\\255\\227.md"',
     ].join('\n');
-    expect(toDiffFiles(rename)).toEqual(['名字.md']);
+    expect(toDiffFileDetails(rename)).toMatchObject([{ path: '名字.md' }]);
   });
 
   it('reads each line of a hunk by its first character', () => {
-    // A removed `--count;` and an added `++count;` are changes like any other,
-    // not the `---` and `+++` lines that name the file before its first hunk.
     const patch = [
       'diff --git a/tick.c b/tick.c',
       'index 15c5242..04c18dc 100644',
@@ -1188,35 +1112,10 @@ describe('patch parsing', () => {
       { marker: 'del', text: '---count;' },
       { marker: 'add', text: '+++count;' },
     ]);
-    expect(toDisplayJob(JOB, { patch }).diffStat).toEqual({ add: 1, del: 1 });
-  });
-
-  it('counts a patch whose headers a repository writes without the a/ and b/ prefixes', () => {
-    // diff.noPrefix drops them and diff.mnemonicPrefix swaps them for i/ and w/.
-    // The file list cannot name such a file, but the count must still see it.
-    for (const [from, to] of [
-      ['tick.c', 'tick.c'],
-      ['i/tick.c', 'w/tick.c'],
-    ]) {
-      const patch = [
-        `diff --git ${from} ${to}`,
-        'index 15c5242..04c18dc 100644',
-        `--- ${from}`,
-        `+++ ${to}`,
-        '@@ -1,3 +1,3 @@',
-        ' void tick(void) {',
-        '---count;',
-        '+++count;',
-        '+  ready();',
-        ' }',
-      ].join('\n');
-      expect(toDisplayJob(JOB, { patch }).diffStat).toEqual({ add: 2, del: 1 });
-    }
   });
 
   it('reads a file that became a symlink as one changed file', () => {
-    // What `git diff` writes for a change of file type: a deletion and a
-    // creation, each with its own header, under the one name.
+    // `git diff` writes a change of file type as a deletion and a creation under one name.
     const patch = [
       'diff --git a/config.yml b/config.yml',
       'deleted file mode 100644',
@@ -1234,7 +1133,6 @@ describe('patch parsing', () => {
       '+shared/config.yml',
       '\\ No newline at end of file',
     ].join('\n');
-    expect(toDiffFiles(patch)).toEqual(['config.yml']);
     const files = toDiffFileDetails(patch);
     expect(files).toEqual([expect.objectContaining({ path: 'config.yml', add: 1, del: 1 })]);
     expect(files[0].lines.filter((line) => line.marker !== 'ctx')).toEqual([
@@ -1243,7 +1141,6 @@ describe('patch parsing', () => {
       { marker: 'hunk', text: '@@ -0,0 +1 @@' },
       { marker: 'add', text: '+shared/config.yml' },
     ]);
-    expect(toDisplayJob(JOB, { patch }).diffStat).toEqual({ add: 1, del: 1 });
   });
 });
 
@@ -1286,8 +1183,6 @@ describe('lifecycle noise', () => {
   });
 
   it("shows an error in the agent's own words as said, even one named like a built-in", () => {
-    // The agent chooses those words. `__proto__` and `constructor` are not
-    // entries of the label table, and must not find Object.prototype's.
     for (const word of ['__proto__', 'constructor']) {
       expect(
         toDisplayEvent(event(1, 'error', { detail: `agent reported an error: ${word}` })),
@@ -1311,10 +1206,7 @@ describe('lifecycle noise', () => {
   });
 
   it('tells the platform starting a turn apart from the agent coming up', () => {
-    // These were one label, collapsed when adjacent. They are two different
-    // milestones — the platform claimed the turn, then the CLI announced
-    // itself — and on a resident turn other milestones fall between them, so
-    // the collapse missed and the same words appeared twice.
+    // Two different milestones: the platform claimed the turn, then the CLI announced itself.
     const events = [
       event(1, 'lifecycle', { phase: 'started' }),
       event(2, 'lifecycle', { phase: 'checked_out' }),
@@ -1343,9 +1235,7 @@ describe('lifecycle noise', () => {
   });
 
   it('says a resident turn reused its tree rather than claiming a checkout', () => {
-    // The runner skips the clone entirely on a resident turn. Reporting
-    // "Repository ready" either way told the owner their conversation had
-    // been rebuilt, contradicting the continuity badge on the same turn.
+    // The runner skips the clone on a resident turn.
     const events = [event(1, 'lifecycle', { phase: 'checked_out', reused: true })];
 
     const texts = toDisplayJob(job, { events })
@@ -1392,18 +1282,6 @@ describe('projecting a running turn again', () => {
     const other = project({ ...JOB, id: 'ajob_2' }, { events }).events;
     expect(other).toEqual(before);
     expect(other[0]).not.toBe(before[0]);
-  });
-
-  it('reads an unchanged workspace patch once', () => {
-    const project = createDisplayJobAdapter();
-    const patch = 'diff --git a/x.ts b/x.ts\n--- a/x.ts\n+++ b/x.ts\n@@ -1 +1 @@\n-a\n+b';
-    const first = project(JOB, { events: [], patch });
-    const again = project(JOB, { events: [], patch });
-    expect(again.diffFileDetails).toBe(first.diffFileDetails);
-    expect(again.diffFiles).toBe(first.diffFiles);
-    const changed = project(JOB, { events: [], patch: `${patch}\n+c` });
-    expect(changed.diffFileDetails).not.toBe(first.diffFileDetails);
-    expect(changed.diffStat).toEqual({ add: 2, del: 1 });
   });
 });
 

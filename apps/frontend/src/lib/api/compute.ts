@@ -1,10 +1,5 @@
-// Resource lifecycle stays separate from host admission and capacity APIs.
-// Secret material is accepted only by connection writes; no read type has it.
-import { config } from '@/config/env';
-
 import type { AdminAuditActor } from './admin';
-import { fetchWithAuth, jsonOrThrow } from './client';
-import { getJson, jsonRequest } from './request';
+import { getJson, jsonRequest, requestJson, withQuery } from './request';
 
 const ROOT = '/admin/agent';
 
@@ -41,7 +36,6 @@ export interface ComputeProvider {
   connection_fields: ComputeField[];
   secret_label?: string;
   requires_ssh_connection?: boolean;
-  /** Where a server this provider creates keeps sandboxes; the node prepares it. */
   provision_storage_path?: string | null;
 }
 
@@ -49,7 +43,6 @@ export interface ComputeCatalog {
   providers: ComputeProvider[];
   deployment_profiles: { id: string; label: string }[];
   secret_store_configured: boolean;
-  /** The one saved SSH key every server and Server setup's machine sign in with. */
   ssh_connection_id?: string | null;
 }
 
@@ -59,14 +52,14 @@ export interface CloudLabDefaults {
   profile_project: string;
   profile_name: string;
   ssh_username: string;
-  /** Hardware attempted in order for each new allocation. */
+  /** In the order they are tried. */
   node_types: string[];
   node_type_binding: string;
 }
 
 export interface ChameleonDefaults {
   duration: number;
-  /** Bare-metal types each new lease tries in order; empty takes any node. */
+  /** In the order they are tried; empty takes any node. */
   node_types: string[];
   image: string;
   flavor: string;
@@ -75,9 +68,8 @@ export interface ChameleonDefaults {
   ssh_username: string;
 }
 
-/** One verified host key saved on an SSH key, as `ssh-keygen -l` prints it. */
 export interface ComputeHostKey {
-  /** The known_hosts line's host patterns: `203.0.113.7`, or `[203.0.113.7]:2222` off port 22. */
+  /** The known_hosts patterns: `203.0.113.7`, or `[203.0.113.7]:2222` off port 22. */
   hosts: string[];
   type: string;
   fingerprint: string;
@@ -94,18 +86,13 @@ export interface ComputeConnection {
   masked_summary: string;
   revision: number;
   blocked_reasons: BlockedReason[];
-  /** An SSH key's public half, as `SHA256:…`; null until Check derives it for an older key. */
+  /** `SHA256:…`; null until Check derives it. */
   public_key_fingerprint?: string | null;
-  /** The verified host keys saved on an SSH key: the machines it may sign in to. */
   host_keys?: ComputeHostKey[];
-  /** How many host-key lines saved on an SSH key cannot be read: OpenSSH skips them. */
+  /** Saved host-key lines that cannot be read; OpenSSH skips them. */
   unreadable_host_keys?: number;
-  /** When it was saved. */
   created_at?: string | null;
-  /**
-   * Who saved it, from its `agent.compute.connection.create` audit row; null
-   * when that row was never written. Nothing records when a key last signed in.
-   */
+  /** Null when no audit row was written. */
   added_by?: AdminAuditActor | null;
 }
 
@@ -115,22 +102,17 @@ export interface RenewalPolicy {
   extend_to_horizon_seconds: number;
   stop_new_groups_before_seconds: number;
   stop_claims_before_seconds: number;
-  /**
-   * Without rotation, when the Host starts moving its sandboxes to other Hosts
-   * one at a time through their checkpoints; 0 never.
-   */
+  /** Seconds before the lease ends when sandboxes start moving out; 0 never. */
   move_out_before_seconds: number;
   reason: string;
-  /** Move the Host to a new node when an extension is refused or the node is old. */
+  /** Move to a new node when an extension is refused or the node is old. */
   rotation_enabled: boolean;
   max_node_age_seconds: number;
-  /** Hardware a replacement node may use, newest first. */
   node_types: string[];
   /** The provider profile parameter that selects the hardware. */
   node_type_binding: string;
 }
 
-/** When the node is next renewed or replaced, and how its last move went. */
 export interface ComputeRotation {
   enabled: boolean;
   decide_at: string | null;
@@ -152,7 +134,6 @@ interface ComputeNode {
   username?: string | null;
   name: string;
   hosts: string[];
-  state?: string;
 }
 
 export interface ComputeAllocation {
@@ -167,15 +148,12 @@ export interface ComputeAllocation {
   external_id: string | null;
   expires_at: string | null;
   observed_at: string | null;
-  /** When the server was added: a server being created counts its wait from here. */
   created_at?: string | null;
   check_interval_seconds?: number | null;
   policy: RenewalPolicy;
   revision: number;
   management_mode?: 'observe' | 'manage';
   rotation?: ComputeRotation;
-  /** Set when this node took its Host over from that allocation. */
-  predecessor_id?: string | null;
   allowed_actions: string[];
   blocked_reasons: BlockedReason[];
   nodes: ComputeNode[];
@@ -234,7 +212,6 @@ export interface AutomaticComputeSetupStatus {
 
 export interface AutomaticComputeSetupRequest {
   request_id: string;
-  /** The machine signs in with the one SSH key; a saved request names it. */
   control: { connection_id?: string; address: string; port: number; username: string };
   chat_network_pool: string;
   dns_server: string;
@@ -258,13 +235,10 @@ function get<T>(path: string, signal?: AbortSignal): Promise<T> {
 }
 
 async function write<T>(path: string, body: unknown, method = 'POST'): Promise<T> {
-  return jsonOrThrow<T>(
-    await fetchWithAuth(config.apiBase, `${ROOT}${path}`, jsonRequest(method, body)),
-  );
+  return requestJson(`${ROOT}${path}`, jsonRequest(method, body));
 }
 
-export const getComputeProviders = (signal?: AbortSignal) =>
-  get<ComputeCatalog>('/compute-providers', signal);
+export const getComputeProviders = () => get<ComputeCatalog>('/compute-providers');
 export const getComputeConnections = (signal?: AbortSignal) =>
   get<{ connections: ComputeConnection[] }>('/compute-connections', signal);
 export const saveComputeDeploymentProfile = (body: DeploymentProfileRequest) =>
@@ -276,7 +250,6 @@ export const createAutomaticComputeSetup = (body: AutomaticComputeSetupRequest) 
     '/compute-deployment-profiles/automatic',
     body,
   );
-/** Name the one saved SSH key every server and Server setup's machine sign in with. */
 export const setComputeSshKey = (sshConnectionId: string) =>
   write<{ ssh_connection_id: string }>(
     '/compute-ssh-key',
@@ -300,10 +273,8 @@ export interface ComputeServerSnapshot {
     allocation_id: string | null;
     retained_groups: number;
     status: string;
-    drain_fence_active?: boolean;
     removal_pending?: boolean;
     allows_new_groups?: boolean;
-    allows_claims?: boolean;
   }[];
   active_host: string | null;
   observed_at: string;
@@ -312,8 +283,8 @@ export interface ComputeServerSnapshot {
 export const getComputeServers = (signal?: AbortSignal) =>
   get<ComputeServerSnapshot>('/servers', signal);
 /**
- * `force` is for a machine its provider cannot confirm gone: the control plane
- * takes the administrator's word that it is, then removes the records.
+ * `force` takes the administrator's word that the machine is gone, when its provider cannot confirm
+ * it.
  */
 export const removeComputeServer = (
   id: string,
@@ -325,10 +296,9 @@ export const removeComputeServer = (
     { expected_revision: expectedRevision },
     'DELETE',
   );
-export const getComputeOperations = (requestId?: string, signal?: AbortSignal) =>
+export const getComputeOperations = (requestId?: string) =>
   get<{ operations: ComputeOperation[] }>(
-    `/compute-operations${requestId ? `?request_id=${encodeURIComponent(requestId)}` : ''}`,
-    signal,
+    withQuery('/compute-operations', { request_id: requestId }),
   );
 export const getRetirementImpact = (id: string) =>
   get<RetirementImpact>(`/compute-allocations/${encodeURIComponent(id)}/retirement-impact`);
@@ -352,10 +322,9 @@ export const saveComputeConnection = (
 export const createComputeServer = (body: ServerRequest) =>
   write<{ operation: ComputeOperation }>('/servers', body);
 
-// Server setup's read-only checks of an existing SSH machine, before it is added.
 export interface ServerCheck {
   ready: boolean;
-  // False when the machine could not be checked at all, for example over SSH.
+  // False when the machine could not be checked at all.
   reachable: boolean;
   operating_system: string | null;
   architecture: string | null;
@@ -420,10 +389,7 @@ export const actOnComputeOperation = (id: string, action: 'retry' | 'cancel') =>
     {},
   );
 
-/**
- * Save a new SSH key the control plane makes. Only its public half comes back,
- * as `configuration.public_key`; the private half stays in the encrypted store.
- */
+/** Only the public half comes back. */
 export const generateComputeSshKey = (name: string) =>
   write<{ connection: ComputeConnection }>('/compute-connections/ssh-key', { name });
 export const validateComputeConnection = (id: string) =>
@@ -465,7 +431,6 @@ export interface CloudLabAutoscalingConfiguration {
   flavor?: string;
   network?: string;
   public_network?: string;
-  /** Autoscaled nodes always pin the key registered by their first-boot script. */
   host_key_source?: 'registration';
 }
 
@@ -482,7 +447,7 @@ interface CloudLabSlotPolicy {
 export interface CloudLabAutoscalingPolicy {
   revision: number;
   enabled: boolean;
-  /** The provider the pool grows with; it changes only while the pool is empty. */
+  /** Changes only while the pool is empty. */
   provider_id: 'cloudlab' | 'chameleon';
   min_hosts: number;
   max_hosts: number;
@@ -546,7 +511,7 @@ export interface CloudLabAutoscalingMember {
   latest_acquire_operation_id: string | null;
   latest_acquire_state: CloudLabAutoscalingMember['latest_operation_state'];
   latest_acquire_message: string | null;
-  /** Its lease is in the move-out window: its sandboxes are moving to other servers. */
+  /** Its sandboxes are moving to other servers as its lease ends. */
   moving_out?: boolean;
 }
 
@@ -562,7 +527,6 @@ export interface CloudLabAutoscalingSnapshot {
   runtime: CloudLabAutoscalingRuntime;
   members: CloudLabAutoscalingMember[];
   profile_reservations: CloudLabProfileReservation[];
-  observed_at?: string;
 }
 
 interface CloudLabPreferredNode {

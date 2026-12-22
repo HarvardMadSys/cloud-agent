@@ -12,7 +12,6 @@ import {
   providedFailure,
   providedFieldProblems,
   providedKeyRequired,
-  providedNeedsVerification,
   refusedFields,
   utcDay,
   type ProvidedFields,
@@ -107,18 +106,6 @@ describe('the provided connection form', () => {
       }),
     ).toEqual({ name: 'Renamed', base_url: 'https://other.example.com/v1', api_key: 'sk-new' });
   });
-
-  it('reads the provider’s models again only for a new connection, key or Base URL', () => {
-    const saved = providedConnection();
-    const unchanged = initialFields(saved);
-    expect(providedNeedsVerification(undefined, filled)).toBe(true);
-    expect(providedNeedsVerification(saved, unchanged)).toBe(false);
-    expect(providedNeedsVerification(saved, { ...unchanged, name: 'Renamed' })).toBe(false);
-    expect(providedNeedsVerification(saved, { ...unchanged, key: 'sk-new' })).toBe(true);
-    expect(
-      providedNeedsVerification(saved, { ...unchanged, base_url: 'https://other.example.com/v1' }),
-    ).toBe(true);
-  });
 });
 
 describe('a model’s listed prices', () => {
@@ -129,7 +116,6 @@ describe('a model’s listed prices', () => {
     ).toMatch(
       /^Per million tokens: input \$2\.80, output \$11\.20 · cached input \$0\.015.* · cache writes \$3\.50$/,
     );
-    // A free model is listed as free, not as having no price.
     expect(pricesText(priced({ input_price: 0, output_price: 0 }), t)).toMatch(
       /^Per million tokens: input \$0(\.00)?, output \$0(\.00)?$/,
     );
@@ -164,7 +150,7 @@ describe('how a refusal reads', () => {
       /changed while this was being saved/,
     );
     expect(said('model_connection_verification_timeout', 504)).toMatch(/took too long/);
-    // A gateway's own timeout page carries no type: the status says enough.
+    // A gateway's own timeout page carries no type.
     expect(said('TIMEOUT_ERROR', 504)).toMatch(/took too long/);
   });
 
@@ -180,7 +166,6 @@ describe('how a refusal reads', () => {
     });
     expect(providedFailure(invalid, t)).toBe('Check the highlighted fields, then try again.');
     expect(refusedFields(invalid)).toEqual({ base_url: true, api_key: true });
-    // A new Base URL refused without its key marks the key field.
     const keyRequired = refusal('operator_model_connection_key_required', 'raw', 422);
     expect(providedFailure(keyRequired, t)).toMatch(
       /^Enter the API key again to save a changed Base URL/,
@@ -201,7 +186,7 @@ describe('how a refusal reads', () => {
     expect(isAccessDenied(new APIError('operator_model_connection_not_found', 'No.', 404))).toBe(
       false,
     );
-    // Model connections switched off is refused with a 403 too: the administrator still is one.
+    // Model connections switched off is refused with a 403 too.
     expect(isAccessDenied(new APIError('model_connections_disabled', 'Off.', 403))).toBe(false);
     expect(isAccessDenied(new Error('offline'))).toBe(false);
   });

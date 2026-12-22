@@ -17,10 +17,6 @@ import type { PendingQueue } from '../composer/usePendingMessages';
 import type { AgentJob } from '../types';
 import { signInResendRequestId, useSignInAgain } from './useSignInAgain';
 
-// The one-click sign-in on a turn that failed because the chat's agent was not
-// signed in to its owner's own subscription: what the failed turn's card
-// offers, and the message it sends again once the login succeeds.
-
 vi.mock('@/components/providers', () => ({ useT: () => (key: string) => key }));
 vi.mock('@/lib/api/pendingMessages', () => ({ submitThreadMessage: vi.fn() }));
 
@@ -64,6 +60,7 @@ function pendingQueue(fields: Partial<PendingQueue> = {}): PendingQueue {
     messages: [],
     pausedReason: null,
     loaded: true,
+    refreshError: null,
     latestJobId: 'ajob_1',
     latestTurnNo: 1,
     latestJobState: 'failed',
@@ -121,7 +118,6 @@ describe('the sign-in a turn that failed for want of it offers', () => {
       resend: 'auto',
     });
 
-    // A sign-in the failed turn did not start sends nothing.
     act(() => result.current.signedIn());
     expect(submitThreadMessage).not.toHaveBeenCalled();
 
@@ -131,8 +127,7 @@ describe('the sign-in a turn that failed for want of it offers', () => {
 
     act(() => result.current.signedIn());
     await waitFor(() => expect(queue.apply).toHaveBeenCalledWith(NEXT_TURN));
-    // As the next turn of the same conversation, only while the failed turn
-    // is still its latest, and once: a lost answer asked again finds this one.
+    // The request id makes an answer lost and asked again find this turn.
     expect(submitThreadMessage).toHaveBeenCalledWith(
       'athr_1',
       { prompt: 'fix the flaky test', require_idle: true, expected_latest_job_id: 'ajob_1' },
@@ -163,9 +158,7 @@ describe('the sign-in a turn that failed for want of it offers', () => {
   });
 
   it('asks for a message with files to be sent again with them', () => {
-    const { result } = render(
-      failedTurn({ attachments: [{ id: 7, path: 'data.csv', size_bytes: 12 }] }),
-    );
+    const { result } = render(failedTurn({ attachments: [{ path: 'data.csv', size_bytes: 12 }] }));
     expect(result.current.outcome?.resend).toBe('files');
     act(() => result.current.outcome?.onSignIn());
     act(() => result.current.signedIn());
@@ -228,7 +221,6 @@ describe('the sign-in a turn that failed for want of it offers', () => {
     expect(requestSignIn).toHaveBeenCalledOnce();
     rerender({ job: failedTurn(), queue });
     expect(requestSignIn).toHaveBeenCalledOnce();
-    // Armed as the card's button arms it: the message goes once signed in.
     act(() => result.current.signedIn());
     await waitFor(() => expect(queue.apply).toHaveBeenCalledWith(NEXT_TURN));
   });

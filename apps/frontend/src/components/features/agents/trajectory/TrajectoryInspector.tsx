@@ -1,10 +1,6 @@
 'use client';
 
 // The right-hand inspector: one assistant message, one tool call, or one turn.
-//
-// The panel is the only place these details appear. The list stays on the left
-// and keeps its own scroll position, so reading a step never means losing the
-// place in the turn the reader was scanning.
 
 import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
 
@@ -48,13 +44,9 @@ import type { AgentJob } from '../types';
 import { Markdown } from '@/components/ui/Markdown';
 
 /**
- * The sandbox's own measurement of the selected call.
- *
- * It is an enrichment: when the attempt has no telemetry, or the request
- * fails, the Timing tab falls back to the stored event times rather than
- * blocking the panel. A call id that the attempt measured more than once names
- * no single measurement, so none is reported: picking one of them would
- * attribute a duration to a call the reader cannot tell apart.
+ * The sandbox's own measurement of the selected call. Without one, the Timing tab falls back to
+ * the stored event times. A call id the attempt measured more than once names no single
+ * measurement, so none is reported.
  */
 function useToolCallTelemetry(
   jobId: string,
@@ -98,11 +90,7 @@ function useToolCallTelemetry(
   return loaded?.key === key ? loaded.value : null;
 }
 
-/**
- * The number the attempt that recorded `step` has within its turn, when the
- * page knows it: as Run details numbers it, from the turn's row and the turn
- * the page has loaded.
- */
+/** The number the attempt that recorded `step` has within its turn, when the page knows it. */
 function stepAttemptNo(
   step: TrajectoryStep,
   jobs: AgentJobApi[],
@@ -122,7 +110,7 @@ function EventStepDetails({
   step: TrajectoryStep;
   tab: EventTab;
   idPrefix: string;
-  /** The attempt's number within its turn; without one, the attempt is called by its id. */
+  /** Without one, the attempt is called by its id. */
   attemptNo?: number;
 }) {
   const t = useT();
@@ -390,8 +378,8 @@ function CloseButton({
       ref={buttonRef}
       type="button"
       onClick={onClose}
-      // The page moves focus here when a step is picked, and finds it by this
-      // marker: the label is in the reader's language.
+      // The page moves focus here when a step is picked, and finds it by this marker: the label is
+      // in the reader's language.
       data-inspector-close=""
       aria-label={t('stepDetails.close')}
       title={t('stepDetails.closeTitle')}

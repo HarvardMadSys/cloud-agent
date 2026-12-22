@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { answerQueue } from '@/test/jobDetailPage';
+import { deferred } from '@/test/deferred';
+import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -11,93 +14,18 @@ import { rewritePrompt, type RewritePromptResult } from '@/lib/api/promptRewrite
 import { transcriptPresentationDefaultKey } from './conversation/transcriptPresentation';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from './types';
-import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
-import { soleTurnConversationState } from '@/test/conversationState';
 
-// Improve prompt in a conversation: the result is offered beside the
-// follow-up, and Send keeps sending the draft in the box while the request
-// runs. Send used to stay disabled until it finished.
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/ajob_1',
-}));
-vi.mock('@/lib/api/agents', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/agents')>()),
-  getAgentConfig: vi.fn(),
-  getAgentAttemptTelemetry: vi.fn().mockResolvedValue({
-    attempt_id: 1,
-    attempt_no: 1,
-    continuity_mode: null,
-    context_status: null,
-    duration_ms: null,
-    resources: null,
-  }),
-  getAgentJobUsage: vi.fn().mockResolvedValue(null),
-  refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
-  getAgentThreadStats: vi.fn().mockResolvedValue(null),
-  getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
-}));
-vi.mock('@/lib/api/mcp', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/mcp')>()),
-  listMcpInvocations: vi.fn().mockResolvedValue({ invocations: [] }),
-  getMcpThreadBindings: vi.fn().mockResolvedValue({ bindings: [] }),
-  listMcpConnections: vi.fn().mockResolvedValue({ connections: [] }),
-}));
-vi.mock('@/lib/api/questions', () => ({
-  listThreadQuestions: vi.fn().mockResolvedValue({ questions: [], attempt_id: 1 }),
-  answerThreadQuestion: vi.fn(),
-}));
-vi.mock('@/lib/api/skills', () => ({ listSkills: vi.fn().mockResolvedValue([]) }));
+answerQueue('ajob_1', 'succeeded');
 vi.mock('@/lib/api/promptRewrite', () => ({ rewritePrompt: vi.fn() }));
-vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/pendingMessages')>()),
-  submitThreadMessage: vi.fn(),
-  getThreadQueue: vi.fn().mockResolvedValue({
-    thread_id: 'ajob_1',
-    pending_messages: [],
-    queue_paused_reason: null,
-    latest_job_id: 'ajob_1',
-    latest_turn_no: 1,
-    latest_job_state: 'succeeded',
-  }),
-}));
 
 const DRAFT = 'Also cover the logout path';
 const PR_URL = 'https://github.com/owner/repository/pull/7';
 const OPTIMIZED = 'Extend the fix to the logout path.\n\n- Add a test for logging out twice.';
 
-const JOB: AgentJob = {
-  id: 'ajob_1',
-  threadId: 'ajob_1',
-  turnNo: 1,
+const JOB = displayJob({
   title: 'Fix the login bug',
   prompt: 'Fix the login bug',
-  state: 'done',
-  conversationState: soleTurnConversationState('done'),
-  repo: 'owner/repository',
-  baseRef: 'dev',
-  baseSha: 'abcdef1',
-  branch: 'agent/ajob_1',
-  runtime: 'claude-code',
-  model: 'model-a',
-  modelConnectionId: TEST_CONNECTION,
-  sandbox: 'container',
-  attempts: [{ no: 1, status: 'finished' }],
-  currentAttemptNo: 1,
-  events: [],
-  diffFiles: [],
-  diffStat: { add: 0, del: 0 },
-  gates: [],
-};
-
-function deferred() {
-  let resolve!: (result: RewritePromptResult) => void;
-  const promise = new Promise<RewritePromptResult>((yes) => {
-    resolve = yes;
-  });
-  return { promise, resolve };
-}
+});
 
 function followUp() {
   return screen.getByLabelText('Add a follow-up');
@@ -111,7 +39,6 @@ function preview() {
   return screen.queryByRole('region', { name: 'Improved prompt' });
 }
 
-/** A draft typed, then Improve prompt pressed in the prompt options. */
 async function optimizeDraft({
   clarify = false,
   ...props
@@ -153,17 +80,7 @@ async function startWatchingPr() {
 }
 
 beforeEach(() => {
-  vi.mocked(getAgentConfig)
-    .mockReset()
-    .mockResolvedValue(
-      agentConfig({
-        repos: ['owner/repository'],
-        runtimes: ['claude-code'],
-        ...offering(['model-a']),
-        github_connected: true,
-        github_install_url: null,
-      }),
-    );
+  vi.mocked(getAgentConfig).mockReset();
   vi.mocked(submitThreadMessage)
     .mockReset()
     .mockResolvedValue({ pending: null, job: { id: 'ajob_child' } } as never);
@@ -176,7 +93,7 @@ afterEach(() => {
 
 describe('Improve prompt in a conversation', () => {
   it('keeps Send enabled while it works, and Send sends the draft as it is', async () => {
-    const request = deferred();
+    const request = deferred<RewritePromptResult>();
     vi.mocked(rewritePrompt).mockReturnValueOnce(request.promise);
     await optimizeDraft();
     // The button shows the work; a screen reader hears it from a status.
@@ -218,7 +135,6 @@ describe('Improve prompt in a conversation', () => {
     await waitFor(() =>
       expect(submitThreadMessage).toHaveBeenCalledWith('ajob_1', { prompt: OPTIMIZED }),
     );
-    // Sent: the box is empty, and there is nothing left to revert.
     await waitFor(() => expect(followUp()).toHaveValue(''));
     expect(screen.queryByRole('button', { name: 'Revert' })).not.toBeInTheDocument();
   });
@@ -301,8 +217,7 @@ describe('Improve prompt in a conversation', () => {
         created_at: null,
       },
     ];
-    // Standard draws a finished run's calls as chips; Compact, the level of an
-    // account with no choice, folds them.
+    // Compact, the default, folds a finished run's calls.
     localStorage.setItem(transcriptPresentationDefaultKey('alice'), 'standard');
     await optimizeDraft({ job, events, userId: 'alice' });
     fireEvent.click(screen.getByRole('button', { name: 'Inspect Bash: pytest -q' }));
@@ -313,7 +228,6 @@ describe('Improve prompt in a conversation', () => {
     expect(preview()).not.toBeInTheDocument();
     expect(followUp()).toHaveValue(DRAFT);
     expect(followUp()).toHaveFocus();
-    // The inspector is another layer; the Escape was the preview's.
     expect(screen.getByRole('region', { name: 'Step details' })).toBeInTheDocument();
   });
 });

@@ -1,6 +1,3 @@
-// The Chinese for `./composer.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { composerEn } from './composer';
 
 export const composerZhCN: Record<keyof typeof composerEn, string> = {

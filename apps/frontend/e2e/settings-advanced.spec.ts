@@ -1,10 +1,9 @@
 import { type Page } from '@playwright/test';
+import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
 type Field = [key: string, category: string, label: string, kind: string, value: unknown];
 
-// Real registry keys from four registry categories, all on the Operations tab:
-// settings administrators change, and tuning.
 const FIELDS: Field[] = [
   ['log_level', 'Operations', 'Control-plane log level', 'string', 'INFO'],
   ['queue_alert_after_s', 'Operations', 'Queue alert age (seconds)', 'integer', 600],
@@ -14,8 +13,7 @@ const FIELDS: Field[] = [
   ['session_cookie_secure', 'Security', 'Require HTTPS session cookies', 'boolean', true],
 ];
 
-test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/session/me', (route) =>
     route.fulfill({
       json: {
@@ -62,10 +60,7 @@ test.beforeEach(async ({ page, request }) => {
   );
 });
 
-test.afterEach(async ({ request }) => {
-  const state = await (await request.get('/__fixture/state')).json();
-  expect(state.unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 const setting = (page: Page, key: string) => page.locator(`[id="application-setting-${key}"]`);
 

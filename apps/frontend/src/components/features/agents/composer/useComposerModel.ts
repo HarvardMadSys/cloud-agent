@@ -21,39 +21,18 @@ interface DraftedPick {
 }
 
 /**
- * The model a new task starts on, as two values, never one: what the owner
- * picked in the composer, which a draft keeps, and what the server resolved
- * for them, which is read again on every visit so a pin saved in Settings
- * meanwhile takes effect. The control shows the pick while it is on offer,
- * else the resolved model. A fallback is therefore never mistaken for a pick
- * and never saved as one.
- *
- * `default_model` is what the server resolved for *this owner*: their pin,
- * else the model their last task used, else the deployment default. It is
- * the only thing allowed to fill the control in. There is deliberately no
- * "first model in the list" fallback. The model decides what runs the task —
- * models differ in cost, speed and what they can do — so picking one on the
- * owner's behalf is the same mistake as picking a repository for them, which
- * the composer already refuses to do. With nothing resolved the control
- * stays empty and Run waits, exactly as it does for an unset repository.
- *
- * Both values carry their source (see `modelSource`). A model on a source
- * that cannot run here — another agent was chosen, or the connection was
- * disabled or no longer lists it — stays on screen marked so and holds Run. It never gives
- * way to the resolved model: that would bill another account.
- *
- * The composer's `mode` runs one kind of source. A value of the other kind is
- * not shown at all, neither marked nor run, and comes back when the owner
- * switches back to its mode. A draft keeps the pick of the mode it was in.
- * The Model menu lists both kinds for the agent, each source under its own
- * heading and the owner's own plan last: choosing a model of the other kind
- * is how the owner switches (`switchMode`).
+ * The model a new task starts on: what the owner picked, which a draft keeps, else what the server
+ * resolved for them, which is read again on every visit and never saved as a pick. There is
+ * deliberately no "first model in the list" fallback: with nothing resolved the control stays empty
+ * and Run waits. A model on a source that cannot run here stays on screen marked so and holds Run;
+ * giving way to the resolved model would bill another account. A value of the other mode's kind is
+ * not shown, and comes back with its mode; choosing a model of the other kind switches the mode.
  */
 export function useComposerModel(
   drafted: DraftedPick | null,
   runtime: string,
   mode: ComposerMode,
-  switchMode?: (mode: ComposerMode) => void,
+  switchMode: (mode: ComposerMode) => void,
 ) {
   const t = useT();
   const [config, setConfig] = useState<AgentConfigApi | null>(null);
@@ -72,26 +51,19 @@ export function useComposerModel(
   );
   const choose = (pick: ModelChoice) => {
     keep(pick);
-    if (sourceMode(pick.connectionId) !== mode) switchMode?.(sourceMode(pick.connectionId));
+    const next = sourceMode(pick.connectionId);
+    if (next !== mode) switchMode(next);
   };
   const [resolved, setResolved] = useState<ModelChoice>(NO_MODEL);
-  // The config's model list is the create endpoint's own predicate;
-  // /v1/models answers for the browsing user and offered models whose first
-  // agent call then 404ed.
   const adoptModels = useCallback((loaded: AgentConfigApi) => {
     setConfig(loaded);
-    // A source already displayed on this visit must not change silently when
-    // its connection disappears and the server resolves another default.
+    // A source already displayed on this visit must not change silently when its connection
+    // disappears and the server resolves another default.
     setResolved((current) => (current.connectionId ? current : resolvedChoice(loaded)));
   }, []);
   const listed = useMemo(() => listedChoices(config, runtime, mode), [config, runtime, mode]);
-  // What the menu lists: this mode's sources, and the other mode's where the
-  // owner can switch to it.
-  const switchable = Boolean(switchMode);
-  const offered = useMemo(
-    () => (switchable ? listedChoices(config, runtime) : listed),
-    [config, runtime, listed, switchable],
-  );
+  // The menu lists the other mode's sources too, which the owner can switch to.
+  const offered = useMemo(() => listedChoices(config, runtime), [config, runtime]);
   let choice = NO_MODEL;
   let unavailable: ModelChoice | null = null;
   for (const candidate of [chosen, resolved]) {
@@ -106,14 +78,10 @@ export function useComposerModel(
       break;
     }
   }
-  // Named apart from the repository, so Run's title says which control to
-  // look at, and a Run without one points at the empty control.
   const missingModel = !choice.model && (offered.length > 0 || unavailable !== null);
-  // Whether the owner is signed in to each plan, said under its heading.
-  const keptSignIns = useKeptSignIns(switchable ? config : null);
+  const keptSignIns = useKeptSignIns(config);
   const picker = modelPicker(config, offered, unavailable ?? choice, choose, t, {
-    runtime,
-    grouped: switchable,
+    grouped: true,
     keptSignIns,
   });
   // Said beside the composer while a pick that cannot run holds Run.
@@ -122,7 +90,7 @@ export function useComposerModel(
     const label = picker.optionLabels[picker.value];
     unavailableHint = t('modelSource.unavailableHint', { label, runtime });
   }
-  // What a draft keeps: the pick and its source, never the model shown.
+  // The pick and its source, never the model shown.
   const draftFields = useMemo(
     () => ({ chosenModel: chosen.model, chosenModelConnectionId: chosen.connectionId ?? '' }),
     [chosen],
@@ -130,13 +98,11 @@ export function useComposerModel(
   return {
     choice,
     draftFields,
-    // What a create request names: the model, and its connection when it has one.
     requestFields: {
       model: choice.model,
       ...(choice.connectionId ? { model_connection_id: choice.connectionId } : {}),
     },
     unavailableHint,
-    // What the prompt rewriter calls: the model shown, on its own connection.
     rewrite: rewriteSource(config, choice),
     adoptModels,
     missingModel,

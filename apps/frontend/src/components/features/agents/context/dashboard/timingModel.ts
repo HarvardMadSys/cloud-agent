@@ -1,9 +1,7 @@
 // The Timing Stats strip's geometry. Adapted from bowenliang123/dsh-context
 // `src/client/components/timingStrip.tsx` (Apache-2.0, commit
-// 32982aa6aa2c70fbda6b81281de98a72ea625001): segments laid end to end by
-// duration (gaps between executions are not drawn), a binary search for the
-// band under the pointer, and past `TIMING_DOM_MAX` one CSS gradient instead
-// of an element per band.
+// 32982aa6aa2c70fbda6b81281de98a72ea625001). Gaps between executions are not drawn, and past
+// `TIMING_DOM_MAX` bands the strip is one CSS gradient.
 
 import type { ThreadTimingApi, TimingKind } from '@/lib/api/agents';
 
@@ -24,8 +22,7 @@ export function stripBands(segments: ThreadTimingApi['segments']): {
   const valid = segments.filter(
     (s) => Number.isFinite(s.start_ms) && Number.isFinite(s.end_ms) && s.end_ms > s.start_ms,
   );
-  let total = 0;
-  for (const s of valid) total += s.end_ms - s.start_ms;
+  const total = valid.reduce((sum, s) => sum + s.end_ms - s.start_ms, 0);
   if (total <= 0) return { bands: [], total: 0 };
   let cursor = 0;
   const bands = valid.map((s) => {
@@ -83,5 +80,4 @@ export function stripGradient(bands: readonly StripBand[], only: TimingKind | nu
     .join(', ')})`;
 }
 
-/** The bar's order. */
 export const TIMING_ORDER: TimingKind[] = ['reasoning', 'text', 'toolarg', 'tools', 'unsplit'];

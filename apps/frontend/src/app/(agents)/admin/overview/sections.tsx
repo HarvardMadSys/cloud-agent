@@ -1,8 +1,5 @@
 'use client';
 
-// The admin Overview's areas. Each shows one thing an administrator may need
-// to act on and links to the page where they act, narrowed to what it counted.
-
 import Link from 'next/link';
 
 import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
@@ -23,6 +20,7 @@ import {
 import { describeActor, describeAuditEntry, describeWhen, auditOutcome } from '../audit/describe';
 import { State } from '../hosts/ComputeServerList';
 import type { ServerSummary } from '../hosts/serverStatus';
+import { SERVERS_HREF } from '../serverName';
 import { dateTime, number, timeTitle } from '../shared';
 import { compactCount, notFinal, reportedTokens } from '../usage/dashboard';
 import {
@@ -39,7 +37,6 @@ import {
   isOnline,
   leaseLeft,
   PENDING_HREF,
-  SERVERS_HREF,
   soonestLeases,
   USAGE_DAYS,
   USAGE_HREF,
@@ -47,7 +44,6 @@ import {
   waitedFor,
 } from './present';
 
-/** How many rows a list shows before its link to the rest. */
 const LIST_ROWS = 5;
 
 interface AreaProps<T> {
@@ -201,8 +197,6 @@ function Servers({ servers }: { servers: ServerSummary[] }) {
 }
 
 export function TopUsersSection({ read, onRetry }: AreaProps<AdminOverviewTopUsers>) {
-  // The window the server counted, so a later read (Retry included) and the
-  // Usage link follow the week up to that read.
   const window = read.data;
   return (
     <OverviewSection
@@ -283,7 +277,6 @@ function TopUsers({ usage }: { usage: AdminOverviewTopUsers }) {
   );
 }
 
-/** What the area lists, said once as its scope's tooltip. */
 const SENSITIVE_SCOPE =
   'Suspensions, withdrawn access, deletions, role changes, sign-up rules, settings changes, server removals and lease policy, by administrators and break-glass access';
 
@@ -294,7 +287,7 @@ export function SensitiveActionsSection({
   definitions,
 }: AreaProps<AdminOverview> & {
   userId: string | null;
-  /** Setting names for settings changes; without them a change names its key. */
+  /** Without these a settings change names its key. */
   definitions: HostSettingDefinition[];
 }) {
   return (

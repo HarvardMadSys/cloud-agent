@@ -7,17 +7,9 @@ import { getAgentJob, type AgentJobApi } from '@/lib/api/agents';
 import { onAgentRecordsChanged, overlayPushed } from './agentPush';
 
 /**
- * Follow a job's conversation on the owner's change stream.
- *
- * The stream reports this conversation's title, and any turn of it changing.
- * What it sends is patched in at once; the turn's own row is then read for the
- * fields a push does not carry (detail, goal, attempt). A stored answer only
- * moves the conversation's activity time, and is not read for.
- *
- * Nothing else this view shows changes that way. A goal write moves the
- * activity time too, but also the goal's revision, which the push carries.
- * The rounds a goal has used change only when one of its turns is claimed or
- * handed back, and each is pushed as a change to that turn.
+ * Follow a job's conversation on the owner's change stream. What a push sends is patched in at
+ * once; the turn's own row is then read for the fields it does not carry (detail, goal, attempt),
+ * unless only the activity time moved.
  */
 export function usePushedJobReads({
   active,
@@ -52,8 +44,8 @@ export function usePushedJobReads({
       if (!touched) return;
       setApi((current) => (current?.id === jobId ? overlayPushed(current) : current));
       const read = ++latestRead;
-      // A reload that starts while this read is out reads the row again, and
-      // may already have ended the turn: this older answer must not reopen it.
+      // A reload that starts while this read is out may already have ended the turn: this older
+      // answer must not reopen it.
       const version = generation.current;
       void getAgentJob(jobId)
         .then((latest) => {

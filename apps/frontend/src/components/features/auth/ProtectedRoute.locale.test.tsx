@@ -1,15 +1,11 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-// A reader of another language waits on the spinner until that language is
-// on screen, so the page never opens in English first; a reader of English
-// never waits for it, and a language chosen once the page is open changes it
-// in place.
-
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { chunk } from '@/test/dictionaryChunk';
 
 const SIGNED_IN = { isAuthenticated: true, loading: false, user: { id: 'reader' } };
 const SIGNED_OUT = { isAuthenticated: false, loading: false, user: null };
@@ -22,29 +18,8 @@ vi.mock('@/components/providers', () => ({
   }),
 }));
 
-// The Chinese dictionary is a chunk of its own. Here it arrives, or fails to,
-// when a test says so.
-const chunk = {
-  requests: 0,
-  arrival: Promise.resolve(),
-  deliver: () => {},
-  fail: () => {},
-  hold() {
-    this.arrival = new Promise<void>((resolve, reject) => {
-      this.deliver = resolve;
-      this.fail = () => reject(new Error('Loading chunk failed: temporary network error'));
-    });
-  },
-};
-
 beforeEach(() => {
-  // A fresh loader for each test, holding only English.
   vi.resetModules();
-  vi.doMock('@/lib/i18n/dictionaries/zh-CN', async (importOriginal) => {
-    chunk.requests += 1;
-    await chunk.arrival;
-    return importOriginal();
-  });
   chunk.requests = 0;
   chunk.hold();
   auth.state = SIGNED_IN;
@@ -60,8 +35,6 @@ async function mount({ signedOut = false, fakeTimers = false } = {}) {
   const { LocaleProvider, SETTLE_LIMIT_MS, useLocale } =
     await import('@/components/providers/LocaleProvider');
   const { ProtectedRoute } = await import('./ProtectedRoute');
-  const { loadDictionary } = await import('@/lib/i18n/translate');
-  // Every heading the page or the signed-out view ever rendered, in order.
   const seen: string[] = [];
   let mounts = 0;
   function Page() {
@@ -99,18 +72,6 @@ async function mount({ signedOut = false, fakeTimers = false } = {}) {
     seen,
     limit: SETTLE_LIMIT_MS,
     mounts: () => mounts,
-    // The provider asked for the chunk before the test did, so by the time the
-    // test's own wait on that same request returns, the provider has acted on it.
-    deliver: () =>
-      act(async () => {
-        chunk.deliver();
-        await loadDictionary('zh-CN');
-      }),
-    fail: () =>
-      act(async () => {
-        chunk.fail();
-        await expect(loadDictionary('zh-CN')).rejects.toThrow();
-      }),
   };
 }
 
@@ -120,7 +81,7 @@ describe('ProtectedRoute and the reader’s language', () => {
   it('opens it in Chinese once the dictionary loads, never in English first', async () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     const page = await mount();
-    await page.deliver();
+    await chunk.deliver();
     expect(spinner()).toBeNull();
     expect(screen.getByRole('heading')).toHaveTextContent('我的设置');
     expect(new Set(page.seen)).toEqual(new Set(['我的设置']));
@@ -128,8 +89,8 @@ describe('ProtectedRoute and the reader’s language', () => {
 
   it('opens it in English when the dictionary cannot load', async () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    const page = await mount();
-    await page.fail();
+    await mount();
+    await chunk.fail();
     expect(spinner()).toBeNull();
     expect(screen.getByRole('heading')).toHaveTextContent('My settings');
   });
@@ -139,11 +100,10 @@ describe('ProtectedRoute and the reader’s language', () => {
     fireEvent.change(screen.getByLabelText('Draft'), { target: { value: 'half a prompt' } });
 
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
-    // Still loading: the open page stays, in English, rather than the spinner.
     expect(spinner()).toBeNull();
     expect(screen.getByRole('heading')).toHaveTextContent('My settings');
 
-    await page.deliver();
+    await chunk.deliver();
     expect(screen.getByRole('heading')).toHaveTextContent('我的设置');
     expect(screen.getByLabelText('Draft')).toHaveValue('half a prompt');
     expect(page.mounts()).toBe(1);
@@ -156,7 +116,7 @@ describe('ProtectedRoute and the reader’s language', () => {
     expect(spinner()).toBeInTheDocument();
     expect(page.seen).toEqual([]);
 
-    await page.deliver();
+    await chunk.deliver();
     expect(screen.getByRole('heading')).toHaveTextContent('登录');
     expect(new Set(page.seen)).toEqual(new Set(['登录']));
   });
@@ -171,7 +131,7 @@ describe('ProtectedRoute and the reader’s language', () => {
     expect(spinner()).toBeInTheDocument();
     expect(page.seen).toEqual([]);
 
-    await page.deliver();
+    await chunk.deliver();
     expect(screen.getByRole('heading')).toHaveTextContent('登录');
     expect(new Set(page.seen)).toEqual(new Set(['登录']));
   });
@@ -187,8 +147,6 @@ describe('ProtectedRoute and the reader’s language', () => {
   });
 });
 
-// Every signed-in page opens through this gate, so what it says when it cannot
-// open one (an outage, a deployment set up wrong) is the whole page.
 describe('what the gate says when it cannot open the page', () => {
   afterEach(() => {
     window.history.replaceState(null, '', '/');
@@ -202,7 +160,7 @@ describe('what the gate says when it cannot open the page', () => {
       auth.state = { ...SIGNED_OUT, error };
       window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
       const page = await mount();
-      await page.deliver();
+      await chunk.deliver();
       expect(screen.getByRole('heading')).toHaveTextContent(heading);
       expect(screen.getByRole('alert')).toHaveTextContent(reason);
       if (control) expect(screen.getByRole(control, { name })).toBeInTheDocument();
@@ -214,8 +172,8 @@ describe('what the gate says when it cannot open the page', () => {
     auth.state = SIGNED_OUT;
     window.history.replaceState(null, '', '/settings?sign_in_error=unavailable');
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    const page = await mount();
-    await page.deliver();
+    await mount();
+    await chunk.deliver();
     expect(screen.getByRole('heading')).toHaveTextContent('无法登录');
     expect(screen.getByRole('alert')).toHaveTextContent('此部署尚未配置登录。');
     expect(screen.getByRole('link', { name: '管理员设置' })).toHaveAttribute('href', '/setup');
@@ -241,7 +199,7 @@ describe('the limit on the hold', () => {
     expect(screen.getByRole('heading')).toHaveTextContent('My settings');
     fireEvent.change(screen.getByLabelText('Draft'), { target: { value: 'half a prompt' } });
 
-    await page.deliver();
+    await chunk.deliver();
     expect(spinner()).toBeNull();
     expect(screen.getByRole('heading')).toHaveTextContent('我的设置');
     expect(screen.getByLabelText('Draft')).toHaveValue('half a prompt');
@@ -250,9 +208,9 @@ describe('the limit on the hold', () => {
 
   it('leaves no timer behind once the language arrives in time', async () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    const page = await mount({ fakeTimers: true });
+    await mount({ fakeTimers: true });
     expect(vi.getTimerCount()).toBe(1);
-    await page.deliver();
+    await chunk.deliver();
     expect(screen.getByRole('heading')).toHaveTextContent('我的设置');
     expect(vi.getTimerCount()).toBe(0);
   });

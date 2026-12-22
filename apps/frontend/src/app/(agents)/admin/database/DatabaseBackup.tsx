@@ -9,23 +9,16 @@ import { saveFile } from '@/lib/saveFile';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { accessDenied } from '../shared';
-import { trackedRequest, type DatabaseAccessProps } from './requests';
 
-/**
- * Admin → Database: download a full backup once Settings allow it. The page
- * reads the state once and draws it in three places: the button beside its
- * heading, what the download did under that row, and what a backup is at the
- * foot of the page.
- */
-export function useDatabaseBackup({ trackRequest, onDenied }: DatabaseAccessProps) {
+export function useDatabaseBackup(onDenied: () => void) {
   const [status, setStatus] = useState<DatabaseBackupStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
-  const download = useRef<ReturnType<typeof trackedRequest> | null>(null);
+  const download = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    const { controller, release } = trackedRequest(trackRequest);
+    const controller = new AbortController();
     getDatabaseBackupStatus(controller.signal)
       .then((next) => {
         if (!controller.signal.aborted) setStatus(next);
@@ -35,40 +28,30 @@ export function useDatabaseBackup({ trackRequest, onDenied }: DatabaseAccessProp
         if (accessDenied(cause)) onDenied();
         else setError(getErrorMessage(cause));
       });
-    return () => {
-      controller.abort();
-      release();
-    };
-  }, [trackRequest, onDenied]);
+    return () => controller.abort();
+  }, [onDenied]);
 
-  useEffect(
-    () => () => {
-      download.current?.controller.abort();
-      download.current?.release();
-    },
-    [],
-  );
+  useEffect(() => () => download.current?.abort(), []);
 
   async function start() {
     if (download.current) return;
-    const pending = trackedRequest(trackRequest);
-    download.current = pending;
+    const controller = new AbortController();
+    download.current = controller;
     setDownloading(true);
     setError(null);
     setSaved(null);
     try {
-      const { blob, filename } = await downloadDatabaseBackup(pending.controller.signal);
-      if (pending.controller.signal.aborted) return;
+      const { blob, filename } = await downloadDatabaseBackup(controller.signal);
+      if (controller.signal.aborted) return;
       saveFile(blob, filename);
       setSaved(filename);
     } catch (cause: unknown) {
-      if (pending.controller.signal.aborted) return;
+      if (controller.signal.aborted) return;
       if (accessDenied(cause)) onDenied();
       else setError(getErrorMessage(cause));
     } finally {
-      pending.release();
-      if (download.current === pending) download.current = null;
-      if (!pending.controller.signal.aborted) setDownloading(false);
+      if (download.current === controller) download.current = null;
+      if (!controller.signal.aborted) setDownloading(false);
     }
   }
 
@@ -77,7 +60,6 @@ export function useDatabaseBackup({ trackRequest, onDenied }: DatabaseAccessProp
 
 export type DatabaseBackupState = ReturnType<typeof useDatabaseBackup>;
 
-/** The button, offered only when a backup can be made. */
 export function DatabaseBackupButton({ backup }: { backup: DatabaseBackupState }) {
   if (!backup.status?.enabled || !backup.status.available) return null;
   return (
@@ -92,7 +74,6 @@ export function DatabaseBackupButton({ backup }: { backup: DatabaseBackupState }
   );
 }
 
-/** What the download did: the file it saved, or why it could not. */
 export function DatabaseBackupResult({ backup }: { backup: DatabaseBackupState }) {
   return (
     <>
@@ -110,7 +91,6 @@ export function DatabaseBackupResult({ backup }: { backup: DatabaseBackupState }
   );
 }
 
-/** What a backup holds, and why it is not offered when it is not. */
 export function DatabaseBackupNotes({ backup }: { backup: DatabaseBackupState }) {
   const { status, error } = backup;
   return (
@@ -148,17 +128,5 @@ export function DatabaseBackupNotes({ backup }: { backup: DatabaseBackupState })
         </p>
       )}
     </section>
-  );
-}
-
-/** The three pieces together, for a place that has no heading row to put the button in. */
-export function DatabaseBackup(props: DatabaseAccessProps) {
-  const backup = useDatabaseBackup(props);
-  return (
-    <div className="flex flex-col gap-3">
-      <DatabaseBackupButton backup={backup} />
-      <DatabaseBackupResult backup={backup} />
-      <DatabaseBackupNotes backup={backup} />
-    </div>
   );
 }

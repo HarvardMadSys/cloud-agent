@@ -45,8 +45,7 @@ class FakeResizeObserver {
   }
 
   observe(): void {
-    // A real ResizeObserver delivers the initial state of everything it
-    // observes, which is how the hook learns the page's starting height.
+    // A real ResizeObserver delivers the initial state of everything it observes.
     queueMicrotask(() => this.trigger());
   }
 
@@ -304,8 +303,7 @@ describe('reading while the conversation grows', () => {
     fireEvent.click(screen.getByRole('button', { name: 'jump-last' }));
     await settle();
     const answerOffset = screen.getByTestId('answer').getBoundingClientRect().top;
-    // A retained hidden row has a zero browser rect; it must not replace the
-    // visible answer as the reading anchor simply because it is later in the DOM.
+    // A retained hidden row has a zero browser rect.
     expect(screen.getByTestId('process-row').getBoundingClientRect().top).toBe(0);
     layout = {
       ...layout,
@@ -995,9 +993,7 @@ describe('the hook and the reader together', () => {
     fireEvent.click(screen.getByRole('button', { name: 'jump-last' }));
     await settle();
 
-    // A wheel, then a reflow inside the gesture window. The write that holds
-    // the reader's place is this hook's, not theirs, and a clamped landing must
-    // not be mistaken for the reader asking to follow the end again.
+    // The write that holds the reader's place is this hook's, not theirs.
     fireEvent.wheel(region);
     layout = {
       ...layout,
@@ -1021,9 +1017,7 @@ describe('a stale write flag', () => {
     await settle();
     const settledAt = region.scrollTop;
 
-    // Output arrives below the reader, so holding their place writes the offset
-    // it already has. That write produces no scroll event, and the flag it left
-    // behind must not swallow the reader's own next scroll.
+    // Holding the place writes the offset it already has, which produces no scroll event.
     layout = { ...layout, contentHeight: layout.contentHeight + 300 };
     FakeResizeObserver.instances.forEach((observer) => observer.trigger());
     await settle();
@@ -1069,9 +1063,7 @@ describe('layout changes before the next scroll frame', () => {
     fireEvent.wheel(region, { deltaY: 1400 });
     region.scrollTop = layout.contentHeight - layout.containerHeight;
     fireEvent.scroll(region);
-    // Hiding the back-to-bottom control can shrink the sticky composer.
-    // Browsers clamp the scroll offset to the new maximum before notifying
-    // ResizeObserver, so it is now below the previous maximum.
+    // Browsers clamp the scroll offset before notifying ResizeObserver.
     layout = { ...layout, contentHeight: layout.contentHeight - 40 };
     region.scrollTop = layout.contentHeight - layout.containerHeight;
     act(() => FakeResizeObserver.instances.forEach((observer) => observer.trigger()));
@@ -1109,9 +1101,7 @@ describe('a reader who scrolls', () => {
     const region = renderConversation();
     await settle();
 
-    // Focus moving to a control inside an older turn scrolls it into view with
-    // no wheel, touch or scroll key from the reader. Snapping back to the end
-    // would fight the focus ring on every frame the run keeps producing output.
+    // Focus scrolls an older turn into view with no wheel, touch or scroll key from the reader.
     region.scrollTop = 400;
     fireEvent.scroll(region);
     await settle();

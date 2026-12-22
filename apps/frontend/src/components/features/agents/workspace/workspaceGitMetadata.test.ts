@@ -5,7 +5,7 @@ import { deletedWorkspacePaths, workspaceGitProjection } from './workspaceGitMet
 describe('workspace Git metadata projection', () => {
   it('projects distinct changed paths without claiming a parsed diff', () => {
     expect(
-      workspaceGitProjection([], {
+      workspaceGitProjection({
         gitMetadata: {
           available: true,
           revision: 'a'.repeat(64),

@@ -1,13 +1,6 @@
-// Environments: the Environments settings page; the environment dialog with
-// its variables, scripts, test runs, history and snapshots; the environment
-// picker; and a task's Environment panel with its preparation status and
-// runtime variables. The dialog's Actions tab is in `./environmentActions.ts`,
-// and counts that read differently for one are in `./counts.ts`.
-
 export const environmentEn = {
   'environment.title': 'Environment',
   'environment.configure': 'Configure environment',
-  'environment.sectionTitle': 'Environments',
   'environment.description':
     'Save how a repository is prepared — variables, install and start scripts, and common commands — so every new task starts ready.',
   'environment.new': 'New environment',

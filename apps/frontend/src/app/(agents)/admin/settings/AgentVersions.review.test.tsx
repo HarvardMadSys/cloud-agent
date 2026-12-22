@@ -49,7 +49,6 @@ describe('a version change', () => {
       /CodexCurrent valueServer default \(0.145.0\)New value0.150.0/,
     );
     expect(onChange).not.toHaveBeenCalled();
-    // Back to editing keeps the choice.
     fireEvent.click(within(review).getByRole('button', { name: 'Back to editing' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(menu).toHaveTextContent('0.150.0');
@@ -65,7 +64,6 @@ describe('a version change', () => {
     const updated: RuntimeUpgradeItem = {
       runtime: 'codex',
       current_version: '0.150.0',
-      default_version: '0.145.0',
       latest_version: '0.150.0',
       latest_error: null,
       update_available: false,
@@ -75,7 +73,6 @@ describe('a version change', () => {
         progress: 100,
         error: null,
         previous_version: '0.145.0',
-        requested_at: '2026-12-01T00:00:00Z',
         activated_at: '2026-12-01T00:05:00Z',
         kind: 'update',
       },

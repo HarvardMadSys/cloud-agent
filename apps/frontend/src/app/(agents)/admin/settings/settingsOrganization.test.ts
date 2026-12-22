@@ -4,14 +4,12 @@ import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
 
 import {
   applicationCategory,
-  applicationCategoryName,
   applicationCategoryTab,
   applicationSettingGroup,
   categoryTabKey,
   compareCategories,
   isAdvancedSetting,
   organizeCategory,
-  requestedSettingsTab,
 } from './settingsOrganization';
 
 function definition(key: string, category: string): AdminSettingDefinition {
@@ -31,8 +29,6 @@ function titled(groups: { title: string; fields: AdminSettingDefinition[] }[]) {
 }
 
 describe('application settings organization', () => {
-  // Mapped categories, those merged into Integrations and Operations among
-  // them, and one that is its own tab.
   it.each([
     ['Sign-in provider', 'Accounts'],
     ['Source control', 'Integrations'],
@@ -42,7 +38,6 @@ describe('application settings organization', () => {
     ['Operations', 'Operations'],
   ])('places registry category %s on %s', (category, expected) => {
     expect(applicationCategory(definition('future.setting', category))).toBe(expected);
-    expect(applicationCategoryName(category)).toBe(expected);
   });
 
   it('orders categories as the settings sections list them, with unknown categories after', () => {
@@ -77,7 +72,7 @@ describe('application settings organization', () => {
     expect(applicationCategory(field)).toBe('Future / category ✓');
     expect(applicationSettingGroup(field)).toBe('Future / category ✓');
     expect(isAdvancedSetting(field)).toBe(false);
-    expect(applicationCategoryName('constructor')).toBe('constructor');
+    expect(applicationCategory(definition('x', 'constructor'))).toBe('constructor');
   });
 
   it('puts uncategorized settings in General', () => {
@@ -94,8 +89,6 @@ describe('application settings organization', () => {
     expect(applicationSettingGroup(coauthor)).toBe('GitHub');
   });
 
-  // A group shown in view, one collapsed under Advanced, and MCP's catalog
-  // with its GitHub sign-in, once two groups.
   it.each([
     ['web_base_url', 'Public addresses'],
     ['mcp_allow_private_targets', 'MCP connections'],
@@ -106,8 +99,7 @@ describe('application settings organization', () => {
     expect(applicationSettingGroup(field)).toBe(group);
   });
 
-  // Generated on first start, and not for everyday changes: two cannot be
-  // replaced without re-encrypting what they protect.
+  // Two cannot be replaced without re-encrypting what they protect.
   it.each(['control_signing_secret', 'source_control_encryption_key', 'compute_encryption_key'])(
     'keeps the generated key %s under Advanced',
     (key) => {
@@ -125,8 +117,6 @@ describe('application settings organization', () => {
 });
 
 describe('important settings and tuning', () => {
-  // An everyday setting, and a limit and an address that stay in view beside
-  // the similar ones collapsed below.
   it.each(['site.app_name', 'attachments.max_user_bytes', 'compute.cloudlab_api_url'])(
     'shows %s among the settings administrators change',
     (key) => {
@@ -134,9 +124,7 @@ describe('important settings and tuning', () => {
     },
   );
 
-  // One of each kind of tuning: a timeout, a polling and a retry interval, a
-  // cache lifetime, a rate limit, retention, a transport switch, and a limit
-  // and an address beside similar ones that stay in view.
+  // One of each kind of tuning, and a limit and an address beside similar ones that stay in view.
   it.each([
     'github_request_timeout_s',
     'compute.poll_seconds',
@@ -191,7 +179,6 @@ describe('important settings and tuning', () => {
       definition('log_level', 'Operations'),
       definition('goals.future_limit', 'Goals'),
     ]);
-    // An unlisted Goals setting does not join the collapsed Goal scheduling group.
     expect(titled(groups)).toEqual([
       ['Logging', ['log_level']],
       ['Goals', ['goals.future_wait_s', 'goals.future_limit']],
@@ -222,38 +209,5 @@ describe('settings tab keys', () => {
       'application-category',
       'other-category',
     ]);
-  });
-
-  it('reads an earlier link’s key as the tab’s key now, and leaves others as they are', () => {
-    const tabs = ['general', 'accounts', 'operations', 'future-category', 'sandbox'];
-    expect(requestedSettingsTab('application-Accounts', tabs)).toBe('accounts');
-    expect(requestedSettingsTab('application-Operations', tabs)).toBe('operations');
-    expect(requestedSettingsTab('application-Future%20%2F%20category%20%E2%9C%93', tabs)).toBe(
-      'future-category',
-    );
-    // A registry category's own name opens the tab that shows it.
-    expect(requestedSettingsTab('application-Security', tabs)).toBe('operations');
-    // A malformed name is read as it is, and names no tab.
-    expect(requestedSettingsTab('application-%E0%A4%A', tabs)).toBe('e0-a4-a');
-    expect(requestedSettingsTab('accounts', tabs)).toBe('accounts');
-    expect(requestedSettingsTab('sandbox', tabs)).toBe('sandbox');
-    expect(requestedSettingsTab(null, tabs)).toBeNull();
-  });
-
-  it('opens the tab whose key a link gives, even one that begins like an earlier link', () => {
-    const names = [
-      'General',
-      'Accounts',
-      'Future / category ✓',
-      'Application',
-      'Application logs',
-      'Applications',
-      'sandbox',
-      '✓',
-    ];
-    const tabs = names.map(categoryTabKey);
-    expect(tabs).toContain('application-category');
-    expect(tabs).toContain('application-logs');
-    for (const key of tabs) expect(requestedSettingsTab(key, tabs)).toBe(key);
   });
 });

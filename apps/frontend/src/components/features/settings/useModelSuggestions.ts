@@ -39,22 +39,18 @@ export type Suggestions =
   | { phase: 'loaded'; models: string[] }
   | { phase: 'failed'; problem: SuggestionProblem };
 
-/** One answer, and the exact request it answers. */
 interface Answer {
   source: string;
   value: Suggestions;
 }
 
 /**
- * The provider's model IDs for the form's current Base URL and key, loaded
- * only when the owner asks (`load`). An answer is shown only while the form
- * still has the exact URL and key it was asked with: changing either, a
- * newer request, `stop` (a save starting) or unmounting aborts what is in
- * flight, and a late answer is dropped. Loading never touches the form's
- * models or draft, and never blocks typing.
+ * The provider's model IDs for the form's current Base URL and key, loaded only on request. An
+ * answer is shown only while the form still has the exact URL and key it was asked with; `stop`, a
+ * newer request or unmounting aborts what is in flight.
  */
 export function useModelSuggestions(request: ModelListRequest | null) {
-  // Compared, never sent anywhere or logged: the request already holds the key.
+  // Compared, never sent anywhere or logged: the request holds the key.
   const source = request ? JSON.stringify(request) : '';
   const [answer, setAnswer] = useState<Answer | null>(null);
   const inFlight = useRef<{ seq: number; abort: AbortController | null }>({ seq: 0, abort: null });
@@ -65,7 +61,6 @@ export function useModelSuggestions(request: ModelListRequest | null) {
     inFlight.current.abort = null;
   }, []);
 
-  // A new URL or key, or leaving the form, ends whatever was asked before.
   useEffect(() => abort, [source, abort]);
 
   async function load() {

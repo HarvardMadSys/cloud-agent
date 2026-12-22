@@ -5,10 +5,6 @@ import { attachmentFilename, downloadAgentWorkspace } from './agents/workspace';
 import * as client from './client';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 
-// The app keys the temporary workspaces' project with a reserved string; the
-// API knows them by the absence of a repository. These are the two places the
-// one becomes the other, and the one way a workspace's files come out.
-
 afterEach(() => vi.restoreAllMocks());
 
 function respond(body: unknown = {}) {
@@ -21,7 +17,7 @@ function respond(body: unknown = {}) {
 }
 
 function query(fetch: ReturnType<typeof respond>) {
-  return Object.fromEntries(new URL(fetch.mock.calls[0][1], 'http://test').searchParams);
+  return Object.fromEntries(new URL(fetch.mock.calls[0][0], 'http://test').searchParams);
 }
 
 describe('the temporary workspaces as a project', () => {
@@ -44,8 +40,6 @@ describe('the temporary workspaces as a project', () => {
 });
 
 describe('downloading a workspace', () => {
-  // How the control plane names the download: an ASCII fallback, and the
-  // conversation's title in UTF-8 when it has one.
   const fallback = 'attachment; filename="workspace-athr_1.tar.gz"';
   const disposition = (encoded?: string) =>
     encoded === undefined ? fallback : `${fallback}; filename*=UTF-8''${encoded}`;
@@ -79,7 +73,7 @@ describe('downloading a workspace', () => {
 
     const { blob, filename } = await downloadAgentWorkspace('ajob/1');
 
-    expect(fetch.mock.calls[0][1]).toBe('/v1/agent/jobs/ajob%2F1/workspace/archive');
+    expect(fetch.mock.calls[0][0]).toBe('/v1/agent/jobs/ajob%2F1/workspace/archive');
     expect(filename).toBe('notes.tar.gz');
     expect(blob.size).toBe(2);
   });

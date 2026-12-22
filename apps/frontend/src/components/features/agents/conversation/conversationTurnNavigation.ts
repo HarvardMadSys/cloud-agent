@@ -1,12 +1,5 @@
-// The conversation's turn directory.
-//
-// One entry per turn the transcript actually renders, in the order it renders
-// them. The Chat and its navigation rail both read this derivation, so a turn
-// cannot appear in the ladder without a body to scroll to, and the ladder
-// cannot disagree with the body about which messages belong to which turn.
-//
-// Pure on purpose: no DOM, no React, no network. Positioning and reading
-// state live in `useConversationScroll`.
+// The conversation's turn directory. The Chat and its rail both read this one derivation, so they
+// cannot disagree about which turns exist or which messages belong to each.
 
 import type {
   AgentEvent,
@@ -20,59 +13,33 @@ import type {
 import { isActiveJobState } from '../conversationJob';
 
 /**
- * Preview budgets, sized to the rail card's clamps — one prompt line and up to
- * three response lines. Anything past a budget is invisible, and copying whole
- * transcripts into navigation state would grow with the conversation on every
- * structural update.
+ * Preview budgets, sized to the rail card's clamps: one prompt line and up to three response
+ * lines.
  */
 export const PROMPT_PREVIEW_LIMIT = 50;
 const RESPONSE_PREVIEW_LIMIT = 120;
 
-/** One turn as the transcript renders it. */
 export interface ConversationTurnDescription {
-  /** Stable identity inside this conversation: the job that produced the turn. */
   key: string;
   jobId: string;
-  /** The turn's server turn number, which the transcript shows beside it. */
   displayNo: number;
-  /** Durable messages the transcript renders for this turn, in order. */
   messages: AgentThreadMessage[];
-  /** Activity rows the transcript renders for this turn, in order. */
   events: AgentEvent[];
   /**
-   * Response rows rendered from the durable copy because the stored event log
-   * carries no message for this turn — how a forked turn still shows what it
-   * said.
+   * Rows from the durable copy, when the stored event log carries no message for this turn (a
+   * fork).
    */
   fallbackResponses: AgentThreadMessage[];
-  /**
-   * The turn's prompt when the transcript renders it as its own card rather
-   * than as one of `messages`; null when the prompt is not drawn separately.
-   */
+  /** The turn's prompt when it is drawn as its own card rather than as one of `messages`. */
   promptCard: string | null;
-  /** The files attached to the turn's prompt, drawn under it; absent for none. */
   attachments?: AttachedFile[];
-  /**
-   * How this turn came to exist and what it reported about the conversation's
-   * goal. Absent for a person's turn on a conversation without one, which is
-   * the overwhelming majority of turns.
-   */
+  /** Absent for a person's turn on a conversation without a goal. */
   goalTurn?: GoalTurn;
-  /**
-   * Whether this turn's own rows are a valid starting point for a fork. Only a
-   * stored turn can carry it; the newest turn answers the question elsewhere.
-   */
+  /** Only a stored turn can carry it; the newest turn answers the question elsewhere. */
   forkable: boolean;
-  /** Why the server cannot fork this stored turn now, when it cannot. */
   forkUnavailable?: AgentHistoryTurn['forkUnavailable'];
-  /** Tool calls the transcript renders for this turn, for its closing ruler. */
-  toolCalls: number;
-  /** The prompt text a preview should show, whatever owns its rendering. */
   prompt: string;
-  /**
-   * The last reply the transcript renders for this turn, or empty while there
-   * is no reply to show yet. Raw text: the preview budgets it.
-   */
+  /** Empty while there is no reply to show yet. */
   lastResponse: string;
   state?: AgentJobState;
   isCurrent: boolean;
@@ -81,54 +48,27 @@ export interface ConversationTurnDescription {
   finishedAt?: string | null;
 }
 
-/** One mark on the navigation rail. */
 export interface ConversationTurnNavigationEntry {
   key: string;
   jobId: string;
   displayNo: number;
   promptPreview: string;
-  /** Empty while the turn has no terminal reply to show. */
   responsePreview: string;
   state?: AgentJobState;
-  /**
-   * Attempt the visible reply belongs to, set only when the transcript is
-   * showing an older attempt than the newest one.
-   */
+  /** Set only when the transcript shows an older attempt than the newest one. */
   previewAttemptNo?: number;
-}
-
-/** Which conversation, and how much of it, the page is currently showing. */
-interface ConversationNavigationScope {
-  /** Identity that outlives the individual turn: a follow-up keeps it. */
-  conversationKey: string;
-  /** Newest turn the page renders; older links stop the ladder here. */
-  throughJobId: string;
 }
 
 interface ConversationTurnOptions {
   /**
-   * Display attempt the transcript renders, or 0 for "every attempt". The
-   * preview follows the same filter, so the card cannot describe a run the
-   * reader is not looking at.
+   * Display attempt the transcript renders, or 0 for "every attempt"; the preview follows the same
+   * filter.
    */
   attemptNo?: number;
   /**
-   * Display number of the newest attempt, when the server reported one. A
-   * preview is only labelled with an attempt when this proves the shown one is
-   * not it; an unknown current attempt is not evidence of an old one.
+   * A preview is labelled with an attempt only when this proves the shown one is not the newest.
    */
   currentAttemptNo?: number;
-}
-
-/**
- * Turns whose reply is already settled.
- *
- * `forkable` is deliberately not consulted: it also requires a settled native
- * ordinal and a compatible host, and a turn a reader can read is finished
- * whether or not it can be forked.
- */
-function isTerminal(state: AgentJobState): boolean {
-  return !isActiveJobState(state);
 }
 
 const GRAPHEME_SEGMENTER =
@@ -139,11 +79,8 @@ const GRAPHEME_SEGMENTER =
 const WHITESPACE = /\s/;
 
 /**
- * The text's grapheme clusters, lazily.
- *
- * Lazily is the point: a caller that stops reading after a budget must not pay
- * for the clusters behind it. Falling back to code points still avoids
- * splitting a surrogate pair.
+ * The text's grapheme clusters, lazily, so a caller with a budget does not pay for the rest.
+ * Falling back to code points still avoids splitting a surrogate pair.
  */
 function* textCharacters(text: string): Generator<string> {
   if (GRAPHEME_SEGMENTER === null) {
@@ -153,27 +90,16 @@ function* textCharacters(text: string): Generator<string> {
   for (const { segment } of GRAPHEME_SEGMENTER.segment(text)) yield segment;
 }
 
-/** One space per run of whitespace, and none at either end. */
 function collapseWhitespace(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
 /**
- * Collapse whitespace and cap at `limit` characters with a trailing ellipsis.
- *
- * Rendered text, not Markdown: the card shows the words the reader already
- * sees, and a stray `**` or backtick costs two of fifty characters.
- *
- * Reads only as far as the budget can reach. A stored reply is routinely tens
- * of thousands of characters — a Chinese one is a cluster per character — and
- * clustering all of them to show the first hundred and twenty cost tens of
- * milliseconds per derivation, on every streamed token and every keystroke in
- * the composer.
+ * Collapse whitespace and cap at `limit` characters with a trailing ellipsis. Reads only as far as
+ * the budget reaches: clustering a whole reply cost tens of milliseconds on every streamed token.
  */
 export function previewText(text: string, limit: number): string {
   const budget = Math.max(1, limit);
-  // Already within budget, which is the common case for a prompt: one pass,
-  // no clustering at all.
   if (text.length <= budget) return collapseWhitespace(text);
 
   let preview = '';
@@ -200,8 +126,6 @@ export function previewText(text: string, limit: number): string {
       if (counted === budget - 1) cut = preview.length;
     }
     if (counted >= budget) {
-      // One character past what the card can show: enough to know the ellipsis
-      // is honest, and no reason to read the rest of the reply.
       clipped = true;
       break;
     }
@@ -210,37 +134,27 @@ export function previewText(text: string, limit: number): string {
     if (counted === budget - 1) cut = preview.length;
   }
 
-  // The ellipsis is part of the budget, so a clipped preview can never be
-  // longer than the whole one it replaces.
+  // The ellipsis is part of the budget.
   return clipped ? `${preview.slice(0, cut).trimEnd()}…` : preview;
 }
 
-/** The last non-empty message row among `events`, or empty. */
 function lastEventMessage(events: readonly AgentEvent[]): string {
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const event = events[index];
-    if (event.kind === 'message' && event.text.trim() !== '') return event.text;
-  }
-  return '';
+  const last = events.findLast((event) => event.kind === 'message' && event.text.trim() !== '');
+  return last?.kind === 'message' ? last.text : '';
 }
 
-/** The last non-empty assistant row among `messages`, or empty. */
 function lastAssistantMessage(messages: readonly AgentThreadMessage[]): string {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message.role === 'assistant' && message.content.trim() !== '') return message.content;
-  }
-  return '';
+  return (
+    messages.findLast((message) => message.role === 'assistant' && message.content.trim() !== '')
+      ?.content ?? ''
+  );
 }
 
-/** Whether an event row survives the selected attempt's filter. */
 function visibleForAttempt(event: AgentEvent, attemptNo: number): boolean {
   return event.attemptNo === undefined || attemptNo === 0 || event.attemptNo === attemptNo;
 }
 
-// Retained-session bookkeeping is useful in Trajectory, but a follow-up in
-// Chat should read as a continuation. Keep the original job events intact:
-// workspace controls still need their readiness and finalization phases.
+// Retained-session bookkeeping belongs to Trajectory: a follow-up in Chat reads as a continuation.
 const FOLLOW_UP_INTERNAL_PHASES = new Set([
   'started',
   'init',
@@ -262,20 +176,14 @@ function chatEvents(events: AgentEvent[], turnNo: number): AgentEvent[] {
   );
 }
 
-/** Tool rows a rendered event list contains. */
-function toolCallsIn(events: readonly AgentEvent[]): number {
-  return events.filter((event) => event.kind === 'tool_use').length;
-}
-
-/** The first user row's text — the turn's prompt, never a message sent into it — or empty. */
+/** The turn's prompt, never a message sent into it. */
 function firstUserMessage(messages: readonly AgentThreadMessage[]): string {
   return messages.find((message) => message.role === 'user' && !message.midTurn)?.content ?? '';
 }
 
 /**
- * The newest turn's stored messages, less its copy of each message sent into
- * it when the log shows those where they arrived, as `fallbackRows` does for
- * a stored turn. The transcript draws these above the turn's activity.
+ * The newest turn's stored messages, less its copies of messages sent into it when the log shows
+ * those where they arrived. The transcript draws these above the turn's activity.
  */
 function storedRowsOf(
   messages: AgentThreadMessage[],
@@ -287,10 +195,8 @@ function storedRowsOf(
 }
 
 /**
- * What a turn without replies in its event log shows instead: its durable
- * rows after the prompt, in the order they were written — the replies, and
- * any message sent into the turn while it ran, unless the log already shows
- * those where they arrived.
+ * What a turn without replies in its event log shows instead: its durable rows after the prompt,
+ * less messages the log already shows where they arrived.
  */
 function fallbackRows(
   messages: readonly AgentThreadMessage[],
@@ -303,46 +209,27 @@ function fallbackRows(
   );
 }
 
-/** The prompt's files, as the turn's own field: absent for none. */
-function promptFiles(source: {
-  attachments?: AttachedFile[];
-}): Pick<ConversationTurnDescription, 'attachments'> {
-  return source.attachments ? { attachments: source.attachments } : {};
-}
-
-function historyTurnDescription(
-  turn: AgentHistoryTurn,
-  displayNo: number,
-): ConversationTurnDescription {
-  // Exactly what the transcript does: a turn with stored message rows renders
-  // those, and only a turn without them falls back to its durable copy.
-  const hasEventMessages = turn.events.some((event) => event.kind === 'message');
+function historyTurnDescription(turn: AgentHistoryTurn): ConversationTurnDescription {
   const fallbackResponses = fallbackRows(turn.messages, turn.events);
-  // A stored turn is usually finished, and its reply is what it said. The one
-  // that is not — the previous turn can still be running behind a queued one —
-  // gets the same treatment as the newest turn: what it has produced so far is
-  // not what it will say.
-  const unfinished = !isTerminal(turn.state);
   return {
     key: turn.jobId,
     jobId: turn.jobId,
-    displayNo,
+    displayNo: turn.turnNo,
     state: turn.state,
     ...(turn.goalTurn ? { goalTurn: turn.goalTurn } : {}),
     messages: turn.messages,
-    events: chatEvents(turn.events, displayNo),
+    events: chatEvents(turn.events, turn.turnNo),
     fallbackResponses,
     promptCard: null,
-    ...promptFiles(turn),
+    ...(turn.attachments ? { attachments: turn.attachments } : {}),
     forkable: turn.forkable,
     ...(turn.forkUnavailable ? { forkUnavailable: turn.forkUnavailable } : {}),
-    toolCalls: toolCallsIn(turn.events),
     prompt: firstUserMessage(turn.messages),
-    lastResponse: unfinished
+    // The previous turn can still be running behind a queued one, and what it has written so far
+    // is not its reply.
+    lastResponse: isActiveJobState(turn.state)
       ? ''
-      : hasEventMessages
-        ? lastEventMessage(turn.events)
-        : lastAssistantMessage(fallbackResponses),
+      : lastEventMessage(turn.events) || lastAssistantMessage(fallbackResponses),
     isCurrent: false,
     startedAt: turn.startedAt,
     finishedAt: turn.finishedAt,
@@ -350,28 +237,17 @@ function historyTurnDescription(
 }
 
 /**
- * The conversation's stored turns, oldest first.
- *
- * These are immutable once written, which is what lets a page memoize them: a
- * run appending events to its newest turn does not rescan the replies behind
- * it. The page shows the conversation's prefix through the selected job, so a
- * link into turn four does not list turn eight — nothing would be there to
- * scroll to.
+ * The stored turns, oldest first. They are immutable, so a page can memoize them while its newest
+ * turn streams.
  */
 export function describeHistoryTurns(
   job: Pick<AgentJob, 'historyTurns'>,
 ): ConversationTurnDescription[] {
-  const historyTurns = job.historyTurns;
-  if (historyTurns === undefined) return [];
-  return historyTurns.map((turn) => historyTurnDescription(turn, turn.turnNo));
+  return (job.historyTurns ?? []).map(historyTurnDescription);
 }
 
 /**
- * The newest turn the page renders.
- *
- * Rebuilt whenever it is asked for, because this is the turn a run is writing:
- * its rows are what the transcript draws right now. Only its preview is held
- * back until the turn settles.
+ * The newest turn, which a run may be writing: its preview is held back until the turn settles.
  */
 export function describeCurrentTurn(
   job: AgentJob,
@@ -383,48 +259,23 @@ export function describeCurrentTurn(
     job.turnNo,
   );
 
-  if (job.historyTurns === undefined) {
-    // Fixture, list and standalone shape: the job carries one flat message list
-    // and no turn split, so the transcript draws all of it as a single turn.
-    const messages = storedRowsOf(job.threadMessages ?? [], events, job.id);
-    return {
-      key: job.id,
-      jobId: job.id,
-      displayNo: job.turnNo,
-      messages,
-      events,
-      fallbackResponses: fallbackRows(messages, events),
-      promptCard: job.prompt || job.title,
-      ...promptFiles(job),
-      forkable: false,
-      ...(job.goalTurn ? { goalTurn: job.goalTurn } : {}),
-      toolCalls: toolCallsIn(events),
-      prompt: job.prompt || job.title,
-      lastResponse: isTerminal(job.state)
-        ? lastEventMessage(events) || lastAssistantMessage(messages)
-        : '',
-      state: job.state,
-      isCurrent: true,
-    };
-  }
-
-  // A forked turn has no event log, so its durable copy is the transcript and
-  // its prompt is already among those rows; the separate card stands down.
-  const promptFromHistory = job.historyIncludesPrompt === true;
+  // A standalone job carries one flat message list with no turn split, drawn as a single turn.
+  const standalone = job.historyTurns === undefined;
+  const stored = job.threadMessages ?? [];
   const messages = storedRowsOf(
-    (job.threadMessages ?? []).filter((message) => message.jobId === job.id),
+    standalone ? stored : stored.filter((message) => message.jobId === job.id),
     events,
     job.id,
   );
-  const promptCard = promptFromHistory ? null : job.prompt || job.title;
-  // A turn still running has no reply to preview: what has been streamed so far
-  // is not what the turn will say, and the card would rewrite itself under the
-  // reader's pointer on every delta.
-  const lastResponse = promptFromHistory
-    ? lastAssistantMessage(messages) || lastEventMessage(events)
-    : isTerminal(job.state)
-      ? lastEventMessage(events)
-      : '';
+  // A forked turn has no event log: its durable copy is the transcript, prompt included.
+  const promptCard =
+    !standalone && job.historyIncludesPrompt === true ? null : job.prompt || job.title;
+  let lastResponse = '';
+  if (promptCard === null) {
+    lastResponse = lastAssistantMessage(messages) || lastEventMessage(events);
+  } else if (!isActiveJobState(job.state)) {
+    lastResponse = lastEventMessage(events) || (standalone ? lastAssistantMessage(messages) : '');
+  }
 
   return {
     key: job.id,
@@ -434,10 +285,9 @@ export function describeCurrentTurn(
     events,
     fallbackResponses: fallbackRows(messages, events),
     promptCard,
-    ...promptFiles(job),
+    ...(job.attachments ? { attachments: job.attachments } : {}),
     forkable: false,
     ...(job.goalTurn ? { goalTurn: job.goalTurn } : {}),
-    toolCalls: toolCallsIn(events),
     prompt: promptCard ?? firstUserMessage(messages),
     lastResponse,
     state: job.state,
@@ -445,7 +295,6 @@ export function describeCurrentTurn(
   };
 }
 
-/** Every turn the transcript renders, oldest first. */
 export function describeConversationTurns(
   job: AgentJob,
   options: ConversationTurnOptions = {},
@@ -453,7 +302,6 @@ export function describeConversationTurns(
   return [...describeHistoryTurns(job), describeCurrentTurn(job, options)];
 }
 
-/** Project a described turn onto the rail. */
 export function toNavigationEntry(
   turn: ConversationTurnDescription,
   options: ConversationTurnOptions = {},
@@ -476,60 +324,35 @@ export function toNavigationEntry(
 }
 
 /**
- * Whether two entry lists would render the same marks.
- *
- * A page memoizes the rail on this. It re-renders and re-derives on every
- * streamed event, while the rail draws two host elements per turn, so a new
- * array identity would rebuild hundreds of marks for a delta that only ever
- * reaches the newest turn's body. Comparing the marks that were just derived is
- * cheaper than rendering them, and — unlike a digest — it cannot serve a stale
- * mark: there is no key that has to predict every field a mark depends on.
+ * Whether two entry lists would render the same marks. The rail draws two elements per turn, and
+ * most streamed events change none of them.
  */
 export function sameNavigationEntries(
   left: readonly ConversationTurnNavigationEntry[],
   right: readonly ConversationTurnNavigationEntry[],
 ): boolean {
-  if (left === right) return true;
-  if (left.length !== right.length) return false;
-  for (let index = 0; index < left.length; index += 1) {
-    const one = left[index];
-    const other = right[index];
-    if (
-      one.key !== other.key ||
-      one.displayNo !== other.displayNo ||
-      one.promptPreview !== other.promptPreview ||
-      one.responsePreview !== other.responsePreview ||
-      one.state !== other.state ||
-      one.previewAttemptNo !== other.previewAttemptNo
-    ) {
-      return false;
-    }
-  }
-  return true;
+  return (
+    left === right ||
+    (left.length === right.length &&
+      left.every((one, index) => {
+        const other = right[index];
+        return (
+          one.key === other.key &&
+          one.displayNo === other.displayNo &&
+          one.promptPreview === other.promptPreview &&
+          one.responsePreview === other.responsePreview &&
+          one.state === other.state &&
+          one.previewAttemptNo === other.previewAttemptNo
+        );
+      }))
+  );
 }
 
-/** The identity a scroll position belongs to. */
-export function conversationNavigationScope(job: AgentJob): ConversationNavigationScope {
-  return {
-    // A follow-up keeps the thread id, and with it every other turn's DOM; the
-    // reading position belongs to the conversation, not to the newest job.
-    conversationKey: job.threadId,
-    throughJobId: job.id,
-  };
-}
-
-/** DOM identity for one durable message row. */
 export function messageBlockKey(jobId: string, messageId: number): string {
   return `${jobId}:m${messageId}`;
 }
 
-/**
- * DOM identity for one activity row.
- *
- * The stored event id when the row has one — folding a tool result into its
- * call keeps that identity — and the row's position only for rows that never
- * had one.
- */
+/** The stored event id when the row has one, which folding a tool result into its call keeps. */
 export function eventBlockKey(jobId: string, event: AgentEvent, index: number): string {
   if (event.kind === 'tool_use' && event.activityKey)
     return `${jobId}:activity:${event.activityKey}`;

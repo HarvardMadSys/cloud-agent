@@ -1,10 +1,5 @@
 'use client';
 
-// One file's row, its counts and recorded churn, and the operations it expands
-// into. Split from the section so each module stays within the file budget and
-// the row's own layout can be read on its own.
-
-import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import type { Translator } from '@/lib/i18n/translate';
 import {
@@ -27,10 +22,11 @@ import {
   rowHasUnsettled,
   splitPath,
 } from './fileActivityPresent';
-import { OPERATIONS_PAGE } from './fileActivityLimits';
+import { usePagedRead } from './usePagedRead';
 import { CHANGE_INK } from '@/components/features/agents/changeInks';
 import { CHIP } from '@/components/features/agents/chipInks';
 
+const OPERATIONS_PAGE = 40;
 export function FileRow({
   row,
   jobId,
@@ -50,17 +46,15 @@ export function FileRow({
   nowMs: number;
   onOpenPoint: OpenPoint;
   onOpenTurn: OpenTurn;
-  /** The section's refresh revision: an expanded file re-reads with it. */
-  revision?: number;
+  /** The section's own: an expanded file reads again with it. */
+  revision: string;
 }) {
-  const { t, locale } = useLocale();
+  const { t } = useLocale();
   const parts = splitPath(row.path);
   return (
     <li
-      // Alternating rows, like the reference list: the stripe is what lets the
-      // eye follow one file across its counts without a rule on every row.
-      // ``shrink-0`` is what makes the bounded list scroll: a flex column would
-      // otherwise squeeze many loaded or expanded children to fit 320px.
+      // `shrink-0` is what makes the bounded list scroll: a flex column would squeeze its rows to
+      // fit.
       className={`min-w-0 shrink-0 rounded-md [&:nth-child(even)]:bg-surface-muted/60 ${
         open ? 'bg-surface-hover' : ''
       }`}
@@ -90,10 +84,7 @@ export function FileRow({
         >
           {row.type_label}
         </span>
-        {/* Directory and name sit next to each other at their natural widths.
-            The directory is the only part allowed to shrink, so a narrow row
-            keeps the file name; the name is bounded to the row so a single very
-            long basename truncates instead of pushing the row wide. */}
+        {/* Only the directory shrinks, so a narrow row keeps the file name. */}
         <span className="flex min-w-0 flex-1 items-baseline">
           {parts.directory ? (
             <span className="min-w-0 shrink truncate text-muted">{parts.directory}</span>
@@ -102,7 +93,7 @@ export function FileRow({
             {parts.name}
           </span>
         </span>
-        <RowSummary row={row} nowMs={nowMs} locale={locale} />
+        <RowSummary row={row} nowMs={nowMs} />
       </button>
       {open ? (
         <Operations
@@ -119,48 +110,29 @@ export function FileRow({
   );
 }
 
-/** A file's counts, recorded churn and last activity, inline on its row. */
-function RowSummary({
-  row,
-  nowMs,
-  locale,
-}: {
-  row: FileActivityRowApi;
-  nowMs: number;
-  locale: string;
-}) {
-  const { t } = useLocale();
-  // Only a file something wrote to has line churn; a read-only file has none,
-  // and a pair of zeros would read as a measured result rather than absence.
+function RowSummary({ row, nowMs }: { row: FileActivityRowApi; nowMs: number }) {
+  const { t, locale } = useLocale();
+  // A read-only file has no churn; a pair of zeros would read as a measured result.
   const churn = row.writes > 0 ? lineChurn(row) : null;
-  const unsettled = row.pending + row.not_recorded;
+  let warning: string | null = null;
+  if (rowHasUnsettled(row)) {
+    warning =
+      row.failed > 0
+        ? t('files.row.failed', { count: row.failed })
+        : t('files.row.unsettled', { count: row.pending + row.not_recorded });
+  }
   return (
     <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
-      {rowHasUnsettled(row) ? (
-        <span
-          className="text-status-warning"
-          title={
-            row.failed > 0
-              ? t('files.row.failed', { count: row.failed })
-              : t('files.row.unsettled', { count: unsettled })
-          }
-        >
+      {warning ? (
+        <span className="text-status-warning" title={warning}>
           <span aria-hidden="true">!</span>
-          <span className="sr-only">
-            {row.failed > 0
-              ? t('files.row.failed', { count: row.failed })
-              : t('files.row.unsettled', { count: unsettled })}
-          </span>
+          <span className="sr-only">{warning}</span>
         </span>
       ) : null}
-      <Count icon="●" value={row.reads} label={t('files.filter.read')} tone="read" />
-      <Count icon="●" value={row.writes} label={t('files.filter.written')} tone="write" />
-      {row.searches > 0 ? (
-        <Count icon="●" value={row.searches} label={t('files.filter.searched')} tone="search" />
-      ) : null}
-      {row.images > 0 ? (
-        <Count icon="●" value={row.images} label={t('files.filter.images')} tone="image" />
-      ) : null}
+      <Count value={row.reads} label={t('files.filter.read')} colour={CHIP.slate} />
+      <Count value={row.writes} label={t('files.filter.written')} colour={CHIP.emerald} />
+      <Count value={row.searches} label={t('files.filter.searched')} colour={CHIP.amber} />
+      <Count value={row.images} label={t('files.filter.images')} colour={CHIP.pink} />
       {churn ? (
         <span
           className="whitespace-nowrap"
@@ -180,31 +152,15 @@ function RowSummary({
   );
 }
 
-function Count({
-  icon,
-  value,
-  label,
-  tone,
-}: {
-  icon: string;
-  value: number;
-  label: string;
-  tone: 'read' | 'write' | 'search' | 'image';
-}) {
+function Count({ value, label, colour }: { value: number; label: string; colour: string }) {
   if (value <= 0) return null;
-  const colour = {
-    read: CHIP.slate,
-    write: CHIP.emerald,
-    search: CHIP.amber,
-    image: CHIP.pink,
-  }[tone];
   return (
     <span
       className={`inline-flex h-4 min-w-4 items-center justify-center gap-0.5 rounded-full px-1 text-[12px] font-semibold leading-none ${colour}`}
       title={label}
     >
       <span aria-hidden="true" className="text-[7px]">
-        {icon}
+        ●
       </span>
       {value.toLocaleString('en-US')}
       <span className="sr-only">{label}</span>
@@ -212,7 +168,6 @@ function Count({
   );
 }
 
-/** One file's recorded operations, newest first, with their source steps. */
 function Operations({
   jobId,
   conversationKey,
@@ -220,7 +175,7 @@ function Operations({
   nowMs,
   onOpenPoint,
   onOpenTurn,
-  revision = 0,
+  revision,
 }: {
   jobId: string;
   conversationKey: string;
@@ -228,107 +183,18 @@ function Operations({
   nowMs: number;
   onOpenPoint: OpenPoint;
   onOpenTurn: OpenTurn;
-  revision?: number;
+  revision: string;
 }) {
   const { t, locale } = useLocale();
-  const [state, setState] = useState<{
-    key: string;
-    page: FileOperationsPageApi | null;
-    error: boolean;
-  } | null>(null);
-  // Each later page is kept whole: its own cursor and ``has_earlier`` are what
-  // reach page three. Flattening them into operations loses both.
-  const [earlier, setEarlier] = useState<FileOperationsPageApi[]>([]);
-  const [moreError, setMoreError] = useState(false);
-  const [generation, setGeneration] = useState(0);
-  //: The page-request generation and the controller that owns the live page
-  //: read. Both are refs so a late request compares against the current value
-  //: rather than the one its closure captured.
-  const pageGeneration = useRef(0);
-  const pageAbort = useRef<AbortController | null>(null);
-  const [loading, setLoading] = useState<{ generation: number; on: boolean }>({
-    generation: -1,
-    on: false,
-  });
-  const key = `${conversationKey}\u0000${path}`;
-
-  /** Replace the list: stop the live page read and clear its loading state. */
-  const replace = useCallback(() => {
-    pageGeneration.current += 1;
-    pageAbort.current?.abort();
-    pageAbort.current = null;
-    setEarlier([]);
-    setMoreError(false);
-    setLoading({ generation: pageGeneration.current, on: false });
-    return pageGeneration.current;
-  }, []);
-
-  useEffect(() => {
-    const mine = replace();
-    const controller = new AbortController();
-    const listController = controller;
-    getAgentFileOperations(jobId, path, { limit: OPERATIONS_PAGE }, listController.signal).then(
-      (page) => {
-        if (listController.signal.aborted || pageGeneration.current !== mine) return;
-        setState({ key, page, error: false });
-      },
-      () => {
-        if (listController.signal.aborted || pageGeneration.current !== mine) return;
-        setState({ key, page: null, error: true });
-      },
+  const { pages, loading, error, retry, loadMore, loadingMore, moreError } =
+    usePagedRead<FileOperationsPageApi>(
+      `${conversationKey}\u0000${path}`,
+      `${jobId}:${revision}`,
+      (cursor, signal) =>
+        getAgentFileOperations(jobId, path, { limit: OPERATIONS_PAGE, cursor }, signal),
     );
-    return () => {
-      listController.abort();
-      // A page read in flight when this row collapses or unmounts is cancelled.
-      pageAbort.current?.abort();
-      pageAbort.current = null;
-    };
-  }, [jobId, path, key, generation, revision, replace]);
 
-  const current = state?.key === key ? state : null;
-  const operations = [
-    ...(current?.page?.operations ?? []),
-    ...earlier.flatMap((page) => page.operations),
-  ];
-  const lastPage = earlier.length > 0 ? earlier[earlier.length - 1] : current?.page;
-  const earlierCursor = lastPage?.next_cursor ?? null;
-  const hasEarlier = Boolean(lastPage?.has_earlier);
-  const loadingMore = loading.generation === pageGeneration.current && loading.on;
-
-  const retry = () => {
-    setState(null);
-    setGeneration((value) => value + 1);
-  };
-
-  const loadEarlier = async () => {
-    if (!earlierCursor || loadingMore) return;
-    const mine = pageGeneration.current;
-    const controller = new AbortController();
-    pageAbort.current?.abort();
-    pageAbort.current = controller;
-    setLoading({ generation: mine, on: true });
-    setMoreError(false);
-    try {
-      const page = await getAgentFileOperations(
-        jobId,
-        path,
-        { limit: OPERATIONS_PAGE, cursor: earlierCursor },
-        controller.signal,
-      );
-      if (controller.signal.aborted || pageGeneration.current !== mine) return;
-      if (page) setEarlier((pages) => [...pages, page]);
-    } catch {
-      if (!controller.signal.aborted && pageGeneration.current === mine) setMoreError(true);
-    } finally {
-      // Only the request that still owns this list may clear its loading flag.
-      if (pageGeneration.current === mine) {
-        setLoading({ generation: mine, on: false });
-        if (pageAbort.current === controller) pageAbort.current = null;
-      }
-    }
-  };
-
-  if (current?.error) {
+  if (error) {
     return (
       <p className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2 text-secondary">
         {t('files.loadError')}
@@ -342,9 +208,11 @@ function Operations({
       </p>
     );
   }
-  if (!current) {
+  if (loading) {
     return <p className="border-t border-border px-3 py-2 text-muted">{t('common.loading')}</p>;
   }
+  const operations = pages.flatMap((page) => page.operations);
+  const last = pages.at(-1);
   return (
     <div className="mb-1 ml-4 mr-1 border-l-2 border-border py-1 pl-2">
       {operations.length === 0 ? (
@@ -363,35 +231,26 @@ function Operations({
         </ol>
       )}
       <p className="flex flex-wrap items-center gap-2 text-[12px] text-secondary">
-        {current.page ? (
+        {last ? (
           <span>
             {t('files.ops.recorded', {
               shown: operations.length.toLocaleString(locale),
-              total: current.page.total.toLocaleString(locale),
+              total: pages[0].total.toLocaleString(locale),
             })}
           </span>
         ) : null}
-        {hasEarlier && earlierCursor ? (
+        {moreError ? <span>{t('files.moreError')}</span> : null}
+        {last?.has_earlier && last.next_cursor ? (
           <button
             type="button"
-            onClick={() => void loadEarlier()}
+            onClick={() => void loadMore()}
             disabled={loadingMore}
             className="ui-button ui-button-ghost min-h-6 px-1.5 text-[12px] [@media(pointer:coarse)]:min-h-11"
           >
-            {loadingMore ? t('files.loadingMore') : t('files.ops.earlier')}
+            {t(
+              loadingMore ? 'files.loadingMore' : moreError ? 'common.retry' : 'files.ops.earlier',
+            )}
           </button>
-        ) : null}
-        {moreError ? (
-          <>
-            <span>{t('files.moreError')}</span>
-            <button
-              type="button"
-              onClick={() => void loadEarlier()}
-              className="ui-button ui-button-ghost min-h-6 px-1.5 text-[12px] [@media(pointer:coarse)]:min-h-11"
-            >
-              {t('common.retry')}
-            </button>
-          </>
         ) : null}
       </p>
     </div>
@@ -463,7 +322,6 @@ function OperationRow({
           : ''}
         {' · '}
         {at}
-        {/* As a command row marks one: the detail in the title says why. */}
         {operation.superseded ? ' ↻' : ''}
         {operation.status !== 'succeeded' ? (
           <span className={STATUS_TONE[operation.status]}>

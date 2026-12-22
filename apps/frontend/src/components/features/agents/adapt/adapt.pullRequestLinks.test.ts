@@ -1,10 +1,3 @@
-// The pull request links a projected turn carries, kept apart from
-// adapt.test.ts so that file stays within its size budget in
-// eslint-test-ratchet.json.
-//
-// The page renders each of them as a link, so only a web address becomes
-// one: a value in another scheme is no pull request at all.
-
 import { describe, expect, it } from 'vitest';
 
 import { toDisplayJob } from './jobAdapter';
@@ -22,7 +15,6 @@ describe('pull request links', () => {
       );
 
       expect(job.prUrl).toBeUndefined();
-      expect(job.prLabel).toBeUndefined();
       expect(job.workspacePrUrl).toBeUndefined();
     },
   );
@@ -34,7 +26,6 @@ describe('pull request links', () => {
     );
 
     expect(job.prUrl).toBe(PR);
-    expect(job.prLabel).toBe('draft PR 44');
     expect(job.workspacePrUrl).toBe(PR);
   });
 

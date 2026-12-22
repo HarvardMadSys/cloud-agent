@@ -6,7 +6,7 @@ import { afterEach, expect, it } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
-import { parseRuntimeSiteConfig, parseSavedSiteConfig } from '@/config/site';
+import { parseRuntimeSiteConfig, parseSavedAppearance } from '@/config/site';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { DeploymentFooter } from './DeploymentFooter';
 
@@ -91,20 +91,22 @@ it('links the Team page and the source only when the deployment declares them', 
 
   rerender(
     <SiteConfigProvider
-      config={parseSavedSiteConfig({
-        branding: {
-          appName: 'Acme',
-          orgName: '',
-          orgUrl: '',
-          statusUrl: '',
-          docsUrl: '',
-          contactUrl: '',
-        },
-        content: {
-          sourceUrl: 'https://github.com/acme/agent',
-          team: [{ name: 'Ada', website: '', badge: {}, roles: [] }],
-        },
-      })}
+      config={
+        parseSavedAppearance({
+          branding: {
+            appName: 'Acme',
+            orgName: '',
+            orgUrl: '',
+            statusUrl: '',
+            docsUrl: '',
+            contactUrl: '',
+          },
+          content: {
+            sourceUrl: 'https://github.com/acme/agent',
+            team: [{ name: 'Ada', website: '', badge: {}, roles: [] }],
+          },
+        })!
+      }
     >
       <DeploymentFooter />
     </SiteConfigProvider>,

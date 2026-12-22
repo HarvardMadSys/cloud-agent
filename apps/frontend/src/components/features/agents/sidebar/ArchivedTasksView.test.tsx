@@ -99,7 +99,6 @@ function listing(options: AgentSessionListOptions = {}) {
   );
   const facets = new Map<string | null, number>();
   for (const item of matches) facets.set(item.job.repo, (facets.get(item.job.repo) ?? 0) + 1);
-  // The API sends the temporary workspaces' key as `temporary=true`.
   const filtered = matches.filter(
     (item) =>
       !options.repo ||
@@ -142,7 +141,7 @@ beforeEach(() => {
     },
   );
   mocks.locale = 'en';
-  mocks.review.mockReturnValue(null);
+  mocks.review.mockReturnValue(false);
   sessions = [session('one')];
   mocks.list.mockImplementation(async (options: AgentSessionListOptions) => listing(options));
   mocks.setArchived.mockImplementation(async (ids: string[], archived: boolean) => {
@@ -228,7 +227,7 @@ describe('archived session management', () => {
     sessions = [
       session('question', { can_delete: false }, { state: 'running', current_attempt_id: 7 }),
     ];
-    mocks.review.mockReturnValue('question');
+    mocks.review.mockReturnValue(true);
     render(<ArchivedTasksView />);
     const row = await screen.findByRole('link', { name: /Session question/ });
     const badge = within(row).getByRole('status', { name: 'Waiting for your answer' });
@@ -627,7 +626,6 @@ describe('archived session management', () => {
     sessions = [];
     render(<ArchivedTasksView />);
     expect(await screen.findByText('No archived tasks yet')).toBeVisible();
-    // The title, the empty state and its hint all call them tasks.
     const page = screen.getByRole('region', { name: 'Archived tasks' });
     expect(page).toHaveTextContent('Tasks you archive will appear here');
     expect(page).not.toHaveTextContent(/session/i);
@@ -716,7 +714,6 @@ describe('archived session management', () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });
     expect(screen.getByText('No matching tasks')).toBeVisible();
-    // Nothing matches, so there is nothing to delete: the bulk delete goes.
     expect(screen.queryByRole('button', { name: /Permanently delete/ })).not.toBeInTheDocument();
   });
 

@@ -1,9 +1,6 @@
 'use client';
-// Cloudflare Turnstile, adapted from HybridInference components/auth/TurnstileChallenge.tsx.
-// Rendered only when the deployment configured a site key; the token it
-// yields goes with the request it guards, and the API checks it. A token is
-// good for one request, so the page bumps `resetKey` after every attempt and
-// a fresh challenge replaces the spent one (HybridInference's captchaReset).
+// Cloudflare Turnstile, rendered only with a site key. A token is good for one request, so the page
+// bumps `resetKey` after every attempt.
 import { useEffect, useRef } from 'react';
 
 const SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';

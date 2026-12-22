@@ -1,6 +1,3 @@
-// The Chinese for `./plugins.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { pluginsEn } from './plugins';
 
 export const pluginsZhCN: Record<keyof typeof pluginsEn, string> = {

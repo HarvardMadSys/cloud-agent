@@ -1,10 +1,3 @@
-// Tests for the MCP connection API client.
-//
-// The contract has three shapes worth pinning: the import preview and its save
-// are two different requests about the same paste, a thread id is not safe to
-// interpolate unencoded, and a decision is a POST with a boolean rather than a
-// status string.
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -18,13 +11,7 @@ import {
   validateMcpAuthorizationUrl,
 } from '../mcp';
 import * as client from '../client';
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
+import { jsonResponse } from '../responseTestSupport';
 
 describe('MCP browser authorization URL validation', () => {
   it.each([
@@ -70,21 +57,16 @@ describe('mcp api', () => {
   it('previews an import without saving it', async () => {
     fetchWithAuth.mockResolvedValue(jsonResponse({ drafts: [], rejected: [], dialect: 'json' }));
 
-    await previewMcpImport('{"mcpServers":{}}', 'json');
+    await previewMcpImport('{"mcpServers":{}}');
 
-    expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
-      '/v1/agent/mcp/connections/import',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: '{"mcpServers":{}}',
-          format_hint: 'json',
-          save: false,
-        }),
-      },
-    );
+    expect(fetchWithAuth).toHaveBeenCalledWith('/v1/agent/mcp/connections/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: '{"mcpServers":{}}',
+        save: false,
+      }),
+    });
   });
 
   it('saves the same paste with the locations its preview placed', async () => {
@@ -92,36 +74,30 @@ describe('mcp api', () => {
       jsonResponse({ drafts: [], saved: [], rejected: [], dialect: 'json' }),
     );
 
-    await saveMcpImport('paste', { files: 'sandbox' }, { TOKEN: 'secret' });
+    await saveMcpImport('paste', { files: 'sandbox' }, { files: { TOKEN: 'secret' } });
 
-    expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
-      '/v1/agent/mcp/connections/import',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: 'paste',
-          format_hint: undefined,
-          save: true,
-          locations: { files: 'sandbox' },
-          env_secrets: { TOKEN: 'secret' },
-        }),
-      },
-    );
+    expect(fetchWithAuth).toHaveBeenCalledWith('/v1/agent/mcp/connections/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: 'paste',
+        save: true,
+        locations: { files: 'sandbox' },
+        server_secrets: { files: { TOKEN: 'secret' } },
+      }),
+    });
   });
 
   it('disconnects without trying to read a 204 body', async () => {
     fetchWithAuth.mockResolvedValue(new Response(null, { status: 204 }));
 
     await expect(disconnectMcpConnection(7)).resolves.toBeUndefined();
-    expect(fetchWithAuth).toHaveBeenCalledWith(expect.any(String), '/v1/agent/mcp/connections/7', {
+    expect(fetchWithAuth).toHaveBeenCalledWith('/v1/agent/mcp/connections/7', {
       method: 'DELETE',
     });
   });
 
   it('sends a client id only when the user supplied one', async () => {
-    // A fresh response per call: a Response body can only be read once.
     fetchWithAuth.mockImplementation(async () =>
       jsonResponse({ authorization_url: null, needs_client_id: true, message: 'need one' }),
     );
@@ -131,26 +107,18 @@ describe('mcp api', () => {
       needs_client_id: true,
       message: 'need one',
     });
-    expect(fetchWithAuth).toHaveBeenLastCalledWith(
-      expect.any(String),
-      '/v1/agent/mcp/connections/7/authorize',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      },
-    );
+    expect(fetchWithAuth).toHaveBeenLastCalledWith('/v1/agent/mcp/connections/7/authorize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
 
     await authorizeMcpConnection(7, 'client-abc');
-    expect(fetchWithAuth).toHaveBeenLastCalledWith(
-      expect.any(String),
-      '/v1/agent/mcp/connections/7/authorize',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ client_id: 'client-abc' }),
-      },
-    );
+    expect(fetchWithAuth).toHaveBeenLastCalledWith('/v1/agent/mcp/connections/7/authorize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ client_id: 'client-abc' }),
+    });
   });
 
   it('sends a confidential client secret with its client id for OAuth authorization', async () => {
@@ -160,15 +128,11 @@ describe('mcp api', () => {
 
     await authorizeMcpConnection(7, 'client-abc', 'client-secret');
 
-    expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
-      '/v1/agent/mcp/connections/7/authorize',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ client_id: 'client-abc', client_secret: 'client-secret' }),
-      },
-    );
+    expect(fetchWithAuth).toHaveBeenCalledWith('/v1/agent/mcp/connections/7/authorize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ client_id: 'client-abc', client_secret: 'client-secret' }),
+    });
   });
 
   it('encodes a thread id in the bindings path', async () => {
@@ -177,15 +141,15 @@ describe('mcp api', () => {
     await getMcpThreadBindings('thread/one');
 
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
       '/v1/agent/mcp/threads/thread%2Fone/bindings',
+      undefined,
     );
   });
 
   it("cancels a call list read with the caller's signal, which stays out of the query", async () => {
     const controller = new AbortController();
     fetchWithAuth.mockImplementation(
-      (_base: string, _path: string, init?: RequestInit) =>
+      (_path: string, init?: RequestInit) =>
         new Promise((_resolve, reject) => {
           init?.signal?.addEventListener('abort', () => reject(controller.signal.reason), {
             once: true,
@@ -201,7 +165,6 @@ describe('mcp api', () => {
     controller.abort();
     await cancellation;
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
       '/v1/agent/mcp/invocations?job_id=job-1&pending_only=true',
       { signal: controller.signal },
     );
@@ -214,7 +177,6 @@ describe('mcp api', () => {
       listMcpInvocations({ pendingOnly: true, limit: 50, beforeId: 100 }),
     ).resolves.toEqual(response);
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
       '/v1/agent/mcp/invocations?pending_only=true&limit=50&before_id=100',
       { signal: undefined },
     );
@@ -225,14 +187,10 @@ describe('mcp api', () => {
       jsonResponse({ id: 9, status: 'approved', always_allow_status: 'pending' }),
     );
     await decideMcpInvocation(9, true, true);
-    expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
-      '/v1/agent/mcp/invocations/9/decision',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ approve: true, always_allow: true }),
-      },
-    );
+    expect(fetchWithAuth).toHaveBeenCalledWith('/v1/agent/mcp/invocations/9/decision', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ approve: true, always_allow: true }),
+    });
   });
 });

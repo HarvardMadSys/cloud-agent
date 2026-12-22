@@ -1,5 +1,3 @@
-// What an address that matches no page shows (`app/not-found.tsx`).
-
 export const notFoundEn = {
   'notFound.title': 'Page not found',
   'notFound.body':

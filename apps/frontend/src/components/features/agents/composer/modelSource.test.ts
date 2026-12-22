@@ -9,7 +9,6 @@ import {
   modelOverride,
   modelPicker,
   NO_MODEL,
-  offeredChoices,
   resolvedChoice,
   storedChoice,
   turnChoice,
@@ -47,7 +46,7 @@ const config = agentConfig({
 
 describe('model choices', () => {
   it('gives every source of one model name its own identity', () => {
-    const keys = offeredChoices(config, 'opencode').map(choiceKey);
+    const keys = listedChoices(config, 'opencode').map(choiceKey);
     expect(new Set(keys).size).toBe(keys.length);
     expect(keys).toEqual([`["${A}","gpt-5"]`, `["${B}","gpt-5"]`]);
     // A name that looks like a key cannot pass for one.
@@ -57,7 +56,7 @@ describe('model choices', () => {
   it('keys and labels a model by its name alone where only one source offers it', () => {
     const picker = modelPicker(
       config,
-      offeredChoices(config, 'codex'),
+      listedChoices(config, 'codex'),
       {
         model: 'gpt-5',
         connectionId: A,
@@ -82,7 +81,7 @@ describe('model choices', () => {
 
   it('labels and keeps an unavailable personal choice instead of swapping it', () => {
     const gone = { model: 'gpt-5', connectionId: 'mconn_cccccccccccccccccccccccccccccccc' };
-    const picker = modelPicker(config, offeredChoices(config, 'codex'), gone, () => {}, t);
+    const picker = modelPicker(config, listedChoices(config, 'codex'), gone, () => {}, t);
     expect(picker.value).toBe(choiceKey(gone));
     expect(picker.options[0]).toBe(picker.value);
     expect(picker.optionLabels[picker.value]).toBe('gpt-5 · personal connection (unavailable)');
@@ -142,20 +141,19 @@ describe('per-model availability', () => {
 
   it('offers only the models verified for the agent, never the whole connection', () => {
     for (const runtime of ['codex', 'claude-code', 'pi']) {
-      expect(offeredChoices(mixed, runtime)).toEqual([{ model: 'verified', connectionId: A }]);
+      expect(listedChoices(mixed, runtime)).toEqual([{ model: 'verified', connectionId: A }]);
     }
-    expect(offeredChoices(mixed, 'goose')).toEqual([]);
+    expect(listedChoices(mixed, 'goose')).toEqual([]);
     // Beta's `gpt-5` is verified for opencode only, so codex is offered Alpha's alone.
-    expect(offeredChoices(config, 'codex').map((choice) => choice.connectionId)).toEqual([A]);
-    expect(offeredChoices(config, 'claude-code')).toEqual([]);
+    expect(listedChoices(config, 'codex').map((choice) => choice.connectionId)).toEqual([A]);
+    expect(listedChoices(config, 'claude-code')).toEqual([]);
   });
 
   it('never names the API an agent reaches a model on', () => {
     const choice = { model: 'verified', connectionId: A };
-    expect(choiceLabel(mixed, choice, t, { runtime: 'codex' })).toBe('verified');
+    expect(choiceLabel(mixed, choice, t)).toBe('verified');
     expect(
       choiceLabel(mixed, { model: 'fresh', connectionId: A }, t, {
-        runtime: 'codex',
         unavailable: true,
       }),
     ).toBe('fresh (unavailable)');
@@ -255,7 +253,7 @@ describe('models the deployment provides', () => {
     expect(picker.optionLabels['house-spent']).toBe('house-spent');
     picker.onChange('house-spent');
     expect(chosen).toEqual([pick('house-spent', S)]);
-    expect(offeredChoices(provided, 'codex')).toContainEqual(pick('house-spent', S));
+    expect(listedChoices(provided, 'codex')).toContainEqual(pick('house-spent', S));
     expect(isModelUnavailable(provided, 'codex', pick('house-spent', S))).toBe(false);
   });
 
@@ -287,7 +285,7 @@ describe('models the deployment provides', () => {
   it('offers nothing where model connections are switched off', () => {
     const off = { ...provided, model_connections_enabled: false } as AgentConfigApi;
     expect(listedChoices(off, 'codex')).toEqual([]);
-    expect(offeredChoices(off, 'codex')).toEqual([]);
+    expect(listedChoices(off, 'codex')).toEqual([]);
   });
 });
 

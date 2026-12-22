@@ -1,7 +1,3 @@
-// What the gate in front of every signed-in page (`ProtectedRoute`) says when
-// it cannot open the page: the service cannot confirm the session, the
-// deployment is set up wrong, or it cannot sign anyone in.
-
 export const sessionGateEn = {
   'sessionGate.unavailableTitle': 'Agent temporarily unavailable',
   'sessionGate.unavailable': 'We cannot confirm your access right now. Please try again shortly.',

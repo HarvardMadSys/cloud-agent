@@ -1,7 +1,3 @@
-// Reusing one workspace Git status read while a running turn is projected
-// again, kept apart from adapt.test.ts so that file stays within its size
-// budget in eslint-test-ratchet.json.
-
 import { describe, expect, it } from 'vitest';
 
 import type { AgentJobEventApi } from '@/lib/api/agents';

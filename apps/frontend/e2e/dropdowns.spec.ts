@@ -1,3 +1,4 @@
+import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
 const tableNames = [
@@ -14,8 +15,7 @@ const tableNames = [
   'agent_tool_call_resources',
 ];
 
-test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/session/me', (route) =>
     route.fulfill({
       json: {
@@ -37,10 +37,7 @@ test.beforeEach(async ({ page, request }) => {
   );
 });
 
-test.afterEach(async ({ request }) => {
-  const state = await (await request.get('/__fixture/state')).json();
-  expect(state.unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 for (const variant of [
   { name: 'desktop light', width: 1440, height: 900, theme: 'light' },

@@ -7,7 +7,7 @@ const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 /** Whether the visitor asked for less motion; follows the setting while open. */
 export function usePrefersReducedMotion(): boolean {
   const [reduced, setReduced] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia?.(REDUCED_MOTION).matches === true,
+    () => window.matchMedia?.(REDUCED_MOTION).matches === true,
   );
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
@@ -25,9 +25,8 @@ const FOLLOW = 0.07;
 const easeOut = (progress: number) => 1 - (1 - progress) ** 3;
 
 /**
- * The 3D stage: the window settles into place when the page opens, then turns a
- * few degrees toward a mouse pointer. Both run on animation frames that stop
- * once the window is at rest. With reduced motion it simply stands still.
+ * The window settles into place, then turns a few degrees toward a mouse pointer. Animation frames
+ * stop once it is at rest; with reduced motion it stands still.
  */
 export function useStage(calm: boolean) {
   const scene = useRef<HTMLDivElement>(null);

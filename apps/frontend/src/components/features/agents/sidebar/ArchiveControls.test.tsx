@@ -15,7 +15,6 @@ function dialog(count: number, { skipped = 0, titles = [] as string[] } = {}) {
       scope="Task: Task a"
       titles={titles}
       busy={false}
-      limitExceeded={false}
       error={null}
       onCancel={vi.fn()}
       onConfirm={vi.fn()}

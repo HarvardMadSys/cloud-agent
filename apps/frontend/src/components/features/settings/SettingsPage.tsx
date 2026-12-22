@@ -13,11 +13,9 @@ export function SettingsPage({
   description: string;
   /** For a page that gives its heading focus, as once a failed read is retried. */
   headingRef?: React.Ref<HTMLHeadingElement>;
-  /** The page's one action, beside its heading: Add connection, New team. */
   action?: React.ReactNode;
   children: React.ReactNode;
 }) {
-  // The heading names the page in the tab too.
   useDocumentTitle(title);
   return (
     <section className="mx-auto w-full max-w-3xl px-5 py-8 sm:px-8 sm:py-12 lg:py-16">

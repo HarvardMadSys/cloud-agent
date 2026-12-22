@@ -8,23 +8,19 @@ import { shortcutAriaLabel, shortcutKeys, type ShortcutBinding } from '@/lib/key
 import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
 
 /**
- * The task list's one button for search and for the list's view. It opens the
- * search field, with the view options beside it. Its tooltip adds the shortcut
- * in a keycap, when there is one. While the view is not the default one the
- * button is drawn in the foreground ink, so a choice in effect shows while the
- * panel is closed.
+ * The task list's one button for search and for the list's view. Drawn in the foreground ink while
+ * the view is not the default one.
  */
 export function SidebarSearchButton({
   buttonRef,
   open,
-  viewChanged = false,
+  viewChanged,
   shortcut,
   onClick,
 }: {
   buttonRef: RefObject<HTMLButtonElement>;
   open: boolean;
-  /** The list's grouping or order is not the default. */
-  viewChanged?: boolean;
+  viewChanged: boolean;
   shortcut: ShortcutBinding | null;
   onClick: () => void;
 }) {

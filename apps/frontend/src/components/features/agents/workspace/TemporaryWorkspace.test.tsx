@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { downloadAgentWorkspace } from '@/lib/api/agents';
@@ -13,6 +13,7 @@ import { OutcomeCard } from '../job-detail/RunOutcome';
 import { WorkspaceDownloadButton } from './TemporaryWorkspace';
 import type { AgentJob } from '../types';
 import { soleTurnConversationState } from '@/test/conversationState';
+import { held } from '@/test/heldRequest';
 
 vi.mock('@/components/providers', async () => {
   const { translate } = await import('@/lib/i18n/translate');
@@ -37,18 +38,15 @@ function job(overrides: Partial<AgentJob> = {}): AgentJob {
     branch: '',
     runtime: 'claude-code',
     model: 'qwen-test',
-    sandbox: '',
     // A turn that ran: a host made the chat's sandbox, which keeps its files.
     sandboxId: 'asbx_1',
     attempts: [{ no: 1, status: 'finished' }],
     events: [],
     diffFiles: [],
-    gates: [],
     ...overrides,
   };
 }
 
-// The browser's own download: a link to an object URL, clicked once.
 function captureDownloads() {
   const saved: { href: string; download: string; attached: boolean }[] = [];
   const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
@@ -76,12 +74,8 @@ describe('WorkspaceDownloadButton', () => {
   });
 
   it('saves the whole workspace under the name the server gave it', async () => {
-    let finish!: (value: { blob: Blob; filename: string }) => void;
-    vi.mocked(downloadAgentWorkspace).mockReturnValue(
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-    );
+    const finish = held<{ blob: Blob; filename: string }>();
+    vi.mocked(downloadAgentWorkspace).mockReturnValue(finish.promise);
     const { saved } = captureDownloads();
     const timers = vi.spyOn(window, 'setTimeout');
     render(<WorkspaceDownloadButton jobId="ajob_1" />);
@@ -94,13 +88,12 @@ describe('WorkspaceDownloadButton', () => {
     expect(downloadAgentWorkspace).toHaveBeenCalledExactlyOnceWith('ajob_1');
 
     const blob = new Blob(['archive']);
-    await act(async () => finish({ blob, filename: 'Plot the survey results.tar.gz' }));
+    await finish.answer({ blob, filename: 'Plot the survey results.tar.gz' });
 
     expect(created).toHaveBeenCalledWith(blob);
     expect(saved).toEqual([
       { href: 'blob:workspace', download: 'Plot the survey results.tar.gz', attached: true },
     ]);
-    // The link was only ever the means; it does not stay in the page.
     expect(document.querySelector('a[download]')).toBeNull();
     expect(screen.getByRole('button', { name: 'Download workspace' })).toBeEnabled();
     // Released later, once the browser has certainly taken the bytes.

@@ -11,18 +11,9 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import type { Translator } from '@/lib/i18n/translate';
 
 /**
- * Which of the owner's MCP servers this task may call.
- *
- * A server is off until it is turned on here: `POST /v1/agent/jobs` treats an
- * omitted selection as none, because connecting a server and letting a task
- * call it are two different decisions.
- *
- * Turning one on names its tools explicitly at `confirm`. The control plane
- * denies any capability a binding does not list, and computes `enabled` from
- * whether anything is left non-denied — so a binding sent with empty policy
- * maps arrives bound and switched off, which would look like the toggle did
- * nothing. `confirm` rather than `allow` because the first call is the first
- * time the owner sees what the server actually wants to do.
+ * One of the owner's MCP servers, off for a new task until it is turned on here. Turning one on
+ * names its tools explicitly: the control plane denies any capability a binding does not list, and
+ * a binding with nothing allowed arrives switched off.
  */
 export interface McpChoice {
   connection: Pick<McpConnectionApi, 'id' | 'label'>;
@@ -31,11 +22,8 @@ export interface McpChoice {
   busy: boolean;
   error?: string;
   /**
-   * The connection cannot be selected for a new task until it is repaired.
-   *
-   * Distinct from a failed attempt, which leaves the switch in place: signing
-   * in elsewhere or testing the connection can make that one work, and a row
-   * that reports a problem must keep a route to managing the connection.
+   * Cannot be selected until the connection is repaired. A failed attempt leaves the switch in
+   * place: signing in elsewhere can make the next one work.
    */
   blocked: boolean;
 }
@@ -43,8 +31,7 @@ export interface McpChoice {
 /** A connection that cannot serve a task, and why, in the owner's terms. */
 function unusable(connection: McpConnectionApi, t: Translator): string | null {
   if (connection.enabled === false) return t('attach.mcpDisabled');
-  // A program cannot be tested from here: it starts with a chat. One saved
-  // before testing marked it ready is still one a chat can turn on.
+  // A program cannot be tested from here: it starts with a chat, so a draft one can be turned on.
   if (connection.status === 'draft' && connection.location !== 'sandbox') {
     return t('attach.mcpDraft');
   }
@@ -56,10 +43,7 @@ function unusable(connection: McpConnectionApi, t: Translator): string | null {
   return null;
 }
 
-/**
- * Why the composer cannot give this runtime MCP servers, or undefined when it
- * can. Until /config answers, nothing says the runtime cannot take them.
- */
+/** Undefined until /config answers: nothing says yet that the runtime cannot take them. */
 export function mcpBlockedReason(
   config: Pick<AgentConfigApi, 'mcp_runtimes'> | null,
   runtime: string,
@@ -126,10 +110,9 @@ export function useComposerMcp(t: Translator) {
         );
         let binding: McpBindingInputApi = { connection_id: id, tools, enabled: true };
         if (Object.keys(tools).length === 0) {
-          // A program lists its tools only once a chat has started it, so it
-          // is turned on with every tool allowed. A service lists them
-          // when it is tested; binding one with nothing to call would arrive
-          // disabled, which reads as a toggle that did not take.
+          // A program lists its tools only once a chat has started it, so it is turned on with
+          // every tool allowed. A service lists them when tested; binding one with nothing to call
+          // would arrive switched off.
           const program = connections.find((row) => row.id === id)?.location === 'sandbox';
           if (!program) throw new Error(t('attach.mcpNoTools'));
           binding = { connection_id: id, tools: {}, enabled: true, use_defaults: true };

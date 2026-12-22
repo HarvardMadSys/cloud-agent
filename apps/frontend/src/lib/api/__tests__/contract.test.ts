@@ -12,8 +12,6 @@ describe('the contract check', () => {
   });
 
   it('prefers a literal segment over a parameter in the same place', () => {
-    // `/memories/settings` is its own route, not `/memories/{memory_id}`,
-    // which has no PUT.
     expect(
       contractErrors('PUT', '/v1/agent/memories/settings', body({ repo: null, enabled: false })),
     ).toEqual([]);

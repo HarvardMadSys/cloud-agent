@@ -6,14 +6,8 @@ import { pageLanguage, popoverContainer, useAnchoredPopover } from './anchoredPo
 import { useTopLayerEscape } from './useTopLayerEscape';
 
 /**
- * An (i) button that opens longer notes about what is beside it: how a number
- * was made, or what it does not cover. A press opens it, so a mouse, a
- * keyboard and touch all reach the notes, where a `title` needs a mouse.
- *
- * The panel is a dialog that is not modal. It takes focus as it opens, so the
- * arrow keys scroll it and a screen reader reads it. Escape, Tab, a second
- * press of the button and a press outside close it; the first two give focus
- * back to the button. It holds text only: nothing in it takes focus.
+ * An (i) button that opens text-only notes in a non-modal dialog, so mouse, keyboard and touch all
+ * reach them.
  */
 export function InfoPopover({ label, children }: { label: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -21,7 +15,7 @@ export function InfoPopover({ label, children }: { label: string; children: Reac
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const style = useAnchoredPopover(open, trigger, panel, { maxWidth: 352, maxHeight: 360 });
-  // Focus waits for the placement: an element still hidden cannot take it.
+  // A hidden element cannot take focus, so wait for the placement.
   const placed = open && style.visibility === 'visible';
 
   useEffect(() => {

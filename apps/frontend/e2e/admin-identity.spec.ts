@@ -2,11 +2,6 @@ import { type Page } from '@playwright/test';
 import { expect, test } from './network-change';
 import { asUsageAdministrator, USAGE_USERS } from './adminUsageFixtures';
 
-// How the admin console names an account, in the production build: a card on
-// keyboard focus that Tab reaches and Escape closes, on hover, and on a tap on
-// the initial, drawn over the page and inside the screen, in People's list as
-// elsewhere, and a mark on two accounts with one name.
-
 const ADA = '01M8KVSB4Q2N7X1C9D3F5G8W9Y';
 const OTHER = '01M8KVSBZZZZZZZZZZZZZK0000';
 
@@ -108,7 +103,6 @@ async function asAdministrator(page: Page) {
       json: {
         entries: [
           entry(2),
-          // Another administrator with the same name, as accounts imported together can be.
           entry(1, {
             action: 'agent.local_account.suspend',
             actor_id: `admin:${OTHER}`,
@@ -134,11 +128,6 @@ async function asAdministrator(page: Page) {
   );
 }
 
-test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-
-/** Where the card is, and whether it is what is drawn all over its own box. */
 async function cardPlacement(page: Page, name = 'Ada Example') {
   return page.getByRole('group', { name: `About ${name}` }).evaluate((card) => {
     const box = card.getBoundingClientRect();
@@ -163,7 +152,6 @@ test.describe('at the width an administrator reads it', () => {
     await page.goto('/admin/audit');
     const actor = page.getByRole('link', { name: 'Ada Example ada@example.test' }).first();
     await expect(actor).toBeVisible();
-    // Two accounts on the page share the name, so both are marked.
     await expect(page.getByRole('img', { name: 'Same name as another account' })).toHaveCount(2);
 
     await actor.focus();
@@ -190,7 +178,6 @@ test.describe('at the width an administrator reads it', () => {
     await expect(card).toBeHidden();
     await expect(actor).toBeFocused();
 
-    // Tab back onto the name opens it again; focus that leaves both closes it.
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
     await expect(actor).toBeFocused();
@@ -229,7 +216,6 @@ test.describe('at the width an administrator reads it', () => {
     const card = page.getByRole('group', { name: 'About Ada Example' });
     await expect(card).toBeVisible();
 
-    // Focus is in the search box, not the card: Escape still closes it, and focus stays.
     await page.keyboard.press('Escape');
     await expect(card).toBeHidden();
     await expect(search).toBeFocused();
@@ -250,7 +236,6 @@ test.describe('at the width an administrator reads it', () => {
     await page.goto('/admin/users');
     const name = page.getByRole('link', { name: 'Ada Example', exact: true });
     await expect(name).toBeVisible();
-    // The mark is the one every admin page shows.
     await expect(page.getByRole('img', { name: 'Same name as another account' })).toHaveCount(2);
 
     await name.focus();

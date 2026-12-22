@@ -77,11 +77,9 @@ function job(overrides: Partial<AgentJob> = {}): AgentJob {
     branch: 'agent/thread-1',
     runtime: 'claude-code',
     model: 'model',
-    sandbox: '',
     attempts: [],
     events: [],
     diffFiles: [],
-    gates: [],
     ...overrides,
   };
 }
@@ -118,7 +116,6 @@ describe('agent task archiving', () => {
       archived_at: new Date().toISOString(),
     });
 
-    // The agents layout holds About for the sidebar's account row.
     render(
       <AboutProvider>
         <AgentsSidebar />
@@ -135,7 +132,6 @@ describe('agent task archiving', () => {
     expect(screen.queryByText('Development environment setup')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Archived' })).toHaveAttribute('href', '/archived');
 
-    // Unarchived elsewhere: the locally hidden row comes back.
     act(() => announceAgentSessionsChanged({ threadIds: ['thread-1'], archived: false }));
     expect(await screen.findByText('Development environment setup')).toBeInTheDocument();
   });

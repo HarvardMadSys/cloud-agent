@@ -1,9 +1,7 @@
 'use client';
 
-// The execution overview above the step list: a one-line strip until the
-// reader opens it, then the full card with its lanes and time breakdown. The
-// choice is remembered (`overviewPreference`), so a reader who keeps it open
-// finds it open on the next task.
+// The execution overview above the step list: a one-line strip until the reader opens it, then the
+// full card with its lanes and time breakdown.
 
 import { useEffect, useId, useRef, type ComponentProps, type Ref } from 'react';
 
@@ -32,8 +30,7 @@ export function TrajectoryOverviewCard({
     setExpanded(next);
   };
 
-  // The strip and the card each have their own heading button, so the one the
-  // reader pressed is gone once it has worked: focus goes to the other.
+  // The heading button the reader pressed is gone once it has worked: focus goes to the other one.
   useEffect(() => {
     if (!toggled.current) return;
     toggled.current = false;

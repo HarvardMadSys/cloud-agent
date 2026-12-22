@@ -23,7 +23,6 @@ vi.mock('@/components/providers', () => ({
     },
   }),
 }));
-// The user filter names the applied user through the account search.
 vi.mock('@/lib/api/accounts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/accounts')>()),
   listAccounts: vi.fn(async () => ({ accounts: [], total: 0 })),
@@ -56,6 +55,7 @@ vi.mock('@/lib/api/adminSandboxes', () => ({
 
 import ActivityPage from './page';
 import { chooseOption } from '@/components/ui/__tests__/select';
+import { deferred } from '@/test/deferred';
 
 const since = '2026-10-01T08:00:00Z';
 const until = '2026-10-02T08:00:00Z';
@@ -137,14 +137,6 @@ function sandboxPage() {
 
 function sandboxDetail() {
   return { sandbox: sandbox(), members: [], observed_at: observedAt, deletion_attempts: [] };
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
 }
 
 beforeEach(() => {

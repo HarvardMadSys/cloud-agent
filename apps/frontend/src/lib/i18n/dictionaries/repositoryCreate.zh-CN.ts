@@ -1,6 +1,3 @@
-// The Chinese for `./repositoryCreate.ts`. Only `./zh-CN.ts` imports it,
-// so only readers of Chinese download it (see `../translate.ts`).
-
 import type { repositoryCreateEn } from './repositoryCreate';
 
 export const repositoryCreateZhCN: Record<keyof typeof repositoryCreateEn, string> = {

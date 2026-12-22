@@ -1,8 +1,7 @@
 'use client';
 
-// Keys pressed alone on a conversation's page. They answer only while focus is
-// outside every field, dialog and menu, and outside the workspace and its
-// terminals, which keep their own keys.
+// Keys pressed alone answer only while focus is outside every field, dialog and menu, and outside
+// the workspace.
 
 import { useEffect } from 'react';
 
@@ -26,10 +25,7 @@ const VIEWS = {
   showContext: 'context',
 } as const satisfies Partial<Record<TrajectoryKeyAction, string>>;
 
-/**
- * `1`, `2` and `3` show the conversation's Chat, Trajectory and Context, from
- * any of them, while the account has single keys on.
- */
+/** `1`, `2` and `3` show Chat, Trajectory and Context while the account has single keys on. */
 export function useViewKeys(
   show: (view: (typeof VIEWS)[keyof typeof VIEWS]) => void,
   enabled: boolean,

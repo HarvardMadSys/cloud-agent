@@ -1,9 +1,5 @@
 'use client';
 
-// The Overview's security checklist: every check with its status, a line
-// saying what it found, and a link to where it is fixed. Passed checks stay
-// listed, so the administrator sees what was checked.
-
 import Link from 'next/link';
 
 import type { AdminSecurityChecks, SecurityCheckStatus } from '@/lib/api/adminOverview';

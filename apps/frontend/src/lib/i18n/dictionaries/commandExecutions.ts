@@ -1,9 +1,3 @@
-// The Command Executions section: what the agent ran, how each run ended and
-// which programs it leaned on. Four kinds of number stay apart: a settled
-// count with its own denominator, a summed duration labelled cumulative (not
-// session wall time), a program count with its share, and a duration that
-// exists only where the record carried or bracketed one.
-
 export const commandExecutionsEn = {
   'executions.title': 'Command executions',
   'executions.search': 'Filter commands…',

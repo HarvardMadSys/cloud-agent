@@ -35,7 +35,7 @@ describe('session history API', () => {
       },
       signal,
     );
-    const query = new URLSearchParams(fetch.mock.calls[0][1].split('?')[1]);
+    const query = new URLSearchParams(fetch.mock.calls[0][0].split('?')[1]);
     expect(Object.fromEntries(query)).toEqual({
       archived: 'true',
       include_summary: 'false',
@@ -45,7 +45,7 @@ describe('session history API', () => {
       repo: 'owner/repo',
       state: 'done',
     });
-    expect(fetch.mock.calls[0][2]).toEqual({ signal });
+    expect(fetch.mock.calls[0][1]).toEqual({ signal });
   });
 
   it('announces only committed mutations and sends JSON explicit ID lists', async () => {
@@ -61,7 +61,7 @@ describe('session history API', () => {
         ),
       );
       await setAgentSessionsArchived(['thread-1'], false);
-      expect(fetch).toHaveBeenLastCalledWith(expect.any(String), '/v1/agent/sessions/archive', {
+      expect(fetch).toHaveBeenLastCalledWith('/v1/agent/sessions/archive', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ thread_ids: ['thread-1'], archived: false }),
@@ -83,7 +83,7 @@ describe('session history API', () => {
       expect(changed).toHaveBeenCalledTimes(1);
       fetch.mockResolvedValueOnce(new Response(JSON.stringify({ thread_ids: ['thread-1'] })));
       await deleteAgentSessions(['thread-1']);
-      expect(fetch).toHaveBeenLastCalledWith(expect.any(String), '/v1/agent/sessions/delete', {
+      expect(fetch).toHaveBeenLastCalledWith('/v1/agent/sessions/delete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ thread_ids: ['thread-1'] }),

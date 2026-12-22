@@ -1,12 +1,7 @@
-import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
+import { box, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
-// Only a browser scrolls the Changes panel and lays it out, so where a file's
-// name stays while the file is read, where a jump brings a file, and which
-// previews are read before they come into view are measured here. The panel
-// once showed one file at a time, picked from a selector.
-
-/** A file the patch adds, `lines` lines long. */
 function added(path: string, lines: number) {
   return [
     `diff --git a/${path} b/${path}`,
@@ -26,27 +21,15 @@ const FILES: [string, number][] = [
   ['tests/test_app.py', 60],
 ];
 
-async function state(request: APIRequestContext) {
-  return (await request.get('/__fixture/state')).json();
-}
-
-/** The bar holding a file's name and line counts above its contents. */
 function nameBar(git: Locator, path: string) {
   return git.locator('.agent-git-file-name', {
     has: git.page().getByRole('heading', { name: path, exact: true }),
   });
 }
 
-async function box(locator: Locator) {
-  const found = await locator.boundingBox();
-  if (!found) throw new Error('Not laid out');
-  return found;
-}
-
 /**
- * The fixture's conversation, changing `files`; without a repository when
- * `scratch`. With `hold`, the workspace leaves each file's read unanswered
- * until `answer` is called.
+ * The fixture's conversation, changing `files`; without a repository when `scratch`. With `hold`,
+ * each file's read waits until `answer` is called.
  */
 async function openChanges(
   page: Page,
@@ -119,7 +102,6 @@ async function openChanges(
   await page.getByRole('tab', { name: /^Git/ }).click();
   const git = page.getByLabel('Git workspace');
   const panel = page.locator('#workspace-panel-git');
-  /** Answers the reads held so far, and every read after them at once. */
   async function answer() {
     holding = false;
     await Promise.all(held.splice(0).map((respond) => respond()));
@@ -127,12 +109,7 @@ async function openChanges(
   return { git, panel, read, answer };
 }
 
-test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-test.afterEach(async ({ request }) => {
-  expect((await state(request)).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test.describe('beside the conversation on a laptop screen', () => {
   test.use({ viewport: { width: 1046, height: 685 } });
@@ -145,12 +122,10 @@ test.describe('beside the conversation on a laptop screen', () => {
     await expect(git.getByRole('heading', { level: 3 })).toHaveText(FILES.map(([path]) => path));
     await expect(git.getByRole('region', { name: 'Diff for README.md' })).toBeVisible();
     await expect(git.getByRole('region', { name: 'Diff for src/app.py' })).toBeVisible();
-    // The pane is too narrow for a column of names; the selector stands in for it.
     await expect(git.getByRole('navigation', { name: 'Changed files' })).toBeHidden();
     const jump = git.getByRole('combobox', { name: 'Jump to a file' });
     await expect(jump).toBeVisible();
 
-    // Halfway through the long file, its name is still on screen, under the selector.
     await nameBar(git, 'src/app.py').evaluate((bar) => {
       const scroller = bar.closest('#workspace-panel-git')!;
       const file = bar.closest('[data-changed-file]')!;
@@ -187,7 +162,6 @@ test.describe('beside the conversation on a laptop screen', () => {
     await expect(git.getByRole('heading', { name: 'src/util.py' })).toBeFocused();
     const top = (await box(panel)).y;
     expect(Math.abs((await box(nameBar(git, 'src/util.py'))).y - top)).toBeLessThan(2);
-    // The list stayed at the top of the panel while the files scrolled under it.
     expect(Math.abs((await box(list)).y - top)).toBeLessThan(2);
   });
 });
@@ -204,7 +178,6 @@ test.describe('a task without a repository on a phone', () => {
 
     const first = git.getByRole('region', { name: 'Preview of notes/01.txt' });
     await expect(first).toContainText('notes/01.txt line 1');
-    // The first few files are read; the last, far below, is not.
     expect(read.length).toBeLessThan(many.length);
     expect(read).not.toContain('notes/12.txt');
 
@@ -231,14 +204,13 @@ test.describe('a task without a repository on a phone', () => {
 
     const first = git.getByRole('region', { name: 'Preview of notes/01.txt' });
     await expect(first).toContainText('Loading file…');
-    // Shrunk to its loading line, the box would bring the next files near
-    // the view, and each would start a read of its own.
+    // Shrunk to its loading line, the box would bring the next files near the view, and each would
+    // start a read of its own.
     expect((await box(first)).height).toBeGreaterThan(300);
     expect(read.length).toBeLessThanOrEqual(4);
 
     await answer();
     await expect(first).toContainText('notes/01.txt line 3');
-    // Three lines take less than the box held; the files after it come near and are read.
     expect((await box(first)).height).toBeLessThan(200);
     await expect.poll(() => read.length).toBeGreaterThan(4);
   });

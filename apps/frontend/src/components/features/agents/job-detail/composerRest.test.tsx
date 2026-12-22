@@ -72,7 +72,6 @@ describe('useComposerRest', () => {
     act(() => screen.getByLabelText('Message').focus());
     expect(resting()).toBe(false);
 
-    // The model menu is portalled out of the box, but is part of it.
     act(() => screen.getByRole('button', { name: 'Model option' }).focus());
     await settle();
     expect(resting()).toBe(false);
@@ -122,7 +121,6 @@ describe('useComposerRest', () => {
     await settle();
     expect(signals().map((signal) => signal.aborted)).toEqual([true, false]);
 
-    // Gone before the press ends: nothing is left listening for it.
     unmount();
     expect(signals().map((signal) => signal.aborted)).toEqual([true, true]);
     add.mockRestore();
@@ -141,11 +139,9 @@ describe('useComposerRest', () => {
 });
 
 describe('composerBox', () => {
-  // Open, it starts at one line too and grows with the draft (useAutoGrow.ts).
   it('is one row with no controls while resting, and one row with them open', () => {
-    expect(composerBox(true)).toMatchObject({ rows: 1, controls: 'hidden' });
-    expect(composerBox(false)).toMatchObject({ rows: 1, controls: 'flex' });
-    // Neither has the browser's resize grip or a fixed least height.
+    expect(composerBox(true)).toMatchObject({ controls: 'hidden' });
+    expect(composerBox(false)).toMatchObject({ controls: 'flex' });
     for (const resting of [true, false]) {
       expect(composerBox(resting).className).not.toMatch(/resize-y|min-h-/);
     }

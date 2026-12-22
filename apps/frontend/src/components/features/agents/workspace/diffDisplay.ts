@@ -1,16 +1,12 @@
-// A changed file as the diff views draw it: its hunks without Git's header
-// lines, and what those headers said about the file.
-
 import { unquoteGitPath } from '../adapt/diff';
 import type { AgentDiffFile, DiffLine } from '../types';
 
-/** What a file's Git headers say about it, beyond the lines it adds and removes. */
 export type DiffFileFact =
   | { kind: 'added' | 'deleted' | 'typeChanged' | 'binary' }
   | { kind: 'renamed' | 'copied'; from: string }
   | { kind: 'modeChanged'; from: string; to: string };
 
-export interface DiffDisplay {
+interface DiffDisplay {
   /** The hunks: each one's `@@` line and the lines it keeps, removes and adds. */
   lines: DiffLine[];
   facts: DiffFileFact[];
@@ -20,8 +16,8 @@ export interface DiffDisplay {
 // file` with a backslash; added and removed lines have markers of their own.
 const HUNK_TEXT = /^(?:[ \\]|$)/;
 
-// A file's lines are never changed once read, and a large diff is drawn again
-// for each refresh and change of view, so each file is read once.
+// A file's lines never change once read, and a large diff is drawn again on each refresh, so each
+// file is parsed once.
 const displays = new WeakMap<Pick<AgentDiffFile, 'lines'>, DiffDisplay>();
 
 /** A path as a header writes it: quoted, in Git's C style, when it holds unusual bytes. */
@@ -54,10 +50,8 @@ function factsFrom(headers: string[]): DiffFileFact[] {
 }
 
 /**
- * The file's hunks, without the header lines Git writes before them: `---`
- * and `+++`, modes, similarity, renames, copies and binary notes. The
- * adapter leaves out `diff --git` and `index` already, and keeps the rest,
- * which other readers use to tell a deleted file.
+ * The file's hunks, without the Git header lines before them, and what those headers said. The
+ * adapter keeps the headers because other readers use them to tell a deleted file.
  */
 export function diffDisplay(file: Pick<AgentDiffFile, 'lines'>): DiffDisplay {
   const known = displays.get(file);

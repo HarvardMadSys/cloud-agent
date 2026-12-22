@@ -1,27 +1,19 @@
-// The primary agent's task list in the activity overview, read from the task
-// calls of the selected turn and attempt.
 import { recordedTasks, type ActivityTask, type ToolActivity } from './toolActivity';
-import type { AgentEvent } from '../types';
+import type { ToolUseEvent } from '../types';
 import { isRecord, parseJsonText as parsed } from '../trajectory/payload';
 
-type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
 type TaskActivity = Extract<ToolActivity, { kind: 'tasks' }>;
 
-/**
- * An accepted call and the result it recorded. The result is left out while
- * the call waits for it and when it was not recorded.
- */
+/** The result is left out while the call waits for it and when it was not recorded. */
 export interface RecordedCall {
   event: ToolUseEvent;
   /** The call's position in the turn's events, which keys its rows when it has no recorded ID. */
   index: number;
-  /** The tool's own name in lower case, without an MCP server's prefix. */
   key: string;
   output: string | undefined;
   structuredOutput: unknown;
 }
 
-/** The primary agent's task list as the calls read so far leave it. */
 export interface TaskList {
   taskActivity?: TaskActivity;
   tasks: Map<string, ActivityTask>;
@@ -90,7 +82,6 @@ function mergeTask(previous: ActivityTask | undefined, raw: Record<string, unkno
   return merged;
 }
 
-/** Replace the task list with the whole list a plan or todo call recorded. */
 export function applyTaskSnapshot(
   list: TaskList,
   activity: TaskActivity,
@@ -122,8 +113,8 @@ function taskCallRows(call: RecordedCall): Record<string, unknown>[] {
   const inputRows = taskRows(event.input);
   const outputRows = taskRows(structuredOutput);
   if (!outputRows.length) outputRows.push(...taskRows(output));
-  // Claude's native TaskCreate returns a text acknowledgement, not JSON.
-  // Use its explicit ID only when it acknowledges this request's subject.
+  // Claude's native TaskCreate returns a text acknowledgement, not JSON. Use its explicit ID only
+  // when it acknowledges this request's subject.
   if (key === 'taskcreate' && inputRows.length === 1 && !outputRows.length && output) {
     const created = /^Task #([1-9]\d*) created successfully: ([\s\S]+)$/.exec(
       taskResultText(output).trim(),
@@ -133,7 +124,6 @@ function taskCallRows(call: RecordedCall): Record<string, unknown>[] {
       outputRows.push({ id: created[1] });
     }
   }
-  // Link the create request's details to the ID supplied by its result.
   if (
     key === 'taskcreate' &&
     inputRows.length === 1 &&
@@ -147,14 +137,13 @@ function taskCallRows(call: RecordedCall): Record<string, unknown>[] {
   return [...inputRows, ...outputRows];
 }
 
-/** One call's rows as one patch per task, under the key the task list uses. */
 function taskPatches(
   rows: Record<string, unknown>[],
   call: RecordedCall,
 ): Map<string, Record<string, unknown>> {
   const { event, index, key } = call;
-  // Result acknowledgements often repeat only the ID. Merge one call's
-  // patches before applying so an omitted result status cannot undo deletion.
+  // Acknowledgements often repeat only the ID. Merge one call's patches before applying, so an
+  // omitted result status cannot undo a deletion.
   const patches = new Map<string, Record<string, unknown>>();
   for (const [rowIndex, raw] of rows.entries()) {
     const task = recordedTasks({ tasks: [raw] })[0];
@@ -171,7 +160,6 @@ function taskPatches(
   return patches;
 }
 
-/** Apply a create, update or get call to the task list, task by task. */
 export function applyTaskPatches(list: TaskList, call: RecordedCall): void {
   const { tasks } = list;
   const rows = taskCallRows(call);

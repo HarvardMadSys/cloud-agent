@@ -1,7 +1,6 @@
 'use client';
 
-// The run panel's Usage tab: what the agent reported about one turn's model
-// calls. Input tokens include the cache, as on every other screen
+// What the agent reported about one turn's model calls. Input tokens include the cache
 // (`reportedInput`); the cache rows are parts of them, not additions.
 
 import { useT } from '@/components/providers';
@@ -24,7 +23,6 @@ function UsageSourceRow({ usage }: { usage: Parameters<typeof usageSourceKey>[0]
   );
 }
 
-/** The Usage tab's content, for the panel that holds it. */
 export function RunUsageTab({
   turnNo,
   usage,

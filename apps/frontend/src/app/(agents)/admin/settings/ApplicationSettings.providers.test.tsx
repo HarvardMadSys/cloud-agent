@@ -37,7 +37,6 @@ const ALWAYS = [
 ];
 const ALL = [...ALWAYS, ...SMTP, ...SES, ...SMS, ...TENCENT_SMS, ...CREDENTIALS];
 
-/** The field, its read-only value, or its editor, rendered for a setting key. */
 function field(key: string): HTMLElement | null {
   return document.getElementById(`application-setting-${key}`);
 }
@@ -110,7 +109,6 @@ describe('provider-aware application settings', () => {
     const credentials = screen.queryByRole('heading', { name: 'Tencent Cloud credentials' });
     if (shown.includes(CREDENTIALS[0])) expect(credentials).toBeVisible();
     else expect(credentials).not.toBeInTheDocument();
-    // Captcha and sign-up are not tied to a provider and always stay.
     expect(screen.getByRole('heading', { name: 'Captcha' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Sign-up and approval' })).toBeVisible();
   });
@@ -136,7 +134,6 @@ describe('provider-aware application settings', () => {
     const dialog = screen.getByRole('dialog', { name: 'Review changes' });
     expect(within(dialog).queryByText('SMTP host')).not.toBeInTheDocument();
     expect(within(dialog).getByText('2 changes')).toBeInTheDocument();
-    // The review names the providers; the write below sends their stored values.
     expect(within(dialog).getByText('SMTP')).toBeInTheDocument();
     expect(within(dialog).getByText('Tencent SES')).toBeInTheDocument();
 
@@ -186,7 +183,6 @@ describe('provider-aware application settings', () => {
 
     chooseProvider('SMTP');
     expect(field('accounts.smtp_host')).toBeInTheDocument();
-    // Choosing the saved value again is no change at all.
     chooseProvider('acme (current value)');
     expect(field('accounts.smtp_host')).toBeNull();
     expect(within(group('Account email')).getByText('No changes yet')).toBeInTheDocument();
@@ -236,7 +232,6 @@ describe('provider-aware application settings', () => {
     chooseProvider('SMTP');
     expect(screen.queryByRole('heading', { name: 'Tencent Cloud credentials' })).toBeNull();
     expect(field('accounts.tencent_secret_id')).toBeNull();
-    // Nothing on the page can submit it, and leaving does not warn about it.
     expect(
       screen.queryByRole('button', { name: 'Review Tencent Cloud credentials changes' }),
     ).toBeNull();
@@ -264,7 +259,6 @@ describe('provider-aware application settings', () => {
     expect(screen.queryByRole('heading', { name: 'Tencent Cloud credentials' })).toBeNull();
 
     chooseOption(field('accounts.sms_provider')!, 'tencent');
-    // The saved application ID survives being hidden and is shown again unchanged.
     expect(field('accounts.tencent_sms_app_id')).toHaveValue('stale');
     expect(screen.getByRole('heading', { name: 'Tencent Cloud credentials' })).toBeVisible();
     fireEvent.change(field('accounts.tencent_sms_template_id')!, { target: { value: '2100' } });
@@ -308,7 +302,6 @@ describe('provider-aware application settings', () => {
       within(screen.getByRole('dialog')).getByRole('button', { name: 'Apply changes' }),
     );
     await screen.findByText('Phone sign-in settings saved.');
-    // Turning the feature off writes the switch alone; its provider stays saved.
     expect(write.mock.calls[0][0]).toEqual({ 'accounts.sms_enabled': false });
   });
 

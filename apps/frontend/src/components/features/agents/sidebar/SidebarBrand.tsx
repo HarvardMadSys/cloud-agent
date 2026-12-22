@@ -4,25 +4,18 @@ import Link from 'next/link';
 import { BrandMark } from '@/components/BrandMark';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 
-/**
- * A small heading over a group of sidebar rows: sentence case, in the muted
- * ink, quieter than the rows it names.
- */
+/** A small heading over a group of sidebar rows. */
 export const SIDEBAR_SECTION_LABEL = 'text-[12px] font-medium text-muted';
 
 /**
- * The sidebar's top row while it is open beside the page: the app's mark and
- * name, a link to the tasks' home, and the control that folds the sidebar.
- * The window has no header then, so this row is where the app says what it
- * is. A deployment that names its organisation shows that name on a second,
- * muted line under the app's, linking to the organisation's site in a new tab.
- * The row is as tall as the task page's own header, so the two line up across
- * the sidebar's edge.
+ * The sidebar's top row while it is open beside the page, where the window has no header: the app's
+ * name, the organisation's under it, and the control that folds the sidebar. It is as tall as the
+ * task page's header, so the two line up.
  */
 export function SidebarBrand({ action }: { action: React.ReactNode }) {
   const { branding } = useSiteConfig();
-  // The shell hands the toggle over only where this row belongs: not under a
-  // phone's header, which holds the name and the toggle itself.
+  // The shell hands the toggle over only where this row belongs: a phone's header holds the name
+  // and toggle itself.
   if (!action) return null;
   return (
     <div className="flex h-[52px] shrink-0 items-center justify-between gap-2 pl-4 pr-2">
@@ -39,8 +32,7 @@ export function SidebarBrand({ action }: { action: React.ReactNode }) {
             >
               {branding.appName}
             </Link>
-            {/* With no address there is nothing to link to: an empty `href`
-                would open this page again in a new tab. */}
+            {/* An empty `href` would open this page again in a new tab. */}
             {branding.orgUrl ? (
               <a
                 href={branding.orgUrl}
@@ -71,7 +63,6 @@ export function SidebarBrand({ action }: { action: React.ReactNode }) {
   );
 }
 
-/** The New task pencil, in the accent colour. */
 export function NewTaskIcon() {
   return (
     <svg
