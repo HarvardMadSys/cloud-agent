@@ -243,7 +243,7 @@ def _run_new_chat(
     monkeypatch.setattr(
         shared_live_attempt,
         "GitSourcePrefetch",
-        lambda **kwargs: checkouts.append(kwargs) or prepared,
+        lambda _request, **kwargs: checkouts.append(kwargs) or prepared,
     )
     control = Mock(spec=control_plane_client.ControlPlane, redactor=SecretRedactor({}))
     control.mark_chat_sandbox_running.return_value = {}

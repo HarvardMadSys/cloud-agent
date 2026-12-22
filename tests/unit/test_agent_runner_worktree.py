@@ -22,6 +22,7 @@ from cloud_agent_host.turn import source_preparation
 from cloud_agent_host.turn.source_preparation import (
     SANDBOX_GIT_ENV,
     GitSourcePrefetch,
+    SourceRequest,
     WorktreeError,
     _assert_no_credential_on_disk,
     _auth_env,
@@ -158,7 +159,7 @@ def _checkout(
     workdir = tmp_path / "job"
     workdir.mkdir()
     prefetch = GitSourcePrefetch.__new__(GitSourcePrefetch)
-    prefetch._job = job
+    prefetch._request = SourceRequest.for_job(job)
     prefetch._max_bytes = 1 << 20
     prefetch._check_out(str(workdir), threading.Event())
     return workdir

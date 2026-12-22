@@ -114,7 +114,9 @@ def test_the_runner_builds_a_temporary_workspace_instead_of_cloning(monkeypatch)
     """No clone and no output branch: the import carries the empty repository on main."""
     monkeypatch.setattr(source_preparation, "prepare_worktree", _refuse_clone)
     monkeypatch.setattr(source_preparation, "checkout_output_branch", _refuse_clone)
-    prefetch = source_preparation.GitSourcePrefetch(job=_TEMPORARY_JOB, uid=1000, gid=1000)
+    prefetch = source_preparation.GitSourcePrefetch(
+        source_preparation.SourceRequest.for_job(_TEMPORARY_JOB), uid=1000, gid=1000
+    )
     imported: list[bytes] = []
     manager = Mock()
     manager.import_archive.side_effect = lambda _spec, _path, archive: imported.append(

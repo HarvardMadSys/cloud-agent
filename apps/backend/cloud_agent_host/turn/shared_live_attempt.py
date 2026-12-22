@@ -63,6 +63,7 @@ from cloud_agent_host.turn.group_reservation import (
 )
 from cloud_agent_host.turn.source_preparation import (
     GitSourcePrefetch,
+    SourceRequest,
     WorktreeError,
     _choose_environment_snapshot,
     _import_retained_base,
@@ -396,7 +397,7 @@ class _SharedLiveAttempt:
             # be probed, and may make this source unnecessary.
             import_mib = self.settings.get("source_import_max_mib")
             self.source = GitSourcePrefetch(
-                job=job,
+                SourceRequest.for_job(job),
                 uid=self.manager.backend.uid,
                 gid=self.manager.backend.gid,
                 max_bytes=None if import_mib is None else int(import_mib) * 1024 * 1024,

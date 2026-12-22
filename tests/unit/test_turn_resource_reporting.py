@@ -120,7 +120,9 @@ def _run_terminal_turn(
     )
     monkeypatch.setattr(shared_live_attempt, "_resident_base_ready", lambda *_args: True)
     prepared = SimpleNamespace(import_into=lambda *_args, **_kwargs: "b" * 40, discard=lambda: None)
-    monkeypatch.setattr(shared_live_attempt, "GitSourcePrefetch", lambda **_kwargs: prepared)
+    monkeypatch.setattr(
+        shared_live_attempt, "GitSourcePrefetch", lambda *_args, **_kwargs: prepared
+    )
     monkeypatch.setattr(shared_live_attempt, "runtime_version_unavailable", lambda *_args: None)
     if control is None:
         control = Mock(spec=ControlPlane)

@@ -13,6 +13,7 @@ import stat
 import subprocess
 import tempfile
 import time
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, BinaryIO
 from urllib.parse import urlparse
 
@@ -593,6 +594,29 @@ def _sandbox_has_commit(workdir: str, commit: str, backend: SandboxBackend) -> b
     return True
 
 
+@dataclass(frozen=True)
+class SourceRequest:
+    """Which source a new workspace starts from, and where its work goes."""
+
+    repo: str | None
+    base_sha: str | None
+    #: The conversation's workspace, which names the output branch.
+    thread_id: str
+    base_ref: str | None = None
+    clone_token: str | None = field(default=None, repr=False)
+
+    @classmethod
+    def for_job(cls, job: ClaimedJob) -> SourceRequest:
+        """The source a claimed turn's new workspace starts from."""
+        return cls(
+            repo=job.repo,
+            base_sha=job.base_sha,
+            thread_id=job.thread_id,
+            base_ref=job.base_ref,
+            clone_token=job.clone_token,
+        )
+
+
 class GitSourcePrefetch(SourcePrefetch):
     """A new chat's source, made with this module's Git steps.
 
@@ -601,39 +625,39 @@ class GitSourcePrefetch(SourcePrefetch):
     """
 
     def __init__(
-        self, job: ClaimedJob, *, uid: int, gid: int, max_bytes: int | None = None
+        self, request: SourceRequest, *, uid: int, gid: int, max_bytes: int | None = None
     ) -> None:
-        self._job = job
+        self._request = request
         self._uid = uid
         self._gid = gid
         self._max_bytes = source_import_max_bytes() if max_bytes is None else max_bytes
         super().__init__()
 
     def _check_out(self, workdir: str, stop: threading.Event) -> str:
-        if self._job.repo is None:
+        if self._request.repo is None:
             # Nothing to clone and nothing to publish, so no output branch.
             return prepare_temporary_worktree(workdir=workdir, stop=stop)
         base_sha = prepare_worktree(
             workdir=workdir,
-            repo=self._job.repo,
-            base_sha=self._job.base_sha,
-            clone_token=self._job.clone_token,
-            remote_base=repo_clone_base_url(clone_token=self._job.clone_token),
+            repo=self._request.repo,
+            base_sha=self._request.base_sha,
+            clone_token=self._request.clone_token,
+            remote_base=repo_clone_base_url(clone_token=self._request.clone_token),
             max_bytes=self._max_bytes,
             stop=stop,
         )
         check_source_stop(stop)
         # Without a claim sha the fetch is the repository default, so the
         # requested name would point at the wrong commit.
-        if self._job.base_sha:
+        if self._request.base_sha:
             pin_base_branch(
                 workdir,
-                self._job.base_ref,
+                self._request.base_ref,
                 base_sha,
-                output_branch=branch_name_for(self._job.thread_id),
+                output_branch=branch_name_for(self._request.thread_id),
                 stop=stop,
             )
-        checkout_output_branch(workdir, self._job.thread_id, stop=stop)
+        checkout_output_branch(workdir, self._request.thread_id, stop=stop)
         return base_sha
 
     def _list_lockfiles(self, workdir: str, stop: threading.Event) -> dict[str, str] | None:
