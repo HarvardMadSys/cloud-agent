@@ -53,7 +53,22 @@ export default {
         },
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+        // Inter ships with the app (`app/layout.tsx` sets `--font-inter`), so
+        // the page reads the same whether or not the reader has it installed.
+        // `Inter Ext` comes first: `--font-inter` is a list that ends in a
+        // fallback covering every glyph, so anything after it is never
+        // reached. Its `unicode-range` shares no glyph with the Latin file, so
+        // a Latin-only page still never fetches it.
+        sans: [
+          'Inter Ext',
+          'var(--font-inter)',
+          'Inter',
+          'system-ui',
+          '-apple-system',
+          'Segoe UI',
+          'Roboto',
+          'sans-serif',
+        ],
         serif: ['var(--font-serif, Georgia)', 'Cambria', 'Times New Roman', 'serif'],
       },
       borderRadius: {
