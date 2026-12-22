@@ -19,7 +19,8 @@ env:
 
 # A hosted VM, with the cache paths pull requests use, since paths and
 # architecture are part of the cache key. Fills the uv and npm entries under
-# dev's scope and exports the sandbox build's layers for CI's sandbox builds. No
+# dev's scope, saves the web app's node_modules and TypeScript build info, and
+# exports the sandbox build's layers for CI's sandbox builds. No
 # release uses them.
 jobs:
   pr-caches:
@@ -51,15 +52,54 @@ jobs:
           uv sync --locked
 
       - name: Set up Node
+        id: node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: apps/frontend/package-lock.json
 
-      - name: Fill the npm cache
+      # The web jobs of a pull request restore this node_modules instead of
+      # running `npm ci` (ci.yml, `check`). The key holds everything the tree
+      # depends on: the manifest and lock, the exact Node version and the
+      # platform. One entry per key, about 150 MB, so a push that leaves all
+      # of them as they were saves nothing.
+      - name: Look up node_modules
+        id: node-modules
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/frontend/node_modules
+          key: web-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('apps/frontend/package.json', 'apps/frontend/package-lock.json') }}
+          lookup-only: true
+
+      # With install scripts, as the pull-request jobs run it, so the saved
+      # tree is the one they would install.
+      - name: Fill the npm cache and node_modules
         working-directory: ./apps/frontend
-        run: npm ci --ignore-scripts
+        run: npm ci
+
+      - name: Save node_modules
+        if: steps.node-modules.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/frontend/node_modules
+          key: ${{ steps.node-modules.outputs.cache-primary-key }}
+
+      # The pull requests' TypeScript check starts from this build info and
+      # checks only what changed since. One small entry per push, about
+      # 150 KB; a pull request restores the newest.
+      - name: Type-check for TypeScript's build info
+        id: typescript
+        continue-on-error: true
+        working-directory: ./apps/frontend
+        run: npm run type-check
+
+      - name: Save TypeScript's build info
+        if: steps.typescript.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/frontend/tsconfig.tsbuildinfo
+          key: web-tsbuildinfo-${{ github.sha }}
 
       - name: Make a builder
         run: |

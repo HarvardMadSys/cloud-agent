@@ -277,13 +277,50 @@ uv run pytest -m "not external and not dbtest" \
   $(uv run python scripts/ci_shard.py --shard 1/2 -- -m "not external and not dbtest")
 ```
 
+Within those jobs, a pull request runs only what its changes can affect.
+`scripts/ci_affected.py` decides this in `Classify Changes`, and prints each
+choice with its reason in the job log and the run summary. When every change is
+under `docs/` or `apps/frontend/`, the default tier runs on one VM
+(`Tests (1/1)`) and only the test files that read those directories: the ones
+listed in `tests/reads_docs_or_web.txt`, every test file whose source names
+either directory or imports a module under `tests/` that does, and every test
+file below a `conftest.py` that does. The web unit tests are the files that
+import a changed module, directly or through other modules
+(`apps/frontend/scripts/affected-unit-tests.mjs`), and ESLint and Prettier
+check only the changed files their ignore files do not name. `Web builds` is
+skipped when the web app's changes are only unit tests, Markdown, the ESLint
+ratchets or the OpenAPI snapshot. TypeScript always checks the whole program.
+
+Everything runs whenever these rules cannot tell what a change affects: for a
+push to `dev` or `main`, a manual dispatch, a change to CI itself (the
+workflows, the selection scripts and the list), a change to the web app's
+manifest, lock or configuration files, the test setup, a stylesheet, a deleted
+module, or a diff CI cannot read. ESLint checks every file when its
+configuration changes at any depth, from the repository root down, or a
+ratchet's shared limit changes, and Prettier when its own configuration or
+`.editorconfig` does.
+
+Every run of the whole default tier records which test files read `docs/` or
+`apps/frontend/` (`tests/support/repository_reads.py`), and fails when one of
+them is not selected for such changes. Add the file it names to
+`tests/reads_docs_or_web.txt`. To see what a branch would run:
+
+```bash
+python3 scripts/ci_affected.py plan --event pull_request --base origin/dev --head HEAD --web true
+node apps/frontend/scripts/affected-unit-tests.mjs $(git diff --name-only origin/dev -- apps/frontend)
+```
+
 Of the 15 real-CLI MCP cases, Kilo's three run as separate
 `MCP conformance (kilo, …)` jobs and the other twelve in the sandbox image job,
 on hosted VMs for every event. Pull requests only read the Actions cache.
 After each push to `dev`, the optional `pr-caches.yml` workflow refills the uv,
-npm and sandbox-image layer caches under the `dev` scope. It runs apart from CI
-and cannot fail it, but CI's sandbox builds import its layers on every event,
-`dev` pushes included, and without them build from scratch, more slowly.
+npm and sandbox-image layer caches under the `dev` scope, and saves the web
+app's `node_modules` and TypeScript build info. A pull request's web jobs
+restore that `node_modules` instead of running `npm ci` when the manifest,
+lock, Node version and platform match, and its TypeScript check starts from
+the newest build info. The workflow runs apart from CI and cannot fail it, but
+CI's sandbox builds import its layers on every event, `dev` pushes included,
+and without them build from scratch, more slowly.
 
 #### Runners and forks
 

@@ -715,6 +715,7 @@ FAMILIES: tuple[Family, ...] = (
             "GITHUB_REPOSITORY",
             "GITHUB_RUN_ATTEMPT",
             "GITHUB_RUN_ID",
+            "GITHUB_STEP_SUMMARY",
             "GITHUB_TOKEN",
         ),
     ),

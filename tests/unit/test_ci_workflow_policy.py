@@ -361,6 +361,58 @@ def test_warmed_dependency_caches_use_the_paths_pull_requests_restore() -> None:
     )
 
 
+def _uses(step: dict, action: str) -> bool:
+    return step.get("uses", "").startswith(f"{action}@")
+
+
+def test_only_the_warmer_saves_the_web_caches_and_only_pull_requests_restore_them() -> None:
+    """A pull request cannot write an entry another one restores, and a push restores none.
+
+    The warmer saves under the key the pull-request jobs restore, from the
+    same path; any other key or path would never hit.
+    """
+    jobs = _document()["jobs"]
+    warmer = _cache_document()["jobs"][CACHE_WARMER]["steps"]
+    for job in jobs.values():
+        for step in job.get("steps", []):
+            assert not _uses(step, "actions/cache"), "actions/cache saves after the job"
+            assert not _uses(step, "actions/cache/save"), "only the warmer saves"
+            if _uses(step, "actions/cache/restore"):
+                assert step["if"].startswith("github.event_name == 'pull_request'"), step
+
+    def restores(job: str, path: str) -> list[dict]:
+        return [
+            step["with"]
+            for step in jobs[job]["steps"]
+            if _uses(step, "actions/cache/restore") and step["with"]["path"] == path
+        ]
+
+    lookup = next(step for step in warmer if step.get("name") == "Look up node_modules")
+    assert lookup["with"]["lookup-only"] is True
+    save = next(step for step in warmer if step.get("name") == "Save node_modules")
+    assert save["with"] == {
+        "path": "apps/frontend/node_modules",
+        "key": "${{ steps.node-modules.outputs.cache-primary-key }}",
+    }
+    names = [step.get("name") for step in warmer]
+    assert names.index("Fill the npm cache and node_modules") < names.index("Save node_modules")
+    for job in ("check", "web-build"):
+        (restored,) = restores(job, "apps/frontend/node_modules")
+        assert restored == {"path": lookup["with"]["path"], "key": lookup["with"]["key"]}
+        assert "restore-keys" not in restored, "only an exact match is that tree"
+        install = next(
+            step for step in jobs[job]["steps"] if step.get("name") == "Install dependencies"
+        )
+        assert install["if"] == "steps.node-modules.outputs.cache-hit != 'true'"
+        assert install["run"] == "npm ci"
+
+    saved = next(step for step in warmer if step.get("name") == "Save TypeScript's build info")
+    (restored,) = restores("check", "apps/frontend/tsconfig.tsbuildinfo")
+    assert saved["with"]["path"] == restored["path"]
+    assert saved["with"]["key"] == "web-tsbuildinfo-${{ github.sha }}"
+    assert restored["restore-keys"] == "web-tsbuildinfo-"
+
+
 def test_pr_workflow_has_only_read_permissions_and_no_privileged_event_trigger() -> None:
     document = _document()
     triggers = document.get("on") or document[True]

@@ -58,6 +58,15 @@ jobs:
       kata: ${{ steps.classify.outputs.kata }}
       image_scope: ${{ steps.classify.outputs.image_scope }}
       artifacts: ${{ steps.images.outputs.artifacts }}
+      pytest: ${{ steps.affected.outputs.pytest }}
+      pytest_shards: ${{ steps.affected.outputs.pytest_shards }}
+      web_tests: ${{ steps.affected.outputs.web_tests }}
+      web_lint: ${{ steps.affected.outputs.web_lint }}
+      web_format: ${{ steps.affected.outputs.web_format }}
+      web_build: ${{ steps.affected.outputs.web_build }}
+      web_changed: ${{ steps.affected.outputs.web_changed }}
+      web_lint_files: ${{ steps.affected.outputs.web_lint_files }}
+      web_format_files: ${{ steps.affected.outputs.web_format_files }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -205,6 +214,23 @@ jobs:
             echo "kata=${kata}"
           } | tee -a "${GITHUB_OUTPUT}"
 
+      # Inside the jobs selected above, what a pull request's changes can
+      # affect: which default-tier test files, web unit tests and linted files,
+      # and whether `Web builds` runs. The rules are in scripts/ci_affected.py,
+      # and this step prints each choice with its reason. Only a pull request
+      # narrows: pushes and dispatches run everything selected above, since
+      # publication gates on a full run. So does a pull request that changes CI
+      # itself or whose diff cannot be read.
+      - name: Select what a pull request's changes can affect
+        id: affected
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          WEB: ${{ steps.classify.outputs.web }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci_affected.py plan --event "${GITHUB_EVENT_NAME}" \
+            --base "${PR_BASE_SHA}" --head "${GITHUB_SHA}" --web "${WEB}" | tee -a "${GITHUB_OUTPUT}"
+
       - name: Plan image checks
         id: images
         env:
@@ -294,17 +320,27 @@ jobs:
   # Split in two; `scripts/ci_shard.py` deals whole files, so `--dist loadfile`
   # still isolates them. Runs whatever changed, because its tests read files the
   # classifier counts as docs or web app.
+  #
+  # A pull request that changes only docs/ or apps/frontend/ runs, on one VM,
+  # just the test files that read them: those listed in
+  # tests/reads_docs_or_web.txt and those whose source names either directory.
+  # Every other run takes the whole tier, records what each test file reads
+  # (tests/support/repository_reads.py) and fails when one that read docs/ or
+  # apps/frontend/ is not selected for them. Python has no audit event for a
+  # bare existence check, hence the selection by name as well.
   test:
-    name: Tests (${{ matrix.shard }}/2)
+    name: Tests (${{ matrix.shard }}/${{ strategy.job-total }})
     needs: changes
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        # [1, 2]; [1] when only the readers run (`changes`).
+        shard: ${{ fromJSON(needs.changes.outputs.pytest_shards || '[1, 2]') }}
     env:
-      SHARD: ${{ matrix.shard }}/2
+      SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+      PYTEST_SELECTION: ${{ needs.changes.outputs.pytest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -335,11 +371,26 @@ jobs:
         run: |
           set -euo pipefail
           paths=(tests)
-          if [ "${SHARD}" != "1/1" ]; then
+          record=(-p tests.support.repository_reads)
+          if [ "${PYTEST_SELECTION}" = readers ]; then
+            files="$(uv run python scripts/ci_affected.py readers)"
+            mapfile -t paths <<< "${files}"
+            record=()
+            echo "Only the ${#paths[@]} test files that read docs/ or apps/frontend/ run:"
+            printf '  %s\n' "${paths[@]}"
+          elif [ "${SHARD}" != "1/1" ]; then
             files="$(uv run python scripts/ci_shard.py --shard "${SHARD}" -- -m "not external and not dbtest")"
             mapfile -t paths <<< "${files}"
           fi
-          uv run pytest -n 4 --dist loadfile -q -m "not external and not dbtest" "${paths[@]}"
+          export REPOSITORY_READS_DIR="${RUNNER_TEMP}/repository-reads"
+          uv run pytest "${record[@]}" -n 4 --dist loadfile -q -m "not external and not dbtest" "${paths[@]}"
+
+      # After the whole tier: every test file that read docs/ or
+      # apps/frontend/ has to be among the ones the step above runs alone
+      # when only those change.
+      - name: Every test that reads docs or the web app is selected for them
+        if: needs.changes.outputs.pytest != 'readers'
+        run: uv run python scripts/ci_affected.py readers-check "${RUNNER_TEMP}/repository-reads"
 
   # The checks that need a real Docker, systemd or the sandbox's own CLI, beside
   # pytest and once per commit. Only when `backend` changed: they read no docs
@@ -651,6 +702,14 @@ jobs:
   # two VMs with vitest's `--shard`. The quick checks are spread too, with
   # TypeScript in the second shard; all three in the first made it finish about
   # 50s after the other.
+  #
+  # A pull request narrows three of the checks (`changes`; the rules are in
+  # scripts/ci_affected.py). ESLint and Prettier check only the changed files
+  # they cover. The unit tests are the ones that import a changed module,
+  # directly or not (scripts/affected-unit-tests.mjs). A change the import graph
+  # cannot follow, such as the Vitest configuration or a stylesheet, runs them
+  # all. TypeScript always checks the whole program, and a push or a dispatch
+  # runs every check in full.
   check:
     name: Web (${{ matrix.shard }}/2)
     needs: changes
@@ -677,31 +736,92 @@ jobs:
           echo "npm_config_cache=${RUNNER_TEMP}/npm-cache" >> "${GITHUB_ENV}"
 
       - name: Set up Node
+        id: node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: apps/frontend/package-lock.json
 
+      # A pull request restores the node_modules that `npm ci` left on a hosted
+      # VM for dev (pr-caches.yml) when manifest, lock, Node version and platform
+      # are the same. Only a dev push saves the entry, so a pull request cannot
+      # change what another one restores.
+      - name: Restore node_modules
+        id: node-modules
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/frontend/node_modules
+          key: web-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('apps/frontend/package.json', 'apps/frontend/package-lock.json') }}
+
       - name: Install dependencies
+        if: steps.node-modules.outputs.cache-hit != 'true'
         working-directory: ./apps/frontend
         run: npm ci
 
       # Cheapest first. Each runs in one shard, named in `Every check passed`
       # below.
+      # Named files are linted with the configuration of `npm run lint`; the
+      # classifier leaves out ignored files, since ESLint warns about one that is
+      # named.
       - name: ESLint
         id: eslint
         if: matrix.shard == 1
         continue-on-error: true
         working-directory: ./apps/frontend
-        run: npm run lint
+        env:
+          SCOPE: ${{ needs.changes.outputs.web_lint }}
+          FILES: ${{ needs.changes.outputs.web_lint_files }}
+        run: |
+          set -euo pipefail
+          if [ "${SCOPE}" != changed ]; then
+            npm run lint
+            exit 0
+          fi
+          list="$(python3 -c 'import json, os; print(*json.loads(os.environ["FILES"]), sep="\n")')"
+          if [ -z "${list}" ]; then
+            echo "No changed file is one ESLint checks."
+            exit 0
+          fi
+          mapfile -t files <<< "${list}"
+          echo "ESLint checks the ${#files[@]} changed files it covers:"
+          printf '  %s\n' "${files[@]}"
+          npx eslint --max-warnings 0 -- "${files[@]}"
 
       - name: Prettier
         id: prettier
         if: matrix.shard == 1
         continue-on-error: true
         working-directory: ./apps/frontend
-        run: npm run format:check
+        env:
+          SCOPE: ${{ needs.changes.outputs.web_format }}
+          FILES: ${{ needs.changes.outputs.web_format_files }}
+        run: |
+          set -euo pipefail
+          if [ "${SCOPE}" != changed ]; then
+            npm run format:check
+            exit 0
+          fi
+          list="$(python3 -c 'import json, os; print(*json.loads(os.environ["FILES"]), sep="\n")')"
+          if [ -z "${list}" ]; then
+            echo "No changed file is one Prettier checks."
+            exit 0
+          fi
+          mapfile -t files <<< "${list}"
+          echo "Prettier checks the ${#files[@]} changed files it covers:"
+          npx prettier --check -- "${files[@]}"
+
+      # From dev's latest build info (pr-caches.yml) tsc checks again only the
+      # files that changed and those that import them. A push checks from
+      # nothing.
+      - name: Restore TypeScript's build info
+        if: github.event_name == 'pull_request' && matrix.shard == 2
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/frontend/tsconfig.tsbuildinfo
+          key: web-tsbuildinfo-${{ github.sha }}
+          restore-keys: web-tsbuildinfo-
 
       - name: TypeScript
         id: typescript
@@ -714,7 +834,48 @@ jobs:
         id: tests
         continue-on-error: true
         working-directory: ./apps/frontend
-        run: npm run test -- --shard="${SHARD}"
+        env:
+          SELECTION: ${{ needs.changes.outputs.web_tests }}
+          CHANGED: ${{ needs.changes.outputs.web_changed }}
+        run: |
+          set -euo pipefail
+          if [ "${SELECTION}" = affected ]; then
+            list="$(python3 -c 'import json, os; print(*json.loads(os.environ["CHANGED"]), sep="\n")')"
+            mapfile -t changed <<< "${list}"
+            # The test files, one per line, ALL or NONE; the reason for each
+            # on stderr.
+            selected="$(node scripts/affected-unit-tests.mjs "${changed[@]}")"
+            case "${selected}" in
+              ALL) ;;
+              NONE)
+                echo "No unit test imports a changed file."
+                exit 0
+                ;;
+              *)
+                mapfile -t tests <<< "${selected}"
+                # Anything but test files, an empty output included, means the
+                # selector went wrong.
+                for test in "${tests[@]}"; do
+                  if [[ ! "${test}" =~ \.(test|spec)\.[cm]?[jt]sx?$ || ! -f "${test}" ]]; then
+                    echo "::error title=Web unit tests::the selector printed '${test}', not a test file"
+                    exit 1
+                  fi
+                done
+                # Without --passWithNoTests, a run that finds no test file
+                # fails, and so does one with more shards than files. Fewer
+                # files than shards run whole in shard 1.
+                if [ "${#tests[@]}" -ge "${SHARD#*/}" ]; then
+                  npm run test -- --shard="${SHARD}" "${tests[@]}"
+                elif [ "${SHARD%/*}" = 1 ]; then
+                  npm run test -- "${tests[@]}"
+                else
+                  echo "Shard 1 runs the ${#tests[@]} selected test files."
+                fi
+                exit 0
+                ;;
+            esac
+          fi
+          npm run test -- --shard="${SHARD}"
 
       # CHECK_SHARDS names the shard each once-per-commit check runs in; a
       # skipped check is accepted only in the others.
@@ -749,10 +910,13 @@ jobs:
           [ "${failed}" -eq 0 ] || exit 1
           echo "Web: green"
 
+  # A pull request skips these when its web changes are only unit tests,
+  # Markdown, the ESLint ratchets or the OpenAPI snapshot (`changes`), which
+  # neither the builds nor the browser tests read.
   web-build:
     name: Web builds
     needs: changes
-    if: needs.changes.outputs.web == 'true'
+    if: needs.changes.outputs.web == 'true' && needs.changes.outputs.web_build != 'false'
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
     timeout-minutes: 30
     steps:
@@ -767,13 +931,24 @@ jobs:
           echo "npm_config_cache=${RUNNER_TEMP}/npm-cache" >> "${GITHUB_ENV}"
 
       - name: Set up Node
+        id: node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: apps/frontend/package-lock.json
 
+      # The entry `check` restores, for the same reasons.
+      - name: Restore node_modules
+        id: node-modules
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/frontend/node_modules
+          key: web-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('apps/frontend/package.json', 'apps/frontend/package-lock.json') }}
+
       - name: Install dependencies
+        if: steps.node-modules.outputs.cache-hit != 'true'
         working-directory: ./apps/frontend
         run: npm ci
 
