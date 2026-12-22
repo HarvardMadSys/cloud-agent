@@ -153,7 +153,12 @@ test('Run keeps the message in view as the new task’s first bubble while it lo
   const bubble = () => workspace.locator('p', { hasText: message }).last();
   await expect(opening.locator('p', { hasText: message })).toBeVisible();
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toHaveCount(0);
-  await expect(opening.locator('.ui-enter')).toHaveCSS('animation-name', 'none');
+  // The message, and the outline under it once it is due: neither arrives with a movement.
+  const entrances = opening.locator('.ui-enter');
+  await expect(entrances).toHaveCount(2);
+  for (const entrance of await entrances.all()) {
+    await expect(entrance).toHaveCSS('animation-name', 'none');
+  }
   const before = (await bubble().boundingBox())!;
 
   thread.release();

@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { agentConfig, offers } from './modelConnectionFixtures';
-import { state } from './fixture';
+import { messageBox, state } from './fixture';
 import { expect, test } from './network-change';
 
 const LAPTOP = { width: 1084, height: 685 };
@@ -92,7 +92,7 @@ for (const [name, viewport] of [
       expect(box!.x).toBeGreaterThanOrEqual(outer.x);
       expect(box!.x + box!.width).toBeLessThanOrEqual(outer.x + outer.width + 0.5);
     }
-    const composer = (await page.locator('.ui-composer').boundingBox())!;
+    const composer = (await messageBox(page).boundingBox())!;
     if (viewport === LAPTOP) {
       expect(boxes[0]!.x + boxes[0]!.width).toBeLessThanOrEqual(boxes[1]!.x + 0.5);
       expect(Math.abs(boxes[0]!.y - boxes[1]!.y)).toBeLessThan(1);
@@ -144,7 +144,7 @@ for (const motion of ['reduce', 'no-preference'] as const) {
     const panel = page.getByRole('dialog', { name: CHIP });
     await expect(panel).toBeVisible();
     const gap = async () => {
-      const composer = (await page.locator('.ui-composer').boundingBox())!;
+      const composer = (await messageBox(page).boundingBox())!;
       const placed = (await panel.boundingBox())!;
       return Math.round(placed.y - (composer.y + composer.height));
     };

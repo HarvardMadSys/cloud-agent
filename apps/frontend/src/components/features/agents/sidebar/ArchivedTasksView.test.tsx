@@ -622,6 +622,27 @@ describe('archived session management', () => {
     expect(screen.queryByRole('link', { name: /Session one/ })).not.toBeInTheDocument();
   });
 
+  it('does not call the archive empty while cleared filters are read', async () => {
+    render(<ArchivedTasksView />);
+    await screen.findByRole('button', { name: 'Unarchive Session one' });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nothing like it' } });
+    const clear = await screen.findByRole('button', { name: 'Clear filters' });
+    let answer = () => {};
+    mocks.list.mockImplementation(
+      (options: AgentSessionListOptions) =>
+        new Promise((resolve) => {
+          answer = () => resolve(listing(options));
+        }),
+    );
+    const calls = mocks.list.mock.calls.length;
+    fireEvent.click(clear);
+    await waitFor(() => expect(mocks.list.mock.calls.length).toBeGreaterThan(calls));
+    expect(screen.queryByText('No archived tasks yet')).not.toBeInTheDocument();
+    mocks.list.mockImplementation(async (options: AgentSessionListOptions) => listing(options));
+    await act(async () => answer());
+    expect(await screen.findByRole('button', { name: 'Unarchive Session one' })).toBeVisible();
+  });
+
   it('says the archive is empty and offers no bulk delete until a session is archived', async () => {
     sessions = [];
     render(<ArchivedTasksView />);

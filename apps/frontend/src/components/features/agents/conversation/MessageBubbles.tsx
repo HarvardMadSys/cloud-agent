@@ -4,20 +4,26 @@ import type { ReactNode } from 'react';
 import toast from 'react-hot-toast';
 
 import { Markdown } from '@/components/ui/Markdown';
+import { CopyMark, useCopy } from '@/components/ui/CopyFeedback';
 import { useT } from '@/components/providers';
-import type { Translator } from '@/lib/i18n/translate';
+import { announce } from '@/lib/announce';
 import type { AttachedFile } from '../types';
-import { CopyIcon, RewindIcon } from './messageIcons';
+import { RewindIcon } from './messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
 import { SentAttachments } from './SentAttachments';
 
-async function copyMessage(content: string, t: Translator) {
-  try {
-    await navigator.clipboard.writeText(content);
-    toast.success(t('transcript.copied'));
-  } catch {
-    toast.error(t('transcript.copyFailed'));
-  }
+/**
+ * Copies a message. The icon pressed says it worked, and so does the page's
+ * live region; only a copy the browser refused takes a toast.
+ */
+function useCopyMessage(text: string) {
+  const t = useT();
+  const { state, copy } = useCopy();
+  const press = async () => {
+    if (await copy(text)) announce(t('transcript.copied'));
+    else toast.error(t('transcript.copyFailed'));
+  };
+  return { copied: state === 'copied', press };
 }
 
 function MessageActionButton({
@@ -65,6 +71,7 @@ function MessageActions({
 
 function MessageContent({ text }: { text: string }) {
   const t = useT();
+  const { copied, press } = useCopyMessage(text);
   return (
     <div className="flex items-start gap-2">
       <div className="min-w-0 flex-1">
@@ -74,10 +81,10 @@ function MessageContent({ text }: { text: string }) {
         type="button"
         aria-label={t('transcript.copyMessage')}
         title={t('transcript.copyMessage')}
-        onClick={() => void copyMessage(text, t)}
+        onClick={() => void press()}
         className="ui-focus-ring ui-press inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-700 md:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200 [@media(hover:none)]:!opacity-100 [@media(pointer:coarse)]:!opacity-100 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
       >
-        <CopyIcon />
+        <CopyMark copied={copied} />
       </button>
     </div>
   );
@@ -99,16 +106,14 @@ export function AssistantMessage({
   blockKey?: string;
 }) {
   const t = useT();
+  const { copied, press } = useCopyMessage(text);
   // A message written between calls has no actions: a row for Copy would leave a blank line under
   // every sentence, and Copy floating over the text covered it.
   const interim = !footer && !extraActions && !endsTurn;
   const actions = interim ? null : (
     <MessageActions>
-      <MessageActionButton
-        label={t('transcript.copyMessage')}
-        onClick={() => void copyMessage(text, t)}
-      >
-        <CopyIcon />
+      <MessageActionButton label={t('transcript.copyMessage')} onClick={() => void press()}>
+        <CopyMark copied={copied} />
         {t('transcript.copy')}
       </MessageActionButton>
       {extraActions}

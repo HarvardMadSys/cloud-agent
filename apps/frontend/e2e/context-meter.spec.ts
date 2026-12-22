@@ -4,7 +4,7 @@ import {
   ONE_ROW_FROM_REM,
   TITLE_LEAST_REM,
 } from '../src/components/features/agents/job-detail/useHeaderRows';
-import { box, configure, emit, event, pill } from './fixture';
+import { box, configure, emit, event, messageBox, pill, taskHeader } from './fixture';
 import { expect, test } from './network-change';
 
 function requestOf(id: number, tokens: number) {
@@ -104,7 +104,7 @@ for (const { width, rows, shows } of [
     await page.goto('/source');
     await expect(pill(page)).toBeVisible();
     await expect(meter(page)).toHaveCount(0);
-    const header = page.locator('header.agent-conversation-header');
+    const header = taskHeader(page);
     const title = page.getByRole('heading', { level: 1 });
     await streaming(request);
     await expect(header).toHaveAttribute('data-rows', rows);
@@ -201,7 +201,7 @@ for (const locale of ['en', 'zh-CN']) {
     await listAt(page, 520);
     await busiest(request);
     await page.goto('/source');
-    const header = page.locator('header.agent-conversation-header');
+    const header = taskHeader(page);
     const title = page.getByRole('heading', { level: 1 });
     await everyControlShows(header);
     await expect(header).toHaveAttribute('data-rows', 'one');
@@ -262,7 +262,7 @@ test('in a 1460px window beside the widest task list the header has the meter an
   await listAt(page, 520);
   await busiest(request);
   await page.goto('/source');
-  const header = page.locator('header.agent-conversation-header');
+  const header = taskHeader(page);
   await everyControlShows(header);
   await streaming(request);
   await expect(header).toHaveAttribute('data-rows', 'two');
@@ -282,7 +282,7 @@ test('at 320px the header leaves the meter out and the title keeps its room', as
   await run(request);
   await page.goto('/source');
   await expect(pill(page)).toBeVisible();
-  const header = page.locator('header.agent-conversation-header');
+  const header = taskHeader(page);
   const title = page.getByRole('heading', { level: 1 });
   await streaming(request);
   const before = [await box(header), await box(title), await box(pill(page))];
@@ -316,7 +316,7 @@ test.describe('in a 1084x685 window', () => {
     request,
   }) => {
     await run(request, [PREFIX, requestOf(4, 38_800)]);
-    const composer = page.locator('.ui-composer');
+    const composer = messageBox(page);
     const trajectory = page
       .getByRole('navigation', { name: 'Run views' })
       .getByRole('button', { name: 'trajectory' });
@@ -365,7 +365,7 @@ test.describe('in a 1084x685 window', () => {
     await expect(line(page)).toHaveCount(0);
     // The text's place in the box: the page may move the box as it grows.
     const inBox = async () => {
-      const [text, frame] = [await box(message), await box(page.locator('.ui-composer'))];
+      const [text, frame] = [await box(message), await box(messageBox(page))];
       return { ...text, y: text.y - frame.y };
     };
     const typed = await inBox();

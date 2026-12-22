@@ -114,6 +114,7 @@ test('the command menu keeps the highlighted command in view and the page still'
   await expect(stop).toHaveAttribute('aria-disabled', 'true');
   await expect(stop).toContainText('Nothing is running.');
 
+  await expect(page.locator('#agents-workspace > [data-exit-ghost]')).toHaveCount(0);
   const before = await scrollPositions(page);
   await box.press('ArrowUp');
   const exportRow = menu.getByRole('option', { name: /^Export/ });

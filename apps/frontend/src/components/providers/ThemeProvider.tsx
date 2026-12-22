@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import {
   DARK_MEDIA_QUERY,
   DEFAULT_THEME_PREFERENCE,
+  THEME_STORAGE_KEY,
   applyTheme,
   readStoredTheme,
   resolveTheme,
@@ -50,6 +51,20 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     return () => media.removeEventListener('change', onChange);
   }, []);
 
+  // The preference belongs to the browser, not to this tab. Without this, a tab
+  // open while another one changed it kept the old theme and took the new one
+  // only on its next full reload, as if the reload had changed it. `storage`
+  // is sent to every tab but the one that wrote; `key` is null when the whole
+  // store was cleared.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === THEME_STORAGE_KEY)
+        setPreferenceState(readStoredTheme());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
   const resolved = useMemo(() => resolveTheme(preference, prefersDark), [preference, prefersDark]);
 
   useEffect(() => {
@@ -69,7 +84,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
-/** For surfaces that take a JS palette (terminal, toasts); style everything else with `dark:`. */
+/** For surfaces that take a JS palette, as the terminal does; style the rest with `dark:`. */
 export function useTheme(): ThemeContextValue {
   return useContext(ThemeContext);
 }

@@ -13,7 +13,6 @@
         "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx",
         "src/app/(agents)/admin/settings/settingValues.ts",
         "src/app/(agents)/admin/users/teams/\\[teamId\\]/page.tsx",
-        "src/components/features/agents/sidebar/ArchiveProjectSection.tsx",
         "src/components/features/agents/sidebar/SidebarRows.tsx",
         "src/components/features/agents/skills/SkillsSection.tsx",
         "src/lib/pluginConfiguration.ts"
@@ -110,7 +109,10 @@
       "rules": { "complexity": ["error", 27] }
     },
     {
-      "files": ["src/components/features/agents/adapt/jobAdapter.ts"],
+      "files": [
+        "src/components/features/agents/adapt/jobAdapter.ts",
+        "src/components/features/agents/sidebar/ArchivedTasksView.tsx"
+      ],
       "rules": { "complexity": ["error", 29] }
     },
     { "files": ["src/lib/codeHighlight.ts"], "rules": { "complexity": ["error", 30] } },
@@ -124,8 +126,7 @@
     {
       "files": [
         "src/components/features/agents/job-detail/JobComposer.tsx",
-        "src/components/features/agents/mcp/McpConnectionsSection.tsx",
-        "src/components/features/agents/sidebar/ArchivedTasksView.tsx"
+        "src/components/features/agents/mcp/McpConnectionsSection.tsx"
       ],
       "rules": { "complexity": ["error", 33] }
     },
