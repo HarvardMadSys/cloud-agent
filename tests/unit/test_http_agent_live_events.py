@@ -1025,9 +1025,7 @@ def _part(**part):
         ("not an object", "raw"),
         ({}, "raw"),
         ({"type": "session.unknown", "properties": ["not an object"]}, "raw"),
-        ({"type": "message.updated", "properties": {"info": "not an object"}}, "raw"),
         ({"type": "message.updated", "properties": {"info": {"role": "user"}}}, "raw"),
-        ({"type": "message.part.updated", "properties": {"part": "not an object"}}, "raw"),
         (_part(id="p", type="step-start"), "raw"),
         # A text part without an id cannot be previewed or joined to the answer.
         (_part(type="text", text="lost"), "line"),
@@ -1054,6 +1052,34 @@ def test_an_incomplete_or_unknown_native_event_reports_nothing(tmp_path, event, 
     assert turn.text_parts == {}
     assert turn.message_roles == {}
     assert turn.reported_tools == set()
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        {"type": "message.updated", "properties": {"info": "not an object"}},
+        {"type": "message.part.updated", "properties": {"part": "not an object"}},
+    ],
+)
+def test_an_unreadable_event_that_may_hold_the_answer_fails_the_turn(tmp_path, event):
+    process = _LiveProcess()
+    context, _ = _protocol_context(process, tmp_path)
+    process.feed = _turn_lines({"bridge": "ready", "session_id": "session-a"})
+    session = driver_for(OpencodeRuntime()).launch_live(context)
+    session.ensure_started(model="deepseek-v4-flash", reasoning_effort=None)
+    turn = session.start_turn(TurnInput(prompt="look", model="deepseek-v4-flash"))
+    turn_id = turn.protocol_turn_id
+    line = json.dumps({"bridge": "event", "turn_id": turn_id, "event": event})
+    (reported,) = turn.events_for_line(line)
+
+    assert (reported.event_type, reported.raw_line) == ("error", line)
+    assert "could not be read" in reported.payload["text"]
+    assert turn.text_parts == {}
+    assert turn.message_roles == {}
+
+    process.feed = _turn_lines({"bridge": "settled", "turn_id": turn_id, "status": "completed"})
+    result = turn.wait()
+    assert (result.status, result.native_turn_settled) == ("failed", True)
 
 
 @pytest.mark.parametrize(

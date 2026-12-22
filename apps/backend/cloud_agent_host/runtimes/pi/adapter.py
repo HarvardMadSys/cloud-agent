@@ -27,10 +27,12 @@ from ..events import (
     NormalizedEvent,
     _payload_text,
     cut_by_runner,
+    one_of,
     raw_payload,
     reported_compaction,
 )
 from ..preview import ReplyPreview
+from ..unreadable import OPTIONAL_LIST, OPTIONAL_TEXT, unreadable, unreadable_text
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -232,9 +234,9 @@ class PiRuntime(AgentRuntime):
     def _map(self, event: dict[str, Any], line: str, *, hold: bool) -> NormalizedEvent | None:
         kind = event.get("type")
         if kind == "session":
-            captured = str(event.get("id") or "").strip()
-            if captured:
-                self.session_id = captured
+            captured = event.get("id")
+            if isinstance(captured, str) and captured.strip():
+                self.session_id = captured.strip()
             return NormalizedEvent(
                 LIFECYCLE,
                 {
@@ -263,9 +265,9 @@ class PiRuntime(AgentRuntime):
                     reason="retrying",
                 ),
             )
-        if kind in self._SILENT_KINDS:
+        if one_of(kind, self._SILENT_KINDS):
             return None
-        if kind in {"compaction_start", "compaction_end"}:
+        if one_of(kind, {"compaction_start", "compaction_end"}):
             return _compaction_event(event)
         return self._raw(line, f"unknown type {kind!r}")
 
@@ -290,13 +292,24 @@ class PiRuntime(AgentRuntime):
 
     @staticmethod
     def agent_error(event: dict[str, Any]) -> str | None:
-        """Read the final assistant outcome from Pi's native agent-end event, whole."""
+        """Read the final assistant outcome from Pi's native agent-end event, whole.
+
+        An outcome that cannot be read is an error too: it may have been one.
+        """
         messages = event.get("messages")
         if not isinstance(messages, list):
-            return None
+            problem = unreadable(event, "messages", *OPTIONAL_LIST)
+            return unreadable_text(problem) if problem else None
         for message in reversed(messages):
-            if isinstance(message, dict) and message.get("role") == "assistant":
-                if message.get("stopReason") in {"error", "aborted"}:
+            if not isinstance(message, dict):
+                return unreadable_text("one of its messages is not an object")
+            problem = unreadable(message, "role", str)
+            if problem is None and message.get("role") == "assistant":
+                problem = unreadable(message, "stopReason", *OPTIONAL_TEXT)
+            if problem is not None:
+                return unreadable_text(problem)
+            if message.get("role") == "assistant":
+                if one_of(message.get("stopReason"), {"error", "aborted"}):
                     return _payload_text(message.get("errorMessage") or "Pi agent turn failed")
                 return None
         return None
@@ -455,7 +468,7 @@ class PiRuntime(AgentRuntime):
         # thread already has it. role="system" is pi's own system prompt,
         # reported since 1.x at the start of a run and again when a section of
         # it changes: the deployment's instructions, not the conversation.
-        if role in {"user", "system"}:
+        if one_of(role, {"user", "system"}):
             return None
         if role == "custom":
             # An extension's message, put into the context the model reads:

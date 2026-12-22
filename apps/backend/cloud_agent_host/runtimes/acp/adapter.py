@@ -42,7 +42,9 @@ from ..events import (
     TOOL_USE,
     NormalizedEvent,
     cut_by_runner,
+    one_of,
 )
+from ..unreadable import unreadable
 
 #: The JSON-RPC error ACP answers a session request with when nobody is signed in.
 AUTH_REQUIRED_CODE = -32000
@@ -77,6 +79,26 @@ def _content_text(content: Any) -> str:
         elif block.get("type") == "diff":
             texts.append(f"{block.get('path') or ''} changed")
     return "".join(texts)
+
+
+def unreadable_content(update: dict[str, Any]) -> str | None:
+    """What keeps the text of a chunk's content, a block or a list of them, from being read."""
+    problem = unreadable(update, "content", dict, list)
+    pending = [update.get("content")]
+    while problem is None and pending:
+        block = pending.pop()
+        if isinstance(block, list):
+            pending.extend(block)
+        elif isinstance(block, dict):
+            problem = unreadable(block, "type", str)
+            if problem is None and block.get("type") == "text":
+                problem = unreadable(block, "text", str)
+            elif problem is None and block.get("type") == "content":
+                problem = unreadable(block, "content", dict, list)
+                pending.append(block.get("content"))
+        elif block is not None or "content" in update:
+            problem = "a block of its content is not an object"
+    return problem
 
 
 class AcpRuntime(AgentRuntime):
@@ -223,7 +245,7 @@ class AcpRuntime(AgentRuntime):
     @staticmethod
     def finished(update: dict[str, Any]) -> bool:
         """Whether a tool call update carries the call's final state."""
-        return update.get("status") in _FINISHED_TOOL_STATES
+        return one_of(update.get("status"), _FINISHED_TOOL_STATES)
 
     @staticmethod
     def text_event(kind: str, text: str, preview_id: str | None = None) -> NormalizedEvent:
@@ -366,4 +388,5 @@ __all__ = [
     "AntigravityRuntime",
     "GrokRuntime",
     "MuseRuntime",
+    "unreadable_content",
 ]

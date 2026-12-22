@@ -33,6 +33,7 @@ from cloud_agent_host.runtimes import (
     CodexRuntime,
     SubscriptionBaseUrl,
     cut_by_runner,
+    one_of,
     raw_payload,
 )
 from cloud_agent_host.runtimes.codex.app_server import (
@@ -40,6 +41,7 @@ from cloud_agent_host.runtimes.codex.app_server import (
     codex_error_text,
     codex_tool_output,
 )
+from cloud_agent_host.runtimes.unreadable import OPTIONAL_TEXT, require, unreadable
 from cloud_agent_host.stream_deltas import StreamDelta
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
@@ -185,7 +187,10 @@ def _completed_item_event(
     if note.item_type == "agentMessage":
         return _message_event(note, turn)
     if note.item_type == "reasoning":
-        text = "\n".join(str(value) for value in note.item.get("summary") or [])
+        summary = note.item.get("summary") or []
+        if not isinstance(summary, list):
+            return None  # Stored as it came, rather than read as a list it is not.
+        text = "\n".join(str(value) for value in summary)
         return HarnessEvent(
             THINKING,
             cut_by_runner({"text": text, **note.item_identity, **note.owner}, text=4000),
@@ -369,8 +374,15 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             )
             status = self._read_until(lambda value: value.get("id") == status_id)
             result = status.get("result")
-            inventory = result.get("data", []) if isinstance(result, dict) else []
-            session = next((entry for entry in inventory if entry.get("name") == "session"), None)
+            inventory = result.get("data") if isinstance(result, dict) else None
+            session = next(
+                (
+                    entry
+                    for entry in (inventory if isinstance(inventory, list) else [])
+                    if isinstance(entry, dict) and entry.get("name") == "session"
+                ),
+                None,
+            )
             if status.get("error") or not session or not session.get("serverInfo"):
                 raise DriverError("Codex could not initialize the session MCP relay")
 
@@ -429,15 +441,43 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         self, line: str, turn: JsonResidentTurn[CodexRuntime]
     ) -> tuple[bool, bool, bool]:
         """Recognize the completion notification for this exact Codex turn."""
-        value = self._object(line)
-        if value is None or value.get("method") != "turn/completed":
+        value = self.read_line(line)
+        if value is None:
             return False, False, False
-        params = value.get("params")
+        require(value, "method", str)
+        method, params = value.get("method"), value.get("params")
+        if method == "item/tool/requestUserInput":
+            require(value, "id", str, int)  # Codex waits for an answer to it.
+        if method != "turn/completed":
+            return False, False, False
+        require(value, "params", dict)
+        if isinstance(params, dict):
+            require(params, "turn", dict)
+            if isinstance(params.get("turn"), dict):
+                require(params["turn"], "id", str)
         completed = params.get("turn") if isinstance(params, dict) else None
         if not isinstance(completed, dict) or completed.get("id") != turn.protocol_turn_id:
             return False, False, False
         status = str(completed.get("status") or "").lower()
         return True, status not in {"completed", "interrupted"}, True
+
+    def unreadable_answer(
+        self, value: dict[str, Any], turn: JsonResidentTurn[CodexRuntime]
+    ) -> str | None:
+        """A finished item that may be a message of the conversation's own."""
+        if value.get("method") != "item/completed":
+            return None
+        params = value.get("params")
+        if not isinstance(params, dict):
+            return unreadable(value, "params", dict)
+        item = params.get("item")
+        if not isinstance(item, dict):
+            return unreadable(params, "item", dict)
+        if self._thread_owner(params):
+            return None  # A subagent's.
+        if (problem := unreadable(item, "type", str)) or item.get("type") != "agentMessage":
+            return problem
+        return unreadable(params, "threadId", *OPTIONAL_TEXT) or unreadable(item, "text", str)
 
     #: Notifications Codex sends per token (reasoning) or per output chunk
     #: (commands). Each stays a stored ``raw`` notification -- the trajectory
@@ -455,8 +495,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         """Recognize a reasoning or command-output delta notification."""
         if "Delta" not in line:
             return None
-        value = self._object(line)
-        if value is None or value.get("method") not in self._STREAM_DELTAS:
+        value = self.read_line(line)
+        if value is None or not one_of(value.get("method"), self._STREAM_DELTAS):
             return None
         params = value.get("params")
         if (
@@ -479,11 +519,36 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             lambda merged, merged_line: _codex_raw_row(merged, merged_line, owner),
         )
 
+    #: Notifications that only report on the turn, and the items whose
+    #: notifications do: an ``agentMessage`` is the answer.
+    _REPORTS = frozenset(
+        {
+            "item/agentMessage/delta",
+            "thread/tokenUsage/updated",
+            "turn/diff/updated",
+            "turn/diffUpdated",
+        }
+    )
+    _ITEM_REPORTS = frozenset({"item/started", "item/updated", "item/completed"})
+    _REPORTED_ITEMS = _TOOL_ITEMS | {"reasoning", "collabAgentToolCall"}
+
+    def line_only_reports(self, value: dict[str, Any]) -> bool:
+        """A usage, diff, preview, reasoning or tool notification; never a request or an answer."""
+        if "id" in value or "error" in value:
+            return False
+        method, params = value.get("method"), value.get("params")
+        item = params.get("item") if isinstance(params, dict) else None
+        return one_of(method, self._REPORTS) or (
+            one_of(method, self._ITEM_REPORTS)
+            and isinstance(item, dict)
+            and one_of(item.get("type"), self._REPORTED_ITEMS)
+        )
+
     def event_for_protocol_line(
         self, line: str, turn: JsonResidentTurn[CodexRuntime]
     ) -> HarnessEvent:
         """Normalize one Codex app-server notification for the active turn."""
-        value = self._object(line)
+        value = self.read_line(line)
         if value is None:
             return HarnessEvent(LINE, raw_line=line)
         if value.get("error") is not None:
@@ -517,7 +582,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             and item.get("tool") == "spawnAgent"
             and item.get("id")
         ):
-            for receiver in item.get("receiverThreadIds") or []:
+            receivers = item.get("receiverThreadIds")
+            for receiver in receivers if isinstance(receivers, list) else []:
                 if isinstance(receiver, str) and receiver:
                     self._agent_calls.setdefault(receiver, str(item["id"]))
                     self._usage.spawned(receiver, turn.protocol_turn_id)
