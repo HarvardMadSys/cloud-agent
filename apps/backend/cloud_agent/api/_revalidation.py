@@ -18,9 +18,10 @@ if TYPE_CHECKING:
 def revalidated_json(request: Request, content: bytes) -> Response:
     """``content`` as a JSON answer, or a 304 when the browser already holds the same bytes.
 
-    ``no-cache`` has the browser ask on every use, so a kept answer is never shown out of date
-    or after its owner signed out. The tag is a digest of the body alone: a browser that kept
-    another account's answer is sent this account's in full, unless both are the same bytes.
+    ``no-cache`` has the browser ask before each use. A page opened with Back does not, unless its
+    own reads ask for that, as the web app's do; ``Vary`` still keeps it from using an answer that
+    another account's cookie was sent. The tag is a digest of the body alone, so a browser that
+    kept another account's answer is sent this account's in full, unless both are the same bytes.
     It is weak because the edge compresses the body, which makes nginx weaken a strong one.
     """
     tag = f'"{hashlib.sha256(content).hexdigest()[:32]}"'

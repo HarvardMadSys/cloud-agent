@@ -49,6 +49,17 @@ describe('fetchWithAuth', () => {
     expect(init.method).toBe('POST');
   });
 
+  // Under the default, a page opened with Back is given stored answers without asking the server.
+  it('has the browser ask the server on every read, streams included', async () => {
+    await fetchWithAuth('/v1/agent/jobs');
+    await fetchWithAuth('/v1/agent/changes', { headers: { Accept: 'text/event-stream' } });
+    await fetchWithAuth('/v1/agent/insights', { cache: 'no-store' });
+    await fetchWithAuth('/v1/agent/jobs', { method: 'POST' });
+
+    const modes = fetchMock.mock.calls.map(([, init]) => init.cache);
+    expect(modes).toEqual(['no-cache', 'no-cache', 'no-store', undefined]);
+  });
+
   it('announces an expired session once and does not retry it', async () => {
     fetchMock.mockResolvedValue(new Response('', { status: 401 }));
     const expired = vi.fn();
