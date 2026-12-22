@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
-import { useT } from '@/components/providers';
+import { useLocale, useT } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { useMountedRef } from '@/lib/useMountedRef';
 
@@ -115,7 +115,7 @@ export function WorkspaceFiles({
   /** Increment to reopen the same path after a new conversation action. */
   requestToken?: number;
 }) {
-  const t = useT();
+  const { locale, t } = useLocale();
   const settledDiffCount = useSettledCount(job.diffFiles.length);
   const {
     directories,
@@ -437,7 +437,9 @@ export function WorkspaceFiles({
                     >
                       {t(key === 'files' ? 'workspaceFiles.allFiles' : 'jobPage.changes')}
                       {key === 'changes' && job.diffFiles.length ? (
-                        <span className="ml-1 text-[12px] text-muted">{job.diffFiles.length}</span>
+                        <span className="ml-1 text-[12px] text-muted">
+                          {job.diffFiles.length.toLocaleString(locale)}
+                        </span>
                       ) : null}
                     </button>
                   ))}

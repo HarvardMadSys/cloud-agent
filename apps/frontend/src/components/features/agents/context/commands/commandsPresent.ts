@@ -11,21 +11,6 @@ export function clip(text: string, limit: number): string {
   return text.length > limit ? `${text.slice(0, limit)}…` : text;
 }
 
-/** A duration in ms at a readable scale, or null when none was recorded. */
-export function durationLabel(ms: number | null): string | null {
-  if (ms == null || !Number.isFinite(ms) || ms < 0) return null;
-  // A recorded zero is zero, not "1ms": the number exists and was measured.
-  if (ms === 0) return '0ms';
-  if (ms < 1_000) return `${Math.max(1, Math.round(ms))}ms`;
-  if (ms < 60_000) {
-    const seconds = ms / 1_000;
-    return `${seconds < 10 ? seconds.toFixed(1).replace(/\.0$/, '') : Math.round(seconds)}s`;
-  }
-  const minutes = Math.floor(ms / 60_000);
-  const seconds = Math.round((ms % 60_000) / 1_000);
-  return `${minutes}m${seconds.toString().padStart(2, '0')}s`;
-}
-
 /** A cutoff a reader can check at a round scale. */
 export function cutoffLabel(ms: number): string {
   if (ms % 60_000 === 0) return `${ms / 60_000}m`;

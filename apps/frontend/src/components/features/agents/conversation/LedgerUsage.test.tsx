@@ -90,12 +90,12 @@ describe('LedgerUsage', () => {
   it('shows the agent-reported tokens and never a cost', async () => {
     await mount();
     expect(screen.getByLabelText('Run usage')).toHaveTextContent(
-      '1.2k input tokens · 80 output tokens',
+      '1.2K input tokens · 80 output tokens',
     );
     // The exact count on hover, with what it counts: the cache is in it.
     expect(
       screen.getByTitle('1,200 input tokens, cache reads and cache writes included.'),
-    ).toHaveTextContent('1.2k input tokens');
+    ).toHaveTextContent('1.2K input tokens');
     expect(screen.getByText('Reported by agent.')).toBeInTheDocument();
     expect(screen.queryByText(/this deployment provides/)).not.toBeInTheDocument();
     expect(screen.getByLabelText('Usage')).not.toHaveTextContent('$');
@@ -149,8 +149,8 @@ describe('LedgerUsage', () => {
       conversation: { totals: { tokens_in: 2800, tokens_out: 900 }, turn_count: 3 },
     } as AgentJobUsageApi);
     await mount();
-    expect(screen.getByLabelText('Run usage')).toHaveTextContent('1.2k input tokens');
-    expect(screen.queryByText(/2\.8k|900/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Run usage')).toHaveTextContent('1.2K input tokens');
+    expect(screen.queryByText(/2\.8K|900/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Conversation usage')).not.toBeInTheDocument();
   });
 
@@ -189,7 +189,7 @@ describe('LedgerUsage', () => {
     expect(getAgentJobUsage).toHaveBeenCalledTimes(5);
     vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
     await advance(60_000);
-    expect(screen.getByLabelText('Run usage')).toHaveTextContent('1.2k input tokens');
+    expect(screen.getByLabelText('Run usage')).toHaveTextContent('1.2K input tokens');
     // A finished turn's settled read is the last one.
     const reads = vi.mocked(getAgentJobUsage).mock.calls.length;
     await advance(300_000);
@@ -344,10 +344,10 @@ it('reads the turn’s usage line in the reader’s language, counts where Chine
     });
     expect(screen.getByRole('region', { name: '用量' })).toBeInTheDocument();
     expect(screen.getByLabelText('本次运行用量')).toHaveTextContent(
-      '输入 1.2k Token · 输出 80 Token',
+      '输入 1.2K Token · 输出 80 Token',
     );
     expect(screen.getByTitle('输入 1,200 Token，包含缓存读取和缓存写入。')).toHaveTextContent(
-      '输入 1.2k Token',
+      '输入 1.2K Token',
     );
     expect(screen.getByText('由 Agent 上报。')).toHaveAttribute(
       'title',

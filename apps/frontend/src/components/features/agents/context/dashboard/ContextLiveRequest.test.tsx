@@ -212,14 +212,14 @@ describe('the Context dashboard when a new request arrives', () => {
 
     const now = card('What the agent sees now');
     const browser = card('Context browser');
-    expect(within(now).getByText('3k')).toBeInTheDocument();
+    expect(within(now).getByText('3K')).toBeInTheDocument();
     expect(within(now).getByText('Parts of request 2 · run 1, estimated')).toBeInTheDocument();
     expect(within(browser).getByText('Request 2 · run 1')).toBeInTheDocument();
     expect(screen.queryByText('Reading this request…')).not.toBeInTheDocument();
-    // The note compares them with that request's own 2k, not with the new one's 3k.
+    // The note compares them with that request's own 2K, not with the new one's 3K.
     fireEvent.click(within(now).getByRole('button', { name: /^About/ }));
     expect(screen.getByRole('dialog')).toHaveTextContent(
-      'They add up to 200, estimated from the text’s size. The provider reported 2k for the whole request.',
+      'They add up to 200, estimated from the text’s size. The provider reported 2K for the whole request.',
     );
 
     await answer(102);
@@ -307,7 +307,7 @@ describe('what the Context dashboard says and offers', () => {
   it('says beside the reported size that the parts are estimated, on each card that lists them', async () => {
     render(page(view(first(2))));
     const trend = card('Context trend');
-    const reported = within(trend).getByText(/Request 2 · run 1 · observed 2k$/);
+    const reported = within(trend).getByText(/Request 2 · run 1 · observed 2K$/);
     expect(reported.nextElementSibling).toHaveTextContent(/^Parts, estimated Tool results 200$/);
     for (const title of ['What the agent sees now', 'Context browser']) {
       const label = await within(card(title)).findByText(/^Parts, estimated/);
@@ -326,9 +326,9 @@ describe('what the Context dashboard says and offers', () => {
       .getAllByText(/^Context window/)
       .map((item) => item.textContent);
     expect(legend).toEqual([
-      'Context window200k',
+      'Context window200K',
       'Context window, above this scale1M',
-      'Context window128k',
+      'Context window128K',
     ]);
   });
 

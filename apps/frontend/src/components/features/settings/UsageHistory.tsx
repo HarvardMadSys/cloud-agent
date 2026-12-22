@@ -89,7 +89,7 @@ export function UsageHistory({
   const totals = resources?.totals;
   const hours = (seconds: number) => {
     const { unit, value } = duration(seconds);
-    return t(DURATION_UNIT[unit], { value });
+    return `${value} ${t(DURATION_UNIT[unit])}`;
   };
   return (
     <SettingsSection
@@ -138,10 +138,7 @@ function HistoryTiles({
   const { t } = useLocale();
   const totals = resources?.totals;
   const summary = tokens?.summary;
-  const hours = (seconds: number) => {
-    const { unit, value } = duration(seconds);
-    return t(DURATION_UNIT[unit], { value });
-  };
+  const running = totals ? duration(totals.running_seconds) : null;
   let tokenDetail: string | undefined;
   if (summary?.totals) {
     tokenDetail = t('settings.usage.tokensInOut', {
@@ -168,19 +165,18 @@ function HistoryTiles({
       <ReasoningTile usage={summary} />
       <Tile
         label={t('settings.usage.runningTime')}
-        value={dash(totals ? hours(totals.running_seconds) : null)}
+        value={dash(running ? running.value : null)}
+        unit={running ? t(DURATION_UNIT[running.unit]) : undefined}
       />
       <Tile
         label={t('settings.usage.cpuTime')}
-        value={dash(
-          totals ? t('settings.usage.coreHours', { value: decimal(coreHours(totals)) }) : null,
-        )}
+        value={dash(totals ? decimal(coreHours(totals)) : null)}
+        unit={totals ? t('settings.usage.coreHours') : undefined}
       />
       <Tile
         label={t('settings.usage.memoryTime')}
-        value={dash(
-          totals ? t('settings.usage.gbHours', { value: decimal(gibHours(totals)) }) : null,
-        )}
+        value={dash(totals ? decimal(gibHours(totals)) : null)}
+        unit={totals ? t('settings.usage.gbHours') : undefined}
       />
     </StatStrip>
   );
