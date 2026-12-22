@@ -123,7 +123,7 @@ export function PgAdminNotes({
         <button
           type="button"
           onClick={pgAdmin.checkAgain}
-          className="ui-button ui-button-ghost self-start text-accent underline"
+          className="ui-button ui-button-ghost -ml-3 self-start text-accent underline"
         >
           Check again
         </button>
