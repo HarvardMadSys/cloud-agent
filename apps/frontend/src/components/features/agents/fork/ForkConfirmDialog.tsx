@@ -59,14 +59,18 @@ export function ForkConfirmDialog({
           </div>
         </div>
         <div className="mt-5 flex flex-wrap justify-end gap-2">
-          <button type="button" onClick={onCancel} className="ui-button ui-button-ghost min-h-10">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="ui-button ui-button-ghost [@media(pointer:coarse)]:min-h-11"
+          >
             {t('fork.dialog.cancel')}
           </button>
           <button
             type="button"
             data-confirm
             onClick={onConfirm}
-            className="ui-button ui-button-primary min-h-10"
+            className="ui-button ui-button-primary [@media(pointer:coarse)]:min-h-11"
           >
             {t(rewind ? 'fork.dialog.confirmRewind' : 'fork.dialog.confirmFork')}
           </button>

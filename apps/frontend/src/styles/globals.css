@@ -375,6 +375,11 @@
     @apply bg-red-700;
   }
 
+  /* A button inside a list row or a panel's toolbar. */
+  .ui-button-compact {
+    @apply min-h-6 px-2 py-0.5 text-[12px];
+  }
+
   /*
    * A filled button that cannot act goes neutral: a half-transparent accent reads as a washed-out
    * pink.
@@ -399,6 +404,11 @@
 
   .ui-button-secondary:hover:not(:disabled):not([aria-disabled='true']) {
     border-color: rgb(var(--ui-border-strong) / 0.75);
+  }
+
+  /* A button that starts something destructive keeps its red ink under the pointer. */
+  .ui-button.text-status-error:hover:not(:disabled):not([aria-disabled='true']) {
+    color: rgb(var(--ui-status-error));
   }
 
   /* A link, or a button that reads as one: the underline is what marks it. */

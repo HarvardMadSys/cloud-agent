@@ -24,8 +24,7 @@ export function ConnectSourceControl({
     ? t('connect.bodyTemporarilyUnavailable')
     : t('connect.bodyRepositories');
   const actionLabel = pending ? t('connect.leaving') : t('connect.actionRepositories');
-  const actionClass =
-    'ui-press inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-gray-900 dark:bg-gray-100 px-3.5 py-2 text-[13px] font-medium text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-white disabled:cursor-wait disabled:opacity-70';
+  const actionClass = 'ui-button ui-button-primary shrink-0 text-[13px]';
   const arrow = (
     <svg
       className="h-3.5 w-3.5"

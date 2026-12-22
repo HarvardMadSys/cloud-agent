@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 21:54+0000\n"
+"POT-Creation-Date: 2026-12-22 22:00+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -4392,10 +4392,81 @@ msgstr ""
 "**Refresh files**。"
 
 #: ../developer/web-app.md:2095
+msgid "Buttons"
+msgstr "按钮"
+
+#: ../developer/web-app.md:2097
+msgid ""
+"Every filled or outlined button takes its look from `ui-button` and one "
+"style class in "
+"[`globals.css`](../../apps/frontend/src/styles/globals.css), never from "
+"fills, borders and corners written by hand:"
+msgstr ""
+"每个有填充或边框的按钮都从 `ui-button` 加上 "
+"[`globals.css`](../../apps/frontend/src/styles/globals.css) "
+"中的一个样式类得到外观，不手写填充、边框和圆角："
+
+#: ../developer/web-app.md
+msgid "Class"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "Use"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "`ui-button-primary`"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid ""
+"The one action that sends, saves or confirms: Run, Send, Save, Connect, "
+"Approve, Sign in"
+msgstr "发送、保存或确认的那一个操作：Run、Send、Save、Connect、Approve、Sign in"
+
+#: ../developer/web-app.md
+msgid "`ui-button-secondary`"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid ""
+"Any other action, and a link that opens another page, such as **Open PR**"
+" or **Continue in a new task**"
+msgstr "其他操作，以及打开另一个页面的链接，例如 **Open PR** 或 **Continue in a new task**"
+
+#: ../developer/web-app.md
+msgid "`ui-button-ghost`"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "Cancel, and quiet actions in a row or a toolbar"
+msgstr "Cancel，以及一行或工具栏里不显眼的操作"
+
+#: ../developer/web-app.md
+msgid "`ui-button-danger`"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "Confirming something that can't be undone"
+msgstr "确认无法撤销的操作"
+
+#: ../developer/web-app.md:2108
+msgid ""
+"A button that only starts something destructive, such as one that opens a"
+" confirmation, is secondary or ghost with `text-status-error`. Inside a "
+"list row or a panel's toolbar, add `ui-button-compact`. "
+"`buttonStyles.test.ts` fails on a solid fill with light text written by "
+"hand."
+msgstr ""
+"只是开始一项破坏性操作的按钮（例如打开确认框的按钮）用 secondary 或 ghost，并加上 `text-status-"
+"error`。在列表的一行或面板的工具栏里，加上 `ui-button-compact`。手写的实色填充加浅色文字会让 "
+"`buttonStyles.test.ts` 失败。"
+
+#: ../developer/web-app.md:2113
 msgid "Smaller features"
 msgstr "其他小功能"
 
-#: ../developer/web-app.md:2097
+#: ../developer/web-app.md:2115
 msgid ""
 "**Tooltips**: the icon-only buttons of the task header, the composers and"
 " the sidebar's header show their name in a tooltip, with the shortcut in "
@@ -4415,7 +4486,7 @@ msgstr ""
 " `aria-keyshortcuts` "
 "已经给出了按键（[`Tooltip.tsx`](../../apps/frontend/src/components/ui/Tooltip.tsx)）。"
 
-#: ../developer/web-app.md:2107
+#: ../developer/web-app.md:2125
 msgid ""
 "**Notifications** (**My settings → Notifications**): browser "
 "notifications for agent questions and finished turns, per account, while "
@@ -4424,7 +4495,7 @@ msgstr ""
 "**Notifications**（**My settings → Notifications**）：应用打开期间，针对 agent "
 "提问和已完成轮次的浏览器通知，按账号设置。"
 
-#: ../developer/web-app.md:2109
+#: ../developer/web-app.md:2127
 msgid ""
 "**Plugins** (**+ → Plugins**, before a chat's first task, up to eight): "
 "Claude Code and Codex take `name@marketplace` from a GitHub repository or"
@@ -4436,7 +4507,7 @@ msgstr ""
 "GitHub 仓库或公开 HTTPS marketplace 的 `name@marketplace`；pi、OpenCode 和 Kilo 接受"
 " npm 包名，可固定版本（`@example/plugin@1.2.3`）。安装失败会中止启动，Fork 会继承所选插件。"
 
-#: ../developer/web-app.md:2114
+#: ../developer/web-app.md:2132
 msgid ""
 "**Review**: an independent code-review subagent in a workspace tab, "
 "covering every change since the conversation's original base, told not to"
@@ -4446,7 +4517,7 @@ msgstr ""
 "**Review**：在工作区标签页中启动一个独立的代码审查子 agent，审查对话原始基线以来的所有改动，并要求它不要编辑文件。它需要原生 "
 "Fork，所以不能从已归档的对话或上下文已丢失的对话启动。"
 
-#: ../developer/web-app.md:2118
+#: ../developer/web-app.md:2136
 msgid ""
 "**Watch PR and merge**: a follow-up in which the agent watches checks and"
 " reviews, pushes fixes to the pull request's branch, and merges once the "
@@ -4456,7 +4527,7 @@ msgstr ""
 "**Watch PR and merge**：一条后续消息，agent "
 "在其中关注检查和审查结果，把修复推送到拉取请求的分支，并在最新提交满足必需的检查和审查后合并。它随轮次超时结束。"
 
-#: ../developer/web-app.md:2121
+#: ../developer/web-app.md:2139
 msgid ""
 "**A new version is available**: an open page keeps running the code it "
 "loaded. When the tab is shown, the window is focused, the browser comes "
@@ -4475,7 +4546,7 @@ msgstr ""
 "`AGENT_DEPLOYMENT_SHA` 不同时，页头下方会出现一条提示，提供 "
 "**Reload**。输入框里的文字在输入时就已保存，重新加载后仍在；已添加但还没发送的文件不会保留。渲染时没有版本的页面从不读取。页面显示正在重新连接时，这条提示会等到服务器有应答后再出现。"
 
-#: ../developer/web-app.md:2130
+#: ../developer/web-app.md:2148
 msgid ""
 "**Reconnecting**: a deploy or a restart can leave the API unanswered for "
 "a while: the browser gets no response, or the edge answers 502, 503 or "
@@ -4499,7 +4570,7 @@ msgstr ""
 "提示，任务列表和打开的任务的视图在原位变暗。页头和输入框保持原有对比度，页面上的内容不会移动 "
 "([`serverReach.ts`](../../apps/frontend/src/lib/api/serverReach.ts))。服务器给出应答的错误仍显示在出错的位置。"
 
-#: ../developer/web-app.md:2145
+#: ../developer/web-app.md:2163
 msgid ""
 "Watch PR and merge works as the owner through the GitHub relay, with git "
 "and `gh api` REST calls, so the owner needs a GitHub account that may "

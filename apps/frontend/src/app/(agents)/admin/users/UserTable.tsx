@@ -334,7 +334,7 @@ function Access({
           aria-controls={open ? controls : undefined}
           aria-label={t('adminAccounts.reviewOf', { label: accountLabel(account, t) })}
           onClick={onToggle}
-          className="ui-focus-ring -my-0.5 rounded-md border border-border-strong bg-surface px-2 py-0.5 text-xs font-semibold text-foreground transition-colors hover:bg-surface-hover"
+          className="ui-button ui-button-secondary ui-button-compact -my-0.5"
         >
           {t('adminAccounts.review')}
         </button>

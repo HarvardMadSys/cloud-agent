@@ -176,7 +176,7 @@ export function CopyTextButton({
     <button
       type="button"
       onClick={() => void press()}
-      className="ui-press rounded border border-gray-200 px-2 py-0.5 text-[12px] text-secondary hover:border-gray-300 hover:text-foreground dark:border-white/10 dark:hover:border-white/20"
+      className="ui-button ui-button-secondary ui-button-compact"
     >
       <CrossfadeLabel id={copied ? 'copied' : 'copy'}>
         {copied ? t('stepDetails.copiedLabel') : label}
@@ -287,7 +287,7 @@ export function DownloadButton({ text, filename }: { text: string; filename: str
     <button
       type="button"
       onClick={download}
-      className="rounded border border-gray-200 px-2 py-0.5 text-[12px] text-secondary transition-colors hover:border-gray-300 hover:text-foreground dark:border-white/10 dark:hover:border-white/20"
+      className="ui-button ui-button-secondary ui-button-compact"
     >
       {t('stepDetails.download')}
     </button>

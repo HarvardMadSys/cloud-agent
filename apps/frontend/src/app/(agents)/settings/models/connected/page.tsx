@@ -76,7 +76,10 @@ function ConnectedInner() {
         <p role="alert" className="max-w-md text-center text-sm text-secondary">
           {say(t, error)}
         </p>
-        <Link href={SETTINGS_PATHS.models} className="ui-button ui-button-secondary min-h-11">
+        <Link
+          href={SETTINGS_PATHS.models}
+          className="ui-button ui-button-secondary [@media(pointer:coarse)]:min-h-11"
+        >
           {t('modelSignIn.back')}
         </Link>
       </div>
@@ -94,7 +97,7 @@ function ConnectedInner() {
         </p>
         <button
           type="button"
-          className="ui-button ui-button-primary min-h-11"
+          className="ui-button ui-button-primary [@media(pointer:coarse)]:min-h-11"
           onClick={() => router.replace(takeReturnPath() ?? SETTINGS_PATHS.models)}
         >
           {t('modelSignIn.continue')}

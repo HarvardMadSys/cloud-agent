@@ -2092,6 +2092,24 @@ When the workspace has no files and no changes, as a new conversation without
 a repository does, the pane says it has no files yet and offers **Refresh
 files** in place of the tree and preview.
 
+## Buttons
+
+Every filled or outlined button takes its look from `ui-button` and one style
+class in [`globals.css`](../../apps/frontend/src/styles/globals.css), never
+from fills, borders and corners written by hand:
+
+| Class | Use |
+| --- | --- |
+| `ui-button-primary` | The one action that sends, saves or confirms: Run, Send, Save, Connect, Approve, Sign in |
+| `ui-button-secondary` | Any other action, and a link that opens another page, such as **Open PR** or **Continue in a new task** |
+| `ui-button-ghost` | Cancel, and quiet actions in a row or a toolbar |
+| `ui-button-danger` | Confirming something that can't be undone |
+
+A button that only starts something destructive, such as one that opens a
+confirmation, is secondary or ghost with `text-status-error`. Inside a list row
+or a panel's toolbar, add `ui-button-compact`. `buttonStyles.test.ts` fails on a
+solid fill with light text written by hand.
+
 ## Smaller features
 
 - **Tooltips**: the icon-only buttons of the task header, the composers and the

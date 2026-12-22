@@ -27,7 +27,7 @@ export function ModelSignInButton({
   offer,
   page,
   onChanged,
-  className = 'ui-button ui-button-primary min-h-11',
+  className = 'ui-button ui-button-primary [@media(pointer:coarse)]:min-h-11',
 }: {
   offer: ModelSignInOffer;
   /** The page whose list the offer is from: a press acts on that list as it is now. */

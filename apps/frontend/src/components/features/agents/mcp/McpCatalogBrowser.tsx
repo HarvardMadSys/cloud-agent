@@ -14,8 +14,7 @@ import {
 const FIELD =
   'mt-1 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm dark:border-white/10';
 
-const BUTTON =
-  'rounded-lg border border-gray-200 px-3 py-1.5 text-xs text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-white/10 dark:text-gray-300 dark:hover:bg-white/5';
+const BUTTON = 'ui-button ui-button-secondary text-[13px]';
 
 /** Search synced public metadata, then review a configuration before adding it. */
 export function McpCatalogBrowser({
@@ -217,7 +216,7 @@ export function McpCatalogBrowser({
             type="button"
             disabled={blocked}
             aria-pressed={!query.trim() && view === value}
-            className={`${BUTTON} ${!query.trim() && view === value ? 'bg-gray-100 font-medium dark:bg-white/10' : ''}`}
+            className={`ui-button text-[13px] ${!query.trim() && view === value ? 'ui-button-secondary' : 'ui-button-ghost'}`}
             onClick={() => {
               setView(value);
               setQuery('');

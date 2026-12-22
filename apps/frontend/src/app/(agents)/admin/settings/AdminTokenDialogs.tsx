@@ -342,7 +342,7 @@ export function RevokeAdminTokenDialog({
         </button>
         <button
           type="button"
-          className="ui-button bg-status-error text-white hover:opacity-90"
+          className="ui-button ui-button-danger"
           disabled={busy}
           onClick={onConfirm}
         >

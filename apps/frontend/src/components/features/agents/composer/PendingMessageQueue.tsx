@@ -165,12 +165,9 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
 const ACTION_WORD = 'hidden [@container(min-width:30rem)]:inline';
 const ACTION_BUTTON =
   'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-secondary ui-press enabled:hover:bg-gray-200/70 enabled:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 dark:enabled:hover:bg-white/10';
-const TEXT_BUTTON =
-  'rounded-md px-2 py-0.5 text-[12px] text-gray-600 ui-press enabled:hover:bg-gray-200/70 disabled:opacity-50 dark:text-gray-300 dark:enabled:hover:bg-white/10';
-const PRIMARY_BUTTON =
-  'rounded-md bg-gray-900 px-2 py-0.5 text-[12px] font-medium text-white ui-press enabled:hover:bg-gray-700 disabled:opacity-50 dark:bg-gray-100 dark:text-gray-900 dark:enabled:hover:bg-white';
-const OUTLINE_BUTTON =
-  'rounded-md border border-gray-200 bg-white px-2 py-0.5 text-[12px] font-medium text-gray-700 ui-press enabled:hover:bg-gray-50 disabled:opacity-50 dark:border-white/15 dark:bg-transparent dark:text-gray-200 dark:enabled:hover:bg-white/10';
+const TEXT_BUTTON = 'ui-button ui-button-ghost ui-button-compact';
+const PRIMARY_BUTTON = 'ui-button ui-button-primary ui-button-compact';
+const OUTLINE_BUTTON = 'ui-button ui-button-secondary ui-button-compact';
 
 const ACTION_ICONS = { edit: 'edit', delete: 'delete', 'send-now': 'send' } as const;
 

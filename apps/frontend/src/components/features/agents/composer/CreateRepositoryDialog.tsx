@@ -22,10 +22,8 @@ import { AfterLoadingDialog } from '@/components/ui/dialogMotion';
 
 const FIELD =
   'mt-1 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm text-gray-900 focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus disabled:opacity-60 dark:border-white/10 dark:text-gray-100';
-const BUTTON =
-  'ui-press rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 enabled:hover:bg-gray-50 disabled:opacity-50 dark:border-white/10 dark:text-gray-200 dark:enabled:hover:bg-white/5';
-const PRIMARY =
-  'ui-press rounded-lg bg-crimson px-4 py-2 text-sm font-semibold text-white enabled:hover:bg-crimson-dark disabled:cursor-not-allowed disabled:opacity-50';
+const BUTTON = 'ui-button ui-button-secondary';
+const PRIMARY = 'ui-button ui-button-primary';
 
 /** Creation and App access are separate steps; an access retry never creates again. */
 export function CreateRepositoryDialog({

@@ -313,7 +313,7 @@ export function EnvironmentManager() {
                   </button>
                   <button
                     type="button"
-                    className={`${ROW_HEIGHT} ui-button ui-button-held bg-status-error text-white hover:bg-status-error/90`}
+                    className={`${ROW_HEIGHT} ui-button ui-button-danger ui-button-held`}
                     aria-disabled={busy}
                     onClick={onConfirm}
                   >

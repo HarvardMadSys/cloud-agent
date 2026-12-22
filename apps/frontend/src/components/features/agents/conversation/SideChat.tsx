@@ -314,7 +314,7 @@ function SideChatContent({
                 title={t('review.fixHint')}
                 disabled={!canFixReview}
                 onClick={() => void fixReview()}
-                className="rounded-lg bg-crimson px-3 py-2 text-xs font-medium text-white hover:bg-crimson-dark disabled:cursor-not-allowed disabled:opacity-40"
+                className="ui-button ui-button-primary text-[13px]"
               >
                 {t(submitting ? 'review.fixing' : 'review.fix')}
               </button>

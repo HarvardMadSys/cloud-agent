@@ -11,10 +11,8 @@ import { AfterLoadingDialog, LoadingDialogExit } from '@/components/ui/dialogMot
 
 export const SKILL_FIELD =
   'mt-1 w-full rounded-lg border border-gray-200 dark:border-white/10 bg-transparent px-3 py-2 text-sm text-gray-900 dark:text-gray-100 disabled:opacity-60';
-export const SKILL_BUTTON =
-  'ui-press inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 enabled:hover:bg-gray-50 dark:enabled:hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-50';
-export const SKILL_PRIMARY =
-  'ui-press inline-flex items-center justify-center gap-1.5 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white enabled:hover:bg-gray-700 dark:bg-gray-100 dark:text-gray-900 dark:enabled:hover:bg-white disabled:cursor-not-allowed disabled:opacity-50';
+export const SKILL_BUTTON = 'ui-button ui-button-secondary';
+export const SKILL_PRIMARY = 'ui-button ui-button-primary';
 // For a control the owner just pressed: aria-disabled while its change is sent, not disabled, so it
 // keeps focus.
 export const SKILL_BUSY = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';

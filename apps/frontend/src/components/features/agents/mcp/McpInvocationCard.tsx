@@ -167,7 +167,7 @@ export function McpInvocationCard({
           onClick={() => {
             if (canDecide()) onDecision(true);
           }}
-          className="rounded-lg bg-gray-900 px-3 py-1.5 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-60 dark:bg-gray-100 dark:text-gray-900"
+          className="ui-button ui-button-primary"
         >
           Approve
         </button>
@@ -179,7 +179,7 @@ export function McpInvocationCard({
               if (canDecide()) onAlwaysAllow();
             }}
             title={`Approve, and let ${connectionName(invocation)} ${invocationAction(invocation)} without asking in this task`}
-            className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-800 disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/20 dark:text-gray-200"
+            className="ui-button ui-button-secondary"
           >
             Always allow
           </button>
@@ -190,7 +190,7 @@ export function McpInvocationCard({
           onClick={() => {
             if (canDecide()) onDecision(false);
           }}
-          className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-800 disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/20 dark:text-gray-200"
+          className="ui-button ui-button-secondary"
         >
           Deny
         </button>

@@ -47,7 +47,7 @@ export function AccountTools() {
         aria-controls={open ? id : undefined}
         onClick={() => setOpen(!open)}
         onKeyDown={popup.triggerKeyDown}
-        className="ui-focus-ring inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border-control bg-surface px-3 py-1 text-sm text-foreground transition-colors hover:bg-surface-hover"
+        className="ui-button ui-button-secondary min-h-9"
       >
         {t('adminAccounts.tools')}
         <svg

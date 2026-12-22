@@ -711,7 +711,7 @@ describe('resource management', () => {
     ).toBeInTheDocument();
     const start = screen.getByRole('button', { name: 'Start retirement for entire resource' });
     expect(start).toBeDisabled();
-    expect(start).toHaveClass('text-status-error'); // Releasing ends the machines: red.
+    expect(start).toHaveClass('ui-button-danger'); // Releasing ends the machines: red.
     expect(api.retireComputeAllocation).not.toHaveBeenCalled();
   });
 

@@ -204,7 +204,7 @@ function EventRow({
             type="button"
             onClick={() => onSelect(point.index)}
             title={t('context.events.showInTrendTip', { index: point.index + 1 })}
-            className="ui-button ui-button-secondary min-h-9 px-2.5 text-xs [@media(pointer:coarse)]:min-h-11"
+            className="ui-button ui-button-secondary text-[13px] [@media(pointer:coarse)]:min-h-11"
           >
             {t('context.events.showInTrend')}
           </button>
@@ -212,7 +212,7 @@ function EventRow({
         <button
           type="button"
           onClick={() => onOpenPoint({ jobId: event.job_id, turnNo: event.turn_no, eventId: step })}
-          className="ui-button ui-button-ghost min-h-9 px-2.5 text-xs [@media(pointer:coarse)]:min-h-11"
+          className="ui-button ui-button-ghost text-[13px] [@media(pointer:coarse)]:min-h-11"
         >
           {t(step === null ? 'context.openTurn' : 'context.openStep')}
         </button>

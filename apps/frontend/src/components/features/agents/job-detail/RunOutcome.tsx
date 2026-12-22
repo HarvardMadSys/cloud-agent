@@ -150,7 +150,7 @@ function RunActions({
             href={prUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="ui-button bg-gray-900 dark:bg-gray-100 text-[13px] text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-white"
+            className="ui-button ui-button-secondary text-[13px]"
           >
             {t('outcome.openPr')}
           </a>
@@ -260,7 +260,7 @@ function SignInRequiredCard({ job, signIn }: { job: AgentJob; signIn: OutcomeSig
         <button
           type="button"
           onClick={signIn.onSignIn}
-          className="ui-button bg-gray-900 dark:bg-gray-100 text-[13px] text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-white"
+          className="ui-button ui-button-primary text-[13px]"
         >
           {t('subscription.signIn', { account: signIn.account })}
         </button>

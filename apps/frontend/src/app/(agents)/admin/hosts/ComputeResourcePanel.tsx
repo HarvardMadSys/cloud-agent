@@ -23,7 +23,7 @@ import { Time } from '../shared';
 import {
   buttonClass,
   CHECK_ROW,
-  dangerClass,
+  confirmDangerClass,
   ErrorNotice,
   Field,
   inputClass,
@@ -515,7 +515,7 @@ export default function ComputeResourcePanel({
                   release.
                 </p>
                 <button
-                  className={dangerClass}
+                  className={confirmDangerClass}
                   type="button"
                   disabled={busy !== null || !impact.allowed_actions.includes('retire')}
                   onClick={() => void intent('retire')}

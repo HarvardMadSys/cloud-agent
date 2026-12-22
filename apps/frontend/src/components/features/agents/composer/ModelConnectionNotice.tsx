@@ -62,7 +62,7 @@ export function ModelConnectionNotice({ config }: { config: AgentConfigApi | nul
       <p className="text-sm leading-6 text-secondary">{copy.description}</p>
       {copy.signIn ? <ModelSignInButton offer={copy.signIn} /> : null}
       {copy.action ? (
-        <ModelConnectionsLink className="ui-button ui-button-secondary inline-flex min-h-11 max-w-full items-center whitespace-normal">
+        <ModelConnectionsLink className="ui-button ui-button-secondary max-w-full whitespace-normal [@media(pointer:coarse)]:min-h-11">
           {t(copy.action)}
         </ModelConnectionsLink>
       ) : null}

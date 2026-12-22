@@ -21,8 +21,10 @@ export const inputClass =
   'ui-input w-full disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-status-error';
 export const buttonClass = 'ui-button ui-button-secondary';
 export const primaryClass = 'ui-button ui-button-primary';
-export const dangerClass =
-  'ui-button border border-status-error/25 bg-status-error/10 text-status-error hover:border-status-error/60';
+/** Opens the confirmation of something that can't be undone. */
+export const dangerClass = 'ui-button ui-button-secondary text-status-error';
+/** Confirms it. */
+export const confirmDangerClass = 'ui-button ui-button-danger';
 
 /**
  * A form's `onInvalid`: open each collapsed section around a control the

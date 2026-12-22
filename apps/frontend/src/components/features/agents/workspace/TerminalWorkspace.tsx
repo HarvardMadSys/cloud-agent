@@ -581,7 +581,7 @@ export function TerminalWorkspace({
             <button
               type="button"
               onClick={retryLoad}
-              className="mt-4 inline-flex items-center rounded-md border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5"
+              className="ui-button ui-button-secondary mt-4 text-[13px]"
             >
               {t('common.retry')}
             </button>
@@ -591,7 +591,7 @@ export function TerminalWorkspace({
               aria-label={t('terminal.new')}
               onClick={() => void create('new')}
               disabled={!canCreate || busy}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-gray-900 dark:bg-gray-100 px-3 py-2 text-xs font-medium text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-white disabled:opacity-50"
+              className="ui-button ui-button-secondary mt-4 text-[13px]"
             >
               <span aria-hidden="true" className="text-base leading-none">
                 +

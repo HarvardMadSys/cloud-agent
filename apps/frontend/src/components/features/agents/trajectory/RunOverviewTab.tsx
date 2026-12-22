@@ -83,7 +83,7 @@ function RunSummary({
             type="button"
             onClick={onRestart}
             aria-disabled={restarting || undefined}
-            className="ui-focus-ring inline-flex min-h-9 items-center rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-medium text-red-700 transition-colors hover:border-red-300 hover:bg-red-50 aria-disabled:opacity-60 dark:border-red-500/30 dark:bg-transparent dark:text-red-300 dark:hover:border-red-500/50 dark:hover:bg-red-500/10"
+            className="ui-button ui-button-secondary text-[13px] aria-disabled:opacity-60"
           >
             {restarting ? t('runDetails.restarting') : t('runDetails.restart')}
           </button>
@@ -166,7 +166,7 @@ export function RunOverviewTab({
         <button
           type="button"
           onClick={onOpenGitDiff}
-          className="ui-focus-ring inline-flex min-h-9 items-center rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-300 dark:hover:border-white/20 dark:hover:text-gray-50"
+          className="ui-button ui-button-secondary text-[13px]"
         >
           {t('runDetails.openDiff')}
         </button>

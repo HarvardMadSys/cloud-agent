@@ -43,11 +43,7 @@ function SessionProblem({
         </Link>
       )}
       {error === 'unavailable' && (
-        <button
-          type="button"
-          onClick={() => void retry()}
-          className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white dark:bg-gray-100 dark:text-gray-900"
-        >
+        <button type="button" onClick={() => void retry()} className="ui-button ui-button-primary">
           {t('sessionGate.tryAgain')}
         </button>
       )}
