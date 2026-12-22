@@ -50,18 +50,12 @@ from cloud_agent_host.manager_api.routing import bind
 from cloud_agent_host.manager_api.settings import SettingsRoutes
 from cloud_agent_host.manager_api.shared_sessions import SharedSessionRoutes
 from cloud_agent_host.manager_api.snapshots import SnapshotRoutes
-from cloud_agent_host.manager_api.terminal_manager import (
-    DEFAULT_MAX_TERMINAL_SESSIONS,
-    DEFAULT_TERMINAL_HARD_TTL_S,
-    DEFAULT_TERMINAL_IDLE_TTL_S,
-    _TerminalManager,
-)
+from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
 from cloud_agent_host.manager_api.terminals import TerminalRoutes
 from cloud_agent_host.manager_api.turns import TurnRoutes
 from cloud_agent_host.manager_api.workspaces import WorkspaceRoutes
 from cloud_agent_host.observe.sandbox_resources import SandboxResourceCollector
 from cloud_agent_host.sandbox_incident_routes import IncidentRoutes, sandbox_incidents_for
-from cloud_agent_host.session_lifecycle import DEFAULT_CHAT_IDLE_TIMEOUT_S
 from cloud_agent_host.supervisor.group_archive_policy import (
     ControllerArchivePolicy,
     NullArchivePolicy,
@@ -84,31 +78,55 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 _DEFAULT_SETTINGS = default_values(SANDBOX_MANAGER_SETTING_KEYS)
-#: The settings whose local values come from create_app's own arguments.
-_ARGUMENT_SETTINGS = frozenset(
-    {"terminal_idle_ttl_s", "terminal_hard_ttl_s", "terminal_max_sessions", "chat_idle_timeout_s"}
-)
+#: Clocks whose local value may be any positive number of seconds, also one an admin could not
+#: set: a local stack idles its sandboxes after seconds.
+_LOCAL_CLOCKS = frozenset({"terminal_idle_ttl_s", "terminal_hard_ttl_s", "chat_idle_timeout_s"})
+#: A local value of these that is out of bounds stops the sandbox manager instead of falling back.
+_CHECKED_LOCAL_COUNTS = frozenset({"terminal_max_sessions"})
 #: Owner commands and Git inspection run on a pool of their own, which must not hold up turns'
 #: lifecycle calls. One past either limit is refused: queued, it would outlast its caller.
 MAX_WORKSPACE_COMMANDS = 16
 MAX_WORKSPACE_COMMANDS_PER_WORKSPACE = 4
 
 
-def _chat_idle_timeout_from_env() -> float:
-    """Read the chat-group inactivity clock."""
-    raw = os.environ.get("AGENT_CHAT_IDLE_TIMEOUT_S")
-    return float(raw) if raw else DEFAULT_CHAT_IDLE_TIMEOUT_S
+def _local_value(definition: HostSetting, raw: str) -> float | None:
+    """This host's environment value ``raw`` for ``definition``, or None for its default.
 
-
-def _accepted_local_value(definition: HostSetting, raw: str | None) -> int | None:
-    """This host's environment value when ``definition`` accepts it, else None for the default."""
-    if raw is None:
-        return None
+    A clock or a checked count that is not usable stops the sandbox manager; any other setting
+    falls back to its default.
+    """
+    if definition.key in _LOCAL_CLOCKS:
+        seconds = float(raw)
+        if seconds <= 0:
+            raise ValueError(f"{definition.env} must be a positive number of seconds")
+        return seconds
+    if definition.key in _CHECKED_LOCAL_COUNTS:
+        value = int(raw)
+        if not definition.accepts(value):
+            raise ValueError(
+                f"{definition.env} must be between {definition.minimum} and {definition.maximum}"
+            )
+        return value
     try:
         value = int(raw)
     except ValueError:
         return None
     return value if definition.accepts(value) else None
+
+
+def _local_settings() -> dict[str, float]:
+    """This host's own value for each setting, until the first authenticated settings push."""
+    values: dict[str, float] = {
+        key: float(default) if key in _LOCAL_CLOCKS else default
+        for key, default in _DEFAULT_SETTINGS.items()
+    }
+    for key in SANDBOX_MANAGER_SETTING_KEYS:
+        definition = HOST_SETTINGS_BY_KEY[key]
+        raw = os.environ.get(definition.env)
+        value = _local_value(definition, raw) if raw else None
+        if value is not None:
+            values[key] = value
+    return values
 
 
 def _archive_parts(
@@ -280,44 +298,19 @@ def create_app(
     *,
     backend: SandboxBackend | None = None,
     token: str | None = None,
-    terminal_idle_ttl_s: float | None = None,
-    terminal_hard_ttl_s: float | None = None,
-    terminal_max_sessions: int | None = None,
     shared_session_supervisor: SharedChatSessionSupervisor | None = None,
     sandbox_archive_controller: SandboxArchiveController | None = None,
-    session_idle_timeout_s: float | None = None,
 ) -> FastAPI:
     """Create the internal sandbox manager app with injectable dependencies for tests."""
     sandbox = backend or build_backend_from_env(keep_network_helper=True)
     expected_token = (
         token if token is not None else os.environ.get("AGENT_SANDBOX_MANAGER_TOKEN", "")
     )
-    idle_ttl_s = (
-        terminal_idle_ttl_s
-        if terminal_idle_ttl_s is not None
-        else float(os.environ.get("AGENT_TERMINAL_IDLE_TTL_SECONDS", DEFAULT_TERMINAL_IDLE_TTL_S))
-    )
-    hard_ttl_s = (
-        terminal_hard_ttl_s
-        if terminal_hard_ttl_s is not None
-        else float(os.environ.get("AGENT_TERMINAL_HARD_TTL_SECONDS", DEFAULT_TERMINAL_HARD_TTL_S))
-    )
-    max_sessions = (
-        terminal_max_sessions
-        if terminal_max_sessions is not None
-        else int(os.environ.get("AGENT_TERMINAL_MAX_SESSIONS", DEFAULT_MAX_TERMINAL_SESSIONS))
-    )
-    if idle_ttl_s <= 0 or hard_ttl_s <= 0:
-        raise ValueError("terminal TTL values must be positive")
-    if not 1 <= max_sessions <= 4096:
-        raise ValueError("terminal global session limit must be between 1 and 4096")
-    chat_idle_timeout_s = (
-        session_idle_timeout_s
-        if session_idle_timeout_s is not None
-        else _chat_idle_timeout_from_env()
-    )
-    if chat_idle_timeout_s <= 0:
-        raise ValueError("chat sandbox idle timeout must be positive")
+    # Bootstrap values only: the first authenticated settings push replaces every one of them.
+    local_settings = _local_settings()
+    idle_ttl_s = local_settings["terminal_idle_ttl_s"]
+    hard_ttl_s = local_settings["terminal_hard_ttl_s"]
+    max_sessions = int(local_settings["terminal_max_sessions"])
     retained_manager = (
         ChatSandboxManager(sandbox) if isinstance(sandbox, ContainerBackend) else None
     )
@@ -329,7 +322,7 @@ def create_app(
     shared_supervisor = _shared_supervisor(
         shared_session_supervisor,
         retained_manager,
-        idle_timeout_s=chat_idle_timeout_s,
+        idle_timeout_s=local_settings["chat_idle_timeout_s"],
         archive_controller=archive_controller,
     )
     terminals = _TerminalManager(
@@ -337,19 +330,6 @@ def create_app(
         hard_ttl_s=hard_ttl_s,
         max_sessions=max_sessions,
     )
-    # Bootstrap values only: the first authenticated settings push replaces every one of them.
-    local_settings: dict[str, float] = {
-        **_DEFAULT_SETTINGS,
-        "terminal_idle_ttl_s": idle_ttl_s,
-        "terminal_hard_ttl_s": hard_ttl_s,
-        "terminal_max_sessions": max_sessions,
-        "chat_idle_timeout_s": chat_idle_timeout_s,
-    }
-    for key in SANDBOX_MANAGER_SETTING_KEYS - _ARGUMENT_SETTINGS:
-        definition = HOST_SETTINGS_BY_KEY[key]
-        value = _accepted_local_value(definition, os.environ.get(definition.env))
-        if value is not None:
-            local_settings[key] = value
     context = ManagerContext(
         supervisor=shared_supervisor,
         supervisor_start=SupervisorStart(shared_supervisor),

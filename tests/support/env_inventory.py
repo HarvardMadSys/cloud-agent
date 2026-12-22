@@ -838,12 +838,9 @@ HOST_BOOTSTRAP_READS: dict[tuple[str, str], str] = {
         "AGENT_LEASE_TTL as the --lease-ttl default, the claim lease until a settings "
         "answer replaces it"
     ),
-    ("apps/backend/cloud_agent_host/sandbox_manager.py", "_chat_idle_timeout_from_env"): (
-        "the sandbox manager's idle clock until the runner pushes settings"
-    ),
-    ("apps/backend/cloud_agent_host/sandbox_manager.py", "create_app"): (
-        "terminal and workspace limits as local bootstrap values; the first authenticated "
-        "settings push replaces all of them"
+    ("apps/backend/cloud_agent_host/sandbox_manager.py", "_local_settings"): (
+        "the sandbox manager's clocks, terminal and workspace limits as local bootstrap "
+        "values; the first authenticated settings push replaces all of them"
     ),
 }
 
@@ -854,7 +851,7 @@ REGISTRY_READS: dict[tuple[str, str], Literal["HOST_SETTINGS"]] = {
         "apps/backend/cloud_agent_host/service/local_settings.py",
         "sandbox_resource_setting",
     ): "HOST_SETTINGS",
-    ("apps/backend/cloud_agent_host/sandbox_manager.py", "create_app"): "HOST_SETTINGS",
+    ("apps/backend/cloud_agent_host/sandbox_manager.py", "_local_settings"): "HOST_SETTINGS",
 }
 
 #: Backend code that hands its whole environment to a child process, by
