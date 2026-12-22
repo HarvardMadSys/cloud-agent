@@ -72,7 +72,7 @@ test.describe('changes too large to read, on a laptop screen', () => {
     const files = page.getByRole('tab', { name: /^Files$/ });
     await expect(files).toBeFocused();
     await expect(files).toHaveAttribute('aria-selected', 'true');
-    await page.getByRole('tab', { name: /^Changes\s*2464$/ }).click();
+    await page.getByRole('tab', { name: /^Changes\s*2,464$/ }).click();
     await expect(page.getByRole('button', { name: 'logs/run-0000.log' })).toBeVisible();
   });
 });

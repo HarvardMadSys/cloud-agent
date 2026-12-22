@@ -8,6 +8,7 @@ import { toDiffFileDetails } from '../adapt/diff';
 import type { AgentDiffFile, AgentJob } from '../types';
 import { ChangedFilePreview } from '../workspace/ChangedFilePreview';
 import { DiffFileFacts } from '../workspace/DiffFileFacts';
+import { useChangeCount } from '../workspace/changeCount';
 import { diffDisplay } from '../workspace/diffDisplay';
 import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
 import { loadWorkspaceGit } from '../workspace/workspaceGitCache';
@@ -258,9 +259,7 @@ export function GitPanel({
   );
 
   const read = { live, loading, failure: error };
-  const changedFiles = t(files.length === 1 ? 'gitPanel.files.one' : 'gitPanel.files.other', {
-    count: files.length,
-  });
+  const changedFiles = useChangeCount(files.length).title;
 
   return (
     <div className="agent-git-workspace min-w-0 space-y-4" aria-label={t('gitPanel.region')}>

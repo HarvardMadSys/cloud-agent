@@ -155,13 +155,13 @@ describe('CommandExecutions', () => {
     expect(within(section).getByText('settled executions')).toBeInTheDocument();
     expect(within(section).getByText('cumulative duration')).toBeInTheDocument();
     expect(within(section).getByText('1 · 50%')).toBeInTheDocument();
-    expect(within(section).getByText('14s')).toBeInTheDocument();
+    expect(within(section).getByText('13.7s')).toBeInTheDocument();
     expect(within(section).getAllByText('—').length).toBeGreaterThan(0);
     // The failure rate's denominator is a tooltip on the Failed value, not a
     // paragraph, and running executions stay out of it.
     expect(within(section).getByTitle(/failed ÷ settled/)).toBeInTheDocument();
     expect(within(section).getByText(/Running/)).toBeInTheDocument();
-    expect(within(section).getAllByText('13s').length).toBeGreaterThan(0);
+    expect(within(section).getAllByText('12.5s').length).toBeGreaterThan(0);
     expect(within(section).getByTitle('Filter the list to pytest')).toBeInTheDocument();
     expect(within(section).getByText('67%')).toBeInTheDocument();
     const filters = screen.getByRole('group', { name: 'Show one kind of execution' });
