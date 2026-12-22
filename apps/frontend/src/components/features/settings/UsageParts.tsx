@@ -96,9 +96,9 @@ export const MORE_ROW =
 /** A list row that takes focus by script only: see `useFocusAdded`. */
 export const LIST_ROW = 'ui-focus-ring -outline-offset-2 bg-surface px-4 py-3';
 
-export const SEGMENTED = 'inline-flex flex-wrap rounded-[10px] bg-surface-hover p-0.5';
+export const SEGMENTED = 'inline-flex rounded-[10px] bg-surface-hover p-0.5';
 export function segmentClass(selected: boolean): string {
-  return `ui-focus-ring min-h-7 rounded-lg px-2.5 text-[13px] font-medium transition-colors motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11 ${
+  return `ui-focus-ring min-h-7 whitespace-nowrap rounded-lg px-2.5 text-[13px] font-medium transition-colors motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11 ${
     selected ? 'bg-surface text-foreground shadow-xs' : 'text-muted hover:text-foreground'
   }`;
 }
