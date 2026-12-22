@@ -13,7 +13,6 @@ admission seam and holds no routing of its own.
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING, Protocol
 
 from cloud_agent.application.model_connections import (
@@ -32,8 +31,8 @@ from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING
 from cloud_agent.domain.requests import request_fingerprint
 from cloud_agent.domain.ssh_servers import SshServerUnavailable
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.binding_aliases import binding_aliases
-from cloud_agent.mcp.models import ALIAS_PATTERN, ToolPolicy
+from cloud_agent.mcp.binding_aliases import binding_aliases, default_alias
+from cloud_agent.mcp.models import ToolPolicy
 from cloud_agent.mcp.registry import resolve_connection
 from cloud_agent.schemas import (
     BASE_REF_METADATA_KEY,
@@ -284,27 +283,13 @@ async def _resolve_mcp_bindings(
                 "prompt_rules": other_rules["prompts"],
             }
         )
-        aliases.append((connection_id, getattr(entry, "alias", None), _binding_alias(row)))
+        aliases.append((connection_id, getattr(entry, "alias", None), default_alias(row)))
     try:
         for binding, alias in zip(prepared, binding_aliases(aliases), strict=True):
             binding["alias"] = alias
     except ValueError as exc:
         raise Refused("invalid", "invalid_request", str(exc)) from exc
     return prepared
-
-
-def _binding_alias(row: dict[str, Any]) -> str:
-    """A stable, displayable prefix for one connection's tool names.
-
-    Derived from the template when there is one, and from the connection id
-    otherwise. Never from the label: a label is free text the owner can edit,
-    and an alias that changed under a rename would look to a running session
-    like its tools had disappeared.
-    """
-    template = str(row.get("template") or "").strip()
-    if template and re.fullmatch(ALIAS_PATTERN, template):
-        return template
-    return f"mcp{row['id']}"
 
 
 def require_registered_runtime(runtime: str) -> None:
