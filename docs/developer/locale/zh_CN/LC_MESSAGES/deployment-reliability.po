@@ -769,3 +769,122 @@ msgstr ""
 "`agent_github_relay_pull_request_recorded`。GitHub 自己的拒绝，比如分支保护、推送保护或缺少 "
 "App 权限，只会出现在对话记录中。见 [GitHub 中继](operations.md#the-github-relay)。"
 
+#: ../developer/deployment-reliability.md:209
+msgid "Sample dashboard and alerts"
+msgstr "示例仪表板和告警"
+
+#: ../developer/deployment-reliability.md:211
+msgid ""
+"`deploy/monitoring/` holds two samples for the control plane's Prometheus"
+" metrics. Copy them and adapt the copies; no deployment script loads "
+"them, and Compose starts no Prometheus or Grafana."
+msgstr ""
+"`deploy/monitoring/` 里有两个示例文件，用于控制平面的 Prometheus "
+"指标。请复制一份，再按自己的部署修改。部署脚本不会加载它们，Compose 也不会启动 Prometheus 或 Grafana。"
+
+#: ../developer/deployment-reliability.md
+msgid "File"
+msgstr "文件"
+
+#: ../developer/deployment-reliability.md
+msgid "Use"
+msgstr "用法"
+
+#: ../developer/deployment-reliability.md
+msgid "[`prometheus-alerts.yml`](../../deploy/monitoring/prometheus-alerts.yml)"
+msgstr "[`prometheus-alerts.yml`](../../deploy/monitoring/prometheus-alerts.yml)"
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"List it under `rule_files` in your Prometheus configuration. A comment "
+"above each rule explains its limits."
+msgstr "在 Prometheus 配置的 `rule_files` 中列出它。每条规则上方的注释解释了阈值的由来。"
+
+#: ../developer/deployment-reliability.md
+msgid "[`grafana-dashboard.json`](../../deploy/monitoring/grafana-dashboard.json)"
+msgstr "[`grafana-dashboard.json`](../../deploy/monitoring/grafana-dashboard.json)"
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"Import it in Grafana, then pick your Prometheus data source and the two "
+"scrape jobs at the top."
+msgstr "在 Grafana 中导入它，然后在页面顶部选择你的 Prometheus 数据源和两个抓取任务。"
+
+#: ../developer/deployment-reliability.md:220
+msgid "The rules expect these names for the scrape jobs:"
+msgstr "规则要求抓取任务使用以下名称："
+
+#: ../developer/deployment-reliability.md:222
+msgid "`cloud-agent` scrapes the control plane's metrics endpoint."
+msgstr "`cloud-agent` 抓取控制平面的指标端点。"
+
+#: ../developer/deployment-reliability.md:223
+msgid ""
+"`cloud-agent-node` scrapes the standard [node "
+"exporter](https://github.com/prometheus/node_exporter) on every host and "
+"on the database machine. The disk alerts and the disk panel need it. Keep"
+" its port private too."
+msgstr ""
+"`cloud-agent-node` 抓取标准的 [node "
+"exporter](https://github.com/prometheus/node_exporter)，每台主机和数据库所在的机器都要运行它。磁盘告警和磁盘面板依赖这些数据。它的端口同样不要公开。"
+
+#: ../developer/deployment-reliability.md:228
+msgid "Before you rely on the alerts:"
+msgstr "正式使用这些告警之前："
+
+#: ../developer/deployment-reliability.md:230
+msgid "Run `promtool check rules prometheus-alerts.yml` after each edit."
+msgstr "每次修改后运行 `promtool check rules prometheus-alerts.yml`。"
+
+#: ../developer/deployment-reliability.md:231
+msgid ""
+"Route the `severity` label, `critical` or `warning`, to your own "
+"receivers in Alertmanager. The sample names none."
+msgstr ""
+"在 Alertmanager 中按 `severity` 标签（`critical` 或 "
+"`warning`）把告警发给你自己的接收方。示例没有指定任何接收方。"
+
+#: ../developer/deployment-reliability.md:233
+msgid ""
+"Watch your normal load for a week, then adjust the limits. The API error "
+"alerts need at least ten failures in ten minutes, for host requests on "
+"one route, and the slow API alert needs at least 100 requests in 15 "
+"minutes, so a very quiet deployment may never reach them. The database "
+"pool alert needs at least 100 uses of a connection in ten minutes, and "
+"background work counts."
+msgstr ""
+"先观察一周的正常负载，再调整阈值。API 错误告警要求十分钟内至少失败十次（来自主机的请求按单条路由计算），API 变慢告警要求 15 分钟内至少有 100 "
+"个请求，所以使用量很小的部署可能永远达不到这些条件。数据库连接池告警要求十分钟内至少取用 100 次连接，后台工作取用的也算在内。"
+
+#: ../developer/deployment-reliability.md:238
+msgid ""
+"Keep a check that runs on another machine. Prometheus cannot report that "
+"its own machine is down."
+msgstr "在另一台机器上保留一项检查。Prometheus 所在的机器停机时，它自己无法报告。"
+
+#: ../developer/deployment-reliability.md:241
+msgid ""
+"`CloudAgentHostSlotsFull` counts the free slots of a draining host, which"
+" takes no new turns, so it can stay silent while one drains. "
+"`CloudAgentQueuedTurnTooOld` still reports the turns that wait."
+msgstr ""
+"`CloudAgentHostSlotsFull` "
+"会把正在排空的主机上的空闲槽位也算进去，而这样的主机不接新的轮次，所以排空期间这条告警可能不会触发。仍在等待的轮次由 "
+"`CloudAgentQueuedTurnTooOld` 报告。"
+
+#: ../developer/deployment-reliability.md:245
+msgid ""
+"The API error alerts do not count the errors that a route already had "
+"when its first error was scraped, so a single short burst can go "
+"unreported. Errors that continue are counted."
+msgstr ""
+"某条路由的第一个错误被抓取到时，它此前已有的错误不会计入 API 错误告警，所以一次短暂的突发错误可能不会触发告警。持续出现的错误会计入。"
+
+#: ../developer/deployment-reliability.md:249
+msgid ""
+"The background loop alerts and panels stay empty until the API exports "
+"`cloud_agent_background_loop_up` and "
+"`cloud_agent_background_loop_restarts_total`."
+msgstr ""
+"在 API 导出 `cloud_agent_background_loop_up` 和 `cloud_agent_background_loop_restarts_total` 之前，后台循环的告警和面板都没有数据。"
+

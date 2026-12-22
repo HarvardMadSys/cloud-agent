@@ -323,3 +323,47 @@ the conversation and job, and each pull request it records as
 `agent_github_relay_pull_request_recorded`. A refusal from GitHub itself, such
 as branch protection, push protection or a missing App permission, appears only
 in the transcript. See [the GitHub relay](operations.md#the-github-relay).
+
+## Sample dashboard and alerts
+
+`deploy/monitoring/` holds two samples for the control plane's Prometheus
+metrics. Copy them and adapt the copies; no deployment script loads them, and
+Compose starts no Prometheus or Grafana.
+
+| File | Use |
+| --- | --- |
+| [`prometheus-alerts.yml`](../../deploy/monitoring/prometheus-alerts.yml) | List it under `rule_files` in your Prometheus configuration. A comment above each rule explains its limits. |
+| [`grafana-dashboard.json`](../../deploy/monitoring/grafana-dashboard.json) | Import it in Grafana, then pick your Prometheus data source and the two scrape jobs at the top. |
+
+The rules expect these names for the scrape jobs:
+
+- `cloud-agent` scrapes the control plane's metrics endpoint.
+- `cloud-agent-node` scrapes the standard
+  [node exporter](https://github.com/prometheus/node_exporter) on every host and
+  on the database machine. The disk alerts and the disk panel need it. Keep its
+  port private too.
+
+Before you rely on the alerts:
+
+1. Run `promtool check rules prometheus-alerts.yml` after each edit.
+2. Route the `severity` label, `critical` or `warning`, to your own receivers in
+   Alertmanager. The sample names none.
+3. Watch your normal load for a week, then adjust the limits. The API error
+   alerts need at least ten failures in ten minutes, for host requests on one
+   route, and the slow API alert needs at least 100 requests in 15 minutes, so a
+   very quiet deployment may never reach them. The database pool alert needs at
+   least 100 uses of a connection in ten minutes, and background work counts.
+4. Keep a check that runs on another machine. Prometheus cannot report that its
+   own machine is down.
+
+`CloudAgentHostSlotsFull` counts the free slots of a draining host, which takes
+no new turns, so it can stay silent while one drains.
+`CloudAgentQueuedTurnTooOld` still reports the turns that wait.
+
+The API error alerts do not count the errors that a route already had when its
+first error was scraped, so a single short burst can go unreported. Errors that
+continue are counted.
+
+The background loop alerts and panels stay empty until the API exports
+`cloud_agent_background_loop_up` and
+`cloud_agent_background_loop_restarts_total`.

@@ -1,0 +1,211 @@
+# Sample Prometheus alert rules for Cloud Agent. Copy this file and adapt it.
+# How to load it: docs/developer/deployment-reliability.md, "Sample dashboard and alerts".
+#
+# The rules expect two scrape jobs:
+#   cloud-agent       the control plane's metrics endpoint
+#   cloud-agent-node  the standard node exporter on every host and on the database machine
+#
+# They name no receiver: route on `severity` in your own Alertmanager. Both
+# values are samples: `critical` for "users are affected now", `warning` for
+# "look at this today". The comment above each rule explains its numbers.
+groups:
+  - name: cloud-agent-metrics
+    rules:
+      # Down for half of the last 10 minutes: one restart is shorter, and an API that keeps crashing still counts when a
+      # scrape succeeds now and then. `absent_over_time` covers a target that was never configured. 2 minutes let a new
+      # target answer its first scrapes.
+      - alert: CloudAgentMetricsDown
+        expr: avg_over_time(up{job="cloud-agent"}[10m]) < 0.5 or absent_over_time(up{job="cloud-agent"}[10m])
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Prometheus cannot read the control plane's metrics
+          description: >-
+            The alerts on turns, hosts' slots, the API, the database pool and background
+            loops cannot be trusted until this is fixed. Check that the control plane is
+            running, that it does not keep restarting, and that Prometheus can reach its
+            metrics port.
+
+      # The endpoint omits the queue and host values when it cannot read the database; 10 minutes ignores a brief outage.
+      - alert: CloudAgentQueueMetricsMissing
+        expr: up{job="cloud-agent"} == 1 unless on (job, instance) cloud_agent_queued_turns
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: The control plane answers scrapes without queue values
+          description: >-
+            The queue and host alerts cannot fire. The control plane probably cannot read
+            its database: check the database and the control plane's log.
+
+      # Disk alerts are silent without the exporter; 15 minutes outlasts a machine reboot.
+      - alert: CloudAgentNodeExporterDown
+        expr: up{job="cloud-agent-node"} == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: No machine metrics from {{ $labels.instance }}
+          description: >-
+            The machine or its node exporter is down, so its disk space is not watched.
+            Remove the target if the machine was retired.
+
+  - name: cloud-agent-turns
+    rules:
+      # 10 minutes is far beyond a normal start; 2 more minutes ignore a single late reading.
+      - alert: CloudAgentQueuedTurnTooOld
+        expr: max by (job) (cloud_agent_oldest_queued_turn_age_seconds) > 600
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: A turn has been queued for {{ $value | humanizeDuration }}
+          description: >-
+            Users are waiting. If every host slot is in use, add capacity or wait. If slots
+            are free, check that hosts are online and can take the turn.
+
+      # Full hosts are normal for a while, so this waits 30 minutes; one slot freed for a single evaluation resets it.
+      - alert: CloudAgentHostSlotsFull
+        expr: |
+          sum by (job) (
+            clamp_min(
+              max by (job, host) (cloud_agent_host_slots_total)
+              - max by (job, host) (cloud_agent_host_slots_used),
+              0
+            )
+          ) == 0
+          and sum by (job) (max by (job, host) (cloud_agent_host_slots_total)) > 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: Every host slot has been in use for 30 minutes
+          description: >-
+            New turns wait until a running one ends. If this happens often, add a host or
+            raise the slots of one with spare memory and CPU.
+
+  - name: cloud-agent-api
+    rules:
+      # More than 5% failing, and at least 10 failures in 10 minutes, so a few errors on a quiet deployment do not alert.
+      # Requests from hosts have their own rule: their steady polling would hide errors that users see.
+      # Both rules miss the errors a route and method had before the first scrape that shows any: the counter first
+      # appears with them already in it, and `increase` counts from there. Errors that go on are counted.
+      - alert: CloudAgentApiErrors
+        expr: |
+          sum by (job) (rate(cloud_agent_http_requests_total{status_class="5xx", route!~"/v1/agent/(worker|hosts?)/.*|/healthz|/readyz"}[10m]))
+          / sum by (job) (rate(cloud_agent_http_requests_total{route!~"/v1/agent/(worker|hosts?)/.*|/healthz|/readyz"}[10m]))
+          > 0.05
+          and sum by (job) (increase(cloud_agent_http_requests_total{status_class="5xx", route!~"/v1/agent/(worker|hosts?)/.*|/healthz|/readyz"}[10m])) >= 10
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of API requests fail with a 5xx status"
+          description: >-
+            The dashboard shows which routes fail. The control plane's log has the error of
+            each request.
+
+      # The same numbers, but for each route by itself: hosts poll some routes all the time, which would hide another
+      # one that always fails. When these fail, turns stop starting or lose their results.
+      - alert: CloudAgentHostApiErrors
+        expr: |
+          sum by (job, method, route) (rate(cloud_agent_http_requests_total{status_class="5xx", route=~"/v1/agent/(worker|hosts?)/.*"}[10m]))
+          / sum by (job, method, route) (rate(cloud_agent_http_requests_total{route=~"/v1/agent/(worker|hosts?)/.*"}[10m]))
+          > 0.05
+          and sum by (job, method, route) (increase(cloud_agent_http_requests_total{status_class="5xx", route=~"/v1/agent/(worker|hosts?)/.*"}[10m])) >= 10
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of host requests to {{ $labels.route }} fail with a 5xx status"
+          description: >-
+            Hosts cannot reliably claim turns or report their progress. The control plane's
+            log has the error of each request.
+
+      # 5% of requests over 2.5 seconds is slow enough to notice; needing 100 requests means at least 5 slow ones.
+      # Requests from hosts are left out: some wait for work on purpose, and some carry large uploads.
+      - alert: CloudAgentApiSlow
+        expr: |
+          histogram_quantile(0.95, sum by (job, le) (rate(cloud_agent_http_request_duration_seconds_bucket{route!~"/v1/agent/(worker|hosts?)/.*|/healthz|/readyz"}[15m]))) > 2.5
+          and sum by (job) (increase(cloud_agent_http_request_duration_seconds_count{route!~"/v1/agent/(worker|hosts?)/.*|/healthz|/readyz"}[15m])) >= 100
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: The slowest 5% of API requests take over {{ $value | humanizeDuration }}
+          description: >-
+            Check whether the database pool is also waiting, and which routes are slow on the
+            dashboard.
+
+      # A free connection takes about a millisecond, so 5% waiting over 0.1 seconds means the pool runs out; at least 100 waits avoid judging a few.
+      - alert: CloudAgentDatabasePoolWaiting
+        expr: |
+          histogram_quantile(0.95, sum by (job, le) (rate(cloud_agent_db_pool_acquire_wait_seconds_bucket[10m]))) > 0.1
+          and sum by (job) (increase(cloud_agent_db_pool_acquire_wait_seconds_count[10m])) >= 100
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: The slowest 5% of waits for a database connection take over {{ $value | humanizeDuration }}
+          description: >-
+            Every pooled connection is often in use. Look for slow queries and a slow
+            database disk before making the pool larger.
+
+  - name: cloud-agent-background-loops
+    rules:
+      # A crashed loop is started again within about a minute, so 5 minutes means it stopped for good.
+      - alert: CloudAgentBackgroundLoopDown
+        expr: cloud_agent_background_loop_up == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: The background loop {{ $labels.loop }} is not running
+          description: >-
+            Its work has stopped. Find why it ended in the control plane's log, then restart
+            the control plane.
+
+      # One crash can be chance; about 3 restarts in an hour means the cause is still there.
+      - alert: CloudAgentBackgroundLoopRestarting
+        expr: increase(cloud_agent_background_loop_restarts_total[1h]) > 2.5
+        labels:
+          severity: warning
+        annotations:
+          summary: The background loop {{ $labels.loop }} keeps crashing
+          description: >-
+            It restarted about {{ $value | humanize }} times in the last hour. The control
+            plane's log has the traceback of each crash.
+
+  - name: cloud-agent-disks
+    rules:
+      # 10% leaves time to clean up on most disks; 15 minutes ignores a build that frees its space again.
+      - alert: CloudAgentDiskSpaceLow
+        expr: |
+          node_filesystem_avail_bytes{job="cloud-agent-node", fstype!~"tmpfs|ramfs|overlay|squashfs|iso9660|vfat|nfs.*|fuse.*"}
+          / node_filesystem_size_bytes{job="cloud-agent-node", fstype!~"tmpfs|ramfs|overlay|squashfs|iso9660|vfat|nfs.*|fuse.*"}
+          < 0.10
+          and node_filesystem_readonly{job="cloud-agent-node"} == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} has {{ $value | humanizePercentage }} free on {{ $labels.mountpoint }}"
+          description: >-
+            Free space or enlarge the disk. A full disk stops the database or the host's
+            sandboxes.
+
+      # At 5% a database or an image build can fill the disk within the hour, so this waits only 5 minutes.
+      - alert: CloudAgentDiskSpaceCritical
+        expr: |
+          node_filesystem_avail_bytes{job="cloud-agent-node", fstype!~"tmpfs|ramfs|overlay|squashfs|iso9660|vfat|nfs.*|fuse.*"}
+          / node_filesystem_size_bytes{job="cloud-agent-node", fstype!~"tmpfs|ramfs|overlay|squashfs|iso9660|vfat|nfs.*|fuse.*"}
+          < 0.05
+          and node_filesystem_readonly{job="cloud-agent-node"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }} has only {{ $value | humanizePercentage }} free on {{ $labels.mountpoint }}"
+          description: >-
+            Free space now. A full disk stops the database or the host's sandboxes.
