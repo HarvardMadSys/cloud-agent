@@ -240,7 +240,7 @@ export function ActivityWindow({
 }) {
   const t = useT();
   const tasks = overview.taskActivity?.tasks ?? [];
-  if (kind === 'todos' ? tasks.length === 0 : overview.subagents.length === 0) return null;
+  if (kind === 'subagents' && overview.subagents.length === 0) return null;
 
   const name = t(`activityWindow.name.${kind}`);
   const listTitle = t(kind === 'todos' ? 'activityWindow.tasks' : 'activityWindow.subagents');
@@ -298,7 +298,11 @@ export function ActivityWindow({
           </button>
         </div>
       </header>
-      {kind === 'todos' ? <TodoProgress tasks={tasks} /> : <div className="mx-4 h-px bg-border" />}
+      {kind === 'todos' && tasks.length > 0 ? (
+        <TodoProgress tasks={tasks} />
+      ) : (
+        <div className="mx-4 h-px bg-border" />
+      )}
       <div
         role="region"
         aria-label={t('activityWindow.details', { title: listTitle })}
@@ -312,11 +316,17 @@ export function ActivityWindow({
                 {overview.taskActivity.explanation}
               </p>
             ) : null}
-            <ul className="space-y-px">
-              {tasks.map((task, index) => (
-                <TodoRow key={`${task.id ?? index}:${index}`} task={task} />
-              ))}
-            </ul>
+            {tasks.length === 0 ? (
+              <p className="px-3 pb-1.5 pt-1 text-[13px] leading-5 text-secondary">
+                {t('activityWindow.noTodos')}
+              </p>
+            ) : (
+              <ul className="space-y-px">
+                {tasks.map((task, index) => (
+                  <TodoRow key={`${task.id ?? index}:${index}`} task={task} />
+                ))}
+              </ul>
+            )}
           </div>
         ) : (
           <ul className="space-y-3 p-4">

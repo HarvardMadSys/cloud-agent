@@ -48,4 +48,38 @@ describe('ActivityWindow', () => {
     expect(screen.getByText('reviewer')).toHaveClass('text-foreground');
     expect(screen.getByText('Blocked by')).toHaveClass('text-muted');
   });
+
+  it('says a turn without to-dos has none, in the secondary ink, with no list', () => {
+    render(
+      <ActivityWindow
+        kind="todos"
+        overview={{ subagents: [] }}
+        turnNo={2}
+        attemptNo={1}
+        onClose={() => {}}
+        onOpenSubagent={() => {}}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('To-dos');
+    expect(screen.getByText('The agent has not listed any to-dos in this run.')).toHaveClass(
+      'text-secondary',
+    );
+    expect(screen.getByText('0 of 0')).toBeInTheDocument();
+    expect(screen.queryByRole('listitem')).toBeNull();
+  });
+
+  it('shows nothing for a turn without subagents', () => {
+    const { container } = render(
+      <ActivityWindow
+        kind="subagents"
+        overview={{ subagents: [] }}
+        turnNo={2}
+        attemptNo={1}
+        onClose={() => {}}
+        onOpenSubagent={() => {}}
+      />,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
 });

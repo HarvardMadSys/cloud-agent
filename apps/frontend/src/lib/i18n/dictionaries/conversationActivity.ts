@@ -66,6 +66,7 @@ export const conversationActivityEn = {
   'activityWindow.details': '{title} details',
   'activityWindow.tasks': 'To-dos',
   'activityWindow.subagents': 'Subagents',
+  'activityWindow.noTodos': 'The agent has not listed any to-dos in this run.',
   'activityWindow.current': 'Current',
   // Starts with `subagent.switch`, the words the transcript's switch shows.
   'activityWindow.switch': 'Switch to subagent: {title}',

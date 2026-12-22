@@ -54,6 +54,7 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'activityWindow.details': '{title}详情',
   'activityWindow.tasks': '待办',
   'activityWindow.subagents': '子 Agent',
+  'activityWindow.noTodos': '智能体在这次运行中还没有列出待办事项。',
   'activityWindow.current': '当前',
   'activityWindow.switch': '切换到子 Agent：{title}',
   'activityWindow.switchTitle': '切换到此子 Agent',

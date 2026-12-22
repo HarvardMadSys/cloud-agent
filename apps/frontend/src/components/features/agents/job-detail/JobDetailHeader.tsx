@@ -86,6 +86,7 @@ export function JobDetailHeader({
   activity: Pick<
     ActivityPaneState,
     | 'hasTodos'
+    | 'todosShown'
     | 'hasSubagents'
     | 'todosDone'
     | 'todosTotal'
@@ -165,20 +166,10 @@ export function JobDetailHeader({
           {/* Every control keeps its place as the tab and the run change
               (`HeaderControls`). */}
           <div className="ml-auto flex max-w-full flex-wrap items-center gap-1">
-            {/* The to-dos' and subagents' toggles, which only Chat has, lead
-                the row: a narrow header keeps no place for them, and the
-                controls after them stay put when they come. */}
-            <TodosSlot shown={activity.hasTodos}>
-              <ActivityToggle
-                kind="todos"
-                open={activity.shownKind === 'todos'}
-                onToggle={() => activity.toggleActivity('todos')}
-                toggleRef={activityToggleRef}
-                count={`${activity.todosDone}/${activity.todosTotal}`}
-              />
-            </TodosSlot>
-            {/* In a wide window the subagents have a pane of their own beside
-                Chat, and elsewhere a list in the to-dos' window. */}
+            {/* The two controls that come and go lead the row, so a kept place
+                with nothing in it is at the row's start, not between two
+                controls. In a wide window the subagents have a pane of their
+                own beside Chat, and elsewhere a list in the to-dos' window. */}
             <SubagentsSlot shown={subagentPane.count > 0 || activity.hasSubagents}>
               {panels.wideLayout ? (
                 <SubagentPaneToggle
@@ -195,12 +186,23 @@ export function JobDetailHeader({
                 />
               )}
             </SubagentsSlot>
-            {/* Chat's own control. Its place stays on the other tabs. */}
+            <StopSlot live={isLiveRunState(run)} stopping={stopping} onStop={onStop} />
+            {/* Chat's own controls. Their places stay on the other tabs. A
+                header below 42rem draws the to-dos' toggle before Stop
+                (`globals.css`). */}
+            <TodosSlot shown={activity.todosShown} empty={!activity.hasTodos}>
+              <ActivityToggle
+                kind="todos"
+                open={activity.shownKind === 'todos'}
+                onToggle={() => activity.toggleActivity('todos')}
+                toggleRef={activityToggleRef}
+                count={`${activity.todosDone}/${activity.todosTotal}`}
+              />
+            </TodosSlot>
             <HeaderSlot shown={tab === 'chat'}>
               <TranscriptPresentationControl value={presentation} onChange={onPresentationChange} />
             </HeaderSlot>
             <ChangesSlot count={job.diffFiles.length} onOpen={() => openWorkspace('git')} />
-            <StopSlot live={isLiveRunState(run)} stopping={stopping} onStop={onStop} />
             <WorkspaceToggle
               workspaceOpen={workspaceOpen}
               toggleWorkspace={toggleWorkspace}
