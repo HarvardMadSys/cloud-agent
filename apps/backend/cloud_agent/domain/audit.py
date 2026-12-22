@@ -9,10 +9,10 @@ than a convention every writer has to repeat. The Audit log's filters, its
 sentences and its outcome all read the same entry.
 
 Who acted is not declared here. ``actor_id`` has one shape for every writer
-(``admin:<account id>``, ``self:<account id>``, ``admin-token``, a worker's
-name), and the database derives the kind from it in the generated column
-``actor_type``, so every row is classified by one rule, whichever control
-plane wrote it.
+(``admin:<account id>``, ``self:<account id>``, ``token:<token id>``,
+``admin-token``, a worker's name), and the database derives the kind from it in
+the generated column ``actor_type``, so every row is classified by one rule,
+whichever control plane wrote it.
 
 Operators read the trail as "Reading a task's recorded events" in
 ``docs/developer/operations.md`` describes.
@@ -27,16 +27,21 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from typing import Any
 
-#: Who can act. ``admin`` is an administrator's session, ``user`` an account
-#: acting on itself and ``anonymous`` a request with no account (sign-up, a
-#: password reset); ``break_glass`` is access that belongs to no account — the
-#: shared ``ADMIN_TOKEN``, first-run setup, the bootstrap command; ``service``
-#: a named automation; ``system`` the control plane acting on its own policy.
-ActorType = Literal["admin", "break_glass", "service", "system", "user", "anonymous"]
+#: Who can act. ``admin`` is an administrator's session, ``named_token`` a
+#: named admin token, which an administrator owns, ``user`` an account acting
+#: on itself and ``anonymous`` a request with no account (sign-up, a password
+#: reset); ``break_glass`` is access that belongs to no account — the shared
+#: ``ADMIN_TOKEN``, first-run setup, the bootstrap command; ``service`` a named
+#: automation; ``system`` the control plane acting on its own policy.
+ActorType = Literal["admin", "named_token", "break_glass", "service", "system", "user", "anonymous"]
 
-#: The actors the Audit log shows unless asked for everything: people. A use
-#: of break-glass access is always worth a look, so it is never hidden.
-PEOPLE: tuple[ActorType, ...] = ("admin", "break_glass")
+#: The actors the Audit log shows unless asked for everything: people, and the
+#: admin tokens they own. A use of break-glass access is always worth a look,
+#: so it is never hidden.
+PEOPLE: tuple[ActorType, ...] = ("admin", "named_token", "break_glass")
+
+#: The prefix of a named admin token's actor: ``token:<token id>``.
+NAMED_TOKEN_ACTOR = "token:"
 
 AuditCategory = Literal[
     "accounts",
@@ -46,6 +51,7 @@ AuditCategory = Literal[
     "measurements",
     "sensitive_access",
     "access_control",
+    "admin_access",
 ]
 
 #: ``change`` altered the platform or someone else's account or data;
@@ -233,6 +239,17 @@ _DECLARED: tuple[AuditAction, ...] = (
     _sandbox("stop"),
     _sandbox("delete.requested", correlated=True),
     _sandbox("delete.retry_resumed", correlated=True),
+    # Admin access: named admin tokens, and uses of the shared ADMIN_TOKEN,
+    # one row per source address per hour (domain.admin_tokens).
+    AuditAction("agent.admin_token.create", "admin_access", "admin_token", "token_id"),
+    AuditAction("agent.admin_token.revoke", "admin_access", "admin_token", "token_id"),
+    AuditAction(
+        "agent.admin_token.shared_use",
+        "admin_access",
+        "admin_token",
+        fixed_target="shared",
+        kind="access",
+    ),
     # Measurements.
     AuditAction("agent.profiling.start", "measurements", "measurement", fixed_target="operations"),
     AuditAction("agent.profiling.stop", "measurements", "measurement", fixed_target="operations"),
@@ -339,6 +356,13 @@ def actor_account_id(actor_id: str | None) -> str | None:
     return None
 
 
+def actor_token_id(actor_id: str | None) -> str | None:
+    """The named admin token behind a ``token:`` actor; ``None`` for any other."""
+    if actor_id and actor_id.startswith(NAMED_TOKEN_ACTOR):
+        return actor_id[len(NAMED_TOKEN_ACTOR) :] or None
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class Attribution:
     """What a row acted on and what came of it, as stored beside its details."""
@@ -410,6 +434,7 @@ def attribute(
 __all__ = [
     "ACTIONS",
     "ALL",
+    "NAMED_TOKEN_ACTOR",
     "PEOPLE",
     "SENSITIVE_ACTIONS",
     "ActorType",
@@ -421,6 +446,7 @@ __all__ = [
     "Outcome",
     "actions_in",
     "actor_account_id",
+    "actor_token_id",
     "attribute",
     "audit_action",
     "outcome_of",

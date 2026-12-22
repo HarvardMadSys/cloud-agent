@@ -296,10 +296,19 @@ describe('describeActor', () => {
       actor_type: 'break_glass',
       actor_account_id: null,
     });
-    expect(describeActor(token, 'u-1')).toMatchObject({ label: 'Admin token', tone: 'alert' });
+    expect(describeActor(token, 'u-1')).toMatchObject({
+      label: 'Shared recovery token',
+      warning: 'No person attached',
+      tone: 'alert',
+    });
     expect(describeActor({ ...token, actor_id: 'operator:realtmxi' }, 'u-1').label).toBe(
       'Operator realtmxi',
     );
+    expect(describeActor({ ...token, actor_id: 'first-run-setup' }, 'u-1')).toEqual({
+      label: 'First-run setup',
+      title: 'Access that belongs to no account',
+      tone: 'alert',
+    });
     expect(
       describeActor(
         { ...token, actor_id: 'service:deploy-pipeline', actor_type: 'service' },
@@ -315,6 +324,80 @@ describe('describeActor', () => {
     expect(
       describeActor({ ...token, actor_id: 'anonymous', actor_type: 'anonymous' }, 'u-1').label,
     ).toBe('Not signed in');
+  });
+});
+
+describe('named admin tokens', () => {
+  const viewer = '01KQHVXBB167G0EJ';
+  const owner = '01KQGM0E6VEG598F';
+  const byToken = entry('agent.runner_host.drain', null, {
+    actor_id: 'token:atk_01KQ',
+    actor_type: 'named_token',
+    actor_account_id: null,
+    actor_label: 'ada',
+    actor_token: { id: 'atk_01KQ', name: 'deploy-bot', owner_account_id: '01KQGM0E6VEG598F' },
+  });
+
+  it('names the token and the administrator who owns it', () => {
+    expect(describeActor(byToken, viewer)).toEqual({
+      label: 'Admin token · deploy-bot',
+      token: 'deploy-bot',
+      note: 'owned by ada (…EG598F)',
+      title: 'token:atk_01KQ',
+      owner: { name: 'ada (…EG598F)', id: '01KQGM0E6VEG598F' },
+    });
+    expect(describeActor(byToken, owner).note).toBe('owned by you');
+    expect(describeActor({ ...byToken, actor_deleted: true }, null).note).toBe(
+      'owned by ada (…EG598F), since closed',
+    );
+    expect(describeActor({ ...byToken, actor_deleted: true, actor_erased: true }, null).note).toBe(
+      'owned by ada (…EG598F), since erased',
+    );
+  });
+
+  it('falls back to the id when the token cannot be found', () => {
+    const lost = { ...byToken, actor_label: null, actor_token: null };
+    expect(describeActor(lost, null)).toMatchObject({
+      label: 'Admin token · atk_01KQ',
+      note: 'owned by an account',
+      owner: { id: null },
+    });
+  });
+
+  it('says what was done with the tokens', () => {
+    const owner = { target_user_id: '01KQGM0E6VEG598F', subject_label: 'ada' };
+    expect(
+      describeAuditEntry(
+        entry('agent.admin_token.create', { name: 'deploy-bot', scope: 'deploy' }, owner),
+      ),
+    ).toBe('Created admin token deploy-bot with the deploy scope, owned by ada (…EG598F)');
+    expect(
+      describeAuditEntry(entry('agent.admin_token.revoke', { name: 'deploy-bot' }, owner)),
+    ).toBe('Revoked admin token deploy-bot, owned by ada (…EG598F)');
+    expect(
+      describeAuditEntry(
+        entry('agent.admin_token.shared_use', {
+          method: 'GET',
+          route: '/admin/agent/runner-hosts',
+          window_s: 3600,
+        }),
+      ),
+    ).toBe(
+      'Used the shared recovery token for GET /admin/agent/runner-hosts. Further uses from the same address in the next hour are not listed',
+    );
+    // Behind a proxy or a tunnel the row stands for one User-Agent at the address.
+    expect(
+      describeAuditEntry(
+        entry('agent.admin_token.shared_use', {
+          method: 'GET',
+          route: '/admin/agent/runner-hosts',
+          window_s: 3600,
+          user_agent_hash: '3f1c0a5e9b2d4c71',
+        }),
+      ),
+    ).toBe(
+      'Used the shared recovery token for GET /admin/agent/runner-hosts. Further uses from the same address and User-Agent in the next hour are not listed',
+    );
   });
 });
 

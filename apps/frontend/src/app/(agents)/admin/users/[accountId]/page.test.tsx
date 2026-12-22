@@ -133,7 +133,7 @@ describe("an account's own page", () => {
     );
     // What it connected, read for this account.
     const connected = await screen.findByRole('region', { name: 'Connected credentials' });
-    expect(within(connected).getByText('former-gh')).toBeInTheDocument();
+    expect(await within(connected).findByText('former-gh')).toBeInTheDocument();
     expect(admin.listAccountCredentials).toHaveBeenCalledWith(
       '01WITHDRAWN',
       expect.any(AbortSignal),

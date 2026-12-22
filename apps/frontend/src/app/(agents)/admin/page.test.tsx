@@ -428,8 +428,9 @@ describe('the admin Overview', () => {
       'href',
       '/admin/audit?target_type=compute_server&target_id=alloc-1',
     );
-    // Access that belongs to no account is named for what it is.
-    expect(actions).toHaveTextContent('Admin token');
+    // Access that belongs to no account is named for what it is: the shared
+    // ADMIN_TOKEN, now that named admin tokens exist.
+    expect(actions).toHaveTextContent('Shared recovery token');
     expect(
       within(actions).getByRole('link', { name: 'Open audit log: Sensitive actions' }),
     ).toHaveAttribute('href', '/admin/audit');

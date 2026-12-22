@@ -310,6 +310,7 @@ function AuditRow({
         <AuditActor
           actor={entry}
           currentUserId={userId}
+          lines
           className="relative z-10 shrink-0 text-xs text-muted sm:w-52 sm:text-sm"
         />
         <button

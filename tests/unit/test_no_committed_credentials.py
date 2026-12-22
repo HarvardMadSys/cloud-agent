@@ -33,6 +33,8 @@ REPO = Path(__file__).resolve().parents[2]
 SECRET_SHAPES = {
     "FreeInference gateway API key": re.compile(r"hyi-[A-Za-z0-9_-]{32,}"),
     "Agent control/worker token": re.compile(r"ajt\.[A-Za-z0-9_\-]{24,}\.[A-Za-z0-9_\-]{24,}"),
+    # A named admin token: ``accounts.tokens.new_admin_token``, 256 random bits.
+    "Named admin token": re.compile(r"caat1\.[A-Za-z0-9_\-]{43}"),
     "OpenRouter key": re.compile(r"sk-or-v1-[A-Za-z0-9]{32,}"),
     "Anthropic key": re.compile(r"sk-ant-[A-Za-z0-9\-_]{40,}"),
     "OpenAI key": re.compile(r"sk-(?:proj-)?[A-Za-z0-9]{40,}"),
@@ -122,6 +124,11 @@ def test_the_shapes_actually_discriminate() -> None:
     # Short, obviously-fake fixtures must keep passing.
     for fixture in ("hyi-not-a-real-key", "hyi-" + "d" * 8):
         assert not gateway.fullmatch(fixture), fixture
+
+    admin = SECRET_SHAPES["Named admin token"]
+    assert admin.fullmatch("caat1." + "Zr4_mKp2XvR9tLbN4wZcE6yHsA1-dJfG3uT8oViM5rP")
+    # A placeholder in a guide stays short of the real length.
+    assert not admin.search("caat1." + "x" * 10)
 
     worker = SECRET_SHAPES["Agent control/worker token"]
     real_shaped = "ajt." + "eyJqIjoiam9iXzEiLCJhIjox" + "." + "mF9pQ2xYw8kTzR4vB6nC1dHs"

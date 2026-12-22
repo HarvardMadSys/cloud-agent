@@ -31,6 +31,7 @@ import GitHubAppSetupCard, { GITHUB_APP_CATEGORY } from './GitHubAppSetupCard';
 import { ProvidedModelsPanel } from './ProvidedModels';
 import type { ReviewOutcome } from './ReviewChangesDialog';
 import SandboxDefaults from './SandboxDefaults';
+import { AdminTokensPanel } from './AdminTokens';
 import ComputeSettings from './ComputeSettings';
 import SandboxArchiveSettingsCard from './SandboxArchiveSettings';
 import { SettingsSearch } from './SettingsSearchPanel';
@@ -54,6 +55,7 @@ const OTHER_SETTINGS_TABS = [
   { id: 'compute', label: 'Compute' },
   { id: 'sandbox', label: 'Sandbox' },
   { id: 'versions', label: 'Agent versions' },
+  { id: 'admin-tokens', label: 'Admin tokens' },
 ] as const;
 
 /** The tabs whose own settings this page saves. */
@@ -730,6 +732,7 @@ function SettingsView() {
                 />
               )}
             </div>
+            <AdminTokensPanel selected={selectedTab === 'admin-tokens'} onAccessDenied={fail} />
             <ProvidedModelsPanel selected={selectedTab === 'models'} onAccessDenied={fail}>
               <HostedApplicationSettings
                 settings={applicationSettings}

@@ -271,8 +271,12 @@ describe('settings search', () => {
       runtimes: [],
       archiveAvailable: false,
     });
-    expect(catalog).toHaveLength(9);
-    expect(catalog.every((item) => item.tab === 'compute')).toBe(true);
+    expect(catalog).toHaveLength(10);
+    expect(catalog.filter((item) => item.tab === 'compute')).toHaveLength(9);
+    // The admin tokens are found by what an administrator would call one.
+    expect(searchSettingsItems(catalog, 'ADMIN_TOKEN')).toEqual([
+      expect.objectContaining({ tab: 'admin-tokens', targetId: 'admin-tokens-setting-list' }),
+    ]);
     // The one SSH key every server signs in with has its own section.
     expect(searchSettingsItems(catalog, 'authorized_keys')).toEqual([
       expect.objectContaining({ targetId: 'compute-setting-ssh-key' }),

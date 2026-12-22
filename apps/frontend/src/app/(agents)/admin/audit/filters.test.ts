@@ -120,6 +120,7 @@ describe('the Action menu', () => {
       'Settings',
       'Servers',
       'Sandboxes',
+      'Admin access',
       'Measurements',
       'Data access',
     ]);

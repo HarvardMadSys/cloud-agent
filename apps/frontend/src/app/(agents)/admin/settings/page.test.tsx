@@ -54,6 +54,7 @@ vi.mock('@/lib/api/adminRuntimeUpgrades', () => ({
   getRuntimeVersions: vi.fn(),
   requestRuntimeUpgrade: vi.fn(),
 }));
+vi.mock('@/lib/api/adminTokens', async () => (await import('./settingsTestFixtures')).tokensMock());
 vi.mock('@/lib/api/adminArchiveSettings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/adminArchiveSettings')>()),
   getSandboxArchiveSettings: vi.fn(),
@@ -499,14 +500,8 @@ describe('application category tabs', () => {
     renderSettings();
     await screen.findByRole('tab', { name: 'General' });
     const tablist = screen.getByRole('navigation', { name: 'Settings sections' });
-    const names = [
-      'General',
-      'Accounts',
-      'Compute',
-      'Sandbox',
-      'Agent versions',
-      'Future / category ✓',
-    ];
+    const fixed = ['Compute', 'Sandbox', 'Agent versions', 'Admin tokens'];
+    const names = ['General', 'Accounts', ...fixed, 'Future / category ✓'];
     expect(
       within(tablist)
         .getAllByRole('tab')
@@ -566,6 +561,7 @@ describe('application category tabs', () => {
     move('End', 'Future / category ✓');
     move('ArrowRight', 'General');
     move('ArrowUp', 'Future / category ✓');
+    move('ArrowLeft', 'Admin tokens');
     move('ArrowLeft', 'Agent versions');
     move('Home', 'General');
     move('ArrowDown', 'Accounts');
@@ -597,7 +593,7 @@ describe('application category tabs', () => {
     expect(window.location.search).toBe(query);
     expect(getAgentAdminSettings).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(category, { key: 'ArrowLeft' });
-    expect(screen.getByRole('tab', { name: 'Agent versions' })).toHaveFocus();
+    expect(screen.getByRole('tab', { name: 'Admin tokens' })).toHaveFocus();
   });
 
   it('keeps focus outside the tabs when the application categories finish loading', async () => {
