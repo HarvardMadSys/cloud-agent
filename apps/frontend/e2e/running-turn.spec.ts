@@ -1,5 +1,5 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { box, configure, emit, event, noUnknownCalls } from './fixture';
+import { box, configure, emit, event, noUnknownCalls, taskHeader } from './fixture';
 import { expect, test } from './network-change';
 
 const COMMAND = 'for i in 1 2 3 4 5 6; do echo "step $i"; sleep 5; done';
@@ -147,7 +147,7 @@ for (const width of [1440, 1280, 1024, 884, 404]) {
     await page.setViewportSize({ width, height: 685 });
     await page.goto('/source');
     await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
-    const header = page.locator('header.agent-conversation-header');
+    const header = taskHeader(page);
     const idle = await box(header);
 
     await run(request);

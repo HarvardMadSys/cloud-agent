@@ -1,5 +1,5 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { box, configure, noUnknownCalls } from './fixture';
+import { box, configure, messageBox, noUnknownCalls } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 
@@ -109,7 +109,7 @@ test.describe('at 1880 px', () => {
     await expect(back).toBeVisible();
     await settled(back.locator('..'));
     const button = await box(back);
-    const field = page.locator('.ui-composer');
+    const field = messageBox(page);
     const composer = await box(field);
     const line = await box(field.locator('xpath=preceding-sibling::*[1]'));
     expect(line.height).toBeCloseTo(28, 0);

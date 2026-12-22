@@ -1,10 +1,11 @@
 'use client';
 import Link from 'next/link';
 import type { CSSProperties, Ref } from 'react';
+import { useCopy } from '@/components/ui/CopyFeedback';
+import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
 import type { Translator } from '@/lib/i18n/translate';
 import { shortId } from '@/lib/shortId';
 import { adminUserHref } from './adminLinks';
-import { useCopy } from './CopyableId';
 
 export interface SameName {
   total: number;
@@ -56,7 +57,7 @@ export function Initial({ text }: { text: string | null }) {
 }
 
 function CopyId({ id, t }: { id: string; t: Translator }) {
-  const { copied, copy } = useCopy(id);
+  const { state, copy } = useCopy();
   return (
     <>
       <span className="mt-0.5 flex items-start gap-2">
@@ -64,16 +65,20 @@ function CopyId({ id, t }: { id: string; t: Translator }) {
         <button
           type="button"
           aria-label={t('adminAccounts.identity.copyId')}
-          onClick={() => void copy()}
+          onClick={() => void copy(id)}
           className="ui-focus-ring -my-0.5 inline-flex min-h-6 shrink-0 items-center rounded px-1 font-medium text-accent hover:underline [@media(pointer:coarse)]:min-h-11"
         >
-          {t(copied === true ? 'adminAccounts.identity.copied' : 'adminAccounts.identity.copy')}
+          <CrossfadeLabel id={state === 'copied' ? 'copied' : 'copy'}>
+            {t(
+              state === 'copied' ? 'adminAccounts.identity.copied' : 'adminAccounts.identity.copy',
+            )}
+          </CrossfadeLabel>
         </button>
       </span>
       <span role="status" className="sr-only">
-        {copied === true ? t('adminAccounts.identity.copiedId') : ''}
+        {state === 'copied' ? t('adminAccounts.identity.copiedId') : ''}
       </span>
-      {copied === 'failed' && (
+      {state === 'failed' && (
         <span role="alert" className="mt-1 block text-status-error">
           {t('adminAccounts.identity.copyFailed')}
         </span>

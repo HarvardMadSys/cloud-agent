@@ -1,5 +1,5 @@
 import { type Locator, type Page } from '@playwright/test';
-import { overlaps, state } from './fixture';
+import { messageBox, overlaps, state } from './fixture';
 import { expect, test } from './network-change';
 
 // Every popover opens under the box, on its control's side, where the box has 160px of room under
@@ -58,7 +58,7 @@ async function taskPage(page: Page) {
 }
 
 async function expectUnderComposer(page: Page, panel: Locator) {
-  const composer = await box(page.locator('.ui-composer'));
+  const composer = await box(messageBox(page));
   const placed = await box(panel);
   expect(Math.abs(placed.y - (composer.y + composer.height) - GAP)).toBeLessThan(1);
   await expectInWindow(page, panel);
@@ -66,7 +66,7 @@ async function expectUnderComposer(page: Page, panel: Locator) {
 }
 
 async function expectAboveComposer(page: Page, panel: Locator) {
-  const composer = await box(page.locator('.ui-composer'));
+  const composer = await box(messageBox(page));
   const placed = await box(panel);
   expect(Math.abs(composer.y - (placed.y + placed.height) - GAP)).toBeLessThan(1);
   await expectInWindow(page, panel);
@@ -94,7 +94,7 @@ for (const size of [DESKTOP, LAPTOP, TALL_PHONE]) {
   }) => {
     await page.setViewportSize(size);
     await newTask(page);
-    const composerBefore = await box(page.locator('.ui-composer'));
+    const composerBefore = await box(messageBox(page));
 
     const project = page.getByRole('button', { name: 'Project: fixture/repository' });
     await project.click();
@@ -137,7 +137,7 @@ for (const size of [DESKTOP, LAPTOP, TALL_PHONE]) {
     expect(Math.abs(reasoning.width - placed.width)).toBeLessThan(3);
     await page.keyboard.press('Escape');
     await expect(settings).toBeHidden();
-    expect(await box(page.locator('.ui-composer'))).toEqual(composerBefore);
+    expect(await box(messageBox(page))).toEqual(composerBefore);
   });
 }
 
@@ -226,7 +226,7 @@ for (const size of [DESKTOP, LAPTOP, PHONE, { width: 1084, height: 520 }]) {
   }) => {
     await page.setViewportSize(size);
     await newTask(page);
-    const composer = page.locator('.ui-composer');
+    const composer = messageBox(page);
     const before = await box(composer);
     const plus = page.getByRole('button', { name: 'Add to message' });
     await plus.click();
@@ -289,7 +289,7 @@ for (const where of ['new task', 'task page'] as const) {
   }) => {
     await page.setViewportSize(LAPTOP);
     const field = where === 'new task' ? await newTask(page) : await taskPage(page);
-    const composer = page.locator('.ui-composer');
+    const composer = messageBox(page);
     const options = page.getByRole('button', { name: 'Prompt options' });
     const [composerBefore, optionsBefore] = [await box(composer), await box(options)];
 
@@ -571,7 +571,7 @@ test('in a window too short beside the composer, Prompt options opens over it, o
   await page.setViewportSize({ width: 1084, height: 360 });
   const field = await newTask(page);
   await field.fill(Array.from({ length: 8 }, (_, index) => `line ${index + 1}`).join('\n'));
-  const composer = page.locator('.ui-composer');
+  const composer = messageBox(page);
   await composer.evaluate((element) => element.scrollIntoView({ block: 'center' }));
   const around = await box(composer);
   expect(around.y).toBeLessThan(70);

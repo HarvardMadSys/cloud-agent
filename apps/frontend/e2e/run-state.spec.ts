@@ -1,5 +1,14 @@
 import { type APIRequestContext, type Page } from '@playwright/test';
-import { STANDARD_ACTIVITY, ago, box, configure, event, noUnknownCalls, pill } from './fixture';
+import {
+  ago,
+  box,
+  configure,
+  event,
+  noUnknownCalls,
+  pill,
+  STANDARD_ACTIVITY,
+  taskHeader,
+} from './fixture';
 import { expect, test } from './network-change';
 
 async function run(
@@ -168,8 +177,8 @@ for (const width of [1440, 1084, 884, 404, 320]) {
     await page.setViewportSize({ width, height: 685 });
     await page.goto('/source');
     await expect(pill(page)).toHaveText('Done');
-    const header = page.locator('header.agent-conversation-header');
-    const titleRow = page.locator('.agent-conversation-context');
+    const header = taskHeader(page);
+    const titleRow = header.locator('.agent-conversation-context');
     const idle = await box(header);
     const idleTitleRow = await box(titleRow);
 
@@ -184,7 +193,7 @@ for (const width of [1440, 1084, 884, 404, 320]) {
     const bounds = await box(header);
     expect(shown.x).toBeGreaterThanOrEqual(bounds.x);
     expect(shown.x + shown.width).toBeLessThanOrEqual(bounds.x + bounds.width + 0.5);
-    const title = await box(page.locator('.agent-conversation-title'));
+    const title = await box(header.locator('.agent-conversation-title'));
     const middle = shown.y + shown.height / 2;
     expect(middle).toBeGreaterThan(title.y);
     expect(middle).toBeLessThan(title.y + title.height);
@@ -267,7 +276,7 @@ for (const { width, seconds, clock } of [
     }
 
     const shown = await box(pill(page));
-    const title = await box(page.locator('.agent-conversation-title'));
+    const title = await box(taskHeader(page).locator('.agent-conversation-title'));
     const middle = shown.y + shown.height / 2;
     expect(middle).toBeGreaterThan(title.y);
     expect(middle).toBeLessThan(title.y + title.height);

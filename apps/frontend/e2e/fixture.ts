@@ -88,6 +88,13 @@ export const fromEnd = (page: Page) =>
   view(page).evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop);
 export const newSteps = (page: Page) => page.getByRole('button', { name: /new steps?$/ });
 export const pill = (page: Page) => page.getByRole('group', { name: 'Run status', exact: true });
+/**
+ * A task's header and its message box. While a slow load's outline fades out over the task
+ * (`TaskOpeningView`), it has one of each too: a picture, inert and hidden.
+ */
+export const taskHeader = (page: Page) =>
+  page.locator('header.agent-conversation-header:not([inert])');
+export const messageBox = (page: Page) => page.locator('.ui-composer:not([aria-hidden])');
 
 export async function openTrajectory(page: Page) {
   await page.goto('/source');

@@ -235,7 +235,7 @@ function partsAround(
 }
 
 /** Whether `element` is drawn: not in a hidden box, nor in a closed `<details>`. */
-function drawn(element: Element): boolean {
+export function drawn(element: Element): boolean {
   return element.checkVisibility?.() ?? element.getClientRects().length > 0;
 }
 

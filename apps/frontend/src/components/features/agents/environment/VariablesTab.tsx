@@ -2,6 +2,7 @@
 
 import type { RefObject } from 'react';
 import { useT } from '@/components/providers';
+import { Disclosing } from '@/components/ui/Disclosing';
 import { Select } from '@/components/ui/Select';
 import { importEnvironmentVariables, previewEnvironmentImport } from '@/lib/api/environments';
 import type { EnvironmentConfig, EnvironmentTeam, VariableEdit } from '@/lib/api/environments';
@@ -74,19 +75,19 @@ export function VariablesTab({
           <p className="text-secondary">{t('environment.teamGlobals')}</p>
         </div>
       ) : null}
-      <div className="rounded-lg border border-border">
+      <Disclosing open={importing} className="rounded-lg border border-border">
         <button
           ref={importToggle}
           type="button"
           aria-expanded={importing}
           onClick={() => setImporting(!importing)}
-          className="flex w-full items-center justify-between px-3 py-2 text-left text-sm font-medium hover:bg-surface-hover"
+          className="ui-press-wide flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-surface-hover"
         >
           {t('environment.importEnv')}
           <ArrowIcon up={importing} />
         </button>
         {importing ? (
-          <div className="space-y-3 border-t border-border p-3">
+          <div data-disclosure-body="" className="space-y-3 border-t border-border p-3">
             <p className="text-xs text-secondary">{t('environment.importHint')}</p>
             <textarea
               aria-label={t('environment.dotenv')}
@@ -189,7 +190,7 @@ export function VariablesTab({
             </div>
           </div>
         ) : null}
-      </div>
+      </Disclosing>
     </div>
   );
 }

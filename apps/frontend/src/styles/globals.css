@@ -838,6 +838,40 @@
     }
   }
 
+  /* A toast settles down into its place under the header and leaves upwards.
+     It moves on transitions, so one dismissed as it arrives turns round. The
+     place it stands in slides as toasts come and go above it. */
+  .ui-toast-place {
+    transition: transform var(--ui-duration-smooth) var(--ui-spring-smooth);
+  }
+
+  .ui-toast {
+    transition:
+      opacity var(--ui-duration-enter) var(--ui-ease),
+      transform var(--ui-duration-smooth) var(--ui-spring-smooth);
+  }
+
+  .ui-toast[data-state='arriving'] {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+
+  .ui-toast[data-state='shown'] {
+    pointer-events: auto;
+  }
+
+  .ui-toast[data-state='leaving'] {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--ui-shift-sm)));
+    transition-duration: var(--ui-duration-exit);
+    transition-timing-function: var(--ui-ease);
+  }
+
+  /* An outline of something loading, giving way to it. */
+  .ui-skeleton-out {
+    animation: ui-fade-out var(--ui-duration-exit) var(--ui-ease) forwards;
+  }
+
   @media (pointer: coarse) {
     .ui-button,
     .ui-icon-button,
@@ -896,6 +930,15 @@
 
   .ui-label-out {
     animation: ui-fade-out var(--ui-duration-fast) var(--ui-ease) forwards !important;
+  }
+
+  .ui-skeleton-out {
+    animation: ui-fade-out var(--ui-duration-fast) var(--ui-ease) forwards !important;
+  }
+
+  .ui-toast[data-state] {
+    transform: none;
+    transition: opacity var(--ui-duration-fast) var(--ui-ease) !important;
   }
 
   /*
@@ -1257,4 +1300,23 @@
    past its scroller's edge is cut there and brings no scrollbar. */
 [data-gliding-x] {
   overflow-x: hidden;
+}
+
+/* A bordered list whose rows close up under it: they start below its edge, so
+   it stops cutting them off there until they are in place. Meanwhile its first
+   and last rows follow the corners themselves. */
+[data-gliding] .ui-rows:has([data-disclosure='closing']) {
+  overflow: visible;
+}
+
+[data-gliding] .ui-rows > :first-child,
+[data-gliding] .ui-rows > :first-child > [data-disclosure] {
+  border-top-left-radius: 0.75rem;
+  border-top-right-radius: 0.75rem;
+}
+
+[data-gliding] .ui-rows > :last-child,
+[data-gliding] .ui-rows > :last-child > [data-disclosure] {
+  border-bottom-left-radius: 0.75rem;
+  border-bottom-right-radius: 0.75rem;
 }

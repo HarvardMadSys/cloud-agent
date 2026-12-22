@@ -1,4 +1,5 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { taskHeader } from './fixture';
 import { expect, test } from './network-change';
 
 // How the Trajectory and the Context view move when the reader changes them.
@@ -454,7 +455,7 @@ test('Stop says Stopping… until it has faded', async ({ page, request }) => {
 test('on a phone the header is as tall after a stop as before it', async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openRunning(page, request);
-  const header = page.locator('header.agent-conversation-header');
+  const header = taskHeader(page);
   const button = stopButton(page);
   await expect(button).toBeVisible();
   const height = (await header.boundingBox())?.height;

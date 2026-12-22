@@ -1,5 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
 import { chatOnly, connectionList, connectionView, messagesOnly } from './modelConnectionFixtures';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 
 // Where the settings pages put things, which only a laid-out page can show:
@@ -94,6 +95,9 @@ for (const width of [1280, 390]) {
     }
 
     await page.getByRole('button', { name: 'Add connection', exact: true }).click();
+    // The form slides open.
+    await expect(page.locator('main form')).toBeVisible();
+    await settled(page.locator('main'));
     const form = await box(page.locator('main form'));
     const label = await box(page.getByText('Connection name', { exact: true }));
     // As far from the top as from the side: the hidden legend adds no gap.

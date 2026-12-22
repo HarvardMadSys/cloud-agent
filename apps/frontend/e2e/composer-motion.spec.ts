@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { configure, noUnknownCalls } from './fixture';
+import { configure, messageBox, noUnknownCalls } from './fixture';
 import { agentConfig, offers } from './modelConnectionFixtures';
 import { settled } from './motion';
 import { expect, test } from './network-change';
@@ -302,7 +302,7 @@ test('Send fades into Queue in one slot as the follow-up’s turn starts', async
   await settled(page.locator('body'));
   const at = (await send.boundingBox())!;
   const fromEdge = async (button: { x: number; width: number }) => {
-    const composer = (await page.locator('.ui-composer').boundingBox())!;
+    const composer = (await messageBox(page).boundingBox())!;
     return composer.x + composer.width - button.x - button.width;
   };
   // Measured in the composer, which the marks of a second turn make narrower.

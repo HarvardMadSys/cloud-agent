@@ -15,7 +15,7 @@ import {
   StoredRecord,
   TabPanel,
   TruncationNote,
-  copyText,
+  CopyTextButton,
   recordedCount,
 } from './StepDetailParts';
 import type { TrajectoryStep } from './trajectorySteps';
@@ -131,19 +131,11 @@ export function AssistantStepDetails({
               { count: step.sourceEvents.length },
             )}
           </p>
-          <button
-            type="button"
-            onClick={() =>
-              void copyText(
-                step.sourceEvents.map((event) => JSON.stringify(event)).join('\n'),
-                t('stepDetails.records'),
-                t,
-              )
-            }
-            className="rounded border border-gray-200 px-2 py-0.5 text-[12px] text-secondary hover:border-gray-300 hover:text-foreground dark:border-white/10 dark:hover:border-white/20"
-          >
-            {t('stepDetails.copyAll')}
-          </button>
+          <CopyTextButton
+            text={() => step.sourceEvents.map((event) => JSON.stringify(event)).join('\n')}
+            what={t('stepDetails.records')}
+            label={t('stepDetails.copyAll')}
+          />
         </div>
         <TruncationNote payload={step.sourceEvents[0]?.payload ?? {}} />
         <div className="space-y-1.5">

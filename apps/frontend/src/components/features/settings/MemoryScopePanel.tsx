@@ -1,5 +1,6 @@
 'use client';
 
+import { Disclosing, DisclosingSlot } from '@/components/ui/Disclosing';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -214,19 +215,21 @@ export function MemoryScopePanel({
             onAdd={(content) => run((signal) => addMemory(repo, content, signal))}
           />
         </SettingsGroup>
-        {confirmClear ? (
-          <ClearConfirm
-            title={clearTitle}
-            pending={pending}
-            onConfirm={async () => {
-              if (pending || !(await run((signal) => clearMemories(repo, signal)))) return;
-              closeClear();
-            }}
-            onCancel={() => {
-              if (!pending) closeClear();
-            }}
-          />
-        ) : null}
+        <DisclosingSlot>
+          {confirmClear ? (
+            <ClearConfirm
+              title={clearTitle}
+              pending={pending}
+              onConfirm={async () => {
+                if (pending || !(await run((signal) => clearMemories(repo, signal)))) return;
+                closeClear();
+              }}
+              onCancel={() => {
+                if (!pending) closeClear();
+              }}
+            />
+          ) : null}
+        </DisclosingSlot>
         {problem ? (
           <ErrorText role="alert" className="mt-3 px-4 text-[13px] leading-5">
             {t(PROBLEMS[problem])}
@@ -455,61 +458,67 @@ function ArchivedSection({
   const more = scope.archived_next_cursor ? '+' : '';
   const shown = open ? archived : [];
   return (
-    <SettingsSection>
-      <SettingsGroup as="ul">
-        <li className="bg-surface">
-          <button
-            type="button"
-            aria-expanded={open}
-            onClick={() => setOpen((current) => !current)}
-            className="ui-focus-ring flex min-h-[3.25rem] w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 text-foreground -outline-offset-2 transition-colors hover:bg-surface-hover motion-reduce:transition-none"
-          >
-            {t('settings.memory.archived', { count: `${archived.length}${more}` })}
-            <DisclosureChevron open={open} />
-          </button>
-          {open ? (
-            <p className="ui-arrive max-w-lg text-pretty px-4 pb-3 pt-1 text-[13px] leading-5 text-secondary">
-              {t('settings.memory.archivedHint')}
-            </p>
-          ) : null}
-        </li>
-        {shown.map((memory, index) => {
-          // The next archived memory to restore, else the one restored.
-          const next = archived[index + 1] ?? archived[index - 1];
-          const target = next ? `restore:${next.id}` : `edit:${memory.id}`;
-          return (
-            <SettingsRow
-              key={memory.id}
-              as="li"
-              plain
-              className="ui-enter"
-              title={<span className="whitespace-pre-wrap text-secondary">{memory.content}</span>}
-            >
-              <button
-                type="button"
-                data-focus={`restore:${memory.id}`}
-                onClick={() => change((signal) => restoreMemory(memory, signal), target)}
-                aria-disabled={pending}
-                className={`ui-button ui-button-secondary ${ROW_BUTTON} ${BUSY}`}
-              >
-                {t('settings.memory.restore')}
-              </button>
-            </SettingsRow>
-          );
-        })}
-        {open && scope.archived_next_cursor ? (
+    <Disclosing open={open}>
+      <SettingsSection>
+        <SettingsGroup as="ul">
           <li className="bg-surface">
             <button
               type="button"
-              aria-disabled={pending}
-              onClick={onMore}
-              className={`ui-focus-ring flex min-h-11 w-full items-center px-4 text-left text-[13px] font-medium text-secondary -outline-offset-2 transition-colors hover:bg-surface-hover hover:text-foreground motion-reduce:transition-none ${BUSY}`}
+              aria-expanded={open}
+              onClick={() => setOpen((current) => !current)}
+              className="ui-focus-ring flex min-h-[3.25rem] w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 text-foreground -outline-offset-2 ui-press-wide hover:bg-surface-hover"
             >
-              {t('sidebar.loadMore')}
+              {t('settings.memory.archived', { count: `${archived.length}${more}` })}
+              <DisclosureChevron open={open} />
             </button>
+            {open ? (
+              <p
+                data-disclosure-body=""
+                className="max-w-lg text-pretty px-4 pb-3 pt-1 text-[13px] leading-5 text-secondary"
+              >
+                {t('settings.memory.archivedHint')}
+              </p>
+            ) : null}
           </li>
-        ) : null}
-      </SettingsGroup>
-    </SettingsSection>
+          {shown.map((memory, index) => {
+            // The next archived memory to restore, else the one restored.
+            const next = archived[index + 1] ?? archived[index - 1];
+            const target = next ? `restore:${next.id}` : `edit:${memory.id}`;
+            return (
+              <SettingsRow
+                key={memory.id}
+                as="li"
+                plain
+                disclosed
+                className="ui-enter"
+                title={<span className="whitespace-pre-wrap text-secondary">{memory.content}</span>}
+              >
+                <button
+                  type="button"
+                  data-focus={`restore:${memory.id}`}
+                  onClick={() => change((signal) => restoreMemory(memory, signal), target)}
+                  aria-disabled={pending}
+                  className={`ui-button ui-button-secondary ${ROW_BUTTON} ${BUSY}`}
+                >
+                  {t('settings.memory.restore')}
+                </button>
+              </SettingsRow>
+            );
+          })}
+          {open && scope.archived_next_cursor ? (
+            <li data-disclosure-body="" className="bg-surface">
+              <button
+                type="button"
+                aria-disabled={pending}
+                onClick={onMore}
+                className={`ui-focus-ring flex min-h-11 w-full items-center px-4 text-left text-[13px] font-medium text-secondary -outline-offset-2 transition-colors hover:bg-surface-hover hover:text-foreground motion-reduce:transition-none ${BUSY}`}
+              >
+                {t('sidebar.loadMore')}
+              </button>
+            </li>
+          ) : null}
+        </SettingsGroup>
+      </SettingsSection>
+    </Disclosing>
   );
 }
