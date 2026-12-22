@@ -9,6 +9,8 @@ export type QueueStall = 'execution_unconfigured' | 'queued_without_host' | 'que
 
 export interface OwnerQueueStatus {
   stalled: QueueStall | null;
+  /** The caller runs as many turns as they may; false while `stalled` is set. */
+  at_running_turn_cap: boolean;
 }
 
 /** The queue monitor's decision with the counts it was made from, for admins. */
@@ -19,11 +21,16 @@ export interface AdminQueueStatus {
   checked_at: string;
 }
 
-export async function getQueueStatus(signal?: AbortSignal): Promise<OwnerQueueStatus> {
-  const response = await fetchWithAuth(config.apiBase, '/v1/agent/queue-status', {
-    signal,
-    cache: 'no-store',
-  });
+/** `jobId` is the waiting turn; it is not counted among the caller's running turns. */
+export async function getQueueStatus(
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<OwnerQueueStatus> {
+  const response = await fetchWithAuth(
+    config.apiBase,
+    `/v1/agent/queue-status?${new URLSearchParams({ job_id: jobId })}`,
+    { signal, cache: 'no-store' },
+  );
   return jsonOrThrow<OwnerQueueStatus>(response);
 }
 

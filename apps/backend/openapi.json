@@ -21319,6 +21319,11 @@
         "additionalProperties": false,
         "description": "Whether turns can start now, as the owner of a waiting turn is told.",
         "properties": {
+          "at_running_turn_cap": {
+            "description": "Whether the caller already runs as many turns as they may at once, so their queued turns wait for one to end. The turn named by `job_id` is not counted. Always false while `stalled` is set: that is the reason to show.",
+            "title": "At Running Turn Cap",
+            "type": "boolean"
+          },
           "stalled": {
             "anyOf": [
               {
@@ -21338,7 +21343,8 @@
           }
         },
         "required": [
-          "stalled"
+          "stalled",
+          "at_running_turn_cap"
         ],
         "title": "OwnerQueueStatus",
         "type": "object"
@@ -49376,6 +49382,25 @@
         "description": "Why queued turns are not starting, without counts or names; null when they are.",
         "operationId": "owner_queue_status_v1_agent_queue_status_get",
         "parameters": [
+          {
+            "description": "The caller's waiting turn, left out of their running turns.",
+            "in": "query",
+            "name": "job_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The caller's waiting turn, left out of their running turns.",
+              "title": "Job Id"
+            }
+          },
           {
             "in": "header",
             "name": "authorization",

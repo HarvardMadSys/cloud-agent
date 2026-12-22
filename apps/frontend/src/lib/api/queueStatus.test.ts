@@ -12,7 +12,12 @@ const { getAdminQueueStatus, getQueueStatus } =
 
 describe('queue status reads', () => {
   it.each([
-    ['owner', getQueueStatus, '/v1/agent/queue-status', { stalled: null }],
+    [
+      'owner',
+      () => getQueueStatus('ajob_1'),
+      '/v1/agent/queue-status?job_id=ajob_1',
+      { stalled: null, at_running_turn_cap: false },
+    ],
     [
       'admin',
       getAdminQueueStatus,
