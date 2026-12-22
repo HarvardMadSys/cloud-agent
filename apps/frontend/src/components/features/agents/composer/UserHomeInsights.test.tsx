@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
@@ -140,6 +140,38 @@ describe('homepage user insights', () => {
     fireEvent.blur(first);
     fireEvent.focus(second);
     expect(note()).not.toBe(pressed);
+  });
+
+  // A pointer crossing the chips passes each in less than the note's delay.
+  it('waits for the pointer to rest before it changes the note, where the note fades', () => {
+    vi.useFakeTimers();
+    const [animate, matchMedia] = [Element.prototype.animate, window.matchMedia];
+    Element.prototype.animate = vi.fn(() => ({
+      finished: new Promise(() => {}),
+      cancel: () => {},
+    })) as unknown as Element['animate'];
+    window.matchMedia = vi.fn(() => ({ matches: false })) as unknown as typeof window.matchMedia;
+    try {
+      const two = [
+        view.suggestions[0],
+        { ...view.suggestions[0], id: 'other', title: 'Another', action: 'Do the other thing.' },
+      ];
+      render(panel({ view: { ...view, suggestions: two } }));
+      const note = () => document.querySelector('[data-suggestion-note]')?.textContent;
+      const rest = note();
+      const [first, second] = two.map(({ title }) => screen.getByRole('button', { name: title }));
+      fireEvent.pointerEnter(first);
+      act(() => vi.advanceTimersByTime(40));
+      fireEvent.pointerEnter(second);
+      act(() => vi.advanceTimersByTime(40));
+      expect(note()).toBe(rest);
+      act(() => vi.advanceTimersByTime(20));
+      expect(note()).toContain('Do the other thing.');
+    } finally {
+      vi.useRealTimers();
+      Element.prototype.animate = animate;
+      window.matchMedia = matchMedia;
+    }
   });
 
   it('offers no chip while the task box takes nothing', () => {

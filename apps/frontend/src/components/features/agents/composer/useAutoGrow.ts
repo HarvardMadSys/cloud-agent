@@ -86,11 +86,12 @@ export function fitToText(box: HTMLTextAreaElement, minLines = 1) {
     Number.isFinite(cap) ? cap : Infinity,
   );
   const least = Math.max(line * minLines + padding + borders, parseFloat(style.minHeight) || 0);
-  const wanted =
-    Math.max(
-      contentHeight(box, style, box.value),
-      box.placeholder ? contentHeight(box, style, box.placeholder) : 0,
-    ) + borders;
+  const empty = box.placeholder ? contentHeight(box, style, box.placeholder) : 0;
+  const wanted = Math.max(contentHeight(box, style, box.value), empty) + borders;
+  // What it is with nothing written, for a page that holds still while it
+  // grows (`NewTaskFrame`).
+  const rest = `${Math.round(Math.min(Math.max(empty + borders, least), most))}`;
+  if (box.dataset.restHeight !== rest) box.dataset.restHeight = rest;
   const height = `${Math.round(Math.min(Math.max(wanted, least), most))}px`;
   const overflow = wanted > most ? 'auto' : 'hidden';
   if (box.style.height !== height) box.style.height = height;

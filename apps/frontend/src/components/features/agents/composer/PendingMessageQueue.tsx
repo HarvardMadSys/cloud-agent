@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 
 import { useT } from '@/components/providers/LocaleProvider';
@@ -10,6 +10,7 @@ import type { PendingMessageApi } from '@/lib/api/pendingMessages';
 import { useAddedFade } from '../conversation/useArrivals';
 import { isComposerSubmit } from './composerKeys';
 import { sameChoice, turnChoice } from './modelSource';
+import { QueueTrayMotion } from './queueTrayMotion';
 import type { PendingQueue } from './usePendingMessages';
 import { ErrorText } from '@/components/ui/ErrorText';
 
@@ -177,13 +178,13 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
 const ACTION_WORD = 'hidden [@container(min-width:30rem)]:inline';
 /** A queued message's action: its icon and its name, always shown. */
 const ACTION_BUTTON =
-  'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-secondary transition-colors hover:bg-gray-200/70 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-white/10';
+  'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-secondary ui-press enabled:hover:bg-gray-200/70 enabled:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 dark:enabled:hover:bg-white/10';
 const TEXT_BUTTON =
-  'rounded-md px-2 py-0.5 text-[12px] text-gray-600 transition-colors hover:bg-gray-200/70 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-white/10';
+  'rounded-md px-2 py-0.5 text-[12px] text-gray-600 ui-press enabled:hover:bg-gray-200/70 disabled:opacity-50 dark:text-gray-300 dark:enabled:hover:bg-white/10';
 const PRIMARY_BUTTON =
-  'rounded-md bg-gray-900 px-2 py-0.5 text-[12px] font-medium text-white transition-colors hover:bg-gray-700 disabled:opacity-50 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white';
+  'rounded-md bg-gray-900 px-2 py-0.5 text-[12px] font-medium text-white ui-press enabled:hover:bg-gray-700 disabled:opacity-50 dark:bg-gray-100 dark:text-gray-900 dark:enabled:hover:bg-white';
 const OUTLINE_BUTTON =
-  'rounded-md border border-gray-200 bg-white px-2 py-0.5 text-[12px] font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50 dark:border-white/15 dark:bg-transparent dark:text-gray-200 dark:hover:bg-white/10';
+  'rounded-md border border-gray-200 bg-white px-2 py-0.5 text-[12px] font-medium text-gray-700 ui-press enabled:hover:bg-gray-50 disabled:opacity-50 dark:border-white/15 dark:bg-transparent dark:text-gray-200 dark:enabled:hover:bg-white/10';
 
 /**
  * The messages waiting behind the running turn, in a card above the composer.
@@ -342,20 +343,26 @@ export function PendingMessageQueue({
     return () => clearTimeout(timer);
   }, [notes]);
 
-  // A message that joins a queue already read fades in; one that is sent or
-  // removed just goes.
+  const count = queue.messages.length;
+  const listed = count > 0 || orphans.length > 0;
+  const shown = listed || Boolean(queue.pausedReason || queue.refreshError);
+
+  // Whether the queue was read by the last update, for the tray's motion.
+  const read = useRef(false);
+  useLayoutEffect(() => {
+    read.current = queue.loaded;
+  }, [queue.loaded]);
+
+  // A message that joins a queue on screen fades in; the first arrives with
+  // the tray (`QueueTrayMotion`), and one that is sent or removed just goes.
   const list = useRef<HTMLUListElement>(null);
   const messageIds = useMemo(
     () => queue.messages.map((message) => String(message.id)),
     [queue.messages],
   );
-  useAddedFade(list, 'data-message-id', messageIds, { ready: queue.loaded });
+  useAddedFade(list, 'data-message-id', messageIds, { ready: queue.loaded && shown });
 
-  if (!queue.messages.length && !orphans.length && !queue.pausedReason && !queue.refreshError)
-    return null;
-
-  const count = queue.messages.length;
-  const listed = count > 0 || orphans.length > 0;
+  if (!shown) return null;
 
   return (
     <section
@@ -380,7 +387,7 @@ export function PendingMessageQueue({
               aria-expanded={!fold.shut}
               aria-controls={listId}
               onClick={fold.toggle}
-              className="-ml-1 flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-xs text-secondary transition-colors hover:text-foreground"
+              className="-ml-1 flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-xs text-secondary ui-press-wide hover:text-foreground"
             >
               <QueueIcon
                 name="chevron"
@@ -638,6 +645,7 @@ export function PendingMessageQueue({
           {notice}
         </ErrorText>
       ) : null}
+      <QueueTrayMotion read={read} />
     </section>
   );
 }

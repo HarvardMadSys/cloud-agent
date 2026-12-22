@@ -80,7 +80,7 @@ export function PlanBadge({
             modes.switchMode('models');
             onLeft();
           }}
-          className="ui-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full hover:bg-accent/10 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+          className="ui-focus-ring ui-press inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full hover:bg-accent/10 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
         >
           <svg
             aria-hidden

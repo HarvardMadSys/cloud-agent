@@ -4,17 +4,11 @@ import type { SkillLimits } from '@/lib/skillLimits';
 
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import Link from 'next/link';
 import { useEffect, useState, type RefObject } from 'react';
-import { useLocale } from '@/components/providers';
+import { useT } from '@/components/providers';
 import { listSkills, type SelectedSkillApi, type SkillSummaryApi } from '@/lib/api/skills';
-import {
-  SkillDialog,
-  SkillErrorMessage,
-  SkillSwitch,
-  SKILL_BUTTON,
-  SKILL_PRIMARY,
-} from './SkillDialog';
+import { SkillErrorMessage, SkillSwitch, SKILL_BUTTON } from './SkillDialog';
+import { SkillSelectionFrame } from './SkillSelectionFrame';
 
 /**
  * The selection surface itself, separate from any one button that opens it.
@@ -36,7 +30,7 @@ export function SkillSelectionDialog({
   /** Where focus goes on close: the menu item that opened it is gone by then. */
   returnFocus?: RefObject<HTMLElement>;
 }) {
-  const { t, locale } = useLocale();
+  const t = useT();
   const [skills, setSkills] = useState<SkillSummaryApi[]>([]);
   const [checked, setChecked] = useState(() => new Set(selected.map((skill) => skill.id)));
   const [loading, setLoading] = useState(true);
@@ -70,38 +64,26 @@ export function SkillSelectionDialog({
   const maxSelected = limits?.max_selected;
   const tooMany = maxSelected !== undefined && checked.size > maxSelected;
   const invalid = missing.some((skill) => checked.has(skill.id));
+  const phase = loading ? 'loading' : error ? 'error' : 'ready';
+  const applicable = phase === 'ready' && !invalid && !oversized && !tooMany;
   return (
-    <SkillDialog
-      title={t('skills.title')}
-      description={t('skills.forThisConversation')}
+    <SkillSelectionFrame
+      phase={phase}
       onClose={onClose}
-      dismissLabel={t('skills.dismiss')}
-      lang={locale}
+      onApply={
+        applicable ? () => onApply(skills.filter((skill) => checked.has(skill.id))) : undefined
+      }
       returnFocus={returnFocus}
-      footer={
+      notes={
         <>
-          <Link href="/settings/plugins" className="mr-auto text-sm text-secondary underline">
-            {t('skills.manage')}
-          </Link>
-          <button type="button" onClick={onClose} className={SKILL_BUTTON}>
-            {t('skills.cancel')}
-          </button>
-          <button
-            type="button"
-            disabled={loading || !!error || invalid || oversized || tooMany}
-            onClick={() => onApply(skills.filter((skill) => checked.has(skill.id)))}
-            className={SKILL_PRIMARY}
-          >
-            {t('skills.apply')}
-          </button>
+          {tooMany ? (
+            <SkillErrorMessage message={t('skills.atMost', { limit: maxSelected })} />
+          ) : null}
+          {oversized ? <SkillErrorMessage message={t('skills.oversized')} /> : null}
         </>
       }
     >
-      {loading ? (
-        <p role="status" className="py-5 text-sm text-gray-500 dark:text-gray-400">
-          {t('skills.loading')}
-        </p>
-      ) : error ? (
+      {error ? (
         <>
           <SkillErrorMessage message={error} />
           <button
@@ -146,9 +128,6 @@ export function SkillSelectionDialog({
           ) : null}
         </div>
       )}
-      {tooMany ? <SkillErrorMessage message={t('skills.atMost', { limit: maxSelected })} /> : null}
-      {oversized ? <SkillErrorMessage message={t('skills.oversized')} /> : null}
-      <p className="mt-3 text-xs text-secondary">{t('skills.appliesNext')}</p>
-    </SkillDialog>
+    </SkillSelectionFrame>
   );
 }

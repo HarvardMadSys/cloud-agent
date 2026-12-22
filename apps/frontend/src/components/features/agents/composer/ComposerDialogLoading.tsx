@@ -35,7 +35,11 @@ export function ComposerDialogLoading({
           <h2 id={titleId} className="text-lg font-semibold text-gray-900 dark:text-gray-100">
             {title}
           </h2>
-          <button type="button" onClick={onClose} className="ui-focus-ring rounded-md px-2 py-1">
+          <button
+            type="button"
+            onClick={onClose}
+            className="ui-focus-ring ui-press rounded-md px-2 py-1"
+          >
             {t('skills.cancel')}
           </button>
         </div>

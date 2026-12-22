@@ -5,6 +5,7 @@ import { useT } from '@/components/providers';
 import type { AgentConfigApi, AgentPluginInputApi } from '@/lib/api/agents';
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import { PluginSelectionDialog, SkillSelectionDialog } from '../job-detail/LazyPanels';
+import { SkillSelectionLoading } from '../skills/SkillSelectionFrame';
 import { ComposerDialogLoading } from './ComposerDialogLoading';
 
 /**
@@ -58,11 +59,7 @@ export function NewTaskDialogs({
         </Suspense>
       ) : null}
       {skillsOpen ? (
-        <Suspense
-          fallback={
-            <ComposerDialogLoading title={t('skills.title')} onClose={() => setSkillsOpen(false)} />
-          }
-        >
+        <Suspense fallback={<SkillSelectionLoading onClose={() => setSkillsOpen(false)} />}>
           <SkillSelectionDialog
             limits={config?.skill_limits}
             selected={selectedSkills}

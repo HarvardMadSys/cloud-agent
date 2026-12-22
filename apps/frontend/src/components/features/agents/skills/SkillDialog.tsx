@@ -6,14 +6,14 @@ import { useId, useRef, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { ExitGhost } from '@/lib/exitGhost';
-import { AfterLoadingDialog } from '@/components/ui/dialogMotion';
+import { AfterLoadingDialog, LoadingDialogExit } from '@/components/ui/dialogMotion';
 
 export const SKILL_FIELD =
   'mt-1 w-full rounded-lg border border-gray-200 dark:border-white/10 bg-transparent px-3 py-2 text-sm text-gray-900 dark:text-gray-100 disabled:opacity-60';
 export const SKILL_BUTTON =
-  'inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-50';
+  'ui-press inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 enabled:hover:bg-gray-50 dark:enabled:hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-50';
 export const SKILL_PRIMARY =
-  'inline-flex items-center justify-center gap-1.5 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white hover:bg-gray-700 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white disabled:cursor-not-allowed disabled:opacity-50';
+  'ui-press inline-flex items-center justify-center gap-1.5 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white enabled:hover:bg-gray-700 dark:bg-gray-100 dark:text-gray-900 dark:enabled:hover:bg-white disabled:cursor-not-allowed disabled:opacity-50';
 // A control the owner just pressed is marked aria-disabled while its change is
 // sent, not disabled: a browser takes focus from a disabled control. A press
 // then does nothing, and it looks as a disabled one would.
@@ -83,6 +83,7 @@ export function SkillDialog({
   dismissLabel = 'Dismiss skill dialog',
   lang = 'en',
   returnFocus,
+  standIn = false,
 }: {
   title: string;
   description?: string;
@@ -94,6 +95,8 @@ export function SkillDialog({
   lang?: string;
   /** Where focus goes when the dialog closes, when its opener is gone by then. */
   returnFocus?: RefObject<HTMLElement>;
+  /** Shown while the code of the dialog that takes its place is downloading. */
+  standIn?: boolean;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -134,7 +137,7 @@ export function SkillDialog({
             onClick={onClose}
             aria-label="Close skill dialog"
             lang="en"
-            className="shrink-0 rounded-md px-2 py-1 text-sm text-secondary hover:bg-gray-100 dark:hover:bg-white/5"
+            className="ui-press shrink-0 rounded-md px-2 py-1 text-sm text-secondary enabled:hover:bg-gray-100 dark:enabled:hover:bg-white/5"
           >
             Close
           </button>
@@ -146,8 +149,14 @@ export function SkillDialog({
           </div>
         ) : null}
       </div>
-      <AfterLoadingDialog />
-      <ExitGhost />
+      {standIn ? (
+        <LoadingDialogExit />
+      ) : (
+        <>
+          <AfterLoadingDialog />
+          <ExitGhost />
+        </>
+      )}
     </div>,
     document.body,
   );

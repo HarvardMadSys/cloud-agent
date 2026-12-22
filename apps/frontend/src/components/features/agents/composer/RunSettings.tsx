@@ -386,7 +386,7 @@ export function TaskRunSettings({
             />
           </RunSetting>
           <RunSetting name="model" lead={<NewModelsJump unseen={newModels.unseen} />}>
-            <ModelChoices picker={picker} newModels={newModels} />
+            <ModelChoices agent={modes.runtime} picker={picker} newModels={newModels} />
           </RunSetting>
         </RunSettingColumns>
         {effort.choice.offer ? (

@@ -8,6 +8,7 @@ import {
   MENU_SEARCH,
   MENU_SEARCH_INPUT,
 } from '@/components/ui/menuStyles';
+import { SwapFade } from '@/components/ui/SwapFade';
 import { PickerOptions } from './PickerOptions';
 
 /** A list longer than this has a search field above it. */
@@ -195,6 +196,11 @@ export interface PickerListProps {
    * active row into view. The list taking focus does too.
    */
   layout?: unknown;
+  /**
+   * Whose options these are, where the owner can change that while the list is
+   * open: the list then fades into the new one.
+   */
+  of?: string;
   /** Under the list, in the same scrolling area. */
   children?: ReactNode;
 }
@@ -225,6 +231,7 @@ export function PickerList({
   close,
   focusNow,
   layout,
+  of = '',
   children,
 }: PickerListProps) {
   const t = useT();
@@ -234,7 +241,13 @@ export function PickerList({
   const typeahead = useRef({ text: '', at: 0 });
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(value);
-  const searchable = options.length > SEARCH_FROM;
+  // Once shown, the search field stays while there is something to search, so a
+  // shorter list taking a long one's place does not move up into its room.
+  const searched = useRef(false);
+  const searchable = options.length > (searched.current ? 0 : SEARCH_FROM);
+  useLayoutEffect(() => {
+    if (searchable) searched.current = true;
+  }, [searchable]);
   const needle = query.trim().toLocaleLowerCase();
   // What a row says in words is searched: its label, its group, its note and
   // its tag. Its figures are not, since every row of them holds the same words.
@@ -293,7 +306,7 @@ export function PickerList({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
+    <div className="relative flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
       {searchable ? (
         <div className={`${MENU_SEARCH} !my-0`}>
           <svg
@@ -373,6 +386,7 @@ export function PickerList({
         ) : null}
         {children}
       </div>
+      <SwapFade on={of} target={scroller} fast />
     </div>
   );
 }

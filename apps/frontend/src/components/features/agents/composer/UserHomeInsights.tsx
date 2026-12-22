@@ -1,9 +1,11 @@
 'use client';
 
-import { useId, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { useT } from '@/components/providers';
+import { SwapFade } from '@/components/ui/SwapFade';
 import type { WorkInsights, WorkSuggestion } from '@/lib/api/insights';
 import type { Translator } from '@/lib/i18n/translate';
+import { motionAllowed } from '@/lib/motion';
 import { SUGGESTIONS_ROOM } from './NewTaskHeading';
 
 /** The suggestions the server makes, by id, and their keys in `homeSuggestions.ts`. */
@@ -33,6 +35,25 @@ function worded(suggestion: WorkSuggestion, t: Translator) {
     action: t(`home.suggestion.${name}.action`),
     starter: t(`home.suggestion.${name}.starter`),
   };
+}
+
+/** How long the pointer rests on a chip before the note says its advice. */
+const NOTE_DELAY_MS = 60;
+
+/**
+ * `note`, once it has stood for `NOTE_DELAY_MS`: a pointer crossing the chips
+ * starts no fade for each one it passes, and the newest replaces what was
+ * waiting. With reduced motion there is no fade to pace, so it is said at once.
+ */
+function useSettledNote(note: string): string {
+  const [said, setSaid] = useState(note);
+  const paced = typeof document !== 'undefined' && motionAllowed(document.documentElement);
+  useEffect(() => {
+    if (!paced || said === note) return undefined;
+    const timer = setTimeout(() => setSaid(note), NOTE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [paced, said, note]);
+  return paced ? said : note;
 }
 
 function InsertIcon() {
@@ -92,7 +113,8 @@ export function UserHomeInsights({
     return { id: suggestion.id, title, starter, tip: t('home.suggestion.tip', { reason, action }) };
   });
   const tipOf = (id: string | null) => suggestions.find((suggestion) => suggestion.id === id)?.tip;
-  const note = tipOf(pointed) ?? tipOf(focused) ?? t('home.suggestions.source');
+  const note = useSettledNote(tipOf(pointed) ?? tipOf(focused) ?? t('home.suggestions.source'));
+  const noteText = useRef<HTMLParagraphElement>(null);
   const empty = !loading && !error && suggestions.length === 0;
   if (empty && !reserve) return null;
   // Room only, and nothing to name: a region with a heading and no content
@@ -166,12 +188,13 @@ export function UserHomeInsights({
           </ul>
           {/* Each chip is described by its own advice, so this line is for the
               eye. It keeps two lines' room, so advice that wraps moves nothing. */}
-          <p
+          <div
             data-suggestion-note=""
-            className="min-h-[36px] w-full max-w-[35rem] text-balance text-center text-[12.5px] leading-[18px] text-secondary"
+            className="relative min-h-[36px] w-full max-w-[35rem] text-balance text-center text-[12.5px] leading-[18px] text-secondary"
           >
-            {note}
-          </p>
+            <p ref={noteText}>{note}</p>
+            <SwapFade on={note} target={noteText} />
+          </div>
         </div>
       ) : null}
     </section>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, type KeyboardEvent } from 'react';
+import { PILL_BAR, TravellingPill, useTravellingPill } from '@/components/ui/travellingPill';
 
 /** The steps the arrow keys take through the segments. */
 const STEPS: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
@@ -44,9 +45,12 @@ function moveWithoutChoosing(event: KeyboardEvent<HTMLDivElement>) {
  * choice's note shows on hover and describes it to assistive technology.
  */
 
-/** A segment of the bar. */
+/**
+ * A segment of the bar. Its ground is there at once, with only the ink eased:
+ * the pill that travels to it (`useTravellingPill`) hands over to it on landing.
+ */
 const SEGMENT =
-  'flex min-h-7 w-full cursor-pointer items-center justify-center rounded-md px-2 py-1 text-center text-xs text-secondary transition-colors hover:text-foreground peer-checked:bg-surface-raised peer-checked:font-medium peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-focus [@media(pointer:coarse)]:min-h-10';
+  'flex min-h-7 w-full cursor-pointer items-center justify-center rounded-md px-2 py-1 text-center text-xs text-secondary transition-[color] hover:text-foreground peer-checked:bg-surface-raised peer-checked:font-medium peer-checked:text-foreground peer-checked:shadow-sm group-data-[travelling]/pills:!bg-transparent group-data-[travelling]/pills:!shadow-none peer-focus-visible:ring-2 peer-focus-visible:ring-focus [@media(pointer:coarse)]:min-h-10';
 
 /** A row of the list, in a menu row's size and states. */
 const ROW =
@@ -94,17 +98,20 @@ export function SegmentedChoice({
 }) {
   const id = useId();
   const list = layout === 'list';
+  const { bar, pill } = useTravellingPill(value);
   return (
     <div
+      ref={bar}
       role="radiogroup"
       aria-label={label}
       onKeyDown={manual ? moveWithoutChoosing : undefined}
       className={
         list
           ? 'flex w-max min-w-full gap-0.5 sm:w-auto sm:flex-col sm:gap-px'
-          : 'flex min-w-0 flex-wrap gap-0.5 rounded-lg bg-surface-muted p-0.5'
+          : `${PILL_BAR} flex min-w-0 flex-wrap gap-0.5 rounded-lg bg-surface-muted p-0.5`
       }
     >
+      {list ? null : <TravellingPill pill={pill} />}
       {options.map((option, index) => {
         const note = optionNotes[option];
         const noteId = `${id}-note-${index}`;

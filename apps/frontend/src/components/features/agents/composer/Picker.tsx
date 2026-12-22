@@ -25,7 +25,7 @@ function pickerClasses(open: boolean, hasValue: boolean, toolbar: boolean) {
     toolbar,
     button: `ui-focus-ring ui-press-wide inline-flex max-w-full shrink-0 items-center border text-foreground hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-60 [@media(pointer:coarse)]:min-h-11 ${size} ${open ? (toolbar ? 'border-transparent bg-surface-hover' : 'border-border bg-surface-hover') : 'border-transparent'}`,
     value: `min-w-0 max-w-[11rem] truncate text-left font-medium ${hasValue ? '' : 'italic text-muted'}`,
-    chevron: `h-3 w-3 shrink-0 text-muted transition-transform ${open ? 'rotate-180' : ''}`,
+    chevron: `h-3 w-3 shrink-0 text-muted transition-transform duration-snappy ease-spring-snappy ${open ? 'rotate-180' : ''}`,
   };
 }
 
