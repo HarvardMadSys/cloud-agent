@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { ago, configure } from './fixture';
-import { settled } from './motion';
+import { playbackRate, settled } from './motion';
 import { expect, test } from './network-change';
 
 // How the task list opens, closes and marks its rows: a project's rows and the
@@ -428,9 +428,12 @@ test('the open task’s bar slides from one row to the next', async ({ page }) =
   await twoProjects(page);
   await openTask(page);
   const link = '#agents-sidebar a[href="/other"]';
-  const frames = await sample(page, link, [BAR, link], { length: 500 });
+  await playbackRate(page, 0.1);
+  const frames = await sample(page, link, [BAR, link], { length: 1000 });
+  await playbackRate(page, 1);
+  await settled(page.locator('#agents-sidebar'));
   const bar = frames.map(({ tops }) => tops[0]!);
-  const [from, to] = [bar[0], bar.at(-1)!];
+  const [from, to] = [bar[0], (await page.locator(BAR).boundingBox())!.y];
   expect(Math.abs(to - from)).toBeGreaterThan(20);
   expect(
     bar.filter((top) => Math.abs(top - from) > 1 && Math.abs(top - to) > 1).length,

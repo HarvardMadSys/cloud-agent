@@ -1,6 +1,6 @@
 import { type Page, type Route } from '@playwright/test';
 import { chatOnly, connectionList, connectionView, refusedStatus } from './modelConnectionFixtures';
-import { settled } from './motion';
+import { playbackRate, settled } from './motion';
 import { expect, test } from './network-change';
 import { taskHeader } from './fixture';
 
@@ -37,13 +37,6 @@ async function openMessage(page: Page) {
 }
 
 const toasts = (page: Page) => page.locator('[data-toasts] .ui-toast');
-
-/** Play the page's animations at `rate` times their speed. */
-async function playbackRate(page: Page, rate: number) {
-  const session = await page.context().newCDPSession(page);
-  await session.send('Animation.enable');
-  await session.send('Animation.setPlaybackRate', { playbackRate: rate });
-}
 
 /** Read `measure` after each painted frame for `ms`. */
 function frames<T>(page: Page, ms: number, measure: string) {

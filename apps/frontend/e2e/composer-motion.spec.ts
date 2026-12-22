@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test';
 import { configure, messageBox, noUnknownCalls } from './fixture';
 import { agentConfig, offers } from './modelConnectionFixtures';
-import { settled } from './motion';
+import { playbackRate, settled } from './motion';
 import { expect, test } from './network-change';
 
 // How the composer's controls change in place: what goes fades out as an
@@ -147,6 +147,7 @@ test('a pill travels between the reasoning levels, and a new choice turns it rou
   await newTask(page);
   const panel = await openSettings(page);
   const bar = panel.getByRole('radiogroup', { name: 'Reasoning' });
+  await playbackRate(page, 0.3);
   // Read after each frame's paint, from inside the page.
   const frames = await bar.evaluate(async (element) => {
     const radio = (value: string) =>
@@ -180,7 +181,7 @@ test('a pill travels between the reasoning levels, and a new choice turns it rou
         joined: middle.left <= start.right && middle.right >= end.left,
         turned,
       });
-      if (!turned && seen.length === 4) {
+      if (!turned && start.left > low.parentElement!.getBoundingClientRect().left + 3) {
         // Stopped while it turns, so the place it sets off from can be
         // compared with the last one drawn whatever the frame rate.
         moving().forEach((one) => one.pause());
