@@ -460,6 +460,13 @@ transcript's scroller, so the row had content below its end. When something
 brought that text into view, the row scrolled: the chat column moved up and
 a blank band stayed under the composer until a reload.
 
+The composer's sticky block, its status line included, takes in the chat
+column's 16px bottom padding (`JobComposer.tsx`). The block ends at the
+transcript's lower edge both at the end and while the reader scrolls back, so
+the box stays where it is between the two. Sitting above that padding, the
+block dropped 16px as the reader began to scroll back and rose again at the
+end.
+
 [`steady-layout.spec.ts`](../../apps/frontend/e2e/steady-layout.spec.ts)
 checks these in a browser at 1046x685, with a run streaming.
 
