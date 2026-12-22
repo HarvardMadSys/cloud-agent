@@ -1,10 +1,10 @@
 'use client';
 
-// On the Trajectory tab the follow-up composer rests as one line, the box
-// alone, so the step list keeps the height the controls and a second line of
-// box would take. Focus anywhere in it, a menu it opened in a portal included,
-// opens the full composer; it rests again once focus has left it with nothing
-// written. Chat keeps the full composer.
+// On the Trajectory and Context tabs the follow-up composer rests as one line,
+// the box alone, so the step list or the dashboard keeps the height the
+// controls and a second line of box would take. Focus anywhere in it, a menu
+// it opened in a portal included, opens the full composer; it rests again once
+// focus has left it with nothing written. Chat keeps the full composer.
 //
 // A press elsewhere takes focus on pointerdown, and folding the composer at
 // that moment would move the list under the pointer before the press ends,
@@ -12,6 +12,14 @@
 // to end.
 
 import { useCallback, useEffect, useRef, useState, type FocusEvent } from 'react';
+
+/** The tabs a reader reads on, where the composer gives its height to the page. */
+const RESTING_VIEWS = new Set(['trajectory', 'context']);
+
+/** Whether `view` is a tab where the composer and its queue fold to one line. */
+export function restingView(view: string): boolean {
+  return RESTING_VIEWS.has(view);
+}
 
 export interface ComposerRest {
   /** One line: the box without its controls. */
@@ -33,8 +41,8 @@ export function composerBox(resting: boolean) {
 }
 
 /**
- * Whether the composer rests now: on the Trajectory tab, out of use, with
- * nothing written or attached and its prompt options closed.
+ * Whether the composer rests now: on the Trajectory or Context tab, out of use,
+ * with nothing written or attached and its prompt options closed.
  */
 export function useComposerRest({
   view,
@@ -47,7 +55,7 @@ export function useComposerRest({
   attachments: number;
   optionsOpen: boolean;
 }): ComposerRest {
-  const canRest = view === 'trajectory' && draft === '' && attachments === 0 && !optionsOpen;
+  const canRest = restingView(view) && draft === '' && attachments === 0 && !optionsOpen;
   const [inUse, setInUse] = useState(false);
   const inside = useRef(false);
   const pressed = useRef(false);
