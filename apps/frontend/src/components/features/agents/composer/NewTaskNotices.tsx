@@ -3,6 +3,7 @@
 import { useT } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import { say, type Message } from '@/lib/i18n/translate';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 /**
  * The lines under New task that say what stops or limits a run: skills that
@@ -34,12 +35,12 @@ export function NewTaskNotices({
   return (
     <>
       {skillLibrary.error ? (
-        <div className="mt-3 text-center text-sm text-red-600 dark:text-red-400" role="alert">
+        <ErrorText as="div" className="mt-3 text-center text-sm" role="alert">
           {t('skills.startWithDefaults', { reason: say(t, skillLibrary.error) })}{' '}
           <button type="button" onClick={() => void skillLibrary.reload()} className="underline">
             {t('skills.retryLoading')}
           </button>
-        </div>
+        </ErrorText>
       ) : null}
 
       {/* `/goal` on its own is not an objective. It is consumed rather than
@@ -51,13 +52,9 @@ export function NewTaskNotices({
         </p>
       ) : null}
 
-      <p
-        hidden={!unavailableHint}
-        className="mt-3 text-center text-[13px] text-status-error"
-        role="status"
-      >
+      <ErrorText hidden={!unavailableHint} className="mt-3 text-center text-[13px]" role="status">
         {unavailableHint}
-      </p>
+      </ErrorText>
       {unavailableRepo && !disconnected ? (
         <p className="mt-3 text-center text-[13px] text-gray-500 dark:text-gray-400" role="status">
           {t('composer.repositoryUnavailable', { repo: unavailableRepo })}
@@ -65,7 +62,7 @@ export function NewTaskNotices({
       ) : null}
 
       {error ? (
-        <p className="mt-3 text-center text-[13px] text-red-600 dark:text-red-400" role="alert">
+        <ErrorText className="mt-3 text-center text-[13px]" role="alert">
           {error}
           {!config && (
             <button
@@ -77,7 +74,7 @@ export function NewTaskNotices({
               {t('common.retry')}
             </button>
           )}
-        </p>
+        </ErrorText>
       ) : null}
     </>
   );

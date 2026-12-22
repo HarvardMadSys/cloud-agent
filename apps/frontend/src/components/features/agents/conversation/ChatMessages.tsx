@@ -461,7 +461,6 @@ function EventRowView({
         text={event.text}
         footer={footer}
         blockKey={blockKey}
-        presentation={presentation}
         extraActions={
           onFork ? (
             <ForkActionButton
@@ -573,7 +572,6 @@ export function HistoryTurn({
             key={message.id}
             message={message}
             goalTurn={turn.goalTurn}
-            presentation={presentation}
             attachments={filesSentWith(turn, message)}
             blockKey={messageBlockKey(jobId, message.id)}
             busy={busy}
@@ -614,7 +612,6 @@ export function HistoryTurn({
             key={message.id}
             message={message}
             blockKey={messageBlockKey(jobId, message.id)}
-            presentation={presentation}
             busy={busy}
             onFork={
               message.id === lastFallbackMessageId && onFork ? () => onFork(turn.jobId) : undefined

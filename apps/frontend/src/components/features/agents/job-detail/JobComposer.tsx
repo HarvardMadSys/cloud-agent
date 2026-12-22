@@ -64,6 +64,7 @@ import { EffortPicker } from '../composer/EffortPicker';
 import { PromptRewrite } from '../composer/PromptRewrite';
 import type { FollowUpSubmission } from './runRecovery';
 import type { useJobRunActions } from './useJobRunActions';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 /** What the next message runs with, before the model: the thread's harness. */
 /**
@@ -298,9 +299,7 @@ export function JobComposer({
         <div
           ref={composerFrame}
           className={
-            closed
-              ? undefined
-              : `ui-composer rounded-2xl ${dropping ? 'border-accent/40 ring-4 ring-accent/[0.08]' : ''}`
+            closed ? undefined : `ui-composer rounded-2xl ${dropping ? 'ui-composer-dropping' : ''}`
           }
           onFocus={rest.onFocus}
           onBlur={rest.onBlur}
@@ -542,13 +541,13 @@ export function JobComposer({
                 {queued}
               </p>
               <ModelConnectionNotice config={config} />
-              <p
+              <ErrorText
                 role="status"
                 hidden={!inheritedUnavailable}
-                className="px-4 pb-2.5 text-[12px] leading-4 text-status-error"
+                className="px-4 pb-2.5 text-[12px] leading-4"
               >
                 {t('modelSource.inheritedUnavailable', { label: inheritedLabel })}
-              </p>
+              </ErrorText>
             </form>
           )}
         </div>
@@ -585,9 +584,9 @@ export function JobComposer({
                     it, beside the words it refused; this line is the composer's
                     own failures, including a command's. */}
         {actionError ? (
-          <p className="mt-2 text-center text-xs text-red-600 dark:text-red-400" role="alert">
+          <ErrorText className="mt-2 text-center text-xs" role="alert">
             {ownerFailureMessage(actionError)}
-          </p>
+          </ErrorText>
         ) : null}
       </div>
     </>

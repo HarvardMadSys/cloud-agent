@@ -1,6 +1,7 @@
 import { accountParityZhCN } from './accountParity.zh-CN';
 import { termsReaderZhCN } from './termsReader.zh-CN';
 import { accountAdminZhCN } from './accountAdmin.zh-CN';
+import { accountImpactZhCN } from './accountImpact.zh-CN';
 import { providerSignInZhCN } from './providerSignIn.zh-CN';
 import { sessionGateZhCN } from './sessionGate.zh-CN';
 import { accountsZhCN } from './accounts.zh-CN';
@@ -76,6 +77,7 @@ export const zhCN: Record<TranslationKey, string> = {
   ...accountParityZhCN,
   ...termsReaderZhCN,
   ...accountAdminZhCN,
+  ...accountImpactZhCN,
   ...providerSignInZhCN,
   ...sessionGateZhCN,
   ...accountsZhCN,

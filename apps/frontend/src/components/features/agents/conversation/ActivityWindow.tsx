@@ -88,7 +88,7 @@ export function ActivityWindow({
               title={t(
                 maximize.maximized ? 'activityWindow.restoreTitle' : 'activityWindow.maximizeTitle',
               )}
-              className="rounded-md p-1 text-muted transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-crimson dark:hover:bg-white/5 dark:hover:text-gray-200"
+              className="rounded-md p-1 text-muted transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-focus dark:hover:bg-white/5 dark:hover:text-gray-200"
             >
               <svg
                 aria-hidden="true"
@@ -114,7 +114,7 @@ export function ActivityWindow({
             type="button"
             onClick={onClose}
             aria-label={t('activityWindow.close')}
-            className="rounded-md p-1 text-muted transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-crimson dark:hover:bg-white/5 dark:hover:text-gray-200"
+            className="rounded-md p-1 text-muted transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-focus dark:hover:bg-white/5 dark:hover:text-gray-200"
           >
             <svg
               aria-hidden="true"
@@ -133,7 +133,7 @@ export function ActivityWindow({
         role="region"
         aria-label={t('activityWindow.details')}
         tabIndex={0}
-        className="min-h-0 flex-1 space-y-6 overflow-x-hidden overflow-y-auto rounded-b-xl p-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson/40"
+        className="min-h-0 flex-1 space-y-6 overflow-x-hidden overflow-y-auto rounded-b-xl p-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
       >
         {taskActivity ? (
           <section aria-label={t('activityWindow.tasksOverview')} className="space-y-3">
@@ -166,12 +166,12 @@ export function ActivityWindow({
                     }}
                     className={`relative min-w-0 space-y-2.5 rounded-lg border p-3 pr-10 ${
                       open
-                        ? 'border-crimson/50 dark:border-crimson-light/50'
+                        ? 'border-border-strong'
                         : 'cursor-pointer border-gray-200 transition-colors hover:border-gray-300 hover:bg-gray-50 dark:border-white/10 dark:hover:border-white/20 dark:hover:bg-white/5'
                     }`}
                   >
                     {open ? (
-                      <span className="absolute right-3 top-3 text-[12px] font-medium text-crimson dark:text-crimson-light">
+                      <span className="absolute right-3 top-3 text-[12px] font-medium text-foreground">
                         {t('activityWindow.current')}
                       </span>
                     ) : (
@@ -180,7 +180,7 @@ export function ActivityWindow({
                         onClick={() => onOpenSubagent(agent.key)}
                         aria-label={t('activityWindow.switch', { title })}
                         title={t('activityWindow.switchTitle')}
-                        className="absolute right-2 top-2 rounded-md p-1 text-muted transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-crimson dark:hover:bg-white/10 dark:hover:text-gray-200"
+                        className="absolute right-2 top-2 rounded-md p-1 text-muted transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-focus dark:hover:bg-white/10 dark:hover:text-gray-200"
                       >
                         <svg
                           aria-hidden="true"

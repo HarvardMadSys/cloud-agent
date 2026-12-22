@@ -84,9 +84,3 @@ export function formatTokens(value: number | null | undefined): string {
   }
   return String(Math.round(value));
 }
-
-/** A token count estimated from characters, never reported: "≈59.4k". */
-export function formatTokenEstimate(value: number | null | undefined): string {
-  const shown = formatTokens(value);
-  return shown === '—' ? shown : `≈${shown}`;
-}

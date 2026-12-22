@@ -3,7 +3,8 @@
 // The compositions the dashboard reads, one per request event, kept per
 // conversation. The window card and the browser show the selected request from
 // one read, and the browser's compared request from the same cache; a reply for
-// another request or conversation is dropped.
+// another request or conversation is dropped. Until a request is read, the one
+// shown before it stays, under its own name.
 //
 // A kept composition is final only once a later turn started. A request of the
 // newest turn is read again with each read of the view, since its attempt's
@@ -31,6 +32,7 @@ export interface CompositionCache {
 const KEPT = 64;
 
 export interface LoadedComposition {
+  /** While `loading`, the request read before this one, if any; `value.request` names it. */
   value: RequestCompositionApi | null;
   loading: boolean;
   error: boolean;
@@ -111,8 +113,10 @@ export function useComposition(
     );
     return () => controller.abort();
   }, [jobId, eventId, cache, version]);
-  if (eventId === null || !state || state.eventId !== eventId || state.cache !== cache) {
-    return { value: null, loading: eventId !== null, error: false };
-  }
+  if (eventId === null) return { value: null, loading: false, error: false };
+  if (state?.cache !== cache) return { value: null, loading: true, error: false };
+  // A live run lists a new request every few seconds. The one before it stays
+  // until this one is read, so the cards do not blink to a loading line.
+  if (state.eventId !== eventId) return { value: state.value, loading: true, error: false };
   return { value: state.value, loading: false, error: state.error };
 }

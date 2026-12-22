@@ -84,7 +84,7 @@ export function WorkspaceFilesEmpty({
         type="button"
         onClick={refreshing ? undefined : onRefresh}
         aria-disabled={refreshing}
-        className="mt-4 inline-flex items-center rounded-md border border-gray-200 bg-white px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 aria-disabled:opacity-50 dark:border-white/10 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-white/5"
+        className="mt-4 inline-flex items-center rounded-md border border-gray-200 bg-white px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus aria-disabled:opacity-50 dark:border-white/10 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-white/5"
       >
         {t('workspaceFiles.refresh')}
       </button>

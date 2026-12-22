@@ -16,7 +16,13 @@ As in HybridInference (``routers/admin/users.py``, ``signup_domains.py``,
 searches identifiers and names, an administrator keeps a private note and the
 message a suspended account is shown, the signup domain allowlist is edited
 here, and sign-in events are purged by age or by account. A deleted account
-is resumed (sign-in only; Agent use needs a fresh approval) or erased.
+is resumed (sign-in only; Agent use needs a fresh approval) or erased. The
+console calls ``delete`` *Close account* and ``resume`` *Reopen account*; the
+action names and the stored ``deleted`` state stay as they are.
+
+Before an action is confirmed the console reads what it would reach
+(``/{id}/impact``), and before the sign-in provider's issuer changes, how many
+accounts are linked at the current one (``/provider-links``).
 """
 
 from __future__ import annotations
@@ -44,10 +50,12 @@ from cloud_agent.api.errors import typed_error
 from cloud_agent.application.account_credentials import connected_credentials
 from cloud_agent.application.owner_termination import terminate_owner_access
 from cloud_agent.domain.accounts import AccountNotFound
+from cloud_agent.domain.sign_in_provider import MAX_ISSUER_CHARS
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.accounts import (
     AccountActionRequest,
     AccountEntry,
+    AccountImpactResponse,
     AccountLookupResponse,
     AccountNotesRequest,
     AccountTeam,
@@ -60,6 +68,7 @@ from cloud_agent.schemas.accounts import (
     LoginEventsResponse,
     OwnedTeamEntry,
     OwnedTeamsResponse,
+    ProviderLinksResponse,
     PurgedResponse,
     SameNameAccounts,
     SignupDomainEntry,
@@ -174,6 +183,25 @@ async def lookup_accounts(
             account_entry(records[account_id]) for account_id in wanted if account_id in records
         ]
     )
+
+
+@router.get("/provider-links", response_model=ProviderLinksResponse)
+async def provider_links(
+    request: Request,
+    issuer: str = Query(..., min_length=1, max_length=MAX_ISSUER_CHARS),
+    admin: str = Depends(verify_admin_access),
+) -> ProviderLinksResponse:
+    """The accounts linked to the sign-in provider at ``issuer``, read-only.
+
+    A link is the issuer and the subject together, so changing the Issuer
+    setting from ``issuer`` leaves these links matching nothing: the review
+    of that change shows how many accounts, how many administrators, how many
+    have no other way to sign in, and whether the administrator asking is one.
+    """
+    counted = await require_store(app_storage(request)).admin_account_impact.provider_links(
+        issuer.strip(), _actor_account(admin)
+    )
+    return ProviderLinksResponse(issuer=issuer.strip(), **counted)
 
 
 @router.delete("/login-events", response_model=PurgedResponse)
@@ -389,6 +417,24 @@ async def account_credentials(
     return ConnectedCredentialsResponse(
         credentials=[ConnectedCredential(**item) for item in listed]
     )
+
+
+@router.get("/{account_id}/impact", response_model=AccountImpactResponse)
+async def account_impact(
+    account_id: str, request: Request, _admin: str = Depends(verify_admin_access)
+) -> AccountImpactResponse:
+    """What withdrawing access, suspending, closing or erasing the account would reach now.
+
+    Counted for the confirmation step, from the rows the termination pass and
+    erasure's own checks read. Read-only: nothing is locked, changed or
+    audited. 404 for an id no account has.
+    """
+    if await local_accounts(request).get_account(account_id) is None:
+        raise AccountNotFound(account_id)
+    counted = await require_store(app_storage(request)).admin_account_impact.account_impact(
+        account_id
+    )
+    return AccountImpactResponse(**counted)
 
 
 @router.post(

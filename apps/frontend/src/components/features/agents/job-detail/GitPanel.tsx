@@ -20,6 +20,7 @@ import {
   type GitReadFailure,
 } from './GitReadState';
 import { ReviewButton, WatchPullRequestButton } from './RunOutcome';
+import { CHANGE_INK } from '@/components/features/agents/changeInks';
 
 /** Rows drawn at once, as in the file preview: a lockfile's diff runs to tens of thousands. */
 const MAX_DIFF_LINES = 4000;
@@ -329,8 +330,8 @@ export function GitPanel({
         ))}
         {view === 'diff' && files.length ? (
           <span className="ml-auto pr-1 font-mono text-[12px]">
-            <span className="text-emerald-600 dark:text-emerald-400">+{stat.add}</span>{' '}
-            <span className="text-red-500 dark:text-red-400">−{stat.del}</span>
+            <span className={CHANGE_INK.added}>+{stat.add}</span>{' '}
+            <span className={CHANGE_INK.deleted}>−{stat.del}</span>
           </span>
         ) : null}
       </div>
@@ -356,8 +357,8 @@ export function GitPanel({
                 </p>
               </div>
               <p className="ml-auto font-mono text-xs">
-                <span className="text-emerald-600 dark:text-emerald-400">+{stat.add}</span>{' '}
-                <span className="text-red-500 dark:text-red-400">−{stat.del}</span>
+                <span className={CHANGE_INK.added}>+{stat.add}</span>{' '}
+                <span className={CHANGE_INK.deleted}>−{stat.del}</span>
               </p>
             </div>
             {files.length ? (
@@ -367,8 +368,8 @@ export function GitPanel({
                     <span className="min-w-0 flex-1 truncate text-gray-600 dark:text-gray-400">
                       {file.path}
                     </span>
-                    <span className="text-emerald-600 dark:text-emerald-400">+{file.add}</span>
-                    <span className="text-red-500 dark:text-red-400">−{file.del}</span>
+                    <span className={CHANGE_INK.added}>+{file.add}</span>
+                    <span className={CHANGE_INK.deleted}>−{file.del}</span>
                   </li>
                 ))}
               </ul>

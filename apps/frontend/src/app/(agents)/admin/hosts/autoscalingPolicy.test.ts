@@ -300,7 +300,7 @@ describe('formatDecision', () => {
 
 describe('renewalPolicyError', () => {
   const ordering =
-    'Lease timing must satisfy horizon > renewal lead > stop new sandboxes ≥ stop new turns.';
+    'Lease timing must satisfy horizon > renewal lead > stop new sandboxes, with stop new turns no longer than stop new sandboxes.';
 
   it('accepts ordered timing, with stop new turns equal to stop new sandboxes', () => {
     expect(renewalPolicyError(renewalPolicy())).toBeNull();
@@ -497,7 +497,7 @@ describe('autoscalingView: pausing', () => {
 describe('autoscalingView: blockers', () => {
   const ROTATION = 'Lease rotation is not available for auto-scaled members yet.';
   const ORDERING =
-    'Lease timing must satisfy horizon > renewal lead > stop new sandboxes ≥ stop new turns.';
+    'Lease timing must satisfy horizon > renewal lead > stop new sandboxes, with stop new turns no longer than stop new sandboxes.';
 
   it('blocks nothing for a complete draft', () => {
     expect(view()).toMatchObject({ renewalError: null, saveBlockers: [], enableBlockers: [] });

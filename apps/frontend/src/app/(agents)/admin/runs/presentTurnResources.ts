@@ -180,19 +180,19 @@ export function memoryMethod(intervalMs: number): string {
 }
 
 /**
- * Whether a metric is a lower bound, and therefore whether it may read ">=".
+ * Whether part of a metric is missing.
  *
- * Only additive quantities can: CPU and same-method I/O sum across threads and
- * processes, so a missing part leaves a floor. A memory peak is a maximum, so
- * a missing part leaves it observed at best — never a floor — and prefixing it
- * with ">=" would claim a bound the number does not have.
+ * The number is written plain either way; the notes beside it say what is
+ * missing. A partial memory peak is also marked "observed".
  */
-function isLowerBound(metric: { status: ResourceMetricStatus }): boolean {
+function isPartial(metric: { status: ResourceMetricStatus }): boolean {
   return metric.status === 'partial';
 }
 
-function withLowerBound(value: string, partial: boolean): string {
-  return partial ? `\u2265 ${value}` : value;
+/** The sentences for what a metric is missing; a partial one always has one. */
+function metricNotes(metric: ResourceMetricBriefApi): string[] {
+  const sentences = reasonSentences(metric.reason_codes);
+  return sentences.length === 0 && isPartial(metric) ? [UNKNOWN_REASON_SENTENCE] : sentences;
 }
 
 /** The suffix a still-running or interrupted window puts on every value it has. */
@@ -214,11 +214,11 @@ export function cpuCell(
   metric: ResourceMetricBriefApi,
   state: TurnResourceState | 'interrupted',
 ): ResourceCell {
-  const title = reasonSentences(metric.reason_codes).join(' ') || undefined;
+  const title = metricNotes(metric).join(' ') || undefined;
   const shown = usec === null || metric.status === 'unavailable' ? null : formatCpuSeconds(usec);
   if (shown === null) return { text: UNAVAILABLE, title };
   return {
-    text: [withLowerBound(shown, isLowerBound(metric)), ...windowNote(state)].join(' \u00b7 '),
+    text: [shown, ...windowNote(state)].join(' \u00b7 '),
     title,
   };
 }
@@ -228,8 +228,7 @@ export function cpuCell(
  *
  * "sampled" is part of the value, not a footnote: the peak comes from a census
  * that cannot see between ticks, so it is never presented as a physical total
- * or as a simultaneous platform peak. A partial peak adds "observed" and
- * deliberately not ">=".
+ * or as a simultaneous platform peak. A partial peak adds "observed".
  */
 export function memoryCell(
   bytes: number | null,
@@ -239,7 +238,7 @@ export function memoryCell(
   const title = reasonSentences(metric.reason_codes).join(' ') || undefined;
   const shown = bytes === null || metric.status === 'unavailable' ? null : formatMemoryBytes(bytes);
   if (shown === null) return { text: UNAVAILABLE, title };
-  const markers = isLowerBound(metric) ? ['observed'] : [];
+  const markers = isPartial(metric) ? ['observed'] : [];
   return {
     text: [shown, 'sampled', ...markers, ...windowNote(state)].join(' \u00b7 '),
     title,
@@ -406,7 +405,7 @@ const MEMORY_BASIS =
   'Proportional resident memory, shared between users of the same pages; it is not machine memory and not a sum over executions';
 
 function memoryBasis(metric: TurnMemoryResourcesApi): string {
-  return isLowerBound(metric)
+  return isPartial(metric)
     ? `${MEMORY_BASIS}. This peak was observed, so the true peak may be higher.`
     : `${MEMORY_BASIS}.`;
 }
@@ -476,9 +475,7 @@ function memoryReading(summary: TurnResourceSummaryApi): ResourceReading {
     return { value: UNAVAILABLE, method: memoryMethod(summary.memory.sample_interval_ms), notes };
   }
   return {
-    value: [shown, 'sampled', ...(isLowerBound(summary.memory) ? ['observed'] : [])].join(
-      ' \u00b7 ',
-    ),
+    value: [shown, 'sampled', ...(isPartial(summary.memory) ? ['observed'] : [])].join(' \u00b7 '),
     method: memoryMethod(summary.memory.sample_interval_ms),
     notes: [memoryBasis(summary.memory), ...notes],
   };
@@ -491,13 +488,13 @@ function storageReading(summary: TurnResourceSummaryApi): ResourceReading {
   else if (summary.state === 'collecting') {
     notes.push(collectingSentence(summary.window?.observed_through_ms));
   }
-  notes.push(...reasonSentences(summary.storage_io.reason_codes));
+  notes.push(...metricNotes(summary.storage_io));
   const shown = summary.storage_io.status === 'unavailable' ? null : ioValue(summary.storage_io);
   if (shown === null) {
     return { value: UNAVAILABLE, method: summary.storage_io.method, notes };
   }
   return {
-    value: withLowerBound(shown, isLowerBound(summary.storage_io)),
+    value: shown,
     method: summary.storage_io.method,
     notes,
   };
@@ -514,10 +511,9 @@ export function turnSummaryRows(summary: TurnResourceSummaryApi): TurnSummaryRow
   const memoryValue =
     summary.memory.status === 'unavailable' ? null : formatMemoryBytes(summary.memory.peak_bytes);
   const memoryObserved = summary.memory.status === 'partial' || summary.state !== 'final';
-  const storagePartial = summary.storage_io.status === 'partial' || summary.state !== 'final';
   const storageValue = (bytes: number | null) => {
     const shown = summary.storage_io.status === 'unavailable' ? null : formatMemoryBytes(bytes);
-    return shown === null ? UNAVAILABLE : withLowerBound(shown, storagePartial);
+    return shown ?? UNAVAILABLE;
   };
   const context = (reading: ResourceReading) => {
     const method =

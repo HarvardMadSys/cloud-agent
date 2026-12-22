@@ -506,6 +506,64 @@ class ConnectedCredentialsResponse(BaseModel):
     credentials: list[ConnectedCredential]
 
 
+class AccountImpactResponse(BaseModel):
+    """What withdrawing access, suspending, closing or erasing the account would reach, now.
+
+    Read before the administrator confirms; nothing is changed or locked. The
+    first group is what ending its access stops, the second what erasure
+    checks before it runs and what it settles.
+    """
+
+    running_turns: int = Field(description="Turns running now; ending access asks them to stop.")
+    queued_turns: int = Field(description="Turns waiting to start; ending access cancels them.")
+    waiting_messages: int = Field(
+        description="Messages waiting in a conversation's queue; ending access pauses the queue."
+    )
+    active_goals: int = Field(description="Active goals; ending access pauses them.")
+    live_sandboxes: int = Field(
+        description="Running sandboxes whose every chat is the account's; ending access closes "
+        "their agents and terminals and keeps their files."
+    )
+    resident_chats: int = Field(description="Chats whose agent process is still held in a sandbox.")
+    environment_runs: int = Field(
+        description="Environment tests and prebuilds queued or running; ending access cancels them."
+    )
+    environment_actions: int = Field(
+        description="Environment actions running; ending access stops them, and erasure waits "
+        "for them to stop."
+    )
+    sessions: int = Field(
+        description="Live sign-ins; suspending or closing the account ends them, withdrawing "
+        "access does not."
+    )
+    teams_alone: int = Field(description="Active teams it owns with no other active member.")
+    teams_shared: int = Field(description="Active teams it owns that other members use.")
+    sandboxes: int = Field(description="Its sandboxes not yet deleted; erasure waits for them.")
+    unsettled_environment_runs: int = Field(
+        description="Environment runs a host has yet to clean up; erasure waits for them."
+    )
+    retained_archives: int = Field(
+        description="Sandbox deletion archives that stay in object storage after erasure."
+    )
+    team_environments: int = Field(
+        description="Team environments it made, which stay with their teams after erasure."
+    )
+    termination_open: bool = Field(
+        description="Its work is still being stopped after an earlier action; erasure, approval "
+        "and reopening wait for it."
+    )
+
+
+class ProviderLinksResponse(BaseModel):
+    """The accounts linked to the sign-in provider at one issuer, which changing it unlinks."""
+
+    issuer: str
+    accounts: int
+    administrators: int
+    provider_only: int = Field(description="Accounts with no other way to sign in.")
+    includes_you: bool = Field(description="The administrator asking is one of the accounts.")
+
+
 class PurgedResponse(BaseModel):
     """How many rows a purge deleted."""
 
@@ -684,6 +742,7 @@ __all__ = [
     "AccountActionRequest",
     "AccountEntry",
     "AccountIdentity",
+    "AccountImpactResponse",
     "AccountNotesRequest",
     "AccountTeam",
     "AdminAccountsResponse",
@@ -725,6 +784,7 @@ __all__ = [
     "PhoneVerifyRequest",
     "ProviderFinishRequest",
     "ProviderLinkRequest",
+    "ProviderLinksResponse",
     "ProviderRedirectResponse",
     "ProviderStartRequest",
     "PurgedResponse",

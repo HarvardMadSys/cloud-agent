@@ -5,6 +5,7 @@ import type { AgentGitWorkspaceApi } from '@/lib/api/agents';
 import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { ownerFailureMessage } from '../adapt/jobState';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 /**
  * Why the Git panel could not read the workspace: the read was larger than
@@ -67,11 +68,7 @@ export function GitReadNotice({
   const t = useT();
   if (!failure) return null;
   if (failure !== 'too-large') {
-    return (
-      <p className="text-xs text-red-600 dark:text-red-400">
-        {ownerFailureMessage(say(t, failure))}
-      </p>
-    );
+    return <ErrorText className="text-xs">{ownerFailureMessage(say(t, failure))}</ErrorText>;
   }
   return (
     <div className="px-5 py-10 text-center">

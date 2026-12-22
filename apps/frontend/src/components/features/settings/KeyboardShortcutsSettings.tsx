@@ -18,6 +18,7 @@ import {
   type ShortcutBinding,
 } from '@/lib/keyboardShortcuts';
 import { useApplePlatform, useKeyboardShortcuts } from './keyboardShortcutPreferences';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 function builtInShortcuts(apple: boolean) {
   return [
@@ -76,7 +77,7 @@ function ShortcutRow({
               aria-describedby={`shortcut-recording-help${error ? ` ${errorId}` : ''}`}
               aria-invalid={Boolean(error)}
               value={t('settings.shortcuts.pressKeys')}
-              className="ui-focus-ring min-h-11 w-56 max-w-full rounded-lg border border-crimson bg-surface-muted px-3 text-sm text-foreground"
+              className="ui-focus-ring min-h-11 w-56 max-w-full rounded-lg border border-focus bg-surface-muted px-3 text-sm text-foreground"
               onBlur={() => {
                 setRecording(false);
                 setError(null);
@@ -146,13 +147,9 @@ function ShortcutRow({
           </button>
         </div>
         {error ? (
-          <p
-            id={errorId}
-            role="alert"
-            className="mt-2 max-w-sm text-xs text-red-600 dark:text-red-400"
-          >
+          <ErrorText id={errorId} role="alert" className="mt-2 max-w-sm text-xs">
             {error}
-          </p>
+          </ErrorText>
         ) : null}
       </div>
     </div>

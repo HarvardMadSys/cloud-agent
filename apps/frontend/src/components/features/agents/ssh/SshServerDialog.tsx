@@ -10,6 +10,7 @@ import {
 } from '@/lib/api/sshServers';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { BUTTON, FIELD, PRIMARY, SshDialogFrame } from './SshDialogFrame';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 /** Add a server, or change one; changing how to reach it sends it back to checking. */
 export function SshServerDialog({
@@ -157,9 +158,9 @@ export function SshServerDialog({
           <p className="text-xs text-gray-500 dark:text-gray-400">{t('ssh.reachChanged')}</p>
         ) : null}
         {error ? (
-          <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+          <ErrorText role="alert" className="text-sm">
             {error}
-          </p>
+          </ErrorText>
         ) : null}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} disabled={busy} className={BUTTON}>

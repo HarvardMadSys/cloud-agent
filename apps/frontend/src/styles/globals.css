@@ -17,9 +17,12 @@
     --ui-accent-hover: 139 23 41;
     --ui-accent-subtle: 252 236 239;
     --ui-accent-foreground: 255 255 255;
-    --ui-focus: 165 28 48;
+    /* The accent is the brand's crimson and marks the primary action. Focus
+       is blue, and an error is a vermilion with a mark of its own, so neither
+       reads as the brand or as the other. */
+    --ui-focus: 37 99 235;
     --ui-status-success: 4 120 87;
-    --ui-status-error: 185 28 28;
+    --ui-status-error: 184 36 0;
     --ui-status-warning: 146 64 14;
     --ui-status-info: 29 78 216;
     --ui-duration-fast: 160ms;
@@ -56,9 +59,9 @@
     --ui-accent-hover: 245 172 183;
     --ui-accent-subtle: 57 36 45;
     --ui-accent-foreground: 17 24 39;
-    --ui-focus: 241 139 155;
+    --ui-focus: 96 165 250;
     --ui-status-success: 110 231 183;
-    --ui-status-error: 248 113 113;
+    --ui-status-error: 247 116 92;
     --ui-status-warning: 252 211 77;
     --ui-status-info: 147 197 253;
     --ui-shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.4);
@@ -201,8 +204,8 @@
     background-image: linear-gradient(180deg, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0));
     box-shadow:
       var(--ui-highlight),
-      0 1px 2px 0 rgb(185 28 28 / 0.3),
-      0 0 0 1px rgb(185 28 28 / 0.6);
+      0 1px 2px 0 rgb(184 36 0 / 0.3),
+      0 0 0 1px rgb(184 36 0 / 0.6);
   }
 
   .ui-button-danger:hover:not(:disabled):not([aria-disabled='true']) {
@@ -245,6 +248,21 @@
       0 1px 2px rgb(var(--ui-accent) / 0.35);
   }
 
+  /* A link, or a button that reads as one: the foreground ink, underlined,
+     since the accent is kept for the brand and the primary action. The
+     underline is what marks it, so it is drawn in the text's colour, and it
+     thickens under the pointer. */
+  .ui-link {
+    @apply text-foreground underline underline-offset-2;
+    text-decoration-color: currentColor;
+    text-decoration-thickness: 1px;
+    transition: text-decoration-thickness var(--ui-duration-fast) var(--ui-ease);
+  }
+
+  .ui-link:hover {
+    text-decoration-thickness: 2px;
+  }
+
   /* A small heading over a group of rows: a sidebar section, a menu group. */
   .ui-section-label {
     @apply text-[12px] font-semibold uppercase tracking-[0.06em] text-muted;
@@ -263,8 +281,8 @@
     border-bottom-color: rgb(var(--ui-border-strong) / 0.45);
   }
 
-  /* The open tab's rule is ink, not the accent: a tab is a place, and the
-     accent is kept for what acts. */
+  /* The current tab is marked in the foreground ink: the accent is kept for
+     the brand and the primary action. */
   .ui-tab[aria-selected='true'] {
     @apply border-foreground text-foreground;
   }
@@ -274,9 +292,10 @@
     @apply -outline-offset-2;
   }
 
-  /* Fields: a light frame that firms up under the pointer and takes an accent
-     border and halo while focused. The transparent outline is what forced
-     colours mode draws, since it removes box shadows. */
+  /* Fields: a light frame that firms up under the pointer and takes the focus
+     ring while focused, 2px drawn as the border and a shadow beside it. The
+     transparent outline is what forced colours mode draws, since it removes
+     box shadows. */
   .ui-input {
     @apply min-h-8 rounded-md border border-border-control bg-surface px-2.5 py-1 text-sm text-foreground shadow-xs placeholder:text-muted disabled:cursor-not-allowed disabled:opacity-50;
     transition:
@@ -298,9 +317,9 @@
   .ui-input:focus-visible {
     outline: 2px solid transparent;
     outline-offset: 0;
-    border-color: rgb(var(--ui-accent) / 0.8);
+    border-color: rgb(var(--ui-focus));
     box-shadow:
-      0 0 0 3px rgb(var(--ui-accent) / 0.16),
+      0 0 0 1px rgb(var(--ui-focus)),
       var(--ui-shadow-xs);
   }
 
@@ -316,14 +335,16 @@
       box-shadow var(--ui-duration-fast) var(--ui-ease);
   }
 
-  .account-form .ui-input:hover:not(:disabled) {
+  .account-form .ui-input:hover:not(:disabled):not(:focus-visible) {
     border-color: rgb(var(--ui-border-strong));
   }
 
+  /* The same 2px focus ring as every other field: this rule only outranks
+     the frame's own border colour above. */
   .account-form .ui-input:focus-visible {
-    outline: none;
-    border-color: rgb(var(--ui-foreground));
-    box-shadow: 0 0 0 4px rgb(var(--ui-foreground) / 0.08);
+    outline: 2px solid transparent;
+    border-color: rgb(var(--ui-focus));
+    box-shadow: 0 0 0 1px rgb(var(--ui-focus));
   }
 
   .account-form .ui-button.w-full {
@@ -353,17 +374,19 @@
     @apply bg-surface-hover;
   }
 
+  /* Open, the trigger keeps a focused field's ring. */
   .ui-select[aria-expanded='true'] {
-    @apply border-accent/60;
-    box-shadow: 0 0 0 3px rgb(var(--ui-accent) / 0.12);
+    @apply border-focus;
+    box-shadow: 0 0 0 1px rgb(var(--ui-focus));
   }
 
   .ui-select:focus-visible {
     @apply outline outline-2 outline-offset-2 outline-focus;
   }
 
-  /* The prompt box: a raised card that lifts and takes the accent while the
-     caret is inside it. */
+  /* The prompt box: a raised card that lifts and takes the focus ring, 2px
+     drawn as the border and a shadow beside it, while the caret is inside it.
+     Its text area draws no ring of its own. */
   .ui-composer {
     @apply relative rounded-xl border border-border bg-surface text-foreground;
     box-shadow: var(--ui-shadow-sm);
@@ -378,9 +401,9 @@
   }
 
   .ui-composer:focus-within {
-    border-color: rgb(var(--ui-accent) / 0.45);
+    border-color: rgb(var(--ui-focus));
     box-shadow:
-      0 0 0 4px rgb(var(--ui-accent) / 0.08),
+      0 0 0 1px rgb(var(--ui-focus)),
       var(--ui-shadow-md);
   }
 
@@ -406,8 +429,16 @@
 
   .ui-composer-hero:focus-within {
     box-shadow:
-      0 0 0 4px rgb(var(--ui-accent) / 0.08),
+      0 0 0 1px rgb(var(--ui-focus)),
       var(--ui-shadow-lg);
+  }
+
+  /* Files held over the prompt box: a dashed outline beside its frame. It
+     leaves the border and the shadow alone, so a focused box keeps its focus
+     ring while it waits for the drop. */
+  .ui-composer-dropping {
+    outline: 2px dashed rgb(var(--ui-border-strong));
+    outline-offset: 3px;
   }
 
   /* A soft accent light behind the home page's avatar. */

@@ -41,6 +41,7 @@ import {
   describeResult,
   describeStale,
   describeWhen,
+  since,
   STALE_AFTER_HOURS,
 } from './describe';
 import {
@@ -199,7 +200,11 @@ function ScopeNotice({
   if (filters.user !== null) {
     // The newest row about the account names it as the trail knows it.
     const named = entries?.find((entry) => entry.target_user_id === filters.user);
-    about = accountName(filters.user, named?.subject_label ?? null, named?.subject_deleted);
+    about = accountName(
+      filters.user,
+      named?.subject_label ?? null,
+      since(named?.subject_deleted, named?.subject_erased),
+    );
   } else {
     about = `${filters.object?.type} ${filters.object?.id}`;
   }

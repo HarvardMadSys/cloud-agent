@@ -11,7 +11,7 @@ import { useT } from '@/components/providers';
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { TrajectoryLane } from './trajectory';
 import type { TimelineModel } from './trajectoryTimeline';
-import { useTimeBreakdown } from './useTimeBreakdown';
+import { elapsedNote, useTimeBreakdown } from './useTimeBreakdown';
 
 /** The lane colours of the overview, for the strip's small marks. */
 const LANE_TONE: Record<TrajectoryLane, string> = {
@@ -104,7 +104,9 @@ export function OverviewStrip({
   onOpen: () => void;
 }) {
   const t = useT();
-  const { execution, tools, other, live } = useTimeBreakdown(jobs);
+  const { execution, tools, other, approximate, leftOut, live } = useTimeBreakdown(jobs);
+  const note = elapsedNote(execution, leftOut.execution);
+  const partMissing = execution !== '—' && (tools === '—' || other === '—');
   const label = t('trajectory.time.execution');
   return (
     <div
@@ -118,7 +120,7 @@ export function OverviewStrip({
           aria-expanded={false}
           onClick={onOpen}
           title={t('trajectory.overviewOpen')}
-          className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] font-medium text-gray-700 transition-colors hover:bg-gray-50 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-700 dark:text-gray-200 dark:hover:bg-white/5 dark:hover:text-gray-100 dark:focus-visible:ring-gray-200"
+          className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] font-medium text-gray-700 transition-colors hover:bg-gray-50 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus dark:text-gray-200 dark:hover:bg-white/5 dark:hover:text-gray-100"
         >
           <OverviewChevron open={false} />
           <span className="trajectory-strip-title">{t('trajectory.overview')}</span>
@@ -127,7 +129,14 @@ export function OverviewStrip({
       <MiniTimeline model={model} onOpen={onOpen} />
       <dl className="flex shrink-0 items-center text-[12px] tabular-nums text-gray-600 dark:text-gray-300">
         <div
-          title={`${label}: ${execution}\n${t('trajectory.time.split', { tools, other })}\n${t('metric.recordedExecution')}`}
+          title={[
+            `${label}: ${execution}`,
+            ...(note ? [t(note)] : []),
+            t('trajectory.time.split', { tools, other }),
+            ...(partMissing ? [t('trajectory.time.unavailable')] : []),
+            t('metric.recordedExecution'),
+            ...(approximate ? [t('trajectory.time.approximate')] : []),
+          ].join('\n')}
           className="flex items-center gap-1.5"
         >
           <dt className="sr-only">{label}</dt>

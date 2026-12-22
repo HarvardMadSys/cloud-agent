@@ -12,6 +12,7 @@ import { formatDuration } from '@/lib/metricFormat';
 
 import { DetailRow, DetailRows, DetailSection, recordedAt } from './StepDetailParts';
 import { elapsedLabel, type RunFacts } from './runFacts';
+import { ErrorIcon, ErrorText } from '@/components/ui/ErrorText';
 
 const STATE_LABEL: Record<AgentJobApiState, TranslationKey> = {
   queued: 'turnNavigation.state.queued',
@@ -61,6 +62,7 @@ function RunSummary({
           <h3
             className={`mt-1 text-lg font-semibold ${state === 'failed' ? 'text-red-800 dark:text-red-300' : 'text-gray-900 dark:text-gray-100'}`}
           >
+            {state === 'failed' ? <ErrorIcon className="mr-1.5 align-[-0.125em]" /> : null}
             {state ? t(STATE_LABEL[state]) : t('runDetails.notRecorded')}
           </h3>
         </div>
@@ -82,7 +84,7 @@ function RunSummary({
       {restartable ? (
         <div className="mt-4">
           {restartError ? (
-            <p className="text-[12px] text-red-600 dark:text-red-400">{say(t, restartError)}</p>
+            <ErrorText className="text-[12px]">{say(t, restartError)}</ErrorText>
           ) : null}
           <button
             type="button"
@@ -182,7 +184,7 @@ export function RunOverviewTab({
             href={openUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-[12px] font-medium text-crimson hover:underline dark:text-crimson-light"
+            className="text-[12px] font-medium ui-link"
           >
             {t('runDetails.openDraftPr')}
           </a>

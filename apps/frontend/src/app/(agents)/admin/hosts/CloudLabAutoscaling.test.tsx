@@ -651,7 +651,7 @@ describe('CloudLab auto-scaling panel', () => {
     fireEvent.change(horizon, { target: { value: '60' } });
 
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'horizon > renewal lead > stop new sandboxes ≥ stop new turns',
+      'horizon > renewal lead > stop new sandboxes, with stop new turns no longer than stop new sandboxes',
     );
     expect(reviewButton()).toBeDisabled();
     expect(api.updateCloudLabAutoscaling).not.toHaveBeenCalled();

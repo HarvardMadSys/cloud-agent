@@ -542,7 +542,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
             <a
               href="#agents-workspace"
               onClick={closeMobileSidebar}
-              className="ui-focus-ring sr-only z-[60] rounded-lg bg-surface font-medium text-accent shadow-card focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:px-4 focus:py-3"
+              className="ui-focus-ring sr-only z-[60] rounded-lg bg-surface font-medium text-foreground shadow-card focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:px-4 focus:py-3"
             >
               {t('nav.skipToWorkspace')}
             </a>

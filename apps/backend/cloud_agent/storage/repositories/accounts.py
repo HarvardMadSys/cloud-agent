@@ -42,6 +42,7 @@ from cloud_agent.storage._sql.local_accounts import (
     ACCOUNT_FROM,
     BUMP_VERSION_SQL,
     REVOKE_SESSIONS_SQL,
+    TERMINATION_OPEN_SQL,
     locked_account,
     read_account,
     record,
@@ -196,13 +197,7 @@ def termination_lock_key(account_id: str) -> str:
 
 
 async def _cleanup_open(conn: Any, account_id: str) -> bool:
-    return bool(
-        await conn.fetchval(
-            "SELECT EXISTS (SELECT 1 FROM agent_local_access_terminations "
-            "WHERE account_id = $1 AND completed_at IS NULL)",
-            account_id,
-        )
-    )
+    return bool(await conn.fetchval(TERMINATION_OPEN_SQL, account_id))
 
 
 async def _refuse_grant_while_cleanup_open(conn: Any, account_id: str) -> None:
@@ -228,7 +223,7 @@ async def _require_erasable(conn: Any, current: AccountRecord) -> None:
     )
     if current.status != "deleted" or busy or await _cleanup_open(conn, current.id):
         raise AccountTransitionRefused(
-            "Only a deleted account whose work has fully stopped can be erased.",
+            "Only a closed account whose work has fully stopped can be erased.",
             code="erase_blocked",
         )
 

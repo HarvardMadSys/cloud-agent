@@ -384,6 +384,7 @@ afterEach(() => {
 describe('Command executions and File activity in the one-flow layout', () => {
   it('keeps both compact cards below the events, one of each, and opens their items with the page callbacks', async () => {
     const { onOpenPoint, onOpenTurn } = show();
+    fireEvent.click(await screen.findByRole('button', { name: /Diagnostics/ }));
     const events = await vi.waitFor(() => card('Context events'));
     const files = await vi.waitFor(() => card('File activity'));
     const commands = await vi.waitFor(() => card('Command executions'));
@@ -431,6 +432,7 @@ describe('Command executions and File activity in the one-flow layout', () => {
         <ContextView job={runningJob} onOpenPoint={vi.fn()} onOpenTurn={vi.fn()} />
       </LocaleProvider>,
     );
+    fireEvent.click(await screen.findByRole('button', { name: /Diagnostics/ }));
     await screen.findByText('File activity');
     await screen.findByRole('heading', { name: 'Command executions' });
     const commandsBefore = vi.mocked(getThreadContextCommands).mock.calls.length;

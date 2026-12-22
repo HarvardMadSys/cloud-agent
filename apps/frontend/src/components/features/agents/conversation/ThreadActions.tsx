@@ -18,6 +18,7 @@ import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/tran
 import { ForkMenuItem } from '../fork/ForkMenuItem';
 import { DownloadIcon, saveTaskLog } from '../trajectory/taskLog';
 import type { AgentJob } from '../types';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 /** Conversation actions, with Escape reserved for dismissing their own overlays. */
 export function ThreadActions({
@@ -263,9 +264,9 @@ export function ThreadActions({
             <DownloadIcon className="ml-auto h-3.5 w-3.5 text-muted" />
           </button>
           {error && (
-            <p role="alert" className="px-3 py-2 text-xs text-status-error">
+            <ErrorText role="alert" className="px-3 py-2 text-xs">
               {say(t, error)}
-            </p>
+            </ErrorText>
           )}
         </div>
       )}
@@ -323,9 +324,9 @@ export function ThreadActions({
                 className="ui-input w-full"
               />
               {error && (
-                <p role="alert" className="mt-3 text-sm text-status-error">
+                <ErrorText role="alert" className="mt-3 text-sm">
                   {say(t, error)}
-                </p>
+                </ErrorText>
               )}
               <div className="mt-5 flex justify-end gap-2">
                 <button

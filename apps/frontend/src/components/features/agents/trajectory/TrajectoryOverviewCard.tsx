@@ -89,7 +89,7 @@ function ExpandedCard({
             aria-controls={bodyId}
             onClick={onFold}
             title={t('trajectory.overviewFold')}
-            className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] font-medium text-gray-700 transition-colors hover:bg-gray-50 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-700 dark:text-gray-200 dark:hover:bg-white/5 dark:hover:text-gray-100 dark:focus-visible:ring-gray-200"
+            className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] font-medium text-gray-700 transition-colors hover:bg-gray-50 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus dark:text-gray-200 dark:hover:bg-white/5 dark:hover:text-gray-100"
           >
             <OverviewChevron open />
             {t('trajectory.overview')}

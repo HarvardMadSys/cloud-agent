@@ -185,9 +185,8 @@ function MeasuredCell({ value, shared }: { value: string | null; shared: boolean
  * A historical sampler reading is shown when it spanned the call. Otherwise
  * the guest kernel's exit-time accounting of the call's own processes is shown,
  * marked so the reader knows it counts child processes only — work the
- * agent did inside its own resident process is in neither number. A floor,
- * where a process the call may own was left out, is prefixed rather than
- * silently rounded into a total.
+ * agent did inside its own resident process is in neither number. Where a
+ * process the call may own was left out, the tooltip says so.
  */
 function ConsumptionCell({
   sampled,
@@ -209,7 +208,6 @@ function ConsumptionCell({
   }
   return (
     <span title={t(partial ? 'turnFooter.accountedPartial' : 'turnFooter.accounted')}>
-      {partial ? '≥' : ''}
       {accounted}
       <span className="ml-0.5 text-muted">ᵖ</span>
     </span>
@@ -355,7 +353,7 @@ function ToolTimingTable({
         role="region"
         aria-label={t('turnFooter.measurements')}
         tabIndex={0}
-        className="min-w-0 overflow-x-auto rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+        className="min-w-0 overflow-x-auto rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
       >
         <table className="w-full min-w-[720px] table-fixed text-[12px]">
           <colgroup>
@@ -436,11 +434,7 @@ function ToolTimingTable({
                         : undefined
                     }
                   >
-                    {processObservationComplete
-                      ? processCount
-                      : processCount > 0
-                        ? `≥${processCount}`
-                        : '—'}
+                    {processObservationComplete || processCount > 0 ? processCount : '—'}
                   </td>
                   <td className="py-1 pl-3 text-right align-top tabular-nums text-gray-700 dark:text-gray-300">
                     <ConsumptionCell

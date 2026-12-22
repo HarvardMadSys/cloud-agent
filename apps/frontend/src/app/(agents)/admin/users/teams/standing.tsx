@@ -12,14 +12,14 @@ type Unusable = Exclude<AccountStanding, 'active'>;
 /** What each standing but active is called. */
 export const STANDING_LABELS: Record<Unusable, string> = {
   suspended: 'Suspended',
-  deleted: 'Deleted',
+  deleted: 'Closed',
   access_withdrawn: 'Access withdrawn',
   no_access: 'No Agent access',
 };
 
 const OWNER_SENTENCES: Record<Unusable, string> = {
   suspended: 'The owner’s account is suspended.',
-  deleted: 'The owner’s account is deleted.',
+  deleted: 'The owner’s account is closed.',
   access_withdrawn: 'The owner’s Agent access was withdrawn.',
   no_access:
     'The owner cannot use Agent: their application is not approved, or their identity is not verified.',
@@ -61,7 +61,7 @@ export function OwnerStanding({ team, title }: { team: AdminTeamSummary; title?:
 
 /**
  * What a team page says when its owner cannot use Agent: what only the owner
- * can do, whether an admin can still run the team, and, for a deleted owner,
+ * can do, whether an admin can still run the team, and, for a closed owner,
  * where an administrator hands the team to a member. Nothing before the team
  * is read.
  */

@@ -205,15 +205,15 @@ function countValues(inventory: AgentHostCapacityInventory): (number | null)[] {
  * that same unknown as a zero — "3 running · 0 stopped" for a listing that
  * never got as far as counting the stopped ones — which is a specific claim
  * where there was none. Here the unknowns decide the shape of the sentence:
- * everything counted gets the full breakdown, something counted gets a lower
- * bound, nothing counted says so.
+ * everything counted gets the full breakdown, something counted gets what was
+ * observed, nothing counted says so.
  */
 function countsPhrase(inventory: AgentHostCapacityInventory): string {
   if (inventory.status === 'unavailable') return NOT_COUNTED;
   const values = countValues(inventory);
   if (values.every((value) => value === null)) return NOT_COUNTED;
   if (values.every((value) => value !== null)) return countPhrase(tallyOf(inventory));
-  return `≥${values.reduce<number>((sum, value) => sum + (value ?? 0), 0)} observed`;
+  return `${values.reduce<number>((sum, value) => sum + (value ?? 0), 0)} observed`;
 }
 
 /** What a source says when it established no count at all. */
@@ -547,7 +547,7 @@ function totalOf(
     };
   }
   return {
-    text: `≥${tallyTotal(total)} observed · Partial`,
+    text: `${tallyTotal(total)} observed · Partial`,
     partial: true,
     reasons: [...reasons],
     explanation: staleExplanations(missing, unreported, countable, contributing, unscoped),

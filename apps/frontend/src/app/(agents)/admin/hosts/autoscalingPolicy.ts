@@ -117,7 +117,7 @@ export function renewalPolicyError(policy: RenewalPolicy): string | null {
       policy.stop_new_groups_before_seconds >= policy.stop_claims_before_seconds
     )
   ) {
-    return 'Lease timing must satisfy horizon > renewal lead > stop new sandboxes ≥ stop new turns.';
+    return 'Lease timing must satisfy horizon > renewal lead > stop new sandboxes, with stop new turns no longer than stop new sandboxes.';
   }
   if (policy.enabled && !policy.reason.trim()) {
     return 'Enter a reason before enabling automatic lease renewal.';

@@ -95,7 +95,7 @@ export function TermsBody({ terms, model }: { terms: TextTerms; model: TermsDocu
       {terms.url && (
         <p className="text-sm">
           <a
-            className="ui-focus-ring rounded text-accent underline underline-offset-4"
+            className="ui-focus-ring rounded ui-link"
             href={terms.url}
             target="_blank"
             rel="noopener noreferrer"

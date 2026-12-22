@@ -171,6 +171,7 @@ describe("a server's SSH key", () => {
         actor_account_id: '01KQ7ADA00000000000000000A',
         actor_label: 'ada',
         actor_deleted: false,
+        actor_erased: false,
       },
     };
     render(

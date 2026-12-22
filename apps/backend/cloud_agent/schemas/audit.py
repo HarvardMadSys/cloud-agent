@@ -52,6 +52,10 @@ class AdminAuditLogEntry(BaseModel):
         None, description="The acting account's name when the row was written."
     )
     actor_deleted: bool = Field(False, description="The acting account has since been deleted.")
+    actor_erased: bool = Field(
+        False,
+        description="The acting account has since been erased; ``actor_deleted`` is then true too.",
+    )
     admin_ip: str = Field(description="The caller's address, best effort.")
     target_user_id: str | None = Field(
         None, description="The user affected: the account acted on, or the owner of what was."
@@ -60,6 +64,11 @@ class AdminAuditLogEntry(BaseModel):
         None, description="The affected user's name when the row was written."
     )
     subject_deleted: bool = Field(False, description="The affected user has since been deleted.")
+    subject_erased: bool = Field(
+        False,
+        description="The affected user has since been erased; ``subject_deleted`` is then true "
+        "too.",
+    )
     target_type: str = Field(
         description="What was acted on: ``account``, ``host``, ``sandbox`` ..."
     )

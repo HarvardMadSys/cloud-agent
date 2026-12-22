@@ -4,6 +4,7 @@ import { useId, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { say, type TranslationKey } from '@/lib/i18n/translate';
 import { usePromptRewrite, type RewriteSource } from './usePromptRewrite';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 type Rewrite = ReturnType<typeof usePromptRewrite>;
 
@@ -38,9 +39,9 @@ export function PromptRewrite({
       {rewrite.questions.length ? <RewriteQuestions rewrite={rewrite} disabled={disabled} /> : null}
       {rewrite.proposal !== null ? <RewritePreview rewrite={rewrite} /> : null}
       {rewrite.error ? (
-        <p role="alert" className="text-xs text-status-error">
+        <ErrorText role="alert" className="text-xs">
           {say(t, rewrite.error)}
-        </p>
+        </ErrorText>
       ) : null}
       {rewrite.applied ? (
         <div className="flex flex-wrap items-center gap-x-2 text-xs">
@@ -52,7 +53,7 @@ export function PromptRewrite({
             disabled={disabled}
             title={t('rewrite.revertHint')}
             onClick={rewrite.revert}
-            className="ui-focus-ring rounded font-medium text-accent underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+            className="ui-focus-ring rounded font-medium ui-link disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
           >
             {t('rewrite.revert')}
           </button>
@@ -220,7 +221,7 @@ function RewriteQuestions({ rewrite, disabled }: { rewrite: Rewrite; disabled: b
             rows={2}
             maxLength={5_000}
             onChange={(event) => rewrite.setAnswer(index, event.target.value)}
-            className="mt-1.5 block w-full resize-y rounded-lg border border-border bg-surface px-3 py-2 text-sm font-normal text-foreground focus:border-accent/40 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-50 [@media(pointer:coarse)]:text-base"
+            className="mt-1.5 block w-full resize-y rounded-lg border border-border bg-surface px-3 py-2 text-sm font-normal text-foreground focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus disabled:opacity-50 [@media(pointer:coarse)]:text-base"
           />
         </label>
       ))}

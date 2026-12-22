@@ -79,8 +79,8 @@ describe('donutArcs', () => {
 describe('centerFont', () => {
   it('shrinks a long centre value to stay inside the ring', () => {
     expect(centerFont('13m', 104)).toBe(15);
-    expect(centerFont('≈146.5K', 104)).toBeLessThan(15);
-    expect(centerFont('≈146.5K', 104) * 7 * 0.6).toBeLessThanOrEqual(104 * 0.58);
+    expect(centerFont('1440m 30s', 104)).toBeLessThan(15);
+    expect(centerFont('1440m 30s', 104) * 9 * 0.6).toBeLessThanOrEqual(104 * 0.58);
   });
 });
 

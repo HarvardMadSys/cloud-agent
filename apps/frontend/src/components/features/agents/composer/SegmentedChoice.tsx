@@ -83,7 +83,7 @@ export function SegmentedChoice({
               aria-describedby={note ? noteId : undefined}
               className="peer sr-only"
             />
-            <span className="flex min-h-7 w-full cursor-pointer items-center justify-center rounded-md px-2 py-1 text-center text-xs text-muted transition-colors duration-[var(--ui-duration-fast)] ease-[var(--ui-ease)] hover:text-foreground peer-checked:bg-surface-raised peer-checked:font-medium peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-accent/40 [@media(pointer:coarse)]:min-h-10">
+            <span className="flex min-h-7 w-full cursor-pointer items-center justify-center rounded-md px-2 py-1 text-center text-xs text-muted transition-colors duration-[var(--ui-duration-fast)] ease-[var(--ui-ease)] hover:text-foreground peer-checked:bg-surface-raised peer-checked:font-medium peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-focus [@media(pointer:coarse)]:min-h-10">
               <span className="truncate">{optionLabels[option] ?? option}</span>
             </span>
             {note ? (

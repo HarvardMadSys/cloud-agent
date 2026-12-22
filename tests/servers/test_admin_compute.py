@@ -120,7 +120,12 @@ class MemoryResources:
         for row in (row for row in self.audit_rows if row["action"] == action):
             target = (row["details"] or {}).get("connection_id")
             kind = "break_glass" if row["actor_id"] == "admin-token" else "admin"
-            actor = {"actor_type": kind, "actor_label": None, "actor_deleted": False}
+            actor = {
+                "actor_type": kind,
+                "actor_label": None,
+                "actor_deleted": False,
+                "actor_erased": False,
+            }
             if target in target_ids:
                 first.setdefault(target, {**row, **actor})
         return first

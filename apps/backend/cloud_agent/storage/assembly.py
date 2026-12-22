@@ -71,6 +71,9 @@ from cloud_agent.storage.repositories import (
     PostgresWebSearchRepository,
     PostgresWorkInsightsRepository,
 )
+from cloud_agent.storage.repositories.admin.account_impact import (
+    PostgresAdminAccountImpactQueries,
+)
 from cloud_agent.storage.repositories.admin.conversations import (
     PostgresAdminConversationQueries,
 )
@@ -133,6 +136,7 @@ if TYPE_CHECKING:
         WebSearchRepository,
     )
     from cloud_agent.ports.admin_queries import (
+        AdminAccountImpactQueries,
         AdminConversationQueries,
         AdminCredentialQueries,
         AdminDatabaseQueries,
@@ -235,6 +239,9 @@ class Storage:
         :mod:`cloud_agent.ports.admin_queries`. Named here so that the routes
         which need them stop reaching into another object's pool to build one.
         """
+        self.admin_account_impact: AdminAccountImpactQueries = PostgresAdminAccountImpactQueries(
+            pool
+        )
         self.admin_conversations: AdminConversationQueries = PostgresAdminConversationQueries(pool)
         self.admin_credentials: AdminCredentialQueries = PostgresAdminCredentialQueries(pool)
         self.admin_database: AdminDatabaseQueries = PostgresAdminDatabaseQueries(pool)

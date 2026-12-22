@@ -6,6 +6,7 @@ import { Select } from '@/components/ui/Select';
 import { getMemoryProjects } from '@/lib/api/agentMemory';
 import { MemoryScopePanel } from './MemoryScopePanel';
 import { RefreshIcon } from './icons';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 /** Per-repository memory, chosen from the repositories the user has worked in. */
 export function ProjectMemorySettings() {
@@ -99,9 +100,9 @@ function ProjectMemorySelector() {
           {t('settings.projectMemory.loadingProjects')}
         </p>
       ) : error ? (
-        <p role="alert" className="mt-3 text-sm text-status-error">
+        <ErrorText role="alert" className="mt-3 text-sm">
           {t('settings.projectMemory.projectsError')}
-        </p>
+        </ErrorText>
       ) : projects.length === 0 ? (
         <p className="mt-3 text-sm text-muted">{t('settings.projectMemory.noProjects')}</p>
       ) : null}

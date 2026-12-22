@@ -102,7 +102,7 @@ function PhoneLogin({
   );
 }
 
-const LOGIN_LINK = 'ui-focus-ring rounded-sm font-medium text-accent hover:underline';
+const LOGIN_LINK = 'ui-focus-ring rounded-sm font-medium ui-link';
 
 function ForgotPassword() {
   const t = useT();
@@ -314,7 +314,7 @@ export function LocalLogin({
       {options?.setup_required && (
         <AccountNotice>
           {t('login.setupRequired')}{' '}
-          <Link className="text-accent underline" href="/setup/administrator">
+          <Link className="ui-link" href="/setup/administrator">
             {t('setup.title')}
           </Link>
         </AccountNotice>

@@ -344,16 +344,16 @@ ended.
 
 ### The width of Chat
 
-Chat's transcript and its message box share one column, at most 56rem
-(896px) wide. Where Chat has more room, the column grows up to 74rem (1184px)
-while that leaves at least 8rem on each side. Code blocks then have the same
-edges as Context's cards (72rem), and the turn rail sits in the margin beside
-the column instead of taking 2.5rem of it. A reply's paragraphs, lists,
-headings and quotes stop at 54rem, the text width of a 56rem column, so lines
-of prose get no longer; the extra width goes to code blocks, tables, tool
-calls and the message box. The column follows the width of Chat, not of the
-window: the sidebar, the workspace and the panes beside Chat narrow it. Beside
-the sidebar at its default width, it grows only on a screen wider than 1440px.
+Chat's transcript and its message box share one column, 48rem (768px) wide
+and centred. It does not grow where Chat has more room, and it takes all of
+Chat where Chat is narrower. A reply's paragraphs, lists, headings and quotes
+stop at 46rem, the text width of the column, so prose, code blocks and tables
+end on the same edge as the prompt above them and the message box below. Code
+and tables wider than the column scroll inside it. Where Chat is at least
+64rem wide, which is the column and 8rem on each side, the turn rail sits in
+the margin beside the column. Below that the column leaves the rail 2.5rem on
+its right. These widths are of Chat, not of the window: the sidebar, the
+workspace and the panes beside Chat narrow it.
 Trajectory takes all the width the inspector leaves
 ([`TranscriptOverlays.tsx`](../../apps/frontend/src/components/features/agents/job-detail/TranscriptOverlays.tsx)).
 
@@ -376,7 +376,7 @@ took it, as the owner's bubble marked **Steer · during step N**, and the
 Trajectory lists it as a **User** step with the same mark. N is the number of
 the agent's last step in that turn before the message arrived, as the
 Trajectory numbers the turn's steps (`numberSteps`). Chat takes the number from
-the step count behind the line under the composer
+the page's count of the trajectory's steps
 ([Conversation numbers](#conversation-numbers)). While the turn runs, that count
 can take up to 15 seconds to read a new message; until then the mark keeps its
 line over the bubble but is not shown, and it then appears once, with the
@@ -421,15 +421,14 @@ it is folded, that line says **Not sent** when the server refused a message,
 whose reason is in the list. Chat keeps the whole composer, and its queue
 stays open unless the reader folded it.
 
-The line under the composer keeps its height while it is empty, so the
-composer stays where it is when the first number arrives. With the turn rail,
-**Back to bottom** sits under it, 16px above the composer, in the 2.5rem the
-column leaves the rail at its right. Without the rail it sits at the right end
+With the turn rail,
+**Back to bottom** sits under it, 16px above the composer, in the rail's
+gutter at Chat's right edge. Without the rail it sits at the right end
 of the composer's top edge, in a band of the page's surface that the composer
 extends upward while the end is out of view; the transcript scrolls under the
 band as it does under the composer, and the column keeps its full width
 (`TranscriptOverlays.tsx`). Either way it covers neither the text nor a row's
-**Show tool call** and **View execution** at the right edge. It is solid, with
+**Show tool call** and **View execution**. It is solid, with
 a shadow.
 
 The row that holds the chat column and its side panels clips what overflows
@@ -748,17 +747,18 @@ narrower screen the **To-dos and subagents** window lists the subagents instead
 
 Every turn ends with the same row, whether it is stored or the newest and
 whatever its state. Its actions are on the left, always in this order:
-**View changes**, **Download workspace**, **Open PR**, **Review** and **Watch
-PR and merge**. **View execution** is always at the right. A card that says why
+**View changes**, **Download workspace**, **Open PR**, **Review**, **Watch
+PR and merge** and **View execution**. A card that says why
 a turn stopped or failed, or that a first pull request is ready, sits above
 the row and holds no actions except the sign-in a failed turn offers.
 
-The attempt's own figures are one line that starts with **This run**: how
-long the attempt took, any CPU, memory and network a sampler measured, and its
-tool-call count, which opens the calls' measurements in a box under the line.
-While the shown attempt runs, the line starts the row and says no state of
-its own, since the header's status pill and the status line above the row say
-what runs. Once the attempt settles, the line sits above the turn's results.
+Chat does not show an attempt's own figures. **View execution** opens Run
+details, whose **Overview** tab ends with one line that starts with **This
+run**: how long the attempt took, any CPU, memory and network a sampler
+measured, and its tool-call count, which opens the calls' measurements in a
+box under the line. The line is for the newest attempt of the turn the page
+has loaded. Run details of any other turn has no such line
+(`RunDetails.tsx`).
 
 A run's reported token counts are in the Context tab, on the **Run N usage**
 line above its dashboard. A turn that ran on a model this deployment provides
@@ -914,8 +914,9 @@ its files and the agent's session (see
 [the idle clock](operations.md#the-idle-clock-and-safety-watchdogs)). While a
 task's sandbox is stopped (`resident_state` is `stopped` and `native_state` is
 `ready`) and no turn is queued or running, a line above the message box says
-that the sandbox stopped after a period of inactivity and that the next
-message starts it again with its files and conversation.
+that the sandbox stopped after inactivity and that the next
+message restarts it with its files and conversation. The line starts with a
+small hollow ring.
 
 A task whose agent session is lost (the job's `native_state`, or its newest
 attempt's `context_status`, is `lost`) can't take more messages. The run's
@@ -948,16 +949,11 @@ and [`lost-task.spec.ts`](../../apps/frontend/e2e/lost-task.spec.ts).
 
 ### Conversation numbers
 
-The line under the composer shows two numbers for the whole task, such as
-`Task 3m 44s · 12 tool calls`, and opens the Context tab, which has the rest.
-It starts with **Task** because the newest turn's own line, which starts with
-**This run**, is on screen with it. It stays on one line: with the workspace
-open beside the chat it is cut short, not wrapped. It keeps that line's height
-while it has nothing to show. A screen narrower than
-640 px, such as a phone, does not show the line, because the composer's
-controls already take more rows there. The Trajectory tab shows the elapsed
-time on every screen as **Elapsed**, and lists each tool call; Context's
-Timing stats shows it in the centre of its ring. A run's length has this one
+Chat shows no numbers for the whole task. The Trajectory tab shows the task's
+elapsed time as **Elapsed** and lists each tool call. Context's Timing stats
+shows the elapsed time in the centre of its ring and counts the tool calls
+under its strip. One run's own time and tool calls are in its Run details
+([The turn footer](#the-turn-footer)). A run's length has this one
 number wherever these tabs show it. A number shown in more than one place
 comes from one function, and two numbers that measure different things have
 different names. Each number's hover text,
@@ -966,30 +962,30 @@ says what it counts and names the other view's number where the two differ:
 
 | Number | Shown in | Source |
 |---|---|---|
-| Elapsed time | The line under the composer, **Elapsed** in the Trajectory, and the centre of Timing stats in Context | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded. A running attempt counts from the start its turn's row records to now, once a second, in both places from one value (`liveAttempts.ts`), and the Trajectory marks it with a pulsing dot. The number starts with `≥` while an attempt whose row records no start has not ended, or while the steps include a turn the page has not loaded. A turn's **This run** line shows its own attempt's part. |
-| Using tools, other work | The parts of **Elapsed** in the Trajectory, and a turn's time split | The tool windows the sandbox measured (`tool_time_ms`), overlapping calls once. Other work is the elapsed time minus it. The Trajectory's card draws the two as shares of one bar under **Elapsed**; its folded strip names them in the tooltip of **Elapsed**. What `≈`, `≥` and `—` mean is in each number's tooltip. |
-| Timing stats slices | The ring and the strip of Timing stats in Context | Each execution's first recorded event to its last, divided by `GET …/thread/context/timing` into tool runs, thinking, answers, tool arguments and model + harness. **Start-up and wrap-up** is the rest of the elapsed time. It is drawn only when every turn is loaded, every attempt has ended and has its length, and the elapsed time is longer than the spans; only then does the ring add up to its centre. Otherwise the ring is the spans alone, and on a partly loaded page the centre is a floor (≥). The strip draws the recorded spans in order; its axis marks no end, since its length is not the elapsed time. |
+| Elapsed time | **Elapsed** in the Trajectory, and the centre of Timing stats in Context | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded. A running attempt counts from the start its turn's row records to now, once a second, in both places from one value (`liveAttempts.ts`), and the Trajectory marks it with a pulsing dot. Its tooltip says that runs are left out while an attempt whose row records no start has not ended, or while the steps include a turn the page has not loaded. The **This run** line in Run details shows its own attempt's part. |
+| Using tools, other work | The parts of **Elapsed** in the Trajectory, and a turn's time split | The tool windows the sandbox measured (`tool_time_ms`), overlapping calls once. Other work is the elapsed time minus it. The Trajectory's card draws the two as shares of one bar under **Elapsed**; its folded strip names them in the tooltip of **Elapsed**. What a total leaves out, what `—` means, and that some tool calls are timed from messages, is in each number's tooltip. |
+| Timing stats slices | The ring and the strip of Timing stats in Context | Each execution's first recorded event to its last, divided by `GET …/thread/context/timing` into tool runs, thinking, answers, tool arguments and model + harness. **Start-up and wrap-up** is the rest of the elapsed time. It is drawn only when every turn is loaded, every attempt has ended and has its length, and the elapsed time is longer than the spans; only then does the ring add up to its centre. Otherwise the ring is the spans alone, and on a partly loaded page the centre's tooltip says that runs are left out. The strip draws the recorded spans in order; its axis marks no end, since its length is not the elapsed time. |
 | Tool runs | Timing stats in Context | Each call to its result as the platform received them, outside model requests, overlapping calls once. It times the same calls as **Using tools** from the stored events, so the two can differ by a few seconds of delivery. |
-| Tool calls | The line under the composer | The steps of `executionSteps` that start from a tool call's record, from every turn, loaded or not. A turn's **This run** line counts its own attempt's call records. Every runtime writes one record per call, so the count means the same for each. |
-| Steps | The step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records. A runtime that records a message's identity makes one step per message, and one that does not makes one per record, so the same work can give different counts on different runtimes. Each step is on one of the overview's lanes, **User**, **Assistant**, **Tools** or **Other**, and the lane chips above the list count the same steps, so they add up to the step count. They are not model requests. The tool-call count is lower than **Tools** when the Tools lane holds diff records or results whose call was not stored. |
+| Tool calls | The **This run** line in Run details, and the line under the strip of Timing stats in Context | The **This run** line counts its own attempt's call records, and a call id recorded twice in the attempt counts once (`toolCallCount`). Every runtime writes one record per call, so the count means the same for each. Timing stats shows the `tool_calls` that `GET …/thread/context/timing` returns for the whole task. |
+| Steps | The step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records. A runtime that records a message's identity makes one step per message, and one that does not makes one per record, so the same work can give different counts on different runtimes. Each step is on one of the overview's lanes, **User**, **Assistant**, **Tools** or **Other**, and the lane chips above the list count the same steps, so they add up to the step count. They are not model requests. The **Tools** lane also holds diff records and results whose call was not stored, so it can count more than the tool calls. |
 | Model requests | The line over the Context dashboard | The main agent's requests, with the subagents' given apart. |
 | Reported tokens, cache hit, output speed | Token stats in Context, **Reported** (the default) | `GET …/thread/stats`, the per-attempt rollups that the latest run's **Run N usage** line in Context also reads (see [Usage](operations.md#usage)). Token stats splits the input into uncached input, cache reads and cache writes. |
 | Input tokens | **Run N usage** in Context, the Usage tab of a run's details, and **Settings → Usage** | Cache reads and cache writes included: `normalized_input_tokens`, read by `reportedInput`. An agent whose counters do not say whether its input includes the cache has no input tokens; the Usage tab shows its own count as **Input, as the agent counted it**. |
-| Estimated tokens | Token stats in Context, **Estimated**, and the Context browser | Stored text priced from its characters, always written with `≈`. A turn a Fork copied counts in neither the totals nor a request's composition: its text belongs to the conversation it was copied from. |
-| A request's composition | The window card's **Recorded before it** track and the Context browser | One read of `GET …/thread/context/requests/{event_id}` and one ledger of it, `requestLedger`: the system prompt and tool schemas the request meter measured, the text the platform added around the runs' prompts (`platform`), and the stored items by category. Both cards show the same total, and each category has the size the trend's hover gives it for that request. A part nothing measured is named as not recorded. A request of the newest turn is read again with each read of the view, because its measured prefix can arrive after it is listed; one with nothing to read yet is read again when it is shown again. |
+| Estimated tokens | Token stats in Context, **Estimated**, and the Context browser | Stored text priced from its characters. A turn a Fork copied counts in neither the totals nor a request's composition: its text belongs to the conversation it was copied from. |
+| A request's composition | The parts under **What the agent sees now** and the Context browser | One read of `GET …/thread/context/requests/{event_id}` and one ledger of it, `requestLedger`: the system prompt and tool schemas the request meter measured, the text the platform added around the runs' prompts (`platform`), and the stored items by category. Both cards show the same total, and each category has the size the trend's hover gives it for that request. A part nothing measured is named as not recorded. A request of the newest turn is read again with each read of the view, because its measured prefix can arrive after it is listed; one with nothing to read yet is read again when it is shown again. |
 
 Token counts are written by `formatTokens` in
 [`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): lowercase k,
-uppercase M and B, and at most one decimal (`523.3k`, `5.8M`), with `≈` in
-front of an estimate (`formatTokenEstimate`). Durations are written by
-`formatDuration` in the same file. The tool-call count is taken from the
-trajectory's projection. While a turn runs it is counted at most once every 15
-seconds, except on the Trajectory tab or with a step open in the inspector:
-there the page has built the projection already, and the count follows each
-event as the Trajectory's own does.
+uppercase M and B, and at most one decimal (`523.3k`, `5.8M`). An estimate is
+written the same way: no number carries an approximation or lower-bound sign.
+Durations are written by `formatDuration` in the same file. The step that a **Steer · during step N**
+mark names in Chat ([A sent follow-up](#a-sent-follow-up)) is taken from the
+trajectory's projection. While a turn runs its steps are counted at most once
+every 15 seconds, except on the Trajectory tab or with a step open in the
+inspector: there the page has built the projection already, and the count
+follows each event as the Trajectory's own does.
 
-Sources: [`ThreadStatsBar.tsx`](../../apps/frontend/src/components/features/agents/conversation/ThreadStatsBar.tsx),
-[`conversationMetrics.tsx`](../../apps/frontend/src/components/features/agents/job-detail/conversationMetrics.tsx),
+Sources: [`conversationMetrics.tsx`](../../apps/frontend/src/components/features/agents/job-detail/conversationMetrics.tsx),
 [`attemptTimings.ts`](../../apps/frontend/src/components/features/agents/trajectory/attemptTimings.ts),
 [`TokenStats.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TokenStats.tsx),
 [`reportedInput.ts`](../../apps/frontend/src/components/features/agents/conversation/reportedInput.ts)
@@ -1012,8 +1008,8 @@ In **Time** each tool call runs from its call record to its result, and each
 model request from the last record of its attempt before its first output to
 its last output (`trajectoryClock.ts`). The platform stores no record of a
 request leaving or of a first token, so a model bar's ends are receipt times
-and its tooltip writes its length with `≈`, and with `≥` when its start or
-end is not recorded. Time between records is drawn as it passed. **Compress
+and its tooltip says when its start or end is not recorded. Time between
+records is drawn as it passed. **Compress
 gaps** leaves out idle time longer than a second, meaning time in which no
 step is drawn, and marks each place with a break whose tooltip gives the time
 left out; the axis labels past a break go on from the real clock
@@ -1028,12 +1024,19 @@ checks that Context's Timing stats and the strip show the same **Elapsed**.
 
 ### Reading the Context tab
 
-A term the Context tab uses in its own sense, such as **Areas**, **DNA**,
-**Delta**, **Adaptive**, **Model + harness**, **Rest of the input, not
-itemized** and **not recorded**, has a dotted underline and explains itself in
-its hover text. A run's details in the Trajectory explain **Continuity** the
-same way. Like the tab's numbers, the explanations are `title` text, so only a
-mouse reaches them; keyboard and touch do not.
+The tab reads top to bottom: **What the agent sees now**, the trend and the
+browser of the selected request, the latest run's usage, the token and timing
+stats, and **Diagnostics**, which folds the context events, the file activity
+and the commands. Diagnostics starts closed and reads nothing until it is
+opened; the browser stores the choice (`agents.context.diagnostics.open`).
+
+Each card shows at most one short caption. The (i) beside a card's title opens
+its notes: how each number is made and what it does not cover. A click, a tap
+or Enter opens them, and Escape closes them. A term used in its own sense, such
+as **Areas**, **DNA**, **Delta**, **Adaptive**, **Model + harness**, **Rest of
+the input, not itemized** and **not recorded**, also has a dotted underline and
+the same explanation as hover text, which only a mouse reaches. A run's details
+in the Trajectory explain **Continuity** in hover text alone.
 
 The Context trend always offers per request or per run, and **Overview**. Its
 views for a closer look are behind **Advanced**: **Total** or **Delta**,
@@ -1042,14 +1045,33 @@ While it is closed, the button counts the ones set away from their default that
 apply to the plot, as **Advanced (1 on)**; DNA kept on while the trend shows
 runs is not counted.
 
-The window card of the latest request says what the next request will carry
-if the conversation continues: the same parts again, with this request's reply
-and what came after it, unless the agent compacts the conversation first.
-Nothing records the next request, so the card gives it no size. From 70% of a
-reported window (`COMPACTION_WARNING_SHARE`), the card warns that the agent
-may then compact the conversation and what that removes. A finished run can
-still get a follow-up, so both stay after it ends. With an earlier request
-selected, the card offers **Show the latest request** instead.
+The trend's axis is in tokens. A dashed line marks the context window over the
+requests whose agent reported one, and the legend gives each window's size. A
+window over ten times the largest request is left above the scale, as the legend
+then says. The hatched area up
+to the reported line is input that no area itemizes. It includes the system
+prompt and tool schemas, which the areas never show.
+
+**What the agent sees now** is the latest request reported, never a live
+reading, because no agent CLI streams how full its window is. It shows the
+reported size, the share of the window where the agent reported one, and the
+request's parts as one bar and a list. The card's notes say how the parts'
+estimated total relates to the reported size. Until a new request's parts are
+read, the ones read before stay under their own request's number. Once the agent
+has compacted the conversation after that request, the card is titled **Last
+request before the compaction**. **Tool permissions**, on the tool schemas' row,
+opens the task's per-tool Allow and Deny; an archived task and one whose session
+is lost do not offer it. While a run is live, the line over the cards repeats
+the latest request's size.
+
+The card's notes say what the next request will carry if the conversation
+continues: the same parts again, with this request's reply and what came after
+it, unless the agent compacts the conversation first. Nothing records the next
+request, so the notes give it no size. From 70% of a reported window
+(`COMPACTION_WARNING_SHARE`), the card warns that the agent may then compact
+the conversation, and the notes say what that removes. A finished run can still
+get a follow-up, so both stay after it ends. With an earlier request selected,
+the card is titled **Selected request** and offers **Show the latest request**.
 
 In the Context browser, the **System prompt** row opens to say what is known
 about the prompt: its size and number of parts where the request meter
@@ -1058,7 +1080,9 @@ text, so the row cannot show the text.
 
 Sources: [`TrendControls.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TrendControls.tsx),
 [`WindowCard.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/WindowCard.tsx),
-[`PrefixRows.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/PrefixRows.tsx)
+[`PrefixRows.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/PrefixRows.tsx),
+[`Diagnostics.tsx`](../../apps/frontend/src/components/features/agents/context/Diagnostics.tsx),
+[`InfoPopover.tsx`](../../apps/frontend/src/components/ui/InfoPopover.tsx)
 and [`Term.tsx`](../../apps/frontend/src/components/ui/Term.tsx).
 
 ### Commands left in the background

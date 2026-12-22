@@ -19,6 +19,7 @@ import {
 import { SubscriptionSignIn, type SubscriptionSignInTarget } from './SubscriptionSignIn';
 import { TerminalPane } from './TerminalPane';
 import { loadTerminalRuntime } from './terminalRuntime';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 // xterm's cell box for this pane's font (13px monospace, 1.25 line height),
 // and the chrome around it: the pane's padding, borders and header, xterm's
@@ -560,9 +561,9 @@ export function TerminalWorkspace({
         }}
       />
       {error ? (
-        <p
+        <ErrorText
           role="alert"
-          className="mb-2 shrink-0 rounded-lg bg-red-50 dark:bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400"
+          className="mb-2 shrink-0 rounded-lg bg-red-50 dark:bg-red-500/10 px-3 py-2 text-xs"
         >
           {say(t, error)}
           {/* A terminal opened while the listing was out hides the empty
@@ -572,7 +573,7 @@ export function TerminalWorkspace({
               {t('common.retry')}
             </button>
           ) : null}
-        </p>
+        </ErrorText>
       ) : null}
       {visible.length ? (
         <div

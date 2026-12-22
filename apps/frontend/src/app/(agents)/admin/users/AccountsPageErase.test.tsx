@@ -28,7 +28,27 @@ vi.mock('@/lib/api/accountAdmin', () => ({
   purgeLoginEvents: vi.fn(),
   listOwnedTeams: vi.fn(),
   transferOwnedTeam: vi.fn(),
+  getAccountImpact: vi.fn(),
 }));
+
+const NO_IMPACT: admin.AccountImpact = {
+  running_turns: 0,
+  queued_turns: 0,
+  waiting_messages: 0,
+  active_goals: 0,
+  live_sandboxes: 0,
+  resident_chats: 0,
+  environment_runs: 0,
+  environment_actions: 0,
+  sessions: 0,
+  teams_alone: 0,
+  teams_shared: 0,
+  sandboxes: 0,
+  unsettled_environment_runs: 0,
+  retained_archives: 0,
+  team_environments: 0,
+  termination_open: false,
+};
 
 const deleted: AccountEntry = {
   id: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
@@ -49,6 +69,7 @@ const deleted: AccountEntry = {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(admin.listOwnedTeams).mockResolvedValue({ teams: [] });
+  vi.mocked(admin.getAccountImpact).mockResolvedValue(NO_IMPACT);
 });
 afterEach(cleanup);
 

@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { forgetKeptSignIn, type KeptSignIn, listKeptSignIns } from '@/lib/api/subscriptionLogins';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 /** The `data-focus` of the line that says none is kept now, and of each Forget. */
 const NONE = 'none';
@@ -114,9 +115,9 @@ export function KeptSignInsCard() {
         </p>
       )}
       {failed ? (
-        <p role="alert" className="mt-2 text-sm text-status-error">
+        <ErrorText role="alert" className="mt-2 text-sm">
           {t('subscription.keptForgetFailed')}
-        </p>
+        </ErrorText>
       ) : null}
     </section>
   );

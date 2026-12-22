@@ -70,10 +70,15 @@ export const contextEn = {
   'context.notFound': 'This task has no context to show.',
   'context.compactedAfter':
     'The CLI compacted the context after this request, so the window now holds less than shown.',
-  'context.turnActive':
-    'The latest run is still in progress; newer requests appear as they finish.',
-  'context.live': 'Live occupancy',
-  'context.liveNotCollected': 'Not collected',
+  'context.turnActive': 'Run in progress; newer requests will appear.',
+  'context.latestRequest': 'Latest request',
+  // The (i) beside a card's title, which opens its notes.
+  'context.about': 'About {card}',
+  // What a note explains, before its sentence: the mark and space are the language's.
+  'context.noteTerm': '{term}. ',
+  'context.diagnostics': 'Diagnostics',
+  'context.diagnostics.caption': 'Events, file activity and commands',
+  'context.commands.partial': 'Some results were not read.',
   'context.liveDetail': 'No agent CLI here streams how full its window is right now.',
   'context.peak': 'Largest request',
   'context.peakDetail': 'Run {turn}',

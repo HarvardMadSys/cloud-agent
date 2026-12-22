@@ -274,7 +274,7 @@ function Harness({
   const [selected, setSelected] = useState<number | null>(null);
   const dashboard = (
     <ContextDashboard
-      jobId={jobId}
+      job={{ id: jobId, threadId: conversationKey }}
       conversationKey={conversationKey}
       view={data}
       stats={stats}
@@ -307,6 +307,17 @@ function show(props: Parameters<typeof Harness>[0] = {}) {
 
 function card(title: string): HTMLElement {
   return screen.getByRole('heading', { name: title }).closest('section')!;
+}
+
+/** The card's one-line warning near a full window. */
+const NEAR_FULL = /of the window used; compaction may follow/;
+
+/** The card's notes, opened with its (i); a second call reads them again. */
+function notesOf(section: HTMLElement): HTMLElement {
+  if (!screen.queryByRole('dialog')) {
+    fireEvent.click(within(section).getByRole('button', { name: /^About / }));
+  }
+  return screen.getByRole('dialog');
 }
 
 /** Opens the trend's Advanced views, where Delta, DNA, Duration and Adaptive are. */
@@ -353,10 +364,10 @@ describe('ContextDashboard', () => {
     show();
     const timing = card('Timing stats');
     expect(await within(timing).findByText('Tool runs')).toBeInTheDocument();
-    // Each count in its own number: one unpaired call is "1 call", not "1 calls".
-    // No note explains a second total, since the card shows one.
+    // One line on the card; the notes have the whole sentence, in its own number.
+    expect(notesOf(timing)).toHaveTextContent('1 call had no result and no time.');
     expect(
-      within(timing).getByText('2 executions · 3 tool calls. 1 call had no result and no time.'),
+      within(timing).getByText('2 executions · 3 tool calls · 1 without a time'),
     ).toBeInTheDocument();
     expect(getThreadContextTiming).toHaveBeenCalledTimes(1);
     // What tool runs count, and the Trajectory number it differs from.
@@ -427,8 +438,8 @@ describe('ContextDashboard', () => {
       'aria-pressed',
       'true',
     );
-    // Estimates carry their mark; the reported counts are gone from the ring.
-    expect(within(tokens).getAllByText('≈1.2k').length).toBeGreaterThan(0);
+    // The estimates replace the reported counts in the ring.
+    expect(within(tokens).getAllByText('1.2k').length).toBeGreaterThan(0);
     expect(within(tokens).queryByText('6k')).not.toBeInTheDocument();
   });
 
@@ -467,9 +478,9 @@ describe('ContextDashboard', () => {
     await vi.waitFor(() => expect(pending.has(102)).toBe(true));
     await act(async () => pending.get(103)?.(composition(103)));
     // Request 4's reply arrives after request 3 was chosen: not shown.
-    expect(within(browser).queryByText(/of 4k observed/)).not.toBeInTheDocument();
+    expect(within(browser).queryByText('406')).not.toBeInTheDocument();
     await act(async () => pending.get(102)?.(composition(102)));
-    expect(within(browser).queryByText(/of 3k observed/)).toBeInTheDocument();
+    expect(within(browser).queryByText('306')).toBeInTheDocument();
   });
 
   it('draws the window card and the browser from one read and one ledger of the request', async () => {
@@ -479,11 +490,11 @@ describe('ContextDashboard', () => {
       platform: [{ key: 'skill', tokens: 50 }],
     }));
     show();
-    const latest = card('Latest observed request');
+    const latest = card('What the agent sees now');
     const browser = card('Context browser');
     // Request 4: the measured prefix (3k), the platform's skills (50) and the
     // stored items (406), one total in both cards.
-    const sentence = '≈3.5k recorded of 4k observed.';
+    const sentence = '3.5k';
     expect(await within(latest).findByText(sentence)).toBeInTheDocument();
     expect(within(browser).getByText(sentence)).toBeInTheDocument();
     expect(vi.mocked(getRequestComposition).mock.calls.filter(([, id]) => id === 103)).toHaveLength(
@@ -509,10 +520,8 @@ describe('ContextDashboard', () => {
       prefix: measured ? PREFIX : null,
     }));
     const { rerender } = show();
-    expect(
-      await within(card('Latest observed request')).findByText('≈406 recorded of 4k observed.'),
-    ).toBeInTheDocument();
-    expect(within(card('Latest observed request')).getAllByText('not recorded')).toHaveLength(2);
+    expect(await within(card('What the agent sees now')).findByText('406')).toBeInTheDocument();
+    expect(within(card('What the agent sees now')).getAllByText('not recorded')).toHaveLength(2);
 
     measured = true;
     rerender(
@@ -520,8 +529,8 @@ describe('ContextDashboard', () => {
         <Harness data={{ ...view(), generated_at: '2026-10-29T12:00:05Z' }} />
       </LocaleProvider>,
     );
-    const latest = card('Latest observed request');
-    expect(await within(latest).findByText('≈3.4k recorded of 4k observed.')).toBeInTheDocument();
+    const latest = card('What the agent sees now');
+    expect(await within(latest).findByText('3.4k')).toBeInTheDocument();
     expect(within(latest).queryByText('not recorded')).not.toBeInTheDocument();
   });
 
@@ -547,9 +556,7 @@ describe('ContextDashboard', () => {
     stored = true;
     fireEvent.keyDown(chart(), { key: 'ArrowRight' });
     fireEvent.keyDown(chart(), { key: 'ArrowLeft' });
-    expect(
-      await within(card('Selected request')).findByText('≈206 recorded of 2k observed.'),
-    ).toBeInTheDocument();
+    expect(await within(card('Selected request')).findByText('206')).toBeInTheDocument();
 
     // Run 1 is over: a new read of the view does not read its requests again.
     const before = [reads(100), reads(101)];
@@ -561,15 +568,13 @@ describe('ContextDashboard', () => {
       );
     });
     expect([reads(100), reads(101)]).toEqual(before);
-    expect(
-      within(card('Selected request')).getByText('≈206 recorded of 2k observed.'),
-    ).toBeVisible();
+    expect(within(card('Selected request')).getByText('206')).toBeVisible();
   });
 
   it('names the system prompt and tool schemas in the window card when nothing measured them', async () => {
     show();
-    const latest = card('Latest observed request');
-    expect(await within(latest).findByText('≈406 recorded of 4k observed.')).toBeInTheDocument();
+    const latest = card('What the agent sees now');
+    expect(await within(latest).findByText('406')).toBeInTheDocument();
     expect(within(latest).getByText('System prompt')).toBeInTheDocument();
     expect(within(latest).getByText('Tool schemas')).toBeInTheDocument();
     expect(within(latest).getAllByText('not recorded')).toHaveLength(2);
@@ -595,10 +600,12 @@ describe('ContextDashboard', () => {
       };
     });
     show();
-    const latest = card('Latest observed request');
-    const sentence = '≈0 recorded of 4k observed.';
+    const latest = card('What the agent sees now');
+    const sentence = '0';
     expect(await within(latest).findByText(sentence)).toBeInTheDocument();
-    expect(within(card('Context browser')).getByText(sentence)).toBeInTheDocument();
+    expect(within(card('Context browser')).getByText(/^Parts, estimated/)).toHaveTextContent(
+      /^Parts, estimated 0$/,
+    );
     expect(
       within(latest).queryByText('No recorded composition for this request.'),
     ).not.toBeInTheDocument();
@@ -607,16 +614,15 @@ describe('ContextDashboard', () => {
 
   it('shows the window share only for a reported window', async () => {
     show();
-    const latest = card('Latest observed request');
+    const latest = card('What the agent sees now');
     expect(within(latest).getByText('2.0%')).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole('group', { name: /Context chart\. Columns: 4\./ }), {
       key: 'ArrowLeft',
     });
     const selected = card('Selected request');
     expect(within(selected).queryByText(/^\d+\.\d%$/)).toBeNull();
-    expect(
-      within(selected).getByText('The window size was not reported, so no share is shown.'),
-    ).toBeInTheDocument();
+    expect(within(selected).getByText('Window not reported')).toBeInTheDocument();
+    expect(notesOf(selected)).toHaveTextContent('so no share is shown.');
   });
 
   it('keeps the selected request in a strip of the trend card, following the selection', async () => {
@@ -670,12 +676,11 @@ describe('ContextDashboard', () => {
         const trend = card('Context trend');
         // Wide: the browser beside the window and trend; otherwise below them.
         if (layout === 'wide') {
-          expect(browser.parentElement).not.toBe(root);
-          expect(browser.parentElement).toContainElement(trend);
           expect(browser.parentElement?.className).toMatch(/grid-cols-/);
         } else {
-          expect(browser.parentElement).toBe(root);
+          expect(browser.parentElement?.className).not.toMatch(/grid-cols-/);
         }
+        expect(browser.parentElement).toContainElement(trend);
         expect(trend.compareDocumentPosition(browser)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
         unmount();
       }
@@ -706,7 +711,7 @@ describe('ContextDashboard', () => {
             jump
           </button>
           <ContextDashboard
-            jobId="j"
+            job={{ id: 'j' }}
             conversationKey="k"
             view={data}
             nowMs={0}
@@ -955,7 +960,7 @@ describe('ContextDashboard', () => {
             jump
           </button>
           <ContextDashboard
-            jobId="j"
+            job={{ id: 'j' }}
             conversationKey="k"
             view={data}
             nowMs={0}
@@ -1059,7 +1064,7 @@ describe('ContextDashboard', () => {
     const harness = await within(timing).findByText('Model + harness');
     expect(harness.closest('li')!.title).toMatch(/^Model \+ harness: time outside tool runs/);
     expect(harness).toHaveClass('decoration-dotted');
-    const latest = card('Latest observed request');
+    const latest = card('What the agent sees now');
     const rest = await within(latest).findByText('Rest of the input, not itemized');
     expect(rest).toHaveClass('decoration-dotted');
     expect(rest.closest('li')!.title).toMatch(
@@ -1073,30 +1078,25 @@ describe('ContextDashboard', () => {
     data.requests = [...data.requests.slice(0, 3), nearlyFull];
     data.latest = { ...data.latest!, point: nearlyFull };
     show({ data });
-    const latest = card('Latest observed request');
-    // Nothing says the conversation continues, so both say what follows if it does.
-    expect(within(latest).getByText('Next request:')).toBeInTheDocument();
-    expect(
-      within(latest).getByText(
-        /^if the conversation continues, it sends these parts again, with this request’s reply/,
-      ),
-    ).toBeInTheDocument();
-    expect(
-      within(latest).getByText(
-        /^75% of the reported window is in use\. If the conversation continues, the agent may compact it/,
-      ),
-    ).toBeInTheDocument();
+    const latest = card('What the agent sees now');
+    // One short line on the card. Nothing says the conversation continues, so
+    // both notes behind the (i) say what follows if it does.
+    expect(within(latest).getByText(NEAR_FULL)).toHaveTextContent(/^75%/);
+    expect(notesOf(latest)).toHaveTextContent(
+      /Next request\. If the conversation continues, it sends these parts again, with this request’s reply/,
+    );
+    expect(notesOf(latest)).toHaveTextContent(
+      /75% of the reported window is in use\. If the conversation continues, the agent may compact it/,
+    );
     // Another request is not the next one's starting point; the card leads back.
     fireEvent.keyDown(screen.getByRole('group', { name: /Context chart\. Columns: 4\./ }), {
       key: 'ArrowLeft',
     });
     const selected = card('Selected request');
-    expect(within(selected).queryByText('Next request:')).not.toBeInTheDocument();
-    expect(
-      within(selected).queryByText(/of the reported window is in use/),
-    ).not.toBeInTheDocument();
+    expect(notesOf(selected)).not.toHaveTextContent('Next request.');
+    expect(within(selected).queryByText(NEAR_FULL)).not.toBeInTheDocument();
     fireEvent.click(within(selected).getByRole('button', { name: 'Show the latest request' }));
-    expect(card('Latest observed request')).toBeInTheDocument();
+    expect(card('What the agent sees now')).toBeInTheDocument();
     expect(within(card('Context browser')).getByText('Request 4 · run 2')).toBeInTheDocument();
   });
 
@@ -1110,19 +1110,19 @@ describe('ContextDashboard', () => {
     };
     // 140k of 200k is the threshold itself.
     show({ data: at(140_000) });
-    expect(screen.getByText(/^70% of the reported window is in use\./)).toBeInTheDocument();
+    expect(screen.getByText(NEAR_FULL)).toHaveTextContent(/^70%/);
     cleanup();
     // One token under it rounds to 70% but is below the share: no warning.
     show({ data: at(139_999) });
-    expect(screen.queryByText(/of the reported window is in use/)).not.toBeInTheDocument();
-    expect(within(card('Latest observed request')).getByText('Next request:')).toBeInTheDocument();
+    expect(screen.queryByText(NEAR_FULL)).not.toBeInTheDocument();
+    expect(notesOf(card('What the agent sees now'))).toHaveTextContent('Next request.');
   });
 
   it('warns of a compaction only from 70% of a reported window, and not after one', () => {
     // 2% of the window: the next request is described, with no warning.
     show();
-    expect(within(card('Latest observed request')).getByText('Next request:')).toBeInTheDocument();
-    expect(screen.queryByText(/of the reported window is in use/)).not.toBeInTheDocument();
+    expect(notesOf(card('What the agent sees now'))).toHaveTextContent('Next request.');
+    expect(screen.queryByText(NEAR_FULL)).not.toBeInTheDocument();
     cleanup();
     // No reported window: no share to warn about.
     const unknown = view();
@@ -1130,7 +1130,7 @@ describe('ContextDashboard', () => {
     unknown.requests = [...unknown.requests.slice(0, 3), noWindow];
     unknown.latest = { ...unknown.latest!, point: noWindow };
     show({ data: unknown });
-    expect(screen.queryByText(/of the reported window is in use/)).not.toBeInTheDocument();
+    expect(screen.queryByText(NEAR_FULL)).not.toBeInTheDocument();
     cleanup();
     // A compaction came after it: the card says so, and nothing about sending these parts again.
     const compacted = view();
@@ -1138,12 +1138,10 @@ describe('ContextDashboard', () => {
     compacted.requests = [...compacted.requests.slice(0, 3), full];
     compacted.latest = { ...compacted.latest!, point: full, compacted_after: true };
     show({ data: compacted });
-    const latest = card('Latest observed request');
-    expect(
-      within(latest).getByText(/compacted the context after this request/),
-    ).toBeInTheDocument();
-    expect(within(latest).queryByText('Next request:')).not.toBeInTheDocument();
-    expect(within(latest).queryByText(/of the reported window is in use/)).not.toBeInTheDocument();
+    const latest = card('Last request before the compaction');
+    expect(notesOf(latest)).toHaveTextContent(/compacted the context after this request/);
+    expect(notesOf(latest)).not.toHaveTextContent('Next request.');
+    expect(within(latest).queryByText(NEAR_FULL)).not.toBeInTheDocument();
   });
 
   it('opens the system prompt row to say what is known of its text', async () => {
@@ -1183,7 +1181,7 @@ describe('ContextDashboard', () => {
     show();
     browser = card('Context browser');
     row = await within(browser).findByRole('button', { name: /System prompt/ });
-    expect(row).toHaveTextContent('≈1.7k');
+    expect(row).toHaveTextContent('1.7k');
     fireEvent.click(row);
     expect(
       within(browser).getByText('6,800 characters in one part, measured as the request was sent.'),

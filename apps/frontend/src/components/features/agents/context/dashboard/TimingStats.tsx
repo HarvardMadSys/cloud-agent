@@ -2,13 +2,14 @@
 
 // Timing Stats: where the executions' time went, as a ring with the
 // conversation's Elapsed in the centre and a strip of the time in order.
-// Elapsed is the Trajectory's number (`attemptTotal` over the same attempts),
+// Elapsed is the Trajectory's number (the same attempts, summed),
 // so the two tabs show one length. The ring divides it: the slices below
 // divide each execution's recorded span, and Start-up and wrap-up is the rest
 // of Elapsed. That slice is drawn only when every turn is loaded, every attempt
 // has ended and has its length, and Elapsed is longer than the spans; only then
 // does the ring add up to the centre. Otherwise the ring is the spans alone, and
-// on a partly loaded page the centre keeps its ≥. Layout adapted from
+// on a partly loaded page the card's notes and the centre's tooltip say that
+// turns are left out. Layout adapted from
 // bowenliang123/dsh-context `statsTiming.tsx` and `timingStrip.tsx`
 // (Apache-2.0, commit 32982aa6aa2c70fbda6b81281de98a72ea625001). The numbers
 // come from `GET …/thread/context/timing` (see `cloud_agent.context.context_timing`):
@@ -20,10 +21,12 @@
 import { useMemo, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import type { ThreadTimingApi, TimingKind } from '@/lib/api/agents';
-import type { TranslationKey } from '@/lib/i18n/translate';
+import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';
 import { useConversationAttempts } from '../../job-detail/conversationMetrics';
-import { attemptSum, attemptTotal } from '../../trajectory/attemptTimings';
+import { attemptSum, attemptTotal, leavesOutRuns } from '../../trajectory/attemptTimings';
+import { elapsedNote } from '../../trajectory/useTimeBreakdown';
+import type { CardNote } from '../CardInfo';
 import { DashCard, shareText } from './DashCard';
 import { Donut } from './Donut';
 import { SliceList, type SliceRow } from './SliceList';
@@ -47,17 +50,27 @@ const TIP: Partial<Record<TimingKind, TranslationKey>> = {
  * The conversation's Elapsed as the Trajectory writes it, and the part of it
  * outside the recorded spans: null while an attempt runs, while some attempt
  * has no length or some turn is not loaded, and when Elapsed is not longer.
+ * `leftOut` says that Elapsed is short of the whole conversation.
  */
-function useElapsed(timing: ThreadTimingApi | null): { text: string; overheadMs: number | null } {
+function useElapsed(timing: ThreadTimingApi | null): {
+  text: string;
+  overheadMs: number | null;
+  leftOut: boolean;
+} {
   const conversation = useConversationAttempts();
-  if (!conversation || conversation.attempts.length === 0) return { text: '—', overheadMs: null };
+  if (!conversation || conversation.attempts.length === 0)
+    return { text: '—', overheadMs: null, leftOut: false };
   const { attempts, partial, live } = conversation;
   const elapsedMs = partial || live ? null : attemptSum(attempts, 'durationMs');
   const overheadMs =
     elapsedMs !== null && timing && elapsedMs > timing.active_ms
       ? elapsedMs - timing.active_ms
       : null;
-  return { text: attemptTotal(attempts, 'durationMs', partial), overheadMs };
+  return {
+    text: attemptTotal(attempts, 'durationMs'),
+    overheadMs,
+    leftOut: leavesOutRuns(attempts, 'durationMs', partial),
+  };
 }
 
 /**
@@ -111,6 +124,23 @@ export function timingRows(
   return rows;
 }
 
+/** The card's notes: what its centre and slices time, and what they leave out. */
+function timingNotes(timing: ThreadTimingApi | null, overhead: boolean, t: Translator): CardNote[] {
+  const notes: CardNote[] = [
+    { term: t('dashboard.timing.tools'), text: t('metric.toolRuns') },
+    { text: t('dashboard.timing.unsplitTip') },
+  ];
+  if (overhead) {
+    notes.push({ term: t('dashboard.timing.overhead'), text: t('dashboard.timing.overheadTip') });
+  }
+  if (!timing) return notes;
+  if (!Object.values(timing.blocks).some((count) => count > 0)) {
+    notes.push({ term: t('dashboard.notRecorded'), text: t('dashboard.timing.noBlocks') });
+  }
+  if (timing.segments_merged) notes.push({ text: t('dashboard.timing.stripBounded') });
+  return notes;
+}
+
 export function TimingStats({
   timing,
   loading,
@@ -121,9 +151,15 @@ export function TimingStats({
   const { t, locale } = useLocale();
   const [hover, setHover] = useState<string | null>(null);
   const elapsed = useElapsed(timing);
+  const note = elapsedNote(elapsed.text, elapsed.leftOut);
+  const elapsedTip = note
+    ? `${t('metric.recordedExecution')} ${t(note)}`
+    : t('metric.recordedExecution');
+  const notes = timingNotes(timing, elapsed.overheadMs !== null, t);
+  notes.unshift({ term: t('dashboard.timing.elapsed'), text: elapsedTip });
   if (!timing || timing.active_ms <= 0) {
     return (
-      <DashCard title={t('dashboard.timing.title')}>
+      <DashCard title={t('dashboard.timing.title')} notes={notes}>
         <p className="text-xs text-muted">
           {t(loading ? 'context.loading' : 'dashboard.timing.empty')}
         </p>
@@ -141,16 +177,19 @@ export function TimingStats({
   const counted = (count: number, one: TranslationKey, other: TranslationKey) =>
     count === 1 ? t(one) : t(other, { count: count.toLocaleString(locale) });
   const calls = timing.tool_calls_unpaired;
-  const unpaired =
-    calls > 0 ? counted(calls, 'dashboard.timing.unpairedOne', 'dashboard.timing.unpaired') : null;
+  if (calls > 0) {
+    notes.push({
+      text: counted(calls, 'dashboard.timing.unpairedOne', 'dashboard.timing.unpaired'),
+    });
+  }
   return (
-    <DashCard title={t('dashboard.timing.title')}>
+    <DashCard title={t('dashboard.timing.title')} notes={notes}>
       <div className="flex flex-wrap items-center gap-3">
         <Donut
           segments={segments}
           centerTop={elapsed.text}
           centerSub={t('dashboard.timing.elapsed')}
-          centerTip={t('metric.recordedExecution')}
+          centerTip={elapsedTip}
           hoverKey={hover}
           onHoverKey={setHover}
         />
@@ -162,7 +201,7 @@ export function TimingStats({
         />
       </div>
       <TimingStrip timing={timing} hover={hover} onHover={setHover} />
-      <p className="mt-1 text-[12px] text-muted">
+      <p className="mt-1 text-[12px] tabular-nums text-muted">
         {t('dashboard.timing.counts', {
           executions: counted(
             timing.executions,
@@ -175,7 +214,9 @@ export function TimingStats({
             'dashboard.timing.toolCalls',
           ),
         })}
-        {unpaired ? ` ${unpaired}` : ''}
+        {calls > 0
+          ? ` · ${t('dashboard.timing.untimed', { count: calls.toLocaleString(locale) })}`
+          : ''}
       </p>
     </DashCard>
   );
@@ -263,9 +304,6 @@ function TimingStrip({
           </span>
         ))}
       </div>
-      {timing.segments_merged ? (
-        <p className="text-[12px] text-muted">{t('dashboard.timing.stripBounded')}</p>
-      ) : null}
     </div>
   );
 }

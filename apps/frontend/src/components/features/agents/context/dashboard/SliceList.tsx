@@ -11,7 +11,7 @@ export interface SliceRow {
   key: string;
   bg: string;
   label: string;
-  /** e.g. "≈12.3K"; empty when nothing is known. */
+  /** e.g. "12.3k"; empty when nothing is known. */
   count: string;
   /** e.g. "34%"; null when the row has no share. */
   pct: string | null;
@@ -52,7 +52,7 @@ export function SliceList({
           </span>
           <span className="shrink-0 tabular-nums text-foreground">
             {row.count}
-            {row.pct !== null ? <span className="ml-1.5 text-muted">{row.pct}</span> : null}
+            {row.pct !== null ? <span className="ml-1.5">{row.pct}</span> : null}
           </span>
         </li>
       ))}

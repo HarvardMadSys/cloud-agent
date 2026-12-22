@@ -8,6 +8,7 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { AgentQuestionRequestApi } from '@/lib/api/questions';
 import { QUESTION_GONE, useNativeQuestions } from './useNativeQuestions';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 interface QuestionAnswer {
   selected: string[];
@@ -137,7 +138,7 @@ function QuestionDialog({
                       return (
                         <label
                           key={optionIndex}
-                          className="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-gray-900 focus-within:ring-2 focus-within:ring-crimson/25 dark:border-white/10 dark:text-gray-100"
+                          className="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-gray-900 focus-within:ring-2 focus-within:ring-focus dark:border-white/10 dark:text-gray-100"
                         >
                           <input
                             type={question.multiple ? 'checkbox' : 'radio'}
@@ -212,7 +213,7 @@ function QuestionDialog({
                           onChange={(event) => update(index, { text: event.target.value })}
                           rows={3}
                           maxLength={10_000}
-                          className="mt-1 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm text-gray-900 focus:border-crimson/40 focus:outline-none focus:ring-2 focus:ring-crimson/20 dark:border-white/10 dark:text-gray-100"
+                          className="mt-1 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm text-gray-900 focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus dark:border-white/10 dark:text-gray-100"
                         />
                       </label>
                     ) : null}
@@ -221,7 +222,7 @@ function QuestionDialog({
               );
             })}
             {error ? (
-              <div role="alert" className="mt-4 text-sm text-red-600 dark:text-red-400">
+              <ErrorText as="div" role="alert" className="mt-4 text-sm">
                 {error}
                 <button
                   type="button"
@@ -231,7 +232,7 @@ function QuestionDialog({
                 >
                   {t('nativeQuestion.refresh')}
                 </button>
-              </div>
+              </ErrorText>
             ) : null}
           </div>
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-gray-200 px-6 py-4 dark:border-white/10">
