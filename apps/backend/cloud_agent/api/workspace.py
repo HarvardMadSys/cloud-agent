@@ -1103,22 +1103,15 @@ async def delete_agent_job_terminal(
     )
 
 
-def _git_workspace_response(
-    payload: dict[str, Any], *, metadata_only: bool
-) -> AgentGitWorkspaceMetadataResponse | AgentGitWorkspaceResponse:
-    if metadata_only:
-        return AgentGitWorkspaceMetadataResponse.model_validate(payload)
-    return AgentGitWorkspaceResponse.model_validate(payload)
-
-
 async def _agent_job_git_workspace(
     *,
     job_id: str,
     user: dict[str, Any],
     store: _WorkspaceStorage | None,
     app_credentials: Any | None,
-    metadata_only: bool,
-) -> AgentGitWorkspaceMetadataResponse | AgentGitWorkspaceResponse:
+    read: Callable[[SandboxManagerClient, str, str | None], Awaitable[dict[str, Any]]],
+) -> dict[str, Any]:
+    """What ``read`` answers for the job's live workspace, or that there is none."""
     job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     await _require_workspace_entitlement(
@@ -1126,20 +1119,25 @@ async def _agent_job_git_workspace(
     )
     sandbox_manager = await _sandbox_manager_for_job(job_store, job)
     if sandbox_manager is None:
-        return _git_workspace_response({"available": False}, metadata_only=metadata_only)
-    operation = sandbox_manager.git_metadata if metadata_only else sandbox_manager.git
+        return {"available": False}
     try:
-        payload = await operation(_workspace_id(job), base_sha=job.get("base_sha"))
-        return _git_workspace_response(payload, metadata_only=metadata_only)
+        return await read(sandbox_manager, _workspace_id(job), job.get("base_sha"))
     except SandboxManagerError as exc:
         if _workspace_not_materialized(exc):
-            return _git_workspace_response({"available": False}, metadata_only=metadata_only)
+            return {"available": False}
         raise _sandbox_manager_http_error(exc) from exc
 
 
 @router.get("/jobs/{job_id}/git/metadata", response_model=AgentGitWorkspaceMetadataResponse)
 async def get_agent_job_git_workspace_metadata(
     job_id: str,
+    changes_limit: int | None = Query(
+        None,
+        ge=0,
+        le=10_000,
+        description="List the changes only when there are at most this many. Without it, every "
+        "change is listed.",
+    ),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _WorkspaceStorage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
@@ -1150,7 +1148,9 @@ async def get_agent_job_git_workspace_metadata(
         user=user,
         store=store,
         app_credentials=app_credentials,
-        metadata_only=True,
+        read=lambda manager, workspace_id, base_sha: manager.git_metadata(
+            workspace_id, base_sha=base_sha, changes_limit=changes_limit
+        ),
     )
     return AgentGitWorkspaceMetadataResponse.model_validate(result)
 
@@ -1168,6 +1168,6 @@ async def get_agent_job_git_workspace(
         user=user,
         store=store,
         app_credentials=app_credentials,
-        metadata_only=False,
+        read=lambda manager, workspace_id, base_sha: manager.git(workspace_id, base_sha=base_sha),
     )
     return AgentGitWorkspaceResponse.model_validate(result)

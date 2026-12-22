@@ -180,8 +180,8 @@ class AgentGitCommit(BaseModel):
     authored_at: str
 
 
-class AgentGitWorkspaceMetadataResponse(BaseModel):
-    """Cheap status and revision data for invalidating an on-demand Git view."""
+class _AgentGitWorkspaceState(BaseModel):
+    """What both Git reads say about the live workspace."""
 
     available: bool
     revision: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
@@ -190,7 +190,22 @@ class AgentGitWorkspaceMetadataResponse(BaseModel):
     change_count: int = Field(0, ge=0)
 
 
-class AgentGitWorkspaceResponse(AgentGitWorkspaceMetadataResponse):
+class AgentGitWorkspaceMetadataResponse(_AgentGitWorkspaceState):
+    """Cheap status and revision data for invalidating an on-demand Git view."""
+
+    changes_omitted: bool = Field(
+        False,
+        description="There are more changes than changes_limit: change_count counts them and "
+        "changes is empty.",
+    )
+    too_large: bool = Field(
+        False,
+        description="The full Git view is known to pass its size limit. Answered only with "
+        "changes_limit; false when that is not known.",
+    )
+
+
+class AgentGitWorkspaceResponse(_AgentGitWorkspaceState):
     """Live diff, status, and commit data from the retained workspace."""
 
     patch: str = ""

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shlex
 import subprocess
 from typing import TYPE_CHECKING
@@ -202,6 +203,102 @@ def test_git_metadata_revision_changes_when_same_tree_history_is_rewritten(backe
     assert before["revision"] != after["revision"]
     assert after["revision"] == full["revision"]
     assert [commit["subject"] for commit in full["commits"]] == ["rewritten first"]
+
+
+def test_a_repository_s_own_gitignore_decides_what_its_view_lists(backend, tmp_path):
+    # Only a temporary workspace's view leaves installed packages out unasked.
+    repo = _repo(tmp_path / "ws")
+    (repo / ".venv").mkdir()
+    (repo / ".venv" / "a.py").write_text("x\n")
+    base = _git("rev-parse", "HEAD", cwd=repo).strip()
+
+    assert run_git_metadata(backend, repo, base)["changes"] == [
+        {"code": "??", "path": ".venv/a.py"}
+    ]
+
+
+def test_a_short_summary_counts_the_changes_it_does_not_list(backend, tmp_path):
+    repo = _repo(tmp_path / "ws")
+    base = _git("rev-parse", "HEAD", cwd=repo).strip()
+    (repo / "committed.txt").write_text("c\n")
+    _git("add", ".", cwd=repo)
+    _git("commit", "-q", "-m", "second", cwd=repo)
+    _git("mv", "a.txt", "renamed.txt", cwd=repo)
+    # Changed since the base and again since: one file, though both lists name it.
+    (repo / "committed.txt").write_text("d\n")
+    (repo / "logs").mkdir()
+    for index in range(300):
+        (repo / "logs" / f"line\nbreak {index}").write_text("")
+    whole = run_git_metadata(backend, repo, base)
+
+    # A bound the list alone would pass still leaves room for the count.
+    short = run_git_metadata(backend, repo, base, changes_limit=200, max_output_bytes=2048)
+
+    assert len(whole["changes"]) == whole["change_count"] == 302
+    assert short == {
+        **whole,
+        "changes": [],
+        "changes_omitted": True,
+        "too_large": False,
+    }
+    listed = run_git_metadata(backend, repo, base, changes_limit=302)
+    assert listed == {**whole, "changes_omitted": False, "too_large": False}
+
+
+def _tracked_text(repo: Path) -> None:
+    (repo / "big.txt").write_text("text\n" * 2000)
+    _git("add", "big.txt", cwd=repo)
+    _git("commit", "-q", "-m", "big", cwd=repo)
+    _git("rm", "-q", "--cached", "big.txt", cwd=repo)
+
+
+def _pointer_text(repo: Path) -> None:
+    (repo / ".gitattributes").write_text("*.txt filter=lfs diff=lfs merge=lfs -text\n")
+    (repo / "big.txt").write_text("text\n" * 2000)
+
+
+@pytest.mark.parametrize(
+    ("change", "too_large"),
+    [
+        (lambda repo: (repo / "big.txt").write_text("text\n" * 2000), True),
+        # Each of these prints less than its size, or nothing, so its size decides nothing.
+        (lambda repo: (repo / "big.bin").write_bytes(b"\0" * 10_000), False),
+        (_tracked_text, False),
+        (_pointer_text, False),
+    ],
+    ids=["new-text", "binary", "in-the-base", "converted"],
+)
+def test_a_short_summary_says_when_the_full_view_cannot_fit(backend, tmp_path, change, too_large):
+    repo = _repo(tmp_path / "ws")
+    change(repo)
+
+    summary = run_git_metadata(backend, repo, changes_limit=200, max_output_bytes=5000)
+
+    assert summary["too_large"] is too_large
+    if too_large:
+        with pytest.raises(HTTPException) as refused:
+            run_git(backend, repo, max_output_bytes=5000)
+        assert refused.value.status_code == 413
+
+
+def test_the_patch_reads_only_the_files_that_changed(backend, tmp_path):
+    repo = _repo(tmp_path / "ws")
+    (repo / "same.txt").write_text("same\n")
+    _git("add", ".", cwd=repo)
+    _git("commit", "-q", "-m", "second", cwd=repo)
+    # Older than the index, so Git can trust what the index records of it. The mode changes only
+    # the inode's own time.
+    os.utime(repo / "same.txt", (1_700_000_000, 1_700_000_000))
+    _git("update-index", "-q", "--refresh", cwd=repo)
+    _git("config", "core.trustctime", "false", cwd=repo)
+    (repo / "same.txt").chmod(0o000)
+    (repo / "a.txt").write_text("two\n")
+
+    # Reading same.txt would fail the view.
+    view = run_git(backend, repo)
+
+    assert view["patch"].count("diff --git") == 1
+    assert "-one\n+two\n" in view["patch"]
 
 
 def test_git_view_never_lazily_fetches_through_a_planted_promisor(backend, tmp_path):

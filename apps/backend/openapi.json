@@ -5089,6 +5089,12 @@
             "title": "Changes",
             "type": "array"
           },
+          "changes_omitted": {
+            "default": false,
+            "description": "There are more changes than changes_limit: change_count counts them and changes is empty.",
+            "title": "Changes Omitted",
+            "type": "boolean"
+          },
           "revision": {
             "anyOf": [
               {
@@ -5100,6 +5106,12 @@
               }
             ],
             "title": "Revision"
+          },
+          "too_large": {
+            "default": false,
+            "description": "The full Git view is known to pass its size limit. Answered only with changes_limit; false when that is not known.",
+            "title": "Too Large",
+            "type": "boolean"
           }
         },
         "required": [
@@ -42477,6 +42489,26 @@
             "schema": {
               "title": "Job Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "List the changes only when there are at most this many. Without it, every change is listed.",
+            "in": "query",
+            "name": "changes_limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 10000,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "List the changes only when there are at most this many. Without it, every change is listed.",
+              "title": "Changes Limit"
             }
           },
           {

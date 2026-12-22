@@ -42,6 +42,7 @@ from cloud_agent_shared.git.temporary_workspace import (
     TEMPORARY_WORKSPACE_BASE_SHA,
     TEMPORARY_WORKSPACE_BRANCH,
     TEMPORARY_WORKSPACE_COMMIT_MESSAGE,
+    TEMPORARY_WORKSPACE_IGNORES,
     temporary_workspace_commit_env,
 )
 
@@ -380,20 +381,6 @@ def prepare_worktree(
     resolved = _run_git(["rev-parse", "HEAD"], cwd=workdir, stop=stop).stdout.strip()
     _assert_no_credential_on_disk(workdir, clone_token, stop=stop)
     return resolved or (base_sha or "")
-
-
-#: Caches and installed dependencies, ignored through ``.git/info/exclude``: a
-#: temporary workspace has no ``.gitignore`` to keep them out of its changes.
-#: Build output such as ``dist/`` may be the work itself, so it stays listed.
-TEMPORARY_WORKSPACE_IGNORES = (
-    "__pycache__/",
-    "*.py[cod]",
-    ".pytest_cache/",
-    ".mypy_cache/",
-    ".ruff_cache/",
-    ".venv/",
-    "node_modules/",
-)
 
 
 def prepare_temporary_worktree(*, workdir: str, stop: threading.Event | None = None) -> str:

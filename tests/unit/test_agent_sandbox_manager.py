@@ -1565,7 +1565,7 @@ def _git_transcript(spec) -> list[str]:
     """A clean Git inspection's output, using the tag the script asked for."""
     script = spec.argv[-1]
     [tag] = set(re.findall(r"__HYI_[0-9a-f]{32}__", script))
-    return ["## main\0", *[f"\n{tag}\n"] * script.count(tag), "0\n"]
+    return ["0" * 64, f"\n{tag}\n## main\0", *[f"\n{tag}\n0"] * (script.count(tag) - 1)]
 
 
 @pytest.mark.asyncio

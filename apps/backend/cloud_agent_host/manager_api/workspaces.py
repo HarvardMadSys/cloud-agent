@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import tempfile
 from typing import TYPE_CHECKING, Any
 
@@ -274,10 +275,18 @@ class WorkspaceRoutes:
         start_seq: StartSeq,
         base_sha: str | None = Query(None, max_length=64),
         metadata: bool = False,
+        changes_limit: int | None = Query(None, ge=0, le=10_000),
     ) -> dict[str, Any]:
-        """Inspect the workspace's Git state against ``base_sha``."""
+        """Inspect the workspace's Git state against ``base_sha``.
+
+        ``changes_limit`` applies to ``metadata`` alone.
+        """
         settings = self._context.settings
-        operation = run_git_metadata if metadata else run_git
+        operation = (
+            functools.partial(run_git_metadata, changes_limit=changes_limit)
+            if metadata
+            else run_git
+        )
         return await self._context.owner_command(
             workspace_id,
             lambda retained, _call: operation(

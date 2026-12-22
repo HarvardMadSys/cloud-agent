@@ -613,9 +613,16 @@ class SandboxManagerClient:
         suffix = f"terminals/{quote(terminal_id, safe='')}"
         return await self._request("DELETE", workspace_id, suffix)
 
-    async def git_metadata(self, workspace_id: str, base_sha: str | None = None) -> dict[str, Any]:
-        """Read a cheap revision and changed-path summary for the live workspace."""
+    async def git_metadata(
+        self, workspace_id: str, base_sha: str | None = None, changes_limit: int | None = None
+    ) -> dict[str, Any]:
+        """Read a cheap revision and changed-path summary for the live workspace.
+
+        More than ``changes_limit`` changes are counted instead of listed.
+        """
         params = {"metadata": "true", **({"base_sha": base_sha} if base_sha else {})}
+        if changes_limit is not None:
+            params["changes_limit"] = str(changes_limit)
         return await self._request("GET", workspace_id, "git", params=params, timeout=70)
 
     async def git(self, workspace_id: str, base_sha: str | None = None) -> dict[str, Any]:
