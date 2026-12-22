@@ -55,6 +55,7 @@ from cloud_agent_shared.runtime_catalog import runtimes_supporting_mcp
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from cloud_agent.domain.execution import ClaimRow
     from cloud_agent.ports import (
         AgentMemoryRepository,
         AttachmentRepository,
@@ -117,7 +118,7 @@ class _Credentials:
 
 async def hand_over_claim(
     store: ClaimStorage,
-    claim: dict[str, Any],
+    claim: ClaimRow,
     *,
     app_credentials: Any | None,
     owners: Any,
@@ -171,7 +172,7 @@ async def hand_over_claim(
         plugins=claim.get("plugins") or [],
         runtime=claim["runtime"],
         model=claim["model"],
-        execution_profile=claim.get("execution_profile", "trusted-v1"),
+        execution_profile=ExecutionProfile(claim.get("execution_profile", "trusted-v1")),
         reasoning_effort=claim.get("reasoning_effort"),
         runtime_version=claim.get("runtime_version"),
         thread_sandbox=claim.get("thread_sandbox"),
@@ -184,7 +185,7 @@ async def hand_over_claim(
     )
 
 
-def claim_fence(claim: dict[str, Any]) -> dict[str, Any]:
+def claim_fence(claim: ClaimRow) -> dict[str, Any]:
     """The ``(job_id, attempt_id, lease_generation)`` fence of a claim."""
     # Named, so the lease-fence check can see it carries the generation.
     fence = {
@@ -195,7 +196,7 @@ def claim_fence(claim: dict[str, Any]) -> dict[str, Any]:
     return fence
 
 
-async def _hand_back(store: ClaimStorage, claim: dict[str, Any], error: Unavailable) -> Unavailable:
+async def _hand_back(store: ClaimStorage, claim: ClaimRow, error: Unavailable) -> Unavailable:
     """Return the claim to the queue, spending no attempt, and give back ``error``."""
     await store.attempt_commands.release_claim(
         **claim_fence(claim), retry_after_seconds=_RETRY_AFTER_S
@@ -204,7 +205,7 @@ async def _hand_back(store: ClaimStorage, claim: dict[str, Any], error: Unavaila
 
 
 async def _end_turn(
-    store: ClaimStorage, claim: dict[str, Any], *, detail: str, event: str, error: Refused
+    store: ClaimStorage, claim: ClaimRow, *, detail: str, event: str, error: Refused
 ) -> Refused:
     """Fail the claimed turn with the owner-facing ``detail``, log ``event``, give back ``error``."""
     await store.attempt_commands.transition(
@@ -218,7 +219,7 @@ async def _end_turn(
 
 
 def warn_on_unbounded_untrusted_group(
-    claim: dict[str, Any], attestation: WorkerClaimAttestation | None, *, host: str
+    claim: ClaimRow, attestation: WorkerClaimAttestation | None, *, host: str
 ) -> None:
     """Log a new untrusted group handed to a host that sets no disk quota.
 
@@ -243,7 +244,7 @@ def warn_on_unbounded_untrusted_group(
 async def require_owner_agent_access(
     store: ClaimStorage,
     owners: Any,
-    claim: dict[str, Any],
+    claim: ClaimRow,
 ) -> None:
     """Ask the account directory again whether this job's owner may still use Agent.
 
@@ -278,7 +279,7 @@ async def require_owner_agent_access(
 
 
 async def require_entitled_repository(
-    store: ClaimStorage, claim: dict[str, Any], *, app_credentials: Any | None
+    store: ClaimStorage, claim: ClaimRow, *, app_credentials: Any | None
 ) -> None:
     """Re-check the turn's repository before any credential is minted.
 
@@ -309,15 +310,16 @@ async def require_entitled_repository(
 
 async def claim_environment(
     store: ClaimStorage,
-    claim: dict[str, Any],
+    claim: ClaimRow,
     attestation: WorkerClaimAttestation | None,
 ) -> tuple[BoundEnvironment | None, dict[str, Any] | None]:
     """The chat's required environment and the snapshot it may start from, if any."""
-    if not claim.get("environment_binding_id"):
+    binding_id = claim.get("environment_binding_id")
+    if not binding_id:
         return None, None
     try:
         environment = await store.environments.environment_for_claim(
-            claim["user_id"], claim["environment_binding_id"], claim["id"]
+            claim["user_id"], binding_id, claim["id"]
         )
         if not environment.required:
             return None, None
@@ -337,10 +339,12 @@ async def claim_environment(
             event="agent_job_team_environment_revoked",
             error=Refused("forbidden", "team_environment_revoked", str(exc)),
         ) from exc
-    return environment, await _environment_snapshot(store, claim, environment, attestation)
+    return environment, await _environment_snapshot(
+        store, claim, binding_id, environment, attestation
+    )
 
 
-async def _require_environment_host(store: ClaimStorage, claim: dict[str, Any]) -> None:
+async def _require_environment_host(store: ClaimStorage, claim: ClaimRow) -> None:
     """Require the claim's sandbox manager to answer before the turn gets its Secrets."""
     from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_job
 
@@ -355,7 +359,8 @@ async def _require_environment_host(store: ClaimStorage, claim: dict[str, Any]) 
 
 async def _environment_snapshot(
     store: ClaimStorage,
-    claim: dict[str, Any],
+    claim: ClaimRow,
+    binding_id: str,
     environment: BoundEnvironment,
     attestation: WorkerClaimAttestation | None,
 ) -> dict[str, Any] | None:
@@ -369,13 +374,13 @@ async def _environment_snapshot(
         return None
     return await store.environment_snapshots.snapshot_for_claim(
         user_id=claim["user_id"],
-        binding_id=claim["environment_binding_id"],
+        binding_id=binding_id,
         base_image=attestation.sandbox_image_digest if attestation else None,
     )
 
 
 async def claim_ssh_access(
-    store: ClaimStorage, claim: dict[str, Any]
+    store: ClaimStorage, claim: ClaimRow
 ) -> tuple[dict[str, Any] | None, SshAccess | None]:
     """The group's SSH state and the access the host applies from it.
 
@@ -395,7 +400,7 @@ async def claim_ssh_access(
 
 async def _mint_credentials(
     store: ClaimStorage,
-    claim: dict[str, Any],
+    claim: ClaimRow,
     capabilities: Sequence[str],
     *,
     app_credentials: Any | None,
@@ -423,7 +428,7 @@ async def _mint_credentials(
 
 
 async def mcp_bindings(
-    store: ClaimStorage, claim: dict[str, Any]
+    store: ClaimStorage, claim: ClaimRow
 ) -> tuple[list[str], list[SandboxMcpServer]]:
     """The relay aliases the turn's runtime addresses, and the sandbox's own servers.
 
@@ -442,7 +447,7 @@ async def mcp_bindings(
 
 async def _task_prompt(
     store: ClaimStorage,
-    claim: dict[str, Any],
+    claim: ClaimRow,
     ssh_state: dict[str, Any] | None,
 ) -> tuple[str, list[dict[str, Any]]]:
     """The task prompt the agent receives, and what each wrapper added to it."""

@@ -39,6 +39,7 @@ from cloud_agent_shared.runtime_catalog import (
 if TYPE_CHECKING:
     from typing import Any
 
+    from cloud_agent.domain.execution import JobRow
     from cloud_agent.ports import (
         AttachmentRepository,
         ConversationCommands,
@@ -320,7 +321,7 @@ async def create_job_as(
     job_store: _JobCreationStorage,
     app_credentials: Any | None,
     client_request_id: str | None = None,
-) -> dict[str, Any]:
+) -> JobRow:
     """Create one job for ``user``, once every admission check passes."""
     # A resend is answered before the checks below, whose answers can change between two
     # sends of one submission: a lost response must not become a 4xx.

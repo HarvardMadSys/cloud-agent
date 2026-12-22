@@ -9,6 +9,7 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.source_control.github_app import AppNotInstalled
 
 if TYPE_CHECKING:
+    from cloud_agent.domain.execution import ClaimRow
     from cloud_agent.ports import AttemptCommands
 
 logger = get_logger("cloud_agent.api.routes")
@@ -19,7 +20,7 @@ _CLONE_SCOPE = {"contents": "read"}
 
 async def mint_clone_token(
     attempt_commands: AttemptCommands,
-    claim: dict[str, Any],
+    claim: ClaimRow,
     *,
     app_credentials: Any | None,
 ) -> str | None:
@@ -50,7 +51,7 @@ async def mint_clone_token(
 
 
 async def _hand_back(
-    attempt_commands: AttemptCommands, claim: dict[str, Any], exc: Exception
+    attempt_commands: AttemptCommands, claim: ClaimRow, exc: Exception
 ) -> NoReturn:
     """Return the claim to the queue: a GitHub outage must spend no attempt."""
     await attempt_commands.release_claim(

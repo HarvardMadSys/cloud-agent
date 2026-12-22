@@ -27,7 +27,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_pool import SandboxManagerPoolL
 from cloud_agent.settings import setting_env
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from cloud_agent.ports import HostPoolRepository
 
@@ -338,7 +338,7 @@ async def sandbox_manager_for_job(
 
 
 async def hydrate_shared_sandbox_manager(
-    job: dict[str, Any],
+    job: Mapping[str, Any],
     sandbox_manager: SandboxManagerClient | None,
     *,
     start_seq: int | None = None,

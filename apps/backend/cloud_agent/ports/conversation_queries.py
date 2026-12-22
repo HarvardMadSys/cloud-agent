@@ -9,10 +9,13 @@ operations it needs rather than on the whole persistence surface.
 
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.domain.read_receipts import READ_RECEIPT_BATCH_SIZE
 from cloud_agent.domain.thread_history import THREAD_PAGE_SIZE
+
+if TYPE_CHECKING:
+    from cloud_agent.domain.execution import JobRow
 
 
 class ConversationQueries(Protocol):
@@ -59,7 +62,7 @@ class ConversationQueries(Protocol):
         """Read one owned message's bounded Unicode-character slice."""
         ...
 
-    async def get_job(self, job_id: str) -> dict[str, Any] | None:
+    async def get_job(self, job_id: str) -> JobRow | None:
         """Fetch one job by id."""
         ...
 
@@ -95,7 +98,7 @@ class ConversationQueries(Protocol):
         """
         ...
 
-    async def latest_turn(self, *, thread_id: str) -> dict[str, Any] | None:
+    async def latest_turn(self, *, thread_id: str) -> JobRow | None:
         """The newest turn of this conversation, whatever state it is in.
 
         Deliberately not only finished turns: the decision has to be able to see
@@ -104,7 +107,7 @@ class ConversationQueries(Protocol):
         """
         ...
 
-    async def get_job_for_update(self, *, conn: Any, job_id: str) -> dict[str, Any] | None:
+    async def get_job_for_update(self, *, conn: Any, job_id: str) -> JobRow | None:
         """Read one turn inside the caller's transaction, taking its row lock.
 
         The decision re-reads the turn it is about to judge under the same
@@ -141,7 +144,7 @@ class ConversationQueries(Protocol):
         archived: bool = False,
         repo: str | None = None,
         temporary: bool = False,
-    ) -> list[dict[str, Any]]:
+    ) -> list[JobRow]:
         """List a user's jobs with pinned threads first, then newest first.
 
         ``repo`` narrows the page to one project, which is how the sidebar

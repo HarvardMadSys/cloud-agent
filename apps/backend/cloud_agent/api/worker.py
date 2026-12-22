@@ -106,6 +106,7 @@ from cloud_agent_shared.subscriptions import is_subscription_source
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
 
+    from cloud_agent.domain.execution import JobRow
     from cloud_agent.ports import (
         ConversationCommands,
         ConversationQueries,
@@ -246,7 +247,7 @@ async def _restore_terminal_suspension(
 
 async def _worker_sandbox_manager(
     job_store: _WorkerStorage,
-    job: dict[str, Any],
+    job: JobRow,
     *,
     attempt_id: int,
     required: bool,
@@ -1021,7 +1022,7 @@ async def worker_release(
 
 
 async def _goal_envelope_for_turn(
-    job: dict[str, Any], queries: ConversationQueries
+    job: JobRow, queries: ConversationQueries
 ) -> GoalReportEnvelope | None:
     """How this turn's final message read, if it was an automatic goal round.
 

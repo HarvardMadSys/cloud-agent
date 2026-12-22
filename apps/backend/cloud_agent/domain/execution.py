@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from datetime import datetime
+
+    from cloud_agent.domain.goals import GoalReportOutcome, GoalReportParse
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,6 +18,80 @@ class JobStreamState:
 
     state: str
     published_pr_url: str | None
+
+
+#: Where a conversation stands, read from its newest turns.
+ConversationState = Literal["queued", "running", "idle", "failed"]
+#: Who asked for a turn: a person, or the conversation's goal.
+TurnSource = Literal["human", "goal"]
+
+
+class JobRow(TypedDict):
+    """One turn as storage reads it: the job's own columns, its conversation's and its goal's."""
+
+    id: str
+    thread_id: str
+    parent_job_id: str | None
+    turn_no: int
+    native_turn_no: int | None
+    user_id: str
+    repo: str | None
+    base_sha: str | None
+    task_prompt: str
+    title: str | None
+    title_source: str | None
+    setup_script: str | None
+    environment_binding_id: str | None
+    runtime: str
+    model: str
+    model_connection_id: str | None
+    #: The text of an :class:`~cloud_agent.domain.execution_profiles.ExecutionProfile`.
+    execution_profile: str
+    reasoning_effort: str | None
+    state: str
+    conversation_state: ConversationState
+    cancel_requested: bool
+    terminal_resume_pending: bool
+    current_attempt_id: int | None
+    published_pr_url: str | None
+    detail: str | None
+    revision: int
+    thread_revision: int
+    metadata: Any
+    skills: Any
+    attachments: Any
+    plugins: Any
+    fork_source_job_id: str | None
+    turn_source: TurnSource
+    goal_round: int | None
+    goal_round_kind: str | None
+    round_goal_revision: int | None
+    goal_id: str | None
+    goal_report_parse: GoalReportParse | None
+    goal_report_outcome: GoalReportOutcome | None
+    goal_report_reason: str | None
+    goal_report_detail: str | None
+    input_seq_at_create: int
+    thread_user_input_seq: int
+    goal: dict[str, Any] | None
+    mcp_bindings: Any
+    created_at: datetime
+    updated_at: datetime
+    pinned_at: datetime | None
+    archived_at: datetime | None
+    deleted_at: datetime | None
+    thread_sandbox: Any
+
+
+class ClaimRow(JobRow):
+    """A claimed turn as the runner receives it: the job and the attempt that now holds it."""
+
+    attempt_id: int
+    attempt_no: int
+    lease_generation: int
+    sandbox_runtime: str | None
+    sandbox_image_digest: str | None
+    runtime_version: str | None
 
 
 # ``cancel_requested`` is a flag beside ``state``: the heartbeat response delivers it, and the

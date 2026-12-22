@@ -62,6 +62,7 @@ from cloud_agent.source_control.source_control_runtime import (
 )
 
 if TYPE_CHECKING:
+    from cloud_agent.domain.execution import JobRow
     from cloud_agent.ports import (
         AttachmentRepository,
         AttemptCommands,
@@ -263,14 +264,14 @@ async def cancel_agent_job(
     job = await job_store.conversation_queries.get_job(job_id)
     return AgentJobCancelResponse(
         id=job_id,
-        state=state or (job or {}).get("state", "unknown"),
-        cancel_requested=bool((job or {}).get("cancel_requested")),
+        state=state or ("unknown" if job is None else job.get("state", "unknown")),
+        cancel_requested=job is not None and bool(job.get("cancel_requested")),
     )
 
 
 async def _settle_after_cancel(
     job_store: _JobsStorage,
-    job: dict[str, Any],
+    job: JobRow,
     *,
     owners: Any,
     github_app: GitHubAppSource | None,
@@ -298,7 +299,7 @@ async def _settle_after_cancel(
         )
 
 
-async def _resume_terminals_after_cancel(job_store: _JobsStorage, job: dict[str, Any]) -> None:
+async def _resume_terminals_after_cancel(job_store: _JobsStorage, job: JobRow) -> None:
     """Resume the terminals of a turn the cancel ended; the reaper retries a failure.
 
     The cancel has committed, and Stop must report it.

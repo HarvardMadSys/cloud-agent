@@ -10,7 +10,10 @@ operations it needs rather than on the whole persistence surface.
 
 from __future__ import annotations
 
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
+
+if TYPE_CHECKING:
+    from cloud_agent.domain.execution import JobRow
 
 #: Why the store refused to start a Fork. ``prepare_session_fork`` raises
 #: :class:`ForkRefused` with one of these; the caller words it for the owner.
@@ -100,7 +103,7 @@ class SessionForkRepository(Protocol):
         """Persist a validated host receipt before exposing the child chat."""
         ...
 
-    async def finalize_session_fork(self, *, operation_id: str) -> dict[str, Any] | None:
+    async def finalize_session_fork(self, *, operation_id: str) -> JobRow | None:
         """Atomically create the visible child history, membership and native edge."""
         ...
 

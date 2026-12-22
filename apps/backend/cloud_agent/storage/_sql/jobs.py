@@ -12,6 +12,8 @@ from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
 if TYPE_CHECKING:
     from typing import Any
 
+    from cloud_agent.domain.execution import JobRow
+
 # What a job shares with every other turn of its conversation lives on the
 # thread, so every read of a job joins ``agent_threads t`` and reports the
 # thread's values (``THREAD_CONFIG_COLUMNS``) under the job's keys.
@@ -91,7 +93,7 @@ QUALIFIED_JOB_SUMMARY_COLUMNS = QUALIFIED_JOB_COLUMNS.replace("j.skills", SKILL_
 JOB_SUMMARY_SELECT = JOB_SELECT.replace(QUALIFIED_JOB_COLUMNS, QUALIFIED_JOB_SUMMARY_COLUMNS)
 
 
-async def read_job(conn: Any, job_id: str) -> dict[str, Any] | None:
+async def read_job(conn: Any, job_id: str) -> JobRow | None:
     """Read one job on a caller-owned connection."""
     row = await conn.fetchrow(
         f"""

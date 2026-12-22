@@ -18,6 +18,7 @@ from cloud_agent.domain.execution import (
     FAILED,
     QUEUED,
     RUNNING,
+    ClaimRow,
 )
 from cloud_agent.domain.execution_profiles import (
     KATA_RUNTIME,
@@ -727,20 +728,21 @@ async def _start_attempt(
     return attempt, thread_sandbox
 
 
-def _claim_payload(job_row: Any, attempt: Any, thread_sandbox: Any) -> dict[str, Any]:
+def _claim_payload(job_row: Any, attempt: Any, thread_sandbox: Any) -> ClaimRow:
     """The claimed turn as the runner receives it."""
-    claim = job_row_to_dict(job_row)
-    claim["state"] = RUNNING
-    claim["current_attempt_id"] = attempt["id"]
-    claim["attempt_id"] = attempt["id"]
-    claim["attempt_no"] = attempt["attempt_no"]
-    claim["lease_generation"] = attempt["lease_generation"]
-    # The stamp as written: a heartbeat can move the host's row after this attempt starts.
-    claim["sandbox_runtime"] = attempt["sandbox_runtime"]
-    claim["sandbox_image_digest"] = attempt["sandbox_image_digest"]
-    claim["runtime_version"] = attempt["runtime_version"]
-    claim["thread_sandbox"] = thread_sandbox
-    return claim
+    return {
+        **job_row_to_dict(job_row),
+        "state": RUNNING,
+        "current_attempt_id": attempt["id"],
+        "thread_sandbox": thread_sandbox,
+        "attempt_id": attempt["id"],
+        "attempt_no": attempt["attempt_no"],
+        "lease_generation": attempt["lease_generation"],
+        # The stamp as written: a heartbeat can move the host's row after this attempt starts.
+        "sandbox_runtime": attempt["sandbox_runtime"],
+        "sandbox_image_digest": attempt["sandbox_image_digest"],
+        "runtime_version": attempt["runtime_version"],
+    }
 
 
 class _ClaimRequest(NamedTuple):
@@ -764,7 +766,7 @@ async def _try_claim(
     busy_owners: list[str],
     until: float,
     after_owner: str | None = None,
-) -> dict[str, Any] | None:
+) -> ClaimRow | None:
     """Claim a turn in one transaction, or ``None`` when there is none for this host.
 
     ``busy_owners`` gets the owners passed over because another claim was starting a turn of
@@ -835,7 +837,7 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
         expected_deployment_sha: str | None = None,
         max_running_turns_per_user: int = 0,
         running_turn_exceptions: bool = False,
-    ) -> dict[str, Any] | None:
+    ) -> ClaimRow | None:
         attestation = _parse_attestation(
             claim_attestation or {}, expected_deployment_sha=expected_deployment_sha
         )

@@ -30,6 +30,7 @@ from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.subscriptions import is_subscription_source
 
 if TYPE_CHECKING:
+    from cloud_agent.domain.execution import JobRow
     from cloud_agent.ports import (
         HostPoolRepository,
         ModelConnectionRepository,
@@ -323,7 +324,7 @@ _PREPARE_REFUSALS: dict[ForkRefusalCode, tuple[str, str]] = {
 }
 
 
-def refuse_ineligible_anchor(job: dict[str, Any]) -> None:
+def refuse_ineligible_anchor(job: JobRow) -> None:
     """Refuse a Fork anchor that is not a settled success in a shared-native sandbox."""
     if not runtime_forks(str(job.get("runtime") or "")):
         raise Refused("conflict", "fork_unsupported", "This chat's agent cannot be forked.")
@@ -388,14 +389,14 @@ async def _prepared_operation(
 
 async def fork_settled_turn(
     job_store: _ForkMaterializationStorage,
-    job: dict[str, Any],
+    job: JobRow,
     *,
     job_id: str,
     user_id: str,
     idempotency_key: str | None,
     side_chat: bool,
     rewind: bool = False,
-) -> dict[str, Any]:
+) -> JobRow:
     """Fork the owner's settled turn ``job`` (``job_id``) into the same shared workspace.
 
     A retry with the same idempotency key returns the same child. ``rewind`` titles the child as
