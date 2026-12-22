@@ -60,6 +60,8 @@ class ComputeResourceRepository(Protocol):
 
         Profiles and allocations that another deployment is already using stay
         on their current bytes. Tunnel credentials and install directories stay.
+        An autoscaling route's snapshot moves with its stored profile, and the
+        calling allocation must end on the new revision.
         """
         ...
 
@@ -82,13 +84,30 @@ class ComputeResourceRepository(Protocol):
         ...
 
     async def set_sign_in_key(self, connection_id: str) -> str:
-        """Name the saved SSH key every server signs in with; refuse an unknown one."""
+        """Name the saved SSH key every server signs in with.
+
+        A removal holds the runner policy shared while it checks that nothing
+        names the key, so it either finishes first and this refuses, or sees
+        the key named here and refuses itself. While autoscaling is on, only a
+        verified key is named: its next acquisition would refuse any other, and
+        the key it names cannot be edited, so checked, until autoscaling is
+        paused. A policy save holds the runner policy shared too, so it either
+        sees the key named here or saves first and is seen.
+        """
         ...
 
     async def set_provider_defaults(
         self, provider_id: str, defaults: dict[str, Any]
     ) -> dict[str, Any]:
-        """Replace one provider's defaults; Server setup's only while its SSH key exists."""
+        """Replace one provider's defaults without disturbing other providers.
+
+        Server setup's saved request, which names the control-plane machine's
+        SSH key, is saved only while that key exists. A removal holds the
+        runner policy shared (through ``lock_compute_entry``) while it checks
+        that nothing names the key, so it either finishes first and this
+        refuses, or sees these defaults. The key is read at the path the
+        removal checks, so no writer can leave the check out.
+        """
         ...
 
     async def list_connections(self) -> list[dict[str, Any]]:
@@ -115,21 +134,55 @@ class ComputeResourceRepository(Protocol):
         ...
 
     async def remove_connection(self, *, connection_id: str, expected_revision: int) -> None:
-        """Delete an account no server or autoscaling names, with its encrypted credential."""
+        """Delete an account or SSH key nothing names, and its encrypted credential with it.
+
+        A server names its accounts until its records are removed, whether or
+        not it has ended, and the autoscaling policy names its account
+        whether or not it is enabled. Either keeps the account. The fence is
+        the one new servers and autoscaling changes take to name an account.
+        Server setup's saved request names the control-plane machine's SSH key,
+        which a setup that has not finished needs to resume; that keeps the
+        key too, and so does naming it as the SSH key every server signs in
+        with. Saving either takes the runner policy exclusively, so it waits
+        for this check, and this check for it.
+        """
         ...
 
     async def remove_deployment_profile(
         self, *, profile_id: str, expected_revision: int
     ) -> dict[str, Any]:
-        """Delete a setup no live server or autoscaling uses; return its metadata."""
+        """Delete a setup nothing uses or may still deploy from; return its metadata.
+
+        A server's snapshot names the stored setup rather than holding its
+        bundle, inputs and keys, so nothing deploys from a removed setup
+        again. A server keeps its setup until it has ended and no acquisition,
+        upgrade or rotation of it is in flight (the deploys
+        ``advance_host_release`` waits for). A setup the saved automatic
+        setup request is still preparing stays until that run activates it or
+        a new request replaces it. The fence is the one that admits a server
+        or an autoscaling reservation to a setup, so none can take it
+        meanwhile.
+        """
         ...
 
     async def reject_connection(self, *, connection_id: str, revision: int) -> bool:
-        """Mark the credential saved at ``revision`` rejected; False if changed or already so."""
+        """Record that the provider refused the credential saved at ``revision``.
+
+        This is an observation, not an edit, so the revision stays: an
+        administrator already replacing the credential saves without a
+        conflict, and a credential saved since (a newer revision) is never
+        marked by its predecessor's failure.
+        """
         ...
 
     async def accept_connection(self, *, connection_id: str, revision: int) -> bool:
-        """Clear the provider's rejection of the credential saved at ``revision``; False if not so."""
+        """Record that the provider accepted the rejected credential saved at ``revision``.
+
+        The refusal was passing (during a portal outage, for example), so the
+        account is verified again. Like a refusal this keeps the revision, and
+        only a rejected credential changes: an unverified one still waits for
+        its own check.
+        """
         ...
 
     async def create_allocation_operation(
@@ -167,16 +220,34 @@ class ComputeResourceRepository(Protocol):
     ) -> int | None:
         """Record an administrator's statement that a server's machine is gone.
 
-        Ends the server as a provider's terminal answer would and cancels its
-        operations that are not running, without asking the provider. Refused
-        while one of its Hosts reported within ``quiet_seconds`` or something
-        still uses the server. Returns the new revision, or ``None`` when the
-        server had already ended.
+        Nothing asks the provider: this is for a machine its provider cannot
+        confirm gone, because it now refuses the account's credential, say.
+        The server ends as a provider's terminal answer ends it
+        (``observe_allocation``): a stopped group its checkpoint covers goes
+        cold, and the reconciler's reclaim marks the rest lost
+        (``lose_reclaimed_groups``). Its operations that are not running are
+        cancelled, so nothing calls the provider for it again, and a node that
+        has not registered yet never can. An ended server is never reopened
+        (``terminal_proof_stands``).
+
+        Refused, changing nothing, while a Host of the server reported within
+        ``quiet_seconds`` or something else still uses it.
+        Returns the new revision, or ``None`` when the server had already ended.
         """
         ...
 
     async def remove_allocation(self, *, allocation_id: str, expected_revision: int) -> None:
-        """Atomically remove safe server inventory and its private bookkeeping."""
+        """Forget an unused server and its inventory after rechecking dependencies.
+
+        This performs no provider or filesystem action. A releasable resource
+        must already be confirmed absent; an acquisition that never submitted
+        and a disabled attached machine can instead be deregistered locally.
+        User jobs and deleted sandbox audit rows survive the inventory cleanup,
+        and so do ``cold`` groups, which no longer need the machine: any
+        restore-capable host may claim them (``HOST_RETAINED_GROUP``). Once the
+        provider confirms the machine gone, ``lost`` groups survive it too
+        (``GONE_MACHINE_RETAINED_GROUP``).
+        """
         ...
 
     async def list_allocations(self) -> list[dict[str, Any]]:
@@ -305,7 +376,15 @@ class ComputeResourceRepository(Protocol):
     ) -> list[dict[str, Any]]:
         """Find recent operation state, including recovery by request ID.
 
-        Newest first, keeping every operation not yet settled however old.
+        Newest first: the 200 newest matches, every match not yet settled
+        however old, and every failed or blocked acquisition of a server not
+        confirmed gone. Each live server is inspected every few minutes, so
+        newer rows soon push an acquisition out of the window. One whose
+        outcome is unknown holds its server until an administrator adopts or
+        retries it, and one that stopped past its first step holds it until a
+        retry or "Nothing was created" settles it; the Servers page reaches
+        either only through this listing. A server has one acquisition, so
+        this stays small, unlike its stream of inspections.
         """
         ...
 
@@ -329,7 +408,10 @@ class ComputeResourceRepository(Protocol):
         generation: int | None = None,
         worker_id: str | None = None,
     ) -> dict[str, Any]:
-        """Save a fenced observation, preserving a known deadline when renewal is unknown."""
+        """Save a fenced observation, keeping any terminal proof.
+
+        A known deadline is kept when renewal is unknown.
+        """
         ...
 
     async def create_node_registration(
@@ -366,7 +448,12 @@ class ComputeResourceRepository(Protocol):
         generation: int,
         worker_id: str,
     ) -> bool:
-        """Give an allocation's newest, never-completed registration another window."""
+        """Give an allocation's newest, never-completed registration another window.
+
+        The node received its one token when it was created, so only that
+        token's validity moves. A completed or superseded registration, or one
+        of a retiring allocation, is never reopened.
+        """
         ...
 
     async def record_host_key(
@@ -412,7 +499,8 @@ class ComputeResourceRepository(Protocol):
     ) -> bool:
         """Merge a durable step receipt without releasing the external-call lease.
 
-        ``drop`` names result keys to remove first, as if never written.
+        ``drop`` names result keys to remove first, as if never written: checks
+        that ask whether a key exists then see it absent, not null.
         """
         ...
 
@@ -496,7 +584,16 @@ class ComputeResourceRepository(Protocol):
         generation: int | None = None,
         worker_id: str | None = None,
     ) -> bool:
-        """Set or clear this allocation's ``move_out`` hold; return whether it holds."""
+        """Set or clear this allocation's ``move_out`` hold; return whether it holds.
+
+        Inside its window (``due``) the Host holds every claim only while its
+        groups can actually move: checkpoints are on and its Hosts capture
+        them, and another Host would claim the groups now, by the claim's own
+        admission rule. A started move continues without a target; it stops
+        if checkpoints stop. The check and the write share one exclusive
+        topology fence, so two Hosts entering their windows together cannot
+        each count on the other and both stop taking work.
+        """
         ...
 
     async def unmoved_groups(self, *, allocation_id: str) -> int:
@@ -504,17 +601,41 @@ class ComputeResourceRepository(Protocol):
         ...
 
     async def move_out_report(self, *, allocation_id: str) -> dict[str, Any]:
-        """Whether this allocation's groups are moving out, why not, and what stays."""
+        """Whether this allocation's groups are moving out, why not, and what stays.
+
+        ``moving`` is whether its ``move_out`` hold is in place, ``blocker`` the
+        reason code a move could not start or continue with now (``None`` when
+        it can), ``unmoved`` the groups still held only by its Hosts, and
+        ``unmovable`` those that will stay whatever happens: no checkpoint
+        covers them, or their image cannot be pulled elsewhere.
+        """
         ...
 
     async def lose_reclaimed_groups(self, *, allocation_id: str, quiet_seconds: int) -> list[str]:
-        """Mark LOST each group that went with a machine its provider reclaimed."""
+        """Mark LOST each group that went with a machine its provider reclaimed.
+
+        Once the provider confirms the allocation ``terminated``, its disk is
+        gone, and with it the only Docker copy of every group its Hosts still
+        hold. Covered stopped groups were already handed over through their
+        checkpoints; the rest can never continue. Leaving them bound to the
+        Host would queue their chats' messages forever and keep the Host from
+        being removed, so each becomes ``lost`` as a confirmed Docker data loss
+        does, and its queued turns fail with a reason.
+
+        A group is left alone while its Host beat within ``quiet_seconds`` or
+        it has a turn, claim or Fork in flight; the attempt reaper settles
+        those first, and a later pass takes the group. Returns the groups
+        marked lost.
+        """
         ...
 
     async def authorize_superseded_removals(
         self, *, host: str, containers: list[dict[str, Any]], operation_id: str
     ) -> list[dict[str, Any]]:
-        """Record which containers ``host`` reports its moved groups left behind."""
+        """Record which containers ``host`` reports its moved groups left behind.
+
+        See :func:`~cloud_agent.storage._sql.hosts.authorize_superseded_removals`.
+        """
         ...
 
     async def record_superseded_removal(self, *, request_id: str) -> None:
@@ -526,7 +647,11 @@ class ComputeResourceRepository(Protocol):
         ...
 
     async def recorded_host_state(self, *, host: str) -> dict[str, Any]:
-        """The receipts ``host`` keeps on disk that the control plane recorded."""
+        """The receipts ``host`` keeps on disk that the control plane recorded.
+
+        Each sandbox's latest checkpoint captured there, and each confirmed
+        removal of a container left behind there. See ``RecordedHostState``.
+        """
         ...
 
     async def running_attempts(self, *, host: str) -> int:
@@ -640,14 +765,16 @@ class ComputeResourceRepository(Protocol):
     async def commit_release(
         self, *, allocation_id: str, operation_id: str, generation: int, worker_id: str
     ) -> dict[str, Any]:
-        """Commit irreversible release only after atomic dependency validation."""
+        """Commit release after atomic dependency checks, or settle one already gone upstream."""
         ...
 
     async def cancel_operation(self, operation_id: str) -> dict[str, Any]:
-        """Cancel a safe retirement or rotation intent and remove only its own restriction.
+        """Cancel a safe pre-submit acquisition, retirement or rotation intent.
 
-        A rotation can be cancelled until the old node stops: its claim pause
-        is lifted and its replacement node, if any, is queued for release.
+        A retirement can be cancelled until it stops its runners, and only its own
+        restriction is removed. A rotation can be cancelled until the old node
+        stops: its claim pause is lifted and its replacement node, if any, is
+        queued for release.
         """
         ...
 
@@ -662,8 +789,12 @@ class ComputeResourceRepository(Protocol):
     async def confirm_acquisition_absent(self, *, operation_id: str) -> dict[str, Any]:
         """Close an acquisition an administrator confirmed created nothing.
 
-        Cancels the operation and makes its allocation absent, so the records
-        can be removed. Refused once anything recorded names a resource.
+        Nothing here asks the provider: the administrator checked its portal,
+        and ``acquisition_absence_confirmable`` names the acquisitions whose
+        records cannot contradict them. A node that registered can, since only
+        a created machine runs one. The operation is cancelled, so nothing
+        retries it into a new request, and the allocation becomes absent,
+        which lets its records be removed.
         """
         ...
 
