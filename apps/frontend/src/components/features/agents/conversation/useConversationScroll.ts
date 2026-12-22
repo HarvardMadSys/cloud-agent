@@ -373,9 +373,18 @@ export function useConversationScroll({
         geometryStaleRef.current = true;
         return;
       }
+      // Content now shorter than the reader's offset, as at a lower level of Chat, clamps it.
+      // That is no scroll of theirs, so the row they were on is held.
+      const end = maxScrollTop(scrollHeight, clientHeight);
+      const clamped = lastScrollTopRef.current > end + 1 && Math.abs(target.scrollTop - end) <= 1;
       // Any other scroll moved through the layout the reader last saw, so it is anchored in the
       // cached rows, then held.
-      if (modeRef.current !== 'following' && seen !== null && !geometryStaleRef.current) {
+      if (
+        modeRef.current !== 'following' &&
+        seen !== null &&
+        !geometryStaleRef.current &&
+        !clamped
+      ) {
         const { readingHeight } = viewportRef.current;
         const previous = readingAnchorRef.current;
         readingAnchorRef.current = anchorOfView(seen, target.scrollTop, readingHeight, previous);
