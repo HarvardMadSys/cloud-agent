@@ -57,7 +57,6 @@ const inter = localFont({
   style: 'normal',
   display: 'swap',
   variable: '--font-inter',
-  fallback: ['system-ui', 'Arial'],
 });
 
 export async function generateMetadata(): Promise<Metadata> {
