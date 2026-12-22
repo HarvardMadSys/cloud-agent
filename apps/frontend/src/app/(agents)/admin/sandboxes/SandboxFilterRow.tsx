@@ -69,29 +69,32 @@ export function SandboxFilterRow({
           { value: 'idle', label: 'Idle' },
         ]}
       />
-      <label className="flex items-center gap-2 text-xs text-secondary">
-        Sort by
-        <Select
-          aria-label="Sort sandboxes"
-          value={sort.key}
-          onValueChange={(key) =>
-            setFilters((current) => ({
-              ...current,
-              sort: { key, direction: defaultSortDirection(key) },
-            }))
-          }
-          className={TOOLBAR_SELECT}
-          options={SORT_OPTIONS.map(({ key, label }) => ({ value: key, label }))}
-        />
-      </label>
-      <button
-        type="button"
-        className={BUTTON}
-        aria-label={`Sort ${sort.direction === 'asc' ? 'descending' : 'ascending'}`}
-        onClick={onSortDirection}
-      >
-        {sort.direction === 'asc' ? '↑ Ascending' : '↓ Descending'}
-      </button>
+      {/* One unit: the direction wraps with what it sorts by. */}
+      <div className="flex min-w-0 items-center gap-2">
+        <label className="flex min-w-0 items-center gap-2 whitespace-nowrap text-xs text-secondary">
+          Sort by
+          <Select
+            aria-label="Sort sandboxes"
+            value={sort.key}
+            onValueChange={(key) =>
+              setFilters((current) => ({
+                ...current,
+                sort: { key, direction: defaultSortDirection(key) },
+              }))
+            }
+            className={`${TOOLBAR_SELECT} min-w-0`}
+            options={SORT_OPTIONS.map(({ key, label }) => ({ value: key, label }))}
+          />
+        </label>
+        <button
+          type="button"
+          className={`${BUTTON} shrink-0`}
+          aria-label={`Sort ${sort.direction === 'asc' ? 'descending' : 'ascending'}`}
+          onClick={onSortDirection}
+        >
+          {sort.direction === 'asc' ? '↑ Ascending' : '↓ Descending'}
+        </button>
+      </div>
       {hasFilters && (
         <button
           type="button"

@@ -303,3 +303,19 @@ test.describe('beside the task list at 1,280px', () => {
     expect(await row.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
   });
 });
+
+test('the Sandboxes sort and its direction wrap to the next row together', async ({ page }) => {
+  await page.route('**/api/admin/agent/sandboxes?*', (route) =>
+    route.fulfill({
+      json: { sandboxes: [], next_cursor: null, observed_at: iso(now), total_count: 0 },
+    }),
+  );
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/admin/sandboxes');
+  await expect(page.getByText(/^Showing 0 of 0/)).toBeVisible();
+  const top = async (role: 'searchbox' | 'combobox' | 'button', name: string) =>
+    (await page.getByRole(role, { name }).boundingBox())!.y;
+  const sort = await top('combobox', 'Sort sandboxes');
+  expect(sort).toBeGreaterThan(await top('searchbox', 'Search sandboxes'));
+  expect(await top('button', 'Sort descending')).toBe(sort);
+});
