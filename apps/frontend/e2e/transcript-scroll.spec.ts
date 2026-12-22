@@ -1,5 +1,5 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { STANDARD_ACTIVITY, box, configure, noUnknownCalls } from './fixture';
+import { STANDARD_ACTIVITY, box, configure, fromEnd, noUnknownCalls, outlineGone } from './fixture';
 import { expect, test } from './network-change';
 
 const T0 = Date.parse('2026-10-17T00:00:05.000Z');
@@ -84,8 +84,28 @@ async function open(page: Page, path: string) {
   const transcript = page.getByRole('region', { name: 'Task progress', exact: true });
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
   await expect(transcript.getByText(`Answer 2: ${PARAGRAPH}`).last()).toBeVisible();
+  await outlineGone(page);
   await expect(back(page)).toBeHidden();
   return transcript;
+}
+
+/** Scrolls 200px up from the end with the wheel at `x`, and sees that the page leaves it there. */
+async function wheelUp(page: Page, transcript: Locator, x: number) {
+  await page.mouse.move(x, 300);
+  await page.mouse.wheel(0, -200);
+  await expect(back(page)).toBeVisible();
+  await expect.poll(() => fromEnd(page)).toBeGreaterThan(150);
+  // A page that puts the end back a moment later has shown the button by then.
+  const nearest = await transcript.evaluate(async (region) => {
+    const until = performance.now() + 500;
+    let distance = Infinity;
+    while (performance.now() < until) {
+      await new Promise(requestAnimationFrame);
+      distance = Math.min(distance, region.scrollHeight - region.clientHeight - region.scrollTop);
+    }
+    return distance;
+  });
+  expect(nearest).toBeGreaterThan(150);
 }
 
 /** The layout a click caused, and the scroll hook's answer to it. */
@@ -250,9 +270,7 @@ test.describe('at 1084x685', () => {
     request,
   }) => {
     const transcript = await oneTurn(page, request);
-    await page.mouse.move(600, 300);
-    await page.mouse.wheel(0, -200);
-    await expect(back(page)).toBeVisible();
+    await wheelUp(page, transcript, 600);
     await expectOnComposer(page, transcript);
     await back(page).click();
     await expect(back(page)).toBeHidden();
@@ -261,9 +279,7 @@ test.describe('at 1084x685', () => {
 
   test('Back to bottom sits under the rail, which shares its gutter', async ({ page, request }) => {
     const transcript = await twoTurns(page, request);
-    await page.mouse.move(600, 300);
-    await page.mouse.wheel(0, -200);
-    await expect(back(page)).toBeVisible();
+    await wheelUp(page, transcript, 600);
     const button = await expectInGutter(page, transcript);
     const marks = await box(rail(page));
     expect(button.y).toBeGreaterThan(marks.y + marks.height);
@@ -311,9 +327,7 @@ for (const width of [404, 320]) {
       request,
     }) => {
       const transcript = await oneTurn(page, request);
-      await page.mouse.move(width / 2, 300);
-      await page.mouse.wheel(0, -200);
-      await expect(back(page)).toBeVisible();
+      await wheelUp(page, transcript, width / 2);
       await expectOnComposer(page, transcript);
     });
   });

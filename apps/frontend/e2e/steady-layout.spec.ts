@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { box, configure, emit, noUnknownCalls, overlaps } from './fixture';
+import { box, configure, emit, noUnknownCalls, outlineGone, overlaps } from './fixture';
 import { expect, test } from './network-change';
 
 const T0 = Date.parse('2026-10-17T00:00:05.000Z');
@@ -191,6 +191,7 @@ test.describe('in a 1046x685 window', () => {
     await open(page);
     const transcript = page.getByRole('region', { name: 'Task progress', exact: true });
     const controls = page.getByRole('button', { name: /^(Inspect .*|View execution)$/ });
+    await outlineGone(page);
     await page.mouse.move(600, 300);
     await page.mouse.wheel(0, -40);
     const back = page.getByRole('button', { name: /^Back to bottom/ });
