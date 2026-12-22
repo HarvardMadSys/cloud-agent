@@ -63,6 +63,7 @@ export function JobDetail({
   events = EMPTY_STORED_EVENTS,
   threadJobs = EMPTY_THREAD_JOBS,
   eventsLoading = false,
+  eventsFailed = false,
   onReload,
 }: {
   job: AgentJob;
@@ -73,6 +74,8 @@ export function JobDetail({
   threadJobs?: AgentJobApi[];
   /** The page is still reading the conversation's events, so a step link waits for them. */
   eventsLoading?: boolean;
+  /** The page's last read of the conversation failed: the events may be incomplete. */
+  eventsFailed?: boolean;
   onReload?: () => void;
 }) {
   const t = useT();
@@ -456,7 +459,12 @@ export function JobDetail({
     </section>
   );
   return (
-    <JobDetailProviders panels={panels}>
+    <JobDetailProviders
+      panels={panels}
+      events={events}
+      eventsLoading={eventsLoading}
+      eventsFailed={eventsFailed}
+    >
       <ForkProviders
         lineage={lineage}
         phase={runActions.forkPhase}

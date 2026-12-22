@@ -673,8 +673,12 @@ test('controls drawn wider than measured give two rows, not a title cut below 10
   await resizeHeader(header, ONE_ROW_FROM_REM * rem);
   await expect(header).toHaveAttribute('data-rows', 'one');
   const title = page.getByRole('heading', { level: 1 });
-  const room = (await box(title)).width;
-  expect(room).toBeGreaterThanOrEqual(10 * rem);
+  const cut = (await box(title)).width;
+  expect(cut).toBeGreaterThanOrEqual(10 * rem);
+  // The context meter's place, and the 0.5rem gap beside it, go to the title
+  // once the controls leave the two too little (`context-meter.spec.ts`).
+  const meter = await box(header.locator('.agent-conversation-meter'));
+  const room = cut + meter.width + 0.5 * rem;
 
   // A wider font loads, and the controls take all but 5rem of the title's room.
   await page.addStyleTag({

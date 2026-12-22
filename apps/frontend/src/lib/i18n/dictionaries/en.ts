@@ -37,6 +37,7 @@ import { contextRequestEn } from './contextRequest';
 import { commandExecutionsEn } from './commandExecutions';
 import { contextParityEn } from './contextParity';
 import { contextDashboardEn } from './contextDashboard';
+import { contextMeterEn } from './contextMeter';
 import { filesEn } from './files';
 import { contextEn } from './context';
 import { usageEn } from './usage';
@@ -112,6 +113,7 @@ export const en = {
   ...commandExecutionsEn,
   ...contextParityEn,
   ...contextDashboardEn,
+  ...contextMeterEn,
   ...filesEn,
   ...contextEn,
   ...usageEn,

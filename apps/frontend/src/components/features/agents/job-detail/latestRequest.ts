@@ -1,0 +1,298 @@
+// The latest finished request of the conversation's own agent, read from the
+// events the page already holds and streams.
+//
+// The server reads the same request for the Context tab (`GET
+// …/thread/context`, `context_profile.py`), but that read derives a running
+// attempt's whole profile again each time, so only the Context tab asks for
+// it. The size, the window and the compaction here follow the server's rules
+// for each agent, so the header and the tab show the same request:
+//
+// - Claude Code repeats a response's usage on each of its blocks, with the
+//   cache apart, and names the models' windows when a turn ends;
+// - Codex sends its token usage as a notification, whose input holds the
+//   cache, with the window;
+// - pi records one usage event per response, and its window in a snapshot;
+// - OpenCode and Kilo record a finished step in a raw line, and no window.
+//
+// A window is only ever one an agent reported. Until the request's own attempt
+// has reported it, that is the one the same agent last reported for the same
+// model in this conversation. Requests of a delegated agent are not the conversation's.
+
+import { asParsedRecord, asRecord } from '../trajectory/payload';
+import { rawNotification } from '../trajectory/trajectoryProtocol';
+import type { AgentJobApi } from '@/lib/api/agents';
+import { scopeOf, jobIdOf } from '../trajectory/trajectoryStepIdentity';
+import type { StoredEvent } from '../trajectory/trajectorySteps';
+
+/** The tool schemas an attempt's requests sent, sized by the request meter. */
+export interface MeasuredTools {
+  count: number;
+  /** Estimated from characters. */
+  tokens: number;
+}
+
+export interface LatestRequest {
+  /** The request's whole input, cache reads and writes included, as reported. */
+  tokens: number;
+  /** The window the agent reported, or null when it reported none. */
+  window: number | null;
+  /** That window was reported by an earlier run on the same agent and model. */
+  windowFromEarlierRun: boolean;
+  /** The agent compacted the conversation after this request. */
+  compactedAfter: boolean;
+  /** The tool schemas this request's attempt sent; null when nothing measured them. */
+  tools: MeasuredTools | null;
+}
+
+interface Request {
+  tokens: number;
+  window: number | null;
+}
+
+type Payload = Record<string, unknown>;
+
+/** A whole, non-negative count, and null for anything else. */
+function count(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
+}
+
+/** An input whose cache reads and writes are counted beside it. */
+function splitInput(input: unknown, read: unknown, write: unknown): Request | null {
+  const uncached = count(input);
+  if (uncached === null) return null;
+  return { tokens: uncached + (count(read) ?? 0) + (count(write) ?? 0), window: null };
+}
+
+/** The records Claude Code puts a response's usage on. */
+const CLAUDE_BLOCKS = new Set(['message', 'thinking', 'tool_use', 'tool_result', 'user_message']);
+
+function claudeRequest(payload: Payload): Request | null {
+  if (payload.usage_scope === 'attempt') return null;
+  const usage = asRecord(payload.usage);
+  return splitInput(
+    usage.input_tokens,
+    usage.cache_read_input_tokens,
+    usage.cache_creation_input_tokens,
+  );
+}
+
+function codexRequest(params: Payload): Request | null {
+  const usage = asRecord(params.tokenUsage);
+  const tokens = count(asRecord(usage.last).inputTokens);
+  return tokens === null ? null : { tokens, window: count(usage.modelContextWindow) || null };
+}
+
+/** The event an OpenCode or Kilo raw line holds, when its text has one of `markers`. */
+function bridgeEvent(payload: Payload, ...markers: string[]): Payload {
+  const { text } = payload;
+  // Parsed only when it can match: most raw lines are pieces of an answer.
+  if (payload.protocol != null || typeof text !== 'string') return {};
+  return markers.some((marker) => text.includes(marker))
+    ? asRecord(asParsedRecord(text).event)
+    : {};
+}
+
+function rawRequest(event: StoredEvent, payload: Payload): Request | null {
+  const notification = rawNotification(event);
+  if (notification) {
+    return notification.method === 'thread/tokenUsage/updated'
+      ? codexRequest(asRecord(notification.params))
+      : null;
+  }
+  const line = bridgeEvent(payload, 'step-finish');
+  const part = asRecord(asRecord(line.properties).part);
+  if (line.type !== 'message.part.updated' || part.type !== 'step-finish') return null;
+  const tokens = asRecord(part.tokens);
+  const cache = asRecord(tokens.cache);
+  return splitInput(tokens.input, cache.read, cache.write);
+}
+
+/** The finished request an event reports, or null when it reports none. */
+function requestOf(event: StoredEvent): Request | null {
+  const payload = asRecord(event.payload);
+  if (payload.parent_tool_use_id || payload.agent_thread_id) return null;
+  if (CLAUDE_BLOCKS.has(event.event_type)) return claudeRequest(payload);
+  if (event.event_type === 'usage') {
+    return splitInput(payload.input_tokens, payload.cache_read_tokens, payload.cache_write_tokens);
+  }
+  return event.event_type === 'raw' ? rawRequest(event, payload) : null;
+}
+
+/** What makes two of Codex's usage notifications the same one, or null for another event. */
+function codexUsageKey(event: StoredEvent): string | null {
+  if (event.event_type !== 'raw') return null;
+  const notification = rawNotification(event);
+  if (notification?.method !== 'thread/tokenUsage/updated') return null;
+  const usage = asRecord(asRecord(notification.params).tokenUsage);
+  if (!usage.last) return null;
+  const payload = asRecord(event.payload);
+  const delegated = Boolean(payload.parent_tool_use_id || payload.agent_thread_id);
+  const sorted = (counts: unknown) => Object.entries(asRecord(counts)).sort(byName);
+  return JSON.stringify([delegated, sorted(usage.total), sorted(usage.last)]);
+}
+
+function byName([a]: [string, unknown], [b]: [string, unknown]): number {
+  return a < b ? -1 : Number(a > b);
+}
+
+/**
+ * Codex sends the same totals again without a new request, for one on a
+ * rate-limit update; only a changed total is another request (`_last_codex` on
+ * the server).
+ */
+function isResent(events: readonly StoredEvent[], index: number): boolean {
+  const key = codexUsageKey(events[index]);
+  if (key === null) return false;
+  for (let before = index - 1; before >= 0; before -= 1) {
+    if (scopeOf(events[before]) !== scopeOf(events[index])) continue;
+    const previous = codexUsageKey(events[before]);
+    if (previous !== null) return previous === key;
+  }
+  return false;
+}
+
+/** Whether an event reports that the agent compacted the conversation. */
+function isCompaction(event: StoredEvent): boolean {
+  const payload = asRecord(event.payload);
+  if (payload.parent_tool_use_id || payload.agent_thread_id) return false;
+  if (event.event_type === 'lifecycle') {
+    return payload.phase === 'compact_boundary' && payload.completed !== false;
+  }
+  if (event.event_type !== 'raw') return false;
+  const notification = rawNotification(event);
+  if (!notification) return bridgeEvent(payload, 'session.compacted').type === 'session.compacted';
+  const item = asRecord(asRecord(notification.params).item);
+  return (
+    notification.method === 'thread/compacted' ||
+    (notification.method === 'item/completed' && item.type === 'contextCompaction')
+  );
+}
+
+/** The tokens of a text from its counts, as the server estimates them (`chars_cjk_v1`). */
+function estimate({ chars, ascii, cjk }: Payload): number | null {
+  const [all, plain, wide] = [count(chars), count(ascii), count(cjk)];
+  if (all === null || plain === null || wide === null) return null;
+  return Math.ceil(plain / 4) + wide + Math.ceil(Math.max(0, all - plain - wide) / 2);
+}
+
+function measuredTools(prefix: unknown): MeasuredTools | null {
+  const tools = asRecord(asRecord(prefix).tools);
+  const tokens = estimate(tools);
+  const offered = count(tools.count);
+  return offered && tokens !== null ? { count: offered, tokens } : null;
+}
+
+/** The window of the attempt's own model, when its events reported one. */
+function mainWindow(windows: Map<string, number>, model: string | null, snapshot: number | null) {
+  if (windows.size === 0) return snapshot;
+  if (model !== null && windows.has(model)) return windows.get(model) ?? null;
+  return windows.size === 1 ? [...windows.values()][0] : null;
+}
+
+/** What an attempt's events say about its model, its window and the tool schemas it sent. */
+interface AttemptFacts {
+  model: string | null;
+  window: number | null;
+  tools: MeasuredTools | null;
+}
+
+function attemptFacts(attempt: readonly StoredEvent[]): AttemptFacts {
+  const windows = new Map<string, number>();
+  let model: string | null = null;
+  let snapshotWindow: number | null = null;
+  let tools: MeasuredTools | null = null;
+  for (const event of attempt) {
+    const payload = asRecord(event.payload);
+    for (const [name, size] of Object.entries(asRecord(payload.context_windows))) {
+      const window = count(size);
+      if (window) windows.set(name, window);
+    }
+    if (payload.phase === 'init' && typeof payload.model === 'string') model ??= payload.model;
+    if (payload.phase === 'context_snapshot') {
+      const snapshot = asRecord(payload.snapshot);
+      const read = snapshot.status === 'ok' || snapshot.status === 'partial';
+      snapshotWindow = (read && count(snapshot.context_window)) || snapshotWindow;
+    }
+    // The first that offers tools is the agent's own; later ones are a
+    // delegated agent's (`main_prefix` on the server).
+    if (payload.phase === 'request_prefix') tools ??= measuredTools(payload.prefix);
+  }
+  return { model, window: mainWindow(windows, model, snapshotWindow), tools };
+}
+
+/** The records `attemptFacts` reads, by attempt, in the order the attempts started. */
+function factEvents(events: readonly StoredEvent[]): Map<string, StoredEvent[]> {
+  const byAttempt = new Map<string, StoredEvent[]>();
+  for (const event of events) {
+    if (event.event_type !== 'lifecycle' && event.event_type !== 'error') continue;
+    const key = scopeOf(event);
+    const held = byAttempt.get(key);
+    if (held) held.push(event);
+    else byAttempt.set(key, [event]);
+  }
+  return byAttempt;
+}
+
+/** What a turn's row says it runs on. */
+export type RunRow = Pick<AgentJobApi, 'id' | 'runtime' | 'model'>;
+
+/** The agent and model an attempt ran, or null when either is unknown. */
+function ranOn(jobId: string, reported: string | null, jobs: readonly RunRow[]): string | null {
+  const row = jobs.find((job) => job.id === jobId);
+  const model = reported || row?.model;
+  return row?.runtime && model ? JSON.stringify([row.runtime, model]) : null;
+}
+
+/** The window the newest earlier attempt on the same agent and model reported. */
+function earlierWindow(
+  request: StoredEvent,
+  model: string | null,
+  byAttempt: Map<string, StoredEvent[]>,
+  jobs: readonly RunRow[],
+): number | null {
+  const wanted = ranOn(jobIdOf(request), model, jobs);
+  if (wanted === null) return null;
+  const earlier = [...byAttempt.values()].filter(
+    ([first]) => scopeOf(first) !== scopeOf(request) && first.id < request.id,
+  );
+  for (const attempt of earlier.reverse()) {
+    const facts = attemptFacts(attempt);
+    if (facts.window && ranOn(jobIdOf(attempt[0]), facts.model, jobs) === wanted) {
+      return facts.window;
+    }
+  }
+  return null;
+}
+
+/**
+ * The conversation's latest finished request, or null when no event reports
+ * one. `jobs` are the conversation's turns: an attempt that has reported no
+ * window yet takes the one its agent last reported here for the same model.
+ */
+export function readLatestRequest(
+  events: readonly StoredEvent[],
+  jobs: readonly RunRow[] = [],
+): LatestRequest | null {
+  let compactedAfter = false;
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index];
+    const request = requestOf(event);
+    if (!request) {
+      compactedAfter ||= isCompaction(event);
+      continue;
+    }
+    if (isResent(events, index)) continue;
+    const byAttempt = factEvents(events);
+    const facts = attemptFacts(byAttempt.get(scopeOf(event)) ?? []);
+    const own = request.window ?? facts.window;
+    const window = own ?? earlierWindow(event, facts.model, byAttempt, jobs);
+    return {
+      tokens: request.tokens,
+      window,
+      windowFromEarlierRun: own === null && window !== null,
+      compactedAfter,
+      tools: facts.tools,
+    };
+  }
+  return null;
+}

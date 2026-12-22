@@ -97,7 +97,8 @@ export function EnvironmentPicker({
   onClose: () => void;
   onChange: (selection: EnvironmentSelection | null) => void;
   onStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
-  onSummaryChange?: (summary: string) => void;
+  /** The selected environment's name, and whether it is other than the repository's default. */
+  onSummaryChange?: (summary: string, chosen: boolean) => void;
 }) {
   const t = useT();
   const titleId = useId();
@@ -199,8 +200,12 @@ export function EnvironmentPicker({
   }, [globals, items, selected, onChange]);
   const env = items.find((e) => e.id === selected);
   useEffect(() => {
-    onSummaryChange?.(globals ? (env?.name ?? t('environment.none')) : '');
-  }, [globals, env, onSummaryChange, t]);
+    const standard = items.find((e) => e.is_default)?.id ?? '';
+    onSummaryChange?.(
+      globals ? (env?.name ?? t('environment.none')) : '',
+      Boolean(globals) && (env?.id ?? '') !== standard,
+    );
+  }, [globals, env, items, onSummaryChange, t]);
   const errorNotice = error ? (
     <ErrorText role="alert" className="text-sm">
       {t('environment.loadFailed')} {error}

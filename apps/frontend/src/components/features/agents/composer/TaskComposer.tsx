@@ -55,6 +55,7 @@ import { pluginGate } from './pluginGate';
 import { useBranchChoice, useBranchList } from './useBranchChoice';
 import { useRepositoryRequest } from './useRepositoryRequest';
 import { FirstVisitSteps } from './FirstVisitSteps';
+import { NewTaskContextBar, useEnvironmentSummary } from './NewTaskContextBar';
 import { NewTaskDialogs } from './NewTaskDialogs';
 import { NewTaskFrame, NewTaskHeading, NewTaskSkeleton } from './NewTaskHeading';
 import { NewTaskNotices } from './NewTaskNotices';
@@ -152,7 +153,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     null,
   );
   const [environmentOpen, setEnvironmentOpen] = useState(false);
-  const [environmentSummary, setEnvironmentSummary] = useState('');
+  const environmentSummary = useEnvironmentSummary();
   const [repoPickerOpen, setRepoPickerOpen] = useState(false);
   // Enter with no repository opens the picker; the choice then hands the caret
   // back to the task, so a second Enter sends it.
@@ -585,6 +586,20 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           className={`block min-h-24 w-full rounded-t-[15px] border-0 bg-transparent px-5 pb-1.5 pt-[18px] text-base leading-6 tracking-[-0.006em] text-foreground placeholder:text-muted focus:outline-none focus:ring-0 disabled:cursor-not-allowed ${AUTO_GROW_CLASS}`}
         />
 
+        <NewTaskContextBar
+          task={task}
+          environment={environmentSummary}
+          onOpenEnvironment={() => setEnvironmentOpen(true)}
+          skills={selectedSkills}
+          skillsChosen={chosenSkills !== null}
+          onOpenSkills={() => setSkillsOpen(true)}
+          mcp={mcp}
+          ssh={ssh}
+          plugins={plugins.length}
+          onOpenPlugins={() => setPluginsOpen(true)}
+          disabled={busy}
+          returnFocus={taskBox}
+        />
         <EnvironmentPicker
           key={repo}
           repo={temporary ? '' : repo}
@@ -593,7 +608,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           onClose={() => setEnvironmentOpen(false)}
           onChange={setEnvironmentSelection}
           onStatusChange={setEnvironmentStatus}
-          onSummaryChange={setEnvironmentSummary}
+          onSummaryChange={environmentSummary.onChange}
         />
         {/* One row under the text, in the same surface: what the task
             carries and how its prompt is worded, where it runs, how, and Run.
@@ -624,7 +639,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
               }
               pluginSummary={String(plugins.length)}
               onOpenEnvironment={repo ? () => setEnvironmentOpen(true) : undefined}
-              environmentSummary={environmentSummary}
+              environmentSummary={environmentSummary.name}
             />
             <ComposerOptionsButton toolbar options={options} tooltipSide="below" />
             <ComposerOptionsPanel options={options} keepClear={composerFrame}>
