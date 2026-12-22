@@ -48,7 +48,6 @@ from cloud_agent_shared.host_settings import (
     RUNNER_SETTING_KEYS,
     reported_values,
 )
-from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -151,9 +150,7 @@ def _run_turn(
         worker_id,
         host,
     )
-    control = ControlPlane(base_url, job.worker_token)
-    control._secret_values = _claim_secret_values(job)
-    control._redactor = SecretRedactor(control._secret_values)
+    control = ControlPlane(base_url, job.worker_token, secrets=_claim_secret_values(job))
     control.job_id = job.job_id
     heart = Heartbeater(control, ttl=lease_ttl, interval=HEARTBEAT_INTERVAL_S)
 

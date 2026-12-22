@@ -24,7 +24,6 @@ from cloud_agent_host.measurement_delivery import (
     classify_response,
 )
 from cloud_agent_shared import operation_profiling
-from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -147,9 +146,7 @@ def _deliver_in_background(
         global _DELIVERY_PENDING_BYTES
         control: ControlPlane | None = None
         try:
-            control = ControlPlane(base_url, job.worker_token)
-            control._secret_values = _claim_secret_values(job)
-            control._redactor = SecretRedactor(control._secret_values)
+            control = ControlPlane(base_url, job.worker_token, secrets=_claim_secret_values(job))
             outcome = measurement.frozen_outcome or "incomplete"
             record = operation_profiling.frozen_record(measurement, outcome)
             manifest = operation_profiling.manifest_for_measurement(measurement)

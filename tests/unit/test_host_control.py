@@ -177,3 +177,23 @@ def test_an_unreachable_control_plane_is_reported_as_one(monkeypatch):
         host_control.wait_for_work(
             base_url="http://control", host_credential="aht.cred", since=None, timeout_s=5.0
         )
+
+
+#: A claim value; repeated characters, so it reads as no real credential.
+_CLAIM_VALUE = "q" * 24
+
+
+def test_a_turns_client_masks_the_claims_secrets_from_its_first_write() -> None:
+    """The secrets arrive with the client, so nothing it uploads precedes them."""
+    control = control_plane_client.ControlPlane(
+        "http://control.test", "ajt.turn", secrets={"CLAIM_VALUE": _CLAIM_VALUE}
+    )
+    try:
+        assert _CLAIM_VALUE not in control.redactor.text(f"value is {_CLAIM_VALUE}")
+    finally:
+        control.close()
+    plain = control_plane_client.ControlPlane("http://control.test", "ajt.turn")
+    try:
+        assert plain.redactor.text(f"value is {_CLAIM_VALUE}") == f"value is {_CLAIM_VALUE}"
+    finally:
+        plain.close()

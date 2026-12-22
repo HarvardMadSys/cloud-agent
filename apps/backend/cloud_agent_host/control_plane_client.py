@@ -155,7 +155,20 @@ def _first_refusal(exc: Exception) -> str | None:
 class ControlPlane:
     """Thin client for the worker endpoints, using the capability token."""
 
-    def __init__(self, base_url: str, token: str, *, timeout: float = 30.0) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        token: str,
+        *,
+        timeout: float = 30.0,
+        secrets: Mapping[str, str] | None = None,
+    ) -> None:
+        """A client for one attempt, holding ``token``.
+
+        ``secrets`` are the values every upload masks from its first write,
+        usually the claim's (``claim_secret_values``); :meth:`add_secrets`
+        adds more later.
+        """
         self._base = base_url.rstrip("/")
         self._client = keepalive_client(
             timeout=timeout, headers={"Authorization": f"Bearer {token}"}
@@ -164,10 +177,11 @@ class ControlPlane:
         # plain counter is the whole numbering scheme. It makes each upload
         # idempotent server-side, which is what licenses the retry below.
         self._event_seq = 0
-        self._redactor = SecretRedactor({})
+        # In the form add_secrets keeps: no empty value, none twice.
+        self._secret_values: dict[str, str] = merged_secrets(secrets or {})
+        self._redactor = SecretRedactor(self._secret_values)
         self._preview_redactors: dict[str, SecretRedactor] = {}
         self._preview_contexts: dict[str, tuple[str, dict[str, Any]]] = {}
-        self._secret_values: dict[str, str] = {}
         # One appending thread at a time: the numbers, the redactors' state and
         # the queue's order are only the same order while it holds this.
         self._appending = threading.Lock()
