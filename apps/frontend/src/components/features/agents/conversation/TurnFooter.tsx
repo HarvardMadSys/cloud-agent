@@ -8,7 +8,6 @@ import { Fragment, useMemo, type ReactElement, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
-import type { Translator } from '@/lib/i18n/translate';
 import type {
   AgentEvent,
   AgentJob,
@@ -16,6 +15,13 @@ import type {
   ToolCallResources,
   TurnResources,
 } from '../types';
+import {
+  pendingDetails,
+  resourceStats,
+  RunFigures,
+  usageFigures,
+  type PendingFigures,
+} from './FooterFigures';
 import { callFailed } from './ToolCallChip';
 import { useFooterControls, type FooterDisclosure } from './useFooterDisclosure';
 
@@ -81,23 +87,6 @@ function withNodes(sentence: string, nodes: Record<string, ReactNode>): ReactNod
   return sentence
     .split(/\{(\w+)\}/)
     .map((part, index) => (index % 2 ? <Fragment key={index}>{nodes[part]}</Fragment> : part));
-}
-
-function resourceStats(
-  resources: TurnResources,
-  t: Translator,
-): { label: string; value: string }[] {
-  const net =
-    formatBytes(resources.netRxBytes) || formatBytes(resources.netTxBytes)
-      ? `↓${formatBytes(resources.netRxBytes) ?? '—'} ↑${formatBytes(resources.netTxBytes) ?? '—'}`
-      : null;
-  // Disk is deliberately absent: its block io counter can miss a write absorbed above the block
-  // layer and read zero (tests/external/test_resource_sampler_live.py).
-  return [
-    { label: 'CPU', value: formatCpu(resources.cpuUsec) },
-    { label: t('turnFooter.peakMemory'), value: formatBytes(resources.memPeakBytes) },
-    { label: t('turnFooter.network'), value: net },
-  ].filter((stat): stat is { label: string; value: string } => Boolean(stat.value));
 }
 
 /** A measured cell, or the dash that says nothing was measured here. */
@@ -463,46 +452,24 @@ function partialCoverage(resources: TurnResources | undefined, statCount: number
   return Boolean(resources && resources.coverage < 0.9 && statCount > 0);
 }
 
-function RunFigures({ figures }: { figures: ReactElement[] }) {
-  if (figures.length === 0) return null;
-  return (
-    <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1">
-      {figures.map((figure, index) => (
-        // Each figure's own key, so a control keeps its element (and focus) when a figure before
-        // it appears.
-        <Fragment key={figure.key}>
-          {index > 0 ? <span aria-hidden="true">·</span> : null}
-          {figure}
-        </Fragment>
-      ))}
-    </span>
-  );
-}
-
-function measuredFigures(stats: { label: string; value: string }[]): ReactElement[] {
-  return stats.map((stat) => (
-    <span key={stat.label} className="tabular-nums">
-      <span className="text-secondary">{stat.label} </span>
-      {stat.value}
-    </span>
-  ));
-}
-
 const BOX =
   'rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50/60 dark:bg-gray-900/60 px-3 py-2';
 const HEADER = 'flex flex-wrap items-center gap-x-3 gap-y-1 text-gray-600 dark:text-gray-400';
 
 /**
- * Settled, the line sits above the turn's results; live, it is a line of the turn's action row.
+ * Settled, the line sits above the turn's results. Live, it follows View execution in the turn's
+ * action row, so the first call adds no line; what it opens takes the row's next line.
  */
 const FRAMES = {
   settled: {
     section: 'mt-3 text-[12px]',
     header: HEADER,
+    opened: 'mt-1',
   },
   live: {
-    section: 'text-[12px]',
+    section: 'contents text-[12px]',
     header: `min-h-8 ${HEADER}`,
+    opened: 'min-w-0 basis-full',
   },
 };
 
@@ -513,12 +480,17 @@ export function TurnFooter({
   attemptNo,
   variant,
   disclosure,
+  pending,
+  failure,
 }: {
   job: AgentJob;
   attemptNo?: number;
   /** `live` while the shown attempt is the one still running. */
   variant: TurnFooterVariant;
   disclosure: FooterDisclosure;
+  pending?: PendingFigures;
+  /** Stands in the line in place of the figures that could not be read. */
+  failure?: ReactElement;
 }) {
   const t = useT();
   const frame = FRAMES[variant];
@@ -539,39 +511,45 @@ export function TurnFooter({
   const partial = partialCoverage(resources, stats.length);
   const controls = useFooterControls(disclosure, hasDetails, partial);
   const { details: open, partial: showPartialDetails } = controls.opened;
-  if (stats.length === 0 && !hasDetails) return null;
 
-  const figures = measuredFigures(stats);
+  const figures = usageFigures(stats, t, pending, failure);
   if (partial) {
-    figures.push(
-      <button
-        key="partial"
-        ref={controls.partial}
-        type="button"
-        onClick={() => controls.toggle('partial')}
-        aria-expanded={showPartialDetails}
-        className="text-amber-700 dark:text-amber-400 underline-offset-2 hover:underline"
-      >
-        {t('turnFooter.partial')}
-      </button>,
-    );
+    figures.push({
+      key: 'partial',
+      node: (
+        <button
+          ref={controls.partial}
+          type="button"
+          onClick={() => controls.toggle('partial')}
+          aria-expanded={showPartialDetails}
+          className="text-amber-700 dark:text-amber-400 underline-offset-2 hover:underline"
+        >
+          {t('turnFooter.partial')}
+        </button>
+      ),
+    });
   }
   if (hasDetails) {
-    figures.push(
-      <button
-        key="details"
-        ref={controls.details}
-        type="button"
-        onClick={() => controls.toggle('details')}
-        aria-expanded={open}
-        className="text-secondary underline-offset-2 hover:text-foreground hover:underline"
-      >
-        {open
-          ? t('turnFooter.hide')
-          : t(timings.length > 0 ? 'turnFooter.measurements' : 'turnFooter.processDetails')}
-      </button>,
-    );
+    figures.push({
+      key: 'details',
+      node: (
+        <button
+          ref={controls.details}
+          type="button"
+          onClick={() => controls.toggle('details')}
+          aria-expanded={open}
+          className="text-secondary underline-offset-2 hover:text-foreground hover:underline"
+        >
+          {open
+            ? t('turnFooter.hide')
+            : t(timings.length > 0 ? 'turnFooter.measurements' : 'turnFooter.processDetails')}
+        </button>
+      ),
+    });
+  } else if (pending?.details) {
+    figures.push(pendingDetails(t));
   }
+  if (figures.length === 0) return null;
 
   return (
     <section className={frame.section} {...controls.handlers}>
@@ -579,14 +557,16 @@ export function TurnFooter({
         <RunFigures figures={figures} />
       </div>
       {partial && showPartialDetails ? (
-        <p className="mt-1 text-[12px] leading-relaxed text-gray-600 dark:text-gray-400">
+        <p
+          className={`${frame.opened} text-[12px] leading-relaxed text-gray-600 dark:text-gray-400`}
+        >
           {t('turnFooter.partialDetail', {
             percent: Math.round((resources?.coverage ?? 0) * 100),
           })}
         </p>
       ) : null}
       {open && hasDetails ? (
-        <div className={`mt-1 ${BOX}`}>
+        <div className={`${frame.opened} ${BOX}`}>
           {timings.length > 0 ? (
             <>
               <TimeSplit

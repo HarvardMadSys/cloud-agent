@@ -57,8 +57,9 @@ export function ContinueInNewTask({ job }: { job: AgentJob }) {
 }
 
 /**
- * While the chat's sandbox is stopped for inactivity: says that sending starts it again. Until the
- * reader starts writing it takes no room and is only the box's description.
+ * While the chat's sandbox is stopped for inactivity: says that sending starts it again. The words
+ * are always the box's description. Once the reader starts writing they also show, in the dock's
+ * bottom margin under the box, so they move neither the box nor the transcript.
  */
 export function SandboxAsleepNote({
   job,
@@ -71,28 +72,30 @@ export function SandboxAsleepNote({
   writing: boolean;
 }) {
   const t = useT();
-  // Hiding it again when the draft empties would move the transcript each time the owner clears it.
+  // A draft that empties is often one being rewritten, so the note stays.
   const [wrote, setWrote] = useState(writing);
   if (writing && !wrote) setWrote(true);
   if (job.archivedAt || !sandboxAsleep(job)) return null;
-  const shown = writing || wrote;
   return (
-    <p
-      id={id}
-      className={
-        shown
-          ? 'mb-2 flex items-baseline gap-2 px-1 text-[12px] leading-4 text-secondary'
-          : 'sr-only'
-      }
-    >
-      {/* The mark the task list gives a stopped task. */}
-      {shown ? (
-        <span
+    <>
+      <p id={id} className="sr-only">
+        {t('composer.sandboxAsleep')}
+      </p>
+      {writing || wrote ? (
+        <p
           aria-hidden="true"
-          className="h-1.5 w-1.5 shrink-0 -translate-y-px rounded-full ring-[1.5px] ring-inset ring-border-strong"
-        />
+          className="ui-sandbox-note ui-enter absolute inset-x-2 bottom-1 flex items-baseline gap-2 text-[12px] leading-4 text-secondary"
+        >
+          {/* The mark the task list gives a stopped task. */}
+          <span className="h-1.5 w-1.5 shrink-0 -translate-y-px rounded-full ring-[1.5px] ring-inset ring-border-strong" />
+          <span data-note-wide="" className="truncate">
+            {t('composer.sandboxAsleep')}
+          </span>
+          <span data-note-narrow="" className="truncate">
+            {t('composer.sandboxAsleepShort')}
+          </span>
+        </p>
       ) : null}
-      {t('composer.sandboxAsleep')}
-    </p>
+    </>
   );
 }

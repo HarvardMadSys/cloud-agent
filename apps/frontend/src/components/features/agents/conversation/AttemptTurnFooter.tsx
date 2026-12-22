@@ -1,17 +1,44 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 
 import { useT } from '@/components/providers';
 import { getAgentAttemptTelemetry, type AgentAttemptTelemetryApi } from '@/lib/api/agents';
 import { onRetryReads, readAnswered, readFailed } from '@/lib/api/serverReach';
+import { useSkeleton } from '@/lib/useSkeleton';
 
 import { toAttemptTelemetry } from '../adapt/resources';
 import { TurnFooter, type TurnFooterVariant } from './TurnFooter';
+import { EventsRead } from './useArrivals';
 import type { FooterDisclosure } from './useFooterDisclosure';
 import type { AgentJob } from '../types';
 
-/** Load only the selected retry's heavy tool/process rows, not every retry on each poll. */
+/**
+ * The id of the attempt on screen. An attempt's number is known from the turn's events; until they
+ * are read the attempt shown is the turn's current one.
+ */
+export function shownAttemptId(job: AgentJob, attemptNo: number): number | undefined {
+  if (attemptNo === 0) return job.currentAttemptId ?? undefined;
+  return job.attempts.find((attempt) => attempt.no === attemptNo)?.id;
+}
+
+/** `job` with the attempt's own figures, where `TurnFooter` looks for them. */
+function withTelemetry(job: AgentJob, attemptNo: number, data: AgentAttemptTelemetryApi): AgentJob {
+  const telemetry = toAttemptTelemetry(data);
+  if (attemptNo === 0) return { ...job, ...telemetry };
+  return {
+    ...job,
+    attempts: job.attempts.map((attempt) =>
+      attempt.id === data.attempt_id ? { ...attempt, telemetry } : attempt,
+    ),
+  };
+}
+
+/**
+ * Load only the selected retry's heavy tool/process rows, not every retry on each poll. A settled
+ * attempt's line has its full height while its figures and the turn's events are read, so neither
+ * answer moves the turn's actions below it.
+ */
 export function AttemptTurnFooter({
   job,
   attemptNo,
@@ -24,7 +51,8 @@ export function AttemptTurnFooter({
   disclosure: FooterDisclosure;
 }) {
   const t = useT();
-  const attemptId = job.attempts.find((attempt) => attempt.no === attemptNo)?.id;
+  const eventsRead = useContext(EventsRead);
+  const attemptId = shownAttemptId(job, attemptNo);
   const enabled = attemptId !== undefined;
   const [retry, setRetry] = useState(0);
   const key = enabled ? `${job.id}:${attemptId}:${job.state}:${retry}` : null;
@@ -58,36 +86,34 @@ export function AttemptTurnFooter({
 
   // Matching the key during render prevents one frame of stale data when switching attempts.
   const result = loaded?.key === key ? loaded : null;
-  const data = result?.data;
-  let selectedJob = job;
-  if (data) {
-    selectedJob = {
-      ...job,
-      attempts: job.attempts.map((attempt) =>
-        attempt.id === attemptId ? { ...attempt, telemetry: toAttemptTelemetry(data) } : attempt,
-      ),
-    };
-  }
+  const loading = enabled && !result;
+  const reserved = variant === 'settled' && enabled;
+  // Only the first read: a reload has the events of the last one on screen.
+  const details = attemptNo === 0 && !eventsRead;
+  const { phase } = useSkeleton(loading && reserved, `turn-figures:${job.id}:${attemptId}`);
 
   return (
     <>
       <TurnFooter
-        job={selectedJob}
+        job={result?.data ? withTelemetry(job, attemptNo, result.data) : job}
         attemptNo={attemptNo}
         variant={variant}
         disclosure={disclosure}
+        pending={reserved ? { usage: loading, details, drawn: phase === 'shown' } : undefined}
+        failure={
+          result?.failed ? (
+            <span role="status" className="text-secondary">
+              {t('turnFooter.attemptUnavailable')}{' '}
+              <button type="button" onClick={() => setRetry((value) => value + 1)}>
+                {t('common.retry')}
+              </button>
+            </span>
+          ) : undefined
+        }
       />
-      {enabled && !result ? (
-        <p role="status" className="text-xs text-secondary">
+      {loading ? (
+        <p role="status" className="sr-only">
           {t('turnFooter.loadingAttempt')}
-        </p>
-      ) : null}
-      {result?.failed ? (
-        <p role="status" className="text-xs text-secondary">
-          {t('turnFooter.attemptUnavailable')}{' '}
-          <button type="button" onClick={() => setRetry((value) => value + 1)}>
-            {t('common.retry')}
-          </button>
         </p>
       ) : null}
     </>

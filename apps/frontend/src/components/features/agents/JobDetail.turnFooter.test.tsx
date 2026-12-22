@@ -195,8 +195,12 @@ describe('the footer every turn ends with', () => {
       'Running npm test -- 3',
     );
     expect(within(footer).queryByText('In progress')).not.toBeInTheDocument();
-    expect(within(footer).getAllByRole('button').at(-1)).toHaveAccessibleName('View execution');
+    // The count comes after View execution, in its row, so the first call moves no button.
     const count = within(footer).getByRole('button', { name: 'Tool call measurements' });
+    expect(within(footer).getAllByRole('button')).toEqual([
+      within(footer).getByRole('button', { name: 'View execution' }),
+      count,
+    ]);
     expect(count.closest('section')).not.toHaveClass('border');
     expect(count).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(count);

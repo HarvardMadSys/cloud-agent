@@ -585,6 +585,25 @@
     }
   }
 
+  /* The note under the message box is one line: a composer too narrow for all of it has a shorter one. */
+  .ui-sandbox-note {
+    container: sandbox-note / inline-size;
+  }
+
+  .ui-sandbox-note [data-note-narrow] {
+    display: none;
+  }
+
+  @container sandbox-note (max-width: 36rem) {
+    .ui-sandbox-note [data-note-wide] {
+      display: none;
+    }
+
+    .ui-sandbox-note [data-note-narrow] {
+      display: block;
+    }
+  }
+
   /*
    * The new-task box: 16px corners, concentric with the 8px controls 8px inside them. The caret
    * starts in it, so focus deepens its shadow instead of drawing a ring.

@@ -643,7 +643,7 @@ On a phone the line keeps the to-dos alone, and a task with none has no line
 there, since each line of the box's block comes out of the transcript's
 height; when to-dos first come mid-run, the line takes 28px from the
 transcript's window, and a reader following the end stays at it. The note
-that a sandbox stopped for inactivity shows above the line once the reader
+that a sandbox stopped for inactivity shows under the box once the reader
 starts writing ([Idle sandboxes](#idle-sandboxes-and-tasks-that-cant-continue)).
 
 With the turn rail, **Back to bottom** sits under it, 16px above the
@@ -1044,9 +1044,17 @@ measured, and **Tool call measurements**, which opens a box under the line
 with the calls' measurements and how the attempt's time split between tools
 and other work. The task's time and tool calls are on the composer's status
 line, so the turn's line does not repeat them.
-While the shown attempt runs, the line starts the row and says no state of
-its own, since the header's status pill and the status line above the row say
-what runs. Once the attempt settles, the line sits above the turn's results.
+While the shown attempt runs, the line follows **View execution** in its row,
+so the first call moves no button, and says no state of its own, since the
+header's status pill and the status line above the row say what runs. Once the
+attempt settles, the line sits above the turn's results.
+
+A settled attempt's figures are read as soon as the turn's row names its
+attempt (`current_attempt_id`), beside the turn's events. Until both are read,
+the line keeps the room of the figures and of **Tool call measurements**, so
+neither answer moves the rows below it. After 150ms the labels show with a bar
+for each value (`lib/useSkeleton.ts`). If the figures can't be read, the line
+says so in their place, with **Retry**.
 
 A run's reported token counts are in the Context tab, on the **Run N usage**
 line above its dashboard. A turn that ran on a model this deployment provides
@@ -1062,6 +1070,7 @@ so only the newest turn offers them. The row's `data-block-key` is the turn's
 job id followed by `:footer`.
 
 Sources: [`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx),
+[`AttemptTurnFooter.tsx`](../../apps/frontend/src/components/features/agents/conversation/AttemptTurnFooter.tsx),
 [`TurnFooter.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnFooter.tsx),
 [`LedgerUsage.tsx`](../../apps/frontend/src/components/features/agents/conversation/LedgerUsage.tsx)
 and [`RunOutcome.tsx`](../../apps/frontend/src/components/features/agents/job-detail/RunOutcome.tsx).
@@ -1202,12 +1211,14 @@ A sandbox stops after `AGENT_CHAT_IDLE_TIMEOUT_S` without activity and keeps
 its files and the agent's session (see
 [the idle clock](operations.md#the-idle-clock-and-safety-watchdogs)). While a
 task's sandbox is stopped (`resident_state` is `stopped` and `native_state` is
-`ready`) and no turn is queued or running, a line above the message box says
+`ready`) and no turn is queued or running, a line under the message box says
 that the sandbox stopped after a period of inactivity and that the next
 message starts it again with its files and conversation. It shows once the
-owner types something other than spaces, and then stays for the visit, so
-clearing the draft does not move the transcript; until then it is only the
-message box's description, which a screen reader reads with the box.
+owner types something other than spaces, and then stays for the visit. It sits
+in the margin the composer always has under the box, so it moves neither the
+box nor the transcript, and a composer of 36rem or less has a shorter wording
+that fits on the line. A screen reader reads the whole sentence with the box,
+as its description, before and after the line shows.
 
 A task whose agent session is lost (the job's `native_state`, or its newest
 attempt's `context_status`, is `lost`) can't take more messages. The run's

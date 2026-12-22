@@ -82,18 +82,24 @@ describe('a task whose sandbox stopped for inactivity', () => {
   it('says the next message wakes it, files and conversation included', () => {
     render(<JobDetail job={task({ residentState: 'stopped' })} userId="alice" />);
 
-    const note = screen.getByText(ASLEEP);
+    const [note, ...shown] = screen.getAllByText(ASLEEP);
+    expect(shown).toEqual([]);
     expect(note).toHaveTextContent(/Your next message restarts it with its files and conversation/);
     expect(messageBox()).toBeEnabled();
     expect(messageBox()).toHaveAccessibleDescription(expect.stringContaining(note.textContent!));
     expect(note).toHaveClass('sr-only');
     fireEvent.change(messageBox()!, { target: { value: '  ' } });
-    expect(screen.getByText(ASLEEP)).toHaveClass('sr-only');
+    expect(screen.getAllByText(ASLEEP)).toEqual([note]);
+    // Writing shows it once more, for the eyes only: the box keeps one description.
     fireEvent.change(messageBox()!, { target: { value: 'Carry on' } });
-    expect(screen.getByText(ASLEEP)).not.toHaveClass('sr-only');
-    // Once shown it stays, so clearing the draft does not move the transcript.
+    const visible = screen.getAllByText(ASLEEP).filter((copy) => copy !== note);
+    expect(visible).toHaveLength(1);
+    expect(visible[0].closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(visible[0].closest('.sr-only')).toBeNull();
+    expect(note).toHaveClass('sr-only');
+    // Once shown it stays, also when the draft is cleared.
     fireEvent.change(messageBox()!, { target: { value: '' } });
-    expect(screen.getByText(ASLEEP)).not.toHaveClass('sr-only');
+    expect(visible[0]).toBeInTheDocument();
     expect(screen.queryByText('Run stopped')).toBeNull();
     expect(continueLink()).toBeNull();
   });
