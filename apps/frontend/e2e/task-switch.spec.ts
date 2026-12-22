@@ -89,8 +89,11 @@ test('a mouse resting on a row reads its task ahead, once, and the open reads it
   request,
 }) => {
   await configure(request, { changesLive: true });
+  const changes = hold(page, (url) => url.pathname === '/api/v1/agent/changes');
   const { api, sidebar, row, reads } = await pointAtOther(page);
-  // The stream's hello has the page read its task again, and drops reads made before it.
+  // The stream's hello has the page read its task again, and drops reads made before it. It is held
+  // until the reads are recorded, or that read could be over before they are.
+  changes.release();
   await expect.poll(() => api).toContain('GET /api/v1/agent/jobs/source?include_resources=false');
 
   await row.hover();
