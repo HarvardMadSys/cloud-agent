@@ -46,6 +46,7 @@ import {
 import { accountSignInUrl } from '@/lib/auth/signin';
 import { LOCALES, LOCALE_LABELS } from '@/lib/i18n/locales';
 import { THEME_PREFERENCES, type ThemePreference } from '@/lib/theme';
+import { ExitGhost } from '@/lib/exitGhost';
 
 type Submenu = 'appearance' | 'language' | 'help';
 
@@ -178,7 +179,11 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
   // Whether opening the submenu should move focus into it: yes from the
   // keyboard, no when the pointer merely passes over its parent.
   const focusSubmenu = useRef(false);
-  const [menuPosition, setMenuPosition] = useState<{ left: number; top: number } | null>(null);
+  const [menuPosition, setMenuPosition] = useState<{
+    left: number;
+    top: number;
+    transformOrigin: string;
+  } | null>(null);
   const [submenuPosition, setSubmenuPosition] = useState<{ left: number; top: number } | null>(
     null,
   );
@@ -216,7 +221,10 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
     const above = anchor.top > window.innerHeight / 2;
     let top = above ? anchor.top - height - 6 : anchor.bottom + 6;
     top = Math.max(EDGE, Math.min(top, window.innerHeight - height - EDGE));
-    setMenuPosition({ left, top });
+    // The panel grows from the trigger (`ui-pop`): from its lower edge when it
+    // opens upward, from its upper edge otherwise, at the trigger's centre.
+    const originX = Math.max(0, Math.min(anchor.left + anchor.width / 2 - left, width));
+    setMenuPosition({ left, top, transformOrigin: `${originX}px ${above ? '100%' : '0'}` });
     // Pointer opening gives the panel keyboard control without highlighting a
     // row the pointer has never visited. Keyboard opening starts on a row.
     if (focusFirstOnOpen.current) {
@@ -436,7 +444,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
                 width: Math.min(MENU_WIDTH, window.innerWidth - EDGE * 2),
                 ...(menuPosition ?? { left: -9999, top: -9999 }),
               }}
-              className={`${PANEL} outline-none`}
+              className={`${PANEL} ui-pop outline-none`}
               onKeyDown={(event) => {
                 if (event.key === 'Escape') {
                   event.preventDefault();
@@ -508,6 +516,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
                 <LogOutIcon className="h-4 w-4 shrink-0 text-muted" />
                 <span className="min-w-0 flex-1 truncate">{t('nav.logOut')}</span>
               </button>
+              <ExitGhost />
             </div>
             {submenu ? (
               <div
@@ -526,7 +535,9 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
                   maxWidth: Math.min(SUBMENU_MAX_WIDTH, window.innerWidth - EDGE * 2),
                   ...(submenuPosition ?? { left: -9999, top: -9999 }),
                 }}
-                className={PANEL}
+                // Opacity only: it is placed from the rects of the panel and
+                // of itself, which a transform would change.
+                className={`${PANEL} ui-enter`}
                 onKeyDown={(event) => {
                   if (event.key === 'Escape' || event.key === 'ArrowLeft') {
                     event.preventDefault();

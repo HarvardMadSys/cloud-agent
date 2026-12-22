@@ -21,6 +21,7 @@ import { FooterCredit } from '@/components/ProjectCredit';
 import { useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { useModalDialog } from '@/components/ui/useModalDialog';
+import { ExitGhost } from '@/lib/exitGhost';
 
 const LINK = 'ui-focus-ring rounded-sm ui-link';
 
@@ -43,14 +44,14 @@ function AboutPanel({
         tabIndex={-1}
         aria-label={t('about.close')}
         onClick={onClose}
-        className="absolute inset-0 cursor-default bg-gray-900/25 dark:bg-black/50"
+        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/25 dark:bg-black/50"
       />
       <div
         ref={panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="ui-card relative max-h-full w-full max-w-sm overflow-y-auto p-5"
+        className="ui-dialog-panel ui-card relative max-h-full w-full max-w-sm overflow-y-auto p-5"
       >
         <h2 id={titleId} className="text-base font-semibold text-foreground">
           {t('about.title', { app_name: branding.appName })}
@@ -103,6 +104,7 @@ function AboutPanel({
           </button>
         </div>
       </div>
+      <ExitGhost />
     </div>,
     document.body,
   );

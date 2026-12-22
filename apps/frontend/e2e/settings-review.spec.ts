@@ -170,5 +170,8 @@ test('the Web app URL warns when it names another origin, and still saves', asyn
   await dialog.getByRole('button', { name: 'Apply changes' }).click();
   await expect(dialog).toBeHidden();
   expect(saved).toEqual([{ settings: { web_base_url: other }, expected_revision: 1 }]);
-  await expect(page.getByText(/^This console is open at/)).toHaveText(warning(other));
+  // By its id: the closed dialog's fading copy repeats the sentence for a moment.
+  await expect(page.locator('#application-setting-web_base_url-warning')).toHaveText(
+    warning(other),
+  );
 });

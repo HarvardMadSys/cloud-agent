@@ -104,9 +104,17 @@ export default {
         fast: 'var(--ui-duration-fast)',
         enter: 'var(--ui-duration-enter)',
         exit: 'var(--ui-duration-exit)',
+        snappy: 'var(--ui-duration-snappy)',
+        smooth: 'var(--ui-duration-smooth)',
+        gentle: 'var(--ui-duration-gentle)',
       },
+      // A transform takes a spring with the duration of the same name:
+      // `duration-snappy ease-spring-snappy`.
       transitionTimingFunction: {
         DEFAULT: 'var(--ui-ease)',
+        'spring-snappy': 'var(--ui-spring-snappy)',
+        'spring-smooth': 'var(--ui-spring-smooth)',
+        'spring-gentle': 'var(--ui-spring-gentle)',
       },
     },
   },

@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { McpSessionPanel } from './McpSessionPanel';
+import { ExitGhost } from '@/lib/exitGhost';
 
 /**
  * One conversation's per-tool Allow and Deny. Agents call MCP tools without
@@ -35,7 +36,7 @@ export function McpPermissionsDialog({
         tabIndex={-1}
         aria-label={t('attach.mcpPermissionsClose')}
         onClick={onClose}
-        className="absolute inset-0 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50"
+        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50"
       />
       <div
         ref={panel}
@@ -43,7 +44,7 @@ export function McpPermissionsDialog({
         aria-modal="true"
         aria-labelledby={`${id}-title`}
         aria-describedby={`${id}-description`}
-        className="relative flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-card"
+        className="ui-dialog-panel relative flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-card"
       >
         <div className="flex shrink-0 items-start justify-between gap-3 px-6 pb-2 pt-5">
           <div className="min-w-0">
@@ -67,6 +68,7 @@ export function McpPermissionsDialog({
           <McpSessionPanel jobId={jobId} threadId={threadId} active />
         </div>
       </div>
+      <ExitGhost />
     </div>,
     document.body,
   );

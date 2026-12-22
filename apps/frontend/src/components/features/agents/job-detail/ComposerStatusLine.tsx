@@ -141,7 +141,9 @@ function Todos({
       aria-label={t('composer.todosLabel', { done, total })}
       data-fresh={fresh ? 'true' : undefined}
       className={`ui-focus-ring relative flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 transition-colors hover:bg-surface-hover hover:text-foreground aria-expanded:text-foreground [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-y-2.5 [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:content-[''] ${
-        fresh ? 'ring-2 ring-amber-300/80 motion-safe:animate-pulse dark:ring-amber-500/40' : ''
+        fresh
+          ? 'ring-2 ring-amber-300/80 ui-pulse motion-reduce:animate-none dark:ring-amber-500/40'
+          : ''
       }`}
     >
       <ActivityIcon />
@@ -176,7 +178,7 @@ function Figures({
       {live ? (
         <span
           aria-hidden="true"
-          className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-status-info motion-reduce:animate-none"
+          className="h-1.5 w-1.5 shrink-0 ui-pulse rounded-full bg-status-info motion-reduce:animate-none"
         />
       ) : null}
       {openContext ? (

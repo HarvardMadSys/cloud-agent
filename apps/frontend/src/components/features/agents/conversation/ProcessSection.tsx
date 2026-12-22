@@ -41,12 +41,19 @@ function ProcessDisclosure({
           className="ui-focus-ring my-1 inline-flex min-h-7 items-center gap-1.5 rounded-md text-[13px] text-secondary transition-colors hover:text-foreground [@media(pointer:coarse)]:min-h-11"
         >
           <Chevron
-            className={`transition-transform motion-reduce:transition-none ${expanded ? 'rotate-90' : ''}`}
+            className={`transition-transform duration-snappy ease-spring-snappy motion-reduce:transition-none ${expanded ? 'rotate-90' : ''}`}
           />
           {t(expanded ? 'transcript.hideProcess' : 'transcript.showProcess', { count })}
         </button>
       ) : null}
-      <div id={bodyId} hidden={collapsed} aria-label={t('transcript.process')}>
+      <div
+        id={bodyId}
+        hidden={collapsed}
+        aria-label={t('transcript.process')}
+        // Only a press opens a folded section, so what it shows fades in. No
+        // more than a fade: the reading position is found from its rows' tops.
+        className={enabled && expanded ? 'ui-enter' : undefined}
+      >
         <ProcessDisclosureState.Provider value={states.current}>
           {collapsed ? null : children}
         </ProcessDisclosureState.Provider>

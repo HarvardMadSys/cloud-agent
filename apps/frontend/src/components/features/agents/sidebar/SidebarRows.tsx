@@ -58,9 +58,13 @@ function DropIndicator({ position }: { position?: 'before' | 'after' }) {
  * title, and a long press on the row opens its menu. A disabled button is
  * dimmed only where it shows: a bare `disabled:opacity-60` outranks
  * `opacity-0`, and drew a hidden button over the row's title and time.
+ *
+ * The buttons fade in (the icon button eases its opacity) and leave at once:
+ * the time and the state mark come back the moment the pointer leaves, and a
+ * button still fading out would be drawn over them.
  */
 const SHOWN_ON_HOVER =
-  'opacity-0 focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 disabled:cursor-wait group-hover:disabled:opacity-60 group-focus-within:disabled:opacity-60';
+  'opacity-0 group-[:not(:hover):not(:focus-within)]:transition-none focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 disabled:cursor-wait group-hover:disabled:opacity-60 group-focus-within:disabled:opacity-60';
 /**
  * Each is the sidebar's one icon button: 32 px to hit, 28 px painted. Pin and
  * Archive give up the 4 px of unpainted edge they share with the next button,
@@ -137,13 +141,15 @@ const ROW_INDENT = { flat: 'pl-2', project: 'pl-[26px]' } as const;
 
 /**
  * The ink of a row: the current one is filled and carries a short crimson bar
- * at its leading edge, a stopped one steps back.
+ * at its leading edge, a stopped one steps back. Pressed, a row takes the
+ * tint one step past its hover. It is not scaled: More's menu is drawn inside
+ * the row at a fixed position.
  */
 function rowTone(isActive: boolean, stopped: boolean): string {
   if (isActive) {
-    return 'relative bg-surface-hover font-medium text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-accent';
+    return 'relative bg-surface-hover font-medium text-foreground active:bg-border before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-accent';
   }
-  return `${stopped ? 'text-muted' : 'text-foreground'} hover:bg-surface-hover`;
+  return `${stopped ? 'text-muted' : 'text-foreground'} hover:bg-surface-hover active:bg-border`;
 }
 
 /** Pin (or Unpin) and Archive as buttons of the row, for a mouse. */
@@ -399,7 +405,7 @@ export function ListStatus({
         <button
           disabled={loading}
           onClick={onMore}
-          className={`ui-focus-ring min-h-8 w-full rounded-lg ${indent} py-1.5 text-left text-[12px] text-secondary transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50 [@media(pointer:coarse)]:min-h-11`}
+          className={`ui-focus-ring min-h-8 w-full rounded-lg ${indent} py-1.5 text-left text-[12px] text-secondary transition-colors hover:bg-surface-hover hover:text-foreground active:bg-border disabled:opacity-50 [@media(pointer:coarse)]:min-h-11`}
         >
           {t('sidebar.loadMore')}
         </button>
@@ -489,6 +495,9 @@ export function ProjectFolder({
     readPage,
   });
   const [shown, setShown] = useState(15);
+  // Whether the reader opened the project here, so its rows fade in. A
+  // project that is open when the list loads does not: nothing changed.
+  const [opened, setOpened] = useState(false);
   useEffect(() => {
     registerRows(list.rows, list.loadedRefresh);
   }, [list.rows, list.loadedRefresh, registerRows]);
@@ -520,9 +529,11 @@ export function ProjectFolder({
       {/* A project is a heading for the rows under it, not a destination, so
           it is never painted as selected: the selected row is inside it. The
           one that holds the current page has its chevron in the foreground
-          ink, which still reads when the project is collapsed. */}
+          ink, which still reads when the project is collapsed. A press on
+          the heading steps its tint, and one on its New task button does
+          not: that button answers for itself. */}
       <div
-        className="group relative flex items-center gap-0.5 rounded-md transition-colors hover:bg-surface-hover"
+        className="group relative flex items-center gap-0.5 rounded-md transition-colors hover:bg-surface-hover has-[[data-reorder-project]:active]:bg-border"
         {...reorderProps}
       >
         <DropIndicator position={reorderProps['data-drop-position']} />
@@ -534,11 +545,14 @@ export function ProjectFolder({
           aria-controls={listId}
           aria-current={active ? 'true' : undefined}
           title={projectTitle(repo, t)}
-          onClick={onToggle}
+          onClick={() => {
+            setOpened(!expanded);
+            onToggle();
+          }}
           className="ui-focus-ring flex min-h-[34px] min-w-0 flex-1 items-center gap-2 rounded-md py-1 pl-2 pr-1 text-left text-[13.5px] font-medium leading-5 text-foreground max-md:min-h-12 [@media(pointer:coarse)]:min-h-12"
         >
           <svg
-            className={`h-2.5 w-2.5 shrink-0 transition-transform ${active ? 'text-foreground' : 'text-muted'} ${expanded ? '' : '-rotate-90'}`}
+            className={`h-2.5 w-2.5 shrink-0 transition-transform duration-snappy ease-spring-snappy ${active ? 'text-foreground' : 'text-muted'} ${expanded ? '' : '-rotate-90'}`}
             viewBox="0 0 10 10"
             fill="none"
             stroke="currentColor"
@@ -579,7 +593,9 @@ export function ProjectFolder({
         </Link>
       </div>
       {expanded && (
-        <div id={listId} className="space-y-px">
+        // Opacity only: a row's menu is drawn inside this at a fixed position,
+        // which a transform here, even a passing one, would re-anchor.
+        <div id={listId} className={`space-y-px ${opened ? 'ui-enter' : ''}`}>
           {visible.map((row) => (
             <TaskRow key={row.key} row={row} {...actions} reorderProps={taskReorder(rows, row)} />
           ))}

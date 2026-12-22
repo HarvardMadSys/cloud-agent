@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { ExitGhost } from '@/lib/exitGhost';
 
 /** How far above the composer the button floats, in px. */
 const INSET = 12;
@@ -27,15 +28,16 @@ export function NewSteps({
       style={{ bottom: dockHeight + INSET }}
     >
       {count > 0 ? (
-        <div className="absolute inset-x-0 bottom-0 flex justify-center">
+        <div className="ui-pop absolute inset-x-0 bottom-0 flex origin-bottom justify-center">
           <button
             type="button"
             onClick={onGo}
-            className="ui-focus-ring pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 text-[12px] font-medium tabular-nums text-gray-700 shadow-card transition-colors hover:bg-gray-50 dark:border-white/10 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+            className="ui-focus-ring pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 text-[12px] font-medium tabular-nums text-gray-700 shadow-card ui-press hover:bg-gray-50 dark:border-white/10 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
           >
             <span aria-hidden="true">↓</span>
             {t(count === 1 ? 'trajectory.newSteps.one' : 'trajectory.newSteps.other', { count })}
           </button>
+          <ExitGhost />
         </div>
       ) : null}
     </div>

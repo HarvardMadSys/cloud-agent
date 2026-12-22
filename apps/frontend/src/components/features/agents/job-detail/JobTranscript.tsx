@@ -13,6 +13,7 @@ import { endedWithoutReply } from '../conversation/turnReply';
 import { hasLostContext, isSuccessfulState, ownerRunNote } from '../conversationJob';
 import { hasForkWorkspace, offersCurrentFork, offersFork } from '../fork/forkAvailability';
 import {
+  eventBlockKey,
   messageBlockKey,
   type ConversationTurnDescription,
 } from '../conversation/conversationTurnNavigation';
@@ -26,6 +27,7 @@ import { TurnBackgroundCommands } from '../conversation/TurnBackgroundCommands';
 import { filesSentWith } from '../conversation/SentAttachments';
 import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { TurnScreenshots } from '../conversation/TurnScreenshots';
+import { useArrivals } from '../conversation/useArrivals';
 import { useFooterDisclosure } from '../conversation/useFooterDisclosure';
 import { isLiveTranscript, showsLiveStatus } from '../conversation/transcriptStatus';
 import type { RunState } from '../runState';
@@ -351,6 +353,18 @@ export function JobTranscript({
   );
   const live = isLiveTranscript(job, selectedAttemptIsCurrent);
   const statusShown = showsLiveStatus(live, visibleEvents, presentation);
+  // What the running turn adds fades in (`useArrivals`). The rows the
+  // subagent pane shows for now are known, so closing it fades nothing.
+  const activity = useRef<HTMLDivElement>(null);
+  const shownKeys = useMemo(
+    () => visibleEvents.map((event, index) => eventBlockKey(job.id, event, index)),
+    [visibleEvents, job.id],
+  );
+  const turnKeys = useMemo(
+    () => currentTurn.events.map((event, index) => eventBlockKey(job.id, event, index)),
+    [currentTurn.events, job.id],
+  );
+  useArrivals(activity, shownKeys, turnKeys, live);
   const usageNote = useUsageNote(selectedAttemptIsCurrent);
   const usage = placeUsage(
     usageNote,
@@ -480,7 +494,7 @@ export function JobTranscript({
           </div>
         ) : null}
 
-        <div aria-label={t('conversationPage.activity')} className="mt-2">
+        <div ref={activity} aria-label={t('conversationPage.activity')} className="mt-2">
           <EventList
             events={visibleEvents}
             presentation={presentation}

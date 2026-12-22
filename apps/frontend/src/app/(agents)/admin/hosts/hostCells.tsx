@@ -95,7 +95,7 @@ export function RowToggle({
       <svg
         viewBox="0 0 12 12"
         aria-hidden
-        className={`h-3 w-3 transition-transform ${open ? 'rotate-90' : ''}`}
+        className={`h-3 w-3 transition-transform duration-snappy ease-spring-snappy ${open ? 'rotate-90' : ''}`}
       >
         <path
           d="M4 2l4 4-4 4"

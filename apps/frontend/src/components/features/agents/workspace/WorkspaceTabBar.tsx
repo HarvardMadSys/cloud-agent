@@ -2,6 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import { useT } from '@/components/providers';
+import {
+  SLIDING_INDICATOR,
+  SLIDING_STRIP,
+  useSlidingIndicator,
+} from '@/components/ui/useSlidingIndicator';
 import { useChangeCount } from './changeCount';
 import type { SideChatTab, WorkspaceTab } from './useWorkspaceTabs';
 
@@ -111,6 +116,12 @@ export function WorkspaceTabBar({
       };
     }),
   ];
+  // One rule slides under the tabs (`useSlidingIndicator`). The tabs' number,
+  // labels and the Git count move a tab without resizing the one selected.
+  const rule = useSlidingIndicator<HTMLElement>(
+    selected,
+    `${tabs.map((tab) => tab.label).join('\n')}\n${diffCount ? diffLabel : ''}`,
+  );
   useEffect(() => {
     if (!focusTab) return;
     const tab = document.getElementById(`workspace-tab-${focusTab}`);
@@ -125,7 +136,8 @@ export function WorkspaceTabBar({
         <nav
           aria-label={t('workspaceTabs.views')}
           role="tablist"
-          className="flex min-w-0 flex-1 gap-1 overflow-x-auto"
+          ref={rule.strip}
+          className={`flex min-w-0 flex-1 gap-1 overflow-x-auto ${SLIDING_STRIP}`}
         >
           {tabs.map((tab, index) => (
             <div
@@ -161,7 +173,7 @@ export function WorkspaceTabBar({
                 // Named by its label, which a narrow bar keeps for screen readers
                 // and this tooltip while it shows only the icon.
                 title={tab.fixed ? tab.label : undefined}
-                className={`ui-tab relative inline-flex min-h-11 items-center py-3 ${tab.fixed ? 'agent-workspace-tab' : 'pl-3 pr-1'}`}
+                className={`ui-tab relative inline-flex min-h-11 items-center py-3 group-data-[sliding]/strip:aria-selected:border-b-transparent ${tab.fixed ? 'agent-workspace-tab' : 'pl-3 pr-1'}`}
               >
                 {tab.fixed ? (
                   <>
@@ -197,6 +209,13 @@ export function WorkspaceTabBar({
               ) : null}
             </div>
           ))}
+          {/* In the strip that scrolls, so it scrolls with the tabs; 2px up
+              from the tab's bottom edge, over the tab's own border. */}
+          <span
+            ref={rule.indicator}
+            aria-hidden="true"
+            className={`${SLIDING_INDICATOR} -mt-0.5 h-0.5 bg-accent`}
+          />
         </nav>
         <div className="flex shrink-0 items-center pl-1">
           <button

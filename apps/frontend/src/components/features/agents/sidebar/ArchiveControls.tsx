@@ -14,6 +14,7 @@ import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { ExitGhost } from '@/lib/exitGhost';
 
 export const ARCHIVE_FOCUS =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-900';
@@ -282,7 +283,7 @@ export function ArchiveDeleteDialog({
         tabIndex={-1}
         disabled={busy}
         onClick={onCancel}
-        className="absolute inset-0 cursor-default bg-gray-900/25 dark:bg-black/60"
+        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/25 dark:bg-black/60"
       />
       <div
         ref={panel}
@@ -291,7 +292,7 @@ export function ArchiveDeleteDialog({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         aria-busy={busy}
-        className="relative max-h-full w-full max-w-md overflow-y-auto rounded-xl border border-gray-200 bg-white p-6 shadow-xl dark:border-white/10 dark:bg-gray-900"
+        className="ui-dialog-panel relative max-h-full w-full max-w-md overflow-y-auto rounded-xl border border-gray-200 bg-white p-6 shadow-xl dark:border-white/10 dark:bg-gray-900"
       >
         <div className="mb-4 flex items-center justify-between">
           <span className="rounded-lg bg-red-50 p-2.5 text-red-600 dark:bg-red-500/10 dark:text-red-300">
@@ -302,7 +303,7 @@ export function ArchiveDeleteDialog({
             aria-label={t('archive.close')}
             disabled={busy}
             onClick={onCancel}
-            className="ui-focus-ring rounded-md p-2 text-muted hover:bg-gray-100 dark:hover:bg-white/5"
+            className="ui-focus-ring rounded-md p-2 text-muted transition-colors hover:bg-gray-100 dark:hover:bg-white/5"
           >
             <ArchiveIcon name="close" />
           </button>
@@ -363,7 +364,7 @@ export function ArchiveDeleteDialog({
             type="button"
             onClick={onCancel}
             disabled={busy}
-            className="ui-focus-ring rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-white/10 dark:text-gray-200 dark:hover:bg-white/5"
+            className="ui-focus-ring rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50 dark:border-white/10 dark:text-gray-200 dark:hover:bg-white/5"
           >
             {t('archive.cancel')}
           </button>
@@ -372,7 +373,7 @@ export function ArchiveDeleteDialog({
               type="button"
               onClick={onConfirm}
               disabled={busy || limitExceeded}
-              className="ui-focus-ring rounded-lg bg-red-600 px-3 py-2 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-60 dark:bg-red-400 dark:text-gray-950 dark:hover:bg-red-300"
+              className="ui-focus-ring rounded-lg bg-red-600 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-60 dark:bg-red-400 dark:text-gray-950 dark:hover:bg-red-300"
             >
               {busy
                 ? t('archive.deleting')
@@ -381,6 +382,7 @@ export function ArchiveDeleteDialog({
           ) : null}
         </div>
       </div>
+      <ExitGhost />
     </div>
   );
 }

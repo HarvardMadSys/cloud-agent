@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { useT } from '@/components/providers';
+import { useAddedFade } from '../conversation/useArrivals';
 
 /** One thing selected for the message. */
 export interface ContextChip {
@@ -65,6 +66,9 @@ export function ContextBar({
     const next = buttons?.length ? buttons[Math.min(at.index, buttons.length - 1)] : null;
     (next ?? returnFocus.current)?.focus();
   }, [chips, returnFocus]);
+  // A chip added to a bar already drawn fades in; one taken away just goes.
+  const keys = useMemo(() => chips.map((chip) => chip.key), [chips]);
+  useAddedFade(list, 'data-chip-key', keys);
   if (chips.length === 0) return null;
   const removable = chips.filter((chip) => chip.onRemove);
   return (
@@ -77,6 +81,7 @@ export function ContextBar({
       {chips.map((chip) => (
         <li
           key={chip.key}
+          data-chip-key={chip.key}
           className="inline-flex h-6 max-w-[14rem] shrink-0 items-center rounded-md border border-border bg-surface-muted [@media(pointer:coarse)]:h-11"
         >
           {chip.onOpen ? (

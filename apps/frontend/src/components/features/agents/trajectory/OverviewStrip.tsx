@@ -37,7 +37,7 @@ export function LiveDot() {
     <span
       aria-hidden="true"
       data-live-dot="true"
-      className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none"
+      className="h-1.5 w-1.5 shrink-0 ui-pulse rounded-full bg-emerald-500 motion-reduce:animate-none"
     />
   );
 }
@@ -53,7 +53,7 @@ export function OverviewChevron({ open }: { open: boolean }) {
       strokeWidth="1.5"
       strokeLinecap="round"
       strokeLinejoin="round"
-      className={`h-3 w-3 shrink-0 text-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-90' : ''}`}
+      className={`h-3 w-3 shrink-0 text-muted transition-transform duration-snappy ease-spring-snappy motion-reduce:transition-none ${open ? 'rotate-90' : ''}`}
     >
       <path d="M6 3.5 10.5 8 6 12.5" />
     </svg>

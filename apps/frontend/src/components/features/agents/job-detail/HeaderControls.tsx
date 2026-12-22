@@ -4,6 +4,11 @@ import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { useLocale, useT } from '@/components/providers';
 import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
 import { Tooltip } from '@/components/ui/Tooltip';
+import {
+  SLIDING_INDICATOR,
+  SLIDING_STRIP,
+  useSlidingIndicator,
+} from '@/components/ui/useSlidingIndicator';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { shortcutAriaLabel, shortcutKeys } from '@/lib/keyboardShortcuts';
 import { ActivityIcon } from '../conversation/ActivityWindow';
@@ -27,14 +32,20 @@ const VIEW_LABELS = {
  * The view tabs: plain words, the open view in the foreground's ink with a
  * rule in the accent under it. Three boxed buttons read as controls, and these are places.
  * Every tab has the regular weight, so a tab keeps its width when it becomes
- * current.
+ * current. The rule is one element that slides from the tab left to the tab
+ * opened (`useSlidingIndicator`); until it is placed, and in forced colours,
+ * the current tab draws the rule itself.
  */
 export function ViewTabs({ tab, setTab }: Pick<JobDetailPanels, 'tab' | 'setTab'>) {
   const t = useT();
+  const { locale } = useLocale();
+  // The labels' widths follow the language.
+  const rule = useSlidingIndicator<HTMLElement>(tab, locale);
   return (
     <nav
+      ref={rule.strip}
       aria-label={t('jobPage.views')}
-      className="agent-view-tabs flex shrink-0 items-center gap-4 text-[13px]"
+      className={`agent-view-tabs flex shrink-0 items-center gap-4 text-[13px] ${SLIDING_STRIP}`}
     >
       {(['chat', 'trajectory', 'context'] as const).map((view) => (
         <button
@@ -44,13 +55,20 @@ export function ViewTabs({ tab, setTab }: Pick<JobDetailPanels, 'tab' | 'setTab'
           aria-current={tab === view ? 'page' : undefined}
           className={`ui-focus-ring relative min-h-9 rounded-sm capitalize transition-colors after:absolute after:inset-x-0 after:bottom-0.5 after:h-[1.5px] after:rounded-full after:transition-colors [@media(pointer:coarse)]:min-h-11 ${
             tab === view
-              ? 'text-foreground after:bg-accent'
+              ? 'text-foreground after:bg-accent group-data-[sliding]/strip:after:bg-transparent'
               : 'text-secondary after:bg-transparent hover:text-foreground'
           }`}
         >
           {t(VIEW_LABELS[view])}
         </button>
       ))}
+      {/* 3.5px up from the tab's bottom edge: the rule's height and the 2px
+          the tab's own rule keeps under it. */}
+      <span
+        ref={rule.indicator}
+        aria-hidden="true"
+        className={`${SLIDING_INDICATOR} -mt-[3.5px] h-[1.5px] bg-accent`}
+      />
     </nav>
   );
 }

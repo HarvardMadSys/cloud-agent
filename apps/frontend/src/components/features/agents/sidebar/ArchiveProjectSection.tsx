@@ -191,7 +191,7 @@ export function ArchiveProjectSection({
           >
             <ArchiveIcon
               name="chevron"
-              className={`h-3 w-3 shrink-0 text-muted transition-transform ${collapsed ? '' : 'rotate-90'}`}
+              className={`h-3 w-3 shrink-0 text-muted transition-transform duration-snappy ease-spring-snappy ${collapsed ? '' : 'rotate-90'}`}
             />
             <ArchiveIcon
               name="folder"
@@ -268,7 +268,7 @@ export function ArchiveProjectSection({
                   }
                   disabled={disabled || loading || !session.can_delete}
                   onClick={() => onDelete(session)}
-                  className={`rounded-md p-2 text-muted hover:bg-red-50 hover:text-red-600 disabled:cursor-default disabled:opacity-30 dark:hover:bg-red-500/10 dark:hover:text-red-300 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 ${ARCHIVE_FOCUS}`}
+                  className={`rounded-md p-2 text-muted transition-colors hover:bg-red-50 hover:text-red-600 disabled:cursor-default disabled:opacity-30 dark:hover:bg-red-500/10 dark:hover:text-red-300 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 ${ARCHIVE_FOCUS}`}
                 >
                   <ArchiveIcon name="delete" />
                 </button>
@@ -277,7 +277,7 @@ export function ArchiveProjectSection({
                   aria-label={t('archive.unarchiveSession', { title: session.title })}
                   disabled={disabled || loading}
                   onClick={() => onUnarchive(session)}
-                  className={`inline-flex shrink-0 items-center justify-center rounded-lg bg-gray-100 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-200 disabled:cursor-wait disabled:opacity-50 dark:bg-white/5 dark:text-gray-200 dark:hover:bg-white/10 [@media(pointer:coarse)]:min-h-11 ${ARCHIVE_FOCUS}`}
+                  className={`inline-flex shrink-0 items-center justify-center rounded-lg bg-gray-100 px-3 py-2 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-200 disabled:cursor-wait disabled:opacity-50 dark:bg-white/5 dark:text-gray-200 dark:hover:bg-white/10 [@media(pointer:coarse)]:min-h-11 ${ARCHIVE_FOCUS}`}
                 >
                   {busy === session.thread_id ? t('archive.unarchiving') : t('archive.unarchive')}
                 </button>

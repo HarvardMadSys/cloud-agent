@@ -6,6 +6,11 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
+import {
+  SLIDING_INDICATOR,
+  SLIDING_STRIP,
+  useSlidingIndicator,
+} from '@/components/ui/useSlidingIndicator';
 import type { AdminRunFilters } from '@/lib/api/adminRuns';
 import {
   getAdminConversations,
@@ -62,9 +67,10 @@ const LEVELS = [
 ] as const;
 
 //: One level's tab: underlined when it is the level shown. The levels are
-//: toggle buttons, so the underline follows `aria-pressed`.
+//: toggle buttons, so the underline follows `aria-pressed`. One rule slides
+//: between them (`useSlidingIndicator`); the tab draws its own until that is placed.
 const LEVEL_TAB =
-  'ui-focus-ring -mb-px inline-flex min-h-11 items-center rounded-sm border-b-2 border-transparent text-sm text-secondary transition-colors hover:text-foreground aria-pressed:border-foreground aria-pressed:font-medium aria-pressed:text-foreground';
+  'ui-focus-ring -mb-px inline-flex min-h-11 items-center rounded-sm border-b-2 border-transparent text-sm text-secondary transition-colors hover:text-foreground aria-pressed:border-foreground aria-pressed:font-medium aria-pressed:text-foreground group-data-[sliding]/strip:aria-pressed:border-b-transparent';
 
 export default function AdminConversationsPage() {
   const { state } = useAuth();
@@ -139,6 +145,8 @@ function ConversationsList() {
     [select],
   );
   const active = LEVELS.find((item) => item.key === level) ?? LEVELS[2];
+  // `denied` because the tabs are not drawn while it holds.
+  const rule = useSlidingIndicator<HTMLDivElement>(level, denied);
   // The other identities a usage link arrived with. No control on this page
   // shows them, so they are stated here; the user filter shows its own.
   const selection = [
@@ -165,7 +173,13 @@ function ConversationsList() {
         {/* What a row stands for, as tabs. The level's description is their
             tooltip, not a paragraph. */}
         <h2 className="sr-only">{active.label}</h2>
-        <div role="group" aria-label="Level" title={active.description} className={VIEW_TABS}>
+        <div
+          ref={rule.strip}
+          role="group"
+          aria-label="Level"
+          title={active.description}
+          className={`${VIEW_TABS} ${SLIDING_STRIP}`}
+        >
           {LEVELS.map((item) => (
             <button
               key={item.key}
@@ -177,6 +191,11 @@ function ConversationsList() {
               {item.label}
             </button>
           ))}
+          <span
+            ref={rule.indicator}
+            aria-hidden="true"
+            className={`${SLIDING_INDICATOR} -mt-0.5 h-0.5 bg-foreground`}
+          />
         </div>
         {/* Which turns match: one row of filters, for sessions and turns alike. */}
         {level !== 'sandboxes' && (

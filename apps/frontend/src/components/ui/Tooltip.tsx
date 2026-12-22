@@ -37,7 +37,9 @@ interface TooltipState {
   focused: boolean;
   /** The control's popup is open. */
   expanded: boolean;
-  show: () => void;
+  /** Shown without the fade, as the next of a row read in one pass. */
+  instant: boolean;
+  show: (instant?: boolean) => void;
   hide: () => void;
 }
 
@@ -150,10 +152,14 @@ function useTooltipState() {
       hovering: false,
       focused: false,
       expanded: false,
-      show() {
+      instant: false,
+      show(instant) {
         window.clearTimeout(self.timer);
         if (self.expanded) return;
         if (shown && shown !== self) shown.hide();
+        // Decided as it appears, and kept while it shows: a class that came
+        // later would play the fade on a tooltip already there.
+        if (shown !== self) self.instant = instant === true;
         shown = self;
         setOpen(true);
       },
@@ -282,8 +288,8 @@ export function Tooltip({
       if (event.pointerType === 'touch') return;
       self.hovering = true;
       window.clearTimeout(self.timer);
-      if (shown !== null || Date.now() - leftAt < SKIP_DELAY_MS) self.show();
-      else self.timer = window.setTimeout(self.show, TOOLTIP_DELAY_MS);
+      if (shown !== null || Date.now() - leftAt < SKIP_DELAY_MS) self.show(true);
+      else self.timer = window.setTimeout(() => self.show(), TOOLTIP_DELAY_MS);
     },
     onPointerLeave(event: PointerEvent<HTMLElement>) {
       props.onPointerLeave?.(event);
@@ -328,7 +334,9 @@ export function Tooltip({
               window.clearTimeout(self.timer);
             }}
             onPointerLeave={leave}
-            className="fixed left-0 top-0 z-[110] w-max max-w-[min(18rem,calc(100vw-1rem))] rounded-md bg-foreground px-2 py-1 text-xs leading-snug text-surface shadow-lg"
+            // It fades in each time it is shown, except straight after
+            // another one. Opacity only: it is placed by measuring its box.
+            className={`${self.instant ? '' : 'ui-enter '}fixed left-0 top-0 z-[110] w-max max-w-[min(18rem,calc(100vw-1rem))] rounded-md bg-foreground px-2 py-1 text-xs leading-snug text-surface shadow-lg`}
           >
             {content}
             {shortcut ? (

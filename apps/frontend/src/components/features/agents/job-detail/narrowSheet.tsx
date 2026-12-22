@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { inertOutside } from '@/components/ui/useModalDialog';
 import { isFreshEscape } from '@/lib/keyboardShortcuts';
+import { ExitGhost } from '@/lib/exitGhost';
 
 // Below 1024px there is no room for a side panel beside the conversation. The
 // workspace and the step inspector then open as a sheet over the page: a modal
@@ -89,7 +90,9 @@ export function SheetScrim({ onClose }: { onClose: () => void }) {
       {...{ [SCRIM]: '' }}
       aria-hidden="true"
       onClick={onClose}
-      className="fixed inset-0 z-40 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50 lg:hidden"
-    />
+      className="ui-scrim fixed inset-0 z-40 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50 lg:hidden"
+    >
+      <ExitGhost />
+    </div>
   );
 }

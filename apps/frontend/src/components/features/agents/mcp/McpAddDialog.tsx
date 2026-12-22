@@ -16,6 +16,7 @@ import {
 } from '@/lib/api/mcp';
 import { failureText } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { ExitGhost } from '@/lib/exitGhost';
 
 export type McpAddMode = 'servers' | 'directory' | 'json';
 
@@ -241,7 +242,7 @@ export function McpAddDialog({
         disabled={saving}
         onClick={onClose}
         tabIndex={-1}
-        className="absolute inset-0 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50"
+        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50"
       />
       <div
         ref={panel}
@@ -249,7 +250,7 @@ export function McpAddDialog({
         lang="en"
         aria-modal="true"
         aria-labelledby="mcp-add-title"
-        className="relative flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 shadow-card"
+        className="ui-dialog-panel relative flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 shadow-card"
       >
         <div className="flex shrink-0 items-start justify-between gap-4 px-6 pt-5 pb-4">
           <div>
@@ -313,6 +314,7 @@ export function McpAddDialog({
           ) : null}
         </div>
       </div>
+      <ExitGhost />
     </div>
   );
 }

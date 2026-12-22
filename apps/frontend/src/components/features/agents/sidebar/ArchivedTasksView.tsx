@@ -35,7 +35,7 @@ import { ErrorText } from '@/components/ui/ErrorText';
 const FILTER_SELECT = 'ui-input flex min-w-0 py-2.5 text-xs';
 const GROUPS_PER_PAGE = 6;
 const BULK_PAGE_SIZE = 100;
-const SOFT_BUTTON = `inline-flex items-center justify-center gap-1.5 rounded-lg bg-gray-100 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-200 disabled:opacity-50 dark:bg-white/5 dark:text-gray-200 dark:hover:bg-white/10 ${ARCHIVE_FOCUS}`;
+const SOFT_BUTTON = `inline-flex items-center justify-center gap-1.5 rounded-lg bg-gray-100 px-3 py-2 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-200 disabled:opacity-50 dark:bg-white/5 dark:text-gray-200 dark:hover:bg-white/10 ${ARCHIVE_FOCUS}`;
 const TEXT_BUTTON = `rounded px-1 py-1 text-xs font-medium ui-link disabled:opacity-50 ${ARCHIVE_FOCUS}`;
 
 interface DeleteSnapshot {
@@ -376,7 +376,7 @@ export function ArchivedTasksView() {
             type="button"
             disabled={controlsDisabled || loading || error || filterPending}
             onClick={() => void prepareDelete()}
-            className={`ml-auto inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-40 dark:bg-red-500/10 dark:text-red-300 dark:hover:bg-red-500/20 ${ARCHIVE_FOCUS}`}
+            className={`ml-auto inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700 transition-colors hover:bg-red-100 disabled:opacity-40 dark:bg-red-500/10 dark:text-red-300 dark:hover:bg-red-500/20 ${ARCHIVE_FOCUS}`}
           >
             <ArchiveIcon name="delete" />
             {t(filtered ? 'archive.deleteFiltered' : 'archive.deleteAll')}
@@ -410,7 +410,7 @@ export function ArchivedTasksView() {
             aria-label={t('archive.dismiss')}
             disabled={controlsDisabled}
             onClick={() => setNotice(null)}
-            className={`rounded-md p-1.5 text-muted hover:bg-surface-hover hover:text-foreground ${ARCHIVE_FOCUS}`}
+            className={`rounded-md p-1.5 text-muted transition-colors hover:bg-surface-hover hover:text-foreground ${ARCHIVE_FOCUS}`}
           >
             <ArchiveIcon name="close" />
           </button>

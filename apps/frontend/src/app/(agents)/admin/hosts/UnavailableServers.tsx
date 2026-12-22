@@ -34,7 +34,7 @@ export default function UnavailableServers({
         <svg
           aria-hidden="true"
           viewBox="0 0 10 10"
-          className="h-2.5 w-2.5 transition-transform group-open:rotate-90"
+          className="h-2.5 w-2.5 transition-transform duration-snappy ease-spring-snappy group-open:rotate-90"
           fill="none"
           stroke="currentColor"
           strokeWidth="1.4"

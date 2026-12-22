@@ -148,7 +148,7 @@ describe('ComposerStatusLine', () => {
 
   it('pulses a dot before the time while the run is live, except under reduced motion', () => {
     const { container, rerender } = render(line({ run: 'runningTool' }));
-    const dot = container.querySelector('.animate-pulse');
+    const dot = container.querySelector('.ui-pulse');
     expect(dot).toHaveClass('motion-reduce:animate-none');
     expect(screen.getByRole('group', { name: 'Task totals' })).toContainElement(dot as HTMLElement);
 
@@ -165,12 +165,12 @@ describe('ComposerStatusLine', () => {
     ];
     for (const run of live) {
       rerender(line({ run }));
-      expect(container.querySelector('.animate-pulse'), run).not.toBeNull();
+      expect(container.querySelector('.ui-pulse'), run).not.toBeNull();
     }
     const ended: RunState[] = ['done', 'stopped', 'failed'];
     for (const run of ended) {
       rerender(line({ run }));
-      expect(container.querySelector('.animate-pulse'), run).toBeNull();
+      expect(container.querySelector('.ui-pulse'), run).toBeNull();
     }
   });
 
@@ -223,7 +223,7 @@ describe('ComposerStatusLine', () => {
       expect(todos()).not.toHaveAttribute('data-fresh');
       rerender(pending(2));
       expect(todos()).toHaveAttribute('data-fresh', 'true');
-      expect(todos()).toHaveClass('motion-safe:animate-pulse');
+      expect(todos()).toHaveClass('ui-pulse', 'motion-reduce:animate-none');
       act(() => vi.advanceTimersByTime(3000));
       expect(todos()).not.toHaveAttribute('data-fresh');
       // With the pane open, the reader already sees the new to-do.

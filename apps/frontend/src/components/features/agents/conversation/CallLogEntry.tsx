@@ -41,7 +41,7 @@ export const RESULT_PREVIEW_LINES = 8;
 const DOT_TONES = {
   received: 'bg-gray-400 dark:bg-gray-500',
   failed: 'bg-rose-600 dark:bg-rose-400',
-  waiting: 'bg-amber-500 animate-pulse motion-reduce:animate-none',
+  waiting: 'bg-amber-500 ui-pulse motion-reduce:animate-none',
   hollow: 'border border-gray-400 dark:border-gray-500',
 } as const;
 
@@ -249,7 +249,10 @@ export function CallLogEntry({
   return (
     <section className="min-w-0 py-2">
       <p className="flex min-w-0 items-center gap-x-2 text-xs">
-        <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${dotTone(event)}`} />
+        <span
+          aria-hidden="true"
+          className={`h-2 w-2 shrink-0 rounded-full transition-colors ${dotTone(event)}`}
+        />
         <span className="shrink-0 font-semibold text-gray-900 dark:text-gray-100">
           {t('transcript.callNumber', { tool: event.tool, number })}
         </span>

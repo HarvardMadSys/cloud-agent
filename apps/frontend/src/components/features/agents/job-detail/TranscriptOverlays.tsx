@@ -5,6 +5,7 @@
 // above the composer. Without the rail, Back to bottom sits on the composer
 // (`ComposerBackToBottom`).
 
+import { ExitGhost } from '@/lib/exitGhost';
 import type { ConversationTurnNavigationEntry } from '../conversation/conversationTurnNavigation';
 import { BackToBottom, TurnRail } from '../conversation/TurnNavigator';
 import type { useConversationScroll } from '../conversation/useConversationScroll';
@@ -173,8 +174,13 @@ export function BackToBottomOverlay({
         </p>
       </div>
       {scroll.awayFromBottom && showRail ? (
-        <div className="absolute bottom-0" style={{ right: BACK_TO_BOTTOM_RIGHT }}>
+        // Over the page and taking no room, so it can grow in and fade out.
+        <div
+          className="ui-pop absolute bottom-0 origin-bottom"
+          style={{ right: BACK_TO_BOTTOM_RIGHT }}
+        >
           <BackToBottom hasNewContent={scroll.hasNewContent} onReturn={scroll.returnToBottom} />
+          <ExitGhost />
         </div>
       ) : null}
     </div>
@@ -203,8 +209,9 @@ export function ComposerBackToBottom({
 }) {
   if (tab !== 'chat' || showRail || !scroll.awayFromBottom) return null;
   return (
-    <div className="absolute inset-x-0 bottom-full flex justify-end bg-surface px-1 pt-2">
+    <div className="ui-enter absolute inset-x-0 bottom-full flex justify-end bg-surface px-1 pt-2">
       <BackToBottom hasNewContent={scroll.hasNewContent} onReturn={scroll.returnToBottom} />
+      <ExitGhost />
     </div>
   );
 }

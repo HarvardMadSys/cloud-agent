@@ -15,6 +15,7 @@ import { EnvironmentDialog } from './EnvironmentDialog';
 import { emptyEnvironment } from './EnvironmentManager';
 import { Badge, TeamBadge, TestBadge, variableCount } from './EnvironmentStatus';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { ExitGhost } from '@/lib/exitGhost';
 
 export interface EnvironmentSelection {
   environment_id: string | null;
@@ -252,14 +253,14 @@ export function EnvironmentPicker({
         tabIndex={-1}
         aria-label={t('environment.close')}
         onClick={onClose}
-        className="absolute inset-0 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50"
+        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50"
       />
       <div
         ref={panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-card"
+        className="ui-dialog-panel relative flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-card"
       >
         <div className="shrink-0 px-6 pb-3 pt-5">
           <h2 id={titleId} className="text-lg font-semibold text-foreground">
@@ -388,6 +389,7 @@ export function EnvironmentPicker({
           }}
         />
       ) : null}
+      <ExitGhost />
     </div>,
     document.body,
   );

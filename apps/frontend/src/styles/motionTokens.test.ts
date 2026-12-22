@@ -9,14 +9,23 @@ import {
   UI_DURATION_ENTER_MS,
   UI_DURATION_EXIT_MS,
   UI_DURATION_FAST_MS,
+  UI_DURATION_GENTLE_MS,
+  UI_DURATION_SMOOTH_MS,
+  UI_DURATION_SNAPPY_MS,
   UI_EASE,
+  UI_SPRING_GENTLE,
+  UI_SPRING_SMOOTH,
+  UI_SPRING_SNAPPY,
 } from '@/lib/motion';
 
 /**
  * Motion takes the tokens in globals.css and nothing else. A hover or a press
  * takes `--ui-duration-fast` (160ms), something arriving `--ui-duration-enter`
  * (240ms), something leaving `--ui-duration-exit` (170ms, about 30% shorter),
- * all on `--ui-ease`. When every control picks its own 0.15s, 0.2s or 0.3s and
+ * all on `--ui-ease`. A transform takes a spring instead: `snappy` (260ms, a
+ * control answering a press), `smooth` (360ms, a surface arriving) or `gentle`
+ * (560ms, an agent's state changing), each a `--ui-duration-*` with the
+ * `--ui-spring-*` of the same name. When every control picks its own 0.15s, 0.2s or 0.3s and
  * its own curve, nothing about writing one more warns you; the app just stops
  * moving as one thing.
  *
@@ -51,9 +60,24 @@ const TOKENS: Record<string, string> = {
   '--ui-duration-enter': `${UI_DURATION_ENTER_MS}ms`,
   '--ui-duration-exit': `${UI_DURATION_EXIT_MS}ms`,
   '--ui-ease': UI_EASE,
+  '--ui-duration-snappy': `${UI_DURATION_SNAPPY_MS}ms`,
+  '--ui-duration-smooth': `${UI_DURATION_SMOOTH_MS}ms`,
+  '--ui-duration-gentle': `${UI_DURATION_GENTLE_MS}ms`,
+  '--ui-spring-snappy': UI_SPRING_SNAPPY,
+  '--ui-spring-smooth': UI_SPRING_SMOOTH,
+  '--ui-spring-gentle': UI_SPRING_GENTLE,
 };
 
-const TOKEN_USE = /var\(\s*--ui-(?:duration-(?:fast|enter|exit)|ease)\s*\)/g;
+/** The easings a script may name: the one curve and the springs. */
+const EASING_NAMES = new Set([
+  'UI_EASE',
+  'UI_SPRING_SNAPPY',
+  'UI_SPRING_SMOOTH',
+  'UI_SPRING_GENTLE',
+]);
+
+const TOKEN_USE =
+  /var\(\s*--ui-(?:duration-(?:fast|enter|exit|snappy|smooth|gentle)|ease|spring-(?:snappy|smooth|gentle))\s*\)/g;
 
 /** The token names Tailwind is given (`duration-enter`), from its config. */
 const TAILWIND_NAMES = {
@@ -453,7 +477,7 @@ function animationMotion(node: ts.CallExpression, file: ts.SourceFile, at: strin
   if (
     !easing ||
     !ts.isPropertyAssignment(easing) ||
-    easing.initializer.getText(file) !== 'UI_EASE'
+    !EASING_NAMES.has(easing.initializer.getText(file))
   ) {
     found.push(`${at}: an easing other than UI_EASE`);
   }
@@ -488,7 +512,7 @@ function styleText(node: ts.TemplateExpression, file: ts.SourceFile): string {
   let text = node.head.text;
   for (const span of node.templateSpans) {
     let after = span.literal.text;
-    if (span.expression.getText(file) === 'UI_EASE') text += 'var(--ui-ease)';
+    if (EASING_NAMES.has(span.expression.getText(file))) text += 'var(--ui-ease)';
     else if (tokenDuration(span.expression, file) && after.startsWith('ms')) {
       text += 'var(--ui-duration-fast)';
       after = after.slice(2);
@@ -654,12 +678,18 @@ function appSources(): Map<string, string> {
 const HOW =
   'Use the motion tokens: a hover or press needs no duration of its own (the fast token), ' +
   'something arriving takes duration-enter or var(--ui-duration-enter), something leaving ' +
-  'duration-exit or var(--ui-duration-exit), on var(--ui-ease); script uses lib/motion.ts';
+  'duration-exit or var(--ui-duration-exit), on var(--ui-ease); a transform takes a spring ' +
+  '(duration-snappy ease-spring-snappy, or smooth, or gentle); script uses lib/motion.ts';
 
 function tokenDefinitions(): Record<string, string> {
   const defined: Record<string, string> = {};
   postcss.parse(readFileSync(GLOBALS, 'utf8')).walkDecls((decl) => {
-    if (decl.prop in TOKENS) defined[decl.prop] = decl.value;
+    // A long `linear()` is wrapped over several lines by the formatter.
+    if (decl.prop in TOKENS)
+      defined[decl.prop] = decl.value
+        .replace(/\s+/g, ' ')
+        .replace(/\( /g, '(')
+        .replace(/ \)/g, ')');
   });
   return defined;
 }
@@ -675,7 +705,25 @@ describe('motion tokens', () => {
   it('gives a Tailwind transition with no timing of its own the fast token and the easing', () => {
     expect(THEME.transitionDuration).toMatchObject({ DEFAULT: 'var(--ui-duration-fast)' });
     expect(THEME.transitionTimingFunction).toMatchObject({ DEFAULT: 'var(--ui-ease)' });
-    expect([...TAILWIND_NAMES.duration].sort()).toEqual(['enter', 'exit', 'fast']);
+    expect([...TAILWIND_NAMES.duration].sort()).toEqual([
+      'enter',
+      'exit',
+      'fast',
+      'gentle',
+      'smooth',
+      'snappy',
+    ]);
+    // Each spring has the duration of the same name, and only `snappy` overshoots.
+    expect([...TAILWIND_NAMES.ease].sort()).toEqual([
+      'spring-gentle',
+      'spring-smooth',
+      'spring-snappy',
+    ]);
+    const stops = (curve: string) => curve.slice('linear('.length, -1).split(',').map(Number);
+    expect(Math.max(...stops(UI_SPRING_SNAPPY))).toBeGreaterThan(1);
+    expect(Math.max(...stops(UI_SPRING_SNAPPY))).toBeLessThan(1.06);
+    expect(Math.max(...stops(UI_SPRING_SMOOTH))).toBe(1);
+    expect(UI_SPRING_GENTLE).toBe(UI_SPRING_SMOOTH);
   });
 
   it('finds no duration or easing but the tokens in a stylesheet', () => {

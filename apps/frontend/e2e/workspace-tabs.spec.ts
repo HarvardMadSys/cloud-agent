@@ -1,4 +1,5 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 
 // Only a browser lays out the workspace's tab bar. The pane can be dragged
@@ -102,8 +103,10 @@ test('the current view is marked by its underline alone, and no view changes wid
   await view(views, 'Terminal').click();
   await expect(view(views, 'Terminal')).toHaveAttribute('aria-selected', 'true');
   expect(await widths()).toEqual(before);
-  // The picked tab has the bar's ground, not a fill of its own; its underline
-  // is drawn and the others' are not, once the colours have moved.
+  // The picked tab has the bar's ground, not a fill of its own. One rule
+  // marks it, shared by the strip: it slides from the tab that was current
+  // and comes to rest under the picked one, as wide as it, and no tab draws a
+  // rule of its own meanwhile.
   const look = (tab: Locator) =>
     tab.evaluate((element) => {
       const style = getComputedStyle(element);
@@ -111,9 +114,16 @@ test('the current view is marked by its underline alone, and no view changes wid
     });
   const none = 'rgba(0, 0, 0, 0)';
   await expect.poll(() => look(git)).toEqual({ ground: none, underline: none });
-  const picked = await look(view(views, 'Terminal'));
-  expect(picked.ground).toBe(none);
-  expect(picked.underline).not.toBe(none);
+  const terminal = view(views, 'Terminal');
+  expect(await look(terminal)).toEqual({ ground: none, underline: none });
+  const rule = views.locator('span[data-placed]');
+  await settled(rule);
+  await expect(rule).not.toHaveCSS('background-color', none);
+  const under = (await rule.boundingBox())!;
+  const tab = (await terminal.boundingBox())!;
+  expect(Math.abs(under.x - tab.x)).toBeLessThan(1);
+  expect(Math.abs(under.width - tab.width)).toBeLessThan(1);
+  expect(Math.abs(under.y + under.height - (tab.y + tab.height))).toBeLessThan(1);
 });
 
 test.describe('with forced colours', () => {

@@ -2,6 +2,7 @@
 
 import { useT } from '@/components/providers';
 import { useReconnecting } from '@/lib/api/serverReach';
+import { ExitGhost } from '@/lib/exitGhost';
 
 /**
  * The one place the shell says the control plane stopped answering, once it
@@ -19,12 +20,13 @@ export function ReconnectingNotice() {
   return (
     <div role="status" className="pointer-events-none relative z-40 h-0">
       {reconnecting && (
-        <span className="absolute left-1/2 top-2 inline-flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-border bg-surface-raised px-3 py-1 text-xs text-foreground shadow-card">
+        <span className="ui-enter absolute left-1/2 top-2 inline-flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-border bg-surface-raised px-3 py-1 text-xs text-foreground shadow-card">
           <span
             aria-hidden="true"
             className="h-3 w-3 shrink-0 animate-spin rounded-full border-[1.5px] border-muted/60 border-t-transparent motion-reduce:animate-none"
           />
           {t('shell.reconnecting')}
+          <ExitGhost />
         </span>
       )}
     </div>

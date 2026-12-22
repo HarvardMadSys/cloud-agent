@@ -158,3 +158,21 @@ export function newStepCount(news: StepNews, listed: readonly TrajectoryStep[]):
   if (news.fresh.size === 0) return 0;
   return listed.filter((step) => news.fresh.has(identityOf(step))).length;
 }
+
+/**
+ * The keys of the steps that became news between `before` and `after`: what a
+ * run added to the end of a list the reader had already read.
+ */
+export function arrivedStepKeys(
+  before: StepNews,
+  after: StepNews,
+  steps: readonly TrajectoryStep[],
+): string[] {
+  if (after.fresh.size === 0) return [];
+  return steps
+    .filter((step) => {
+      const id = identityOf(step);
+      return after.fresh.has(id) && !before.fresh.has(id);
+    })
+    .map((step) => step.key);
+}

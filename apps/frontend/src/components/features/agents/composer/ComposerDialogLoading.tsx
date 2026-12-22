@@ -4,6 +4,7 @@ import { useId, useRef, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
 import { useModalDialog } from '@/components/ui/useModalDialog';
+import { LoadingDialogExit } from '@/components/ui/dialogMotion';
 
 /** Own focus and Escape while an optional dialog's code is downloading. */
 export function ComposerDialogLoading({
@@ -22,13 +23,13 @@ export function ComposerDialogLoading({
   useModalDialog(panel, { onClose, initialFocus: 'button', returnFocus });
   if (typeof document === 'undefined') return null;
   return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/25 p-4 dark:bg-black/50">
+    <div className="ui-scrim fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/25 p-4 dark:bg-black/50">
       <div
         ref={panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="w-full max-w-xl rounded-2xl border border-gray-200 bg-white p-6 shadow-card dark:border-white/10 dark:bg-gray-900"
+        className="ui-dialog-panel w-full max-w-xl rounded-2xl border border-gray-200 bg-white p-6 shadow-card dark:border-white/10 dark:bg-gray-900"
       >
         <div className="flex items-center justify-between gap-4">
           <h2 id={titleId} className="text-lg font-semibold text-gray-900 dark:text-gray-100">
@@ -42,6 +43,7 @@ export function ComposerDialogLoading({
           {t('common.loading')}
         </p>
       </div>
+      <LoadingDialogExit />
     </div>,
     document.body,
   );

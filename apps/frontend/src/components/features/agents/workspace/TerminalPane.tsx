@@ -568,7 +568,7 @@ export function TerminalPane({
                     onSelect(sessions[target].id, 'tab');
                   }
                 }}
-                className={`shrink-0 rounded-md px-2 py-1 text-[13px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-50 ${
+                className={`ui-press shrink-0 rounded-md px-2 py-1 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-50 ${
                   selected
                     ? 'bg-gray-100 dark:bg-white/5 text-gray-900 dark:text-gray-50'
                     : 'text-secondary hover:bg-gray-50 dark:hover:bg-white/5 hover:text-foreground'
@@ -586,7 +586,7 @@ export function TerminalPane({
             title={t(canCreate ? 'terminal.new' : 'terminal.maxSessions')}
             onClick={onNew}
             disabled={!canCreate || busy}
-            className="rounded-md p-1.5 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100 disabled:cursor-not-allowed disabled:opacity-35"
+            className="rounded-md p-1.5 text-gray-500 transition-colors dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100 disabled:cursor-not-allowed disabled:opacity-35"
           >
             <NewIcon />
           </button>
@@ -596,7 +596,7 @@ export function TerminalPane({
             title={t(canSplit ? 'terminal.split' : 'terminal.splitLimit')}
             onClick={onSplit}
             disabled={!canSplit || busy}
-            className="rounded-md p-1.5 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100 disabled:cursor-not-allowed disabled:opacity-35"
+            className="rounded-md p-1.5 text-gray-500 transition-colors dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100 disabled:cursor-not-allowed disabled:opacity-35"
           >
             <SplitIcon />
           </button>
@@ -606,7 +606,7 @@ export function TerminalPane({
             title={t('terminal.kill', { name: selectedLabel })}
             onClick={onKill}
             disabled={busy}
-            className="rounded-md p-1.5 text-gray-500 dark:text-gray-400 hover:bg-red-50 dark:hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 disabled:cursor-not-allowed disabled:opacity-35"
+            className="rounded-md p-1.5 text-gray-500 transition-colors dark:text-gray-400 hover:bg-red-50 dark:hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 disabled:cursor-not-allowed disabled:opacity-35"
           >
             <KillIcon />
           </button>

@@ -11,6 +11,7 @@ import {
   type MeasurementPage,
   type MeasurementSummary,
 } from '@/lib/api/adminMeasurements';
+import { useOpenedAfterMount } from '@/lib/useOpenedAfterMount';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import {
@@ -315,6 +316,9 @@ function SampleRow({
   const measured = duration(row.duration_us);
   const toggle = () => update({ measurement: open ? null : row.measurement_id });
   const cell = `${DATA_TD} whitespace-nowrap ${open ? 'border-b-0' : ''}`;
+  // A breakdown the reader opens fades in; one the page's address opened is
+  // there with the page.
+  const opened = useOpenedAfterMount(open);
   return (
     <>
       <tr
@@ -332,7 +336,7 @@ function SampleRow({
           >
             <span
               aria-hidden
-              className={`text-xs text-muted transition-transform ${open ? 'rotate-90' : ''}`}
+              className={`text-xs text-muted transition-transform duration-snappy ease-spring-snappy ${open ? 'rotate-90' : ''}`}
             >
               ▶
             </span>
@@ -355,7 +359,10 @@ function SampleRow({
       </tr>
       {open && (
         <tr>
-          <td colSpan={5} className="border-b border-border/60 bg-surface-muted/50 px-3 pb-5 pt-2">
+          <td
+            colSpan={5}
+            className={`border-b border-border/60 bg-surface-muted/50 px-3 pb-5 pt-2 ${opened ? 'ui-enter' : ''}`}
+          >
             {/* Zero intrinsic width: the breakdown fills the row without
                 reflowing the columns above it. */}
             <div className="w-0 min-w-full">

@@ -11,6 +11,7 @@ import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';
 import { useNow } from '@/lib/useNow';
 import { lifecyclePhaseLabel } from '../adapt/events';
+import { useChanged } from './useArrivals';
 import type { AgentEvent } from '../types';
 import {
   lifecycleNeedsAttention,
@@ -37,11 +38,21 @@ const ROW = 'flex items-center gap-2.5 text-[13px] text-secondary';
  * a turning ring for one under way, or a dot for a note that claims no success.
  */
 function StatusMark({ mark }: { mark: 'done' | 'attention' | 'working' | 'note' }) {
+  // The mark that takes a turning ring's place fades in. One the row was
+  // first drawn with is simply there.
+  const replaced = useChanged(mark);
   return (
     <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-500 dark:bg-white/5 dark:text-gray-400">
       <svg
+        key={mark}
         aria-hidden="true"
-        className={`h-3 w-3 ${mark === 'working' ? 'animate-spin motion-reduce:animate-none' : ''}`}
+        className={`h-3 w-3 ${
+          mark === 'working'
+            ? 'animate-spin motion-reduce:animate-none'
+            : replaced
+              ? 'ui-enter'
+              : ''
+        }`}
         fill="none"
         viewBox="0 0 24 24"
         stroke="currentColor"

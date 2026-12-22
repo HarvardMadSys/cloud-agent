@@ -449,7 +449,7 @@ export function WorkspaceFiles({
                         setMode(next);
                         tabRefs.current[next]?.focus();
                       }}
-                      className="ui-focus-ring my-1.5 min-h-7 rounded-md px-2 font-medium text-secondary transition-colors hover:text-foreground aria-selected:bg-surface-hover aria-selected:text-foreground [@media(pointer:coarse)]:min-h-11"
+                      className="ui-focus-ring ui-press my-1.5 min-h-7 rounded-md px-2 font-medium text-secondary hover:text-foreground aria-selected:bg-surface-hover aria-selected:text-foreground [@media(pointer:coarse)]:min-h-11"
                     >
                       {t(key === 'files' ? 'workspaceFiles.allFiles' : 'jobPage.changes')}
                       {key === 'changes' && job.diffFiles.length ? (
