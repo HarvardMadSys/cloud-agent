@@ -5,13 +5,14 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.environments.environments import (
     EnvironmentAccessRevoked,
     EnvironmentConflict,
     EnvironmentNotFound,
 )
+from cloud_agent.ports.environments import EnvironmentBindingRepository
 from cloud_agent.storage.repositories.environments._common import (
     EnvironmentRepositoryBase,
     _cipher,
@@ -32,7 +33,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 
-class BindingsMixin(EnvironmentRepositoryBase):
+class BindingsMixin(EnvironmentRepositoryBase, EnvironmentBindingRepository):
     """Read, refresh and redact an environment binding."""
 
     _redactors: OrderedDict[tuple[str, str, str], tuple[float, SecretRedactor]]
@@ -48,13 +49,8 @@ class BindingsMixin(EnvironmentRepositoryBase):
                 "This chat uses an environment of a team you are no longer a member of"
             )
 
+    @override
     async def require_binding_access(self, user_id: str, binding_id: str) -> None:
-        """Refuse a team binding whose owner is no longer the member who bound it.
-
-        What :meth:`get_environment_binding` checks before it hands values out,
-        for a path that hands none out itself but serves a process that holds
-        them: an open terminal's output and input.
-        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT user_id, team_id, team_access_generation "
@@ -66,6 +62,7 @@ class BindingsMixin(EnvironmentRepositoryBase):
                 raise EnvironmentNotFound("Binding not found")
             await self._require_team_binding_access(conn, row)
 
+    @override
     async def get_environment_binding(
         self,
         user_id: str,
@@ -74,15 +71,6 @@ class BindingsMixin(EnvironmentRepositoryBase):
         include_secrets: bool = True,
         for_masking: bool = False,
     ) -> BoundEnvironment:
-        """Decrypt the exact immutable binding after proving ownership.
-
-        Values bound from a team's environment are handed out only while the
-        owner is still the member who bound them: every path that gives them
-        to a container (a turn, a terminal, an action, a Fork, preparation, a
-        test) reads them here. ``for_masking`` reads them anyway, for the
-        redaction that must keep finding them after the owner leaves; such a
-        caller never passes them on.
-        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT * FROM agent_environment_bindings WHERE id=$1 AND user_id=$2",
@@ -147,10 +135,10 @@ class BindingsMixin(EnvironmentRepositoryBase):
                 **document,
             )
 
+    @override
     async def refresh_runtime_environment(
         self, user_id: str, binding_id: str, expected_revision: int
     ) -> dict[str, Any]:
-        """Select latest runtime variables, preserving original setup inputs and scripts."""
         async with self._pool.acquire() as conn, conn.transaction():
             await self._environment_lock(conn, user_id)
             binding = await conn.fetchrow(
@@ -236,10 +224,10 @@ class BindingsMixin(EnvironmentRepositoryBase):
             )
         return {"runtime_revision": expected_revision + 1}
 
+    @override
     async def request_skip_environment_start(
         self, user_id: str, binding_id: str, job_id: str
     ) -> None:
-        """Arm startup recovery for the next turn of this owned chat."""
         async with self._pool.acquire() as conn, conn.transaction():
             row = await conn.fetchrow(
                 "SELECT j.state,j.thread_id FROM agent_jobs j JOIN agent_threads t ON t.id=j.thread_id WHERE j.id=$1 AND t.user_id=$2 AND t.environment_binding_id=$3 FOR UPDATE OF t",
@@ -265,10 +253,10 @@ class BindingsMixin(EnvironmentRepositoryBase):
                 job_id,
             )
 
+    @override
     async def environment_for_claim(
         self, user_id: str, binding_id: str, job_id: str
     ) -> BoundEnvironment:
-        """Consume explicit startup recovery for one turn, including its retries."""
         async with self._pool.acquire() as conn, conn.transaction():
             row = await conn.fetchrow(
                 "SELECT * FROM agent_environment_bindings WHERE id=$1 AND user_id=$2 FOR UPDATE",
@@ -322,14 +310,14 @@ class BindingsMixin(EnvironmentRepositoryBase):
             self._redactors.popitem(last=False)
         return redactor
 
+    @override
     async def redact_environment_steps(
         self, user_id: str, binding_id: str, steps: builtins.list[dict[str, Any]]
     ) -> builtins.list[dict[str, Any]]:
-        """Mask host output with bounded, key-aware immutable-binding material."""
         return (await self._environment_redactor(user_id, binding_id)).payload(steps)
 
+    @override
     async def workspace_environment_view(self, user_id: str, thread_id: str) -> dict[str, Any]:
-        """Expose fixed versions and masked variables for one owned workspace."""
         async with self._pool.acquire() as conn:
             binding_id = await conn.fetchval(
                 "SELECT environment_binding_id FROM agent_threads WHERE id=$1 AND user_id=$2",
