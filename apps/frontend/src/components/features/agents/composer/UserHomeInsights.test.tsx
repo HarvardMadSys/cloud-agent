@@ -117,11 +117,29 @@ describe('homepage user insights', () => {
   // The pane centres the column above, so the room the chips take is kept
   // for someone whose suggestions are still to come, or are none.
   it('keeps its room, with nothing drawn in it, where the page asks', () => {
-    render(panel({ view: { ...view, suggestions: [] }, reserve: true }));
-    const region = screen.getByRole('region', { name: 'Suggestions for your next request' });
-    expect(region).toHaveClass('min-h-[78px]');
-    expect(within(region).queryByRole('button')).not.toBeInTheDocument();
-    expect(region.querySelector('[data-suggestion-note]')).toBeNull();
+    const { container } = render(panel({ view: { ...view, suggestions: [] }, reserve: true }));
+    // Room only: no region is named, so no empty landmark is announced.
+    expect(screen.queryByRole('region')).not.toBeInTheDocument();
+    const room = container.firstElementChild;
+    expect(room).toHaveClass('min-h-[78px]');
+    expect(room).toHaveAttribute('aria-hidden', 'true');
+    expect(room).toBeEmptyDOMElement();
+  });
+
+  it('lets focus that moves on replace the advice of a chip pressed from the keyboard', () => {
+    const other = { ...view.suggestions[0], id: 'other', title: 'Another suggestion' };
+    const two = [view.suggestions[0], { ...other, action: 'Do the other thing.' }];
+    render(panel({ view: { ...view, suggestions: two } }));
+    const [first, second] = two.map((suggestion) =>
+      screen.getByRole('button', { name: suggestion.title }),
+    );
+    const note = () => document.querySelector('[data-suggestion-note]')?.textContent;
+    fireEvent.focus(first);
+    fireEvent.click(first);
+    const pressed = note();
+    fireEvent.blur(first);
+    fireEvent.focus(second);
+    expect(note()).not.toBe(pressed);
   });
 
   it('offers no chip while the task box takes nothing', () => {

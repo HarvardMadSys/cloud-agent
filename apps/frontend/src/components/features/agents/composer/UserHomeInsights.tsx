@@ -95,6 +95,9 @@ export function UserHomeInsights({
   const note = tipOf(pointed) ?? tipOf(focused) ?? t('home.suggestions.source');
   const empty = !loading && !error && suggestions.length === 0;
   if (empty && !reserve) return null;
+  // Room only, and nothing to name: a region with a heading and no content
+  // would be announced as an empty landmark.
+  if (empty) return <div aria-hidden="true" className={SUGGESTIONS_ROOM} />;
 
   return (
     <section
@@ -139,7 +142,12 @@ export function UserHomeInsights({
                   disabled={disabled}
                   aria-describedby={`${tipId}-${index}`}
                   onPointerEnter={() => setPointed(id)}
-                  onFocus={() => setFocused(id)}
+                  // Focus that moves on takes a pressed chip's advice with
+                  // it: a key press has no pointer to leave and clear it.
+                  onFocus={() => {
+                    setPointed(null);
+                    setFocused(id);
+                  }}
                   onBlur={() => setFocused(null)}
                   onClick={() => {
                     setPointed(id);

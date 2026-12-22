@@ -295,7 +295,7 @@ export function RepositoryPicker({
         <span className="min-w-0 max-w-[16rem] truncate">
           {temporary ? shown : value ? name : t('composer.repositoryPlaceholder')}
         </span>
-        <ToolbarChevron />
+        <ToolbarChevron open={open} />
       </button>
       {open ? (
         <div
