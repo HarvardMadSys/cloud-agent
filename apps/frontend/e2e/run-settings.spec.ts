@@ -162,6 +162,44 @@ for (const motion of ['reduce', 'no-preference'] as const) {
   });
 }
 
+for (const touch of [false, true]) {
+  test.describe(touch ? 'on a touch screen' : 'with a mouse', () => {
+    test.use({ hasTouch: touch, isMobile: touch });
+
+    test('the search field is inset alike on every side, holds the one focus ring, and Reasoning is level with its levels', async ({
+      page,
+    }) => {
+      await page.setViewportSize(touch ? PHONE : LAPTOP);
+      const chip = await arrive(page);
+      await chip.click();
+      const panel = page.getByRole('dialog', { name: CHIP });
+      const search = panel.getByRole('combobox', { name: 'Search…' });
+      await expect(search).toBeFocused();
+      const drawn = await panel.evaluate((root) => {
+        const rect = (element: Element | null | undefined) => element!.getBoundingClientRect();
+        const middle = (element: Element | null | undefined) =>
+          rect(element).top + rect(element).height / 2;
+        const column = rect(root.querySelector('[data-run-setting="model"]'));
+        const field = rect(root.querySelector('[role="combobox"]')?.parentElement);
+        const reasoning = root.querySelector('[data-run-setting="reasoning"]');
+        const selected = getComputedStyle(root.querySelector('[aria-selected="true"]')!);
+        return {
+          insets: [field.top - column.top, field.left - column.left, column.right - field.right],
+          // What the highlight draws on the chosen model: the tint of any row.
+          highlight: selected.backgroundColor,
+          ring: selected.getPropertyValue('--tw-ring-shadow').trim(),
+          label: middle(reasoning?.querySelector('span')),
+          level: middle(reasoning?.querySelector('label')),
+        };
+      });
+      expect(drawn.insets.map(Math.round)).toEqual([6, 6, 6]);
+      expect(drawn.highlight).toBe('rgb(240, 240, 243)');
+      expect(drawn.ring).toBe('0 0 #0000');
+      expect(Math.abs(drawn.label - drawn.level)).toBeLessThan(0.6);
+    });
+  });
+}
+
 test('a model is two clicks away, and the panel stays for the next choice', async ({ page }) => {
   await page.setViewportSize(LAPTOP);
   const chip = await arrive(page);

@@ -264,7 +264,9 @@ export function PickerList({
   return (
     <div className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
       {searchable ? (
-        <div className={`${MENU_SEARCH} !my-0`}>
+        // A popup draws its label above the field. A list in a panel has nothing
+        // there, so its field keeps the inset it has at its sides.
+        <div className={`${MENU_SEARCH} ${close ? '!my-0' : '!mb-0'}`}>
           <svg
             aria-hidden
             viewBox="0 0 20 20"

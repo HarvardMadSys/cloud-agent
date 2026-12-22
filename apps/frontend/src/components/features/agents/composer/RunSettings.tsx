@@ -256,7 +256,9 @@ export function RunSetting({
       >
         <span
           aria-hidden
-          className="shrink-0 truncate px-2 py-1.5 text-xs font-medium leading-4 text-secondary"
+          // As tall as one row of segments, so it stays level with the first
+          // row when they wrap or a note follows them.
+          className="shrink-0 truncate px-2 py-2 text-xs font-medium leading-4 text-secondary [@media(pointer:coarse)]:py-3.5"
         >
           {label}
         </span>
