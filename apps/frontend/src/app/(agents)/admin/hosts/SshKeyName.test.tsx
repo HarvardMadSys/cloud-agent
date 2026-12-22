@@ -78,7 +78,8 @@ describe('a named SSH key', () => {
         })}
       />,
     );
-    expect(container).toHaveTextContent('Added 2h ago by grace (01KQ7GRA…), since closed');
+    // The name it had, the end of its id, and that it is closed; the full id is in its card.
+    expect(container).toHaveTextContent('Added 2h ago by grace …000000 Closed');
 
     // An erased account keeps the closed state; it reads as erased.
     rerender(
@@ -95,7 +96,7 @@ describe('a named SSH key', () => {
         })}
       />,
     );
-    expect(container).toHaveTextContent('Added 2h ago by grace (01KQ7GRA…), since erased');
+    expect(container).toHaveTextContent('Added 2h ago by grace …000000 Erased');
   });
 
   it('says what is missing instead of a fingerprint, and nothing it does not know', () => {

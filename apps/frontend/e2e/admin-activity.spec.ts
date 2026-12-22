@@ -217,10 +217,10 @@ test.describe('beside the task list at 1,100px', () => {
     await page.goto('/admin/activity');
     const table = page.getByRole('region', { name: 'Sessions table' });
     const button = table.getByRole('button', { name: `Show only ${VISITOR}` });
-    // The long ID is cut to its cell, whole on hover.
-    expect(await button.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(
-      true,
-    );
+    // An ID no account has shows its end, as every admin page shortens one; its card has it whole.
+    const id = table.getByRole('button', { name: `…${VISITOR.slice(-6)}` }).first();
+    await expect(id).toBeVisible();
+    expect(await id.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
     expect(await table.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
     await button.click();
     await expect(page).toHaveURL(new RegExp(`user_id=${VISITOR}`));
@@ -248,10 +248,10 @@ test.describe('beside the task list at 1,100px', () => {
     await expect(failure).toContainText(
       'The agent exited before it finished the turn. It exited with code 137',
     );
-    // The user is named as People names them and opens People at their account.
+    // The user is named as People names them and opens their account page.
     await expect(page.getByRole('link', { name: 'ada@example.com' })).toHaveAttribute(
       'href',
-      `/admin/users?q=${ADA}`,
+      `/admin/users/${ADA}`,
     );
     await expect(page.getByRole('link', { name: 'sbx_4f2e' })).toHaveAttribute(
       'href',

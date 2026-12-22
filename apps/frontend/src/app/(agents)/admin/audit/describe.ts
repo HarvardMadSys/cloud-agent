@@ -5,6 +5,7 @@
 // page; this is the line that has to make sense without them.
 
 import type { AdminAuditActor, AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
+import { shortId } from '@/lib/shortId';
 
 import { countOf } from '../hosts/format';
 import { formatSettingValue } from '../hosts/settings';
@@ -222,14 +223,14 @@ export function since(deleted = false, erased = false): Since {
 }
 
 /**
- * An account as the page names it: its name when the row was written, with
- * a short id, because an erased account's name can belong to a new account.
- * One with no name recorded is Unnamed user, never its bare id.
+ * An account as a sentence names it: its name when the row was written, with
+ * the end of its id, because an erased account's name can belong to a new
+ * account, and accounts made together share the start of theirs. One with no
+ * name recorded is Unnamed user, never its bare id.
  */
 export function accountName(id: string | null, label: string | null, gone: Since = null): string {
   if (id === null) return label ?? 'an account';
-  const short = id.length > 10 ? `${id.slice(0, 8)}…` : id;
-  const name = `${label || 'Unnamed user'} (${short})`;
+  const name = `${label || 'Unnamed user'} (${shortId(id)})`;
   return gone ? `${name}, since ${gone}` : name;
 }
 

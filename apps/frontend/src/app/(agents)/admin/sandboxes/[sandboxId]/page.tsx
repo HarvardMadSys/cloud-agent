@@ -427,7 +427,14 @@ function TrajectoryEvent({ event }: { event: AdminSandboxTrajectoryEvent }) {
       )}
       <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
         Source: {event.source}
-        {event.actor_id ? ` · Actor: ${event.actor_id}` : ''}
+        {event.actor_id?.startsWith('admin:') ? (
+          <>
+            {' · Actor: '}
+            <AccountName id={event.actor_id} />
+          </>
+        ) : (
+          event.actor_id && ` · Actor: ${event.actor_id}`
+        )}
         {` · Generation ${event.generation}`}
         {' · '}Event #{event.id}
       </p>

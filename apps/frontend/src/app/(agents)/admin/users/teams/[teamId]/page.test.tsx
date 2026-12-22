@@ -14,6 +14,8 @@ vi.mock('@/lib/api/adminSettings', () => ({
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { AccountEntry } from '@/lib/api/accounts';
+import { lookupAccounts } from '@/lib/api/accountLookup';
 import {
   getAdminTeam,
   listAdminTeamAudit,
@@ -99,9 +101,27 @@ function detail(): AdminTeamDetail {
   };
 }
 
+/** The account behind a person, as the account lookup returns it. */
+function account(id: string, name: string | null, email: string | null = null): AccountEntry {
+  return {
+    id,
+    email,
+    status: 'active',
+    identity: { email, login_name: null, phone: null, user_name: name, label: email ?? id },
+  } as AccountEntry;
+}
+
 beforeEach(() => {
   vi.mocked(getAdminTeam).mockReset();
   vi.mocked(listAdminTeamAudit).mockReset();
+  vi.mocked(lookupAccounts).mockResolvedValue({
+    accounts: [
+      account('alice', 'Alice', 'alice@example.com'),
+      account('bob', null, 'bob@example.com'),
+      account('carol', null),
+      account('dave', 'Dave'),
+    ],
+  });
 });
 
 afterEach(() => cleanup());
@@ -138,27 +158,36 @@ describe('Admin → Teams → one team', () => {
     expect(within(rows[2]).getByText(/^Removed/)).toBeInTheDocument();
     // Every departure is listed, so none is counted.
     expect(members).not.toHaveTextContent(/Showing the latest/);
-    // bob and carol have no profile name: each is Unnamed user, over bob's
-    // email and id, or carol's id alone. No id stands in for a name.
-    expect(within(rows[1]).getByText('Unnamed user')).toBeInTheDocument();
-    expect(within(rows[1]).getByText('bob@example.com · bob')).toBeInTheDocument();
-    expect(within(rows[2]).getByText('Unnamed user')).toBeInTheDocument();
-    expect(within(rows[2]).getByText('carol')).toHaveClass('font-mono');
     expect(screen.getByRole('region', { name: 'Waiting to join (1)' })).toHaveTextContent('Dave');
     expect(screen.getByText('1 open · 3 claimed · 2 expired · 0 revoked')).toBeInTheDocument();
-    // The team's members, and each person, open in the People view.
     expect(within(members).getByRole('link', { name: 'Show in People' })).toHaveAttribute(
       'href',
       '/admin/users?team=ateam_1',
     );
+    // Each person is named as every admin page names an account, linking to its
+    // page: bob, with no profile name, by his email; carol, with neither, as
+    // Unnamed user and her id.
     expect(
-      within(rows[1]).getByRole('link', { name: 'Unnamed user (bob@example.com)' }),
-    ).toHaveAttribute('href', '/admin/users?q=bob');
-    expect(within(rows[2]).getByRole('link', { name: 'Unnamed user (carol)' })).toHaveAttribute(
+      await within(rows[0]).findByRole('link', { name: 'Alice alice@example.com' }),
+    ).toHaveAttribute('href', '/admin/users/alice');
+    expect(within(rows[1]).getByRole('link', { name: 'bob@example.com' })).toHaveAttribute(
       'href',
-      '/admin/users?q=carol',
+      '/admin/users/bob',
     );
-    expect(within(rows[0]).getByRole('link', { name: 'Alice' })).toBeInTheDocument();
+    expect(within(rows[2]).getByRole('link', { name: 'Unnamed user carol' })).toHaveAttribute(
+      'href',
+      '/admin/users/carol',
+    );
+    const summary = screen.getByRole('region', { name: 'Summary' });
+    expect(within(summary).getByRole('link', { name: 'Alice alice@example.com' })).toHaveAttribute(
+      'href',
+      '/admin/users/alice',
+    );
+    const waiting = screen.getByRole('region', { name: 'Waiting to join (1)' });
+    expect(within(waiting).getByRole('link', { name: 'Dave' })).toHaveAttribute(
+      'href',
+      '/admin/users/dave',
+    );
 
     const history = screen.getByRole('region', { name: 'History' });
     expect(history).toHaveTextContent('removed carol@example.com');

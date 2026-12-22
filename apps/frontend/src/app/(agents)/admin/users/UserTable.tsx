@@ -15,11 +15,11 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import type { AccountEntry, AccountTeam } from '@/lib/api/accounts';
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { dateTime, Time, timeTitle } from '../shared';
+import { dateTime, Time } from '../shared';
 import type { Density } from './density';
 import { accountLabel, accountName, signInLabel } from './naming';
 import { FILTERS, STATES, stateLabel } from './options';
-import { useAccountNames } from '../accountNames';
+import { AccountName, ListedAccountName } from '../accountNames';
 
 /**
  * The columns after the user's. One whose value needs explaining says what it
@@ -67,10 +67,13 @@ const STATE_TONES: Partial<Record<string, Tone>> = {
   suspended: 'warning',
   deleted: 'neutral',
 };
-/** The interactive parts of a row, whose clicks are their own and not the row's. */
-const OWN_CLICKS = 'a, button, input, textarea, select, label, [role="combobox"]';
+/**
+ * The interactive parts of a row, whose clicks are their own and not the
+ * row's, and the account's card, which opens over the row.
+ */
+const OWN_CLICKS =
+  'a, button, input, textarea, select, label, [role="combobox"], [data-account-card]';
 const CELL = 'whitespace-nowrap px-2.5 py-1.5';
-const NAME_LINK = 'ui-focus-ring rounded hover:underline';
 const DATE = `${CELL} text-[12px] tabular-nums text-muted`;
 
 /**
@@ -258,39 +261,41 @@ function Identity({
       </button>
       <div className="min-w-0">
         <div className="flex min-w-0 items-center gap-1.5">
-          {/* The name opens the account's own page; the rest of the row opens it here. */}
-          {name ? (
-            <Link
-              href={page}
-              className={`truncate text-[13px] font-medium text-foreground ${NAME_LINK}`}
-              title={name}
-            >
-              {name}
-            </Link>
-          ) : (
-            <Link
-              href={page}
-              // Unnamed users' links would all read the same, so theirs also
-              // say how the account signs in.
-              aria-label={t('adminAccounts.unnamedWithId', { id: label })}
-              className={`truncate text-[13px] text-muted ${NAME_LINK}`}
-              title={`${unnamed} · ${label}`}
-            >
-              <span className="font-medium">{unnamed}</span>
-              {compact && (
-                <>
-                  {' · '}
-                  <span className={labelClass}>{label}</span>
-                </>
-              )}
-            </Link>
-          )}
-          {account.is_admin && (
-            <span className="shrink-0 rounded bg-foreground px-1.5 py-px text-[12px] font-semibold uppercase tracking-wide text-surface">
-              {t('adminAccounts.adminBadge')}
-            </span>
-          )}
-          {flagged && compact && <Unverified compact />}
+          {/* The name opens the account's own page; the rest of the row opens it
+              here. Its initial, its same-name mark and its card are the ones
+              every admin page shows. */}
+          <ListedAccountName
+            account={account}
+            href={page}
+            name={
+              name ? (
+                <span className="truncate">{name}</span>
+              ) : (
+                <span className="truncate">
+                  <span className="font-medium">{unnamed}</span>
+                  {compact && (
+                    <>
+                      {' · '}
+                      <span className={labelClass}>{label}</span>
+                    </>
+                  )}
+                </span>
+              )
+            }
+            // Unnamed users' links would all read the same, so theirs also say
+            // how the account signs in.
+            nameLabel={name ? undefined : t('adminAccounts.unnamedWithId', { id: label })}
+            nameClassName={`text-[13px] hover:underline ${name ? 'font-medium text-foreground' : 'text-muted'}`}
+            badge={
+              account.is_admin && (
+                <span className="shrink-0 rounded bg-foreground px-1.5 py-px text-[12px] font-semibold uppercase tracking-wide text-surface">
+                  {t('adminAccounts.adminBadge')}
+                </span>
+              )
+            }
+          >
+            {flagged && compact && <Unverified compact />}
+          </ListedAccountName>
         </div>
         {!compact && (
           <div className="flex min-w-0 items-center gap-2 text-[12px] text-muted">
@@ -410,8 +415,9 @@ function UserRow({
         compact ? 'h-10' : 'h-14'
       } ${open ? 'bg-surface-muted' : 'hover:bg-surface-hover'}`}
     >
+      {/* Above the sticky cells of the rows under it while its account's card is open. */}
       <td
-        className={`sticky left-0 z-10 py-1.5 pl-3 pr-2.5 shadow-[inset_-1px_0_0_rgb(var(--ui-border))] ${sticky}`}
+        className={`sticky left-0 z-10 py-1.5 pl-3 pr-2.5 shadow-[inset_-1px_0_0_rgb(var(--ui-border))] has-[[data-account-card]]:z-20 ${sticky}`}
       >
         <Identity
           account={account}
@@ -438,21 +444,22 @@ function UserRow({
   );
 }
 
-/** Who decided the application, and when, if anyone has. */
-function reviewedBy(
-  account: AccountEntry,
-  t: Translator,
-  locale: Locale,
-  nameOf: (actor: string) => string | null,
-): string {
-  const actor = account.reviewed_by && (nameOf(account.reviewed_by) ?? account.reviewed_by);
+/**
+ * Who decided the application, as every admin page names an account when it
+ * is an administrator (an `admin:<id>` actor), else as recorded; and on the
+ * line under it, the day.
+ */
+function ReviewedBy({ account }: { account: AccountEntry }) {
+  const { locale } = useLocale();
+  const actor = account.reviewed_by;
   const at = account.waitlist.reviewed_at;
-  if (!actor) return '';
-  if (!at) return actor;
-  return t('adminAccounts.fact.reviewedBy', {
-    actor,
-    date: dateTime(at, { locale, form: 'day' }),
-  });
+  if (!actor) return null;
+  return (
+    <>
+      {actor.startsWith('admin:') ? <AccountName id={actor} localized /> : actor}
+      {at && <Time value={at} locale={locale} form="day" className="block text-muted" />}
+    </>
+  );
 }
 
 function teamList(account: AccountEntry, t: Translator): string {
@@ -466,12 +473,8 @@ function teamList(account: AccountEntry, t: Translator): string {
 
 /** Who the account is and how it came in, in full: what its row leaves out. */
 export function AccountFacts({ account }: { account: AccountEntry }) {
-  const { locale, t } = useLocale();
+  const { t } = useLocale();
   const identity = account.identity;
-  // The reviewer is an `admin:<id>` actor; name the account, as the Audit log does.
-  const nameOf = useAccountNames([
-    account.reviewed_by?.startsWith('admin:') ? account.reviewed_by : null,
-  ]);
   const facts = (
     [
       ['adminAccounts.fact.email', account.email ?? identity?.email ?? ''],
@@ -481,13 +484,9 @@ export function AccountFacts({ account }: { account: AccountEntry }) {
         'adminAccounts.fact.verification',
         t(verified(account) ? 'adminAccounts.identityVerified' : 'adminAccounts.emailUnverified'),
       ],
-      [
-        'adminAccounts.fact.reviewed',
-        reviewedBy(account, t, locale, nameOf),
-        timeTitle(account.waitlist.reviewed_at, locale),
-      ],
+      ['adminAccounts.fact.reviewed', account.reviewed_by ? <ReviewedBy account={account} /> : ''],
       ['adminAccounts.fact.accountId', account.id],
-    ] as [TranslationKey, string, string?][]
+    ] as [TranslationKey, ReactNode][]
   ).filter(([, value]) => value);
   const notes = (
     [
@@ -498,12 +497,10 @@ export function AccountFacts({ account }: { account: AccountEntry }) {
   ).filter(([, value]) => value);
   return (
     <dl className="grid gap-x-6 gap-y-3 text-[13px] sm:grid-cols-2 lg:grid-cols-3">
-      {facts.map(([label, value, title]) => (
+      {facts.map(([label, value]) => (
         <div key={label} className="min-w-0">
           <dt className="text-[12px] font-medium uppercase tracking-wide text-muted">{t(label)}</dt>
-          <dd className="mt-0.5 break-words text-foreground" title={title}>
-            {value}
-          </dd>
+          <dd className="mt-0.5 break-words text-foreground">{value}</dd>
         </div>
       ))}
       {notes.map(([label, value]) => (

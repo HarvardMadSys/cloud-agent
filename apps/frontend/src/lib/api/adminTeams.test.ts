@@ -45,7 +45,7 @@ it('names a person by profile name, then email, and never by account id', () => 
   expect(personLabel({ ...base, email: 'ada@example.com' })).toBe('ada@example.com');
   expect(personLabel(base)).toBe('Unnamed user (u1)');
   expect(personLabel({ ...base, email: '' })).toBe('Unnamed user (u1)');
-  expect(personLabel({ ...base, user_id: '01M6DMPERW045CW6' })).toBe('Unnamed user (01M6DMPE…)');
+  expect(personLabel({ ...base, user_id: '01M6DMPERW045CW6' })).toBe('Unnamed user (…045CW6)');
 });
 
 it('takes a display name the server filled with the email for no name', () => {

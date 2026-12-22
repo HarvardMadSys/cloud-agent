@@ -865,8 +865,10 @@ shows:
 
 - **Account status.** A ranked user whose account can no longer run agents
   carries the status People shows for it: Suspended, Closed, Access withdrawn,
-  Waiting for review or Declined (the response's `accounts`). The person icon on
-  the row opens the account in People.
+  Waiting for review or Declined (the response's `accounts`). A user is named
+  as every admin page names an account ([Local accounts](local-accounts.md)).
+  The name opens the account's page, and the rest of the row narrows the page
+  to that user.
 - **Estimated cost.** What the model relay recorded for provided models: each
   request's tokens at the model's listed prices then, added up over the whole
   UTC days the window touches and narrowed by the user and model filters (the
@@ -947,8 +949,12 @@ its target (`target_type`, `target_id`) and the user it affected
   `user` or `anonymous`. The page shows `admin` and `break_glass` unless asked
   for everything (`actors=all`), one account's history included; break-glass
   access is always shown, in red.
-- **Names** are kept as they were when the row was written, with a short id
-  beside them. Erasing an account deletes no audit row.
+- **Names** are kept as they were when the row was written. The page names
+  the acting and the affected account as every admin page names an account
+  ([Local accounts](local-accounts.md)), from the account as it is now; one
+  that no longer exists keeps its recorded name and the end of its id. A
+  sentence keeps the recorded name with the end of the id. Erasing an account
+  deletes no audit row.
 - **Outcome** is `applied`, `refused`, `failed`, `replayed`, or `requested` for
   work that runs later. A requested sandbox deletion or compute operation
   carries its final result; the worker's steps are in the sandbox's trajectory.

@@ -15,6 +15,7 @@ import { ErasureSummary, SUMMARY } from './AccountActions';
 import { AccountPanel } from './AccountPanel';
 import { AccountTools } from './AccountTools';
 import { useDensity } from './density';
+import { rememberAccounts } from '../accountNames';
 import { accountLabel } from './naming';
 import { queryFromFilters, useUserFilters, type UserFilters } from './filters';
 import { SMALL_BUTTON, Toolbar } from './Toolbar';
@@ -39,6 +40,8 @@ function useAccounts(filters: UserFilters, offset: number, reload: number, userI
       .then((result) => {
         if (controller.signal.aborted) return;
         setAccounts(result.accounts);
+        // Names elsewhere on the page compare against these, and need no lookup.
+        rememberAccounts(result.accounts);
         setTotal(result.total);
         setCounts(result.counts);
       })

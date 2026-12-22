@@ -45,8 +45,8 @@ describe('server names', () => {
 });
 
 describe('admin links', () => {
-  it('finds a person on People by account ID, and opens a sandbox by its ID', () => {
-    expect(adminUserHref('acct 1/2')).toBe('/admin/users?q=acct%201%2F2');
+  it('opens a person’s account page and a sandbox by their IDs', () => {
+    expect(adminUserHref('acct 1/2')).toBe('/admin/users/acct%201%2F2');
     expect(adminSandboxHref('sandbox/1')).toBe('/admin/sandboxes/sandbox%2F1');
   });
 });
