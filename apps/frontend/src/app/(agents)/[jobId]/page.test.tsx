@@ -230,6 +230,22 @@ describe('opening another task', () => {
   });
 });
 
+describe('an address no task can have', () => {
+  it.each([
+    ['answered not found', null],
+    ['could not be read', 'Network failure'],
+  ])('says the page was not found when it %s', (_case, error) => {
+    fixture.id = 'pricing';
+    fixture.job = null;
+    fixture.error = error;
+    render(<AgentJobPage />);
+    expect(screen.getByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+    expect(document.title).toContain('Page not found');
+    expect(screen.queryByText(/task not found|load this task/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Go to tasks' })).toHaveAttribute('href', '/');
+  });
+});
+
 describe('in Chinese', () => {
   // Chinese loads on demand, and these tests read it synchronously.
   beforeAll(async () => {
@@ -253,6 +269,7 @@ describe('in Chinese', () => {
   });
 
   it('says the task could not be loaded, with the reason, a retry and a way back', async () => {
+    fixture.id = 'ajob_a1';
     fixture.job = null;
     fixture.error = 'No such agent job: job-a';
     page();
@@ -264,6 +281,7 @@ describe('in Chinese', () => {
   });
 
   it('says a task that is not there was not found', async () => {
+    fixture.id = 'ajob_a1';
     fixture.job = null;
     page();
     expect(await screen.findByRole('heading', { name: '未找到此任务' })).toBeInTheDocument();
