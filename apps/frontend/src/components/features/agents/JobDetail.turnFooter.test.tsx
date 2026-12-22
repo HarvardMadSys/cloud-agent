@@ -102,6 +102,20 @@ function footerOf(jobId: string): HTMLElement {
   return footer;
 }
 
+/** What a turn needs for its reply to offer a fork. */
+const FORKABLE = {
+  sandbox_id: 'asbx_1',
+  workspace_shared: true,
+  native_fork_available: true,
+} satisfies Partial<AgentJobApi>;
+
+/** The names of a turn's last row's buttons, in order. */
+function names(jobId: string): (string | null)[] {
+  return within(footerOf(jobId))
+    .getAllByRole('button')
+    .map((button) => button.getAttribute('aria-label') ?? button.textContent);
+}
+
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
@@ -122,15 +136,68 @@ describe('the footer every turn ends with', () => {
   it('ends every turn with View execution, and only the last one with the workspace’s actions', () => {
     const workspace = { repo: TEMPORARY_WORKSPACE, sandbox_id: 'asbx_1' };
     render(<JobDetail {...conversation(workspace, { earlier: workspace })} />);
-    const names = (jobId: string) =>
-      within(footerOf(jobId))
-        .getAllByRole('button')
-        .map((button) => button.textContent);
     expect(screen.getByRole('region', { name: 'Run 1' })).toContainElement(
       footerOf('earlier-turn'),
     );
-    expect(names('earlier-turn')).toEqual(['View execution']);
-    expect(names('newest-turn')).toEqual(['View changes', 'Download workspace', 'View execution']);
+    expect(names('earlier-turn')).toEqual(['Copy message', 'View execution']);
+    expect(names('newest-turn')).toEqual([
+      'View changes',
+      'Download workspace',
+      'Copy message',
+      'View execution',
+    ]);
+  });
+
+  it('draws every action in the same quiet style, with no filled or outlined one', () => {
+    const { rerender } = render(
+      <JobDetail {...conversation({ repo: TEMPORARY_WORKSPACE, sandbox_id: 'asbx_1' })} />,
+    );
+    const quiet = () => {
+      const actions = [...footerOf('newest-turn').querySelectorAll('button, a')];
+      for (const action of actions) {
+        expect(action).toHaveClass('ui-button-ghost', 'ui-button-quiet');
+        expect(action).not.toHaveClass('ui-button-primary');
+        expect(action).not.toHaveClass('ui-button-secondary');
+      }
+      return actions.length;
+    };
+    expect(quiet()).toBe(4);
+    rerender(
+      <JobDetail
+        {...conversation({
+          published_pr_url: 'https://github.com/example/repository/pull/7',
+          ...FORKABLE,
+        })}
+      />,
+    );
+    // View changes, Open PR, Review, Watch PR and merge, Copy, Fork from here, View execution.
+    expect(quiet()).toBe(7);
+  });
+
+  it('has each reply’s Copy and Fork from here once, in its own turn’s row', () => {
+    render(<JobDetail {...conversation(FORKABLE, { earlier: FORKABLE })} />);
+    for (const [turn, jobId] of [
+      ['Run 1', 'earlier-turn'],
+      ['Run 2', 'newest-turn'],
+    ] as const) {
+      const region = within(screen.getByRole('region', { name: turn }));
+      // The message has a Copy of its own, in its bubble.
+      expect(region.getAllByRole('button', { name: 'Copy message' })).toHaveLength(2);
+      expect(region.getAllByRole('button', { name: 'Fork from here' })).toHaveLength(1);
+      expect(names(jobId)).toEqual(
+        expect.arrayContaining(['Copy message', 'Fork from here', 'View execution']),
+      );
+    }
+  });
+
+  it('copies the reply from the row', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    render(<JobDetail {...conversation()} />);
+    fireEvent.click(within(footerOf('newest-turn')).getByRole('button', { name: 'Copy message' }));
+    expect(writeText).toHaveBeenCalledWith('Answer for newest-turn');
+    expect(await screen.findByText('Message copied')).toHaveAttribute('role', 'status');
+    vi.unstubAllGlobals();
   });
 
   it('gives no turn the workspace’s actions while the next one runs', () => {
@@ -225,8 +292,7 @@ describe('the footer every turn ends with', () => {
   it('leaves the workspace’s actions to the newest turn while the page still shows an earlier one', () => {
     render(<JobDetail {...conversation({}, { openAt: 'earlier' })} />);
     expect(document.querySelector('[data-block-key="newest-turn:footer"]')).toBeNull();
-    const buttons = within(footerOf('earlier-turn')).getAllByRole('button');
-    expect(buttons.map((button) => button.textContent)).toEqual(['View execution']);
+    expect(names('earlier-turn')).toEqual(['Copy message', 'View execution']);
   });
 
   it('keeps a stopped turn’s actions in its footer, under the card that says why', () => {

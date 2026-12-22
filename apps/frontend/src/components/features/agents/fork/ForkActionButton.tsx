@@ -4,6 +4,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { Tooltip } from '@/components/ui/Tooltip';
+import { TURN_ACTION } from '../conversation/TurnActionRow';
 import type { TranslationKey } from '@/lib/i18n/translate';
 
 /** Only one fork is made at a time on a page. */
@@ -25,11 +26,14 @@ export const ForkBlockedProvider = ForkBlockedContext.Provider;
 export function ForkActionButton({
   label,
   icon,
+  showLabel = false,
   busy = false,
   onClick,
 }: {
   label: string;
   icon: ReactNode;
+  /** Whether the label stands beside the icon, or is only its name and tooltip. */
+  showLabel?: boolean;
   busy?: boolean;
   onClick: () => void;
 }) {
@@ -57,10 +61,10 @@ export function ForkActionButton({
           setAsked(true);
           onClick();
         }}
-        className="ui-focus-ring inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-secondary hover:bg-gray-100 hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent dark:hover:bg-white/10"
+        className={`${TURN_ACTION} ui-button-held ${showLabel ? '' : 'ui-button-quiet-icon'}`}
       >
         {pending ? <Spinner /> : icon}
-        {text}
+        {showLabel ? text : null}
       </button>
     </Tooltip>
   );

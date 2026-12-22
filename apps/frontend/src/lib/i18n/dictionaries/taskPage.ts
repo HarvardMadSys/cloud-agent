@@ -78,7 +78,6 @@ export const taskPageEn = english({
   'transcript.resultFewerLines': 'Show fewer lines',
   'transcript.sending': 'Sending…',
   'transcript.sendFailed': 'Could not send the message.',
-  'transcript.copy': 'Copy',
   'transcript.copyMessage': 'Copy message',
   'transcript.copied': 'Message copied',
   'transcript.copyFailed': 'Could not copy the message',

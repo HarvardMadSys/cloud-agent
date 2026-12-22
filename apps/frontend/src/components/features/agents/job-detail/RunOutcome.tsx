@@ -2,11 +2,11 @@
 
 import type { ReactNode } from 'react';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
-import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
 import { changedFileCount } from '../workspace/workspaceGitMetadata';
 import { useT } from '@/components/providers';
 import { siteMisconfiguredReason } from '../adapt/jobState';
-import { TurnActionRow } from '../conversation/TurnActionRow';
+import { ChangesIcon, OpenPageIcon } from '../conversation/messageIcons';
+import { TURN_ACTION, TurnActionRow } from '../conversation/TurnActionRow';
 import {
   hasLostContext,
   isActiveJobState,
@@ -18,6 +18,7 @@ import {
 import type { AgentJob } from '../types';
 import type { RunRecovery } from './runRecovery';
 import { RunRecoveryActions } from './RunRecoveryActions';
+import { TurnDownloadAction } from './TurnDownloadAction';
 
 /** Whether a turn offers the workspace's files: a chat stopped before it ran has none. */
 function offersDownload(
@@ -68,7 +69,16 @@ function RunGuidance({ job, laterTurn }: { job: AgentJob; laterTurn: boolean }) 
   return null;
 }
 
-export function ReviewButton({ onReview }: { onReview?: () => void }) {
+const PANEL_BUTTON = 'ui-button ui-button-secondary text-[13px]';
+
+/** Outlined in the workspace's Git panel, and quiet in the row a turn ends with. */
+export function ReviewButton({
+  onReview,
+  className = PANEL_BUTTON,
+}: {
+  onReview?: () => void;
+  className?: string;
+}) {
   const t = useT();
   return (
     <button
@@ -76,14 +86,20 @@ export function ReviewButton({ onReview }: { onReview?: () => void }) {
       onClick={onReview}
       disabled={!onReview}
       title={t(onReview ? 'review.start' : 'review.unavailable')}
-      className="ui-button ui-button-secondary text-[13px]"
+      className={className}
     >
       {t('review.tab')}
     </button>
   );
 }
 
-export function WatchPullRequestButton({ onWatchPr }: { onWatchPr?: () => void }) {
+export function WatchPullRequestButton({
+  onWatchPr,
+  className = PANEL_BUTTON,
+}: {
+  onWatchPr?: () => void;
+  className?: string;
+}) {
   const t = useT();
   return (
     <button
@@ -91,7 +107,7 @@ export function WatchPullRequestButton({ onWatchPr }: { onWatchPr?: () => void }
       onClick={onWatchPr}
       disabled={!onWatchPr}
       title={t(onWatchPr ? 'watchPr.start' : 'watchPr.unavailable')}
-      className="ui-button ui-button-secondary text-[13px]"
+      className={className}
     >
       {t('watchPr.action')}
     </button>
@@ -101,11 +117,8 @@ export function WatchPullRequestButton({ onWatchPr }: { onWatchPr?: () => void }
 function ViewChangesButton({ onOpenDiff }: { onOpenDiff: () => void }) {
   const t = useT();
   return (
-    <button
-      type="button"
-      onClick={onOpenDiff}
-      className="ui-button ui-button-secondary text-[13px]"
-    >
+    <button type="button" onClick={onOpenDiff} className={TURN_ACTION}>
+      <ChangesIcon />
       {t('outcome.viewChanges')}
     </button>
   );
@@ -122,7 +135,8 @@ function runActionsOf(job: AgentJob, laterTurn: boolean) {
 
 /**
  * The settled last turn's actions. The Git view and download read the workspace as it is now, so
- * no turn above it has them.
+ * no turn above it has them. An icon leads what
+ * the turn left; a request for more work is words.
  */
 function RunActions({
   job,
@@ -143,19 +157,15 @@ function RunActions({
     <>
       {changes ? <ViewChangesButton onOpenDiff={onOpenDiff} /> : null}
       {/* A temporary workspace has no repository: its files leave as a download. */}
-      {download ? <WorkspaceDownloadButton jobId={job.id} /> : null}
+      {download ? <TurnDownloadAction jobId={job.id} /> : null}
       {prUrl ? (
         <>
-          <a
-            href={prUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="ui-button ui-button-secondary text-[13px]"
-          >
+          <a href={prUrl} target="_blank" rel="noopener noreferrer" className={TURN_ACTION}>
+            <OpenPageIcon />
             {t('outcome.openPr')}
           </a>
-          <ReviewButton onReview={onReview} />
-          <WatchPullRequestButton onWatchPr={onWatchPr} />
+          <ReviewButton onReview={onReview} className={TURN_ACTION} />
+          <WatchPullRequestButton onWatchPr={onWatchPr} className={TURN_ACTION} />
         </>
       ) : null}
     </>
