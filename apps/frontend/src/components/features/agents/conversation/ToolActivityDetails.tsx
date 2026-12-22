@@ -67,6 +67,12 @@ export function activityTitle(t: Translator, title: ToolActivityTitle): string {
   return t(ACTIVITY_TITLES[title]);
 }
 
+/** A recorded status in the reader's language; one the page does not know reads as recorded. */
+export function statusLabel(t: Translator, value?: string): string {
+  if (!value) return t('runDetails.notRecorded');
+  return Object.hasOwn(STATUS_LABELS, value) ? t(STATUS_LABELS[value]) : value;
+}
+
 export function Status({ value }: { value?: string }) {
   const t = useT();
   const tone =
@@ -79,11 +85,7 @@ export function Status({ value }: { value?: string }) {
           : 'bg-gray-100 text-gray-500 dark:bg-white/5 dark:text-gray-400';
   return (
     <span className={`shrink-0 rounded px-1.5 py-0.5 text-[12px] ${tone}`}>
-      {value
-        ? Object.hasOwn(STATUS_LABELS, value)
-          ? t(STATUS_LABELS[value])
-          : value
-        : t('runDetails.notRecorded')}
+      {statusLabel(t, value)}
     </span>
   );
 }
@@ -94,7 +96,8 @@ export function Status({ value }: { value?: string }) {
  * screen reader; any other recorded state keeps its chip, and a to-do with no
  * recorded state shows none.
  */
-const MARKED = new Set(['completed', 'in_progress', 'pending']);
+/** The statuses a to-do's mark shows on its own; any other is also written out. */
+export const MARKED = new Set(['completed', 'in_progress', 'pending']);
 
 function TaskMark({ status }: { status?: string }) {
   const done = status === 'completed';

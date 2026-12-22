@@ -61,10 +61,16 @@ function header(title = 'Fix the issue', shown: AgentJob = job, run: RunState = 
         onRename={vi.fn()}
         presentation={{ mode: 'standard', defaultMode: 'standard', taskOnly: false }}
         onPresentationChange={vi.fn()}
-        hasActivity
-        activityVisible={false}
+        activity={{
+          hasTodos: true,
+          hasSubagents: false,
+          todosDone: 0,
+          todosTotal: 1,
+          subagentCount: 0,
+          shownKind: null,
+          toggleActivity: vi.fn(),
+        }}
         activityToggleRef={createRef()}
-        toggleActivity={vi.fn()}
         subagentPane={{ count: 2, visible: false, toggle: vi.fn() }}
         run={run}
         stopping={false}
@@ -89,7 +95,7 @@ it('names the views, Stop, the workspace toggle and Changes in Chinese', async (
   ).toEqual(['聊天', '轨迹', '上下文']);
   expect(screen.getByRole('button', { name: '停止' })).toHaveAttribute('title', '停止运行（Esc）');
   expect(screen.getByRole('button', { name: '打开工作区' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '显示待办和子 Agent' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '显示待办' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '显示子 Agent（2）' })).toHaveAttribute(
     'aria-expanded',
     'false',

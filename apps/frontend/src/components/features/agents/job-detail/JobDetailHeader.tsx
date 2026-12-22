@@ -2,9 +2,9 @@
 
 import { useT } from '@/components/providers';
 import Link from 'next/link';
-import type { RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { ActivityIcon } from '../conversation/ActivityWindow';
-import { SubagentPaneToggle } from '../conversation/SubagentPane';
+import { BoxesIcon, SubagentPaneToggle } from '../conversation/SubagentPane';
 import { ThreadActions } from '../conversation/ThreadActions';
 import { SharedWorkspaceBadge } from '../fork/ForkParent';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
@@ -16,6 +16,7 @@ import {
 import { isLiveRunState, type RunState } from '../runState';
 import type { AgentJob } from '../types';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import type { ActivityKind, ActivityPaneState } from './JobActivityPane';
 import type { SubagentPaneState } from './JobSubagentPane';
 import type { JobDetailPanels } from './useJobDetailPanels';
 import { shortcutAriaLabel, shortcutKeys } from '@/lib/keyboardShortcuts';
@@ -63,10 +64,8 @@ export function JobDetailHeader({
   onRename,
   presentation,
   onPresentationChange,
-  hasActivity,
-  activityVisible,
+  activity,
   activityToggleRef,
-  toggleActivity,
   subagentPane,
   run,
   stopping,
@@ -82,10 +81,18 @@ export function JobDetailHeader({
   onRename: (title: string) => void;
   presentation: TranscriptPresentationState;
   onPresentationChange: (change: TranscriptPresentationChange) => void;
-  hasActivity: boolean;
-  activityVisible: boolean;
+  /** The to-dos and subagents lists of the shown turn, each with its own toggle on Chat. */
+  activity: Pick<
+    ActivityPaneState,
+    | 'hasTodos'
+    | 'hasSubagents'
+    | 'todosDone'
+    | 'todosTotal'
+    | 'subagentCount'
+    | 'shownKind'
+    | 'toggleActivity'
+  >;
   activityToggleRef: RefObject<HTMLButtonElement>;
-  toggleActivity: () => void;
   subagentPane: Pick<SubagentPaneState, 'count' | 'visible' | 'toggle'>;
   /** Where the shown turn's run stands (`runState`): the status pill, and whether Stop applies. */
   run: RunState;
@@ -97,7 +104,6 @@ export function JobDetailHeader({
   const isArchived = Boolean(job.archivedAt);
   const isActive = isLiveRunState(run);
   const { tab, setTab, openWorkspace, workspaceOpen, toggleWorkspace, workspaceShortcut } = panels;
-  const activityLabel = t(activityVisible ? 'jobPage.hideActivity' : 'jobPage.showActivity');
   const workspaceLabel = t(workspaceOpen ? 'jobPage.closeWorkspace' : 'jobPage.openWorkspace');
   const changes = useChangeCount(job.diffFiles.length);
   return (
@@ -172,24 +178,24 @@ export function JobDetailHeader({
               open={subagentPane.visible}
               onToggle={subagentPane.toggle}
             />
-            {hasActivity ? (
-              <Tooltip content={activityLabel}>
-                <button
-                  ref={activityToggleRef}
-                  type="button"
-                  onClick={toggleActivity}
-                  aria-label={activityLabel}
-                  aria-expanded={activityVisible}
-                  aria-controls="job-activity-window"
-                  className={`ui-focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
-                    activityVisible
-                      ? 'border-gray-300 bg-gray-100 text-gray-900 dark:border-white/20 dark:bg-white/10 dark:text-gray-100'
-                      : 'border-gray-200 bg-white text-gray-500 hover:bg-gray-100 dark:border-white/10 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-white/5'
-                  }`}
-                >
-                  <ActivityIcon />
-                </button>
-              </Tooltip>
+            {activity.hasTodos ? (
+              <ActivityToggle
+                kind="todos"
+                open={activity.shownKind === 'todos'}
+                onToggle={() => activity.toggleActivity('todos')}
+                toggleRef={activityToggleRef}
+                icon={<ActivityIcon />}
+                count={`${activity.todosDone}/${activity.todosTotal}`}
+              />
+            ) : null}
+            {activity.hasSubagents ? (
+              <ActivityToggle
+                kind="subagents"
+                open={activity.shownKind === 'subagents'}
+                onToggle={() => activity.toggleActivity('subagents')}
+                icon={<BoxesIcon />}
+                count={String(activity.subagentCount)}
+              />
             ) : null}
             {job.diffFiles.length ? (
               <Tooltip content={changes.title}>
@@ -264,5 +270,51 @@ export function JobDetailHeader({
         </div>
       </div>
     </header>
+  );
+}
+
+/**
+ * The way in to one of the shown turn's two lists, to-dos or subagents: its
+ * mark and its count. Each list has its own, so the pane holds one at a time.
+ */
+function ActivityToggle({
+  kind,
+  open,
+  onToggle,
+  toggleRef,
+  icon,
+  count,
+}: {
+  kind: ActivityKind;
+  open: boolean;
+  onToggle: () => void;
+  toggleRef?: RefObject<HTMLButtonElement>;
+  icon: ReactNode;
+  count: string;
+}) {
+  const t = useT();
+  const label = t(open ? 'jobPage.hideActivity' : 'jobPage.showActivity', {
+    name: t(`activityWindow.name.${kind}`),
+  });
+  return (
+    <Tooltip content={label}>
+      <button
+        ref={toggleRef}
+        type="button"
+        onClick={onToggle}
+        aria-label={label}
+        aria-expanded={open}
+        aria-controls="job-activity-window"
+        data-activity-toggle={kind}
+        className={`ui-focus-ring inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-[13px] font-medium tabular-nums transition-colors [@media(pointer:coarse)]:h-11 ${
+          open
+            ? 'border-gray-300 bg-gray-100 text-gray-900 dark:border-white/20 dark:bg-white/10 dark:text-gray-100'
+            : 'border-gray-200 bg-white text-gray-500 hover:bg-gray-100 dark:border-white/10 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-white/5'
+        }`}
+      >
+        {icon}
+        {count}
+      </button>
+    </Tooltip>
   );
 }

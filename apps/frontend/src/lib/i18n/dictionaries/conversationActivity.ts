@@ -57,19 +57,21 @@ export const conversationActivityEn = {
   'turnFooter.loadingAttempt': 'Loading this run’s details…',
   'turnFooter.attemptUnavailable': 'Could not load this run’s details.',
 
-  'activityWindow.title': 'To-dos & subagents',
-  'activityWindow.close': 'Close to-dos and subagents',
-  'activityWindow.details': 'To-dos and subagents details',
-  'activityWindow.tasksOverview': 'To-dos overview',
+  // The pane holds one list at a time, and its labels name it: `{name}` is
+  // one of the two names below, and `{title}` the list's heading.
+  'activityWindow.name.todos': 'to-dos',
+  'activityWindow.name.subagents': 'subagents',
+  'activityWindow.close': 'Close {name}',
+  'activityWindow.region': '{title} pane',
+  'activityWindow.details': '{title} details',
   'activityWindow.tasks': 'To-dos',
-  'activityWindow.subagentsOverview': 'Subagents overview',
   'activityWindow.subagents': 'Subagents',
   'activityWindow.current': 'Current',
   // Starts with `subagent.switch`, the words the transcript's switch shows.
   'activityWindow.switch': 'Switch to subagent: {title}',
   'activityWindow.switchTitle': 'Switch to this subagent',
   'activityWindow.stateNotRecorded': 'Agent state not recorded',
-  'activityWindow.resize': 'Resize to-dos and subagents',
+  'activityWindow.resize': 'Resize {name}',
 
   'liveStatus.region': 'Agent status',
   'liveStatus.elapsed': 'Elapsed activity time',

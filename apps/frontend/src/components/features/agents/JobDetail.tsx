@@ -179,7 +179,14 @@ export function JobDetail({
   } = conversation;
   const activityOverview = useMemo(() => turnActivityOverview(visibleEvents), [visibleEvents]);
   const activity = useActivityPane({ panels, overview: activityOverview });
-  const { hasActivity, activityVisible, toggleActivity } = activity;
+  const { activityVisible } = activity;
+  // The to-dos list belongs to Chat, and so does the status line's way in to it.
+  const todoControl = {
+    overview: activityOverview,
+    open: activity.shownKind === 'todos',
+    toggle: () => activity.toggleActivity('todos'),
+    loading: eventsLoading,
+  };
   const subagentPane = useSubagentPane({
     panels,
     overview: activityOverview,
@@ -258,10 +265,8 @@ export function JobDetail({
           if (changesMode(presentation, change)) scroll.holdReading();
           setPresentation(change);
         }}
-        hasActivity={hasActivity}
-        activityVisible={activityVisible}
+        activity={activity}
         activityToggleRef={activityToggleRef}
-        toggleActivity={toggleActivity}
         subagentPane={subagentPane}
         run={run}
         stopping={stopping}
@@ -380,12 +385,7 @@ export function JobDetail({
                 steerNow={steerNow}
                 insertGoalCommand={insertGoalCommand}
                 onReload={onReload}
-                todo={{
-                  overview: activityOverview,
-                  open: activityVisible,
-                  toggle: toggleActivity,
-                  loading: eventsLoading,
-                }}
+                todo={tab === 'chat' ? todoControl : undefined}
                 view={showingSubagent ? 'subagent' : tab}
                 oneAgent={subagentView.openSubagent !== undefined}
                 commands={commands}
