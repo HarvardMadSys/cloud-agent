@@ -15,6 +15,44 @@ function stored(id: number, jobId: string, turnNo: number, type: string, payload
   };
 }
 
+/** A call and its result, as the host stores them. */
+function call(id: number, name: string, input: object, result: object = {}) {
+  const callId = `toolu_${id}`;
+  return [
+    stored(id, 'stopped', 2, 'tool_use', { id: callId, name, input }),
+    stored(id + 1, 'stopped', 2, 'tool_result', {
+      tool_use_id: callId,
+      is_error: false,
+      content: 'Done.',
+      ...result,
+    }),
+  ];
+}
+
+const edit = (id: number, before: string, after: string) =>
+  call(id, 'Edit', {
+    file_path: '/workspace/wordstats/wordstats.py',
+    old_string: before,
+    new_string: after,
+  });
+
+const LEFT = [
+  stored(1, 'source', 1, 'message', { text: 'The parser is fixed.' }),
+  ...call(
+    2,
+    'Bash',
+    { command: 'sleep 90 && echo warmup-done', run_in_background: true },
+    {
+      structured_output: {
+        backgroundTaskId: 'b1',
+        backgroundOutputPath: '/tmp/claude-11001/-workspace/5d0e/tasks/b1.output',
+      },
+    },
+  ),
+  ...edit(4, 'import re', 'import json'),
+  ...edit(6, 'x = 1', 'count = 1'),
+];
+
 const EVENTS = [
   stored(1, 'source', 1, 'message', { text: 'The parser is fixed.' }),
   stored(2, 'stopped', 2, 'tool_use', { id: 't1', name: 'Bash', input: { command: 'npm test' } }),
@@ -91,6 +129,41 @@ test('a stopped run offers Resume, Retry and a fork from the run before it', asy
   expect(request.headers()['idempotency-key']).toBe('resume:v1:thread-source:stopped');
   await expect(page).toHaveURL(/\/followup-1$/);
 });
+
+for (const width of [1046, 390]) {
+  test(`the card says what a stopped run left, and offers it once, at ${width}px`, async ({
+    page,
+    request,
+  }) => {
+    await configure(request, { threadEvents: { source: LEFT, stopped: LEFT } });
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/stopped');
+    const transcript = page.getByRole('region', { name: 'Task progress' });
+    await expect(transcript).toContainText(
+      '2 edits to wordstats.py are saved. Changes made by commands are not counted.',
+    );
+    const left = transcript.getByRole('region', { name: 'Commands started in the background' });
+    await expect(left).toContainText('sleep 90 && echo warmup-done');
+    await expect(left).toContainText('so it may still be running.');
+    await expect(transcript.getByRole('button', { name: 'View changes' })).toHaveCount(1);
+
+    // The card's actions fit beside each other or wrap; none runs past its edge.
+    const card = (await left.locator('..').boundingBox())!;
+    const buttons = left.locator('..').getByRole('button');
+    for (const box of await Promise.all((await buttons.all()).map((one) => one.boundingBox()))) {
+      expect(box!.x).toBeGreaterThanOrEqual(card.x);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(card.x + card.width);
+    }
+
+    const terminal = transcript.getByRole('button', { name: 'Open terminal' });
+    await expect(terminal).toHaveCount(1);
+    await terminal.click();
+    await expect(page.getByRole('tab', { name: 'Terminal' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+}
 
 test('the command menu keeps the highlighted command in view and the page still', async ({
   page,

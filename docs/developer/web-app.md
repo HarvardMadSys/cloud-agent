@@ -1136,7 +1136,9 @@ last turn's actions, once it settles, are on the left, always in this order:
 **View changes**, **Download workspace**, **Open PR**, **Review**, **Watch
 PR and merge** and **View execution**. A card that says why
 a turn stopped or failed, or that a first pull request is ready, sits above
-the row and holds no actions except the sign-in a failed turn offers.
+the row. The card of a turn that stopped or failed has actions of its own,
+**View changes** among them, which the row then leaves out
+([Stopping a run](#stopping-a-run)).
 
 The attempt's own figures are one line: any CPU, memory and network a sampler
 measured, and **Tool call measurements**, which opens a box under the line
@@ -1234,9 +1236,20 @@ files cannot be sent again. Fork from run N forks at the last earlier run a
 fork can start from and asks in the same dialog as Fork from here. It is shown
 and unavailable where that run's Fork from here is, with the same reason, as
 the next section describes. A failure that another message would meet again,
-such as a repository that is too large, offers none of these. When the run
-changed files, the card says that View changes shows the whole workspace and
-not only this run's changes.
+such as a repository that is too large, offers none of these. When the
+workspace has changes, the card has **View changes** and says that it shows
+the whole workspace and not only this run's changes.
+
+The card also says what the run left, only from its recorded events: how many
+of the agent's edit and write calls succeeded and in which files, such as **2
+edits to wordstats.py are saved.** It names three files and counts the rest. A
+change made by a command is in no record, so the card says those are not
+counted. An agent whose edits are not recorded as edit or write calls, such as
+Codex, gets no such line. Neither does a task whose session is lost, since its
+workspace may be gone, nor a run with a later one, which may have changed the
+files again. Commands left in the background are listed in the same card, as
+[Commands left in the background](#commands-left-in-the-background) describes.
+The card says nothing of what the run did not do, which no record holds.
 
 In the message box, `/stop`, `/retry`, `/fork`, `/model`, `/diff` and `/export`
 stop the run, send the newest run's message again by Retry's rules, fork the
@@ -1248,7 +1261,8 @@ reason changes or the owner types.
 
 Sources: [`useJobRunActions.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobRunActions.ts),
 [`escapeStopsRun.ts`](../../apps/frontend/src/components/features/agents/job-detail/escapeStopsRun.ts),
-[`runRecovery.ts`](../../apps/frontend/src/components/features/agents/job-detail/runRecovery.ts)
+[`runRecovery.ts`](../../apps/frontend/src/components/features/agents/job-detail/runRecovery.ts),
+[`savedEdits.ts`](../../apps/frontend/src/components/features/agents/job-detail/savedEdits.ts)
 and [`useJobCommandActions.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobCommandActions.ts).
 
 ### Forking a task
@@ -1505,6 +1519,8 @@ with no end recorded, a note under it lists them: each command, the file its
 output goes to when the runtime named one, and **Open terminal**, which opens
 the chat's Terminal tab. The note says a command started and may still be
 running, never that it runs, because the platform does not watch the process.
+For a run that stopped or failed, the list is a part of its card, and **Open
+terminal** is one of the card's actions.
 
 Only Claude Code records enough to tell. A `Bash` call that runs in the
 background, because the agent asked (`run_in_background`) or because its

@@ -150,6 +150,11 @@ export const taskPageEn = english({
   'outcome.retrying': 'Retrying…',
   'outcome.retryFailed': 'Could not send the message again.',
   'outcome.forkFromRun': 'Fork from run {number}',
+  'outcome.editsSaved.one': '{count} edit to {files} is saved.',
+  'outcome.editsSaved.other': '{count} edits to {files} are saved.',
+  'outcome.moreFiles.one': '{count} more file',
+  'outcome.moreFiles.other': '{count} more files',
+  'outcome.editsByCommands': 'Changes made by commands are not counted.',
   'outcome.wholeWorkspace':
     'View changes shows every change in this task’s workspace, not only this run’s.',
   'recovery.busy': 'Wait for the run to finish.',
