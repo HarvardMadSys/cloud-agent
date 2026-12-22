@@ -466,30 +466,41 @@ class ControlPlane:
             timeout=_HEARTBEAT_TIMEOUT_S,
         )
 
-    def report_continuity(self, mode: str, *, context_status: str | None = None) -> None:
-        """Record this attempt's continuity rung. Best-effort observability."""
+    def _post_best_effort(
+        self,
+        path: str,
+        payload: dict[str, Any] | None = None,
+        *,
+        timeout: float | None = None,
+    ) -> Exception | None:
+        """Post an observability write that may not fail the turn.
+
+        Any failure is swallowed and returned, so a caller that wants to say
+        more about it can; a lost lease is still raised, since every later
+        write of the attempt would be refused too.
+        """
         try:
-            body = {"mode": mode}
-            if context_status is not None:
-                body["context_status"] = context_status
-            self._post(f"/v1/agent/worker/jobs/{self.job_id}/continuity", body)
+            self._post(path, payload, timeout=timeout)
         except LeaseLost:
             raise
-        except Exception:
-            pass
+        except Exception as exc:
+            return exc
+        return None
+
+    def report_continuity(self, mode: str, *, context_status: str | None = None) -> None:
+        """Record this attempt's continuity rung. Best-effort observability."""
+        body = {"mode": mode}
+        if context_status is not None:
+            body["context_status"] = context_status
+        self._post_best_effort(f"/v1/agent/worker/jobs/{self.job_id}/continuity", body)
 
     def report_question_change(self, job_id: str) -> None:
         """Wake the owner's question reader; polling recovers a dropped hint."""
-        try:
-            self._post(
-                f"/v1/agent/worker/jobs/{job_id}/questions:changed",
-                {},
-                timeout=_QUESTION_HINT_TIMEOUT_S,
-            )
-        except LeaseLost:
-            raise
-        except Exception:
-            pass
+        self._post_best_effort(
+            f"/v1/agent/worker/jobs/{job_id}/questions:changed",
+            {},
+            timeout=_QUESTION_HINT_TIMEOUT_S,
+        )
 
     def report_environment_snapshot(
         self, *, snapshot_id: str | None, outcome: str, base_sha: str | None
@@ -499,27 +510,17 @@ class ControlPlane:
         A snapshot only saves time, so neither its accounting nor the build a
         missing one queues may fail the turn.
         """
-        try:
-            self._post(
-                f"/v1/agent/worker/jobs/{self.job_id}/environment-snapshot",
-                {"snapshot_id": snapshot_id, "outcome": outcome, "base_sha": base_sha},
-            )
-        except LeaseLost:
-            raise
-        except Exception:
-            pass
+        self._post_best_effort(
+            f"/v1/agent/worker/jobs/{self.job_id}/environment-snapshot",
+            {"snapshot_id": snapshot_id, "outcome": outcome, "base_sha": base_sha},
+        )
 
     def report_context_status(self, context_status: str) -> None:
         """Record NEW/LIVE/RESTORED/LOST without inventing a continuity rung."""
-        try:
-            self._post(
-                f"/v1/agent/worker/jobs/{self.job_id}/continuity",
-                {"context_status": context_status},
-            )
-        except LeaseLost:
-            raise
-        except Exception:
-            pass
+        self._post_best_effort(
+            f"/v1/agent/worker/jobs/{self.job_id}/continuity",
+            {"context_status": context_status},
+        )
 
     def report_resources(self, rollup: dict[str, Any]) -> None:
         """Report one closed attempt's resource and timing telemetry. Best-effort.
@@ -530,17 +531,13 @@ class ControlPlane:
         refuses an unknown field, so a report that drifted from it loses the
         attempt's resource row, and the log says which field.
         """
-        try:
-            self._post(f"/v1/agent/worker/jobs/{self.job_id}/resources", rollup)
-        except LeaseLost:
-            raise
-        except Exception as exc:
-            _log_control_failure("report_resources", self.job_id, exc)
-            refused = _first_refusal(exc)
-            if refused is not None:
-                logger.warning(
-                    "agent_resources_refused job_id=%s first_error=%s", self.job_id, refused
-                )
+        exc = self._post_best_effort(f"/v1/agent/worker/jobs/{self.job_id}/resources", rollup)
+        if exc is None:
+            return
+        _log_control_failure("report_resources", self.job_id, exc)
+        refused = _first_refusal(exc)
+        if refused is not None:
+            logger.warning("agent_resources_refused job_id=%s first_error=%s", self.job_id, refused)
 
     def report_turn_resources(self, payload: dict[str, Any]) -> None:
         """Report one cumulative whole-turn member execution snapshot.
@@ -557,12 +554,7 @@ class ControlPlane:
         transport error is superseded by the next one: retrying would upload
         a stale picture while the current one is already being assembled.
         """
-        try:
-            self._post(f"/v1/agent/worker/jobs/{self.job_id}/turn-resources", payload)
-        except LeaseLost:
-            raise
-        except Exception:
-            pass
+        self._post_best_effort(f"/v1/agent/worker/jobs/{self.job_id}/turn-resources", payload)
 
     def reserve_chat_sandbox(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Reserve immutable thread/container identity under this attempt fence."""
