@@ -148,28 +148,18 @@ def _message_refused(result: dict[str, Any]) -> HTTPException | Refused:
     if error == "client_request_conflict":
         return idempotency_conflict()
     if error == "conversation_changed":
-        return HTTPException(
-            status_code=409,
-            detail={
-                "error": {
-                    "type": "conversation_changed",
-                    "message": (
-                        "A chat sharing this workspace changed or is still busy. Wait for "
-                        "all chats' messages to finish, then refresh and try again."
-                    ),
-                }
-            },
+        return typed_error(
+            409,
+            "conversation_changed",
+            "A chat sharing this workspace changed or is still busy. Wait for "
+            "all chats' messages to finish, then refresh and try again.",
         )
     if error == "attachments_unavailable":
-        return HTTPException(
-            status_code=400,
-            detail={
-                "error": {
-                    "type": "invalid_attachment_selection",
-                    "message": result.get("message")
-                    or "One or more uploads are no longer available. Attach them again.",
-                }
-            },
+        return typed_error(
+            400,
+            "invalid_attachment_selection",
+            result.get("message")
+            or "One or more uploads are no longer available. Attach them again.",
         )
     current = result.get("current")
     if error == "revision_conflict":
@@ -209,14 +199,8 @@ async def _owned_latest_turn(
 
 def _question_unreachable() -> HTTPException:
     """Keep a transport failure distinct from an agent with no questions."""
-    return HTTPException(
-        status_code=503,
-        detail={
-            "error": {
-                "type": "question_unreachable",
-                "message": "Could not reach the agent's questions. Try again.",
-            }
-        },
+    return typed_error(
+        503, "question_unreachable", "Could not reach the agent's questions. Try again."
     )
 
 
@@ -247,14 +231,8 @@ async def get_thread_questions(
             {"job_id": result.job_id, "attempt_id": attempt_id, "questions": pending["questions"]}
         )
     except (KeyError, TypeError, ValidationError) as exc:
-        raise HTTPException(
-            status_code=502,
-            detail={
-                "error": {
-                    "type": "invalid_question_response",
-                    "message": "The agent returned an invalid question. Try again.",
-                }
-            },
+        raise typed_error(
+            502, "invalid_question_response", "The agent returned an invalid question. Try again."
         ) from exc
 
 
@@ -274,14 +252,10 @@ async def answer_thread_question(
         or str(latest["id"]) != body.job_id
         or latest.get("current_attempt_id") != body.attempt_id
     ):
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": {
-                    "type": "question_expired",
-                    "message": "This question's turn has ended or changed. Refresh the questions.",
-                }
-            },
+        raise typed_error(
+            409,
+            "question_expired",
+            "This question's turn has ended or changed. Refresh the questions.",
         )
     sandbox_manager = await sandbox_manager_for_attempt(job_store.host_pool, body.attempt_id)
     if sandbox_manager is None:
@@ -676,37 +650,24 @@ def _send_now_refused(result: dict[str, Any]) -> HTTPException | Refused:
     """The owner-facing refusal for a message that cannot be sent into the turn now."""
     error = result.get("error")
     if error == "not_running":
-        return HTTPException(
-            status_code=409,
-            detail={
-                "error": {
-                    "type": "not_running",
-                    "message": "The turn has not started, or is stopping; the message "
-                    "stays in line and goes when it can.",
-                }
-            },
+        return typed_error(
+            409,
+            "not_running",
+            "The turn has not started, or is stopping; the message "
+            "stays in line and goes when it can.",
         )
     if error == "model_mismatch":
-        return HTTPException(
-            status_code=409,
-            detail={
-                "error": {
-                    "type": "send_now_model_mismatch",
-                    "message": "This message chose a different model or source than the "
-                    "running turn; it stays in line and runs as its own turn on that choice.",
-                }
-            },
+        return typed_error(
+            409,
+            "send_now_model_mismatch",
+            "This message chose a different model or source than the "
+            "running turn; it stays in line and runs as its own turn on that choice.",
         )
     if error == "has_attachments":
-        return HTTPException(
-            status_code=409,
-            detail={
-                "error": {
-                    "type": "send_now_has_attachments",
-                    "message": "A message with uploads starts a turn of its own; it "
-                    "cannot join the running one.",
-                }
-            },
+        return typed_error(
+            409,
+            "send_now_has_attachments",
+            "A message with uploads starts a turn of its own; it cannot join the running one.",
         )
     if error == "not_editable":
         current = result.get("current") or {}
@@ -727,15 +688,11 @@ def _send_now_refused(result: dict[str, Any]) -> HTTPException | Refused:
 
 
 def _mid_turn_input_unsupported() -> HTTPException:
-    return HTTPException(
-        status_code=409,
-        detail={
-            "error": {
-                "type": "mid_turn_input_unsupported",
-                "message": "This conversation's turn cannot take a message while it "
-                "runs; the message stays in line and goes when the turn ends.",
-            }
-        },
+    return typed_error(
+        409,
+        "mid_turn_input_unsupported",
+        "This conversation's turn cannot take a message while it "
+        "runs; the message stays in line and goes when the turn ends.",
     )
 
 

@@ -8,16 +8,19 @@ has no retained workspace yet.
 They lived in `api/_workspace_access.py`, and moved here when
 `application/session_fork.py` used them. That flow now hands the host's failure
 back as `ForkHostFailed` and the Fork route maps it here, so only the API
-imports this module; it imports only FastAPI and the sandbox manager client.
+imports this module; it imports only `api.errors`, FastAPI and the sandbox
+manager client.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from fastapi import HTTPException
+from cloud_agent.api.errors import typed_error
 
 if TYPE_CHECKING:
+    from fastapi import HTTPException
+
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 
 
@@ -32,10 +35,7 @@ def _sandbox_manager_http_error(exc: SandboxManagerError) -> HTTPException:
         else 503
     )
     message = "This chat has no retained workspace." if missing_workspace else exc.message
-    return HTTPException(
-        status_code=status,
-        detail={"error": {"type": "workspace_unavailable", "message": message}},
-    )
+    return typed_error(status, "workspace_unavailable", message)
 
 
 def _workspace_not_materialized(exc: SandboxManagerError) -> bool:
