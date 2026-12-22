@@ -474,7 +474,8 @@ export default function ComputeResourcePanel({
               ? 'Disconnect server'
               : 'Release cloud resource'
           }
-          summaryClassName="text-sm font-medium text-status-error"
+          danger
+          summaryClassName="text-sm font-medium"
         >
           <div className="mt-3 space-y-3">
             <p className="text-sm leading-6 text-secondary">

@@ -5,7 +5,7 @@ import { Disclosing, glideDisclosure } from './Disclosing';
 import { DISCLOSURE_SUMMARY, DisclosureChevron } from './DisclosureChevron';
 
 /** A line of words that opens something under it. */
-const LINE = 'w-fit rounded hover:text-foreground';
+const LINE = 'w-fit rounded';
 /** The whole width of a bordered box or of a group's row. */
 const ROW =
   'rounded-[inherit] px-3 py-2 focus-visible:-outline-offset-2 hover:bg-surface-hover transition-colors';
@@ -24,6 +24,7 @@ export function Disclosure({
   onOpenChange,
   held = false,
   row = false,
+  danger = false,
   chevron = 'start',
   className = '',
   summaryClassName = '',
@@ -38,12 +39,15 @@ export function Disclosure({
   held?: boolean;
   /** The summary is a full-width row rather than a line of words. */
   row?: boolean;
+  /** What it opens does something destructive: its words are red, under the pointer too. */
+  danger?: boolean;
   chevron?: 'start' | 'end';
   className?: string;
   summaryClassName?: string;
   bodyClassName?: string;
   children: ReactNode;
 } & { [mark: `data-${string}`]: string | undefined }) {
+  const ink = danger ? 'text-status-error' : row ? '' : 'hover:text-foreground';
   const mark = <DisclosureChevron className="text-muted" />;
   return (
     <Disclosing
@@ -68,7 +72,7 @@ export function Disclosure({
             glideDisclosure(event.currentTarget.parentElement);
           }
         }}
-        className={`ui-focus-ring ${DISCLOSURE_SUMMARY} aria-disabled:cursor-default [@media(pointer:coarse)]:min-h-11 ${row ? ROW : LINE} ${summaryClassName}`}
+        className={`ui-focus-ring ${DISCLOSURE_SUMMARY} aria-disabled:cursor-default [@media(pointer:coarse)]:min-h-11 ${row ? ROW : LINE} ${ink} ${summaryClassName}`}
       >
         {chevron === 'start' ? mark : null}
         {summary}
