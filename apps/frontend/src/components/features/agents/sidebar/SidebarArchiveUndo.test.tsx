@@ -153,7 +153,12 @@ it('offers each of two archives its own Undo, the next row’s menu working at o
   chooseRowAction('Task b', 'Archive task');
   await waitFor(() => expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(2));
 
-  // The newest is first.
+  // The newest is first, and each says which task it is about.
+  const toasts = screen.getAllByRole('status').map((one) => one.textContent);
+  expect(toasts.filter((text) => text?.includes('Undo'))).toEqual([
+    'Task archivedTask bUndo',
+    'Task archivedTask aUndo',
+  ]);
   fireEvent.click(screen.getAllByRole('button', { name: 'Undo' })[1]);
   expect(await screen.findByRole('link', { name: 'Task a' })).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Task b' })).toBeNull();

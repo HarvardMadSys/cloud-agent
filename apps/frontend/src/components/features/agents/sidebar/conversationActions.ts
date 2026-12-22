@@ -144,6 +144,7 @@ export function conversationActions(
   async function undoArchive(
     key: string,
     jobId: string,
+    subject: string,
     returnFocus: () => void,
     keyboard: boolean,
   ) {
@@ -154,16 +155,18 @@ export function conversationActions(
         id: `archived:${key}`,
         kind: 'error',
         message: say(t, failure(cause, 'sessionArchive.restoreFailed')),
+        subject,
         action: {
           label: t('sidebar.retry'),
-          run: (again) => void undoArchive(key, jobId, returnFocus, again),
+          run: (again) => void undoArchive(key, jobId, subject, returnFocus, again),
         },
         takeFocus: keyboard,
         returnFocus,
       });
     }
   }
-  async function archiveConversation(key: string, jobId: string) {
+  /** `subject`, the task's title, tells the notices of two archives in a row apart. */
+  async function archiveConversation(key: string, jobId: string, subject: string) {
     const keyboard = usedKeyboard();
     const returnFocus = focusRowBeside();
     setArchiving(key);
@@ -178,9 +181,10 @@ export function conversationActions(
       showToast({
         id: `archived:${key}`,
         message: t('sidebar.taskArchived'),
+        subject,
         action: {
           label: t('sidebar.undoArchive'),
-          run: (again) => void undoArchive(key, jobId, returnFocus, again),
+          run: (again) => void undoArchive(key, jobId, subject, returnFocus, again),
         },
         takeFocus: keyboard,
         returnFocus,

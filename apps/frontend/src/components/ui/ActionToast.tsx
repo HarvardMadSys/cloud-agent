@@ -11,6 +11,8 @@ export interface ActionToastOptions {
   id: string;
   kind?: 'success' | 'error';
   message: string;
+  /** What it was done to, on a line of its own, cut short where it is long. */
+  subject?: string;
   /** `run` is told whether the button was used from the keyboard. */
   action: { label: string; run: (keyboard: boolean) => void };
   /**
@@ -28,6 +30,7 @@ export interface ActionToastOptions {
 
 function ActionToastBody({
   message,
+  subject,
   label,
   visible,
   takeFocus,
@@ -36,6 +39,7 @@ function ActionToastBody({
   onClose,
 }: {
   message: string;
+  subject?: string;
   label: string;
   /** False once it is leaving: focus moving off it then brings nothing back. */
   visible: boolean;
@@ -58,7 +62,12 @@ function ActionToastBody({
   }, []);
   return (
     <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-      <span>{message}</span>
+      <span className="min-w-0">
+        {message}
+        {subject ? (
+          <span className="block max-w-56 truncate font-normal text-secondary">{subject}</span>
+        ) : null}
+      </span>
       <button
         ref={button}
         type="button"
@@ -88,7 +97,8 @@ function ActionToastBody({
  * once, and not from a toast that is already leaving.
  */
 export function showActionToast(options: ActionToastOptions): void {
-  const { id, kind = 'success', message, action, takeFocus = false, returnFocus } = options;
+  const { id, kind = 'success', message, subject, action } = options;
+  const { takeFocus = false, returnFocus } = options;
   let closed = false;
   const close = (keyboard: boolean) => {
     closed = true;
@@ -101,6 +111,7 @@ export function showActionToast(options: ActionToastOptions): void {
   const body = (shown: Toast) => (
     <ActionToastBody
       message={message}
+      subject={subject}
       label={action.label}
       visible={shown.visible}
       takeFocus={takeFocus}

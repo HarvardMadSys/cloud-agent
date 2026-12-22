@@ -190,7 +190,7 @@ export interface RowActions {
   deleting: string | null;
   /** Pin and Archive buttons are off: rows move under the pointer (`useRowGuard`). */
   held?: boolean;
-  onArchive: (key: string, jobId: string) => void;
+  onArchive: (key: string, jobId: string, title: string) => void;
   onSetPinned: (key: string, jobId: string, pinned: boolean) => void;
   onDelete: (row: SidebarConversation) => void;
 }
@@ -233,7 +233,7 @@ export function TaskRow({
   }, [isActive, inProgress, row, onRead]);
   const activity = activityLabel(row.lastActivityAt, Date.now(), t);
   const pin = () => onSetPinned(key, job.id, !job.pinnedAt);
-  const archive = () => onArchive(key, job.id);
+  const archive = () => onArchive(key, job.id, job.title);
   return (
     <div
       className="group relative"
