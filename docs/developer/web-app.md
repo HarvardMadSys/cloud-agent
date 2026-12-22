@@ -404,6 +404,22 @@ without it or while it reconnects, nothing would drop it, so a read made ahead
 that has already answered is not used and the click reads again
 (`AgentReadScope.prefetch`, `useRowOpening.ts`).
 
+### Opening Trajectory and Context
+
+Neither tab's code is part of the task page's first load. The page loads both
+once it has read the conversation and is idle, or as soon as the reader points
+at the tab or moves focus to it (`viewPreparation.ts`). A tab whose code has
+loaded draws in the update that opens it. A panel whose code is still loading
+draws when the code arrives, and shows its **Loading** line only after 150 ms
+(`lazyPanel.tsx`). Each of the two opens at its top, whatever offset Chat had;
+the Trajectory of a live run then goes to its end.
+
+Pointing at **Context** or moving focus to it also starts the tab's read, and
+an opening within 4 seconds shows that read instead of making its own. A read
+that no opening follows is dropped, and so is one for a task the reader has
+left. Opening Context later, or another way, reads as it opens
+(`threadContextData.tsx`).
+
 ### The header's controls
 
 The header has two rows: the title, the status pill and the task menu above,

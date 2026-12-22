@@ -184,6 +184,35 @@ it('leaves an open workspace on its own tab, which has no Context entry', async 
   expect(getAgentThreadContext).toHaveBeenCalledTimes(1);
 });
 
+it.each([
+  ['points at', (tab: HTMLElement) => fireEvent.pointerEnter(tab)],
+  ['moves focus to', (tab: HTMLElement) => fireEvent.focus(tab)],
+])('reads the context once the reader %s its tab, and shows that read', async (_move, toward) => {
+  render(<JobDetail job={job('job-a', 'thread-a')} />);
+  await screen.findByLabelText('Add a follow-up');
+  expect(getAgentThreadContext).not.toHaveBeenCalled();
+  toward(contextView());
+  expect(getAgentThreadContext).toHaveBeenCalledTimes(1);
+  expect(contextView()).not.toHaveAttribute('aria-current');
+
+  fireEvent.click(contextView());
+  expect(await screen.findAllByText('4.3K')).not.toHaveLength(0);
+  expect(getAgentThreadContext).toHaveBeenCalledTimes(1);
+});
+
+it('reads nothing for the other tabs', async () => {
+  render(<JobDetail job={job('job-a', 'thread-a')} />);
+  await screen.findByLabelText('Add a follow-up');
+  for (const name of ['chat', 'trajectory']) {
+    const tab = within(screen.getByRole('navigation', { name: 'Run views' })).getByRole('button', {
+      name,
+    });
+    fireEvent.pointerEnter(tab);
+    fireEvent.focus(tab);
+  }
+  expect(getAgentThreadContext).not.toHaveBeenCalled();
+});
+
 it('another conversation never shows the previous one’s context', async () => {
   const { rerender } = render(<JobDetail job={job('job-a', 'thread-a')} />);
   const box = await screen.findByLabelText('Add a follow-up');

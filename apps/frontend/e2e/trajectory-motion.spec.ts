@@ -1,6 +1,6 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { taskHeader } from './fixture';
-import { playbackRate } from './motion';
+import { playbackRate, settled } from './motion';
 import { expect, test } from './network-change';
 
 // How the Trajectory and the Context view move when the reader changes them.
@@ -89,6 +89,8 @@ async function openTrajectory(page: Page) {
     .getByRole('button', { name: 'trajectory' })
     .click();
   await expect(page.locator('[data-step-key]').first()).toBeVisible();
+  // The composer folds as the tab opens, which is no movement of the list.
+  await settled(page.locator('body'));
 }
 
 /** Holds every animation of the page where it is, and each that starts at its first frame. */

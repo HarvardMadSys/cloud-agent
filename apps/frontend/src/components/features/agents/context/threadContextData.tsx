@@ -1,8 +1,8 @@
 'use client';
 
 // One conversation's Context view data, read and polled once for the whole page, and only while
-// something shows it. It is kept with its conversation, so one's context never shows under
-// another's title.
+// something shows it or is about to. It is kept with its conversation, so one's context never
+// shows under another's title.
 
 import {
   createContext,
@@ -20,6 +20,11 @@ import { isActiveConversationState, isActiveJobState } from '../conversationJob'
 import type { AgentJob } from '../types';
 
 const CONTEXT_REFRESH_MS = 5_000;
+/**
+ * How long a read made before the view opens stands for the one that opening it makes. Shorter
+ * than the refresh, which counts from that read.
+ */
+const PREPARED_MS = 4_000;
 
 interface Loaded {
   /** The conversation this data belongs to. */
@@ -32,12 +37,19 @@ interface Loaded {
 
 interface Store extends Loaded {
   retry: () => void;
+}
+
+/** Apart from the data, so that what only acts on it is not drawn again with every read. */
+interface Actions {
   /** Count one showing surface while it is mounted. */
   watch: () => () => void;
+  /** Read ahead of an opening. */
+  prepare: () => void;
   open: () => void;
 }
 
 const ThreadContextStore = createContext<Store | null>(null);
+const ThreadContextActions = createContext<Actions | null>(null);
 
 export function ThreadContextProvider({
   job,
@@ -52,10 +64,14 @@ export function ThreadContextProvider({
   const key = job.threadId;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [watchers, setWatchers] = useState(0);
+  /** The conversation a reader is about to open the context of. */
+  const [prepared, setPrepared] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const jobId = useRef(job.id);
   jobId.current = job.id;
-  const watching = watchers > 0;
+  const shown = useRef(false);
+  shown.current = watchers > 0;
+  const watching = watchers > 0 || prepared === key;
   const current = loaded?.key === key ? loaded : null;
 
   const load = useCallback(
@@ -66,6 +82,11 @@ export function ThreadContextProvider({
         setLoaded({ key, view: next, missing: next === null, error: null });
       } catch (cause) {
         if (signal.aborted) return;
+        if (!shown.current) {
+          // No one is waiting for this answer, and the view reads for itself when it opens.
+          setPrepared(null);
+          return;
+        }
         const message = failure(cause, 'context.loadError');
         setLoaded((previous) =>
           previous?.key === key
@@ -85,6 +106,12 @@ export function ThreadContextProvider({
     return () => controller.abort();
   }, [load, watching, attempt, job.state, job.conversationState]);
 
+  useEffect(() => {
+    if (prepared === null) return undefined;
+    const timer = window.setTimeout(() => setPrepared(null), PREPARED_MS);
+    return () => window.clearTimeout(timer);
+  }, [prepared]);
+
   const active =
     isActiveJobState(job.state) ||
     isActiveConversationState(job.conversationState) ||
@@ -103,31 +130,55 @@ export function ThreadContextProvider({
 
   const watch = useCallback(() => {
     setWatchers((count) => count + 1);
-    return () => setWatchers((count) => count - 1);
+    return () => {
+      setWatchers((count) => count - 1);
+      // The next opening reads again.
+      setPrepared(null);
+    };
   }, []);
+  const prepare = useCallback(() => setPrepared(key), [key]);
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
   const store = useMemo<Store>(
     () => ({
       ...(current ?? { key, view: null, missing: false, error: null }),
       retry,
-      watch,
-      open: onOpen,
     }),
-    [key, current, retry, watch, onOpen],
+    [key, current, retry],
   );
-  return <ThreadContextStore.Provider value={store}>{children}</ThreadContextStore.Provider>;
+  const actions = useMemo<Actions>(
+    () => ({ watch, prepare, open: onOpen }),
+    [watch, prepare, onOpen],
+  );
+  return (
+    <ThreadContextActions.Provider value={actions}>
+      <ThreadContextStore.Provider value={store}>{children}</ThreadContextStore.Provider>
+    </ThreadContextActions.Provider>
+  );
 }
 
 /** How the page shows its conversation's context, when it can. */
 export function useOpenThreadContext(): (() => void) | undefined {
-  return useContext(ThreadContextStore)?.open;
+  return useContext(ThreadContextActions)?.open;
+}
+
+/**
+ * Starts the read for a reader who is about to open the view, which then shows it instead of
+ * making its own. Without an opening it is dropped.
+ */
+export function usePrepareThreadContext(): (() => void) | undefined {
+  return useContext(ThreadContextActions)?.prepare;
+}
+
+/** Counts one more surface showing the data while `shown`, whether or not its code is here yet. */
+export function useWatchThreadContext(shown: boolean): void {
+  const watch = useContext(ThreadContextActions)?.watch;
+  useEffect(() => (shown ? watch?.() : undefined), [shown, watch]);
 }
 
 /** The shared data, counted as one more surface showing it. */
 export function useThreadContextData(): Store {
   const store = useContext(ThreadContextStore);
   if (!store) throw new Error('useThreadContextData needs a ThreadContextProvider');
-  const { watch } = store;
-  useEffect(() => watch(), [watch]);
+  useWatchThreadContext(true);
   return store;
 }

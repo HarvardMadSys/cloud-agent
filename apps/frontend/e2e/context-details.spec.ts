@@ -288,7 +288,10 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
       );
     await routeContext(page);
     let reads = 0;
-    await page.route(/\/thread\/context(\?|$)/, (route) => {
+    // The view fades in what comes after it. Its own first request says that it is there.
+    const viewThere = page.waitForRequest(/\/thread\/stats$/);
+    await page.route(/\/thread\/context(\?|$)/, async (route) => {
+      await viewThere;
       reads += 1;
       const view = contextView();
       return route.fulfill({ json: { ...view, latest: { ...view.latest, turn_active: true } } });
