@@ -3,7 +3,7 @@
 // A call that started a subagent, as one row like any other step. Its instructions, what it
 // returned and its own calls open beneath the row.
 
-import { memo, useId, type ReactNode } from 'react';
+import { Fragment, memo, useId, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
 import type { Translator } from '@/lib/i18n/translate';
@@ -13,12 +13,13 @@ import { runClock } from '../../runState';
 import type { ToolUseEvent } from '../../types';
 import { ToolIcon } from '../activityIcons';
 import { subagentReturn, subagentStatus } from '../activityOverview';
+import { OverlaidAnchors } from '../StatusRows';
 import { SubagentSwitch } from '../SubagentSwitch';
 import {
   DelegationReplyDetails,
-  Status,
   ToolActivityDetails,
   activityTitle,
+  statusLabel,
 } from '../ToolActivityDetails';
 import {
   parseToolActivity,
@@ -27,9 +28,18 @@ import {
   type DelegationReply,
   type ToolActivity,
 } from '../toolActivity';
-import { CallOutcomeMark, callDuration, callFailed, toolResultLabel } from '../callOutcome';
+import { callDuration, callFailed, toolResultLabel } from '../callOutcome';
 import { toolSummary } from '../toolSummary';
 import { useRowDisclosure } from './rowDisclosure';
+import { TrajectoryLink } from './StepEvidence';
+import {
+  EVIDENCE_GROUND,
+  EVIDENCE_PLACE,
+  FAILED_INK,
+  RunningDot,
+  STEP_RESULT,
+  StepHeader,
+} from './StepHeader';
 import { StepRow, type StepRowProps } from './StepRow';
 import type { SubagentChatRow } from './types';
 
@@ -119,71 +129,61 @@ function RunningClock({ since }: { since: number }) {
   );
 }
 
-function RowTime({ event, duration }: { event: ToolUseEvent; duration: string | null }) {
+function rowTime(event: ToolUseEvent, duration: string | null): ReactNode {
   const since = event.resultState === 'waiting' ? Date.parse(event.at ?? '') : NaN;
-  if (Number.isFinite(since)) return <RunningClock since={since} />;
-  return <>{duration}</>;
+  return Number.isFinite(since) ? <RunningClock since={since} /> : duration;
 }
 
 function RowMark({ failed, running }: { failed: boolean; running: boolean }) {
-  if (running) {
-    return (
-      <span
-        aria-hidden="true"
-        data-running=""
-        className="h-[9px] w-[9px] justify-self-center rounded-full bg-violet-600 motion-safe:animate-pulse dark:bg-violet-400"
-      />
-    );
-  }
+  if (running) return <RunningDot className="bg-violet-600 dark:bg-violet-400" />;
   return (
     <ToolIcon
       kind="subagent"
-      className={
-        failed
-          ? 'justify-self-center text-status-error'
-          : 'justify-self-center text-violet-600 dark:text-violet-400'
-      }
+      className={failed ? FAILED_INK : 'text-violet-600 dark:text-violet-400'}
     />
   );
 }
 
 /** How the subagent stands: its recorded state, or else how its call ended. */
-function RowOutcome({ row, status }: { row: SubagentChatRow; status?: string }) {
-  const t = useT();
-  const { event } = row.call;
-  if (status) return <Status value={status} />;
-  if (!endedByItself(event) && row.agent?.reply?.state === 'background') {
-    return <span className="shrink-0">{t('subagentStep.background')}</span>;
+function outcomeWords(
+  { call: { event }, agent }: SubagentChatRow,
+  status: string | undefined,
+  t: Translator,
+) {
+  if (status) return statusLabel(t, status);
+  if (!endedByItself(event) && agent?.reply?.state === 'background') {
+    return t('subagentStep.background');
   }
-  // The row's own mark pulses, so the words need no second one.
-  if (event.resultState === 'waiting') {
-    return <span className="shrink-0">{toolResultLabel(event, t)}</span>;
-  }
-  return <CallOutcomeMark event={event} />;
+  return toolResultLabel(event, t);
 }
 
-function RowWords({ row, reading }: { row: SubagentChatRow; reading: SubagentReading }) {
+/** Its type, its calls and how it stands, as one line of words like any other step's result. */
+function RowResult({ row, reading }: { row: SubagentChatRow; reading: SubagentReading }) {
   const t = useT();
-  const { title, agentType, status, failed, reason, running, duration } = reading;
+  const { agentType, status, failed, reason } = reading;
   const count = row.steps.reduce((sum, step) => sum + step.calls.length, 0);
+  const calls = count
+    ? t(count === 1 ? 'subagent.calls.one' : 'subagent.calls.other', { count })
+    : undefined;
+  const ink = failed ? FAILED_INK : undefined;
+  const parts = [
+    { words: agentType },
+    { words: calls },
+    { words: outcomeWords(row, status, t), ink },
+    { words: reason, ink },
+  ].filter(({ words }) => words);
   return (
-    <>
-      <RowMark failed={failed} running={running} />{' '}
-      <span className="truncate font-medium text-foreground">{title}</span>{' '}
-      <span className="col-start-2 row-start-2 flex min-w-0 items-center gap-2 overflow-hidden text-secondary sm:col-start-3 sm:row-start-1">
-        {agentType ? <span className="min-w-0 truncate">{agentType}</span> : null}{' '}
-        {count ? (
-          <span className="shrink-0 tabular-nums">
-            {t(count === 1 ? 'subagent.calls.one' : 'subagent.calls.other', { count })}
-          </span>
-        ) : null}{' '}
-        <RowOutcome row={row} status={status} />{' '}
-        {reason ? <span className="min-w-0 truncate text-status-error">{reason}</span> : null}
-      </span>{' '}
-      <span className="col-start-3 row-start-1 text-[13px] tabular-nums text-muted sm:col-start-4">
-        <RowTime event={row.call.event} duration={duration} />
-      </span>
-    </>
+    <span
+      title={parts.map(({ words }) => words).join(' · ')}
+      className={`${STEP_RESULT} truncate text-muted`}
+    >
+      {parts.map(({ words, ink: own }, index) => (
+        <Fragment key={index}>
+          {index ? <span aria-hidden="true"> · </span> : null}
+          <span className={own}>{words}</span>{' '}
+        </Fragment>
+      ))}
+    </span>
   );
 }
 
@@ -229,9 +229,12 @@ function SubagentEvidence({
   const reply = returnedBy(row);
   return (
     <>
-      <div className="space-y-2 rounded-xl bg-surface-muted px-3.5 py-2.5">
-        {activity ? <ToolActivityDetails activity={activity} /> : null}
-        {reply ? <DelegationReplyDetails reply={reply} showStatus={false} /> : null}
+      <div className={`group/call relative ${EVIDENCE_GROUND}`}>
+        <div className="space-y-2 px-3.5 py-2.5">
+          {activity ? <ToolActivityDetails activity={activity} /> : null}
+          {reply ? <DelegationReplyDetails reply={reply} showStatus={false} /> : null}
+        </div>
+        {onInspectEvent ? <TrajectoryLink onOpen={() => onInspectEvent(event, jobId)} /> : null}
       </div>
       {row.steps.length ? (
         <div
@@ -250,15 +253,6 @@ function SubagentEvidence({
             />
           ))}
         </div>
-      ) : null}
-      {onInspectEvent ? (
-        <button
-          type="button"
-          onClick={() => onInspectEvent(event, jobId)}
-          className="ui-focus-ring ui-press-wide mt-1 inline-flex min-h-8 items-center rounded-md text-[13px] font-medium text-secondary hover:text-foreground [@media(pointer:coarse)]:min-h-11"
-        >
-          {t('step.inTrajectory')}
-        </button>
       ) : null}
     </>
   );
@@ -291,38 +285,30 @@ function SubagentStepView(props: SubagentStepProps) {
   const { title } = reading;
   return (
     <div role="group" aria-label={t('subagent.region', { title })} className="min-w-0">
-      <div
-        data-block-key={row.anchors[0]}
-        className="relative -mx-2.5 flex min-w-0 items-center rounded-lg transition-colors hover:bg-surface-hover"
-      >
-        {overlaidAnchors(row, open).map((anchor) => (
-          <span
-            key={anchor}
-            data-block-key={anchor}
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0"
-          />
-        ))}
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={bodyId}
-          onClick={() => setOpen(!open)}
-          title={`${toolSummary(event)} · ${toolResultLabel(event, t)}`}
-          className="ui-focus-ring ui-press-wide grid min-h-[38px] min-w-0 flex-1 grid-cols-[18px_minmax(0,1fr)_auto] items-center gap-x-2 rounded-lg px-2.5 py-[7px] text-left text-[14.5px] sm:grid-cols-[20px_minmax(0,auto)_minmax(10rem,1fr)_auto] sm:gap-x-2.5 sm:py-0 [@media(pointer:coarse)]:min-h-11"
-        >
-          <RowWords row={row} reading={reading} />
-        </button>
-        <SwitchTarget>
-          <SubagentSwitch event={event} jobId={jobId} compact />
-        </SwitchTarget>
+      <div data-block-key={row.anchors[0]} className="relative min-w-0">
+        <OverlaidAnchors anchors={overlaidAnchors(row, open)} />
+        <StepHeader
+          open={open}
+          controls={bodyId}
+          onToggle={() => setOpen(!open)}
+          tooltip={`${toolSummary(event)} · ${toolResultLabel(event, t)}`}
+          mark={<RowMark failed={reading.failed} running={reading.running} />}
+          title={title}
+          result={<RowResult row={row} reading={reading} />}
+          time={rowTime(event, reading.duration)}
+          actions={
+            <SwitchTarget>
+              <SubagentSwitch event={event} jobId={jobId} compact />
+            </SwitchTarget>
+          }
+        />
       </div>
       <div
         id={bodyId}
         role="group"
         aria-label={t('step.evidence', { title })}
         hidden={!open}
-        className={`mb-3.5 mt-0.5 min-w-0 sm:ml-[30px] ${arrive ? 'ui-arrive' : ''}`}
+        className={`${EVIDENCE_PLACE} ${arrive ? 'ui-arrive' : ''}`}
       >
         {open ? <SubagentEvidence {...props} /> : null}
       </div>

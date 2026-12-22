@@ -118,6 +118,7 @@ export function toolSummary(event: ToolUseEvent): string {
 /** What kind of work a call did, for its chip's icon; it never says how the call ended. */
 export type ToolKind =
   | 'read'
+  | 'file'
   | 'search'
   | 'command'
   | 'edit'

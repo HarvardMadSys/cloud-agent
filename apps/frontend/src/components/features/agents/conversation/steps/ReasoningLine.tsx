@@ -5,6 +5,7 @@ import { memo, useMemo } from 'react';
 import { useT } from '@/components/providers';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { Markdown } from '@/components/ui/Markdown';
+import { OverlaidAnchors } from '../StatusRows';
 import { useRowDisclosure } from './rowDisclosure';
 import type { ReasoningChatRow } from './types';
 
@@ -73,7 +74,7 @@ function ReasoningWithoutText() {
   return (
     <div
       aria-label={t('transcript.reasoningLabel')}
-      className="flex min-h-7 items-center gap-2.5 text-[13px] leading-5 text-reasoning"
+      className="flex min-h-[38px] items-center gap-2.5 text-[14px] leading-5 text-reasoning"
     >
       <span className="flex h-4 w-4 shrink-0 items-center justify-center">
         <ThoughtIcon />
@@ -100,14 +101,7 @@ function ReasoningLineView({ row }: { row: ReasoningChatRow }) {
   const closedWords = preview || t('transcript.reasoning');
   return (
     <div data-block-key={row.anchors[0]} className="relative min-w-0">
-      {row.anchors.slice(1).map((anchor) => (
-        <span
-          key={anchor}
-          data-block-key={anchor}
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0"
-        />
-      ))}
+      <OverlaidAnchors anchors={row.anchors.slice(1)} />
       {blocks.length ? (
         <details
           open={open}
@@ -127,7 +121,7 @@ function ReasoningLineView({ row }: { row: ReasoningChatRow }) {
                 ? t('transcript.reasoningLabel')
                 : t('reasoning.open', { line: preview })
             }
-            className="ui-focus-ring ui-press-wide flex min-h-7 w-fit max-w-full cursor-pointer list-none items-center gap-2.5 rounded-md text-[13px] leading-5 text-reasoning hover:text-reasoning-strong [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:min-h-11"
+            className="ui-focus-ring ui-press-wide flex min-h-[38px] w-fit max-w-full cursor-pointer list-none items-center gap-2.5 rounded-md text-[14px] leading-5 text-reasoning hover:text-reasoning-strong [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:min-h-11"
           >
             <span className="flex h-4 w-4 shrink-0 items-center justify-center">
               <DisclosureChevron />

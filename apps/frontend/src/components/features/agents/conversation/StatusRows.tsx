@@ -33,7 +33,7 @@ const FIRST_RUN_CAPTIONS: Partial<Record<string, TranslationKey>> = {
 };
 
 /** A line laid out as a step's row is (`steps/StepRow.tsx`), its mark in the same column. */
-const ROW = 'flex min-h-9 items-center gap-2.5 py-1 text-[14px] leading-5 text-secondary';
+const ROW = 'flex min-h-[38px] items-center gap-2.5 py-1.5 text-[14px] leading-5 text-secondary';
 
 /**
  * A tick for a milestone, a cross for one that needs attention, a turning ring for one under way,
@@ -58,7 +58,7 @@ function StatusMark({ mark }: { mark: 'done' | 'attention' | 'working' | 'note' 
         fill="none"
         viewBox="0 0 24 24"
         stroke="currentColor"
-        strokeWidth={2.5}
+        strokeWidth={2}
       >
         {mark === 'working' ? (
           <path strokeLinecap="round" d="M12 4a8 8 0 0 1 8 8" />

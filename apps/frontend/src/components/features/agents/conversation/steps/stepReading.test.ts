@@ -289,7 +289,7 @@ describe('files', () => {
     expect(read(write, { ...done, structured_output: { type: 'create' } })).toMatchObject({
       title: 'Create n.md',
       result: '+2',
-      icon: 'edit',
+      icon: 'file',
     });
     expect(read(write, { ...done, structured_output: { type: 'update' } }).title).toBe(
       'Write n.md',
@@ -316,7 +316,7 @@ describe('files', () => {
     expect(patch('*** Begin Patch\n*** Add File: src/n.ts\n+a\n+b\n*** End Patch')).toMatchObject({
       title: 'Create n.ts',
       result: '+2',
-      icon: 'edit',
+      icon: 'file',
     });
     expect(
       patch(

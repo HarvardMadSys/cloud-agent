@@ -153,6 +153,12 @@ function iconOf(event: ToolUseEvent): ToolKind {
   return event.nativeKind ? (NATIVE_ICONS.get(event.nativeKind) ?? 'other') : toolKind(event);
 }
 
+/** A call that makes a whole file is marked by the file, and one that changes a part by a pen. */
+function rowIcon(shape: CallShape, icon: ToolKind): ToolKind {
+  const makes = 'verb' in shape && (shape.verb === 'create' || shape.verb === 'write');
+  return makes ? 'file' : icon;
+}
+
 function fileName(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 }
@@ -384,7 +390,7 @@ function readCall(event: ToolUseEvent, t: Translator): StepReading {
     ...(result ? { result: oneLine(result, RESULT_CHARS) } : {}),
     failed: callFailed(event),
     running: isRunning(event),
-    icon,
+    icon: rowIcon(shape, icon),
     summary: toolSummary(event),
     ...(event.durationMs === undefined ? {} : { durationMs: event.durationMs }),
   };

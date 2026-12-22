@@ -217,7 +217,7 @@ describe('the live stretch', () => {
         .className.split(' ')
         .filter((name) => /min-h|leading/.test(name));
     const live = heights();
-    expect(live).toContain('min-h-7');
+    expect(live).toContain('min-h-11');
     rerender(draw({ stretch: stretch(1) }));
     expect(heights()).toEqual(live);
   });

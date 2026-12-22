@@ -245,9 +245,9 @@ describe("a Claude Code subagent's row", () => {
 
     expect(within(toggle()).getByText('Failed')).toBeVisible();
     expect(within(toggle()).getByText('Agent type code-reviewer is not available.')).toHaveClass(
-      'text-status-error',
+      'text-rose-700',
     );
-    expect(icon()!.getAttribute('class')).toContain('text-status-error');
+    expect(icon()!.getAttribute('class')).toContain('text-rose-700');
     fireEvent.click(toggle());
     expect(screen.getByRole('region', { name: 'Subagent reply' })).toHaveTextContent(
       'Use another.',
@@ -266,7 +266,7 @@ describe("a Claude Code subagent's row", () => {
 
       expect(within(toggle()).getByText(words)).toBeVisible();
       expect(within(toggle()).queryByText('Completed')).not.toBeInTheDocument();
-      expect(toggle().querySelector('.text-status-error')).toBeNull();
+      expect(toggle().querySelector('.text-rose-700')).toBeNull();
     },
   );
 
@@ -386,7 +386,7 @@ describe("a Codex subagent's row", () => {
     draw(recorded(waited({ status: 'errored', message: 'Out of context.' })));
 
     expect(within(toggle()).getByText('Errored')).toBeVisible();
-    expect(within(toggle()).getByText('Out of context.')).toHaveClass('text-status-error');
+    expect(within(toggle()).getByText('Out of context.')).toHaveClass('text-rose-700');
   });
 
   it('says a state recorded as running without claiming to follow it', () => {
@@ -454,6 +454,6 @@ describe("an OpenCode subagent's row", () => {
     );
 
     expect(within(toggle()).getByText('Failed')).toBeVisible();
-    expect(within(toggle()).getByText('The model refused.')).toHaveClass('text-status-error');
+    expect(within(toggle()).getByText('The model refused.')).toHaveClass('text-rose-700');
   });
 });

@@ -195,8 +195,9 @@ export function LiveAgentStatus({
   return (
     <div
       data-glide-row=""
-      className={`text-[13px] leading-5 text-gray-600 dark:text-gray-300 ${
-        inline ? 'py-2' : 'mb-2 px-2'
+      // In Chat it is a step's row (`steps/StepHeader.tsx`), whose place the running call's takes.
+      className={`leading-5 text-gray-600 dark:text-gray-300 ${
+        inline ? 'py-[9px] text-[14px]' : 'mb-2 px-2 text-[13px]'
       }`}
     >
       <div className="flex items-start gap-2.5">

@@ -8,6 +8,7 @@ import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import type { Translator } from '@/lib/i18n/translate';
 import { drawsSame } from '../drawsSame';
 import { ActivityTimer, type LiveStatus } from '../LiveAgentStatus';
+import { OverlaidAnchors } from '../StatusRows';
 import { useChanged } from '../useArrivals';
 import { useRowDisclosure, type RowDisclosure } from './rowDisclosure';
 import { readStep } from './stepReading';
@@ -24,7 +25,7 @@ export interface WorkStretchProps {
 }
 
 const LINE =
-  'inline-flex min-h-7 min-w-0 items-center gap-2.5 text-left text-[13px] leading-5 text-secondary [@media(pointer:coarse)]:min-h-11';
+  'inline-flex min-h-11 min-w-0 items-center gap-2.5 text-left text-[14px] leading-5 text-muted';
 
 function stepsSaid(steps: number, t: Translator): string {
   return t(steps === 1 ? 'stretch.steps.one' : 'stretch.steps.other', { count: steps });
@@ -134,16 +135,9 @@ function StretchLineView({
       <div
         // Open, its rows carry their own anchors, and the line is only followed as it moves.
         {...(open ? { 'data-glide-row': '' } : { 'data-block-key': anchors[0] })}
-        className="relative my-1 flex min-w-0 items-center gap-1.5 text-[13px] leading-5 text-secondary"
+        className="relative flex min-w-0 items-center gap-1.5 text-[14px] leading-5 text-muted"
       >
-        {(open ? [] : anchors.slice(1)).map((anchor) => (
-          <span
-            key={anchor}
-            data-block-key={anchor}
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0"
-          />
-        ))}
+        {open ? null : <OverlaidAnchors anchors={anchors.slice(1)} />}
         {anchors.length ? (
           <button
             type="button"

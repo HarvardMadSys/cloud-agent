@@ -131,7 +131,10 @@ export function AssistantMessage({
   return (
     <div
       data-block-key={blockKey}
-      className={`group relative text-gray-800 dark:text-gray-200 ${interim ? 'py-2' : 'py-3'}`}
+      className={`group relative text-gray-800 dark:text-gray-200 ${
+        // Nearer to the steps it leads to than to those before it.
+        interim ? 'mb-1.5 mt-4' : 'mt-4 pb-3'
+      }`}
     >
       <ReplyText text={text} streaming={streaming} />
       {footer ? (

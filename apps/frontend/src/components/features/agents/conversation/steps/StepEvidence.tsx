@@ -20,7 +20,7 @@ import {
   recordedExitCode,
   type ToolCallReading,
 } from '../toolCallReading';
-import { ExitCodeBadge, InlineDiff } from '../ToolCallReadingView';
+import { InlineDiff } from '../ToolCallReadingView';
 import { shellCommand } from '../toolSummary';
 import { callOutput, statedExitCode, storedOutputNote } from './outputReading';
 import { useRowDisclosure } from './rowDisclosure';
@@ -35,10 +35,34 @@ import {
 type Reading<K extends ToolCallReading['kind']> = Extract<ToolCallReading, { kind: K }>;
 
 const TEXT_BUTTON =
-  'ui-focus-ring inline-flex min-h-7 items-center rounded font-sans text-[12px] font-medium text-secondary transition-colors hover:text-foreground [@media(pointer:coarse)]:min-h-11';
+  'ui-focus-ring inline-flex min-h-7 items-center rounded font-sans text-[12px] font-medium text-muted transition-colors hover:text-foreground [@media(pointer:coarse)]:min-h-11';
+/**
+ * Over the block's last line, so it is drawn while the pointer or the focus is on the block. A
+ * touch screen always draws it: beside the last fold's toggle, or else on a line of its own.
+ */
+const TRAJECTORY_PLACE =
+  'absolute bottom-1 right-2 bg-surface-muted px-1.5 opacity-0 transition-opacity focus-visible:opacity-100 group-hover/call:opacity-100 dark:bg-surface-raised [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:static [@media(pointer:coarse)]:-mt-2 [@media(pointer:coarse)]:ml-2 [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:group-has-[[data-fold]:last-child]/call:absolute [@media(pointer:coarse)]:group-has-[[data-fold]:last-child]/call:bottom-0 [@media(pointer:coarse)]:group-has-[[data-fold]:last-child]/call:m-0';
+
+/** Opens the call in Trajectory, from the corner of its evidence. */
+export function TrajectoryLink({ name, onOpen }: { name?: string; onOpen: () => void }) {
+  const t = useT();
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={name && t('step.inTrajectoryOf', { title: name })}
+      className={`${TEXT_BUTTON} ${TRAJECTORY_PLACE}`}
+    >
+      {t('step.inTrajectory')}
+    </button>
+  );
+}
+
+/** Lines of evidence follow each other closely, with room at the block's ends and over a fold. */
+const LINES = 'px-3.5 pb-1 pt-0.5 first:pt-2.5 last:pb-2.5 has-[+[data-fold]]:pb-2.5';
 
 function Note({ children }: { children: ReactNode }) {
-  return <p className="px-3.5 py-2 text-[12px] text-secondary">{children}</p>;
+  return <p className={`text-[12px] text-muted ${LINES}`}>{children}</p>;
 }
 
 function FoldToggle({
@@ -55,7 +79,7 @@ function FoldToggle({
 }) {
   const t = useT();
   return (
-    <div className="px-3.5">
+    <div data-fold="" className="border-border px-3.5 last:border-t last:py-0.5">
       <button
         type="button"
         aria-expanded={open}
@@ -81,7 +105,8 @@ function FoldedText({
   fromEnd = false,
   whole = true,
   prompt = false,
-  tone = 'text-secondary',
+  tone = 'text-muted',
+  children,
 }: {
   text: string;
   limit: number;
@@ -95,6 +120,8 @@ function FoldedText({
   /** Draws a `$` before the text. */
   prompt?: boolean;
   tone?: string;
+  /** Said of the text, before the toggle. */
+  children?: ReactNode;
 }) {
   const t = useT();
   const id = useId();
@@ -102,23 +129,15 @@ function FoldedText({
   const lines = useMemo(() => lastLines(text, Infinity).lines, [text]);
   const foldable = folds(lines.length, limit);
   const shown = open || !foldable ? lines : fromEnd ? lines.slice(-limit) : lines.slice(0, limit);
-  const toggle = foldable ? (
-    <FoldToggle open={open} controls={id} onToggle={setOpen}>
-      {fromEnd
-        ? t('step.showEarlier', { count: lines.length - limit })
-        : t(whole ? 'step.showAllLines' : 'step.showStoredLines', { count: lines.length })}
-    </FoldToggle>
-  ) : null;
   return (
     <>
-      {fromEnd ? toggle : null}
       <pre
         id={id}
         role="group"
         aria-label={label}
         // Only a text opened in full is long enough to scroll.
         tabIndex={foldable && open ? 0 : undefined}
-        className={`ui-focus-ring max-h-[28rem] overflow-auto whitespace-pre-wrap px-3.5 py-2 font-mono text-[12px] leading-relaxed [overflow-wrap:anywhere] ${tone}`}
+        className={`ui-focus-ring max-h-[28rem] overflow-auto whitespace-pre-wrap font-mono text-[12px] leading-relaxed [overflow-wrap:anywhere] ${LINES} ${tone}`}
       >
         {prompt ? (
           <span aria-hidden="true" className="select-none text-muted">
@@ -127,7 +146,14 @@ function FoldedText({
         ) : null}
         {shown.join('\n')}
       </pre>
-      {fromEnd ? null : toggle}
+      {children}
+      {foldable ? (
+        <FoldToggle open={open} controls={id} onToggle={setOpen}>
+          {fromEnd
+            ? t('step.showEarlier', { count: lines.length - limit })
+            : t(whole ? 'step.showAllLines' : 'step.showStoredLines', { count: lines.length })}
+        </FoldToggle>
+      ) : null}
     </>
   );
 }
@@ -184,31 +210,39 @@ function StepResult({
       </Note>
     );
   }
-  return (
+  const about = (
     <>
-      {text.trim() ? (
-        <FoldedText
-          text={text}
-          limit={callFailed(event) ? FAILED_OUTPUT_LINES : OUTPUT_LINES}
-          label={t('transcript.result')}
-          foldKey={`${foldKey}:result`}
-          fromEnd={fromEnd && whole}
-          whole={whole}
-        />
-      ) : (
-        <Note>{t('transcript.noOutputText')}</Note>
-      )}
       {whole ? null : (
-        <p role="note" className="px-3.5 pb-2 text-[12px] text-amber-700 dark:text-amber-300">
+        <p role="note" className={`text-[12px] text-amber-700 dark:text-amber-300 ${LINES}`}>
           {t('step.outputCut')}
         </p>
       )}
       {exitCode === null ? null : (
-        <p className="px-3.5 pb-2">
-          <ExitCodeBadge code={exitCode} />
+        <p className={`font-mono text-[12px] text-muted ${LINES}`}>
+          {t('toolCall.exitCode', { code: exitCode })}
         </p>
       )}
     </>
+  );
+  if (!text.trim()) {
+    return (
+      <>
+        <Note>{t('transcript.noOutputText')}</Note>
+        {about}
+      </>
+    );
+  }
+  return (
+    <FoldedText
+      text={text}
+      limit={callFailed(event) ? FAILED_OUTPUT_LINES : OUTPUT_LINES}
+      label={t('transcript.result')}
+      foldKey={`${foldKey}:result`}
+      fromEnd={fromEnd && whole}
+      whole={whole}
+    >
+      {about}
+    </FoldedText>
   );
 }
 
@@ -271,12 +305,12 @@ function ReadEvidence({ event, foldKey, reading }: CallProps & { reading: Readin
   const t = useT();
   return (
     <>
-      <p className="flex flex-wrap items-baseline gap-x-2 px-3.5 pt-2 text-[12px]">
+      <p className={`flex flex-wrap items-baseline gap-x-2 text-[12px] ${LINES}`}>
         <span className="min-w-0 font-mono text-foreground [overflow-wrap:anywhere]">
           {reading.path}
         </span>
         {reading.lines ? (
-          <span className="text-secondary">{lineRangeText(t, reading.lines)}</span>
+          <span className="text-muted">{lineRangeText(t, reading.lines)}</span>
         ) : null}
       </p>
       <StepResult event={event} foldKey={foldKey} />
@@ -348,26 +382,18 @@ function CallEvidence({
   jobId: string;
   onInspectEvent?: InspectEvent;
 }) {
-  const t = useT();
   return (
-    <>
+    <div className="group/call relative">
       {heading ? (
-        <p className="px-3.5 pt-2 text-[12px] font-medium text-secondary">{heading}</p>
+        <p className="px-3.5 pt-2.5 text-[12px] font-medium text-secondary">{heading}</p>
       ) : null}
-      <CallBody event={event} foldKey={blockKey} />
+      <div>
+        <CallBody event={event} foldKey={blockKey} />
+      </div>
       {onInspectEvent ? (
-        <div className="px-3.5 pb-1">
-          <button
-            type="button"
-            onClick={() => onInspectEvent(event, jobId)}
-            aria-label={t('step.inTrajectoryOf', { title: name })}
-            className={TEXT_BUTTON}
-          >
-            {t('step.inTrajectory')}
-          </button>
-        </div>
+        <TrajectoryLink name={name} onOpen={() => onInspectEvent(event, jobId)} />
       ) : null}
-    </>
+    </div>
   );
 }
 
@@ -400,19 +426,19 @@ function StepEvidenceView({ calls, rowKey, title, jobId, onInspectEvent }: StepE
         {numbered
           .filter(({ first }) => open || first)
           .map(({ call, heading }) => (
-            <div key={call.blockKey}>
-              <CallEvidence name={heading} {...{ call, heading, jobId, onInspectEvent }} />
-            </div>
+            <CallEvidence
+              key={call.blockKey}
+              name={heading}
+              {...{ call, heading, jobId, onInspectEvent }}
+            />
           ))}
       </div>
       {others ? (
-        <div className="border-t border-border py-1">
-          <FoldToggle open={open} controls={id} onToggle={setOpen}>
-            {t(others === 1 ? 'step.showOtherEdits.one' : 'step.showOtherEdits.other', {
-              count: others,
-            })}
-          </FoldToggle>
-        </div>
+        <FoldToggle open={open} controls={id} onToggle={setOpen}>
+          {t(others === 1 ? 'step.showOtherEdits.one' : 'step.showOtherEdits.other', {
+            count: others,
+          })}
+        </FoldToggle>
       ) : null}
     </>
   );
