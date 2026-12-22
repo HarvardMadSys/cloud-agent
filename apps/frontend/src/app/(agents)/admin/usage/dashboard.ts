@@ -101,14 +101,14 @@ export function dayRange(firstDay: string, lastDay: string): string {
 }
 
 /**
- * How a tooltip names the UTC days a cost is compared with:
- * `previous 8 UTC days, Aug 26 – Sep 2`. The relay records cost by whole
- * UTC day, so the comparison is days rather than the previous window.
+ * How the headline names the UTC days a cost is compared with:
+ * `previous 8 UTC days`; its tooltip adds the days themselves ({@link dayRange}).
+ * The relay records cost by whole UTC day, so the comparison is days rather
+ * than the previous window.
  */
-export function previousDaysLabel(days: { first_day: string; last_day: string }): string {
+export function previousDaysName(days: { first_day: string; last_day: string }): string {
   const count = Math.round((Date.parse(days.last_day) - Date.parse(days.first_day)) / DAY_MS) + 1;
-  const noun = count === 1 ? 'UTC day' : `${count} UTC days`;
-  return `previous ${noun}, ${dayRange(days.first_day, days.last_day)}`;
+  return `previous ${count === 1 ? 'UTC day' : `${count} UTC days`}`;
 }
 
 /**
@@ -242,6 +242,26 @@ export function shortDay(value: string | null | undefined): string {
 /** True when the window covers only part of this UTC day, as its first and last days can. */
 export function isPartialDay(day: AdminUsageDay): boolean {
   return Date.parse(day.until) - Date.parse(day.since) < DAY_MS;
+}
+
+/**
+ * A bar of the chart: each day in the muted ink, at 3:1 or more on the page in
+ * both themes, and the day read out above the chart (the latest, or the one
+ * pointed at) in the foreground ink. Neither is the accent, which marks the
+ * brand and the primary action only. A day the window covers only part of is
+ * outlined in its ink over a quarter of it, not faded, so its edge keeps the
+ * ink's contrast. The outline is drawn inside the bar's edge, so it adds no
+ * height: a bar of a few pixels stays as tall as its value, and is filled by
+ * its outline. A day with nothing to draw takes no bar at all.
+ */
+export function dayBarClass(shown: boolean, partial: boolean, height: number): string {
+  if (height <= 0) return '';
+  if (partial) {
+    return shown
+      ? 'outline outline-2 -outline-offset-2 outline-foreground bg-foreground/25'
+      : 'outline outline-2 -outline-offset-2 outline-muted bg-muted/25 group-hover:outline-foreground group-hover:bg-foreground/25';
+  }
+  return shown ? 'bg-foreground' : 'bg-muted group-hover:bg-foreground';
 }
 
 /** Which days get a label under the chart: every one up to eight, otherwise five spread evenly. */

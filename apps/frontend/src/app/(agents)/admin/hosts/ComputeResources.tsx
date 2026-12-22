@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import {
@@ -19,7 +18,6 @@ import {
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import AddComputeServer from './AddComputeServer';
-import { CREDENTIALS_SETUP } from './ComputeCredentials';
 import ConfirmNothingCreated from './ConfirmNothingCreated';
 import RemoveComputeServer from './RemoveComputeServer';
 import ServerAccess from './ServerAccess';
@@ -27,6 +25,7 @@ import ServerActions from './ServerActions';
 import { OperationTime, ServerActivity, SetupNeedsAttention } from './ServerOperations';
 import ComputeResourcePanel from './ComputeResourcePanel';
 import ComputeServerList, { type ComputeServerGroup } from './ComputeServerList';
+import { addServerBlocked, InventoryActions, NO_SECRET_STORE } from './InventoryActions';
 import {
   buttonClass,
   dangerClass,
@@ -35,7 +34,6 @@ import {
   inputClass,
   OperationDetails,
   Panel,
-  primaryClass,
 } from './compute-ui';
 import { accessDenied, Time } from '../shared';
 
@@ -85,6 +83,8 @@ export default function ComputeResources({
   serverGroups?: ComputeServerGroup[];
 }) {
   const [catalog, setCatalog] = useState<ComputeCatalog | null>(null);
+  // Whether the latest read of the providers failed, which leaves the catalog out of date.
+  const [providersFailed, setProvidersFailed] = useState(false);
   const [connections, setConnections] = useState<ComputeConnection[]>([]);
   const [distribution, setDistribution] = useState<ComputeServerSnapshot | null>(null);
   const [allocations, setAllocations] = useState<ComputeAllocation[]>([]);
@@ -131,6 +131,7 @@ export default function ComputeResources({
     }
     const [providers, accountConnections, servers, ops] = result;
     if (providers.status === 'fulfilled') setCatalog(providers.value);
+    setProvidersFailed(providers.status === 'rejected');
     if (accountConnections.status === 'fulfilled')
       setConnections(accountConnections.value.connections);
     if (servers.status === 'fulfilled') {
@@ -313,33 +314,12 @@ export default function ComputeResources({
     <section className="mt-6" aria-label="Servers">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-sm font-semibold text-foreground">Server inventory</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Server setup, accounts, SSH keys and auto-scaling are all set up in one place. */}
-          <Link className={buttonClass} href={CREDENTIALS_SETUP}>
-            Setup
-          </Link>
-          <button
-            className={buttonClass}
-            type="button"
-            onClick={() => setPanel({ kind: 'operations' })}
-          >
-            Activity
-            {pending.length > 0 && (
-              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
-                {pending.length} active
-              </span>
-            )}
-          </button>
-          <button
-            className={primaryClass}
-            type="button"
-            onClick={() => setPanel({ kind: 'add' })}
-            aria-label="Add server"
-            disabled={!catalog?.providers.length || !catalog.secret_store_configured}
-          >
-            Add server
-          </button>
-        </div>
+        <InventoryActions
+          active={pending.length}
+          blocked={addServerBlocked(catalog, providersFailed)}
+          onActivity={() => setPanel({ kind: 'operations' })}
+          onAdd={() => setPanel({ kind: 'add' })}
+        />
       </div>
       {placementControl}
       {removalNotice && (
@@ -348,10 +328,7 @@ export default function ComputeResources({
         </p>
       )}
       {catalog && !catalog.secret_store_configured && (
-        <p className="mb-3 text-sm text-amber-800 dark:text-amber-300">
-          Set the compute credential encryption key, under Settings → Operations → Advanced, to add
-          servers.
-        </p>
+        <p className="mb-3 text-sm text-amber-800 dark:text-amber-300">{NO_SECRET_STORE}</p>
       )}
       {error && (
         <div className="mb-4 rounded-xl border border-amber-200 p-4 dark:border-amber-500/25">

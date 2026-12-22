@@ -137,7 +137,8 @@ function AdminTeams() {
       <section className={ADMIN_PAGE}>
         <AdminPageHeader
           section="Users"
-          description="Every team on the platform, who is in it, and what changed. Owners and admins manage their teams from Settings."
+          description="Every team on the platform, who is in it, and what changed."
+          details="Owners and admins manage their teams from Settings."
         />
         <AdminNavigation current="users" />
         <UsersTabs current="teams" />

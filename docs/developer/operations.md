@@ -895,7 +895,9 @@ shows:
   at tenfold), or, when the previous value is below a tenth of the current one,
   the previous value itself (`from 7`), with the change in its tooltip: a
   change from a near-zero baseline says more about the baseline than about the
-  change.
+  change. Each change names the window it is from (`from 7 in the previous 7
+  days`); the cost's names its UTC days by count, and its tooltip gives their
+  dates.
 - **CSV.** Each ranking downloads as CSV with a header row and the numbers it
   shows, unshortened. The cost column's header names the whole UTC days it
   covers, since the other columns count the window. The response ranks the 20

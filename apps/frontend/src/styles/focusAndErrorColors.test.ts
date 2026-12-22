@@ -156,7 +156,6 @@ const ADMIN_PENDING = [
   'app/(agents)/admin/settings/SandboxArchiveSettings.tsx',
   'app/(agents)/admin/settings/SettingsSectionNav.tsx',
   'app/(agents)/admin/usage/Ranking.tsx',
-  'app/(agents)/admin/usage/page.tsx',
 ];
 
 describe('focus and error colours', () => {

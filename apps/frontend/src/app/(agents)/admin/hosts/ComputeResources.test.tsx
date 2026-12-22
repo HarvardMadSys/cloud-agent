@@ -1660,7 +1660,7 @@ describe('resource dashboard', () => {
     });
     render(<ComputeResources onHostsChanged={vi.fn()} />);
     await screen.findByText(/Set the compute credential encryption key/);
-    expect(screen.getByRole('button', { name: 'Add server' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add server' })).toHaveAttribute('aria-disabled');
     expect(screen.getByRole('button', { name: 'Manage CloudLab experiment' })).toBeEnabled();
   });
 

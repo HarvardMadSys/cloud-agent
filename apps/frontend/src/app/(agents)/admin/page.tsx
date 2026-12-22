@@ -84,7 +84,8 @@ function OverviewView({ userId }: { userId: string | null }) {
       <section className={ADMIN_PAGE}>
         <AdminPageHeader
           section="Overview"
-          description="Applications waiting, failed turns, servers, token use, security checks and recent sensitive actions, each linked to the page where you act on it."
+          description="Applications waiting, failed turns, servers, token use, security checks and recent sensitive actions."
+          details="Each is linked to the page where you act on it."
         />
         <AdminNavigation current="overview" />
         {/* Two columns where each is at least 18rem wide, one column otherwise. */}

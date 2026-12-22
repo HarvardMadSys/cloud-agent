@@ -29,4 +29,8 @@ export const appShellEn = {
   'shell.renderError.title': 'This page could not be displayed',
   'shell.renderError.body':
     'Something on it failed to render. Retry, or open another task or page.',
+
+  // Beside an admin page's description, when the page says more than its one
+  // line shows (`admin/AdminPageHeader.tsx`).
+  'admin.aboutPage': 'About {section}',
 };

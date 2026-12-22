@@ -19,6 +19,7 @@ import { dateTime, Time } from '../shared';
 import type { Density } from './density';
 import { accountLabel, accountName, signInLabel } from './naming';
 import { FILTERS, STATES, stateLabel } from './options';
+import { SideScroll } from './SideScroll';
 import { AccountName, ListedAccountName } from '../accountNames';
 
 /**
@@ -585,7 +586,7 @@ export function UserTable({
     // `container-type` lets an open row's detail size itself to the visible
     // width (100cqw) rather than the scrolled table's, so on a phone it can be
     // read and used without panning across every column.
-    <div className="overflow-x-auto [container-type:inline-size]">
+    <SideScroll className="overflow-x-auto [container-type:inline-size]">
       <table className="min-w-full text-sm [&>tbody>tr:last-child]:border-b-0">
         <thead className="border-b border-border bg-surface-muted text-muted">
           <tr>
@@ -632,6 +633,6 @@ export function UserTable({
           })}
         </tbody>
       </table>
-    </div>
+    </SideScroll>
   );
 }

@@ -2,8 +2,9 @@
 
 // The Usage page's headline numbers: turns, input and output tokens, and the
 // provided models' estimated cost where the deployment has any, each with its
-// change from the window before. The relay records cost by whole UTC day, so
-// the cost's change is from as many whole UTC days before its own.
+// change from the window before and the window it is from. The relay records
+// cost by whole UTC day, so the cost's change is from as many whole UTC days
+// before its own.
 
 import type {
   AdminUsageAggregate,
@@ -19,7 +20,7 @@ import {
   dayRange,
   metricDisplay,
   metricValue,
-  previousDaysLabel,
+  previousDaysName,
   previousLabel,
   type ChangeReading,
   type UsageMetric,
@@ -105,7 +106,8 @@ export function Headline({
           exact={formatUsd(cost.cost_microusd, { precise: true })}
           change={changeReading(cost.cost_microusd, cost.previous.cost_microusd, formatUsd)}
           before={formatUsd(cost.previous.cost_microusd)}
-          earlier={previousDaysLabel(cost.previous)}
+          earlier={previousDaysName(cost.previous)}
+          days={dayRange(cost.previous.first_day, cost.previous.last_day)}
           notes={['provided models', 'whole UTC days']}
         />
       )}
@@ -113,7 +115,10 @@ export function Headline({
   );
 }
 
-/** One headline number, its change from the window before, and notes beside the change. */
+/**
+ * One headline number, its change from the window before with that window
+ * named, and notes beside the change.
+ */
 function Tile({
   label,
   hint,
@@ -122,6 +127,7 @@ function Tile({
   change,
   before,
   earlier,
+  days,
   notes,
 }: {
   label: string;
@@ -130,10 +136,14 @@ function Tile({
   exact: string | null;
   change: ChangeReading | null;
   before: string | null;
+  /** The window the change is from, as the tile names it: `previous 7 days`. */
   earlier: string;
+  /** Its days, where its name leaves them out: in the tooltip, and to a screen reader. */
+  days?: string;
   notes: string[];
 }) {
   const relative = change?.absolute && change.relative ? ` (${change.relative})` : '';
+  const named = days ? `${earlier}, ${days}` : earlier;
   return (
     <div className="min-w-0">
       <dt className="text-xs text-gray-500 dark:text-gray-400" title={hint}>
@@ -148,13 +158,13 @@ function Tile({
       {/* A note goes under the change where the two do not fit on one line. */}
       <dd className="mt-0.5 flex min-h-4 flex-wrap gap-x-2 text-xs leading-4 tabular-nums text-gray-500 dark:text-gray-400">
         {change && before !== null && (
-          <span
-            className="whitespace-nowrap"
-            title={`${capitalize(earlier)}: ${before}${relative}`}
-          >
+          <span title={`${capitalize(named)}: ${before}${relative}`}>
             {change.text}
-            <span className="sr-only">
-              {change.absolute ? ` in the ${earlier}` : ` from the ${earlier}`}
+            {/* The window the change is from, so that +315% says what it compares. */}
+            <span>
+              {change.absolute ? ' in the ' : ' from the '}
+              <span className="whitespace-nowrap">{earlier}</span>
+              {days && <span className="sr-only">, {days}</span>}
             </span>
           </span>
         )}
