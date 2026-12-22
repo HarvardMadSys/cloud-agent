@@ -1,24 +1,16 @@
-"""Reading the goal report out of a turn's final message.
-
-The parser is the whole reason the protocol can terminate: it either reads a
-report the platform acts on, or it names exactly why it will not. These cases
-pin both halves — what counts as a report, and which refusal a malformed one
-earns — because "invalid" is what buys the model its one bounded repair, and
-"absent" is what continues the goal.
-"""
+"""Reading the goal report out of a turn's final message."""
 
 from __future__ import annotations
 
 import json
 
 from cloud_agent.domain.goals import GoalReport, GoalReportEnvelope
+from cloud_agent.goals.models import MAX_REASON_CHARS
 from cloud_agent.goals.report import (
     GOAL_REPORT_FENCE,
     MAX_EVIDENCE_CHARS,
     MAX_EVIDENCE_ITEMS,
-    MAX_REASON_CHARS,
     MAX_REPORT_BYTES,
-    REPORT_INVALID_REASONS,
     REPORT_VERSION,
     invalid,
     parse_goal_report,
@@ -55,7 +47,6 @@ def refused(text: str, code: str) -> None:
     assert parsed.result == "invalid", parsed
     assert parsed.detail is not None
     assert parsed.detail.split(":", 1)[0] == code, parsed.detail
-    assert code in REPORT_INVALID_REASONS
 
 
 def test_missing_and_empty_text_are_both_absent():

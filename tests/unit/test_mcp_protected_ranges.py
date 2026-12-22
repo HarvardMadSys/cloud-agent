@@ -1,11 +1,4 @@
-"""The deployment's protected blocks bound every MCP dial, read as the hosts read them.
-
-``AGENT_EGRESS_PROTECTED_CIDRS`` names IPv4 blocks no sandbox may reach, such as
-an institution's services on public addresses. The control plane dials MCP
-servers and their OAuth endpoints for users, and checks owners' SSH servers
-and model connections. Each refuses those blocks too, read by the one parser
-the hosts' rules use, and no switch that opens private space opens them.
-"""
+"""The deployment's protected blocks bound every MCP dial, read as the hosts read them."""
 
 from __future__ import annotations
 
@@ -24,7 +17,7 @@ from cloud_agent.application.ssh_servers import CheckFailed, resolve_public_ipv4
 from cloud_agent.domain.errors import Refused
 from cloud_agent.mcp import net_policy, oauth, oauth_authorization
 from cloud_agent.mcp.host import McpHost
-from cloud_agent.mcp.transports import HttpMetadataFetcher, TransportError, guard_target
+from cloud_agent.mcp.transports import TransportError, fetch_metadata, guard_target
 from cloud_agent_shared.egress import SandboxNetworkError, protected_cidrs
 
 _BLOCKS = "93.184.216.0/24, 10.20.0.0/16"
@@ -45,7 +38,6 @@ def unreadable(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _resolving_to(monkeypatch: pytest.MonkeyPatch, address: str) -> None:
-    """Every name resolves to ``address``, as a rebinding or hostile resolver may answer."""
     family = socket.AF_INET6 if ":" in address else socket.AF_INET
 
     def getaddrinfo(host: str, port: Any, *args: Any, **kwargs: Any) -> list[Any]:
@@ -128,13 +120,11 @@ async def test_mcp_traffic_to_a_protected_block_is_refused(protected, monkeypatc
 
 async def test_an_oauth_metadata_document_there_is_never_fetched(protected, monkeypatch) -> None:
     _resolving_to(monkeypatch, "::ffff:93.184.216.34")
-    fetcher = HttpMetadataFetcher(
-        client=httpx.AsyncClient(transport=httpx.MockTransport(_never_sent))
-    )
     with pytest.raises(TransportError, match=_REFUSED):
-        await fetcher.fetch_json(
+        await fetch_metadata(
             "https://auth.example/.well-known/oauth-authorization-server",
             policy=net_policy.policy_from_environment(),
+            client=httpx.AsyncClient(transport=httpx.MockTransport(_never_sent)),
         )
 
 
@@ -142,7 +132,6 @@ async def test_a_registration_endpoint_there_is_never_posted_to(protected, monke
     _resolving_to(monkeypatch, _INSIDE)
     with pytest.raises(Refused, match=_REFUSED):
         await oauth_authorization.post_json(
-            None,
             "https://auth.example/register",
             {"client_name": "Cloud Agent"},
             policy=net_policy.policy_from_environment(),

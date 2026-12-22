@@ -81,11 +81,7 @@ def test_the_work_of_a_pull_request_speaks_as_the_owner(method, path):
 
 @pytest.mark.parametrize("workflow", ["deploy.yml", "1234"])
 def test_dispatching_a_workflow_is_refused(workflow):
-    """A dispatch starts a deploy or a release on any ref, with that workflow's secrets.
-
-    A rerun or a cancel acts on a run that already exists, with the workflow
-    file it already used, and stays allowed (above).
-    """
+    """A dispatch starts a deploy or a release on any ref, with that workflow's secrets."""
     rest = f"/actions/workflows/{workflow}/dispatches"
     decision = _api("POST", "/repos/owner/repo" + rest)
     assert decision.outcome is Outcome.REFUSE
@@ -173,10 +169,7 @@ def test_a_read_that_only_resembles_a_denied_one_still_speaks_as_the_owner(path)
     ],
 )
 def test_a_comparison_with_another_repository_in_the_network_is_refused(path):
-    """``user:ref`` names a branch of a fork, which the owner's token may read.
-
-    A ref name cannot hold ``:``, so no comparison within the repository is lost.
-    """
+    """``user:ref`` names a branch of a fork, which the owner's token may read."""
     decision = _api("GET", path)
     assert decision.outcome is Outcome.REFUSE
     assert decision.reason == "comparing with another repository is not relayed"
@@ -348,11 +341,6 @@ _FREE_SEGMENTS = {("DELETE", "/issues/1/labels/bug"), ("PATCH", "/git/refs/heads
 
 
 def _lenient_variants(rest: str) -> list[tuple[str, str]]:
-    """``rest`` with whitespace or a ``;`` parameter beside each segment, and what is left.
-
-    What is left is the segment a router that trims a segment and drops its
-    ``;`` parameters would read.
-    """
     variants = []
     segments = rest.split("/")
     for index in range(1, len(segments)):
@@ -367,11 +355,7 @@ def _lenient_variants(rest: str) -> list[tuple[str, str]]:
 def test_a_write_with_whitespace_or_parameters_beside_a_segment_is_refused_or_harmless(
     method, rest
 ):
-    """Allowlisted writes are matched as sent, so a variant matches only where a name may vary.
-
-    A router that trims a segment and drops its ``;`` parameters reads such a
-    variant as another label or branch in the same place: the same write.
-    """
+    """Allowlisted writes are matched as sent, so a variant matches only where a name may vary."""
     assert _api(method, "/repos/owner/repo" + rest).outcome is Outcome.CREDENTIAL
     for variant, segment in _lenient_variants(rest):
         decision = _api(method, "/repos/owner/repo" + variant)

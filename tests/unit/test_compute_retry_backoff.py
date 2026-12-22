@@ -1,14 +1,4 @@
-"""A compute operation refused for a retryable reason backs off, and an upgrade a newer release replaced ends quietly.
-
-On staging a Host's sandbox manager could not be reached for days. Each host
-upgrade retried every 30 s (up to 1,171 times, each an SSH readiness check and
-a provider inspection), logged ``compute_operation_needs_attention`` on every
-try, and when the next deploy replaced it, was marked blocked with "The Host
-bundle does not match the running control-plane release", which was not why
-it waited. Now a run of refusals with the same code at the same step doubles
-its wait from 30 s up to ten minutes and is logged once, and an upgrade a newer
-release replaced is cancelled with its own reason kept.
-"""
+"""A compute operation refused for a retryable reason backs off, and an upgrade a newer release replaced ends quietly."""
 
 from __future__ import annotations
 

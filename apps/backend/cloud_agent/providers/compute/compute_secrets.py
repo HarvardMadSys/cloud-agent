@@ -1,9 +1,7 @@
 """Encrypted, write-only compute credentials resolved inside the control plane.
 
-The encryption key is separate from the deployment's other keys and from host
-and sandbox credentials.
-Ciphertexts are bound to both connection identity and provider, so swapping
-database values cannot turn one administrator connection into another.
+Ciphertexts are bound to connection identity and provider, so swapping database
+values cannot turn one administrator connection into another.
 """
 
 from __future__ import annotations
@@ -122,55 +120,51 @@ class ComputeSecretStore:
         return self._cipher
 
 
-class StoredDeploymentResolver:
-    """Resolve database-backed profile bundles and encrypted deployment inputs."""
+class ComputeSecretResolver:
+    """Resolve registered connections and database-backed deployment profile inputs."""
 
-    PREFIX = "stored-profile:"
+    _PROFILE_PREFIX = "stored-profile:"
 
-    def __init__(self, repository: ComputeConnectionReader, secrets: ComputeSecretStore) -> None:
-        self._repository = repository
-        self._secrets = secrets
+    def __init__(self, connections: ComputeSecretStore) -> None:
+        self._connections = connections
 
-    async def bundle(self, reference: str) -> bytes:
+    async def bundle(self, ref: str) -> bytes:
         """Return the immutable source bundle for a stored profile reference."""
-        profile_id = self._profile_id(reference, kind="bundle")
-        row = await self._row(profile_id)
-        value = row.get("source_bundle")
+        parts = ref.split(":")
+        if len(parts) != 3 or parts[0] != "stored-profile" or parts[2] != "bundle":
+            raise ComputeSecretError("deployment bundle reference is invalid")
+        value = (await self._profile(parts[1])).get("source_bundle")
         if not isinstance(value, (bytes, bytearray, memoryview)):
             raise ComputeSecretError("deployment bundle is unavailable")
         return bytes(value)
 
-    async def resolve(self, reference: str) -> str:
-        """Decrypt one environment or credential-file profile reference."""
-        parts = reference.split(":", 3)
-        if len(parts) < 3 or parts[0] != "stored-profile":
+    async def resolve(self, ref: str) -> str:
+        """Resolve a stored profile's input, or a registered connection's credential."""
+        if not ref.startswith(self._PROFILE_PREFIX):
+            return await self._connections.resolve(ref)
+        parts = ref.split(":", 3)
+        if len(parts) < 3:
             raise ComputeSecretError("deployment credential reference is not configured")
         profile_id, kind = parts[1], parts[2]
-        row = await self._row(profile_id)
-        plaintext = self._secrets.decrypt(
+        row = await self._profile(profile_id)
+        plaintext = self._connections.decrypt(
             "profile:" + profile_id, "deployment_profile", row["secret_ciphertext"]
         )
         try:
             payload = json.loads(plaintext)
-            if kind == "environment" and isinstance(payload.get("environment"), str):
-                return str(payload["environment"])
-            if kind == "file" and len(parts) == 4:
+            value = None
+            if kind == "environment":
+                value = payload.get("environment")
+            elif kind == "file" and len(parts) == 4:
                 value = payload.get("files", {}).get(parts[3])
-                if isinstance(value, str):
-                    return value
-        except (ValueError, TypeError):
-            pass
-        raise ComputeSecretError("deployment credential cannot be decrypted")
+        except (ValueError, AttributeError):
+            value = None
+        if not isinstance(value, str):
+            raise ComputeSecretError("deployment credential cannot be decrypted")
+        return value
 
-    async def _row(self, profile_id: str) -> dict[str, Any]:
-        row = await self._repository.get_deployment_profile(profile_id)
+    async def _profile(self, profile_id: str) -> dict[str, Any]:
+        row = await self._connections.repository.get_deployment_profile(profile_id)
         if row is None:
             raise ComputeSecretError("deployment profile no longer exists")
         return row
-
-    @staticmethod
-    def _profile_id(reference: str, *, kind: str) -> str:
-        parts = reference.split(":")
-        if len(parts) != 3 or parts[0] != "stored-profile" or parts[2] != kind:
-            raise ComputeSecretError("deployment bundle reference is invalid")
-        return parts[1]

@@ -1,10 +1,4 @@
-"""What a connection check reads off the wire, whatever the protocol.
-
-Shared by the check (``model_connection_check``) and each protocol's own
-reader (``model_connection_anthropic`` for Messages): the stop a check ends
-on, one streamed tool call, one streamed answer, and the bounded server-sent
-event reader they all parse. Nothing here dials anything.
-"""
+"""What a connection check reads off the wire, whatever the protocol."""
 
 from __future__ import annotations
 
@@ -38,7 +32,6 @@ class CheckStop(Exception):
         super().__init__(category)
         self.category = category
         self.http_status = http_status
-        #: Seconds the upstream asked to wait before asking again, if it said.
         self.retry_after = retry_after
 
 
@@ -57,18 +50,13 @@ class StreamedTurn:
 
     events: int = 0
     text: str = ""
-    #: Tool calls by stream index (Chat) or in output order (Responses, Messages).
+    #: By stream index (Chat) or in output order (Responses, Messages).
     calls: dict[int, StreamedCall] = field(default_factory=dict)
-    #: Responses output items exactly as the provider sent them, reasoning
-    #: included, for the continuation to carry back.
+    #: Responses output items as sent, reasoning included, for the continuation.
     output: list[dict[str, Any]] = field(default_factory=list)
-    #: The stream reached a successful end: a Chat ``finish_reason`` of
-    #: ``stop``/``tool_calls``, a Responses ``response.completed``, or a
-    #: Messages ``message_delta`` stop reason followed by ``message_stop``.
+    #: The stream reached a successful end.
     finished: bool = False
-    #: The stream said it failed: a Chat ``error`` payload, a Responses
-    #: ``response.failed``/``response.incomplete``/``error`` event, or a
-    #: Messages ``error`` event or a stop reason that is not a finished answer.
+    #: The stream said it failed, or stopped for a reason that is no finished answer.
     failed: bool = False
 
 
@@ -87,8 +75,7 @@ async def sse_events(
 ) -> AsyncIterator[dict[str, Any] | None]:
     """Each JSON ``data:`` payload of a stream, ``None`` for ``[DONE]``; bounded.
 
-    ``observe`` is shown the answer's bytes as they arrive, before they are
-    parsed, for a caller that reads something else out of them.
+    ``observe`` is shown the answer's bytes before they are parsed.
     """
     content_type = response.headers.get("content-type", "")
     if "text/event-stream" not in content_type:
@@ -118,16 +105,5 @@ async def sse_events(
                 raise CheckStop("not_streaming", http_status=response.status_code) from None
             if isinstance(payload, dict):
                 yield payload
-    # A partial UTF-8 character at EOF is a broken stream too, even if an
-    # earlier event had claimed completion.
+    # A partial UTF-8 character at EOF is a broken stream too.
     decoder.decode(b"", final=True)
-
-
-__all__ = [
-    "MAX_STREAM_BYTES",
-    "CheckStop",
-    "StreamedCall",
-    "StreamedTurn",
-    "event_items",
-    "sse_events",
-]

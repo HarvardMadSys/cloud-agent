@@ -50,7 +50,6 @@ def managed_app(monkeypatch):
 
 
 def _flow_store():
-    """A GitHub connection whose flow uses the repository generation fence."""
     store = FakeStore()
     connection_id = _seed(store, url=URL, template="github", auth_kind="oauth", auth_config={})
     return store, connection_id

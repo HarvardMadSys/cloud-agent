@@ -1,9 +1,4 @@
-"""The control plane's half of an owner's sign-in kept across their chats.
-
-Whether the deployment keeps an agent's sign-in, what a claim hands over,
-the host's upload and the owner's list and forget. The stored file is
-encrypted in a domain of its own, and no route answers it.
-"""
+"""The control plane's half of an owner's sign-in kept across their chats."""
 
 from __future__ import annotations
 

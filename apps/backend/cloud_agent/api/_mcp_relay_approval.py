@@ -22,7 +22,7 @@ from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.authorization import decide
 from cloud_agent.mcp.host import arguments_digest, encode_arguments
-from cloud_agent.mcp.invocations import MAX_HELD_ARGUMENTS_BYTES, deadline_for
+from cloud_agent.mcp.invocations import DEFAULT_DECISION_WINDOW, MAX_HELD_ARGUMENTS_BYTES
 from cloud_agent.mcp.jsonrpc import INVALID_PARAMS
 from cloud_agent.mcp.models import CapabilityKind
 from cloud_agent.mcp.registry import invocation_cipher
@@ -154,7 +154,7 @@ async def decide_call(
         authorization_epoch=authorized.connection.authorization_epoch,
         capability_revision=authorized.connection.capability_revision,
         policy_revision=authorized.binding.policy_revision,
-        expires_at=deadline_for(created_at=datetime.now(UTC)).expires_at,
+        expires_at=datetime.now(UTC) + DEFAULT_DECISION_WINDOW,
         **residency_fence({"residency_generation": authorized.residency_generation}),
     )
     logger.info(

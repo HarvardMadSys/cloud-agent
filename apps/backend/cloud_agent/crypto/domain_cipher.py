@@ -1,8 +1,6 @@
 """Keys for encrypting stored credentials, one per domain, from one server secret.
 
-Each kind of stored credential derives its key under its own domain: one
-secret to deploy and rotate, while a ciphertext from one table cannot be
-decrypted, or planted, as another's.
+A ciphertext of one domain cannot be decrypted, or planted, as another's.
 """
 
 from __future__ import annotations
@@ -21,8 +19,5 @@ def domain_fernet(secret: str, domain: bytes) -> Fernet:
 
 
 def settings_root_key() -> str:
-    """The secret that saved settings are encrypted under: ``AGENT_SETTINGS_ENCRYPTION_KEY``.
-
-    Callers hold it to their own minimum length.
-    """
+    """The secret that saved settings are encrypted under: ``AGENT_SETTINGS_ENCRYPTION_KEY``."""
     return os.environ.get("AGENT_SETTINGS_ENCRYPTION_KEY") or ""

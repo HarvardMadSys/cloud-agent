@@ -1,25 +1,8 @@
-"""Discovery, registration and token parsing, branch by branch.
-
-`test_mcp_protocol_and_authorization.py` pins the rules a flow depends on -- the
-resource parameter, the rotation contract, PKCE. This file covers the parts that
-only run when something is *unusual*, and each of them decides whether a user
-gets a browser or a diagnosis:
-
-- where the authorization server is found, and what happens when the metadata
-  says something other than what was asked for;
-- which of the three registration mechanisms is chosen, in the order the design
-  specifies;
-- what a token response means when it is missing a field the flow would like;
-- which scopes are asked for when nobody said.
-
-The metadata fetcher is a stub rather than a mock of httpx, because discovery is
-the part under test and the HTTP call under it is already covered.
-"""
+"""Discovery, registration and token parsing, branch by branch."""
 
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -36,36 +19,30 @@ class _Fetcher:
     """A metadata server with a scripted answer per URL."""
 
     def __init__(self, answers: dict[str, Any]) -> None:
-        """Answer with ``answers[url]``, or raise when it is an exception."""
         self.answers = answers
         self.requested: list[str] = []
 
-    async def fetch_json(
-        self, url: str, *, policy: EgressPolicy, headers: Any = None
-    ) -> tuple[dict[str, Any], dict[str, str]]:
+    async def __call__(self, url: str, *, policy: EgressPolicy) -> dict[str, Any]:
         """Return the scripted document, or raise what the script says."""
-        del policy, headers
+        del policy
         self.requested.append(url)
         answer = self.answers.get(url)
         if answer is None:
             raise RuntimeError(f"nothing scripted for {url}")
         if isinstance(answer, Exception):
             raise answer
-        return answer, {}
+        return answer
 
 
 def _policy() -> EgressPolicy:
-    """A policy that allows the metadata hosts this file uses."""
     return EgressPolicy()
 
 
 def _resource_metadata(*servers: str, resource: str = _RESOURCE) -> dict[str, Any]:
-    """A protected-resource document naming ``servers``."""
     return {"resource": resource, "authorization_servers": list(servers)}
 
 
 def _server_metadata(**overrides: Any) -> dict[str, Any]:
-    """An authorization-server document, with everything the flow needs."""
     document: dict[str, Any] = {
         "issuer": _ISSUER,
         "authorization_endpoint": f"{_ISSUER}/authorize",
@@ -121,7 +98,6 @@ class TestBrowserAuthorizationEndpoint:
             expected_issuer=_ISSUER,
         )
         flow = oauth.OAuthFlow(
-            versions=oauth.FlowVersions("7", 1, 1, 1),
             state="state",
             pkce=oauth.PkcePair.generate(),
             client=oauth.ClientIdentity(client_id="client", registration="preregistered"),
@@ -143,7 +119,6 @@ class TestBrowserAuthorizationEndpoint:
             _server_metadata(), expected_issuer=_ISSUER
         )
         flow = oauth.OAuthFlow(
-            versions=oauth.FlowVersions("7", 1, 1, 1),
             state="state",
             pkce=oauth.PkcePair.generate(),
             client=oauth.ClientIdentity(client_id="client", registration="preregistered"),
@@ -158,31 +133,6 @@ class TestBrowserAuthorizationEndpoint:
 class TestDiscovery:
     """Finding the authorization server, or saying why not."""
 
-    async def test_the_challenge_header_points_at_the_metadata(self) -> None:
-        """It is authoritative when the well-known location is not where it is.
-
-        That is the whole reason the header exists, so it is tried before the
-        guess.
-        """
-        # A document at a location no well-known path would have guessed.
-        announced = "https://mcp.example.com/.well-known/oauth-protected-resource/mcp"
-        fetcher = _Fetcher(
-            {
-                announced: _resource_metadata(_ISSUER),
-                f"{_ISSUER}/.well-known/oauth-authorization-server": _server_metadata(),
-            }
-        )
-        resource, server = await oauth.discover_authorization_server(
-            fetcher,
-            resource_url=_RESOURCE,
-            policy=_policy(),
-            challenge_header=f'Bearer resource_metadata="{announced}"',
-        )
-        assert resource is not None
-        assert server.issuer == _ISSUER
-        # And the well-known path was never guessed at.
-        assert len(fetcher.requested) == 2
-
     async def test_a_preconfigured_issuer_skips_the_resource_document(self) -> None:
         """When the deployment already knows the issuer, fetching a document to
         learn it is a round trip that can only produce a different answer."""
@@ -190,7 +140,7 @@ class TestDiscovery:
             {f"{_ISSUER}/.well-known/oauth-authorization-server": _server_metadata()}
         )
         resource, server = await oauth.discover_authorization_server(
-            fetcher, resource_url=_RESOURCE, policy=_policy(), preregistered_issuer=_ISSUER
+            fetcher, resource_url=_RESOURCE, policy=_policy(), issuer=_ISSUER
         )
         assert resource is None
         assert server.issuer == _ISSUER
@@ -225,14 +175,10 @@ class TestDiscovery:
         identity = oauth.choose_registration(
             server, preregistered_client_id="google-client", preregistered_client_secret="secret"
         )
-        assert server.supports_pkce_s256()
         assert identity.auth_method == "client_secret_basic"
         assert oauth.default_scopes(resource, server) == tuple(scopes)
 
-    @pytest.mark.parametrize("from_challenge", [True, False])
-    async def test_slack_discovers_the_origin_resource_for_its_mcp_transport(
-        self, from_challenge: bool
-    ) -> None:
+    async def test_slack_discovers_the_origin_resource_for_its_mcp_transport(self) -> None:
         """Slack publishes root metadata and uses its origin as the token audience."""
         resource_url = "https://mcp.slack.com/mcp"
         announced = "https://mcp.slack.com/.well-known/oauth-protected-resource"
@@ -256,19 +202,15 @@ class TestDiscovery:
             fetcher,
             resource_url=resource_url,
             policy=_policy(),
-            challenge_header=f'Bearer resource_metadata="{announced}"' if from_challenge else None,
         )
         assert resource is not None
         assert resource.resource == "https://mcp.slack.com"
         assert server.issuer == "https://mcp.slack.com"
         assert oauth.default_scopes(resource, server) == ("search:read.public",)
-        if from_challenge:
-            assert fetcher.requested[0] == announced
-        else:
-            assert fetcher.requested[:2] == [
-                "https://mcp.slack.com/.well-known/oauth-protected-resource/mcp",
-                announced,
-            ]
+        assert fetcher.requested[:2] == [
+            "https://mcp.slack.com/.well-known/oauth-protected-resource/mcp",
+            announced,
+        ]
 
     @pytest.mark.parametrize(
         ("resource", "endpoint"),
@@ -360,26 +302,12 @@ class TestRegistration:
             _server_metadata(**overrides), expected_issuer=_ISSUER
         )
 
-    async def test_a_metadata_document_beats_dynamic_registration(self) -> None:
-        """CIMD needs no state created on our behalf, so it comes first."""
-        metadata = self._metadata(
-            registration_endpoint=f"{_ISSUER}/register",
-            client_id_metadata_document_supported=True,
-        )
-        identity = oauth.choose_registration(
-            metadata, cimd_client_id="https://agent.example.com/client.json"
-        )
-        assert identity.registration == "cimd"
-        # And it is not ours to delete: the authorization server never created it.
-        assert identity.delete_on_disconnect is False
-
     async def test_dynamic_registration_is_used_when_nothing_better_is_offered(self) -> None:
         """Public clients only: a server that wants a secret needs a person to
         supply one, not a registration we cannot complete."""
         metadata = self._metadata(registration_endpoint=f"{_ISSUER}/register")
         identity = oauth.choose_registration(metadata)
         assert identity.registration == "dcr"
-        assert identity.delete_on_disconnect is True
 
     async def test_a_server_wanting_a_secret_asks_the_user_instead(self) -> None:
         """Rather than registering a client that cannot authenticate."""
@@ -428,8 +356,8 @@ class TestRegistration:
             )
         assert raised.value.kind == "client_registration_required"
 
-    def test_slack_uses_post_client_authentication_for_code_exchange_and_refresh(self) -> None:
-        """Slack's metadata allows POST secrets, so both token requests use it."""
+    def test_slack_uses_post_client_authentication(self) -> None:
+        """Slack's metadata allows POST secrets, so a token request uses it."""
         metadata = oauth.parse_authorization_server_metadata(
             {
                 "issuer": "https://mcp.slack.com",
@@ -446,7 +374,6 @@ class TestRegistration:
             preregistered_client_secret="slack-secret",
         )
         flow = oauth.OAuthFlow(
-            versions=oauth.FlowVersions("7", 1, 1, 1),
             state="state",
             pkce=oauth.PkcePair.generate(),
             client=client,
@@ -454,25 +381,15 @@ class TestRegistration:
             resource="https://mcp.slack.com",
             redirect_uri="https://agent.example.com/callback",
         )
-        exchange = flow.token_request("code")
-        refresh = oauth.refresh_request(
-            metadata=metadata,
-            client=client,
-            refresh_token="refresh",
-            resource=flow.resource,
+        request = oauth.TokenRequest(
+            url=metadata.token_endpoint, data={"client_id": client.client_id}, client=client
         )
         assert client.auth_method == "client_secret_post"
         assert parse_qs(urlsplit(flow.authorization_url()).query)["resource"] == [
             "https://mcp.slack.com"
         ]
-        for request in (exchange, refresh):
-            assert request.url == "https://slack.com/api/oauth.v2.user.access"
-            assert request.form()["client_id"] == "slack-client"
-            assert request.form()["client_secret"] == "slack-secret"
-            assert request.form()["resource"] == "https://mcp.slack.com"
-            assert "authorization" not in request.headers()
-        assert exchange.form()["code_verifier"] == flow.pkce.verifier
-        assert refresh.form()["refresh_token"] == "refresh"
+        assert request.form() == {"client_id": "slack-client", "client_secret": "slack-secret"}
+        assert "authorization" not in request.headers()
 
     def test_a_registration_response_without_a_client_id_is_refused(self) -> None:
         """There is nothing to authorize as, so the flow cannot start."""
@@ -494,47 +411,14 @@ class TestTokenResponses:
     def test_a_rotating_issuer_that_sent_a_new_token_records_that_it_rotates(self) -> None:
         """Receiving one is the evidence; the flag has to follow it, or the next
         refresh keeps a token that is already dead."""
-        merged = oauth.apply_refresh(
-            {"refresh_token": "old", "issuer": _ISSUER, "resource": _RESOURCE},
-            oauth.TokenSet(access_token="new", refresh_token="newer"),
-            rotates=False,
-        )
-        assert merged["refresh_token"] == "newer"
-        assert merged["refresh_rotates"] is True
+        response = oauth.TokenSet(access_token="new", refresh_token="newer")
+        assert oauth.apply_refresh("old", response, rotates=False) == ("newer", True)
 
     def test_an_issuer_that_never_rotates_survives_a_refresh_that_omits_the_token(self) -> None:
-        """The sequence the flag exists to get right, for the issuer that does not rotate.
-
-        Sending a refresh token is not evidence that the issuer rotates: RFC 6749
-        §6 lets an issuer that never invalidates the old token send the same one
-        back, and lets any issuer omit the field on a later refresh. A token that
-        came back unchanged must not make the *next* response, which omits the
-        field, look like a rotating issuer losing one: a forced reconnection.
-        """
-        first = oauth.apply_refresh(
-            {"refresh_token": "same", "issuer": _ISSUER, "resource": _RESOURCE},
-            oauth.TokenSet(access_token="a2", refresh_token="same"),
-            rotates=False,
-        )
-        assert first["refresh_rotates"] is False
-        second = oauth.apply_refresh(
-            first,
-            oauth.TokenSet(access_token="a3"),
-            rotates=bool(first["refresh_rotates"]),
-        )
-        assert second["refresh_token"] == "same"
-        assert second["refresh_rotates"] is False
-
-    def test_a_refresh_keeps_the_issuer_and_resource_it_was_made_against(self) -> None:
-        """Otherwise a later refresh would be sent to wherever discovery now
-        points, rather than to the server that issued the token."""
-        merged = oauth.apply_refresh(
-            {"refresh_token": "old", "issuer": _ISSUER, "resource": _RESOURCE},
-            oauth.TokenSet(access_token="new"),
-            rotates=False,
-        )
-        assert merged["issuer"] == _ISSUER
-        assert merged["resource"] == _RESOURCE
+        """The sequence the flag exists to get right, for the issuer that does not rotate."""
+        for sent in ("same", None):
+            response = oauth.TokenSet(access_token="a2", refresh_token=sent)
+            assert oauth.apply_refresh("same", response, rotates=False) == ("same", False)
 
 
 class TestScopesAndRevocation:
@@ -570,7 +454,6 @@ class TestScopesAndRevocation:
     ) -> None:
         """Google requires offline access and renewed consent for persistent grants."""
         flow = oauth.OAuthFlow(
-            versions=oauth.FlowVersions("7", 1, 1, 1),
             state="state",
             pkce=oauth.PkcePair.generate(),
             client=oauth.ClientIdentity(client_id="client", registration="preregistered"),
@@ -591,36 +474,3 @@ class TestScopesAndRevocation:
         else:
             assert "access_type" not in params
             assert "prompt" not in params
-
-    def test_a_flow_past_its_lifetime_is_not_resumable(self) -> None:
-        """An abandoned login is not a standing offer."""
-        flow = oauth.OAuthFlow(
-            versions=oauth.FlowVersions("7", 1, 1, 1),
-            state="s",
-            pkce=oauth.PkcePair.generate(),
-            client=oauth.ClientIdentity(client_id="c", registration="dcr"),
-            metadata=oauth.parse_authorization_server_metadata(
-                _server_metadata(), expected_issuer=_ISSUER
-            ),
-            resource=_RESOURCE,
-            redirect_uri="https://agent.example.com/callback",
-            expires_at=datetime.now(UTC) - timedelta(seconds=1),
-        )
-        assert flow.expired
-
-    def test_a_flow_records_the_versions_it_was_started_under(self) -> None:
-        """A callback is checked item by item, so the names have to survive."""
-        versions = oauth.FlowVersions("7", 2, 3, 4)
-        assert versions.as_dict() == {
-            "connection_id": "7",
-            "config_revision": 2,
-            "authorization_epoch": 3,
-            "oauth_generation": 4,
-        }
-        assert versions.matches(
-            {"id": "7", "config_revision": 2, "authorization_epoch": 3, "oauth_generation": 4}
-        )
-        # One moved version is enough to refuse it.
-        assert not versions.matches(
-            {"id": "7", "config_revision": 2, "authorization_epoch": 9, "oauth_generation": 4}
-        )

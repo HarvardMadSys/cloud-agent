@@ -1,31 +1,18 @@
 """Hand a claimed turn over to the host that took it, or refuse it first.
 
-``claim_job`` gives a host the oldest runnable turn and a lease on it. Before
-the host learns anything about the turn it is checked again here, in an order
-that decides which refusal wins:
+The turn is checked again before the host learns anything about it: the owner's
+Agent access, the repository, the environment and the SSH keys, in that order, and
+only then are its credentials minted.
 
-1. the owner may still use Agent at all;
-2. the turn's repository is still entitled;
-3. the host can apply the chat's environment (and which snapshot it may start
-   from);
-4. the group's SSH access can be read;
-5. only then are the turn's credentials minted: the runner's control token,
-   the owner's model connection and the read-only clone token;
-6. its MCP aliases are resolved and its prompt is assembled.
-
-A refusal has already acted on the claim when it comes back: a check that a
-retry may pass (an unreadable store, a host without a capability, a deployment
-without its key) hands the claim back with no attempt spent; one no host
-change can satisfy ends the turn with a reason its owner can read. The route
-answers a :class:`ClaimRefusal` with its error and a :class:`ClaimHandover`
-with its response; anything else that goes wrong is raised for the route to
-hand back.
+A refusal has already acted on the claim when it is raised. ``Unavailable`` handed
+the claim back with no attempt spent, since a retry may pass; ``Refused`` ended the
+turn with a reason its owner can read. The caller hands back anything else raised.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
 
@@ -62,9 +49,7 @@ from cloud_agent.source_control.entitlement import (
     require_entitled_repo,
 )
 from cloud_agent.tokens import SCOPE_FULL, mint_worker_token
-from cloud_agent_shared.environment import (
-    environment_payload,
-)
+from cloud_agent_shared.environment import environment_payload
 from cloud_agent_shared.runtime_catalog import runtimes_supporting_mcp
 
 if TYPE_CHECKING:
@@ -91,34 +76,11 @@ if TYPE_CHECKING:
     from cloud_agent_shared.sandbox_mcp import SandboxMcpServer
     from cloud_agent_shared.ssh_access import SshAccess
 
-#: The claim route's logger name, which the deployment's log pipeline selects
-#: on: these records were the route's own before they moved here.
+#: The claim route's logger name, which the deployment's log pipeline selects on.
 logger = get_logger("cloud_agent.api.routes")
 
 #: How long a handed-back claim waits before it is eligible again.
 _RETRY_AFTER_S = 30
-
-ClaimAction = Literal["release", "fail"]
-
-
-@dataclass(frozen=True, slots=True)
-class ClaimHandover:
-    """The claimed turn, checked and credentialed, as the host receives it."""
-
-    response: WorkerClaimResponse
-
-
-@dataclass(frozen=True, slots=True)
-class ClaimRefusal:
-    """A claim refused at hand-over, after ``action`` was already taken on it.
-
-    ``release`` handed the claim back to the queue with no attempt spent;
-    ``fail`` ended the turn with the reason ``error`` carries. ``error`` is
-    what the host is answered with.
-    """
-
-    action: ClaimAction
-    error: Refused | Unavailable
 
 
 class ClaimStorage(Protocol):
@@ -150,7 +112,7 @@ class _Credentials:
     worker_token: str
     model_connection: ModelConnectionAccess
     clone_token: str | None
-    kept_login: KeptLogin | None = None
+    kept_login: KeptLogin | None
 
 
 async def hand_over_claim(
@@ -161,55 +123,24 @@ async def hand_over_claim(
     owners: Any,
     attestation: WorkerClaimAttestation | None,
     host: str,
-) -> ClaimHandover | ClaimRefusal:
+) -> WorkerClaimResponse:
     """Check, credential and describe one claimed turn for the host that took it.
 
-    Every step that refuses has already released or ended the claim and raises
-    a domain error: an outage after handing the claim back, a refusal after
-    ending the turn. Any other exception is the caller's to hand back.
+    Raises:
+        Refused: after ending the turn.
+        Unavailable: after handing the claim back.
     """
-    try:
-        response = await _hand_over(
-            store,
-            claim,
-            app_credentials=app_credentials,
-            owners=owners,
-            attestation=attestation,
-            host=host,
-        )
-    except Unavailable as exc:
-        return ClaimRefusal("release", exc)
-    except Refused as exc:
-        return ClaimRefusal("fail", exc)
-    return ClaimHandover(response)
-
-
-async def _hand_over(
-    store: ClaimStorage,
-    claim: dict[str, Any],
-    *,
-    app_credentials: Any | None,
-    owners: Any,
-    attestation: WorkerClaimAttestation | None,
-    host: str,
-) -> WorkerClaimResponse:
-    """Run the hand-over's steps in order and build the host's claim response."""
     warn_on_unbounded_untrusted_group(claim, attestation, host=host)
-    fence = claim_fence(claim)
-    # Whether the owner may still use Agent at all comes first: it is the one
-    # check every turn passes here, including the ones no request admitted.
     await require_owner_agent_access(store, owners, claim)
     await require_entitled_repository(store, claim, app_credentials=app_credentials)
     capabilities = attestation.runner_capabilities if attestation else []
     environment, environment_snapshot = await claim_environment(store, claim, attestation)
     ssh_state, ssh_access = await claim_ssh_access(store, claim)
     credentials = await _mint_credentials(
-        store, claim, fence, capabilities, app_credentials=app_credentials
+        store, claim, capabilities, app_credentials=app_credentials
     )
     mcp_aliases, sandbox_mcp_servers = await mcp_bindings(store, claim)
-    # Counted for the whole conversation, not this turn: a rebuilt sandbox has
-    # to restore every upload the chat ever carried, and a host that reads zero
-    # here skips the fetch entirely — which is every turn that attached nothing.
+    # For the whole conversation: a rebuilt sandbox restores every upload the chat carried.
     thread_attachment_count = await store.attachments.count_thread_attachments(
         thread_id=str(claim["thread_id"])
     )
@@ -246,9 +177,7 @@ async def _hand_over(
         thread_sandbox=claim.get("thread_sandbox"),
         worker_token=credentials.worker_token,
         clone_token=credentials.clone_token,
-        # Aliases, because that is what the runtime config addresses: the relay
-        # path segment is the binding alias, and the runner learns nothing about
-        # where the connection points.
+        # Aliases only: the runner learns nothing about where a connection points.
         mcp_bindings=mcp_aliases,
         sandbox_mcp_servers=sandbox_mcp_servers,
         metadata=claim["metadata"],
@@ -257,8 +186,7 @@ async def _hand_over(
 
 def claim_fence(claim: dict[str, Any]) -> dict[str, Any]:
     """The ``(job_id, attempt_id, lease_generation)`` fence of a claim."""
-    # Named, so the lease-fence check finds the dict the ``**fence`` calls
-    # spread and can see it still carries the generation.
+    # Named, so the lease-fence check can see it carries the generation.
     fence = {
         "job_id": claim["id"],
         "attempt_id": claim["attempt_id"],
@@ -294,10 +222,7 @@ def warn_on_unbounded_untrusted_group(
 ) -> None:
     """Log a new untrusted group handed to a host that sets no disk quota.
 
-    Recommended, not required: such a group's writable layer holds its
-    workspace, survives ``docker stop``, and shares one disk with every other
-    group on the host. The claim still goes ahead; the admin hosts page shows
-    the same warning.
+    A quota is recommended, not required: the group shares one disk with the others.
     """
     if attestation is None or attestation.sandbox_disk_limit_mib != 0:
         return
@@ -322,37 +247,24 @@ async def require_owner_agent_access(
 ) -> None:
     """Ask the account directory again whether this job's owner may still use Agent.
 
-    Admission was decided when the job was written, and a job can sit in the
-    queue long after that — or be written by a goal or a waiting message with
-    no request behind it at all.
-
-    **A denial ends the job rather than handing it back.** Released, it would be
-    eligible again at the next claim and refused again, every time; failed, it
-    carries a reason the owner can read, and the owner's goal and waiting
-    messages pause on it the way they do for any failed turn.
-
-    **No answer hands it back**, with the same delay as the other transient
-    claim failures: an unreadable account store is not a verdict on the owner,
-    and a released claim spends no attempt.
-
-    Raises:
-        Refused: after ending the job when access was withdrawn.
-        Unavailable: after releasing the claim when access could not be confirmed.
+    A denial ends the job, as released it would only be claimed and refused again. No
+    answer hands it back: an unreadable account store is no verdict on the owner.
     """
     try:
         permitted = await owner_may_use_agent(owners, user_id=str(claim["user_id"]))
     except AgentAccessUnavailable as exc:
-        await store.attempt_commands.release_claim(
-            **claim_fence(claim), retry_after_seconds=_RETRY_AFTER_S
-        )
         logger.warning(
             "agent_job_owner_access_unavailable",
             extra={"event": "agent_job_owner_access_unavailable", "job_id": claim["id"]},
         )
-        raise Unavailable(
-            "agent_access_unavailable",
-            "Could not confirm the owner's Agent access; the job has been "
-            "returned to the queue and no attempt was spent.",
+        raise await _hand_back(
+            store,
+            claim,
+            Unavailable(
+                "agent_access_unavailable",
+                "Could not confirm the owner's Agent access; the job has been "
+                "returned to the queue and no attempt was spent.",
+            ),
         ) from exc
     if permitted:
         return
@@ -368,22 +280,9 @@ async def require_owner_agent_access(
 async def require_entitled_repository(
     store: ClaimStorage, claim: dict[str, Any], *, app_credentials: Any | None
 ) -> None:
-    """Re-check the turn's repository with the same check its creation used.
+    """Re-check the turn's repository before any credential is minted.
 
-    Re-checked at claim time, not just at create time. A row written before
-    this check existed — or while the allowlist was wider — must not be able
-    to produce a credential now. **And before any credential is minted.**
-    Nothing after it is asked for until the job is known to be runnable.
-
-    The allowlist-only variant this replaced meant a job entitled by its
-    owner's own GitHub connection passed creation and was then refused at
-    claim — the two gates disagreeing about what the word entitled means. A
-    temporary workspace has no repository to be entitled to; who may use Agent
-    at all was checked before this.
-
-    Raises:
-        Unavailable: after releasing the claim when the lookup could not answer.
-        Refused: after ending the job when the repository is not allowed.
+    The entitlement may have been withdrawn since the job was created.
     """
     if claim["repo"] is None:
         return
@@ -413,16 +312,7 @@ async def claim_environment(
     claim: dict[str, Any],
     attestation: WorkerClaimAttestation | None,
 ) -> tuple[BoundEnvironment | None, dict[str, Any] | None]:
-    """The chat's required environment and the snapshot it may start from.
-
-    Both are ``None`` for a chat with no environment binding, or one whose
-    environment requires nothing.
-
-    Raises:
-        Unavailable: after releasing the claim when this host or deployment
-            cannot apply the environment.
-        Refused: after ending the job when its team environment was revoked.
-    """
+    """The chat's required environment and the snapshot it may start from, if any."""
     if not claim.get("environment_binding_id"):
         return None, None
     try:
@@ -439,8 +329,7 @@ async def claim_environment(
             Unavailable(None, "Waiting for environment-capable host or available encryption"),
         ) from None
     except EnvironmentAccessRevoked as exc:
-        # The chat carries a team's Secrets its owner may no longer use. No
-        # host change makes it runnable again, so it fails rather than waits.
+        # The chat carries a team's Secrets its owner may no longer use.
         raise await _end_turn(
             store,
             claim,
@@ -452,11 +341,7 @@ async def claim_environment(
 
 
 async def _require_environment_host(store: ClaimStorage, claim: dict[str, Any]) -> None:
-    """Require the claim's sandbox manager to answer before the turn gets its Secrets.
-
-    Raises:
-        SandboxManagerError: when it cannot be reached or gives no answer.
-    """
+    """Require the claim's sandbox manager to answer before the turn gets its Secrets."""
     from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_job
 
     try:
@@ -494,14 +379,7 @@ async def claim_ssh_access(
 ) -> tuple[dict[str, Any] | None, SshAccess | None]:
     """The group's SSH state and the access the host applies from it.
 
-    The state is ``None`` when none of the group's chats ever selected a
-    server, and then there is no access either. Settled before any credential
-    is minted, like the environment: a turn whose keys cannot be read must not
-    start at all.
-
-    Raises:
-        Unavailable: after releasing the claim when this deployment cannot
-            decrypt the keys.
+    Both are ``None`` when none of the group's chats ever selected a server.
     """
     ssh_state = await store.ssh_servers.ssh_group_state(thread_id=str(claim["thread_id"]))
     if ssh_state is None:
@@ -518,38 +396,24 @@ async def claim_ssh_access(
 async def _mint_credentials(
     store: ClaimStorage,
     claim: dict[str, Any],
-    fence: dict[str, Any],
     capabilities: Sequence[str],
     *,
     app_credentials: Any | None,
 ) -> _Credentials:
-    """Mint the turn's credentials, now that it is known to be runnable.
-
-    Raises:
-        Unavailable: after releasing the claim, from the model connection or
-            the clone token.
-        Refused: after ending the job when its model connection cannot run it.
-    """
-    # The runner keeps the full-scope control credential; it never enters the
-    # sandbox, whose CLI runs on its residency's model connection key
-    # (``worker_establish_shared_sandbox_residency``). ``SCOPE_FULL`` is this
-    # service's own credential, signed with this service's own secret.
-    worker_token = mint_worker_token(**fence, scope=SCOPE_FULL)
-    # The owner's own connection is the turn's only inference source.
+    """Mint the turn's credentials, now that it is known to be runnable."""
+    # The runner's own control credential; it never enters the sandbox.
+    worker_token = mint_worker_token(**claim_fence(claim), scope=SCOPE_FULL)
     model_connection = await claim_model_connection(store, claim, capabilities)
-    # On a subscription whose sign-in the deployment keeps, the owner's kept
-    # one, which the host puts in the chat before its CLI starts.
+    # The host puts a kept sign-in in the chat before its CLI starts.
     kept_login = (
         await claim_kept_login(store, user_id=str(claim["user_id"]), runtime=claim["runtime"])
         if model_connection.subscription
         else None
     )
-    # Read-only, the runner's. The sandbox's GitHub placeholder comes with its residency.
+    # Read-only, the runner's. The sandbox's own credentials come with its residency.
     clone_token = await mint_clone_token(
         store.attempt_commands, claim, app_credentials=app_credentials
     )
-    # No MCP credential: each member's CLI reaches the MCP relay with its
-    # residency's, which the residency route hands over.
     return _Credentials(
         worker_token=worker_token,
         model_connection=model_connection,
@@ -563,22 +427,15 @@ async def mcp_bindings(
 ) -> tuple[list[str], list[SandboxMcpServer]]:
     """The relay aliases the turn's runtime addresses, and the sandbox's own servers.
 
-    Resolved at every claim, including existing conversations and native
-    resumes. Loading the bindings adds newly connected servers while retaining
-    explicit opt-outs, independently of whether anyone opened the Tools UI. A
-    runtime that cannot use MCP gets neither.
+    Resolved at every claim, so newly connected servers join existing conversations.
     """
     if claim["runtime"] not in runtimes_supporting_mcp():
         return [], []
-    # Relay aliases, and the sandbox servers the host runs itself.
     mcp_aliases, sandbox_mcp_servers = split_bindings(
         await resolve_for_thread(store.mcp, thread_id=str(claim["thread_id"]))
     )
     if web_search.configured():
-        # A non-secret marker makes the runtime load the merged MCP endpoint
-        # even when this conversation selected no user-owned connections.
         mcp_aliases.append(web_search.RUNTIME_SERVER_ID)
-    # The memory tools are served on the same endpoint, to every task.
     mcp_aliases.append(memory_tool.RUNTIME_SERVER_ID)
     return mcp_aliases, sandbox_mcp_servers
 
@@ -588,12 +445,7 @@ async def _task_prompt(
     claim: dict[str, Any],
     ssh_state: dict[str, Any] | None,
 ) -> tuple[str, list[dict[str, Any]]]:
-    """The task prompt the agent receives, and what each wrapper added to it.
-
-    Files inside the task, then memories, skills, SSH servers and the sandbox
-    notes; the goal outermost, for human and automatic turns alike. What each
-    wrapper added is recorded by size for the Context view, never text.
-    """
+    """The task prompt the agent receives, and what each wrapper added to it."""
     # Durable memories are only offered where the memory tools can be reached.
     durable_memories = (
         await claim_agent_memories(store.agent_memory, claim["user_id"], claim["repo"] or None)
@@ -611,19 +463,3 @@ async def _task_prompt(
         plugins=claim.get("plugins") or [],
         sandbox=notes,
     )
-
-
-__all__ = [
-    "ClaimAction",
-    "ClaimHandover",
-    "ClaimRefusal",
-    "ClaimStorage",
-    "claim_environment",
-    "claim_fence",
-    "claim_ssh_access",
-    "hand_over_claim",
-    "mcp_bindings",
-    "require_entitled_repository",
-    "require_owner_agent_access",
-    "warn_on_unbounded_untrusted_group",
-]

@@ -29,7 +29,7 @@ from cloud_agent.accounts.directory import (
     LocalOwnerDirectory,
     OwnerDirectoryError,
 )
-from cloud_agent.application.job_admission import _admit_model
+from cloud_agent.application.job_admission import _admit_effort
 from cloud_agent.application.model_connections import model_connections_enabled
 from cloud_agent.bootstrap.identity import bind_identity_source
 from cloud_agent.schemas import AgentJobCreate
@@ -127,10 +127,7 @@ async def test_a_job_on_the_owners_connection_is_admitted(monkeypatch):
         model=CONNECTION_MODEL,
         model_connection_id=CONNECTION_ID,
     )
-    assert await _admit_model(body, _OWNER, connections=FakeConnections()) == (
-        CONNECTION_MODEL,
-        None,
-    )
+    assert await _admit_effort(body, _OWNER, connections=FakeConnections()) is None
 
 
 async def test_the_directory_refuses_an_account_that_cannot_sign_in():

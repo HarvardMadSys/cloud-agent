@@ -762,7 +762,6 @@ def test_remote_provision_gives_the_model_key_its_own_account_and_port():
 
 
 def _listing(gateways: set[str]) -> dict:
-    """``nft -j list table`` for the table ``firewall_rules`` writes, as nft 1.0.9 lists it."""
     table = {"family": "ip", "table": FIREWALL_TABLE}
     tcp = {"payload": {"protocol": "tcp", "field": "dport"}}
     rule = [
@@ -806,11 +805,7 @@ def _listing(gateways: set[str]) -> dict:
 
 
 class Machine:
-    """The control-plane machine as the firewall step meets it: nft, systemd and sshd.
-
-    nft keeps the last file it loaded and lists it as nft does; ``refuse_load``
-    makes it refuse a file, and ``tamper`` changes what it lists.
-    """
+    """The control-plane machine as the firewall step meets it: nft, systemd and sshd."""
 
     def __init__(self, namespace: dict, tmp_path: Path) -> None:
         self.nft = tmp_path / "nft"
@@ -857,15 +852,7 @@ class Machine:
 
 
 def test_the_firewall_drops_only_what_reaches_a_reverse_port_from_off_its_bridge():
-    """Linux delivers a packet for any of its addresses on any interface.
-
-    So a reverse listener bound to the Docker bridge gateway still answers a LAN
-    neighbour that routes that address to the machine, and every sandbox
-    manager takes the one pool-wide token. The table drops TCP to the gateway's
-    reverse ports unless it came in on the interface holding the address (the
-    bridge: the control plane's own traffic) or from the machine itself. It
-    names no interface, so a bridge Docker recreates keeps working.
-    """
+    """Linux delivers a packet for any of its addresses on any interface."""
     namespace = remote()
     assert (namespace["FIREWALL_TABLE"], namespace["FIREWALL_RULES"]) == (
         FIREWALL_TABLE,

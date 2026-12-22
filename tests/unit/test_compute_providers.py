@@ -36,6 +36,7 @@ from cloud_agent.ports.external.compute_provider import (
     SshConnection,
     UnsupportedCapability,
 )
+from cloud_agent.providers.compute.cloud_common import validated_https_url
 from cloud_agent.providers.compute.cloudlab import CloudLabProvider
 from cloud_agent.providers.compute.existing_ssh import ExistingSSHProvider
 from cloud_agent.providers.compute.ssh import OpenSshTransport
@@ -111,8 +112,6 @@ def _profile_list() -> httpx.Response:
 
 
 def _never_reserves(handler):
-    """Fail a test whose adapter calls CloudLab's reservation API at all."""
-
     def respond(request):
         if "/resgroups" in request.url.path:
             raise AssertionError(
@@ -140,7 +139,7 @@ def provider(handler: object) -> CloudLabProvider:
     resolver = AsyncMock()
     resolver.resolve.side_effect = lambda ref: SSH_PRIVATE_KEY if ref == "ssh-1" else TOKEN
     return CloudLabProvider(
-        api_url="https://cloudlab-api.example.org/v1",
+        api_url=lambda: "https://cloudlab-api.example.org/v1",
         resolver=resolver,
         client=httpx.AsyncClient(transport=httpx.MockTransport(_never_reserves(handler))),
     )
@@ -202,8 +201,7 @@ def test_cloudlab_requires_verified_https_endpoint_and_explicit_modes():
         "https://example.org?token=x",
         "https://example.org/#fragment",
     ]:
-        with pytest.raises(ValueError):
-            CloudLabProvider(api_url=url, resolver=AsyncMock())
+        assert validated_https_url(url) == ""
     adapter = provider(lambda request: httpx.Response(200, json=resource()))
     with pytest.raises(ProviderError):
         adapter.validate_config("provision", CONFIG)
@@ -849,7 +847,6 @@ async def test_release_rejects_forbidden_and_undocumented_success_responses():
 
 
 def _ssh_process(output: bytes, returncode: int = 0) -> SimpleNamespace:
-    """A finished ssh client whose stdout already holds ``output``."""
     stdout = asyncio.StreamReader()
     stdout.feed_data(output)
     stdout.feed_eof()
@@ -908,7 +905,6 @@ async def test_openssh_strict_mode_refuses_missing_host_material_before_launch(m
 
 
 def _registered_connection() -> SshConnection:
-    """A node that registered its host key: no known-hosts reference to resolve."""
     return SshConnection(
         address="node.example.org",
         username="agent",
@@ -918,7 +914,6 @@ def _registered_connection() -> SshConnection:
 
 
 def _remote(monkeypatch, program: str) -> list[dict]:
-    """Run ``program`` in place of ssh, with the pipes the transport asked for."""
     real = asyncio.create_subprocess_exec
     launched: list[dict] = []
 
@@ -1195,7 +1190,6 @@ def _closed_port() -> int:
 
 @asynccontextmanager
 async def _local_endpoint(behave, tls: ssl.SSLContext | None):
-    """Serve ``behave(reader, writer, released)`` on 127.0.0.1 and yield its port."""
     released = asyncio.Event()
 
     async def handle(reader, writer):
@@ -1337,7 +1331,7 @@ async def test_cloudlab_says_what_failed_and_where_when_it_cannot_be_used(
     monkeypatch, tls_files, behave, certificate, trusted, host, message, reason
 ):
     """Real sockets and TLS: the shapes httpx actually raises, not hand-built errors."""
-    monkeypatch.setattr("cloud_agent.providers.compute.cloudlab._STEP_TIMEOUT_S", 0.5)
+    monkeypatch.setattr("cloud_agent.providers.compute.cloud_common.STEP_TIMEOUT_S", 0.5)
     tls = None
     if certificate is not None:
         tls = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
@@ -1352,7 +1346,7 @@ async def test_cloudlab_says_what_failed_and_where_when_it_cannot_be_used(
             port = await stack.enter_async_context(_local_endpoint(behave, tls))
         client = await stack.enter_async_context(httpx.AsyncClient(verify=verify, trust_env=False))
         adapter = CloudLabProvider(
-            api_url=f"https://{host}:{port}", resolver=resolver, client=client
+            api_url=lambda: f"https://{host}:{port}", resolver=resolver, client=client
         )
         with pytest.raises(ProviderError) as failed:
             await adapter.validate_connection("account-1")

@@ -466,15 +466,11 @@ def storage_available(base):
         return False
 # Reject an unavailable or read-only disk before even changing the deployment
 # checkout. The later check still guards changes between inspection and use.
-if params.get('data_mount') and not storage_available(Path(params['data_mount'])):
-    print(json.dumps({'ready': False, 'blocked_reasons': ['data_mount_unavailable']}))
-    raise SystemExit(0)
-if params.get('data_mount') and not daemon_storage_default(params['install']):
-    print(json.dumps({'ready': False, 'blocked_reasons': ['data_mount_conflict']}))
-    raise SystemExit(0)
-if params.get('data_mount') and not storage_state_compatible(Path(params['data_mount']), owned_storage):
-    print(json.dumps({'ready': False, 'blocked_reasons': ['data_mount_conflict']}))
-    raise SystemExit(0)
+if params.get('data_mount'):
+    if not storage_available(Path(params['data_mount'])):
+        blocked('data_mount_unavailable')
+    if not daemon_storage_default(params['install']) or not storage_state_compatible(Path(params['data_mount']), owned_storage):
+        blocked('data_mount_conflict')
 root.parent.mkdir(parents=True, exist_ok=True)
 if root.is_symlink() or root.resolve() != root:
     blocked('unsafe_deployment_path')
@@ -487,8 +483,7 @@ with open(lock_path, 'a') as lock:
     # Capture ownership before this invocation can create its own marker.
     owned_storage = deployment_storage_owned({'root': str(root), 'identity': identity})
     if params.get('data_mount') and not storage_state_compatible(Path(params['data_mount']), owned_storage):
-        print(json.dumps({'ready': False, 'blocked_reasons': ['data_mount_conflict']}))
-        raise SystemExit(0)
+        blocked('data_mount_conflict')
     advancing = False
     if root.exists() and any(root.iterdir()):
         if not marker.is_file() or marker.is_symlink():
@@ -532,9 +527,7 @@ with open(lock_path, 'a') as lock:
         base = Path(params['data_mount'])
         if not storage_available(base):
             blocked('data_mount_unavailable')
-        if not daemon_storage_default(params['install']):
-            blocked('data_mount_conflict')
-        if not storage_state_compatible(base, owned_storage):
+        if not daemon_storage_default(params['install']) or not storage_state_compatible(base, owned_storage):
             blocked('data_mount_conflict')
         fstab = Path('/etc/fstab')
         stores = []
@@ -658,18 +651,15 @@ _REQUIRED_ENV = {
     "AGENT_EGRESS_CHAT_NETWORK_POOL",
     "AGENT_EGRESS_DNS_SERVER",
 }
-# Host configuration has its own namespace. Unrelated service/process variables
-# are not forwarded even when an operator accidentally includes them in a file.
+# Unrelated service variables are not forwarded, even when a file holds them.
 _ALLOWED_NON_AGENT_ENV = {
     "COMPOSE_PROJECT",
     "SIBLING_COMPOSE_PROJECTS",
     "SHARED_READY_TIMEOUT",
 }
-#: The relays a host's sandboxes and runner reach: the MCP-only relay and the
-#: control-plane API. Each has its own key and known_hosts file.
+#: Each relay has its own key and known_hosts file.
 _TUNNEL_PREFIXES = ("AGENT_MCP_TUNNEL", "AGENT_CONTROL_PLANE_TUNNEL")
-#: Tunnels a profile may leave out: the model relay's, which only a host that
-#: serves provided models needs. Present, it is held to the same rule.
+#: The model relay's tunnel, which only a host that serves provided models needs.
 _OPTIONAL_TUNNEL_PREFIXES = ("AGENT_MODEL_TUNNEL",)
 _FORBIDDEN_ENV = {
     "AGENT_COMPUTE_SECRET_KEY",
@@ -680,6 +670,13 @@ _FORBIDDEN_ENV = {
     "AGENT_SMTP_PASSWORD",
     "ALLOW_UNSAFE_CONTAINER_BACKEND",
 }
+
+
+_DOCKERIGNORE = b"\n.compute-secrets\n.compute-identity.json\n"
+
+
+def _invalid_profile(message: str) -> ProviderError:
+    return ProviderError("deployment_profile_invalid", message)
 
 
 def _repack(source: bytes, assets: dict[str, bytes]) -> bytes:
@@ -703,30 +700,19 @@ def _repack(source: bytes, assets: dict[str, bytes]) -> bytes:
                     or ".." in name.split("/")
                     or not (member.isdir() or member.isfile())
                 ):
-                    raise ProviderError(
-                        "deployment_profile_invalid",
-                        "Deployment bundle contains an unsafe path",
-                    )
+                    raise _invalid_profile("Deployment bundle contains an unsafe path")
                 if name in {".env", ".compute-identity.json"} or name.startswith(
                     (".compute-secrets/", ".git/")
                 ):
-                    raise ProviderError(
-                        "deployment_profile_invalid",
-                        "Deployment bundle contains private deployment state",
-                    )
-                if name == ".dockerignore":
-                    original = archive.extractfile(member)
-                    ignored = (
-                        original.read() if original else b""
-                    ) + b"\n.compute-secrets\n.compute-identity.json\n"
-                    member.size = len(ignored)
-                    member.name = name
-                    payload.addfile(member, io.BytesIO(ignored))
-                    found.add(name)
-                    continue
+                    raise _invalid_profile("Deployment bundle contains private deployment state")
                 member.name = name
                 found.add(name)
-                payload.addfile(member, archive.extractfile(member) if member.isfile() else None)
+                content = archive.extractfile(member)
+                if name == ".dockerignore":
+                    ignored = (content.read() if content else b"") + _DOCKERIGNORE
+                    member.size = len(ignored)
+                    content = io.BytesIO(ignored)
+                payload.addfile(member, content)
             required_files = {
                 "deploy/host/sandbox_host.sh",
                 "deploy/host/setup_kata_runtime.sh",
@@ -734,23 +720,15 @@ def _repack(source: bytes, assets: dict[str, bytes]) -> bytes:
                 "pyproject.toml",
             }
             if not required_files <= found:
-                raise ProviderError(
-                    "deployment_profile_invalid",
-                    "Deployment bundle does not contain the host recipe",
-                )
+                raise _invalid_profile("Deployment bundle does not contain the host recipe")
             if ".dockerignore" not in found:
-                assets = {
-                    **assets,
-                    ".dockerignore": b".env\n.compute-secrets\n.compute-identity.json\n",
-                }
+                assets = {**assets, ".dockerignore": b".env" + _DOCKERIGNORE}
             for name, data in assets.items():
                 member = tarfile.TarInfo(name)
                 member.size, member.mode = len(data), 0o600
                 payload.addfile(member, io.BytesIO(data))
     except (tarfile.TarError, OSError):
-        raise ProviderError(
-            "deployment_profile_invalid", "Trusted deployment bundle could not be read"
-        ) from None
+        raise _invalid_profile("Trusted deployment bundle could not be read") from None
     return output.getvalue()
 
 
@@ -766,12 +744,9 @@ _STORAGE_CONFLICTS = (
     ("daemon_data_releasable", "daemon_data_present"),
 )
 
-#: Every failure code the remote scripts in this module print. A node runs
-#: them, as root, and can print anything in their place; and a code travels on
-#: verbatim — as a ProviderError code or a blocked reason, into the operation
-#: record, the log, the admin view and the text of the ops webhook. So only
-#: this vocabulary is believed. Anything else is treated as no reason at all,
-#: which every caller already answers with its own generic code.
+#: Every failure code the remote scripts in this module print. A node runs them and can print
+#: anything in their place, and a code travels verbatim into the operation record, the log and the
+#: ops webhook, so only these are believed.
 _REMOTE_REASONS = frozenset(
     {
         "data_mount_unavailable",
@@ -798,12 +773,10 @@ _REMOTE_REASONS = frozenset(
 
 
 def _remote_reason(value: object) -> str | None:
-    """Return a remote failure code if it is one of ours, else ``None``."""
     return value if isinstance(value, str) and value in _REMOTE_REASONS else None
 
 
 def _remote_reasons(value: object) -> tuple[str, ...]:
-    """Keep only the remote blocked reasons that belong to our vocabulary."""
     if not isinstance(value, list):
         return ()
     return tuple(reason for reason in value if _remote_reason(reason) is not None)
@@ -816,14 +789,10 @@ def _check_host_environment(values: dict[str, str | None]) -> None:
         or any(name in values for name in _FORBIDDEN_ENV)
         or values.get("AGENT_SANDBOX_BACKEND", "kata") != "kata"
     ):
-        raise ProviderError(
-            "deployment_profile_invalid",
-            "Deployment profile violates the approved host security boundary",
-        )
+        raise _invalid_profile("Deployment profile violates the approved host security boundary")
     if any(not values.get(name) for name in _REQUIRED_ENV):
-        raise ProviderError(
-            "deployment_profile_invalid",
-            "Deployment profile is missing required relay, sandbox manager or network settings",
+        raise _invalid_profile(
+            "Deployment profile is missing required relay, sandbox manager or network settings"
         )
 
 
@@ -835,10 +804,7 @@ def _check_single_line(values: dict[str, str | None]) -> None:
             or environment_value is None
             or any(c in environment_value for c in ("\n", "\r", "'", "\x00"))
         ):
-            raise ProviderError(
-                "deployment_profile_invalid",
-                "Deployment environment must contain single-line values",
-            )
+            raise _invalid_profile("Deployment environment must contain single-line values")
 
 
 class SshHostBootstrap:
@@ -853,8 +819,6 @@ class SshHostBootstrap:
     ) -> None:
         self._transport = transport
         self._resolver = resolver
-        # (reference, deployment commit) -> the proven digest a pulling Host
-        # runs; raises ProvenanceRefused. See `_pinned_sandbox_image`.
         self._sandbox_image = sandbox_image
 
     @staticmethod
@@ -865,14 +829,28 @@ class SshHostBootstrap:
             )
         return node.connection
 
-    @staticmethod
-    def _json(text: str) -> dict[str, Any]:
+    async def _run(
+        self,
+        node: NodeObservation,
+        script: str,
+        params: dict[str, Any],
+        *,
+        sudo: bool = True,
+        stdin: bytes | None = None,
+        timeout: float = 30,
+    ) -> dict[str, Any]:
+        """Run one of our Python scripts on the node and read the JSON object it prints."""
+        command = f"python3 -c {shlex.quote(script)} {shlex.quote(json.dumps(params))}"
+        text = await self._transport.run(
+            self._connection(node),
+            "sudo -n " + command if sudo else command,
+            stdin=stdin,
+            timeout=timeout,
+        )
         try:
             value = json.loads(text)
-        except (ValueError, UnicodeError):
-            raise ProviderError(
-                "invalid_response", "Remote deployment returned an invalid result"
-            ) from None
+        except ValueError:
+            value = None
         if not isinstance(value, dict):
             raise ProviderError("invalid_response", "Remote deployment returned an invalid result")
         return value
@@ -895,11 +873,7 @@ class SshHostBootstrap:
         }
         if deployment is not None:
             parameters["deployment"] = deployment
-        text = await self._transport.run(
-            self._connection(node),
-            "python3 -c " + shlex.quote(_PREFLIGHT) + " " + shlex.quote(json.dumps(parameters)),
-        )
-        result = self._json(text)
+        result = await self._run(node, _PREFLIGHT, parameters, sudo=False)
         checks = result.get("checks", {})
         if not isinstance(checks, dict):
             # The machine is the party being checked: its answer is read, never trusted.
@@ -973,24 +947,16 @@ class SshHostBootstrap:
         self, profile: DeploymentProfile, bundle: bytes | None = None
     ) -> bytes:
         """Read the stored profile's source bundle, or take the one given, and verify its digest."""
-        # The compute worker shares the API's event loop. Hashing and repacking
-        # a bundle of up to 64 MiB takes seconds, so it runs in a thread:
-        # requests and Host heartbeats are served meanwhile.
-        if bundle is not None:
-            source = bundle
-        else:
+        if bundle is None:
             try:
-                source = await self._resolver.bundle(profile.source_bundle)
+                bundle = await self._resolver.bundle(profile.source_bundle)
             except ComputeSecretError:
-                raise ProviderError(
-                    "deployment_profile_invalid", "Trusted deployment bundle is unavailable"
-                ) from None
-        if (await asyncio.to_thread(hashlib.sha256, source)).hexdigest() != profile.source_sha256:
-            raise ProviderError(
-                "deployment_profile_invalid",
-                "Trusted deployment bundle digest differs from its profile",
-            )
-        return source
+                raise _invalid_profile("Trusted deployment bundle is unavailable") from None
+        # Hashing and repacking up to 64 MiB takes seconds, so both run in a
+        # thread: the API shares this event loop.
+        if (await asyncio.to_thread(hashlib.sha256, bundle)).hexdigest() != profile.source_sha256:
+            raise _invalid_profile("Trusted deployment bundle digest differs from its profile")
+        return bundle
 
     async def _archive(
         self,
@@ -1005,10 +971,7 @@ class SshHostBootstrap:
         if not profile.environment_ref.startswith(approved) or any(
             not ref.startswith(approved) for ref in profile.files.values()
         ):
-            raise ProviderError(
-                "deployment_profile_invalid",
-                "Deployment inputs must use dedicated deployment secrets",
-            )
+            raise _invalid_profile("Deployment inputs must use dedicated deployment secrets")
         template = await self._resolver.resolve(profile.environment_ref)
         for key, value in {
             "host": intent.host,
@@ -1053,10 +1016,7 @@ class SshHostBootstrap:
         assets: dict[str, bytes] = {".env": env}
         for name, ref in profile.files.items():
             if not name.startswith(".compute-secrets/"):
-                raise ProviderError(
-                    "deployment_profile_invalid",
-                    "Deployed credential files must be inside .compute-secrets/",
-                )
+                raise _invalid_profile("Deployed credential files must be inside .compute-secrets/")
             # OpenSSH refuses a private key without its final newline, which a
             # key pasted into a manual profile can lack.
             assets[name] = ((await self._resolver.resolve(ref)).rstrip() + "\n").encode()
@@ -1070,20 +1030,16 @@ class SshHostBootstrap:
                 path = values.get(f"{prefix}_{suffix}") or ""
                 relative = path.removeprefix(profile.deploy_root + "/")
                 if relative not in assets or not relative.startswith(".compute-secrets/"):
-                    raise ProviderError(
-                        "deployment_profile_invalid",
-                        "Relay credentials must refer to this profile's dedicated deployed files",
+                    raise _invalid_profile(
+                        "Relay credentials must refer to this profile's dedicated deployed files"
                     )
         return await asyncio.to_thread(_repack, source, assets)
 
     async def _pinned_sandbox_image(self, reference: str, commit: str) -> str:
         """The digest a Host that pulls its sandbox image is given in place of ``reference``.
 
-        A Host that pulls runs whatever its `.env` names, and a tag names
-        whatever was last pushed to it. So the Host is given a digest, and only
-        one whose attestation proves this repository's publish workflow built it
-        from the commit being deployed. Nothing falls back to the tag: a
-        refusal stops the deploy before anything reaches the node.
+        Only one whose attestation proves the publish workflow built it from the
+        commit being deployed; nothing falls back to the tag.
         """
         try:
             return await self._sandbox_image(reference, commit)
@@ -1107,11 +1063,10 @@ class SshHostBootstrap:
     ) -> BootstrapResult:
         """Install the trusted host recipe while retaining its existing safety gates.
 
-        ``prerequisites=False`` skips package and Kata installation on a node
-        staged earlier, which keeps a Host takeover's pause short.
-        ``reenroll`` discards the node's persisted Host credential so the
-        supplied token enrolls it again. ``bundle`` is installed in place of
-        the profile's stored bundle and must match the profile's digest.
+        ``prerequisites=False`` skips package and Kata installation on a node staged
+        earlier. ``reenroll`` discards the node's persisted Host credential so the
+        token enrolls it again. ``bundle`` replaces the profile's stored bundle and
+        must match the profile's digest.
         """
         if reenroll and enrollment_token is None:
             raise ProviderError("invalid_configuration", "Re-enrollment needs a fresh token")
@@ -1153,13 +1108,8 @@ class SshHostBootstrap:
                 blocked_reasons=preflight.blocked_reasons,
             )
         archive = await self._archive(profile, intent, enrollment_token, bundle=bundle)
-        command = (
-            "sudo -n python3 -c " + shlex.quote(_DEPLOY) + " " + shlex.quote(json.dumps(params))
-        )
-        result = self._json(
-            await self._transport.run(
-                self._connection(node), command, stdin=archive, timeout=profile.timeout_seconds
-            )
+        result = await self._run(
+            node, _DEPLOY, params, stdin=archive, timeout=profile.timeout_seconds
         )
         advertising = result.get("advertising")
         return BootstrapResult(
@@ -1174,16 +1124,8 @@ class SshHostBootstrap:
         self, node: NodeObservation, profile: DeploymentProfile, intent: BootstrapIntent
     ) -> BootstrapResult:
         """Recheck deployment identity and the full host and sandbox manager readiness gates."""
-        command = (
-            "sudo -n python3 -c "
-            + shlex.quote(_READINESS)
-            + " "
-            + shlex.quote(json.dumps(self._params(profile, intent)))
-        )
-        result = self._json(
-            await self._transport.run(
-                self._connection(node), command, timeout=profile.timeout_seconds
-            )
+        result = await self._run(
+            node, _READINESS, self._params(profile, intent), timeout=profile.timeout_seconds
         )
         return BootstrapResult(
             ready=result.get("ready") is True,
@@ -1200,14 +1142,10 @@ class SshHostBootstrap:
         recorded: RecordedHostState | None = None,
     ) -> HostInventory:
         """Read complete Docker and retained state without deleting or adopting it."""
-        params = self._params(profile, intent)
-        script = (
-            "sudo -n python3 -c " + shlex.quote(_INVENTORY) + " " + shlex.quote(json.dumps(params))
-        )
         # The records grow with the Host's history; the command line must not.
         records = (recorded or RecordedHostState()).model_dump_json().encode()
-        result = self._json(
-            await self._transport.run(self._connection(node), script, stdin=records, timeout=60)
+        result = await self._run(
+            node, _INVENTORY, self._params(profile, intent), stdin=records, timeout=60
         )
         return HostInventory.model_validate(
             {**result, "blocked_reasons": _remote_reasons(result.get("blocked_reasons"))}
@@ -1217,14 +1155,8 @@ class SshHostBootstrap:
         self, node: NodeObservation, profile: DeploymentProfile, intent: BootstrapIntent
     ) -> int:
         """Stop a releasing node's runner and remove the self-test sandboxes it left."""
-        params = self._params(profile, intent)
-        script = (
-            "sudo -n python3 -c " + shlex.quote(_QUIESCE) + " " + shlex.quote(json.dumps(params))
-        )
-        result = self._json(
-            await self._transport.run(
-                self._connection(node), script, timeout=_QUIESCE_TIMEOUT_SECONDS
-            )
+        result = await self._run(
+            node, _QUIESCE, self._params(profile, intent), timeout=_QUIESCE_TIMEOUT_SECONDS
         )
         removed = result.get("probes_removed")
         if result.get("quiesced") is not True or not isinstance(removed, int):
@@ -1244,10 +1176,7 @@ class SshHostBootstrap:
             **self._params(profile, intent),
             "sandbox_manager_drain_seconds": _SANDBOX_MANAGER_DRAIN_SECONDS,
         }
-        script = "sudo -n python3 -c " + shlex.quote(_STOP) + " " + shlex.quote(json.dumps(params))
-        result = self._json(
-            await self._transport.run(self._connection(node), script, timeout=_STOP_TIMEOUT_SECONDS)
-        )
+        result = await self._run(node, _STOP, params, timeout=_STOP_TIMEOUT_SECONDS)
         if result.get("stopped") is not True:
             reason = _remote_reason(result.get("reason"))
             raise ProviderError(
@@ -1268,9 +1197,8 @@ class SshHostBootstrap:
     ) -> TransferResult:
         """Copy Docker's and containerd's state directly from source to target.
 
-        The control-plane SSH channel cannot carry this much data, so the source
-        pushes over its own SSH session with a key made for this transfer only
-        and checks the target against the host key this control plane pinned.
+        The source pushes over its own SSH session with a key made for this transfer
+        only, checking the target against the host key this control plane pinned.
         ``first`` empties the staged target's fresh daemons before the copy;
         ``final`` runs on a stopped source and deletes what it no longer has.
         """
@@ -1298,15 +1226,8 @@ class SshHostBootstrap:
             "root": target_params["root"],
             "identity": target_params["identity"],
         }
-        authorized = self._json(
-            await self._transport.run(
-                target_connection,
-                "python3 -c "
-                + shlex.quote(_AUTHORIZE_TRANSFER)
-                + " "
-                + shlex.quote(json.dumps(authorize)),
-                timeout=900,
-            )
+        authorized = await self._run(
+            target, _AUTHORIZE_TRANSFER, authorize, sudo=False, timeout=900
         )
         if authorized.get("authorized") is not True:
             raise ProviderError(
@@ -1321,13 +1242,12 @@ class SshHostBootstrap:
             "streams": _TRANSFER_STREAMS,
         }
         started = time.monotonic()
-        result = self._json(
-            await self._transport.run(
-                source_connection,
-                "sudo -n python3 -c " + shlex.quote(_PUSH) + " " + shlex.quote(json.dumps(push)),
-                stdin=target_known.encode(),
-                timeout=_TRANSFER_TIMEOUT_SECONDS,
-            )
+        result = await self._run(
+            source,
+            _PUSH,
+            push,
+            stdin=target_known.encode(),
+            timeout=_TRANSFER_TIMEOUT_SECONDS,
         )
         if result.get("copied") is not True:
             raise ProviderError(
@@ -1350,9 +1270,7 @@ class SshHostBootstrap:
         self, node: NodeObservation, profile: DeploymentProfile, intent: BootstrapIntent
     ) -> None:
         """Delete a node's container state after its successor took the Host over."""
-        params = self._params(profile, intent)
-        script = "sudo -n python3 -c " + shlex.quote(_WIPE) + " " + shlex.quote(json.dumps(params))
-        result = self._json(await self._transport.run(self._connection(node), script, timeout=1800))
+        result = await self._run(node, _WIPE, self._params(profile, intent), timeout=1800)
         if result.get("wiped") is not True:
             reason = _remote_reason(result.get("reason"))
             raise ProviderError(

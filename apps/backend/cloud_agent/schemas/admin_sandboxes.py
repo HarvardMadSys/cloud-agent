@@ -224,7 +224,6 @@ class AdminSandboxDeletionAttempt(BaseModel):
         "database_finalization",
         "discard_container_removal",
         "discard_receipt_validation",
-        "cleanup_claim_renewal",
         "cleanup_abort",
     ]
     outcome: Literal["running", "retrying", "succeeded", "failed", "lease_expired"]

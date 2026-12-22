@@ -1,13 +1,4 @@
-"""An imported server is named as one added by hand: its name, trimmed.
-
-A server added by hand is saved with its label trimmed, and one with only
-spaces for a name shows as "MCP server". A pasted configuration kept the
-spaces around a server's name, so one named with spaces alone was saved as a
-blank card. The preview shows the trimmed name, and the save, which is given
-each server's location and missing values by the name the preview showed,
-gives them to it. A name longer than a label may be, which adding or editing a
-server by hand refuses, is not imported either.
-"""
+"""An imported server is named as one added by hand: its name, trimmed."""
 
 from __future__ import annotations
 
@@ -26,7 +17,6 @@ _IMPORT = "/v1/agent/mcp/connections/import"
 
 @pytest.fixture(autouse=True)
 def _key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give the deployment a key, so a typed-in value can be sealed at all."""
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _ENCRYPTION_KEY)
 
 
@@ -59,11 +49,7 @@ def test_an_imported_server_is_named_as_one_added_by_hand(
 
 
 def test_a_name_too_long_to_add_by_hand_is_not_imported() -> None:
-    """Adding or editing a server refuses a label over the limit; the import does too.
-
-    The entry is listed with the others that cannot be imported, with the
-    reason, in the preview as at the save, and the rest of the paste is added.
-    """
+    """Adding or editing a server refuses a label over the limit; the import does too."""
     name = "n" * (MAX_LABEL_CHARS + 1)
     text = _paste(
         {

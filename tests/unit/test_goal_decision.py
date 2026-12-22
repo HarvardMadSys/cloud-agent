@@ -1,15 +1,4 @@
-"""The continuation rules, one case at a time, in the order they are read.
-
-The order *is* the specification: a person's message beats a completion claim,
-a readable completion beats the owner's own round bound, and a runtime that
-cannot deliver a report stops the goal instead of looping. These cases pin each
-rule and the places where one rule deliberately outranks another.
-
-The default context carries **no round bound at all**, because that is what the
-product creates: a goal keeps going until something real stops it. The bound
-cases exist for the owner who stated a number, and are deliberately written as
-the exception rather than the rule.
-"""
+"""The continuation rules, one case at a time, in the order they are read."""
 
 from __future__ import annotations
 
@@ -17,7 +6,7 @@ from dataclasses import replace
 
 from cloud_agent.domain.goals import GoalReport
 from cloud_agent.goals.decision import GoalContext, decide
-from cloud_agent.goals.models import MAX_REASON_CHARS, MAX_REPORT_REPAIRS
+from cloud_agent.goals.models import MAX_REASON_CHARS
 
 
 def context(**overrides) -> GoalContext:
@@ -25,15 +14,11 @@ def context(**overrides) -> GoalContext:
     base = GoalContext(
         state="active",
         goal_id="goal-1",
-        revision=3,
-        # No bound: the ordinary case. A test that needs one states it.
         max_rounds=None,
         rounds_used=1,
         turn_job_id="job-1",
         turn_goal_id="goal-1",
-        turn_revision=3,
         turn_state="succeeded",
-        turn_round_kind="work",
     )
     return replace(base, **overrides)
 
@@ -77,30 +62,10 @@ def test_an_unreadable_final_message_pauses_rather_than_continuing():
     assert action.message == "truncated at 64 KiB"
 
 
-def test_a_malformed_report_earns_one_repair_round_on_a_verified_runtime():
-    action = decide(
-        context(report_parse="invalid", report_detail="malformed_json", repair_supported=True)
-    )
-    assert action.kind == "queue_repair_round"
-
-
-def test_the_repair_is_spent_after_one_round():
-    action = decide(
-        context(
-            report_parse="invalid",
-            report_detail="malformed_json",
-            repair_supported=True,
-            repairs_used=MAX_REPORT_REPAIRS,
-        )
-    )
-    assert (action.kind, action.reason) == ("pause", "report_invalid")
-    assert "malformed_json" in (action.message or "")
-
-
-def test_an_unverified_runtime_gets_no_repair_round():
-    """A repair that can also edit the repository is another work round."""
+def test_a_malformed_report_pauses_and_says_what_was_wrong():
     action = decide(context(report_parse="invalid", report_detail="duplicate_block"))
     assert (action.kind, action.reason) == ("pause", "report_invalid")
+    assert "duplicate_block" in (action.message or "")
 
 
 def test_a_valid_needs_input_report_pauses_with_what_is_missing():
@@ -114,11 +79,6 @@ def test_a_valid_needs_input_report_pauses_with_what_is_missing():
     assert action.message == "which region should I deploy to?"
 
 
-def test_a_person_who_is_already_waiting_beats_a_completion_claim():
-    action = decide(replace(complete_report(), thread_has_queued_turn=True))
-    assert action.kind == "none"
-
-
 def test_input_accepted_since_the_turn_was_created_beats_a_completion_claim():
     """A claim decided before the owner's message cannot finish the goal after it."""
     action = decide(replace(complete_report(), thread_has_newer_input=True))
@@ -126,12 +86,7 @@ def test_input_accepted_since_the_turn_was_created_beats_a_completion_claim():
 
 
 def test_a_goal_with_no_bound_keeps_going_past_the_old_defaults():
-    """The regression this whole change exists for.
-
-    Ten was the product's default and fifty its ceiling. Neither is a reason to
-    stop a goal any more: a goal nobody bounded is bounded by nothing, and the
-    rounds it has run are a statistic rather than a stop condition.
-    """
+    """The regression this whole change exists for."""
     for rounds in (9, 10, 11, 49, 50, 51, 5_000):
         assert decide(context(rounds_used=rounds)).kind == "queue_work_round", rounds
         assert decide(context(rounds_used=rounds, report_parse="absent")).kind == (

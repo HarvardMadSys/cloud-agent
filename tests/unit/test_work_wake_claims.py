@@ -1,16 +1,8 @@
-"""A host woken for work any host may take answers through its claim.
-
-The claim route reports each answer to the work signal with the turn it took:
-the empty claim of a woken host wakes the next waiting host, and only that one,
-and a turn taken closes the change that announced it and nothing else. The
-signal itself is ``test_work_signal.py``; the wait route is
-``test_host_pool_api.py``.
-"""
+"""A host woken for work any host may take answers through its claim."""
 
 from __future__ import annotations
 
 import asyncio
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -33,11 +25,7 @@ def _enrolled(store: ClaimRecorder, host: str) -> dict[str, str]:
 
 @pytest.fixture()
 def claims(wait_client, monkeypatch) -> dict[str, dict[str, Any]]:
-    """The turn each host's claim takes; a host not listed finds nothing.
-
-    The hand-over after a claim (tokens, credentials) is other tests' subject:
-    here it answers with nothing, so the route stops once it has reported.
-    """
+    """The turn each host's claim takes; a host not listed finds nothing."""
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "unit-test-sandbox-manager-secret")
     _async_client, store, _app = wait_client
     taken: dict[str, dict[str, Any]] = {}
@@ -47,8 +35,8 @@ def claims(wait_client, monkeypatch) -> dict[str, dict[str, Any]]:
         await recorded(**kwargs)
         return taken.pop(kwargs["host"], None)
 
-    async def hand_over_claim(*_args: Any, **_kwargs: Any) -> SimpleNamespace:
-        return SimpleNamespace(response=None)
+    async def hand_over_claim(*_args: Any, **_kwargs: Any) -> None:
+        return None
 
     monkeypatch.setattr(store, "claim_job", claim_job)
     monkeypatch.setattr(worker, "hand_over_claim", hand_over_claim)
@@ -125,13 +113,7 @@ async def test_a_claim_reports_the_turn_it_took_and_closes_its_change(wait_clien
 
 
 async def test_a_pinned_new_chat_taken_leaves_a_restore_chain_running(wait_client, claims):
-    """Review of #1253: a pinned host's new chat is its own work, not any host's.
-
-    Under a placement pin the trigger names the pinned host for a conversation
-    with no group. Its claim of that chat must not settle a cold
-    group's restore, which ignores the pin and is announced to every host: when
-    the host woken for the restore finds nothing, the next host is woken.
-    """
+    """Review of #1253: a pinned host's new chat is its own work, not any host's."""
     async_client, store, app = wait_client
     signal = app.state.work_signal
     hosts = ("runner-a", "runner-b", "runner-pinned")

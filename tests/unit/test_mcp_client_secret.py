@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 from tests.unit.test_mcp_connections_api import (
     _ENCRYPTION_KEY,
     FakeStore,
-    _binding,
     _client,
     _key as _key,
     _seed,
@@ -21,12 +20,7 @@ if TYPE_CHECKING:
 
 
 class TestTheClientSecretIsNotACredential:
-    """A client secret authenticates to the authorization server, never upstream.
-
-    A user who brings a client id and secret has them stored before the browser
-    flow starts, so an abandoned or failed sign-in leaves a row holding a client
-    secret and no access token. That row needs authorizing; it has no credential.
-    """
+    """A client secret authenticates to the authorization server, never upstream."""
 
     def test_an_unfinished_sign_in_needs_authorizing_rather_than_reconnecting(
         self, caplog: pytest.LogCaptureFixture
@@ -52,7 +46,7 @@ class TestTheClientSecretIsNotACredential:
 
     async def test_a_client_secret_is_never_resolved_as_the_bearer(self) -> None:
         """Not even one the credential cipher could read."""
-        from cloud_agent.mcp.registry import resolve_connection, server_for
+        from cloud_agent.mcp.registry import resolve_connection
 
         store = FakeStore()
         connection_id = _seed(
@@ -66,6 +60,3 @@ class TestTheClientSecretIsNotACredential:
         assert not resolved.usable
         assert "client-secret" not in json.dumps(dict(resolved.credential))
         assert resolved.error == "This connection needs to be authorized."
-        assert "client-secret" not in json.dumps(
-            server_for(resolved, _binding(connection_id)).headers
-        )

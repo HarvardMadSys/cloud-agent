@@ -1,12 +1,4 @@
-"""A server being created keeps its progress while its provider misses a few reads.
-
-On staging a new CloudLab server took ten minutes to boot, and its operation
-said "CloudLab ... did not answer within 60 seconds." most of that time: each
-slow read replaced the progress message, and its reason stayed after the next
-good read, since operation results are merged. A missed read now keeps what the
-operation said until reads have failed for ``CREATION_PATIENCE_SECONDS``, and
-progress drops the reasons of earlier refusals.
-"""
+"""A server being created keeps its progress while its provider misses a few reads."""
 
 from __future__ import annotations
 

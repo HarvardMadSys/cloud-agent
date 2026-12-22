@@ -438,7 +438,6 @@ async def test_bundle_digest_and_archive_paths_are_verified_before_upload(tmp_pa
 
 
 def _host_bundle(source: bytes) -> bytes:
-    """A host recipe archive whose files all hold ``source``."""
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
         for filename in [
@@ -787,10 +786,6 @@ def test_remote_inventory_only_exempts_exact_current_host_enrollment_files(
 
 
 def _run_inventory(tmp_path, monkeypatch, capsys, recorded=None) -> dict:
-    """Run the shipped inventory script over ``tmp_path / "machine"`` with empty Docker.
-
-    ``recorded`` arrives on standard input, as ``SshHostBootstrap.inventory`` sends it.
-    """
     import pathlib
 
     filesystem = tmp_path / "machine"
@@ -823,7 +818,6 @@ def _run_inventory(tmp_path, monkeypatch, capsys, recorded=None) -> dict:
 
 
 def _host_archives(tmp_path) -> Path:
-    """The Sandbox Manager's archive state, as this Host's Compose file mounts it."""
     state = tmp_path / "machine/var/lib/cloud-agent" / INTENT.host
     state.mkdir(parents=True)
     (state / "credential").write_text("persisted enrollment")
@@ -859,7 +853,6 @@ _REMOVAL = {
 
 
 def _saved_checkpoint(archives: Path, sandbox_id: str = "asbx_one") -> dict:
-    """Have the Host's checkpoint store keep a receipt; return what the control plane recorded."""
     from tests.unit.test_sandbox_checkpoints import _receipt
 
     from cloud_agent_host.archive.sandbox_checkpoints import SandboxCheckpointStore
@@ -872,10 +865,6 @@ def _saved_checkpoint(archives: Path, sandbox_id: str = "asbx_one") -> dict:
 def _discarded(
     archives: Path, request_id: str, *, finish: bool = True, absent: bool = False
 ) -> None:
-    """Remove one stopped container through the Host's own discard, leaving its receipts.
-
-    With ``absent`` the container is already gone, and the discard proves it.
-    """
     from tests.unit.test_sandbox_deletion_backup import _Manager
 
     from cloud_agent_host.archive.sandbox_deletion_backup import (
@@ -1059,11 +1048,7 @@ def test_inventory_never_excuses_receipts_filed_under_another_request(
 async def test_inventory_records_travel_on_stdin_through_a_real_ssh_client_process(
     tmp_path, monkeypatch
 ):
-    """A Host with a long history still gets a command line of fixed length.
-
-    Only the ``ssh`` binary is replaced: the real bootstrap and transport
-    start it as a subprocess, and it keeps what it was given.
-    """
+    """A Host with a long history still gets a command line of fixed length."""
     from cloud_agent.ports.external.host_bootstrap import RecordedHostState
     from cloud_agent.providers.compute.ssh import OpenSshTransport
 
@@ -1183,11 +1168,7 @@ def test_quiesce_reports_a_runner_still_running(tmp_path, monkeypatch, capsys):
 
 
 def test_quiesce_removes_the_runtime_download_work_its_runner_left(tmp_path, monkeypatch, capsys):
-    """A runner stopped mid-download leaves its install and check containers behind.
-
-    The inventory counts each as unmanaged, so release refused a node no one
-    had used (2026-10-26).
-    """
+    """A runner stopped mid-download leaves its install and check containers behind."""
     docker = Docker(
         service("runner-1", _PROJECT, "runner"),
         service("manager", _PROJECT, "sandbox-manager"),
@@ -1397,7 +1378,6 @@ def sigstore() -> Sigstore:
 
 
 def _pull_the_published_image(secrets: dict[str, str]) -> None:
-    """A template naming the image published for whichever commit is deployed."""
     secrets["stored-profile:pilot:environment"] += (
         f"\nAGENT_SANDBOX_IMAGE={_PUBLISHED}:sandbox-{{deployment_sha}}"
         "\nAGENT_SANDBOX_IMAGE_PULL=true"
@@ -1413,9 +1393,6 @@ def _deployed_environment(transport: AsyncMock) -> dict[str, str | None]:
 
 
 def _published_image(sigstore: Sigstore, tmp_path: Path, *, built_from: str):
-    """GHCR, whose ``sandbox-<deployed commit>`` tag names ``_SANDBOX_DIGEST``, and
-    GitHub, keeping the publish workflow's attestation that it built that digest
-    from ``built_from``; checked by Sigstore's real verifier."""
     deployed = "a" * 40
 
     def registry(request: httpx.Request) -> httpx.Response:

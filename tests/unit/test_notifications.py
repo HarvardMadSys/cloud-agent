@@ -1,13 +1,4 @@
-"""The one connection per process that listens for Postgres notifications, and sends them.
-
-It serves every receiver on that single connection, hands each channel's
-payload to its own receiver, and resets all of them when the connection opens
-or is lost: a notification sent while nothing listened is gone, so whoever
-waits must read once to find out. It also sends what the process's outbox
-holds, at most once per window, and drops what comes back from its own
-backend: this process woke those waiters when the change committed. The
-trigger side is in the ``dbtest`` tier.
-"""
+"""The one connection per process that listens for Postgres notifications, and sends them."""
 
 from __future__ import annotations
 
@@ -141,10 +132,10 @@ async def test_one_connection_serves_every_channel_and_reconnects_after_a_loss(
         first = database.opened[0]
         assert jobs.listening
 
-        held = work.token
-        parked = asyncio.create_task(work.wait(held, 30))
+        held = await work.wait(None, 0, host="host-a")
+        parked = asyncio.create_task(work.wait(held, 30, host="host-a"))
         await asyncio.sleep(0)
-        first.deliver(WorkSignal.channel)
+        first.deliver(WorkSignal.channel, "host-a")
         assert await asyncio.wait_for(parked, 1) != held
 
         # A job's notification wakes the streams of that job and no other.
@@ -155,8 +146,8 @@ async def test_one_connection_serves_every_channel_and_reconnects_after_a_loss(
 
             # Whatever was notified while the connection was down is gone, so
             # the loss wakes everyone, and so does the next connection.
-            held = work.token
-            parked = asyncio.create_task(work.wait(held, 30))
+            held = await work.wait(None, 0, host="host-a")
+            parked = asyncio.create_task(work.wait(held, 30, host="host-a"))
             await asyncio.sleep(0)
             first.lose()
             assert await asyncio.wait_for(parked, 1) != held
@@ -188,10 +179,7 @@ async def test_a_connection_that_stops_answering_is_replaced(database, monkeypat
 
 
 async def test_the_listening_connection_sends_the_outbox_and_drops_its_own_echo(database):
-    """What this process sent was woken here when it committed: its echo wakes nobody.
-
-    The same notification from another session's backend is delivered as ever.
-    """
+    """What this process sent was woken here when it committed: its echo wakes nobody."""
     jobs = JobEventSignal()
     outbox = NotifyOutbox()
     listener = asyncio.create_task(listen("postgresql://test-only", (jobs,), outbox))

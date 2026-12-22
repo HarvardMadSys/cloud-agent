@@ -1,11 +1,4 @@
-"""Keeping a user's GitHub token usable: when it is renewed, and by whom.
-
-A GitHub App's refresh token works once. Two callers renewing the same token
-would spend it twice, and GitHub would refuse the second — destroying the
-connection both were keeping. These pin the lease that prevents that, and what
-each caller does when it does not hold it. Shutdown waits, within a bound, for
-a renewal in flight.
-"""
+"""Keeping a user's GitHub token usable: when it is renewed, and by whom."""
 
 from __future__ import annotations
 
@@ -20,6 +13,7 @@ import pytest
 
 import cloud_agent.source_control.github_app as github_app
 import cloud_agent.source_control.github_user_token as github_user_token
+import cloud_agent.source_control.token_renewal as token_renewal
 from cloud_agent.settings import number_setting
 from cloud_agent.source_control.github_app import (
     AppConfig,
@@ -150,13 +144,7 @@ class _Pool:
 
 
 class _Accounts:
-    """Several owners' rows behind one pool, with the repository's lease and lock.
-
-    Every call holds a connection while it runs. The account lock lives on the
-    connection that took it, as a session advisory lock does, and the calls a
-    session makes reuse that connection. Both ways of taking the lock are here:
-    waiting for it, and trying it.
-    """
+    """Several owners' rows behind one pool, with the repository's lease and lock."""
 
     def __init__(self, cipher: SourceControlCipher, *, pool_size: int = 10) -> None:
         self.cipher = cipher
@@ -396,11 +384,7 @@ async def test_github_setting_flip_keeps_one_timeout_for_lease_and_http(monkeypa
 
 @pytest.mark.parametrize("outcome", ["reconnect", "no-row"])
 async def test_a_refresh_the_fence_rejects_is_not_returned(outcome: str):
-    """Reconnect or disconnect moved the generation. The minted token stays unused.
-
-    A refresh that outlived its lease is refused the same way, and its caller
-    likewise gets whatever live token the row holds.
-    """
+    """Reconnect or disconnect moved the generation. The minted token stays unused."""
     app = _App()
     store = _Store(app, expires_in=timedelta(minutes=2))
     store.reject_write = True
@@ -480,11 +464,7 @@ def _requests(accounts: _Accounts, app: _App, count: int) -> list[asyncio.Task[A
 
 
 async def test_a_burst_during_a_renewal_makes_one_refresh_call_on_one_connection():
-    """Twelve requests in the renewal window: one GitHub call, and one connection held for it.
-
-    Requests waiting on a renewal used to hold the pool until GitHub answered,
-    so other owners waited for it too.
-    """
+    """Twelve requests in the renewal window: one GitHub call, and one connection held for it."""
     app = _App()
     app.refresh_gate = asyncio.Event()
     accounts = _Accounts(app.cipher, pool_size=3)
@@ -567,7 +547,7 @@ async def test_a_failed_renewal_is_retried_after_its_lease_without_a_pile_up():
 
 async def test_a_renewal_in_another_process_is_awaited_holding_no_connection(monkeypatch):
     """Refreshing retires the current token, so it is not handed out while that runs elsewhere."""
-    monkeypatch.setattr(github_user_token, "_LOCK_POLL_INTERVAL_S", 0)
+    monkeypatch.setattr(token_renewal, "_LOCK_POLL_INTERVAL_S", 0)
     app = _App()
     accounts = _Accounts(app.cipher, pool_size=1)
     accounts.add(_USER, expires_in=timedelta(minutes=2))
@@ -595,7 +575,7 @@ async def test_a_renewal_in_another_process_is_awaited_holding_no_connection(mon
 @pytest.mark.parametrize("where", ["here", "elsewhere"])
 async def test_an_expired_token_is_never_handed_out_when_its_renewal_fails(monkeypatch, where):
     monkeypatch.setattr(github_user_token, "_WAIT_INTERVAL_S", 0)
-    monkeypatch.setattr(github_user_token, "_LOCK_POLL_INTERVAL_S", 0)
+    monkeypatch.setattr(token_renewal, "_LOCK_POLL_INTERVAL_S", 0)
     app = _App()
     app.refresh_gate = asyncio.Event()
     accounts = _Accounts(app.cipher)
@@ -658,8 +638,8 @@ class _Clock:
 async def test_a_waiter_is_never_handed_the_token_another_renewal_is_retiring(monkeypatch):
     """The lock held past a lease, then passed straight to a renewal: try again, not the old token."""
     clock = _Clock()
-    monkeypatch.setattr(github_user_token, "_clock", clock)
-    monkeypatch.setattr(github_user_token, "_LOCK_POLL_INTERVAL_S", 0)
+    monkeypatch.setattr(token_renewal, "_clock", clock)
+    monkeypatch.setattr(token_renewal, "_LOCK_POLL_INTERVAL_S", 0)
     app = _App()
     accounts = _Accounts(app.cipher)
     accounts.add(_USER, expires_in=timedelta(minutes=2))
@@ -690,7 +670,7 @@ async def test_a_renewal_stopped_from_outside_is_a_retryable_failure_for_its_cal
     await asyncio.wait_for(app.refresh_started.wait(), timeout=1)
     rest = _requests(accounts, app, 3)
     await asyncio.wait_for(accounts.read_count(4), timeout=1)
-    github_user_token._renewals[_USER].cancel()
+    github_user_token._renewals.tasks[_USER].cancel()
 
     outcomes = await asyncio.gather(first, *rest, return_exceptions=True)
     assert all(isinstance(outcome, UserTokenUnavailable) for outcome in outcomes), outcomes
@@ -701,7 +681,7 @@ async def test_callers_of_a_renewal_that_failed_while_waiting_never_get_the_old_
     monkeypatch,
 ):
     """Only a renewal under its own lock may settle for the current token; its joiners retry."""
-    monkeypatch.setattr(github_user_token, "_LOCK_POLL_INTERVAL_S", 0)
+    monkeypatch.setattr(token_renewal, "_LOCK_POLL_INTERVAL_S", 0)
     app = _App()
     accounts = _Accounts(app.cipher)
     accounts.add(_USER, expires_in=timedelta(minutes=2))
@@ -728,11 +708,7 @@ async def test_callers_of_a_renewal_that_failed_while_waiting_never_get_the_old_
 
 
 class _TokenEndpoint:
-    """GitHub's token endpoint over HTTP, so the App reads GitHub's answer itself.
-
-    Counted and gated as :class:`_App` is. A ``status`` of ``None`` is a
-    request that never reaches GitHub.
-    """
+    """GitHub's token endpoint over HTTP, so the App reads GitHub's answer itself."""
 
     def __init__(self, status: int | None, body: Any = None) -> None:
         self.status = status
@@ -756,10 +732,6 @@ class _TokenEndpoint:
 async def _callers_of_one_renewal(
     endpoint: _TokenEndpoint, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[list[Any], _Accounts]:
-    """One caller starts a renewal and three join it before GitHub answers.
-
-    Returns what each caller got, the starter's first.
-    """
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "test-source-control-key")
     async with httpx.AsyncClient(transport=httpx.MockTransport(endpoint)) as client:
         app = GitHubAppCredentials(
@@ -863,7 +835,7 @@ async def test_shutdown_stops_waiting_for_a_renewal_that_hangs():
 
     [request] = _requests(accounts, app, 1)
     await asyncio.wait_for(app.refresh_started.wait(), timeout=1)
-    renewal = github_user_token._renewals[_USER]
+    renewal = github_user_token._renewals.tasks[_USER]
 
     drained = await asyncio.wait_for(
         github_user_token.drain_github_renewals(timeout_s=0.05), timeout=1
@@ -872,7 +844,7 @@ async def test_shutdown_stops_waiting_for_a_renewal_that_hangs():
     assert drained == (0, 1)
     # Only waited: the renewal runs on, and its caller still awaits it.
     assert not renewal.done() and not request.done()
-    assert github_user_token._renewals[_USER] is renewal
+    assert github_user_token._renewals.tasks[_USER] is renewal
     renewal.cancel()
     with pytest.raises(UserTokenUnavailable):
         await request

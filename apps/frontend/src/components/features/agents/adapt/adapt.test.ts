@@ -477,7 +477,6 @@ describe('toDisplayJob', () => {
       ...JOB,
       turn_source: 'goal',
       goal_round: 3,
-      goal_round_kind: 'repair',
       goal_report_parse: 'valid',
       goal_report_outcome: 'needs_input',
       goal_report_detail: 'which environment should this deploy to?',
@@ -503,7 +502,6 @@ describe('toDisplayJob', () => {
     });
     expect(job.goalTurn).toEqual({
       round: 3,
-      kind: 'repair',
       reportParse: 'valid',
       reportOutcome: 'needs_input',
       reportDetail: 'which environment should this deploy to?',

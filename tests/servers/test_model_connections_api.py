@@ -1184,7 +1184,6 @@ async def _follow_up(connections, parent, **request):
         user={"user_id": _OWNER},
         skill_ids=None,
         attachment_ids=None,
-        runtime=None,
         model=request.get("model"),
         model_connection_id=request.get("model_connection_id"),
         reasoning_effort=request.get("reasoning_effort"),
@@ -1439,10 +1438,7 @@ async def test_a_translated_fork_gives_each_member_its_own_token():
     tokens = {}
     for thread_id, fields in (("athr_source", source), ("athr_target", target)):
         # What that member's own later claim carries, so its runner masks it.
-        claimed = await access_for_job(
-            connections, {**source_job, "thread_id": thread_id}, model_connection_cipher()
-        )
-        assert claimed is not None
+        claimed = await access_for_job(connections, {**source_job, "thread_id": thread_id})
         assert fields["inference_local_token"] == claimed.local_token
         tokens[thread_id] = claimed.local_token
     assert tokens["athr_source"] != tokens["athr_target"]
@@ -1467,13 +1463,10 @@ async def test_a_residency_whose_connection_changed_is_released_and_ends_the_tur
     assert store.failed and _KEY not in store.failed[0]
 
 
-async def test_invalidation_releases_and_reports_every_stale_residency():
+async def test_invalidation_releases_every_stale_residency():
     store = _Store()
     store.model_connections.stale = [{"thread_id": "athr_1", "generation": 2, "host": "gone-host"}]
-    released = await invalidate_connection(
-        store, user_id="owner-1", connection_id="mconn_" + "a" * 32
-    )
-    assert released == 1
+    await invalidate_connection(store, user_id="owner-1", connection_id="mconn_" + "a" * 32)
     assert store.model_connections.release_calls == [("owner-1", "mconn_" + "a" * 32)]
 
 

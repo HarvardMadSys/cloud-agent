@@ -547,40 +547,6 @@ class McpConnectionRepository(Protocol):
         """Expire every pending or approved call whose deadline has passed."""
         ...
 
-    async def open_mcp_transport_session(
-        self,
-        *,
-        handle: str,
-        connection_id: int,
-        member: str,
-        job_id: str | None,
-        attempt_id: int | None,
-        owner_lease_generation: int,
-        protocol_version: str,
-        upstream_session_id: str | None,
-        config_revision: int,
-        authorization_epoch: int,
-    ) -> None:
-        """Record one opened session under its opaque handle."""
-        ...
-
-    async def close_mcp_transport_session(self, *, handle: str) -> bool:
-        """Forget one session. ``False`` when it was already gone."""
-        ...
-
-    async def reap_mcp_transport_sessions(
-        self, *, connection_id: int, member: str, keep_handle: str
-    ) -> list[dict[str, Any]]:
-        """Delete every other session this member holds on this connection.
-
-        The design's "explicitly rebuild the protocol session when the owner is
-        superseded" is this: a takeover produces a new key, and the old session
-        -- a socket the platform will never drive again -- is closed and its
-        record removed rather than left for the reaper to find. Returned rather
-        than counted so the caller can close the transports it still holds.
-        """
-        ...
-
     async def expire_mcp_invocation(self, *, invocation_id: int) -> bool:
         """Expire one undispatched call when its waiting client or authorization is gone."""
         ...

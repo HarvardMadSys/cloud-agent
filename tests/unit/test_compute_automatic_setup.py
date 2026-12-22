@@ -21,9 +21,9 @@ from cloud_agent.application.compute_setup import AutomaticComputeSetup
 from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError, SshConnection
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration, ComputeSecretResolver
+from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import ComputeProviderRegistry
-from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
+from cloud_agent.providers.compute.compute_secrets import ComputeSecretResolver, ComputeSecretStore
 from cloud_agent.providers.compute.setup_tunnels import (
     REVERSE_PORTS,
     ControlPlaneEndpoint,
@@ -202,7 +202,6 @@ class Harness:
             resolver=self.resolver,
             configuration=self.configuration,
             tunnels=self.tunnels,
-            validate_bundle=ComputeCommands._validate_bundle,
             release_directory=self.release_directory,
             published_sandbox_image=self._published_image,
         )

@@ -1,12 +1,4 @@
-"""Editing a program connection keeps the keys the edit does not mention.
-
-A program's keys are its launch's ``secret://NAME`` values, stored sealed with
-the launch. An edit follows the write-only convention every other credential
-editor uses: a key the edit leaves out, or sends blank, keeps its stored
-value; a key it sends replaces it; a key whose reference the new launch drops
-is removed with it. A new key is judged by the short-key rule, a kept one is
-not, and no response carries one.
-"""
+"""Editing a program connection keeps the keys the edit does not mention."""
 
 from __future__ import annotations
 
@@ -45,7 +37,6 @@ _BUMPED = {**_LAUNCH, "args": ["-y", "@scope/search-mcp@1.1.0"]}
 
 @pytest.fixture(autouse=True)
 def _key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give the deployment a key, so a program's key can be sealed at all."""
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _ENCRYPTION_KEY)
 
 
@@ -54,7 +45,6 @@ def _message(response: Any) -> str:
 
 
 def _stored_keys(store: FakeStore, connection_id: int) -> dict[str, str]:
-    """The program's keys as stored, opened."""
     sealed = store.connections[connection_id]["launch_spec"].get("env_secrets") or {}
     cipher = mcp_cipher(_ENCRYPTION_KEY)
     return {name: cipher.decrypt(value) for name, value in sealed.items()}

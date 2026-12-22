@@ -1,11 +1,4 @@
-"""A Registry record Postgres cannot store leaves the rest of the directory syncing.
-
-Postgres's jsonb refuses U+0000 and an unpaired surrogate, and the directory is
-saved in one transaction. Such a record used to fail every save, while each later
-sync fetched it again: the directory froze until the Registry dropped it. Now
-its display text is saved with each such character replaced by U+FFFD, a link
-or address holding one is left out, and a name holding one drops the record.
-"""
+"""A Registry record Postgres cannot store leaves the rest of the directory syncing."""
 
 from __future__ import annotations
 

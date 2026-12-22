@@ -1,18 +1,9 @@
 """Start the background loops, restart one that crashes, and say how each is doing.
 
-Every loop already catches what one pass can fail with and goes on, so a loop
-that ends with an exception met something its author did not expect. Leaving it
-dead stops its work until somebody restarts the process. Here it is started
-again, after a delay that doubles with each crash in a row up to a limit, and
-an alert goes to the operator's webhook.
-
-A coroutine can be awaited once, so a loop is given as the function that makes
-one, and that function must be safe to call again: what a loop holds must be in
-the database under a lease or a fence, in an object that outlives the loop, or
-rebuilt at its start.
-
-Only a crash restarts a loop. One that was cancelled or that returned has
-stopped for good.
+A loop is given as the function that makes its coroutine, and is started again by
+calling it: what it holds must be in the database under a lease or a fence, in an
+object that outlives the loop, or rebuilt at its start. Only a crash restarts a
+loop, not a cancel or a return.
 """
 
 from __future__ import annotations
@@ -30,20 +21,14 @@ from cloud_agent.settings import number_setting
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Coroutine
 
-#: Where the lifespan logs, the crash itself included.
 logger = get_logger("cloud_agent.app")
 
-#: The wait before the first restart. It doubles with each crash in a row.
+#: The wait before a restart doubles with each crash in a row, up to the longest.
 RESTART_FIRST_S = 1.0
-#: The longest wait: a loop that keeps crashing is tried about once a minute.
 RESTART_LONGEST_S = 60.0
-#: A loop that ran this long before it crashed starts the count again. Longer
-#: than the interval of the loops that matter here, so that a loop crashing on
-#: every pass is not taken for a healthy one.
+#: A loop that ran this long before it crashed starts the count again: longer than
+#: its interval, so that one crashing on every pass is not taken for healthy.
 HEALTHY_AFTER_S = 300.0
-
-#: The event an operator's webhook is sent when a loop crashes.
-LOOP_FAILED_EVENT = "background_loop_failed"
 
 
 class _Timer(Protocol):
@@ -55,15 +40,12 @@ class LoopState:
     """One background loop, as an operator would ask about it."""
 
     name: str
-    #: Running now. False while it waits to be restarted, and once it stopped.
+    #: False while it waits to be restarted, and once it stopped.
     alive: bool
-    #: When it last started.
     started_at: datetime
-    #: How often it was started again after a crash, since the process started.
     restarts: int
-    #: Crashed more than once in a row, and its current run has not yet lasted
-    #: ``HEALTHY_AFTER_S``. Such a loop is alive between crashes, asleep before
-    #: its next pass, without doing its work.
+    #: Crashed more than once in a row and not healthy since: alive between
+    #: crashes, without doing its work.
     crash_looping: bool = False
 
     @property
@@ -81,7 +63,6 @@ class _Loop:
     started_at: datetime
     started_clock: float
     restarts: int = 0
-    #: Crashes since it last ran for ``HEALTHY_AFTER_S``.
     crashes_in_a_row: int = 0
 
 
@@ -119,12 +100,7 @@ class BackgroundLoops:
         make: Callable[[], Coroutine[Any, Any, Any]],
         run: Callable[[Coroutine[Any, Any, Any]], asyncio.Task[Any]],
     ) -> asyncio.Task[Any]:
-        """Start a loop, and start it again whenever it crashes until :meth:`stop`.
-
-        ``make`` returns a new coroutine for each start. ``run`` makes it a
-        task and stores it where shutdown finds it, so the task shutdown joins
-        is always the latest one.
-        """
+        """Start a loop, and start it again whenever it crashes until :meth:`stop`."""
         task = run(make())
         loop = _Loop(name, make, run, task, datetime.now(UTC), self._clock())
         self._loops[name] = loop
@@ -174,7 +150,7 @@ class BackgroundLoops:
         try:
             work = loop.make()
         except Exception as exc:
-            # Nobody is above a timer to catch it: count it as another crash.
+            # Nobody is above a timer to catch it.
             work = _raise(exc)
         loop.restarts += 1
         loop.started_at = datetime.now(UTC)
@@ -194,8 +170,7 @@ class BackgroundLoops:
     async def _send_alert(self, name: str) -> None:
         """Tell the operator's webhook which loop crashed, once per reminder interval.
 
-        Never the exception: its text can hold what the loop was working on. A
-        failed delivery does not count, so the next crash tries again.
+        Never the exception: its text can hold what the loop was working on.
         """
         try:
             last = self._alerted.get(name)
@@ -203,18 +178,8 @@ class BackgroundLoops:
             if last is not None and now - last < number_setting("queue_alert_cooldown_s"):
                 return
             self._alerted[name] = now
-            await self._alert(LOOP_FAILED_EVENT, {"loop": name})
+            await self._alert("background_loop_failed", {"loop": name})
         except Exception as exc:
             self._alerted.pop(name, None)
-            # The webhook URL can hold a credential and is in the HTTP client's messages.
+            # Not the message: it can hold the webhook URL's credential.
             logger.warning("operational alert delivery failed (%s)", type(exc).__name__)
-
-
-__all__ = [
-    "HEALTHY_AFTER_S",
-    "LOOP_FAILED_EVENT",
-    "RESTART_FIRST_S",
-    "RESTART_LONGEST_S",
-    "BackgroundLoops",
-    "LoopState",
-]

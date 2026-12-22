@@ -228,7 +228,6 @@ async def rig(store, hosts, monkeypatch):
     )
     for module in (
         "compute_reconcile",
-        "compute_acquisition",
         "compute_retirement",
         "compute_rotation",
     ):
@@ -263,7 +262,7 @@ async def rig(store, hosts, monkeypatch):
         db=None,
         repo=repository,
         hosts=hosts,
-        worker=ComputeResourceWorker(reconciler),
+        worker=ComputeResourceWorker(reconciler, autoscaler=AsyncMock()),
         commands=commands,
         cloud=cloud,
         nodes=nodes,

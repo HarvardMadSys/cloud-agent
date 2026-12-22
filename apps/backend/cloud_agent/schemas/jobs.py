@@ -17,7 +17,6 @@ from cloud_agent.domain.goals import (  # noqa: TC001 — Pydantic resolves anno
 )
 from cloud_agent.domain.source_control import REPO_PATTERN, is_ref_name
 from cloud_agent.goals.models import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
-    GoalRoundKind,
     GoalView,
 )
 from cloud_agent.schemas._prompts import _visible_prompt
@@ -326,7 +325,6 @@ class AgentJobResponse(BaseModel):
     # rewrites what this turn was told or what it reported.
     turn_source: Literal["human", "goal"] = "human"
     goal_round: int | None = None
-    goal_round_kind: GoalRoundKind | None = None
     # What this turn's final message said about the goal, and how it read.
     # ``goal_report_parse`` is the platform's own reading — ``absent``,
     # ``valid``, ``invalid`` or ``unavailable`` — and is what the owner's page

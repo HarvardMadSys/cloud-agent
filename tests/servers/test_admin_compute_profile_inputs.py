@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from tests.servers.test_admin_compute import ADMIN, compute_api as compute_api, deployment_bundle
 
-from cloud_agent.providers.compute.compute_secrets import StoredDeploymentResolver
+from cloud_agent.providers.compute.compute_secrets import ComputeSecretResolver
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -50,7 +50,7 @@ def fingerprint(text: str) -> tuple[int, str]:
 async def stored_inputs(app: FastAPI, profile_id: str) -> tuple[str, dict[str, str]]:
     """Read back through the resolver the Host deployment uses."""
     commands = app.state.compute_commands
-    resolver = StoredDeploymentResolver(commands.repository, commands.secrets)
+    resolver = ComputeSecretResolver(commands.secrets)
     row = await commands.repository.get_deployment_profile(profile_id)
     environment = await resolver.resolve(f"stored-profile:{profile_id}:environment")
     files = {

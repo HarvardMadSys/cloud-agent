@@ -1,11 +1,4 @@
-"""One page of MCP call history reads each connection once, not once per call.
-
-The MCP pane reads a conversation's history again on every MCP push, and a
-page holds up to a hundred calls, mostly to the same few servers. The page
-already read each catalogue and each conversation once; the connection that
-names a row's server was still read for every row. These pin the count, the
-scope of that read, and that the page shows what each row shows rendered alone.
-"""
+"""One page of MCP call history reads each connection once, not once per call."""
 
 from __future__ import annotations
 
@@ -23,7 +16,6 @@ _PAGE = {"job_id": "job-1"}
 
 
 def _history(store: FakeStore, connections: list[int], rows: int) -> None:
-    """Seed ``rows`` calls in one conversation, spread over ``connections``, each catalogued."""
     now = datetime.now(UTC)
     for index, connection_id in enumerate(connections):
         if connection_id in store.connections:
@@ -64,7 +56,6 @@ def _history(store: FakeStore, connections: list[int], rows: int) -> None:
 
 
 def _counting(store: FakeStore) -> AsyncMock:
-    """Count the connection reads ``store`` answers."""
     reads = AsyncMock(wraps=store.get_mcp_connection)
     store.get_mcp_connection = reads  # type: ignore[method-assign]
     return reads

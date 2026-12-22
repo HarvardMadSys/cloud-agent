@@ -1,18 +1,11 @@
 """A signed-in owner's own account changes: password, email, deletion.
 
-Adapted from HybridInference ``reauth.py``, ``user_routes.change_password``,
-``auth_routes.bind_email`` and ``auth_routes.delete_own_account`` at
-``8b49872d1dcbed5c4bc8132b026b6740c3437aa7`` (MIT License, Copyright (c) 2026
-Harvard SEAS).
+Adapted from HybridInference at ``8b49872d1dcbed5c4bc8132b026b6740c3437aa7`` (MIT
+License, Copyright (c) 2026 Harvard SEAS).
 
-A session proves a session, not a person: one lifted from a shared computer
-holds it for its lifetime. So each of these asks again, the way the account
-signs in: its password, or for an account without one a code sent to its own
-verified number (:func:`confirm_owner`). An account that signs in only with
-the identity provider has neither, so its owner signs in with the provider
-again: a session opened in the last :data:`PROVIDER_PROOF_WINDOW` confirms it.
-The caller counts each password attempt against the sign-in limits, so this
-is never a second place to guess.
+A session proves a session, not a person, so each of these asks again
+(:func:`confirm_owner`). The caller counts each password attempt against the sign-in
+limits, so this is never a second place to guess.
 """
 
 from __future__ import annotations
@@ -36,8 +29,7 @@ if TYPE_CHECKING:
     from cloud_agent.application.phone_accounts import PhoneFlows
     from cloud_agent.domain.accounts import AccountRecord
 
-
-#: How recently an account without a password or phone must have signed in with
+#: How recently an account with neither password nor phone must have signed in with
 #: the identity provider for that sign-in to confirm its owner.
 PROVIDER_PROOF_WINDOW = timedelta(minutes=10)
 
@@ -86,10 +78,9 @@ async def confirm_owner(
 ) -> str | None:
     """Prove the owner is present; the password hash checked, or ``None`` for a code.
 
-    An account with neither a password nor a phone but linked to the identity
-    provider is confirmed by a session opened in the last
-    :data:`PROVIDER_PROOF_WINDOW`: such an account can only have opened it by
-    signing in with the provider.
+    An account with neither but linked to the identity provider is confirmed by a
+    session opened in the last :data:`PROVIDER_PROOF_WINDOW`, which only that
+    provider can have opened.
 
     Raises:
         WrongPassword: The account has a password and this is not it.
@@ -136,14 +127,7 @@ async def change_password(
     new_password: str,
     session_started_at: datetime | None = None,
 ) -> bool:
-    """Change the password, or set a first one; every other session ends.
-
-    Returns whether it was a first password.
-
-    Raises:
-        WeakPassword, SamePassword: The new password is refused.
-        AccountChanged: The password changed meanwhile.
-    """
+    """Change the password, or set a first one; every other session ends."""
     require_strong_password(new_password)
     expected = await confirm_owner(
         flows,
@@ -187,9 +171,8 @@ async def request_email_bind(
 ) -> EmailBindRequest:
     """Mail a link that makes ``email`` the account's address once followed.
 
-    The current address stays until then. Whether the new one is taken is
-    told only after the owner is confirmed: a stolen session must not be able
-    to ask.
+    The current address stays until then. Whether the new one is taken is told only
+    after the owner is confirmed: a stolen session must not be able to ask.
 
     Raises:
         InvalidEmail, BlockedEmailDomain: The address is refused.
@@ -227,16 +210,7 @@ async def delete_own_account(
     admin_ip: str,
     session_started_at: datetime | None = None,
 ) -> AccountRecord:
-    """Delete the account at its owner's request, after the owner is confirmed.
-
-    The owner types the account's identifier, then proves it is theirs.
-    An administrator cannot delete itself.
-
-    Raises:
-        SelfDeleteRefused: An administrator.
-        ConfirmationMismatch: The typed identifier is not the account's.
-        AccountVersionConflict: The account changed while it was confirmed.
-    """
+    """Delete the account at its owner's request, after the owner is confirmed."""
     if account.is_admin:
         raise SelfDeleteRefused(
             "An administrator account cannot delete itself. Ask another administrator."
@@ -258,19 +232,3 @@ async def delete_own_account(
     if account.email and account.email_verified:
         flows.send(AccountMail(kind="account_deleted", to=account.email))
     return deleted
-
-
-__all__ = [
-    "PROVIDER_PROOF_WINDOW",
-    "AccountChanged",
-    "ConfirmationMismatch",
-    "EmailBindRequest",
-    "OwnerProofRequired",
-    "OwnerProofUnavailable",
-    "SamePassword",
-    "WrongPassword",
-    "change_password",
-    "confirm_owner",
-    "delete_own_account",
-    "request_email_bind",
-]

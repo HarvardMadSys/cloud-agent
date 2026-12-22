@@ -3,9 +3,8 @@
 Its database answers, its essential loops run, and what it needs to hand a
 turn to a host is configured.
 
-Anybody who reaches the API may ask, as often as they like, so asking costs at
-most one database statement a second however many ask, and the answer names a
-check and nothing more. The log says which loops were down.
+Anybody may ask as often as they like, at the cost of one database statement a
+second. The answer names a check and nothing more; the log says which loops.
 """
 
 from __future__ import annotations
@@ -25,26 +24,14 @@ if TYPE_CHECKING:
 
 logger = get_logger("cloud_agent.app")
 
-#: How long the database may take, waiting for a pooled connection included.
 DATABASE_TIMEOUT_S = 2.0
 #: How long one answer of the database serves everybody who asks.
 DATABASE_ANSWER_TTL_S = 1.0
 
-#: The loops without which the control plane goes wrong within minutes although
-#: every request still answers, because nothing else does their work:
-#:
-#: * ``reaper_task`` ends the attempts and residencies of hosts that went away.
-#:   Without it their turns stay "running" and are never retried.
-#: * ``settings_task`` is the only way a saved setting reaches this process, a
-#:   replaced credential or a closed sign-up included.
-#: * ``account_access_task`` retries stopping the work of an owner whose access
-#:   ended until every host has confirmed it.
-#:
-#: The others are left out on purpose. Some only back up what requests do
-#: themselves (queues, goals, follow-ups); the notification listener only makes
-#: waits shorter, and every wait also ends on its own clock; the rest can be
-#: late by hours (retention, catalog, mail) or serve part of a deployment
-#: (compute). Their crash is alerted all the same.
+#: Without these the control plane goes wrong within minutes though every request
+#: still answers: lost hosts' turns stay "running"; saved settings, a replaced
+#: credential or a closed sign-up included, do not reach this process; ended
+#: access is not enforced on every host.
 ESSENTIAL_LOOPS = frozenset({"reaper_task", "settings_task", "account_access_task"})
 
 DATABASE = "database"
@@ -69,7 +56,6 @@ def unconfigured_execution() -> list[str]:
 
 async def ask_database(pool: asyncpg.Pool) -> None:
     """Run the smallest statement over the pool every request uses."""
-    # The release waits at most this long too: asyncpg takes the acquire's timeout.
     async with pool.acquire(timeout=DATABASE_TIMEOUT_S) as connection:
         await connection.fetchval("SELECT 1", timeout=DATABASE_TIMEOUT_S)
 
@@ -102,8 +88,7 @@ class Readiness:
     async def failed_checks(self) -> tuple[str, ...]:
         """The checks that fail now; empty when the control plane is ready."""
         answers = await self._database_answers()
-        # A loop that crashes on every pass is alive while it sleeps before the
-        # next one. Counting it as running then would flip the answer each time.
+        # Not merely alive: a loop that crashes on every pass is, between passes.
         running = {state.name for state in self._loops.states() if state.working}
         stopped = sorted(ESSENTIAL_LOOPS - running)
         unconfigured = sorted(self._unconfigured())
@@ -131,10 +116,8 @@ class Readiness:
     async def _database_answers(self) -> bool:
         """Share one question among everybody who asks, and never wait past its deadline.
 
-        The question is a task of its own. Cancelling it can take longer than
-        the deadline, when the connection it holds has stopped answering, and
-        the caller does not wait for that. Until it has ended no other is
-        started, so an unanswering database holds one connection at most.
+        Cancelling an overdue question can take longer than the deadline. No other
+        starts until it has ended, so a stuck database holds one connection.
         """
         probe = self._probe
         if probe is None or (probe.done() and self._clock() - self._probe_ended >= self._ttl):
@@ -158,16 +141,3 @@ class Readiness:
         finally:
             self._probe_ended = self._clock()
         return True
-
-
-__all__ = [
-    "BACKGROUND_LOOPS",
-    "DATABASE",
-    "DATABASE_ANSWER_TTL_S",
-    "DATABASE_TIMEOUT_S",
-    "ESSENTIAL_LOOPS",
-    "EXECUTION",
-    "Readiness",
-    "ask_database",
-    "unconfigured_execution",
-]

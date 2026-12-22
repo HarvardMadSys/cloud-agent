@@ -28,7 +28,7 @@ from cloud_agent.domain.pending_messages import QUEUE_PAUSED_STOPPED
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.storage._sql.goals import PAUSE_GOALS_SQL
 from cloud_agent.workers.notifications import listen
-from cloud_agent.workers.owner_change_signal import CHANNEL, OwnerChangeSignal
+from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -56,14 +56,15 @@ class Heard:
     async def quiet(self, pool) -> bool:
         """True when nothing was notified before a sentinel sent now."""
         async with pool.acquire() as conn:
-            await conn.execute("SELECT pg_notify($1, $2)", CHANNEL, _SENTINEL)
+            await conn.execute("SELECT pg_notify($1, $2)", OwnerChangeSignal.channel, _SENTINEL)
         return await self.next() == _SENTINEL
 
 
 async def _listen() -> Heard:
     heard = Heard(await asyncpg.connect(**db_config()))
     await heard.connection.add_listener(
-        CHANNEL, lambda _c, _pid, _channel, payload: heard.payloads.put_nowait(payload)
+        OwnerChangeSignal.channel,
+        lambda _c, _pid, _channel, payload: heard.payloads.put_nowait(payload),
     )
     return heard
 

@@ -2,7 +2,6 @@
 
 Only a complete, successful sync replaces the durable snapshot. Syncing never
 contacts a listed server, installs a package, or changes a user's connections.
-The ordinary import/authorization path still validates every chosen target.
 """
 
 from __future__ import annotations
@@ -36,9 +35,8 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 REGISTRY_URL = str(SETTINGS_BY_KEY["mcp_registry_url"].default)
 _OFFICIAL = "io.modelcontextprotocol.registry/official"
-# An editorial shortlist for common coding workflows, not a download ranking.
-# Match publisher identifiers, never display names. Metadata still comes from
-# the live feed and every other active entry remains available in All servers.
+# An editorial shortlist for common coding workflows, matched by publisher identifier, never by
+# display name.
 _RECOMMENDED = (
     "io.github.github/github-mcp-server",
     "io.github.upstash/context7",
@@ -50,20 +48,18 @@ _RECOMMENDED = (
     "io.github.getsentry/sentry-mcp",
 )
 _RECOMMENDED_RANK = {name: index for index, name in enumerate(_RECOMMENDED)}
-# What one scan may hold and read before it gives up, so that a Registry which
-# never stops paging, or lists absurd entries, cannot exhaust this process: twice
-# the directory the scan would replace, as a scan counts it, so the bounds grow
-# with the Registry (_CatalogFetchCheckpoint). A first scan has nothing saved to
-# compare with, and stops at these floors instead. On 2026-12-10 the public
-# Registry listed 86,227 active servers in 876 pages, 66 MiB as a scan counts
-# them, and it was growing by 7,000 to 10,000 servers a week. The floors admit
-# about fifteen times that directory, which takes two to three years at that pace.
+# What one scan may hold and read before it gives up, so that a Registry which never stops paging
+# cannot exhaust this process: twice the directory it would replace, or these floors. On 2026-12-10
+# the public Registry listed 86,227 active servers in 876 pages, 66 MiB as a scan counts them, and
+# grew by 7,000 to 10,000 servers a week.
 _MAX_CHECKPOINT_ENTRIES = 1_500_000
 _MAX_CHECKPOINT_BYTES = 1024 * 1024 * 1024
 _MAX_PAGES = 30_000
-# The pages a scan may read for each entry it may hold: a page lists up to 100
-# records, and half of them may be ones the directory leaves out.
+# The pages a scan may read for each entry it may hold: a page lists up to 100 records, and half may
+# be ones the directory leaves out.
 _ENTRIES_PER_PAGE = 50
+_NPM_REGISTRY = (None, "https://registry.npmjs.org", "https://registry.npmjs.org/")
+_PYPI_REGISTRY = (None, "https://pypi.org", "https://pypi.org/")
 _MAX_CURSOR_BYTES = 16 * 1024
 _ENTRY_MEMORY_OVERHEAD = 256
 _CURSOR_MEMORY_OVERHEAD = 64
@@ -77,27 +73,23 @@ _MAX_SERVER_PACKAGES = 256
 _MAX_CONFIGURATIONS_PER_ENTRY = 128
 _MAX_CONFIGURATION_BYTES = 64 * 1024
 _MAX_ENTRY_CONFIGURATION_BYTES = 1024 * 1024
-# What a save writes in one round trip: this many entries, or fewer once their
-# JSON reaches _BATCH_BYTES.
+# What a save writes in one round trip: this many entries, or fewer once their JSON reaches
+# _BATCH_BYTES.
 _BATCH = 4096
 _BATCH_BYTES = 8 * 1024 * 1024
 
 
-# One validated entry as a scan keeps it: its compact JSON, its search text,
-# and the key that orders the directory.
+# One validated entry as a scan keeps it: its compact JSON, its search text, and the key that orders
+# the directory.
 _Scanned = tuple[bytes, bytes, tuple[int, bool, str, str]]
 
 
 class _ScannedEntries:
-    """A scan's validated entries, each encoded as its page is checkpointed.
+    """A scan's validated entries, each its compact JSON and search text in one buffer.
 
-    A scan reads hundreds of pages before it can publish anything. Kept as
-    dictionaries until then, its entries would be a second copy of the
-    directory, which the allocator keeps resident long after it is freed.
-    Here each entry is its compact JSON followed by its search text, in one
-    buffer; only its name, slot and sort key stay objects. An entry a later
-    page replaces leaves its bytes behind until the dead bytes outnumber the
-    live ones, and then the buffer is compacted.
+    Kept as dictionaries until the scan can publish, they would be a second copy of
+    the directory that the allocator keeps resident. The bytes of an entry a later
+    page replaces stay until they outnumber the live ones; then it is compacted.
     """
 
     def __init__(self) -> None:
@@ -259,36 +251,15 @@ def _https(value: Any) -> str | None:
         return None
 
 
-@dataclass
-class _LeftOut:
-    """How many of one record's configurations ``_config``'s backstop left out."""
-
-    configurations: int = 0
-
-
-def _config(
-    label: str, body: dict[str, Any], title: str, *, left_out: _LeftOut
-) -> dict[str, str] | None:
-    document = {"mcpServers": {label: body}}
-    # A backstop: the validators refuse NUL and surrogates in each address and
-    # value, and the label is made storable. An import writes the label, address
-    # and plain environment values to the connection row, which Postgres would
-    # refuse with either character in them. A header value or secret is stored
-    # encrypted, but no HTTP header or process environment can carry a NUL. The
-    # title is built from the same validated values, so only a gap in a validator
-    # gets here. Count it: catalog_entry warns once for the record, since a gap
-    # in text every configuration shares, such as the label, refuses them all.
-    if not is_storable_json(document):
-        left_out.configurations += 1
-        return None
-    rendered = json.dumps(document, indent=2)
+def _config(label: str, body: dict[str, Any], title: str) -> dict[str, str] | None:
+    rendered = json.dumps({"mcpServers": {label: body}}, indent=2)
     if len(rendered.encode()) > _MAX_CONFIGURATION_BYTES:
         return None
     return {"label": title, "json": rendered}
 
 
 def _header_value(header: dict[str, Any]) -> str | None:
-    """Represent a single credential input the existing importer can preserve."""
+    """Represent a single credential input the importer can preserve."""
     name = header.get("name")
     if (
         not isinstance(name, str)
@@ -296,8 +267,8 @@ def _header_value(header: dict[str, Any]) -> str | None:
         or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", name)
     ):
         return None
-    # Ordinary HTTP headers are not persisted by the current importer. Never
-    # quietly drop a header and present the resulting config as ready to use.
+    # The importer keeps no ordinary HTTP header, so never quietly drop one and present the
+    # resulting config as ready to use.
     if not re.search(
         r"authorization|authentication|\bauth\b|token|secret|key|password", name, re.I
     ):
@@ -309,8 +280,7 @@ def _header_value(header: dict[str, Any]) -> str | None:
         return None
     if not _utf8_within(value, _MAX_HEADER_VALUE_BYTES):
         return None
-    # The importer supports one whole value, optionally prefixed by an auth
-    # scheme; interpolated values with suffixes or several inputs need JSON.
+    # The importer supports one whole value, optionally prefixed by an auth scheme.
     match = re.fullmatch(r"(?:(Bearer|Basic|Token) )?\{[\w.-]+\}", value, re.I)
     if match:
         return (f"{match[1]} " if match[1] else "") + "${env:MCP_TOKEN}"
@@ -319,13 +289,9 @@ def _header_value(header: dict[str, Any]) -> str | None:
     return value
 
 
-def _remote_options(
-    label: str, remote: dict[str, Any], *, left_out: _LeftOut
-) -> list[dict[str, str]]:
+def _remote_options(label: str, remote: dict[str, Any]) -> list[dict[str, str]]:
     url = _https(remote.get("url"))
-    transport = remote.get("type")
-    # Streamable HTTP only: the platform does not speak the HTTP+SSE transport.
-    if not url or transport != "streamable-http":
+    if not url or remote.get("type") != "streamable-http":
         return []
     body: dict[str, Any] = {"url": url, "type": "http"}
     headers = remote.get("headers") or []
@@ -343,38 +309,34 @@ def _remote_options(
         if value is None:
             return []
         body["headers"] = {required[0]["name"]: value}
-    first = _config(label, body, f"{url} ({transport})", left_out=left_out)
-    options = [first] if first is not None else []
+    options = [_config(label, body, f"{url} (streamable-http)")]
     if not required:
-        for header in headers:
-            value = _header_value(header)
-            if value is not None:
-                option = _config(
-                    label,
-                    {**body, "headers": {header["name"]: value}},
-                    f"{url} · {header['name']}",
-                    left_out=left_out,
-                )
-                if option is not None:
-                    options.append(option)
-    return options
+        options += [
+            _config(
+                label, {**body, "headers": {header["name"]: value}}, f"{url} · {header['name']}"
+            )
+            for header in headers
+            if (value := _header_value(header)) is not None
+        ]
+    return [option for option in options if option is not None]
 
 
 def _package_launcher(
-    kind: Any, name: str, version: str, registry_base_url: str
+    kind: Any, name: str, version: str, registry_base_url: Any
 ) -> tuple[str, list[str]] | None:
-    """The pinned ``npx`` or ``uvx`` command for a public npm or PyPI package."""
-    if kind == "npm" and re.fullmatch(r"(?:@[a-z0-9._-]+/)?[a-z0-9][a-z0-9._-]*", name):
-        if registry_base_url.rstrip("/") != "https://registry.npmjs.org":
-            return None
-        command, args = "npx", ["-y", f"{name}@{version}"]
-    elif kind == "pypi" and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
-        if registry_base_url.rstrip("/") != "https://pypi.org":
-            return None
-        command, args = "uvx", [f"{name}=={version}"]
-    else:
-        return None
-    return command, args
+    if (
+        kind == "npm"
+        and re.fullmatch(r"(?:@[a-z0-9._-]+/)?[a-z0-9][a-z0-9._-]*", name)
+        and registry_base_url in _NPM_REGISTRY
+    ):
+        return "npx", ["-y", f"{name}@{version}"]
+    if (
+        kind == "pypi"
+        and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name)
+        and registry_base_url in _PYPI_REGISTRY
+    ):
+        return "uvx", [f"{name}=={version}"]
+    return None
 
 
 def _package_environment(variables: list[Any]) -> dict[str, str] | None:
@@ -404,10 +366,8 @@ def _package_environment(variables: list[Any]) -> dict[str, str] | None:
     return env
 
 
-def _package_option(
-    label: str, package: dict[str, Any], *, left_out: _LeftOut
-) -> dict[str, str] | None:
-    """Prefill simple pinned npm/PyPI stdio installs; leave complex recipes explicit."""
+def _package_option(label: str, package: dict[str, Any]) -> dict[str, str] | None:
+    """Prefill simple pinned npm/PyPI stdio installs; leave complex recipes out."""
     if (
         package.get("transport") != {"type": "stdio"}
         or package.get("runtimeArguments")
@@ -423,12 +383,7 @@ def _package_option(
         or not re.fullmatch(r"[0-9][A-Za-z0-9.+_-]*", version)
     ):
         return None
-    registry_base_url = package.get(
-        "registryBaseUrl", "https://registry.npmjs.org" if kind == "npm" else "https://pypi.org"
-    )
-    if not isinstance(registry_base_url, str):
-        return None
-    launcher = _package_launcher(kind, name, version, registry_base_url)
+    launcher = _package_launcher(kind, name, version, package.get("registryBaseUrl"))
     if launcher is None:
         return None
     command, args = launcher
@@ -443,11 +398,10 @@ def _package_option(
     body: dict[str, Any] = {"command": command, "args": args}
     if env:
         body["env"] = env
-    return _config(label, body, f"{kind} · {package['identifier']}@{version}", left_out=left_out)
+    return _config(label, body, f"{kind} · {name}@{version}")
 
 
 def _icon_url(icons: Any) -> str | None:
-    """Choose a public image suitable for the directory's light icon tile."""
     if not isinstance(icons, list):
         return None
     candidates = [
@@ -455,14 +409,8 @@ def _icon_url(icons: Any) -> str | None:
         for icon in icons
         if isinstance(icon, dict)
         and _https(icon.get("src"))
-        and (
-            icon.get("mimeType") is None
-            or (
-                isinstance(icon.get("mimeType"), str)
-                and icon.get("mimeType")
-                in {"image/png", "image/jpeg", "image/jpg", "image/svg+xml", "image/webp"}
-            )
-        )
+        and icon.get("mimeType")
+        in (None, "image/png", "image/jpeg", "image/jpg", "image/svg+xml", "image/webp")
     ]
     candidates = [icon for icon in candidates if icon.get("theme") != "dark"] or candidates
     for icon in candidates:
@@ -480,7 +428,6 @@ def _icon_url(icons: Any) -> str | None:
 
 
 def _active_latest_server(record: Mapping[str, Any]) -> Mapping[str, Any] | None:
-    """The server of an active, latest Registry record, or None."""
     metadata = record.get("_meta")
     if not isinstance(metadata, Mapping):
         return None
@@ -496,7 +443,6 @@ def _active_latest_server(record: Mapping[str, Any]) -> Mapping[str, Any] | None
 
 
 def _entry_label(server: Mapping[str, Any], name: str) -> str:
-    """The server's title, or a readable name derived from its identifier."""
     fallback = name.rsplit("/", 1)[-1]
     if fallback.lower() in {"mcp", "mcp-server", "server"}:
         publisher = name.split("/", 1)[0].partition(".")[2]
@@ -511,14 +457,13 @@ def catalog_entry(record: Mapping[str, Any]) -> dict[str, Any] | None:
     if server is None:
         return None
     name = server.get("name")
-    # The name is the server's identity, so one that cannot be stored drops the
-    # record: replacing a character would list it under another name.
+    # The name is the server's identity, so one that cannot be stored drops the record rather than
+    # being listed under another name.
     if not isinstance(name, str) or not name or len(name) > 250 or not is_storable_json(name):
         return None
     label = _entry_label(server, name)
     options: dict[str, dict[str, str]] = {}
     option_bytes = 0
-    left_out = _LeftOut()
 
     def add_options(candidates: list[dict[str, str]]) -> bool:
         nonlocal option_bytes
@@ -539,16 +484,14 @@ def catalog_entry(record: Mapping[str, Any]) -> dict[str, Any] | None:
     remotes = server.get("remotes") or []
     if isinstance(remotes, list):
         for remote in remotes[:_MAX_SERVER_REMOTES]:
-            if isinstance(remote, dict) and not add_options(
-                _remote_options(label, remote, left_out=left_out)
-            ):
+            if isinstance(remote, dict) and not add_options(_remote_options(label, remote)):
                 break
     packages = server.get("packages") or []
     if isinstance(packages, list) and len(options) < _MAX_CONFIGURATIONS_PER_ENTRY:
         for package in packages[:_MAX_SERVER_PACKAGES]:
             if (
                 isinstance(package, dict)
-                and (option := _package_option(label, package, left_out=left_out))
+                and (option := _package_option(label, package))
                 and not add_options([option])
             ):
                 break
@@ -563,42 +506,25 @@ def catalog_entry(record: Mapping[str, Any]) -> dict[str, Any] | None:
         "website_url": _https(server.get("websiteUrl")) or _https(repository_url),
         "configurations": list(options.values()),
     }
-    # A backstop: the directory is saved as one document, so one string Postgres
-    # refuses would fail every sync while the record stays listed. Every field
-    # above is validated or made storable; drop a record that still is not. Only
-    # a gap in a validator gets here or to _config's backstop, so say so, once
-    # for the record, and keep the refused text out of the log.
+    # A backstop for a gap in a validator: the directory is saved as one document, so one string
+    # Postgres refuses would fail every sync. Keep the refused text out of the log.
     if not is_storable_json(entry):
         logger.warning(
             "MCP directory left out %r: a validator let through text Postgres refuses", name
         )
         return None
-    if left_out.configurations:
-        logger.warning(
-            "MCP directory left out %d configuration(s) of %r: a validator let through "
-            "text Postgres refuses",
-            left_out.configurations,
-            name,
-        )
     return entry
 
 
 def _registry_url(value: str) -> str:
-    """Return the validated base URL shared by a scan and its continuations."""
     registry_url = value.rstrip("/")
     if _https(registry_url) is None:
         raise ValueError("MCP Registry must be a public HTTPS URL")
     return registry_url
 
 
-# What json.dumps(entry, separators=(",", ":")) writes, without building an
-# encoder for each of a scan's tens of thousands of entries.
+# Shared, because json.dumps would build an encoder for each of tens of thousands of entries.
 _COMPACT = json.JSONEncoder(separators=(",", ":"))
-
-
-def _encoded_entry(entry: dict[str, Any]) -> bytes:
-    """One entry's JSON object, compact and ASCII, as it is saved and held."""
-    return _COMPACT.encode(entry).encode()
 
 
 def _search_text(name: str | None, label: str | None, description: str | None) -> bytes:
@@ -612,7 +538,7 @@ def _checkpoint_page(
     page_sizes: dict[str, int],
     cursor: str | None,
 ) -> None:
-    """Commit one validated page without allowing retained state to grow unbounded."""
+    """Commit one validated page without letting retained state grow unbounded."""
     entry_count = len(state.entries) + sum(name not in state.entries for name in page_entries)
     entry_bytes = state.entry_bytes + sum(
         size - state.entries.size(name) for name, size in page_sizes.items()
@@ -622,8 +548,7 @@ def _checkpoint_page(
         if not _utf8_within(cursor, _MAX_CURSOR_BYTES):
             state.restart()
             raise ValueError("Registry cursor exceeded size limit")
-        encoded_cursor_bytes = len(cursor.encode())
-        cursor_bytes += encoded_cursor_bytes + _CURSOR_MEMORY_OVERHEAD
+        cursor_bytes += len(cursor.encode()) + _CURSOR_MEMORY_OVERHEAD
     if entry_count > state.max_entries or entry_bytes + cursor_bytes > state.max_bytes:
         state.restart()
         raise ValueError("Registry checkpoint exceeded size limit")
@@ -638,7 +563,6 @@ def _checkpoint_page(
 async def _read_page(
     client: httpx.AsyncClient, registry_url: str, state: _CatalogFetchCheckpoint
 ) -> dict[str, Any]:
-    """Read and shape-check the Registry page at the checkpoint's cursor."""
     params = {"version": "latest", "limit": "100"}
     if state.next_cursor is not None:
         params["cursor"] = state.next_cursor
@@ -650,9 +574,8 @@ async def _read_page(
         follow_redirects=False,
         headers=IDENTITY_ENCODING_HEADERS,
     ) as response:
-        # A cursor rejected by the Registry cannot make progress on a
-        # later retry. Keep rate limits and request timeouts resumable,
-        # but make other client errors restart at page one next time.
+        # A rejected cursor cannot make progress on a retry, so start over. Rate limits and request
+        # timeouts stay resumable.
         if (
             400 <= response.status_code < 500
             and response.status_code not in {408, 429}
@@ -666,10 +589,8 @@ async def _read_page(
             if len(data) > 5_000_000:
                 raise ValueError("Registry page exceeded size limit")
     page = json.loads(data)
-    # A malformed or truncated response says nothing about whether the
-    # opaque cursor is still valid. Keep the checkpoint and retry this
-    # exact page; restarting would only replay every earlier page before
-    # reaching the same upstream failure again.
+    # A malformed response says nothing about the cursor, so keep the checkpoint and retry this
+    # page.
     if (
         not isinstance(page, dict)
         or not isinstance(page.get("servers"), list)
@@ -693,7 +614,7 @@ def _page_entries(
         entry = catalog_entry(record)
         if entry is not None:
             name = entry["name"]
-            data = _encoded_entry(entry)
+            data = _COMPACT.encode(entry).encode()
             size = len(data) + _ENTRY_MEMORY_OVERHEAD
             next_page_bytes = page_bytes + size - page_sizes.get(name, 0)
             next_page_count = len(page_entries) + (name not in page_entries)
@@ -713,10 +634,7 @@ def _page_entries(
 class _ScanUnfinished(TimeoutError):
     """A scan ran out of time after reading further: the next attempt reads on from there.
 
-    The refresh timeout bounds one attempt, and a directory that takes longer
-    to read than that is read in several. Counted as a failure, each attempt
-    after the first would wait longer than the last, so a directory that grows
-    past one attempt would be refreshed less and less often.
+    It is no failure, whose backoff would refresh a growing directory ever less often.
     """
 
 
@@ -726,12 +644,7 @@ async def fetch_catalog(
     checkpoint: _CatalogFetchCheckpoint | None = None,
     registry_url: str | None = None,
 ) -> CatalogEntries:
-    """Fetch bounded pages, resuming only pages validated in this process.
-
-    A checkpoint is an unpublished work buffer. Callers may retain it after a
-    transient request or total-scan timeout, but only a complete return value is
-    eligible for the durable atomic swap.
-    """
+    """Fetch bounded pages, resuming a ``checkpoint`` of pages validated in this process."""
     registry_url = _registry_url(registry_url or REGISTRY_URL)
     state = checkpoint or _CatalogFetchCheckpoint(registry_url)
     if state.registry_url != registry_url:
@@ -771,17 +684,10 @@ async def fetch_catalog(
 
 @dataclass(frozen=True, slots=True)
 class CatalogSnapshot:
-    """One complete directory as this process holds it, and its source fence.
+    """An immutable directory, held as one buffer so the collector tracks none of its entries.
 
-    A directory has tens of thousands of entries. Decoded, each would be a
-    dictionary and a list that every full garbage collection walks while it
-    holds the GIL. Here each entry stays the JSON object it was stored as,
-    decoded only for the page that serves it, followed by its casefolded name,
-    label and description in UTF-8, which a search reads. All of it is one
-    buffer, never written once built: the collector tracks none of it, and a
-    newer snapshot frees it in one piece.
-    Entry ``i`` runs from ``starts[i]`` to ``text_starts[i]``, and its search
-    text from there to ``starts[i + 1]``.
+    Entry ``i`` runs from ``starts[i]`` to ``text_starts[i]``, and its search text
+    from there to ``starts[i + 1]``.
     """
 
     buffer: bytearray
@@ -800,11 +706,7 @@ class CatalogSnapshot:
 
     @property
     def counted_bytes(self) -> int:
-        """The entries' size as a scan counts it: each one's JSON and a fixed overhead.
-
-        Loaded from storage, an entry's JSON is as Postgres renders it, a little
-        longer than a scan's compact JSON.
-        """
+        """The entries' size as a scan counts it: each one's JSON and a fixed overhead."""
         json_bytes = sum(self.text_starts) - sum(self.starts) + self.starts[-1]
         return json_bytes + _ENTRY_MEMORY_OVERHEAD * self.size
 
@@ -814,19 +716,15 @@ class CatalogSnapshot:
 
     def matching(self, term: str, positions: Iterable[int]) -> list[int]:
         """The given entries whose search text contains ``term``, in order."""
-        # UTF-8 is self-synchronizing: one encoded string contains another
-        # exactly when the decoded strings do.
+        # UTF-8 is self-synchronizing: encoded text contains the term exactly when the decoded text
+        # does.
         needle = term.encode(errors="surrogatepass")
         buffer, starts, text_starts = self.buffer, self.starts, self.text_starts
         return [p for p in positions if buffer.find(needle, text_starts[p], starts[p + 1]) >= 0]
 
 
 class CatalogEntries:
-    """A directory's entries in order, gathered into the form a snapshot holds.
-
-    One buffer holds each entry's JSON object followed by its search text.
-    Read as a sequence, it decodes one entry at a time.
-    """
+    """A directory's entries in order, gathered into the form a snapshot holds."""
 
     def __init__(self) -> None:
         self._buffer = bytearray()
@@ -864,11 +762,7 @@ class CatalogEntries:
         self._starts.append(len(buffer))
 
     def batches(self, deadline: asyncio.Timeout | None = None) -> Iterator[list[str]]:
-        """The entries' JSON objects in order, a batch per round trip, as a save writes them.
-
-        Handing out a batch gives the round trip that writes it the whole
-        storage timeout of ``deadline`` again.
-        """
+        """The entries' JSON objects in order, a batch per round trip, each given the whole ``deadline``."""
         starts, text_starts = self._starts, self._text_starts
         position = 0
         while position < len(self):
@@ -906,13 +800,10 @@ class CatalogEntries:
 
 
 def _extend(deadline: asyncio.Timeout) -> None:
-    """Give the next round trip to storage the storage timeout again.
+    """Give the next round trip to storage the whole storage timeout again.
 
-    A directory is read and saved a batch per round trip, so it takes as many
-    round trips as it has batches. The storage timeout bounds each of them: over
-    the whole read or save it would be a size the directory grows into. Each
-    move costs a timer, so the deadline moves at most once a tenth of the
-    timeout, which leaves every round trip at least nine tenths of it.
+    The timeout bounds each round trip, not the read or save a directory grows into.
+    Each move costs a timer, so the deadline moves at most once a tenth of it.
     """
     timeout = number_setting("mcp_catalog_storage_timeout_s")
     when = asyncio.get_running_loop().time() + timeout
@@ -924,13 +815,7 @@ def _extend(deadline: asyncio.Timeout) -> None:
 async def load_catalog(
     stored: StoredMcpCatalog, deadline: asyncio.Timeout | None = None
 ) -> CatalogSnapshot:
-    """Index a stored snapshot batch by batch, as its read delivers it.
-
-    Only one batch of the read's intermediate objects is alive at a time, so
-    loading leaves little of the heap behind beyond the snapshot itself. Each
-    batch that arrives gives the read of the next the whole storage timeout of
-    ``deadline`` again.
-    """
+    """Index a stored snapshot batch by batch, each given the whole storage timeout."""
     entries = CatalogEntries()
     async for batch in stored.batches:
         for entry, name, label, description in batch:
@@ -960,10 +845,8 @@ class McpCatalog:
             async with self.repository.read_mcp_catalog() as stored:
                 held = self.snapshot
                 if stored is not None and held is not None and held.generation == stored.generation:
-                    # This process saved or loaded those entries: reading them
-                    # again would only rebuild what it holds. The saved row,
-                    # which every process reads, still says when they were
-                    # synced and so whether they are stale.
+                    # This process already holds those entries; the saved row says when they were
+                    # synced.
                     loaded: CatalogSnapshot | None = replace(
                         held,
                         synced_at=stored.synced_at,
@@ -986,8 +869,7 @@ class McpCatalog:
         ):
             self._fetch_checkpoint = None
             return
-        # A bad outbound setting must not hide the durable snapshot loaded
-        # above. Validation belongs here, immediately before a network scan.
+        # Validated only here, so a bad setting does not hide the durable snapshot loaded above.
         registry_url = _registry_url(registry_url)
         checkpoint = self._fetch_checkpoint
         if (
@@ -1029,26 +911,14 @@ class McpCatalog:
                 generation=checkpoint.sync.generation,
             )
         elif winner is not None:
-            # Another process completed a newer scan first. The conditional
-            # database write fenced this result out. Adopt it only when it was
-            # published under the authority observed by that same fenced write.
+            # Another process published a newer scan first, which fenced this one out.
             self.snapshot = winner
         else:
-            # The authoritative settings changed while this scan was in
-            # flight. Retain the durable snapshot but retry with a fresh
-            # settings revision instead of treating the stale source as fresh.
             raise RuntimeError("MCP catalog source fence changed during sync")
         self._fetch_checkpoint = None
 
     async def run(self) -> None:
-        """Keep external failures out of startup, readiness and the connection API.
-
-        A failed sync is tried again after ``mcp_catalog_retry_seconds``, and
-        each further failure in a row doubles the wait, up to the refresh
-        interval: a scan that has to start over downloads the whole Registry
-        again. A sync that succeeds starts the count again. A scan that ran out
-        of time after reading further has not failed, and goes on at once.
-        """
+        """Refresh forever, backing off after failures and going straight on after an unfinished scan."""
         failures = 0
         while True:
             try:

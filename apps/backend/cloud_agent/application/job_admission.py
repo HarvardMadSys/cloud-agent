@@ -1,15 +1,4 @@
-"""Admission checks a submitted job or follow-up passes before it is written.
-
-The model connection a turn runs on, runtime registration, skill selection,
-MCP binding resolution and the idempotency fence: the rules that
-decide whether a submission is accepted at all. The create-job and follow-up
-entry points share them, which is why they have one home rather than one copy
-per router module.
-
-This is a transitional home. The design leaves the question of which of these
-rules become an application-layer flow to R4; until then this module is the
-admission seam and holds no routing of its own.
-"""
+"""Admission checks a submitted job or follow-up passes before it is written."""
 
 from __future__ import annotations
 
@@ -64,9 +53,7 @@ if TYPE_CHECKING:
     from cloud_agent.schemas import AgentJobCreate
 
 
-#: The moved helpers keep logging under the aggregator's logger name: the
-#: deployment's log pipeline selects on ``cloud_agent.api.routes``, and a
-#: relocation must not move this module's records to a logger nobody watches.
+#: The routes' logger name, which the deployment's log pipeline selects on.
 logger = get_logger("cloud_agent.api.routes")
 
 
@@ -81,29 +68,23 @@ class _JobCreationStorage(Protocol):
     source_control: SourceControlPort
 
 
-def model_connection_required() -> Refused:
-    """409 for a turn that names no model connection: there is no other source.
+def _invalid(message: str) -> Refused:
+    return Refused("invalid", "invalid_request", message)
 
-    A verdict, not an outage, so a waiting message is held with this sentence
-    rather than retried.
-    """
+
+def model_connection_required() -> Refused:
+    """409 for a turn that names no model connection: there is no other source."""
     return Refused(
         "conflict",
         "model_connection_required",
-        ("Choose a model from one of your own model connections, or add one in Settings."),
+        "Choose a model from one of your own model connections, or add one in Settings.",
     )
 
 
 def model_connection_unusable(exc: ModelConnectionUnusable) -> Refused:
-    """400 for a turn its owner's connection cannot run, naming the reason.
-
-    A 400 rather than a 503: nothing about it improves by waiting, and a
-    waiting message's check holds the message with this sentence until its
-    owner changes the connection or the model.
-    """
+    """400 for a turn its owner's connection cannot run: waiting would not improve it."""
     details: dict[str, str | list[str]] = {"reason": exc.reason}
     if exc.offered:
-        # For a refused level: the levels that would run, besides Auto.
         details["offered_efforts"] = list(exc.offered)
     return Refused("invalid", "model_connection_unusable", str(exc), details=details)
 
@@ -117,11 +98,7 @@ async def require_connection_source(
     model: str,
     reasoning_effort: str | None,
 ) -> None:
-    """Refuse a turn on an owner connection it cannot run on.
-
-    The model id is the provider's exact spelling, never resolved through
-    aliases. Refused outright while an operator has switched connections off.
-    """
+    """Refuse a turn on a connection it cannot run on."""
     try:
         if not model_connections_enabled():
             raise ModelConnectionUnusable("feature_disabled")
@@ -137,18 +114,10 @@ async def require_connection_source(
         raise model_connection_unusable(exc) from None
 
 
-async def _admit_model(
-    body: AgentJobCreate,
-    user: dict[str, Any],
-    *,
-    connections: ModelConnectionRepository,
-) -> tuple[str, str | None]:
-    """The model and effort a new job runs with, checked against the connection it names.
-
-    The effort is Auto (``None``) when omitted or sent as ``"auto"``;
-    otherwise it must be a level the model's provider declares for this
-    runtime's plan, and is stored exactly as sent.
-    """
+async def _admit_effort(
+    body: AgentJobCreate, user: dict[str, Any], *, connections: ModelConnectionRepository
+) -> str | None:
+    """The effort a new job runs with (``None`` is Auto), once its connection admits the job."""
     if body.model_connection_id is None:
         raise model_connection_required()
     effort = (
@@ -162,7 +131,7 @@ async def _admit_model(
         model=body.model,
         reasoning_effort=effort,
     )
-    return body.model, effort
+    return effort
 
 
 async def _resolve_mcp_bindings(
@@ -170,30 +139,17 @@ async def _resolve_mcp_bindings(
 ) -> list[dict[str, Any]]:
     """Settle which MCP connections a new session may use, or refuse to create it.
 
-    Resolved against the *creating user's* connections. That is the signature
-    this whole feature turns on: a connection somebody else added is unknown
-    here, and there is no deployment-wide list to fall back from.
-
-    Omitted choices inherit the owner's connected servers at claim time with
-    confirmation required. Entries supplied here are explicit conversation
-    overrides and remain authoritative when defaults are synchronized.
-
-    Every failure is a refusal rather than a silent drop: a job is submitted
-    because someone wants a task done, and a task written around a tool the
-    agent turns out not to have does not fail -- it quietly produces the wrong
-    work, having spent the budget.
+    Resolved against the *creating user's* connections. Omitted choices inherit the
+    owner's connected servers at claim time. A failure is never a silent drop: a task
+    written around a missing tool would quietly produce the wrong work.
     """
     if not requested:
         return []
     if runtime not in runtimes_supporting_mcp():
         supported = ", ".join(runtimes_supporting_mcp()) or "none"
-        raise Refused(
-            "invalid",
-            "invalid_request",
-            (
-                f"the {runtime!r} runtime cannot be given MCP connections on this "
-                f"deployment. Runtimes that can: {supported}."
-            ),
+        raise _invalid(
+            f"the {runtime!r} runtime cannot be given MCP connections on this "
+            f"deployment. Runtimes that can: {supported}."
         )
     prepared: list[dict[str, Any]] = []
     aliases: list[tuple[int, str | None, str]] = []
@@ -201,20 +157,11 @@ async def _resolve_mcp_bindings(
         connection_id = int(getattr(entry, "connection_id", 0) or 0)
         row = await store.get_mcp_connection(connection_id=connection_id, user_id=user_id)
         if row is None:
-            raise Refused(
-                "invalid",
-                "invalid_request",
-                f"you have no MCP connection with id {connection_id}.",
-            )
+            raise _invalid(f"you have no MCP connection with id {connection_id}.")
         resolved = await resolve_connection(store, row=row)
         if not resolved.usable:
-            raise Refused(
-                "invalid",
-                "invalid_request",
-                (
-                    f"the {resolved.connection.label!r} MCP connection cannot be "
-                    f"used: {resolved.error}"
-                ),
+            raise _invalid(
+                f"the {resolved.connection.label!r} MCP connection cannot be used: {resolved.error}"
             )
         snapshot = resolved.snapshot
         available = {capability.name for capability in (snapshot.tools if snapshot else ())}
@@ -223,24 +170,18 @@ async def _resolve_mcp_bindings(
         }
         unknown = sorted(set(selected) - available)
         if unknown:
-            raise Refused(
-                "invalid",
-                "invalid_request",
-                (
-                    f"{resolved.connection.label!r} does not offer: "
-                    f"{', '.join(unknown)}. Run a connection test to refresh what "
-                    "it advertises."
-                ),
+            raise _invalid(
+                f"{resolved.connection.label!r} does not offer: "
+                f"{', '.join(unknown)}. Run a connection test to refresh what "
+                "it advertises."
             )
         rules: dict[str, Any] = {}
         for name, policy in selected.items():
             try:
                 parsed = ToolPolicy(policy)
             except ValueError as exc:
-                raise Refused(
-                    "invalid",
-                    "invalid_request",
-                    (f"unknown tool policy {policy!r}; use deny, confirm or allow."),
+                raise _invalid(
+                    f"unknown tool policy {policy!r}; use deny, confirm or allow."
                 ) from exc
             capability = next(
                 (item for item in (snapshot.tools if snapshot else ()) if item.name == name),
@@ -259,11 +200,7 @@ async def _resolve_mcp_bindings(
                 for kind in ("resources", "prompts")
             }
         except ValueError as exc:
-            raise Refused(
-                "invalid",
-                "invalid_request",
-                "Unknown MCP capability policy; use deny, confirm or allow.",
-            ) from exc
+            raise _invalid("Unknown MCP capability policy; use deny, confirm or allow.") from exc
         defaults = bool(getattr(entry, "use_defaults", False))
         has_selection = any(rule["policy"] != "deny" for rule in rules.values()) or any(
             policy != "deny" for policies in other_rules.values() for policy in policies.values()
@@ -288,22 +225,16 @@ async def _resolve_mcp_bindings(
         for binding, alias in zip(prepared, binding_aliases(aliases), strict=True):
             binding["alias"] = alias
     except ValueError as exc:
-        raise Refused("invalid", "invalid_request", str(exc)) from exc
+        raise _invalid(str(exc)) from exc
     return prepared
 
 
 def require_registered_runtime(runtime: str) -> None:
-    """400 unless ``runtime`` names a registered harness.
-
-    The registry is the trust boundary: what may run is what this
-    deployment registered, never whatever string a request carried.
-    """
+    """400 unless ``runtime`` names a harness this deployment registered."""
     known = registered_runtimes()
     if runtime not in known:
-        raise Refused(
-            "invalid",
-            "invalid_request",
-            (f"unknown runtime {runtime!r}; this deployment registers: " + ", ".join(known)),
+        raise _invalid(
+            f"unknown runtime {runtime!r}; this deployment registers: " + ", ".join(known)
         )
 
 
@@ -335,31 +266,17 @@ async def resolve_attachment_selection(
 async def _require_base_on_branch(
     app_credentials: Any, *, repo: str, base_sha: str, base_ref: str | None
 ) -> None:
-    """Refuse a base commit outside the history of the branch it starts from.
-
-    The branch is ``base_ref`` when that names one, else the repository's
-    default branch (see ``GitHubAppCredentials.require_commit_on_branch``).
-    A refusal is the caller's to fix and says how; any other failure to check
-    answers like an unresolvable ``base_ref`` does.
-    """
+    """Refuse a base commit outside the history of ``base_ref``, else the default branch."""
     try:
         await app_credentials.require_commit_on_branch(repo, base_sha, branch=base_ref)
     except CommitNotOnBranch as exc:
-        raise Refused(
-            "invalid",
-            "invalid_request",
-            (
-                f"{exc}. A job can only start from a commit in one of the "
-                "repository's branches: name the branch as base_ref, alone to "
-                "start from its tip or with a base_sha it contains."
-            ),
+        raise _invalid(
+            f"{exc}. A job can only start from a commit in one of the "
+            "repository's branches: name the branch as base_ref, alone to "
+            "start from its tip or with a base_sha it contains."
         ) from exc
     except Exception as exc:
-        raise Refused(
-            "invalid",
-            "invalid_request",
-            f"could not verify base commit {base_sha[:12]} in {repo}: {exc}",
-        ) from exc
+        raise _invalid(f"could not verify base commit {base_sha[:12]} in {repo}: {exc}") from exc
 
 
 async def _admit_repository(
@@ -371,10 +288,8 @@ async def _admit_repository(
     app_credentials: Any | None,
 ) -> str | None:
     """Check the owner may work on ``repo`` and return the commit the job starts from."""
-    # The requester chooses the repository and the platform later mints a real
-    # installation token for it. Without this the two combine into a confused
-    # deputy: name any repository the App reaches, and read it back through
-    # your own job's events and patch.
+    # The platform later mints a real installation token for this repository. Without this
+    # check a requester could name any repository the App reaches and read it back.
     try:
         await require_entitled_repo(
             repo,
@@ -384,26 +299,16 @@ async def _admit_repository(
         )
     except RepoNotAllowed as exc:
         raise Refused("forbidden", "repo_not_allowed", str(exc)) from exc
-    # A branch is resolved to the commit it points at *now*. The job stores the
-    # sha: a branch moves, so a job that recorded "dev" would silently mean a
-    # different tree by the time it ran.
+    # The job stores the sha, since the branch moves.
     base_sha = body.base_sha
     if base_sha is None and body.base_ref and app_credentials is not None:
         try:
             base_sha = await app_credentials.resolve_ref(repo, body.base_ref)
         except Exception as exc:
-            raise Refused(
-                "invalid",
-                "invalid_request",
-                f"could not resolve {body.base_ref!r} in {repo}: {exc}",
-            ) from exc
-    # The runner fetches the base by hash. GitHub serves any object of the
-    # repository's network by hash, a fork's
-    # pull request head included, and a ref resolves to whatever commit it
-    # names — so neither a named commit nor a resolved ref is, by itself, part
-    # of the repository's history. Checked once here: a job's base is fixed at
-    # creation (a host fills only an absent one, from its own checkout), and a
-    # follow-up starts from the same base.
+            raise _invalid(f"could not resolve {body.base_ref!r} in {repo}: {exc}") from exc
+    # GitHub serves any object of the repository's network by hash, a fork's pull request
+    # head included, so neither a commit nor a resolved ref is by itself part of the
+    # repository's history. A job's base is fixed at creation, so once is enough.
     if base_sha is not None and app_credentials is not None:
         await _require_base_on_branch(
             app_credentials, repo=repo, base_sha=base_sha, base_ref=body.base_ref
@@ -419,32 +324,15 @@ async def create_job_as(
     app_credentials: Any | None,
     client_request_id: str | None = None,
 ) -> dict[str, Any]:
-    """Create one job for ``user``: the model connection, repository entitlement, ref pinning.
-
-    A display fact the platform asserts (``BASE_REF_METADATA_KEY``) is popped
-    from caller metadata first, so the request body cannot spoof it.
-    """
-    # A resend is answered before the checks below, every one of which can
-    # change between two sends of one submission: a model can be retired, an
-    # entitlement revoked, a tool server disconnected. They held when the first
-    # send created the job, and running them again on the resend is how a lost
-    # response became a 4xx instead of the job it had already made.
-    fingerprint = (
-        request_fingerprint(
-            "create",
-            {
-                **body.model_dump(mode="json"),
-                **(
-                    {"environment_id_provided": True}
-                    if "environment_id" in body.model_fields_set
-                    else {}
-                ),
-            },
-        )
-        if client_request_id is not None
-        else None
-    )
+    """Create one job for ``user``, once every admission check passes."""
+    # A resend is answered before the checks below, whose answers can change between two
+    # sends of one submission: a lost response must not become a 4xx.
+    fingerprint = None
     if client_request_id is not None:
+        sent = body.model_dump(mode="json")
+        if "environment_id" in body.model_fields_set:
+            sent["environment_id_provided"] = True
+        fingerprint = request_fingerprint("create", sent)
         replayed = await job_store.conversation_commands.replayed_submission(
             user_id=user["user_id"],
             client_request_id=client_request_id,
@@ -452,10 +340,6 @@ async def create_job_as(
         )
         if replayed is not None:
             return replayed
-    # Fail here, not at claim time. An unregistered runtime used to travel all
-    # the way into a queued row and burn a claim before anything noticed —
-    # the composer only offers registered ids, so an arbitrary string can only
-    # arrive from a direct API caller, and it deserves a 400, not a dead job.
     require_registered_runtime(body.runtime)
     try:
         plugins = validate_sandbox_plugins(body.runtime, body.plugins or [])
@@ -465,14 +349,10 @@ async def create_job_as(
             "invalid_plugin_selection",
             str(exc),
         ) from exc
-    model, reasoning_effort = await _admit_model(
-        body, user, connections=job_store.model_connections
-    )
+    reasoning_effort = await _admit_effort(body, user, connections=job_store.model_connections)
     if body.repo is None:
-        # A temporary workspace: there is no repository to be entitled to and no
-        # branch to pin. Its base is the one empty commit every temporary
-        # workspace starts from, recorded now so that later turns and forks
-        # carry it like any other base.
+        # The one empty commit every temporary workspace starts from, recorded so that
+        # later turns and forks carry it like any other base.
         base_sha: str | None = TEMPORARY_WORKSPACE_BASE_SHA
     else:
         base_sha = await _admit_repository(
@@ -484,18 +364,12 @@ async def create_job_as(
         )
 
     metadata = dict(body.metadata or {})
-    # Reserved display fact: caller metadata must not be able to claim the
-    # job was pinned from a different branch than the one the API resolved.
     metadata.pop(BASE_REF_METADATA_KEY, None)
-    # Execution policy and its evidence are server-owned facts. Opaque
-    # metadata must not be able to manufacture a contradictory audit trail.
+    # Server-owned facts: caller metadata must not contradict the audit trail.
     for key in RESERVED_EXECUTION_METADATA_KEYS:
         metadata.pop(key, None)
     if body.base_ref:
         metadata[BASE_REF_METADATA_KEY] = body.base_ref
-    # Shared-live is enforced globally at claim time, not represented as an
-    # optional per-job requirement. Job metadata therefore remains caller data
-    # plus server-owned execution facts, without a hidden rollout switch.
     mcp_bindings = await _resolve_mcp_bindings(
         body.mcp_bindings, runtime=body.runtime, store=job_store.mcp, user_id=user["user_id"]
     )
@@ -515,7 +389,7 @@ async def create_job_as(
             repo=body.repo,
             task_prompt=body.task_prompt,
             runtime=body.runtime,
-            model=model,
+            model=body.model,
             model_connection_id=body.model_connection_id,
             execution_profile=execution_profile,
             reasoning_effort=reasoning_effort,
@@ -531,37 +405,22 @@ async def create_job_as(
             plugins=plugins,
             metadata=metadata or None,
             mcp_bindings=mcp_bindings,
-            # Named rather than splatted: see the note on the same call in
-            # ``turns.py`` — an unpacked dict defeats the argument types.
             skills=skills,
             attachments=attachments,
-            # Set in the same transaction that creates the conversation, so the
-            # first turn is already working toward the objective rather than
-            # learning about it one turn later.
             goal=body.goal,
             client_request_id=client_request_id,
-            # Over the request as sent, not as resolved: a branch that moved
-            # between two sends of one submission is still one submission. The
-            # same value the replay lookup above used, so the pre-check and the
-            # unique index cannot disagree about what was sent.
+            # Over the request as sent: a branch may move between two sends.
             client_request_fingerprint=fingerprint,
             ssh_server_ids=body.ssh_server_ids,
             max_queued_turns_per_user=integer_setting(MAX_QUEUED_TURNS_SETTING),
         )
     except SshServerUnavailable as exc:
-        raise Refused(
-            "invalid",
-            "invalid_request",
-            (
-                "Only your SSH servers that passed their check can be selected: "
-                f"{', '.join(exc.server_ids)}."
-            ),
+        raise _invalid(
+            "Only your SSH servers that passed their check can be selected: "
+            f"{', '.join(exc.server_ids)}."
         ) from exc
     except AttachmentError as exc:
-        # The claim inside the store's transaction is the authoritative check:
-        # another submission, the stale-upload sweep or a waiting message can
-        # hold an upload the resolution above still saw as free. Nothing was
-        # written, and the owner can attach the file again.
+        # The store's transaction decides: another submission may have taken the upload.
         raise _attachment_selection_error(exc) from exc
     logger.info(
         "agent_job_created",

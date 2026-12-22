@@ -349,9 +349,7 @@ def test_management_user_inspects_root_owned_storage_through_sudo(disk, monkeypa
 def test_a_user_without_sudo_still_learns_whether_the_storage_is_a_mount(
     disk, monkeypatch, capsys, state
 ):
-    """Without sudo only the mount is judged; the daemon stores stay unread.
-
-    It is the same `storage_mounted` the root tests above run for every refusal."""
+    """Without sudo only the mount is judged; the daemon stores stay unread."""
     monkeypatch.setattr("os.geteuid", lambda: 1000)
     machine = subprocess.run
 

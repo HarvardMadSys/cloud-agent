@@ -1,38 +1,9 @@
 """Keeping a stored credential usable without asking the user again.
 
-An access token expires while nobody is watching. The connection is still
-valid, the refresh token still works, and the only thing that has to happen is
-one token-endpoint call -- which must not happen twice, must not be lost when a
-response omits a rotated token, and must not race a disconnect.
-
-Four rules, and each is a failure the naive version has:
-
-**One refresher, holding a lease.** A claim that only bumped the credential
-version was not exclusive: the bump is a write, so the next worker to read the
-row claims it while the first is still on the network with the same refresh
-token. An authorization server that rotates tokens invalidates the first one,
-and the second call destroys the connection it was trying to save. The claim is
-now a lease with a generation -- taken only when no live lease is held, fenced
-on the way back in -- so the second worker is told "somebody else is refreshing"
-instead of issuing a second call, and a refresher that dies mid-flight leaves a
-lease that expires rather than a lock.
-
-**Only a refusal frees the token to be replayed.** The lease is given back early
-when an attempt could not have spent the refresh token -- it never reached the
-network, or the authorization server named an OAuth error at it. Everything else
-keeps it: a timeout, a gateway's 502 or 504, a 4xx whose body names nothing, or
-a 2xx that carries no usable token response. Each of those may be the answer to
-an exchange that completed, and replaying the token into that is what a rotating
-issuer's reuse detection reads as a stolen grant.
-
-**The rotation contract decides what is kept.** Whether an issuer rotates is
-recorded on the connection, and a response that omits a refresh token means
-"keep the old one" only when the issuer does not rotate. Keeping a
-rotated-away token looks like success until the next refresh, hours later.
-
-**A disconnect wins.** The write is conditional on the authorization epoch the
-refresh saw, so a refresh that started before the owner disconnected cannot
-restore the credential they removed.
+One refresher runs at a time, holding a fenced lease that expires if it dies.
+The lease is given back early only when the refresh token was certainly not
+spent: a rotating issuer reads a replayed one as a stolen grant. The write is
+conditional on the authorization epoch, so a disconnect wins.
 """
 
 from __future__ import annotations
@@ -41,75 +12,51 @@ import asyncio
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import httpx
 
 from cloud_agent.crypto.credential_cipher import CredentialCipher, CredentialCipherError
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp import oauth
-from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS
-from cloud_agent.mcp.models import AuthKind, ConnectionErrorKind
-from cloud_agent.mcp.net_policy import EgressPolicy, protected_policy
-from cloud_agent.mcp.network_failure import network_failure
-from cloud_agent.mcp.transports import (
-    HttpMetadataFetcher,
-    TransportError,
-    pinned_transport,
-    read_bounded,
+from cloud_agent.mcp import github_oauth, oauth
+from cloud_agent.mcp.models import ConnectionErrorKind
+from cloud_agent.mcp.net_policy import (
+    EndpointRejected,
+    protected_policy,
+    resolve_checked,
+    validate_endpoint,
 )
+from cloud_agent.mcp.network_failure import network_failure
+from cloud_agent.mcp.registry import can_refresh, expiry_is_near, mcp_cipher, oauth_cipher
+from cloud_agent.mcp.transports import TransportError, pinned_client, read_bounded
 
 if TYPE_CHECKING:
+    from cloud_agent.mcp.net_policy import EgressPolicy
     from cloud_agent.ports.mcp import McpConnectionRepository
 
 logger = get_logger(__name__)
 
-#: Refresh this long before expiry, so a call that starts just before the
-#: boundary does not fail just after it. A tool call can take minutes.
+#: Refresh this long before expiry: a tool call can take minutes.
 REFRESH_MARGIN_SECONDS = 120
 
-#: How long one worker may hold the exclusive claim on a refresh.
-#:
-#: Longer than the whole token exchange (:data:`REFRESH_EXCHANGE_SECONDS`), with
-#: room for the fenced write that follows it, because a lease that expires while
-#: its holder is still waiting would let a second caller spend the same refresh
-#: token -- the race the lease exists to prevent. Short enough that a worker
-#: which died mid-flight blocks the connection for a minute rather than until
-#: somebody notices.
+#: How long one worker may hold the claim on a refresh: longer than the whole exchange, with room
+#: for the fenced write that follows it.
 REFRESH_LEASE_SECONDS = 60.0
 
-#: How long the token exchange may take as a whole: resolving the endpoint,
-#: sending the request and reading the answer, together. ``httpx``'s timeout is
-#: per operation -- the connect, each write, each read -- so on its own it
-#: bounds none of that: a slow issuer, or one that trickles its answer, could
-#: outlast the lease while the request was still in flight.
+#: The token exchange as a whole; ``httpx``'s timeout bounds each operation.
 REFRESH_EXCHANGE_SECONDS = REFRESH_LEASE_SECONDS - 10.0
 
 
 class RefreshRefused(RuntimeError):
     """Raised when a credential cannot be refreshed, with a reason to show.
 
-    ``uncertain`` is the lease's half of the diagnosis. A refusal that could not
-    have reached the authorization server -- an unreadable credential, no token
-    endpoint, a connection that was never established -- is certain: the refresh
-    token was not spent, so the lease is released and the next call may retry.
-
-    The only other certain case is the issuer naming an OAuth error at us (see
-    :data:`_NAMED_REFUSALS`), because that is the authorization server saying it
-    did not exchange the grant. Everything else that follows a request on the
-    wire is uncertain: a timeout, a 5xx a gateway can produce after the issuer
-    acted, a 4xx whose body names nothing, or a 2xx that carries no usable token
-    response. In all of those a rotating issuer may already have invalidated the
-    token, and presenting the copy in hand again is what its reuse detection
-    reads as an attack on the grant.
+    ``uncertain`` is true when the authorization server may have acted on the
+    request: anything sent that it did not refuse by a named OAuth error.
     """
 
     def __init__(self, message: str, *, kind: str = "needs_authorization", uncertain: bool = False):
-        """Record the diagnosis kind and whether the attempt's fate is unknown."""
         super().__init__(message)
         self.kind = kind
-        #: True when the token request may have been received by the server.
         self.uncertain = uncertain
 
 
@@ -118,40 +65,15 @@ class RefreshOutcome:
     """What a refresh attempt did, whether or not it was the one that ran."""
 
     refreshed: bool
-    #: True when another worker held the claim. The caller must re-read the row
-    #: and wait for that worker if the current access token is already expired.
+    #: True when another worker held the claim.
     contended: bool = False
-    expires_at: datetime | None = None
 
 
-def _expiry_is_near(row: Mapping[str, Any], *, margin_seconds: int) -> bool:
-    """Whether a stored credential expires inside the refresh margin."""
-    expires_at = row.get("expires_at")
-    if expires_at is None:
-        return False
-    if expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=UTC)
-    from datetime import timedelta
-
-    return expires_at - timedelta(seconds=margin_seconds) <= datetime.now(UTC)
-
-
-def can_refresh(row: Mapping[str, Any]) -> bool:
-    """Whether this connection has everything a refresh needs."""
-    return (
-        str(row.get("auth_kind")) == AuthKind.OAUTH.value
-        and bool(row.get("refresh_token_ciphertext"))
-        and bool(row.get("issuer"))
-        and bool(row.get("resource"))
-        and bool(row.get("token_endpoint") or row.get("issuer"))
-    )
-
-
-def should_refresh(row: Mapping[str, Any], *, margin_seconds: int = REFRESH_MARGIN_SECONDS) -> bool:
+def should_refresh(row: Mapping[str, Any]) -> bool:
     """Whether this connection's credential should be renewed before use."""
-    if not can_refresh(row):
-        return False
-    return _expiry_is_near(row, margin_seconds=margin_seconds)
+    return can_refresh(row) and expiry_is_near(
+        row.get("expires_at"), margin_seconds=REFRESH_MARGIN_SECONDS
+    )
 
 
 async def refresh_credential(
@@ -160,33 +82,22 @@ async def refresh_credential(
     row: Mapping[str, Any],
     policy: EgressPolicy | None = None,
     cipher: CredentialCipher | None = None,
-    fetcher: HttpMetadataFetcher | None = None,
 ) -> RefreshOutcome:
     """Refresh one connection's credential if it is close to expiring.
 
-    Returns without refreshing when the credential is still comfortably valid,
-    so a caller can call this before every use rather than reasoning about
-    when. Raises :class:`RefreshRefused` only when a refresh was *required* and
-    did not happen.
+    Raises :class:`RefreshRefused` only when a refresh was required and did not happen.
     """
-    if not can_refresh(row):
-        if _expiry_is_near(row, margin_seconds=0):
+    if not should_refresh(row):
+        if not can_refresh(row) and expiry_is_near(row.get("expires_at")):
             raise RefreshRefused("this connection has expired; connect it again")
         return RefreshOutcome(refreshed=False)
-    if not should_refresh(row):
-        return RefreshOutcome(refreshed=False, expires_at=row.get("expires_at"))
 
-    credential_cipher = cipher
-    if credential_cipher is None:
-        try:
-            from cloud_agent.mcp.registry import mcp_cipher
-
-            credential_cipher = mcp_cipher()
-        except CredentialCipherError as exc:
-            raise RefreshRefused(
-                "this deployment has no MCP encryption key, so a credential cannot be read",
-                kind="needs_authorization",
-            ) from exc
+    try:
+        credential_cipher = cipher or mcp_cipher()
+    except CredentialCipherError as exc:
+        raise RefreshRefused(
+            "this deployment has no MCP encryption key, so a credential cannot be read"
+        ) from exc
 
     claimed = await store.claim_mcp_refresh(
         connection_id=int(row["id"]),
@@ -194,41 +105,22 @@ async def refresh_credential(
         lease_seconds=REFRESH_LEASE_SECONDS,
     )
     if claimed is None:
-        # Somebody else is doing it, or the connection moved. Reporting rather
-        # than retrying: a second call with a rotating refresh token would
-        # invalidate theirs. The caller re-reads the row, using a still-valid
-        # credential immediately or waiting for this lease holder if expired.
+        # A second call with a rotating refresh token would invalidate the holder's.
         return RefreshOutcome(refreshed=False, contended=True)
 
     try:
         token_request = _build_request(claimed, cipher=credential_cipher)
-        payload = await _post(token_request, policy=policy or protected_policy(), fetcher=fetcher)
+        payload = await _post(token_request, policy=policy or protected_policy())
         tokens = oauth.parse_token_response(payload)
-        merged = oauth.apply_refresh(
-            {
-                "refresh_token": _decrypt(
-                    credential_cipher, claimed.get("refresh_token_ciphertext")
-                ),
-                "issuer": claimed.get("issuer"),
-                "resource": claimed.get("resource"),
-            },
+        refresh_token, rotates = oauth.apply_refresh(
+            token_request.data["refresh_token"],
             tokens,
             rotates=bool(claimed.get("refresh_rotates")),
         )
     except RefreshRefused as exc:
         if not exc.uncertain:
-            # Refused before anything could have been sent -- no recorded token
-            # endpoint, an unreadable credential, a target the policy refuses, a
-            # connection that was never established. The refresh token was not
-            # spent, so the lease is released and the next call may retry rather
-            # than waiting out a timer for an attempt that never happened.
             await _release(store, claimed)
         else:
-            # The request left and the answer never arrived. Holding the lease
-            # is the conservative half: the issuer may have rotated the token
-            # already, and a retry with the copy still in hand is what its reuse
-            # detection reads as a stolen grant. The lease expires on its own, so
-            # this delays the next attempt rather than forbidding it.
             logger.warning(
                 "agent_mcp_refresh_outcome_unknown",
                 extra={
@@ -237,18 +129,12 @@ async def refresh_credential(
                 },
             )
         raise
-    except (TransportError, oauth.OAuthError) as exc:
+    except oauth.OAuthError as exc:
         logger.warning(
             "agent_mcp_refresh_failed",
             extra={"event": "agent_mcp_refresh_failed", "connection_id": claimed["id"]},
         )
-        # The answer arrived and could not be turned into a credential: no access
-        # token in it, or a rotating issuer that sent no new refresh token. Both
-        # are the shape of an exchange that *did* happen -- which is when the old
-        # refresh token stops working -- so this is not a refusal to retry
-        # immediately, and the lease stays. Converted here so a caller sees one
-        # refusal type rather than two, and so nothing is written: keeping the old
-        # token would look like success until the next refresh, hours later.
+        # An unusable answer is the shape of an exchange that did happen, so the lease stays.
         raise RefreshRefused(
             f"this connection could not be refreshed: {exc}", uncertain=True
         ) from exc
@@ -257,40 +143,24 @@ async def refresh_credential(
         connection_id=int(claimed["id"]),
         expected_authorization_epoch=int(claimed["authorization_epoch"]),
         access_token_ciphertext=credential_cipher.encrypt(tokens.access_token),
-        refresh_token_ciphertext=(
-            credential_cipher.encrypt(str(merged["refresh_token"]))
-            if merged.get("refresh_token")
-            else None
-        ),
+        refresh_token_ciphertext=credential_cipher.encrypt(refresh_token),
         expires_at=tokens.expires_at,
         scopes=list(tokens.scopes) or None,
         issuer=claimed.get("issuer"),
         resource=claimed.get("resource"),
-        refresh_rotates=bool(merged.get("refresh_rotates")),
+        refresh_rotates=rotates,
         clear_refresh=False,
-        # The lease, not just the row: this answer was computed from a refresh
-        # token that a superseding claim has since replaced. Without the fence a
-        # slow refresher rewrites the credential its successor is replacing, and
-        # the successor's own write is then the one that looks stale.
+        # A superseding claim has its own refresh token; a slow holder must not overwrite its
+        # result.
         expected_refresh_generation=int(claimed["refresh_generation"]),
-        # The mirror of the callback fence. A refresh spends the same time on the
-        # network as an authorization code exchange, and the owner can start a
-        # new authorization inside that window -- which is a newer credential for
-        # the same connection. Both writes then carry the epoch, because
-        # re-authorizing is not a change of target, so the generation the flow
-        # started under is what tells them apart.
+        # An authorization started meanwhile keeps the epoch and moves this generation.
         expected_oauth_generation=int(claimed.get("oauth_generation") or 0),
         expected_config_revision=int(claimed.get("config_revision") or 1),
-        # A flow that had already started when this refresh claimed carries the
-        # same generation, and its callback can land while this refresh waits
-        # on the token endpoint. That write moves only the credential version.
+        # A callback of an earlier flow moves only the credential version.
         expected_credential_version=int(claimed.get("credential_version") or 1),
     )
     if not written:
-        # The owner disconnected, re-authorized, or the lease expired and
-        # somebody else took it. Either way this result is not the current one,
-        # and releasing is fenced on the generation so it cannot clear a live
-        # successor's lease.
+        # The release is fenced too, so it cannot clear a successor's lease.
         await _release(store, claimed)
         raise RefreshRefused(
             "this connection moved while its credential was refreshing -- "
@@ -301,17 +171,11 @@ async def refresh_credential(
         "agent_mcp_refreshed",
         extra={"event": "agent_mcp_refreshed", "connection_id": claimed["id"]},
     )
-    return RefreshOutcome(refreshed=True, expires_at=tokens.expires_at)
+    return RefreshOutcome(refreshed=True)
 
 
 async def _release(store: McpConnectionRepository, claimed: Mapping[str, Any]) -> None:
-    """Drop a lease this call still holds, best effort.
-
-    Best effort on purpose: the caller is already on its way to a refusal, and
-    failing it over the bookkeeping would replace a diagnosis the owner can act
-    on with one they cannot. An unreleased lease is not lost work either -- it
-    expires.
-    """
+    """Drop a lease this call still holds, best effort: it expires anyway."""
     try:
         await store.release_mcp_refresh_claim(
             connection_id=int(claimed["id"]),
@@ -331,12 +195,7 @@ async def ensure_fresh(
     row: Mapping[str, Any],
     policy: EgressPolicy | None = None,
 ) -> Mapping[str, Any]:
-    """Return the row to use, refreshing its credential first if it is due.
-
-    The one entry point every caller should use. A call site that read a row and
-    used it directly would work until a token aged out, then fail with a 401
-    whose cause is three layers away from the code that skipped this.
-    """
+    """Return the row to use, refreshing its credential first if it is due."""
     if not should_refresh(row):
         return row
     outcome = await refresh_credential(store, row=row, policy=policy)
@@ -351,13 +210,7 @@ async def ensure_fresh(
 async def _after_contended_refresh(
     store: McpConnectionRepository, *, connection_id: int
 ) -> Mapping[str, Any]:
-    """Wait only when the current credential is already expired.
-
-    A still-valid token can be used immediately. An expired one must wait for
-    the live lease holder's result, without replaying its refresh token. A lost
-    or exhausted lease yields a clear refusal instead of sending an expired
-    credential upstream. Waiting holds no transaction and is cancellable.
-    """
+    """Return the row as soon as its credential is live, waiting for the lease holder if it expired."""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + REFRESH_LEASE_SECONDS
     while True:
@@ -368,127 +221,75 @@ async def _after_contended_refresh(
             or current.get("status") == "disabled"
         ):
             raise RefreshRefused("this connection was disconnected or disabled")
-        if not _expiry_is_near(current, margin_seconds=0):
+        if not expiry_is_near(current.get("expires_at")):
             return current
         lease = current.get("refresh_lease_expires_at")
         remaining = deadline - loop.time()
-        if not lease or _expiry_is_near({"expires_at": lease}, margin_seconds=0) or remaining <= 0:
+        if not lease or expiry_is_near(lease) or remaining <= 0:
             raise RefreshRefused("the connection's credential expired before refresh completed")
         await asyncio.sleep(min(1.0, remaining))
 
 
 def _build_request(row: Mapping[str, Any], *, cipher: CredentialCipher) -> oauth.TokenRequest:
-    """Build the refresh request from the stored issuer and client settings."""
-    metadata = oauth.AuthorizationServerMetadata(
-        issuer=str(row["issuer"]),
-        authorization_endpoint=str(row.get("authorization_endpoint") or row["issuer"]),
-        token_endpoint=str(row["token_endpoint"]) if row.get("token_endpoint") else "",
-        registration_endpoint=row.get("registration_endpoint"),
-    )
-    if not metadata.token_endpoint:
-        # Without a recorded token endpoint the issuer must be re-discovered,
-        # which is a network round trip the caller did not ask for. Reported
-        # instead of guessed: a token endpoint built from the issuer's origin
-        # is right often enough to be dangerous.
+    token_endpoint = str(row.get("token_endpoint") or "")
+    if not token_endpoint:
+        # Never guessed: one built from the issuer's origin is right often enough to be dangerous.
         raise RefreshRefused(
             "this connection has no recorded token endpoint; reconnect it",
             kind="protocol_incompatible",
         )
     config = row.get("auth_config")
     settings = config if isinstance(config, Mapping) else {}
-    client_secret = None
     if settings.get("managed_github_oauth"):
-        from cloud_agent.mcp import github_oauth
-
         credentials = github_oauth.client_credentials()
         if (
             credentials is None
             or credentials[0] != settings.get("client_id")
             or not github_oauth.is_endpoint(str(row.get("url") or ""))
             or not github_oauth.is_managed(
-                issuer=metadata.issuer,
-                token_endpoint=metadata.token_endpoint,
-                resource=str(row.get("resource") or ""),
+                issuer=str(row["issuer"]),
+                token_endpoint=token_endpoint,
+                resource=str(row["resource"]),
             )
         ):
             raise RefreshRefused("GitHub sign-in settings changed. Sign in with GitHub again.")
-        client_secret = credentials[1]
+        client_secret: str | None = credentials[1]
     else:
-        client_secret = _decrypt(_client_secret_cipher(), row.get("client_secret_ciphertext"))
+        # A client secret is sealed under its own domain, never the tokens' cipher.
+        client_secret = _decrypt(None, row.get("client_secret_ciphertext"))
     identity = oauth.ClientIdentity(
         client_id=str(settings.get("client_id") or ""),
-        registration=str(row.get("registration") or "dcr"),  # type: ignore[arg-type]
-        # A different key domain from the tokens below, and resolved here rather
-        # than taken from the caller: the token cipher is already constructed by
-        # the time this runs, so passing it through would make the OAuth branch
-        # below unreachable -- which is exactly what it was.
+        registration=row.get("registration") or "dcr",
         client_secret=client_secret,
         auth_method=str(row.get("client_auth_method") or "none"),
     )
-    return oauth.refresh_request(
-        metadata=metadata,
-        client=identity,
-        refresh_token=_decrypt(cipher, row.get("refresh_token_ciphertext")) or "",
-        resource=str(row["resource"]),
-        scopes=list(row.get("scopes") or ()),
-    )
-
-
-def _client_secret_cipher() -> CredentialCipher | None:
-    """The cipher a connection's client secret was written under.
-
-    **Always the OAuth cipher, and never the token cipher.** The two are
-    different credential kinds and the deployment wraps them under different
-    domains so that one cannot be read as the other. A helper that returned its
-    argument when it had one therefore never resolved anything: the token cipher
-    is always constructed before a refresh builds its request, so the fallback
-    below was dead code and every confidential client failed at decryption --
-    which reads as a corrupt credential rather than as a wrong key.
-
-    Returns ``None`` when the deployment has no key, which leaves the secret
-    unread rather than raising here -- the caller decides whether a client
-    secret was required.
-    """
-    try:
-        from cloud_agent.mcp.registry import oauth_cipher
-
-        return oauth_cipher()
-    except CredentialCipherError:
-        return None
+    data = {
+        "grant_type": "refresh_token",
+        "refresh_token": _decrypt(cipher, row.get("refresh_token_ciphertext")) or "",
+        "client_id": identity.client_id,
+        "resource": str(row["resource"]),
+    }
+    if scopes := row.get("scopes"):
+        data["scope"] = " ".join(scopes)
+    return oauth.TokenRequest(url=token_endpoint, data=data, client=identity)
 
 
 def _decrypt(cipher: CredentialCipher | None, value: Any) -> str | None:
-    """Decrypt one stored secret, or ``None`` when there is nothing to read."""
+    """Decrypt one stored secret, under the OAuth cipher without a ``cipher``."""
     if not value:
         return None
-    if cipher is None:
-        # Nothing to decrypt with, and something to decrypt. Raised as a refusal
-        # rather than reached as an ``AttributeError`` on ``None``, because the
-        # caller is one diagnosis away from telling the owner what to fix.
-        raise RefreshRefused("this deployment has no key for the credential this connection holds")
     try:
-        return cipher.decrypt(str(value))
+        return (cipher or oauth_cipher()).decrypt(str(value))
     except CredentialCipherError as exc:
         raise RefreshRefused(
             "this connection's stored credential could not be read; reconnect it"
         ) from exc
 
 
-#: Transport failures that prove the request never left this process: the
-#: connection was refused, the name did not resolve, or the pool never gave us a
-#: socket. Everything else ``httpx`` raises is a failure *after* the request was
-#: written, where the authorization server may already have acted on it, so the
-#: two are not the same refusal and do not get the same lease decision.
+#: Transport failures that prove the request never left this process.
 _NOT_SENT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
-#: The error codes that mean *the authorization server refused this request*:
-#: RFC 6749 §5.2's token-endpoint vocabulary plus RFC 8707's ``invalid_target``,
-#: which is the one that applies to the ``resource`` this platform sends.
-#:
-#: Matched by name rather than by "the body had an ``error`` field", because a
-#: gateway's own error document is not the issuer saying it declined to exchange
-#: the grant -- and releasing the lease is the one action that needs that to be
-#: true.
+#: RFC 6749 section 5.2's token-endpoint errors, plus RFC 8707's ``invalid_target``.
 _NAMED_REFUSALS = frozenset(
     {
         "invalid_client",
@@ -503,17 +304,10 @@ _NAMED_REFUSALS = frozenset(
 
 
 def _named_refusal(status: int, payload: bytes) -> str:
-    """The OAuth error code an error response names, or an empty string.
+    """The OAuth error an error response names, or an empty string.
 
-    **A status code is not a refusal.** A ``502`` or ``504`` is produced by
-    whatever sits in front of the issuer, and RFC 9110 describes both as the
-    upstream not producing a timely response -- not as it declining to act. The
-    issuer may have rotated the refresh token before that gateway gave up on the
-    answer, so a caller that treats the status code as "nothing happened" is one
-    step away from replaying a token that is already spent.
-
-    A 5xx therefore never names a refusal, whatever its body says, and neither
-    does a 4xx whose body is not the token endpoint's own error document.
+    A 5xx names none: a gateway in front of the issuer produces it, and the issuer
+    may have rotated the refresh token by then.
     """
     if status >= 500:
         return ""
@@ -531,26 +325,8 @@ async def _post(
     request: oauth.TokenRequest,
     *,
     policy: EgressPolicy,
-    fetcher: HttpMetadataFetcher | None,
 ) -> Mapping[str, Any]:
-    """Perform the token request under the same egress policy as everything else.
-
-    Every failure leaves here as a :class:`RefreshRefused`, including the ones
-    ``httpx`` raises: an escaping transport exception is a refusal the caller
-    cannot diagnose and a lease nobody releases, which is how a single timeout
-    turns into a connection that reports "somebody else is refreshing" for the
-    rest of the minute and then fails the same way again.
-
-    The whole exchange runs under :data:`REFRESH_EXCHANGE_SECONDS`, so it ends
-    while the lease is still held. Running out of time before the request could
-    be sent is certain, like a name that did not resolve; running out after is
-    not, because the issuer may already have rotated the token.
-    """
-    del fetcher  # Reserved for a caller that wants to inject a client.
-    import asyncio
-
-    from cloud_agent.mcp.net_policy import EndpointRejected, resolve_checked, validate_endpoint
-
+    """Perform the token request, within the lease; every failure is a :class:`RefreshRefused`."""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + REFRESH_EXCHANGE_SECONDS
     try:
@@ -558,19 +334,13 @@ async def _post(
             endpoint = validate_endpoint(request.url, policy)
             await resolve_checked(endpoint, policy)
     except EndpointRejected as exc:
-        # Refused by policy, or not a URL a request can be built for. Nothing
-        # was sent and nothing will be. The policy's own kind is carried through
-        # -- it distinguishes "your network refuses this address" from "that is
-        # not an address" -- and the refusal is certain, so the lease goes back.
         raise RefreshRefused(str(exc), kind=str(exc.kind)) from exc
     except TimeoutError as exc:
-        # The resolver did not answer in time. Certain: no socket was opened.
         raise RefreshRefused(
             "the token endpoint could not be resolved in time",
             kind=ConnectionErrorKind.UNREACHABLE.value,
         ) from exc
     except OSError as exc:
-        # Resolution itself failed. Certain, because no socket was ever opened.
         raise RefreshRefused(
             f"the token endpoint could not be resolved: {network_failure(exc)}",
             kind=ConnectionErrorKind.UNREACHABLE.value,
@@ -579,47 +349,22 @@ async def _post(
     try:
         async with (
             asyncio.timeout_at(deadline),
-            httpx.AsyncClient(
-                timeout=httpx.Timeout(20.0),
-                follow_redirects=False,
-                headers=IDENTITY_ENCODING_HEADERS,
-                transport=pinned_transport(),
-            ) as client,
+            pinned_client(httpx.Timeout(20.0)) as client,
         ):
-            response = await client.send(
-                client.build_request(
-                    "POST",
-                    endpoint.url,
-                    data=request.form(),
-                    headers={
-                        "Accept": "application/json",
-                        **request.headers(),
-                        **IDENTITY_ENCODING_HEADERS,
-                    },
-                ),
-                stream=True,
+            http_request = client.build_request(
+                "POST", endpoint.url, data=request.form(), headers=request.headers()
             )
-            try:
-                status = response.status_code
-                try:
-                    payload = await read_bounded(response)
-                except TransportError as exc:
-                    # A body the platform refused to read is still a body the
-                    # issuer finished sending, so the exchange may have
-                    # completed -- the same reading as an unreadable 2xx.
-                    raise RefreshRefused(
-                        str(exc),
-                        kind=ConnectionErrorKind.PROTOCOL_INCOMPATIBLE.value,
-                        uncertain=True,
-                    ) from exc
-            finally:
-                await response.aclose()
+            response = await client.send(http_request, stream=True)
+            payload = await read_bounded(response)
+    except TransportError as exc:
+        # The issuer may have finished an answer the platform refused to read.
+        raise RefreshRefused(
+            str(exc), kind=ConnectionErrorKind.PROTOCOL_INCOMPATIBLE.value, uncertain=True
+        ) from exc
     except TimeoutError as exc:
         raise RefreshRefused(
             "the token endpoint did not answer in time",
             kind=ConnectionErrorKind.UNREACHABLE.value,
-            # The request may already have been on the wire, so it keeps the
-            # lease like any other answer that never arrived.
             uncertain=True,
         ) from exc
     except _NOT_SENT_ERRORS as exc:
@@ -631,55 +376,26 @@ async def _post(
         raise RefreshRefused(
             f"the token endpoint did not answer: {network_failure(exc)}",
             kind=ConnectionErrorKind.UNREACHABLE.value,
-            # The request was on the wire. A rotating issuer may have spent the
-            # token it carried, so this is the refusal that keeps its lease.
             uncertain=True,
         ) from exc
 
+    status = response.status_code
     if status >= 400:
         refusal = _named_refusal(status, payload)
         raise RefreshRefused(
             f"the token endpoint answered {status}" + (f" ({refusal})" if refusal else ""),
             kind=ConnectionErrorKind.NEEDS_AUTHORIZATION.value,
-            # Released only for a refusal the authorization server itself named.
-            # Everything else -- a 5xx, which a gateway in front of the issuer
-            # produces without the issuer having declined anything, or a 4xx
-            # whose body names no error -- leaves "was the refresh token spent?"
-            # open, and the lease is what stops the next attempt from answering
-            # it with the same token a moment later.
             uncertain=not refusal,
         )
     try:
         document = json.loads(payload or b"{}")
-    except (ValueError, RecursionError) as exc:
-        # A 2xx we cannot read -- including one nested deeper than the parser
-        # recurses. The exchange may well have completed, so this is treated
-        # like a timeout rather than like a refusal.
+    except (ValueError, RecursionError):
+        document = None
+    if not isinstance(document, Mapping):
+        # A 2xx without a token response is not the issuer declining, so uncertain.
         raise RefreshRefused(
             "the token endpoint's answer could not be read",
             kind=ConnectionErrorKind.PROTOCOL_INCOMPATIBLE.value,
             uncertain=True,
-        ) from exc
-    if not isinstance(document, Mapping):
-        raise RefreshRefused(
-            "the token response is not an object",
-            kind=ConnectionErrorKind.PROTOCOL_INCOMPATIBLE.value,
-            # Same reasoning as an unreadable body: a 2xx that carries no token
-            # response is not the issuer declining, and the exchange it may have
-            # completed is exactly what a retry would replay.
-            uncertain=True,
         )
     return document
-
-
-__all__ = [
-    "REFRESH_EXCHANGE_SECONDS",
-    "REFRESH_LEASE_SECONDS",
-    "REFRESH_MARGIN_SECONDS",
-    "RefreshOutcome",
-    "RefreshRefused",
-    "can_refresh",
-    "ensure_fresh",
-    "refresh_credential",
-    "should_refresh",
-]

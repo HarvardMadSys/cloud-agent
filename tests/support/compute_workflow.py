@@ -113,7 +113,7 @@ async def rig(store, hosts, monkeypatch):
     sandbox_manager = SimpleNamespace(
         health=AsyncMock(return_value={}), list_sandboxes=AsyncMock(return_value=[])
     )
-    for module in ("compute_reconcile", "compute_acquisition", "compute_retirement"):
+    for module in ("compute_reconcile", "compute_retirement"):
         monkeypatch.setattr(
             f"cloud_agent.application.{module}.sandbox_manager_for_host",
             lambda host: sandbox_manager,
@@ -138,7 +138,7 @@ async def rig(store, hosts, monkeypatch):
     )
     return SimpleNamespace(
         repo=store.compute_resources,
-        worker=ComputeResourceWorker(reconciler),
+        worker=ComputeResourceWorker(reconciler, autoscaler=AsyncMock()),
         commands=commands,
         op=op,
         provider=provider,

@@ -1,9 +1,4 @@
-"""One recovery pass of the reaper failing does not skip the others.
-
-The attempt reaper and the stalled-Fork reaper recover different things. They
-once shared one ``try``, so a pass that failed every time also stopped stalled
-Forks from ever being recovered.
-"""
+"""One recovery pass of the reaper failing does not skip the others."""
 
 from __future__ import annotations
 

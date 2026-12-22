@@ -439,9 +439,6 @@ async def test_a_follow_up_runs_when_an_account_connection_was_disconnected(
     follow_up = await _next_turn(client, store, job_id, {"prompt": "again"})
 
     assert follow_up["state"] == "queued"
-    from cloud_agent.mcp.registry import servers_for_thread
-
-    assert await servers_for_thread(store.mcp, thread_id=created.json()["thread_id"]) == {}
 
 
 async def test_the_integrations_page_sees_every_connection_and_its_reason(

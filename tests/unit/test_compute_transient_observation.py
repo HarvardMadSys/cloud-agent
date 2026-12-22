@@ -1,12 +1,4 @@
-"""One slow provider answer does not stop a server's new sandboxes.
-
-CloudLab's portal sometimes takes longer than a minute to answer. Each such
-read recorded an error that stopped new sandboxes on the server at once and
-showed "Resource observation needs refresh." on its card, although the last
-good read was seconds old and the next read came on its own. A read that timed
-out or was rate limited now counts as no read: the last good one stands until
-it is five minutes old, as it would if no read had been tried.
-"""
+"""One slow provider answer does not stop a server's new sandboxes."""
 
 from __future__ import annotations
 
@@ -86,7 +78,7 @@ def _card(provider_id: str = "cloudlab", **row: object) -> list[dict[str, str]]:
         repository=SimpleNamespace(),
         registry=SimpleNamespace(entries={"cloudlab": entry, "existing_ssh": entry}),
         secrets=SimpleNamespace(configured=True),
-        observation_seconds=120,
+        observation_seconds=lambda: 120,
     )
     view = queries.allocation_view(
         {

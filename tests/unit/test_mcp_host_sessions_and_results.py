@@ -22,11 +22,14 @@ class Transport:
         self.release = asyncio.Event()
         self.release.set()
 
-    async def request(self, method, params=None):
+    async def request(self, method, params=None, *, input_schema=None):
         self.started.set()
         await self.release.wait()
         assert not self.closed, "the request's transport was closed while it was running"
         return self.result
+
+    async def terminate(self):
+        pass
 
     async def aclose(self):
         self.closed = True
@@ -46,7 +49,7 @@ async def test_next_explicit_call_reconnects_after_transport_failure_without_rep
     opened = []
 
     class BrokenTransport(Transport):
-        async def request(self, method, params=None):
+        async def request(self, method, params=None, *, input_schema=None):
             raise TransportError("connection closed")
 
     async def connect(connection, *, secret):
@@ -70,14 +73,10 @@ async def test_next_explicit_call_reconnects_after_transport_failure_without_rep
 
 @pytest.mark.asyncio
 async def test_an_unanticipated_failure_is_a_host_error_that_retires_the_session():
-    """Only host errors reach the relay's record of a dispatched call.
-
-    Anything else left an approved call dispatched with no outcome, and kept
-    the session that produced it in use.
-    """
+    """Only host errors reach the relay's record of a dispatched call."""
 
     class Garbled(Transport):
-        async def request(self, method, params=None):
+        async def request(self, method, params=None, *, input_schema=None):
             raise AttributeError("'list' object has no attribute 'get'")
 
     transport = Garbled()

@@ -817,7 +817,7 @@ async def _diagnose(
     mcp_host = McpHost(policy=_policy())
     key = SessionKey(connection_id=str(connection_id), member="diagnostic")
     try:
-        _session, snapshot = await mcp_host.discover(
+        snapshot = await mcp_host.discover(
             resolved.connection,
             secret=resolved.credential.get("secret"),
             key=key,

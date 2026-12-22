@@ -1,8 +1,4 @@
-"""The clock the compute workflows read, and how they read a stored time.
-
-Each workflow module binds these under its own ``_now`` and ``_moment``, so a
-test can move one workflow's clock without moving the others.
-"""
+"""The clock the compute workflows read, and how they read a stored time."""
 
 from __future__ import annotations
 

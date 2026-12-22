@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
@@ -91,10 +92,16 @@ async def test_a_starting_turn_cannot_revive_a_deleted_chats_residency(
 
 @pytest.mark.parametrize("archive_available", [False, True])
 async def test_sandbox_of_deleted_sessions_is_stopped_then_deleted(
-    job_pool, job_store: Storage, archive_available: bool
+    job_pool, job_store: Storage, archive_available: bool, monkeypatch: pytest.MonkeyPatch
 ):
     """The last deleted chat takes its sandbox with it; the records stay."""
-    from cloud_agent.workers.sandbox_deletion import retire_deleted_session_sandboxes
+    from cloud_agent.workers import sandbox_deletion
+
+    monkeypatch.setattr(
+        sandbox_deletion.SandboxArchiveConfiguration,
+        "from_policy",
+        lambda _policy: SimpleNamespace(bucket="archives" if archive_available else ""),
+    )
 
     source, claim, sandbox = await _reserve_shared_chat(job_store)
     fence = {
@@ -140,9 +147,7 @@ async def test_sandbox_of_deleted_sessions_is_stopped_then_deleted(
         )
 
     async def sweep() -> int:
-        return await retire_deleted_session_sandboxes(
-            job_store, archive_available=AsyncMock(return_value=archive_available)
-        )
+        return await sandbox_deletion.retire_deleted_session_sandboxes(job_store)
 
     async def group() -> dict:
         async with job_pool.acquire() as conn:

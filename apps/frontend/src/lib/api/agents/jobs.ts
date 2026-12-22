@@ -30,8 +30,6 @@ export interface AgentJobApi {
   /** `goal` turns are the platform's own rounds. */
   turn_source?: 'human' | 'goal';
   goal_round?: number | null;
-  /** `repair`: the one chance a malformed report gets to restate. */
-  goal_round_kind?: 'work' | 'repair' | null;
   goal_report_parse?: GoalReportParse | null;
   goal_report_outcome?: GoalReportOutcome | null;
   /** A failed parse's explanation, or the reason a valid report carried. */

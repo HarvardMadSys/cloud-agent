@@ -1,10 +1,4 @@
-"""A pasted configuration PostgreSQL cannot store is refused before it reaches the database.
-
-The route tests pin the refusal of every field against an in-memory store. This
-saves a paste of each kind through the real routes into PostgreSQL -- one in a
-plain column, which failed the insert as a 500, and one in a secret, which was
-sealed, stored and could never be sent -- and checks that a clean paste still saves.
-"""
+"""A pasted configuration PostgreSQL cannot store is refused before it reaches the database."""
 
 from __future__ import annotations
 
@@ -41,7 +35,6 @@ def _deployment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def _save(store: Any, text: str) -> Any:
-    """Save ``text`` as the application would, behind the check every person's body gets."""
     app = FastAPI(dependencies=[Depends(refuse_unstorable_parameters)])
     install_admin_no_store(app)
     app.include_router(api.router)

@@ -9,30 +9,27 @@ used to get for a ``confirm`` rule.
 
 from __future__ import annotations
 
-import dataclasses
-from typing import TYPE_CHECKING, Any
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from cloud_agent.api import _mcp_relay_approval
 from cloud_agent.mcp.models import ToolPolicy
 
-if TYPE_CHECKING:
-    from cloud_agent.mcp.authorization import AuthorizationDecision
-
 
 def hold_confirm_rules(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make the relay hold a call whose rule says ``confirm``."""
     real = _mcp_relay_approval.decide
 
-    def decide(**kwargs: Any) -> AuthorizationDecision:
+    def decide(**kwargs: Any) -> Any:
         decision = real(**kwargs)
         binding = kwargs["binding"]
         rule = binding.rule_for(kwargs["kind"], kwargs["name"]) if binding is not None else None
         if decision.allowed and rule is not None and rule.policy is ToolPolicy.CONFIRM:
-            return dataclasses.replace(
-                decision,
-                outcome="confirm",
+            return SimpleNamespace(
+                allowed=False,
+                refused=False,
                 code="needs_confirmation",
                 message=f"approve {kwargs['name']!r} for this session",
             )

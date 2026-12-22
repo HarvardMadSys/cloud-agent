@@ -1,37 +1,10 @@
 """Saving an owner's model connection: verify what the save would add, then commit it.
 
-There is no unverified connection and no manual declaration of APIs. A create,
-and an edit that changes the key or Base URL or adds models, verifies the
-models it would list *inside the saving request*, against the exact
-normalized endpoint, key and model ids it is about to commit, for the
-authenticated owner. Nothing a client sends about capabilities is read, and no
-earlier result is reused for a new endpoint. Only after every verified model
-has an agent that can use it is anything written:
-
-- a create inserts the row, its encrypted key and its facts at once; a failed
-  verification stores nothing, not even the key;
-- an edit commits only while the row is still the one the verification read
-  (both revisions and the model list), so a rotation, disable, delete or model
-  edit made meanwhile is never undone by a late result.
-
-Each verified model costs one of the owner's hourly checks, all reserved before
-any provider call, whether or not a connection exists yet. Beside the
-verification, the same save reads the provider's two model listings once
-(``model_connection_efforts``) for the reasoning levels it declares; that adds
-at most two requests per save, no inference, and never fails the save. No database
-transaction is open during the calls. A rename, removing models, enabling or
-disabling needs no verification and makes no provider call.
-
-The owner's **re-check** of one saved model (``recheck_model``) verifies it
-again at the connection's saved Base URL with its saved key, for one hourly
-check. A check that cannot finish (a rate limit, a timeout, a 5xx, an
-unexpected status, an error or a cut inside the stream, an answer larger than
-a check reads: ``INCONCLUSIVE_FAILURES``) says nothing about its API, so that
-API keeps the outcome it had. Every other result replaces it, a failure of the
-connection itself (its address, its certificate, a redirect or the key)
-included: an agent would meet that on every request. Effort facts follow the
-refresh's rule (``refreshed_efforts``). Like a save, it writes nothing when
-the model would be left with no agent that can use it.
+A create, and an edit that changes the key or Base URL or adds models, verifies those
+models inside the saving request, and writes nothing (not even the key) unless each has
+an agent that can use it. An edit commits only while the row is still the one the
+verification read. The hourly checks are reserved before any provider call, and no
+database transaction is open during the calls.
 """
 
 from __future__ import annotations
@@ -58,9 +31,7 @@ if TYPE_CHECKING:
     from cloud_agent.ports import ModelConnectionRepository
 
 
-#: The longest a save waits for its verification, whatever the per-check
-#: timeouts allow (two waves of 150 s for eight models); past it the save fails
-#: and writes nothing. A proxy in front of the control plane must allow more.
+#: Past it the save fails and writes nothing. A proxy in front must allow more.
 SAVE_TIMEOUT_S = 240.0
 
 
@@ -76,7 +47,6 @@ class VerificationRefused(Exception):
     """A model the save would list has no agent that can use it; nothing was written."""
 
     def __init__(self, statuses: list[dict[str, Any]]) -> None:
-        """Keep every verified model's status, the usable ones too, for the owner."""
         super().__init__("verification refused")
         self.statuses = statuses
 
@@ -85,11 +55,10 @@ class VerificationRefused(Exception):
 class EditPlan:
     """What an edit actually changes, and which models it must verify first."""
 
-    #: Stored columns that differ, except the key (``new_key``).
+    #: Stored columns that differ, except the key.
     changes: dict[str, Any] = field(default_factory=dict)
-    #: A key that differs from the stored one, in plaintext; ``None`` keeps it.
+    #: In plaintext; ``None`` keeps the stored one.
     new_key: str | None = None
-    #: The models to verify before committing; empty commits without a call.
     verify: list[str] = field(default_factory=list)
 
     @property
@@ -106,11 +75,8 @@ def plan_edit(
 ) -> EditPlan:
     """The real changes ``requested`` makes to ``row``, and what to verify.
 
-    ``requested`` holds normalized ``name``, ``base_url``, ``models`` and
-    ``enabled``, each only when sent. A value equal to the stored one is not
-    a change. ``new_key`` is a key the caller found to differ from the stored
-    one. A new endpoint verifies every model the edit would list; otherwise
-    only the added models are verified.
+    ``requested`` holds normalized values, each only when sent; ``new_key`` is a key
+    that differs from the stored one.
     """
     changes = {
         column: value
@@ -144,11 +110,11 @@ async def verify_for_save(
 ) -> dict[str, dict[str, Any]]:
     """Verify ``models`` at this endpoint for a save, or refuse it.
 
-    Reserves one hourly check per model, all or none, before any call
-    (``CheckLimitReached``), and gives up after ``SAVE_TIMEOUT_S``
-    (``VerificationTimedOut``). Answers each model's native facts when every one
-    has an agent that can use it; otherwise raises ``VerificationRefused``
-    with every model's status. A failing model is never dropped from the save.
+    Reserves one hourly check per model, all or none, before any call. A failing model
+    is never dropped from the save.
+
+    Raises:
+        CheckLimitReached, VerificationTimedOut, VerificationRefused: Nothing to write.
     """
     reserved = await store.reserve_model_connection_checks(
         user_id=user_id, count=len(models), limit=CHECKS_PER_HOUR, seconds=3600
@@ -163,12 +129,8 @@ async def verify_endpoint(
 ) -> dict[str, dict[str, Any]]:
     """Verify ``models`` at this endpoint, with nothing reserved against anybody.
 
-    The provider calls of :func:`verify_for_save`, for a caller whose checks
-    are not an owner's to count: an administrator saving a connection the
-    deployment provides. The same bound and the same refusals, except that
-    with ``every`` false it refuses only when no model has an agent that can
-    use it: a connection that lists what its key lists keeps the others, each
-    with its facts, and offers none of them.
+    With ``every`` false, for a connection the deployment provides, it refuses only
+    when no model has an agent that can use it.
     """
     results, efforts = await _verify_and_read(base_url=base_url, api_key=api_key, models=models)
     results = with_efforts(results, efforts.facts)
@@ -196,13 +158,9 @@ async def _verify_and_read(
 def rechecked_entry(previous: dict[str, Any], fresh: dict[str, Any]) -> dict[str, Any]:
     """``fresh`` native facts for a model, keeping what an unfinished check cannot speak to.
 
-    ``previous`` is the model's stored entry at this same endpoint and key
-    (empty when it has none). An API whose new check could not finish
-    (``INCONCLUSIVE_FAILURES``) keeps its earlier outcome, unless that was
-    such a failure too: a rate limit or a stream cut short is never read as
-    the API existing, nor as it missing, and never undoes what an earlier
-    check found. A failure of the connection itself replaces it. ``checked_at`` becomes the
-    re-check's time, as ``efforts_checked_at`` does on a refresh.
+    An API whose new check could not finish (``INCONCLUSIVE_FAILURES``) keeps its
+    ``previous`` outcome, unless that was such a failure too. A failure of the
+    connection itself replaces it: an agent would meet that on every request.
     """
     stored = previous.get("protocols")
     before: dict[str, Any] = stored if isinstance(stored, dict) else {}
@@ -231,13 +189,7 @@ async def recheck_model(
 ) -> dict[str, dict[str, Any]]:
     """Verify one listed ``model`` of ``row`` again; the connection's whole facts to commit.
 
-    ``api_key`` is the row's saved key, used only at its saved Base URL.
-    Reserves one hourly check before any call (``CheckLimitReached``) and has
-    a save's bound (``VerificationTimedOut``). The new facts are merged with
-    the stored ones (``rechecked_entry``, ``refreshed_efforts``); when the
-    merged facts leave the model with no agent, it raises
-    ``VerificationRefused`` with the model's status and nothing is to be
-    written, as for a save. Every other model keeps its stored facts.
+    Raises like :func:`verify_for_save`, when the merged facts leave it no agent.
     """
     reserved = await store.reserve_model_connection_checks(
         user_id=user_id, count=1, limit=CHECKS_PER_HOUR, seconds=3600
@@ -258,18 +210,3 @@ async def recheck_model(
     if not status["runtimes"]:
         raise VerificationRefused([status])
     return {**checks, model: entry}
-
-
-__all__ = [
-    "SAVE_TIMEOUT_S",
-    "CheckLimitReached",
-    "EditPlan",
-    "VerificationRefused",
-    "VerificationTimedOut",
-    "kept_checks",
-    "plan_edit",
-    "recheck_model",
-    "rechecked_entry",
-    "verify_endpoint",
-    "verify_for_save",
-]

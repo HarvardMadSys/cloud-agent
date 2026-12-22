@@ -1,30 +1,9 @@
 """Models the sign-in provider keeps for this deployment, offered to owners to add.
 
-A provider may serve some models to this deployment's requests only: a request
-reaches them with the owner's key *and* the deployment's secret
-(``application.model_sign_in_secret``). When the provider starts keeping one
-more, nothing tells this service or the owner, and an owner's connection lists
-only the models it was saved with. So the owner's Models page and the composer
-ask what the provider keeps now, and each such model that none of the owner's
-connections lists is *offered*: the owner adds it with one click, an ordinary
-edit that verifies it with their own key (``api.model_connections``). Nothing
-is added, and no model is run, without that click.
-
-What the provider keeps is what its model listing shows this key with the
-secret and not without it. The listing is read twice with the connection's
-saved key at its saved Base URL: once with the secret, as verification and the
-form's listing are sent there, and once without it. That is the whole read: at
-most four listing requests (two for each listing, as the form's listing
-makes), no inference, nothing written, no hourly check spent. It runs only for
-an owner's live, enabled connection on the provider's origin while the secret
-is set (``keeps_key_from_sandbox``), for at most :data:`MAX_CONNECTIONS` of
-them per request. Each connection's answer is kept in this process for
-:data:`CACHE_SECONDS`, keyed by its credential revision so that a new key is
-read anew, and a read that fails offers nothing for :data:`FAILURE_SECONDS`.
-
-Nothing here runs during a turn, decides admission or tells the provider who
-the owner is here (AGENTS.md § 5): it reads a listing the provider already
-serves this key.
+What the provider keeps is what it lists for a connection's saved key with the
+deployment's secret (``application.model_sign_in_secret``) and not without it, so the
+listing is read twice. That runs no model, writes nothing and spends no hourly check;
+the owner adds an offered model with one click, an edit that verifies it.
 """
 
 from __future__ import annotations
@@ -48,17 +27,15 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-#: How long one connection's answer is kept in this process.
 CACHE_SECONDS = 15 * 60
-#: How long a read that failed offers nothing for its connection.
 FAILURE_SECONDS = 2 * 60
 #: How many of an owner's connections one request reads, oldest first.
 MAX_CONNECTIONS = 4
 #: The bound on one connection's read: both listings, every request.
 READ_TIMEOUT_S = 30.0
-#: How many connections' answers this process keeps at most.
 MAX_ENTRIES = 4096
 
+#: Connection id, credential revision (a new key is read anew) and Base URL.
 _Key = tuple[str, int, str]
 
 
@@ -71,9 +48,7 @@ async def kept_by_provider(
 ) -> list[str]:
     """The model ids the provider lists for this key with the secret and not without it.
 
-    In the order the provider lists them. Both listings follow the rules of
-    the form's listing (``discover_listing``). Raises ``CheckStop`` or
-    ``TimeoutError``.
+    Raises ``CheckStop`` or ``TimeoutError``.
     """
     async with asyncio.timeout(READ_TIMEOUT_S):
         listed = await discover_listing(
@@ -87,12 +62,7 @@ async def kept_by_provider(
 
 
 class KeptModelCache:
-    """Each connection's last answer, kept for a while; one read at a time per connection.
-
-    Requests that arrive while a connection is being read wait for that read
-    instead of starting another, and a request that goes away does not cancel
-    it for the others.
-    """
+    """Each connection's last answer, kept for a while; one read at a time per connection."""
 
     def __init__(self, *, clock: Callable[[], float] = time.monotonic) -> None:
         """Keep answers by ``clock``'s seconds."""
@@ -141,18 +111,13 @@ class KeptModelCache:
             for stale in [k for k, (until, _) in self._answers.items() if until <= now]:
                 del self._answers[stale]
             if len(self._answers) >= MAX_ENTRIES:
-                # The one kept longest goes first: dicts keep insertion order.
+                # The one kept longest: dicts keep insertion order.
                 del self._answers[next(iter(self._answers))]
         self._answers.pop(key, None)
         self._answers[key] = (now + seconds, models)
 
 
 _CACHE = KeptModelCache()
-
-
-def kept_model_cache() -> KeptModelCache:
-    """This process's cache of what each connection's provider keeps."""
-    return _CACHE
 
 
 @dataclass(frozen=True)
@@ -162,17 +127,11 @@ class KeptModelOffer:
     connection_id: str
     connection_name: str
     models: tuple[str, ...]
-    #: How many more models the connection can list now.
     room: int
 
 
 def readable_connections(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The connections whose provider may keep models for this deployment.
-
-    Live and enabled, with a key, on the sign-in provider's origin while its
-    secret is set; the first :data:`MAX_CONNECTIONS` of them in the order of
-    ``rows``, which the store lists oldest first.
-    """
+    """The first :data:`MAX_CONNECTIONS` connections whose provider may keep models for us."""
     readable = [
         row
         for row in rows
@@ -189,11 +148,7 @@ async def kept_model_offers(
 ) -> list[KeptModelOffer]:
     """What to offer an owner whose live connections are ``rows``.
 
-    For each connection that can be read, the models its provider keeps for
-    this deployment that none of ``rows`` lists, in the provider's order; a
-    connection with none is left out. ``key_for`` decrypts a connection's key,
-    and is called only when its provider is actually read. Nothing while the
-    deployment has turned connections off: adding one could not be saved.
+    ``key_for`` decrypts a connection's key, only when its provider is actually read.
     """
     if not model_connections_enabled():
         return []
@@ -218,23 +173,8 @@ async def kept_model_offers(
 async def _kept_for(
     row: dict[str, Any], key_for: Callable[[dict[str, Any]], str]
 ) -> tuple[str, ...]:
-    """What ``row``'s provider keeps for this deployment, read at most once a while."""
-
     async def read() -> list[str]:
         return await kept_by_provider(base_url=row["base_url"], api_key=key_for(row))
 
     key = (str(row["id"]), int(row["credential_revision"]), str(row["base_url"]))
     return await _CACHE.models(key, read)
-
-
-__all__ = [
-    "CACHE_SECONDS",
-    "FAILURE_SECONDS",
-    "MAX_CONNECTIONS",
-    "KeptModelCache",
-    "KeptModelOffer",
-    "kept_by_provider",
-    "kept_model_cache",
-    "kept_model_offers",
-    "readable_connections",
-]

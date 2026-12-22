@@ -1,14 +1,4 @@
-"""A pasted number too long to write out is refused, not answered with a 500.
-
-TOML reads a hexadecimal, octal or binary integer of any length, but Python
-writes out no integer of more than 4,300 decimal digits: ``str()`` raises
-``ValueError`` instead. The import writes out each argument, header and
-environment value it keeps, and each input's id, so a Codex configuration
-holding such a number got a 500, for a preview and a save alike. A server
-holding one is now rejected like any other entry the import cannot read, and
-the rest of the paste is kept. An input holding one refuses the paste, since an
-input can serve every server.
-"""
+"""A pasted number too long to write out is refused, not answered with a 500."""
 
 from __future__ import annotations
 
@@ -42,7 +32,6 @@ PLACES = [
 
 @pytest.fixture(autouse=True)
 def _key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give the deployment a key, so a save can seal what it needs to."""
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _ENCRYPTION_KEY)
 
 

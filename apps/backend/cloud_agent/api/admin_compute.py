@@ -218,7 +218,7 @@ async def cloudlab_defaults(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """Read non-secret defaults for new CloudLab servers."""
-    return {"defaults": await commands.cloudlab_defaults()}
+    return {"defaults": await commands.provider_defaults("cloudlab")}
 
 
 @router.put("/compute-defaults/cloudlab")
@@ -229,7 +229,7 @@ async def set_cloudlab_defaults(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """Replace non-secret defaults for new CloudLab servers."""
-    defaults = await commands.set_cloudlab_defaults(payload)
+    defaults = await commands.set_provider_defaults("cloudlab", payload)
     await _audit(request, actor, "cloudlab_defaults.set")
     return {"defaults": defaults}
 
@@ -240,7 +240,7 @@ async def chameleon_defaults(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """Read non-secret defaults for new Chameleon servers and auto-scaling policies."""
-    return {"defaults": await commands.chameleon_defaults()}
+    return {"defaults": await commands.provider_defaults("chameleon")}
 
 
 @router.put("/compute-defaults/chameleon")
@@ -251,7 +251,7 @@ async def set_chameleon_defaults(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """Replace non-secret defaults for new Chameleon servers and auto-scaling policies."""
-    defaults = await commands.set_chameleon_defaults(payload)
+    defaults = await commands.set_provider_defaults("chameleon", payload)
     await _audit(request, actor, "chameleon_defaults.set")
     return {"defaults": defaults}
 

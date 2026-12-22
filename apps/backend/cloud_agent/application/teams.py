@@ -1,22 +1,8 @@
 """Team flows that need more than the team store: link tokens and account checks.
 
-The team store decides membership and ownership. Two questions the account
-directory answers are asked here, before the store commits:
-
-- **Approving a request** asks whether the applicant may currently use Agent.
-  Holding a link and having once signed in is not admission; the account's
-  current permissions are.
-- **Transferring ownership** asks the same of the new owner, so a team is never
-  handed to an account that could not run anything in it.
-
-Both fail closed: an explicit "no" is a refusal the owner can read, and a
-directory that does not answer is :class:`~cloud_agent.application.owner_access.AgentAccessUnavailable`,
-which the API reports as temporarily unavailable rather than as a verdict.
-
-Display enrichment lives here too. Members and applicants are shown by the
-names their own profile chose, then by their account email, read per request
-and never stored; an email that cannot be read is left out rather than failing
-the whole roster.
+Approving a request and handing over ownership ask the account directory whether
+that account may use Agent now: holding a link or having once signed in is not
+admission. A directory that does not answer fails closed.
 """
 
 from __future__ import annotations
@@ -24,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import secrets
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.application.owner_access import owner_may_use_agent
@@ -45,7 +31,7 @@ from cloud_agent.schemas import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Awaitable, Callable, Iterable
     from typing import Any
 
     from cloud_agent.domain.accounts import AccountStanding
@@ -61,8 +47,8 @@ if TYPE_CHECKING:
     )
     from cloud_agent.ports.teams import TeamRepository
 
-#: Account email lookups one roster read runs at once.
-_EMAIL_CONCURRENCY = 8
+#: Account lookups one roster read runs at once.
+_LOOKUP_CONCURRENCY = 8
 
 
 def new_invitation_token() -> tuple[str, bytes]:
@@ -76,69 +62,54 @@ def hash_invitation_token(token: str) -> bytes:
     return hashlib.sha256(token.encode("ascii")).digest()
 
 
-async def _emails(owners: Any, user_ids: Iterable[str]) -> dict[str, str | None]:
-    """Read account emails for display; one that cannot be read is ``None``."""
-    limit = asyncio.Semaphore(_EMAIL_CONCURRENCY)
+async def _read_each[T, M](
+    lookup: Callable[[str], Awaitable[T]], user_ids: Iterable[str], *, missing: M
+) -> dict[str, T | M]:
+    """Ask the directory about each account; one it cannot read is ``missing``."""
+    limit = asyncio.Semaphore(_LOOKUP_CONCURRENCY)
 
-    async def one(user_id: str) -> tuple[str, str | None]:
+    async def one(user_id: str) -> T | M:
         async with limit:
             try:
-                return user_id, await owners.user_email(user_id)
+                return await lookup(user_id)
             except OwnerDirectoryError:
-                return user_id, None
+                return missing
 
     unique = list(dict.fromkeys(user_ids))
-    return dict(await asyncio.gather(*(one(user_id) for user_id in unique)))
-
-
-async def _account_names(owners: Any, emails: dict[str, str | None]) -> dict[str, str]:
-    """Read the account's own name for each person who has no email.
-
-    An account that signs in with a username has no email to show, and without
-    this a roster names it by its id. One whose email could not be read is not
-    asked again, and a name that cannot be read is left out.
-    """
-    limit = asyncio.Semaphore(_EMAIL_CONCURRENCY)
-
-    async def one(user_id: str) -> tuple[str, str]:
-        async with limit:
-            try:
-                return user_id, await owners.user_name(user_id)
-            except OwnerDirectoryError:
-                return user_id, ""
-
-    without_email = [user_id for user_id, email in emails.items() if email == ""]
-    return dict(await asyncio.gather(*(one(user_id) for user_id in without_email)))
+    return dict(zip(unique, await asyncio.gather(*map(one, unique)), strict=True))
 
 
 async def _standings(owners: Any, user_ids: Iterable[str]) -> dict[str, AccountStanding | None]:
-    """Whether each account may use Agent, for the admin pages; one not read is ``None``."""
-    limit = asyncio.Semaphore(_EMAIL_CONCURRENCY)
-
-    async def one(user_id: str) -> tuple[str, AccountStanding | None]:
-        async with limit:
-            try:
-                return user_id, await owners.account_standing(user_id)
-            except OwnerDirectoryError:
-                return user_id, None
-
-    unique = list(dict.fromkeys(user_ids))
-    return dict(await asyncio.gather(*(one(user_id) for user_id in unique)))
+    return await _read_each(owners.account_standing, user_ids, missing=None)
 
 
-async def _identities(
-    owners: Any, user_ids: Iterable[str]
-) -> tuple[dict[str, str | None], dict[str, str]]:
-    """Emails for display, and account names for the people who have none."""
-    emails = await _emails(owners, user_ids)
-    return emails, await _account_names(owners, emails)
+class _Identities(NamedTuple):
+    """How the people of one page are shown, read per request and never stored."""
+
+    #: ``None`` for an email that could not be read.
+    emails: dict[str, str | None]
+    #: The account's own name, for people without an email.
+    names: dict[str, str]
+
+    def display_name(self, user_id: str, first_name: str, last_name: str) -> str:
+        """The name of their profile, else their email, else their account's name."""
+        name = " ".join(part for part in (first_name, last_name) if part)
+        return name or self.emails.get(user_id) or self.names.get(user_id, "")
+
+    def person(self, user_id: str, first_name: str, last_name: str) -> dict[str, Any]:
+        """The fields every row about a person shares."""
+        return {
+            "user_id": user_id,
+            "display_name": self.display_name(user_id, first_name, last_name),
+            "email": self.emails.get(user_id),
+            "avatar_data_url": generate_user_avatar(user_id).data_url,
+        }
 
 
-def _display_name(
-    first_name: str, last_name: str, email: str | None, account_name: str = ""
-) -> str:
-    name = " ".join(part for part in (first_name, last_name) if part)
-    return name or email or account_name
+async def _identities(owners: Any, user_ids: Iterable[str]) -> _Identities:
+    emails = await _read_each(owners.user_email, user_ids, missing=None)
+    without_email = [user_id for user_id, email in emails.items() if email == ""]
+    return _Identities(emails, await _read_each(owners.user_name, without_email, missing=""))
 
 
 async def _require_admitted(owners: Any, user_id: str, *, message: str, code: str) -> None:
@@ -150,18 +121,10 @@ async def member_responses(
     owners: Any, actor: str, members: list[MemberRecord]
 ) -> list[TeamMemberResponse]:
     """Attach display names, emails and companions to the roster."""
-    emails, names = await _identities(owners, (member.user_id for member in members))
+    people = await _identities(owners, (member.user_id for member in members))
     return [
         TeamMemberResponse(
-            user_id=member.user_id,
-            display_name=_display_name(
-                member.first_name,
-                member.last_name,
-                emails[member.user_id],
-                names.get(member.user_id, ""),
-            ),
-            email=emails[member.user_id],
-            avatar_data_url=generate_user_avatar(member.user_id).data_url,
+            **people.person(member.user_id, member.first_name, member.last_name),
             role=member.role,
             joined_at=member.joined_at,
             you=member.user_id == actor,
@@ -174,19 +137,11 @@ async def applicant_responses(
     owners: Any, applicants: list[ApplicantRecord]
 ) -> list[JoinRequestResponse]:
     """Show each applicant the way the owner needs to recognize them."""
-    emails, names = await _identities(owners, (applicant.user_id for applicant in applicants))
+    people = await _identities(owners, (applicant.user_id for applicant in applicants))
     return [
         JoinRequestResponse(
+            **people.person(applicant.user_id, applicant.first_name, applicant.last_name),
             id=applicant.id,
-            user_id=applicant.user_id,
-            display_name=_display_name(
-                applicant.first_name,
-                applicant.last_name,
-                emails[applicant.user_id],
-                names.get(applicant.user_id, ""),
-            ),
-            email=emails[applicant.user_id],
-            avatar_data_url=generate_user_avatar(applicant.user_id).data_url,
             state=applicant.state,
             created_at=applicant.created_at,
             expires_at=applicant.expires_at,
@@ -204,17 +159,14 @@ async def own_request_responses(
         for request in requests
         if not (request.inviter_first_name or request.inviter_last_name)
     )
-    emails, names = await _identities(owners, unnamed)
+    people = await _identities(owners, unnamed)
     return [
         OwnJoinRequestResponse(
             id=request.id,
             team_id=request.team_id,
             team_name=request.team_name,
-            inviter_display_name=_display_name(
-                request.inviter_first_name,
-                request.inviter_last_name,
-                emails.get(request.inviter_user_id),
-                names.get(request.inviter_user_id, ""),
+            inviter_display_name=people.display_name(
+                request.inviter_user_id, request.inviter_first_name, request.inviter_last_name
             ),
             state=request.state,
             created_at=request.created_at,
@@ -283,16 +235,12 @@ async def transfer_ownership(
     user_id: str,
     expected_revision: int,
 ) -> TeamRecord:
-    """Hand the team only to a member whose account is admitted now.
-
-    The roster is read first so the directory is only ever asked about someone
-    already in the team; an owner cannot use this to learn another account's
-    standing. The store checks owner, revision and membership again as it commits.
-    """
+    """Hand the team only to a member whose account is admitted now."""
     team = await teams.get_team(actor, team_id)
     if team.role != "owner":
         raise TeamForbidden("Only the team owner can do this.")
     if user_id != actor:
+        # Before the directory: an owner must not learn a non-member's standing.
         members = await teams.list_members(actor, team_id)
         if not any(member.user_id == user_id for member in members):
             raise TeamNotFound("No such member.")
@@ -307,37 +255,15 @@ async def transfer_ownership(
     )
 
 
-# ── The platform administrator's read-only view ─────────────────────────────
-
-
-def _person(
-    user_id: str,
-    first_name: str,
-    last_name: str,
-    emails: dict[str, str | None],
-    names: dict[str, str],
-) -> TeamPerson:
-    email = emails.get(user_id)
-    return TeamPerson(
-        user_id=user_id,
-        display_name=_display_name(first_name, last_name, email, names.get(user_id, "")),
-        email=email,
-        avatar_data_url=generate_user_avatar(user_id).data_url,
-    )
-
-
 def _summary(
-    team: AdminTeamRecord,
-    emails: dict[str, str | None],
-    names: dict[str, str],
-    standings: dict[str, AccountStanding | None],
+    team: AdminTeamRecord, people: _Identities, standings: dict[str, AccountStanding | None]
 ) -> AdminTeamSummary:
     return AdminTeamSummary(
         id=team.id,
         name=team.name,
         state=team.state,
-        owner=_person(
-            team.owner_user_id, team.owner_first_name, team.owner_last_name, emails, names
+        owner=TeamPerson(
+            **people.person(team.owner_user_id, team.owner_first_name, team.owner_last_name)
         ),
         owner_standing=standings.get(team.owner_user_id),
         member_count=team.member_count,
@@ -351,20 +277,14 @@ def _summary(
 async def admin_team_summaries(owners: Any, teams: list[AdminTeamRecord]) -> list[AdminTeamSummary]:
     """Name each team's owner and say whether it may use Agent; what cannot be read is left out."""
     owner_ids = [team.owner_user_id for team in teams]
-    emails, names = await _identities(owners, owner_ids)
+    people = await _identities(owners, owner_ids)
     standings = await _standings(owners, owner_ids)
-    return [_summary(team, emails, names, standings) for team in teams]
+    return [_summary(team, people, standings) for team in teams]
 
 
 async def admin_team_detail(owners: Any, detail: AdminTeamDetail) -> AdminTeamDetailResponse:
-    """The roster in every membership state, open requests and link counts.
-
-    Asks the directory about the people listed only, which the store bounds:
-    departures past the latest few are counted, not named. Whether an account
-    may use Agent is read for the owner and the active members, the people
-    who can still act in the team.
-    """
-    emails, names = await _identities(
+    """The roster in every membership state, open requests and link counts."""
+    people = await _identities(
         owners,
         [
             detail.team.owner_user_id,
@@ -380,12 +300,10 @@ async def admin_team_detail(owners: Any, detail: AdminTeamDetail) -> AdminTeamDe
         ],
     )
     return AdminTeamDetailResponse(
-        team=_summary(detail.team, emails, names, standings),
+        team=_summary(detail.team, people, standings),
         members=[
             AdminTeamMember(
-                **_person(
-                    member.user_id, member.first_name, member.last_name, emails, names
-                ).model_dump(),
+                **people.person(member.user_id, member.first_name, member.last_name),
                 role=member.role,
                 state=member.state,
                 standing=standings.get(member.user_id) if member.state == "active" else None,
@@ -396,9 +314,7 @@ async def admin_team_detail(owners: Any, detail: AdminTeamDetail) -> AdminTeamDe
         ],
         join_requests=[
             JoinRequestResponse(
-                **_person(
-                    request.user_id, request.first_name, request.last_name, emails, names
-                ).model_dump(),
+                **people.person(request.user_id, request.first_name, request.last_name),
                 id=request.id,
                 state=request.state,
                 created_at=request.created_at,
@@ -415,7 +331,7 @@ async def admin_audit_events(
     owners: Any, events: list[AdminAuditRecord]
 ) -> list[AdminTeamAuditEvent]:
     """Name each event's actor and target the way the roster names them."""
-    emails, names = await _identities(
+    people = await _identities(
         owners,
         [
             *(event.actor_user_id for event in events),
@@ -426,16 +342,14 @@ async def admin_audit_events(
         AdminTeamAuditEvent(
             id=event.id,
             action=event.action,  # type: ignore[arg-type]
-            actor=_person(
-                event.actor_user_id, event.actor_first_name, event.actor_last_name, emails, names
+            actor=TeamPerson(
+                **people.person(event.actor_user_id, event.actor_first_name, event.actor_last_name)
             ),
             target_user=(
-                _person(
-                    event.target_user_id,
-                    event.target_first_name,
-                    event.target_last_name,
-                    emails,
-                    names,
+                TeamPerson(
+                    **people.person(
+                        event.target_user_id, event.target_first_name, event.target_last_name
+                    )
                 )
                 if event.target_user_id
                 else None

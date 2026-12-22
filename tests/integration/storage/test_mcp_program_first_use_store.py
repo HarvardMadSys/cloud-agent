@@ -1,9 +1,4 @@
-"""A program in the chat's sandbox, turned on in a new chat before it listed tools.
-
-It lists its tools only once a chat has started it, so the composer turns it
-on with ``use_defaults``. Real Postgres, because the binding's
-``selection_pending`` is written by the conversation's own insert.
-"""
+"""A program in the chat's sandbox, turned on in a new chat before it listed tools."""
 
 from __future__ import annotations
 
@@ -17,13 +12,7 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
 async def test_a_program_turned_on_before_it_listed_tools_starts_with_the_chat(mcp_store):
-    """A new chat's program asks first for every tool, and its launch reaches the host.
-
-    It lists its tools only once a chat has started it, so the composer turns
-    it on with ``use_defaults``. The binding must keep that, or it is stored
-    with no tool allowed and the chat never starts the program that would
-    list them.
-    """
+    """A new chat's program asks first for every tool, and its launch reaches the host."""
     program = await mcp_store.mcp.create_mcp_connection(
         user_id=_OWNER,
         label="Fetch",

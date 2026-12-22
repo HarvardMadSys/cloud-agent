@@ -1,9 +1,4 @@
-"""The order an acquisition records, sends and confirms its steps in, and where each one stops.
-
-A create costs money, so what is recorded before and after every provider call
-decides whether an interrupted acquisition is queried or repeated. Each test
-compares the whole ordered list of effects on the store, the provider and the Host.
-"""
+"""The order an acquisition records, sends and confirms its steps in, and where each one stops."""
 
 from __future__ import annotations
 
@@ -13,7 +8,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from tests.unit.test_compute_reconcile import NODE, NOW, PROFILE, REF, harness, observed
 
-from cloud_agent.application import compute_acquisition
+from cloud_agent.application import compute_reconcile
 from cloud_agent.ports.external.compute_provider import (
     AcquisitionResolution,
     NodeObservation,
@@ -362,9 +357,7 @@ async def test_a_host_whose_sandbox_manager_does_not_answer_is_checked_again(mon
     if known:
         h.sandbox_manager.health.side_effect = SandboxManagerError(503, "private detail")
     else:
-        monkeypatch.setattr(
-            compute_acquisition, "sandbox_manager_for_host", Mock(return_value=None)
-        )
+        monkeypatch.setattr(compute_reconcile, "sandbox_manager_for_host", Mock(return_value=None))
     effects = await _run(h)
     assert ("health" in effects) is known
     assert "clear_bootstrap_hold" not in effects

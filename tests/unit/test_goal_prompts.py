@@ -1,18 +1,10 @@
-"""The two prompts a goal adds: the per-turn preamble, and an automatic round.
-
-Both reach the model through the ordinary task prompt, so what they say is the
-entire contract the model has to work from. The report block is the part that
-matters: it is named in every one of them, it is the same for a person's turn
-and an automatic one, and it never points at a tool the sandbox may not have.
-"""
+"""The two prompts a goal adds: the per-turn preamble, and an automatic round."""
 
 from __future__ import annotations
 
-from cloud_agent.goals.models import MAX_REPORT_REPAIRS
 from cloud_agent.goals.prompts import (
     REPORT_INSTRUCTIONS,
     prompt_with_goal,
-    render_repair_prompt,
     render_round_prompt,
 )
 
@@ -25,10 +17,6 @@ ACTIVE = {
 }
 #: The same goal, for the owner who stated a number themselves.
 BOUNDED = {**ACTIVE, "max_rounds": 10}
-
-
-def test_a_goal_without_an_objective_is_not_a_goal():
-    assert prompt_with_goal("fix it", {"state": "active"}) == "fix it"
 
 
 def test_a_goal_that_is_not_active_adds_nothing():
@@ -69,27 +57,10 @@ def test_an_objective_with_quotes_stays_one_line():
     assert "\n" not in objective_line.removeprefix("Objective: ")
 
 
-def test_a_counter_that_is_missing_reads_as_zero_rather_than_raising():
-    """The goal arrives as the store's dict; a prompt that cannot be built is a turn that cannot run."""
-    prompt = prompt_with_goal("x", {"objective": "ship it", "state": "active"})
-    assert "Automatic rounds run so far: 0" in prompt
-
-
 def test_a_stated_bound_is_named_and_an_absent_one_is_not():
-    """The model is told a limit exactly when the owner set one.
-
-    "of 999999" would be a limit nobody chose, and a model that believes it is
-    on a budget plans differently from one that was told to finish the job.
-    """
+    """The model is told a limit exactly when the owner set one."""
     assert "of at most 10 the user allows" in prompt_with_goal("x", BOUNDED)
     assert "the user allows" not in prompt_with_goal("x", ACTIVE)
-
-
-def test_a_nonsense_bound_is_treated_as_no_bound():
-    """A prompt that cannot be built is a turn that cannot run; a guess is worse."""
-    for bad in (0, -1, "ten", True):
-        prompt = prompt_with_goal("x", {**ACTIVE, "max_rounds": bad})
-        assert "the user allows" not in prompt
 
 
 def test_a_work_round_names_its_number_and_what_the_last_turn_reported():
@@ -111,28 +82,3 @@ def test_a_round_of_an_unbounded_goal_names_no_total():
     prompt = render_round_prompt(objective="ship it", round_number=90, max_rounds=None)
     assert '<goal_round kind="work" round="90">' in prompt
     assert 'of="' not in prompt
-
-
-def test_a_work_round_after_a_pause_reminds_the_model_it_was_stopped():
-    prompt = render_round_prompt(
-        objective="ship it",
-        round_number=2,
-        max_rounds=5,
-        previous="no network access",
-        previous_paused=True,
-    )
-    assert (
-        "The goal was paused since the last turn and the user asked for it to continue. "
-        "What was recorded then: no network access" in prompt
-    )
-
-
-def test_a_repair_round_forbids_more_work():
-    prompt = render_repair_prompt(objective="make `pytest` pass", detail="malformed_json")
-    assert '<goal_round kind="repair">' in prompt
-    assert "Do not run more tools and do not do more work." in prompt
-    assert "What was wrong with it: malformed_json" in prompt
-    assert '"make `pytest` pass"' in prompt
-    assert REPORT_INSTRUCTIONS in prompt
-    assert f"You get at most {MAX_REPORT_REPAIRS} attempt at this." in prompt
-    assert prompt.endswith("</goal_round>")

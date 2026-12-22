@@ -1,34 +1,16 @@
-"""Which repositories a job may target (issue #1041).
+"""Which repositories a job may target.
 
-The design gives the platform the security boundary and grades credentials by
-blast radius. Without a check here both gradings leak in the same way: the job
-carries a repository *the requester chose*, and the platform later mints a real
-installation token for that string, a read token for the runner to clone
-with. It does not ask whose repository it is. A user could therefore name any repository the App happens to be
-installed on, have the platform clone it into a sandbox, and read the contents
-back through their own job's events and retained workspace. That is a confused
-deputy: the requester supplies the target, the platform supplies the authority.
+The requester chooses the repository and the platform mints the token, so
+without this check a user could have any repository the App is installed on
+cloned into their own sandbox. A repository passes on either ground:
 
-:func:`require_entitled_repo` is the check, and a repository passes it on
-either of two independent grounds:
+- the user's own GitHub connection: GitHub, asked as them, says they can push;
+- the deployment allowlist (``AGENT_REPO_ALLOWLIST``), which opens the listed
+  repositories to every user admitted to Cloud Agent.
 
-- **The user's own GitHub connection.** They authorized the App, and GitHub,
-  asked as them, says they can push to the repository.
-- **The deployment allowlist** (``AGENT_REPO_ALLOWLIST``). It is not per user:
-  every user admitted to Cloud Agent may have the platform clone every listed
-  repository with the App's installation token, without connecting GitHub. It
-  belongs to repositories every such user may work on.
-
-It runs when a job or follow-up is created and again before every credential is
-minted or used for it (claim, base import, pull-request archiving),
-so a row written while the allowlist was wider, or before a connection was
-lost, cannot produce a token now.
-
-Both grounds fail closed. An unset allowlist allows nothing, and neither does a
-missing connection: a deployment nobody configured must refuse jobs, not accept
-every repository on the internet. A connection GitHub cannot be asked about
-right now raises :class:`RepoAccessUnavailable`, a refusal to retry rather than
-a verdict, and never access.
+The check runs when a job or follow-up is created and again before every
+credential is minted or used, so a row written while access was wider cannot
+produce a token now. Both grounds fail closed.
 """
 
 from __future__ import annotations
@@ -58,7 +40,7 @@ _INSTALLATION_LOOKUP_CONCURRENCY = 8
 
 
 class RepoNotAllowed(Exception):
-    """Raised when a job names a repository this deployment will not work on."""
+    """A job names a repository this deployment will not work on."""
 
 
 class RepoAccessUnavailable(Exception):
@@ -66,22 +48,11 @@ class RepoAccessUnavailable(Exception):
 
 
 class GitHubReconnectRequired(RepoNotAllowed):
-    """The user connected GitHub, but GitHub can no longer be asked as them.
-
-    A connection made before users' tokens were kept, or one whose authorization
-    GitHub has since refused. A refusal like any other — every caller that
-    handles :class:`RepoNotAllowed` stays closed — with a message that says what
-    fixes it.
-    """
+    """The user connected GitHub, but GitHub can no longer be asked as them."""
 
 
 def allowed_repos(env: dict[str, str] | None = None) -> list[str]:
-    """Return the configured allowlist, lowercased.
-
-    Entries are exact ``owner/name`` values, or ``owner/*`` to allow every
-    repository under one owner — enough for "our own org" without becoming a
-    pattern language nobody can audit.
-    """
+    """The configured allowlist, lowercased: ``owner/name`` entries, or ``owner/*``."""
     raw = (env.get(_ALLOWLIST_VAR) if env is not None else setting_env(_ALLOWLIST_VAR)) or ""
     return [entry.strip().lower() for entry in raw.split(",") if entry.strip()]
 
@@ -100,12 +71,9 @@ async def _connected_repos(
 ) -> tuple[set[str], bool, bool]:
     """Return verified repositories, reconnection need and lookup completeness.
 
-    For each installation the user connected, GitHub is asked *as the user*
-    which of its repositories they can push to. It used to be asked with the
-    installation's own token, which answers with every repository the
-    installation covers: GitHub reports an organization's installation to
-    anyone with access to one of its repositories, so an outside collaborator
-    on one repository was offered all the others the App could see.
+    GitHub is asked *as the user*: an installation's own token lists every
+    repository it covers, which would offer an outside collaborator on one
+    repository all the others.
     """
     grants = await store.list_repo_grants(user_id=user_id)
     if not grants:
@@ -144,9 +112,8 @@ async def _connected_repos(
         if isinstance(result, BaseException):
             if isinstance(result, asyncio.CancelledError):
                 raise result
-            # One unreachable installation must not hide the others, and must
-            # not widen anything either — it simply contributes nothing, and
-            # an answer missing it is not remembered as complete.
+            # One unreachable installation must not hide the others, nor be remembered as a
+            # complete answer.
             complete = False
             logger.warning(
                 "agent_github_user_repositories_unavailable",
@@ -168,12 +135,9 @@ async def _connected_repo(
 ) -> tuple[bool, bool, bool]:
     """Verify one target in constant upstream work.
 
-    The repository passes only when the App installation covering it is one
-    the user saved *and* GitHub, asked with that user's token, reports push
-    permission. Repository-list caches are positive witnesses only: picker
-    listings are intentionally bounded and may also lag a permission change,
-    so absence from one must fall through to the targeted check. A targeted
-    answer is never promoted to a complete list.
+    It passes only when the App installation covering it is one the user saved
+    *and* GitHub reports the user's push permission. Repository-list caches are
+    positive witnesses only: listings are bounded and may lag.
     """
     grants = await store.list_repo_grants(user_id=user_id)
     if not grants:
@@ -186,10 +150,8 @@ async def _connected_repo(
     if token is None:
         return False, True, True
     try:
-        # The token minter may remember an installation id briefly so ordinary
-        # calls avoid an App-JWT lookup. It cannot be the saved-grant fence:
-        # uninstall/reinstall creates a new installation while the user's App
-        # authorization can remain valid, so verify the current id here.
+        # Not the cached id: reinstalling the App creates a new installation while the user's
+        # authorization can remain valid.
         installation_id = await app_credentials.installation_id_for(repo, fresh=True)
     except AppNotInstalled:
         return False, False, True
@@ -229,27 +191,9 @@ async def repos_for_user(
     app_credentials: GitHubAppCredentials | None = None,
     env: dict[str, str] | None = None,
 ) -> list[str]:
-    """Every repository this user may target, from both sources of entitlement.
-
-    Two independent ones, and a repository qualifies on either:
-
-    - **A connection the user made.** They authorized the App, GitHub told us
-      which installations they can reach, and — asked as them — which of those
-      installations' repositories they can push to. This is the design's "user
-      authorizes the repo", and it is an entitlement because every step of it
-      is GitHub's answer rather than the requester's.
-    - **The deployment allowlist.** Repositories the operator opens to every
-      admitted user, whether or not they connected GitHub.
-
-    Both fail closed: with no connection and no allowlist the answer is empty,
-    and an empty answer means no job can be created at all. So does a
-    connection GitHub cannot be asked as the user about any more.
-    """
-    # Only concrete entries seed the list a picker shows; a wildcard is a rule,
-    # not a repository, and `require_entitled_repo` matches it separately.
-    # Keyed without case, as GitHub compares names: an entry the allowlist
-    # lowercased and the same repository from the connection are one choice,
-    # spelled as GitHub spells it, not two that save state under two names.
+    """Every repository this user may target, from the connection and the allowlist."""
+    # A wildcard is a rule, not a repository to list. Keyed without case, as GitHub compares names,
+    # and spelled as GitHub spells them.
     repos: dict[str, str] = {
         entry.casefold(): entry for entry in allowed_repos(env) if not entry.endswith("/*")
     }
@@ -276,8 +220,6 @@ async def require_entitled_repo(
     """Verify access, distinguishing a definitive refusal from temporary unavailability."""
     if not _REPO_RE.fullmatch(repo or ""):
         raise RepoNotAllowed(f"repo must be 'owner/name', got {repo!r}")
-    # The allowlist half first, so an `owner/*` rule is honoured without needing
-    # to enumerate every repository under that owner.
     if repo_is_allowed(repo, env):
         return
     authorized = False
@@ -304,14 +246,3 @@ async def require_entitled_repo(
         "App access to that repository, or ask an operator to add it to this "
         "deployment's allowlist."
     )
-
-
-__all__ = [
-    "GitHubReconnectRequired",
-    "RepoAccessUnavailable",
-    "RepoNotAllowed",
-    "allowed_repos",
-    "repo_is_allowed",
-    "repos_for_user",
-    "require_entitled_repo",
-]

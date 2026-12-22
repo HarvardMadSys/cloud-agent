@@ -97,7 +97,9 @@ async def test_global_bound_and_parent_cancellation_join_all_children(monkeypatc
             active -= 1
 
     monkeypatch.setattr(replay, "_resume", resume)
-    task = asyncio.create_task(replay._reconcile_settled_terminals(_store(rows)))
+    task = asyncio.create_task(
+        replay._reconcile_settled_terminals(_store(rows), cursor=replay.ReplayCursor())
+    )
     await asyncio.wait_for(filled.wait(), 1)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
@@ -119,5 +121,5 @@ async def test_deadline_also_cancels_candidate_query(monkeypatch):
     store = SimpleNamespace(
         sandbox=SimpleNamespace(terminal_resume_page=AsyncMock(side_effect=page))
     )
-    await replay._reconcile_settled_terminals(store)
+    await replay._reconcile_settled_terminals(store, cursor=replay.ReplayCursor())
     assert cancelled.is_set()

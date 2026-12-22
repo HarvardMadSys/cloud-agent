@@ -1,30 +1,4 @@
-"""Release a committed allocation's provider resource and keep the proof it ended on.
-
-The proof is recorded on the operation as ``release_evidence``: where it came
-from, when the provider was observed (or when an older terminal record was
-saved), the HTTP status the provider actually returned, and the immutable
-identity it concerns. Never a response body,
-configuration, address, credential or provider label.
-
-``delete_acknowledged``
-    The provider answered this operation's DELETE of exactly this resource
-    with its documented acknowledgement. Once saved durably, a retry of the
-    same operation finishes on it instead of deleting again. A crash before
-    that save still leaves an unknown outcome; no acknowledgement is invented.
-``provider_terminal``
-    The provider reported the resource terminated when read.
-``expired_not_found``
-    The provider no longer shows the resource and its own recorded lease
-    has run out (``ComputeReconciler._expired_absence``).
-``never_created``
-    No provider resource was ever named; nothing was read or deleted.
-``administrator_stated_gone``
-    An administrator forced the server's removal, stating its machine gone
-    when its provider could not confirm it (``record_allocation_gone``).
-    Nothing was read from or deleted at the provider.
-
-A not-found or unknown answer is none of these and never completes a release.
-"""
+"""Release a committed allocation's provider resource and keep the proof it ended on."""
 
 from __future__ import annotations
 
@@ -107,12 +81,7 @@ def release_evidence(operation: dict[str, Any], observation: ResourceObservation
 def recorded_evidence(
     operation: dict[str, Any], allocation: dict[str, Any]
 ) -> dict[str, Any] | None:
-    """What an allocation already recorded as terminal ended on, if it was the provider.
-
-    Local inventory removal of an attached machine records absence with an
-    identity but no provider evidence, so it gives none. The allocation timestamp
-    is a database recording time, not a provider observation time.
-    """
+    """What an allocation already recorded as terminal ended on, if it was the provider."""
     external_id = allocation.get("external_id")
     if not external_id:
         return NEVER_CREATED if allocation.get("observed_state") == "absent" else None
@@ -185,23 +154,20 @@ class ComputeRelease:
             await self.released(operation, release_evidence(operation, acknowledged))
             return
         provider = r.commands.registry.get(allocation["provider_id"]).provider
-        # The durable commit already passed the inventory and fencing gates.
-        # An extra read must not prevent the first DELETE of that exact identity.
-        # Once submitted, however, its unknown outcome still requires observation
-        # before replay; only a proven rejection clears this marker below.
+        # The commit already passed the inventory and fencing gates, so nothing may delay
+        # the first DELETE. Once submitted, its unknown outcome is observed before replay;
+        # only a proven rejection clears this marker below.
         if operation.get("result", {}).get("release_requested"):
             observation = await r._inspect(operation, allocation)
             if observation.state == "terminated":
                 await self.released(operation, release_evidence(operation, observation))
                 return
             if observation.state != "ready":
-                await r._finish(
+                await r._wait(
                     operation,
-                    "waiting",
                     "confirming_release",
                     "Release was submitted; checking provider state before declaring success.",
                     result={"external_pending": True},
-                    retry=30,
                 )
                 return
         await r._checkpoint(
@@ -223,35 +189,27 @@ class ComputeRelease:
         if observation.state == "terminated":
             await self.released(operation, release_evidence(operation, observation))
         else:
-            await r._finish(
+            await r._wait(
                 operation,
-                "waiting",
                 "confirming_release",
                 "Waiting for provider termination confirmation.",
                 result={"external_pending": True},
-                retry=30,
             )
 
     async def absent_resource(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
         """Finish retirement of a server whose provider resource was never observed.
 
-        Inspect and delete both require an experiment id. A missing profile, or
-        a create cancelled before submission, leaves none: recording absence
-        locally is the whole release. A create the provider answered left its
-        id with the acquisition, and that experiment is deleted. No Host ran
-        there: deployment starts only on a node an observation recorded.
+        No Host ran there: deployment starts only on a node an observation recorded.
         """
         ref = await self.provider_resource(allocation)
         if ref is not None:
             observation = await self.delete_by_identity(operation, allocation, ref)
             if observation.state != "terminated":
-                await self.reconciler._finish(
+                await self.reconciler._wait(
                     operation,
-                    "waiting",
                     "confirming_release",
                     "Waiting for provider termination confirmation.",
                     result={"external_pending": True},
-                    retry=30,
                 )
                 return
             await self.reconciler._save_observation(operation, allocation, observation)
@@ -279,9 +237,8 @@ class ComputeRelease:
     ) -> None:
         """Have the provider free what the acquisition set aside before any resource.
 
-        A retryable failure makes the release wait and try again. A refusal no
-        retry can change, such as a removed account, is logged and the release
-        goes on: waiting would keep the server forever.
+        A refusal no retry can change is logged and the release goes on: waiting
+        would keep the server forever.
         """
         provider = self.reconciler.commands.registry.get(allocation["provider_id"]).provider
         try:
@@ -300,11 +257,7 @@ class ComputeRelease:
             )
 
     async def provider_resource(self, allocation: dict[str, Any]) -> ResourceRef | None:
-        """The provider resource of this allocation, or None if none was ever named.
-
-        Its identity is the allocation's once an observation recorded it. Until
-        then only the acquisition the provider answered keeps it.
-        """
+        """The provider resource of this allocation, or None if none was ever named."""
         if allocation.get("external_id"):
             return self.reconciler._ref(allocation)
         for prior in await self.reconciler.repository.list_operations(
@@ -321,11 +274,7 @@ class ComputeRelease:
     async def delete_by_identity(
         self, operation: dict[str, Any], allocation: dict[str, Any], ref: ResourceRef
     ) -> ResourceObservation:
-        """Delete one resource by its exact identity and return what the provider reports.
-
-        Its node scope is not reviewed: the caller knows no Host of ours ran there.
-        A DELETE this operation already saw acknowledged is not sent again.
-        """
+        """Delete one resource by its exact identity and return what the provider reports."""
         acknowledged = acknowledged_release(operation, ref)
         if acknowledged is not None:
             return acknowledged
