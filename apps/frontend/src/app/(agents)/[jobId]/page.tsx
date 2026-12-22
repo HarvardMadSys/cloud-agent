@@ -31,7 +31,7 @@ function NoSuchPage() {
   const t = useT();
   useDocumentTitle({ key: 'notFound.title' });
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-3">
+    <div className="flex h-full flex-col items-center justify-center gap-3 px-4">
       <h1 className="text-xl font-semibold text-foreground">{t('notFound.title')}</h1>
       <p className="max-w-md text-center text-sm text-secondary">{t('notFound.body')}</p>
       <Link href="/" className="text-sm font-medium ui-link">
