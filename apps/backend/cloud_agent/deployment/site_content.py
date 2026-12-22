@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import os
 import threading
 from collections.abc import Mapping
@@ -32,6 +33,8 @@ SITE_CONTENT_DIR = Path("/etc/cloud-agent/site")
 LOCALES = ("en", "zh-CN")
 #: The Admin settings that deployment Terms files replace.
 TERMS_SETTINGS = ("accounts.terms_url", "accounts.terms_text")
+#: The API path of an inline photo (``api/site_config.py``), completed by its digest.
+PHOTO_PATH = "/v1/agent/site-config/photos/"
 
 _MAX_FILE_BYTES = 256 * 1024
 _MAX_MEMBERS = 50
@@ -48,25 +51,42 @@ class SiteContentError(ValueError):
 
 
 @dataclass(frozen=True)
+class InlinePhoto:
+    """A photo ``site.yaml`` carries itself, published at an address made from its content."""
+
+    media_type: str
+    data: bytes
+    #: Over the type and the bytes, so an address never serves anything else.
+    digest: str
+
+
+@dataclass(frozen=True)
 class TeamMember:
     """One person on the Team page. Labels map a locale to its text."""
 
     name: str
     website: str = ""
-    photo_url: str = ""
+    #: An HTTPS URL, the photo itself, or empty.
+    photo: str | InlinePhoto = ""
     badge: dict[str, str] = field(default_factory=dict)
     roles: tuple[dict[str, str], ...] = ()
 
     def public(self) -> dict[str, object]:
-        """The member as the site configuration publishes it."""
+        """The member as the site configuration publishes it.
+
+        Every page reads this, so an inline photo is named by its path below the API's base
+        address and never carried.
+        """
         result: dict[str, object] = {
             "name": self.name,
             "website": self.website,
             "badge": dict(self.badge),
             "roles": [dict(role) for role in self.roles],
         }
-        if self.photo_url:
-            result["photoUrl"] = self.photo_url
+        if isinstance(self.photo, InlinePhoto):
+            result["photoUrl"] = PHOTO_PATH + self.photo.digest
+        elif self.photo:
+            result["photoUrl"] = self.photo
         return result
 
 
@@ -77,6 +97,13 @@ class SiteContent:
     terms: dict[str, str] = field(default_factory=dict)
     source_url: str = ""
     team: tuple[TeamMember, ...] = ()
+
+    def inline_photo(self, digest: str) -> InlinePhoto | None:
+        """The inline photo of a member with this digest, or ``None``."""
+        for member in self.team:
+            if isinstance(member.photo, InlinePhoto) and member.photo.digest == digest:
+                return member.photo
+        return None
 
 
 def _http_url(value: object, where: str) -> str:
@@ -97,18 +124,23 @@ def _text(value: object, where: str) -> str:
     return value.strip()
 
 
-def _photo_url(value: object, where: str) -> str:
+def _photo(value: object, where: str) -> str | InlinePhoto:
     """Public portraits use HTTPS or an inline raster, never executable image formats."""
     if isinstance(value, str) and value.startswith(
         ("data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,")
     ):
+        header, encoded = value.split(",", 1)
         try:
-            data = base64.b64decode(value.split(",", 1)[1], validate=True)
+            data = base64.b64decode(encoded, validate=True)
         except (ValueError, binascii.Error):
             raise SiteContentError(f"{where} must contain valid base64 image data") from None
         if not data:
             raise SiteContentError(f"{where} must contain non-empty image data")
-        return value
+        return InlinePhoto(
+            media_type=header.removeprefix("data:").removesuffix(";base64"),
+            data=data,
+            digest=hashlib.sha256(value.encode()).hexdigest(),
+        )
     url = _http_url(value, where)
     if urlsplit(url).scheme != "https":
         raise SiteContentError(f"{where} must be an absolute https URL")
@@ -145,9 +177,7 @@ def _member(value: object, index: int) -> TeamMember:
     return TeamMember(
         name=_text(value.get("name"), f"{where}.name"),
         website=_http_url(value["website"], f"{where}.website") if "website" in value else "",
-        photo_url=_photo_url(value["photo_url"], f"{where}.photo_url")
-        if "photo_url" in value
-        else "",
+        photo=_photo(value["photo_url"], f"{where}.photo_url") if "photo_url" in value else "",
         badge=_localized(value["badge"], f"{where}.badge") if "badge" in value else {},
         roles=tuple(_localized(role, f"{where}.roles[{i}]") for i, role in enumerate(roles)),
     )

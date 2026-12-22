@@ -199,6 +199,9 @@ PUBLIC_ROUTES = {
     ("GET", "/healthz"): "liveness only; it reads nothing about anyone",
     ("GET", "/readyz"): "says whether the service is ready, naming a check and nothing else",
     ("GET", "/v1/agent/site-config"): "the deployment's public appearance, read before sign-in",
+    ("GET", "/v1/agent/site-config/photos/{digest}"): (
+        "a photo of the public Team page, read before sign-in"
+    ),
     ("POST", "/v1/session/logout"): "only ends the session it was sent with",
     ("GET", "/v1/session/me"): "asks the directory for a fresh decision in its handler",
     ("POST", "/v1/agent/host/register"): "redeems a one-time enrollment token",

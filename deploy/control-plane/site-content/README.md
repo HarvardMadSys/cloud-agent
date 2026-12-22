@@ -11,9 +11,10 @@ files".
 
 A member may also have a `photo_url`: an absolute HTTPS URL, or an inline
 `data:image/jpeg;base64,...` URL (PNG and WebP work too) for a photo whose
-site refuses embedding. The whole `site.yaml` may be at most 256 KiB. The
-browser loads the photo without a referrer, and shows the member's initials if
-it is missing or fails to load.
+site refuses embedding. The control plane serves an inline photo as a file of
+its own, which browsers cache. The whole `site.yaml` may be at most 256 KiB.
+The browser loads the photo without a referrer, and shows the member's initials
+if it is missing or fails to load.
 
 ```yaml
 members:

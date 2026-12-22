@@ -15,9 +15,13 @@ export function MemberPortrait({ member }: { member: TeamMember }) {
   return (
     <div className="mb-6 flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-accent/10 to-accent/5 text-2xl font-semibold tracking-wide text-accent ring-4 ring-surface shadow-subtle sm:h-32 sm:w-32 sm:text-3xl">
       {member.photoUrl && member.photoUrl !== failedUrl ? (
-        // Deployment-owned HTTPS/inline raster images need no server image proxy.
+        // Already a small file from the control plane or the deployment's own HTTPS address.
         // eslint-disable-next-line @next/next/no-img-element
         <img
+          // On a full load the photo can fail before React listens for the error.
+          ref={(image) => {
+            if (image?.complete && !image.naturalWidth) setFailedUrl(member.photoUrl);
+          }}
           src={member.photoUrl}
           alt={t('team.photoAlt', { name: member.name })}
           width={128}

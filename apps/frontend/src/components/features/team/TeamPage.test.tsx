@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { parseSavedAppearance } from '@/config/site';
@@ -83,6 +83,26 @@ it('falls back on a failed photo and tries a newly configured URL', () => {
     'src',
     'https://ada.example.org/replacement.jpg',
   );
+});
+
+it('falls back on a photo that failed before the page hydrated', () => {
+  const complete = vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true);
+  const width = vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(0);
+  const page = (
+    <SiteConfigProvider config={parseSavedAppearance(saved)!}>
+      <TeamPage />
+    </SiteConfigProvider>
+  );
+  const { unmount } = render(page);
+  expect(screen.queryByRole('img')).toBeNull();
+  expect(screen.getByText('AL')).toBeInTheDocument();
+  unmount();
+
+  width.mockReturnValue(640);
+  render(page);
+  expect(screen.getByRole('img', { name: 'Photo of Ada Lovelace' })).toBeInTheDocument();
+  complete.mockRestore();
+  width.mockRestore();
 });
 
 it('says so when the deployment published no team', () => {

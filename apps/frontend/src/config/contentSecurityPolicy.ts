@@ -8,8 +8,9 @@
 // its hash.
 //
 // style-src needs `'unsafe-inline'` for React's `style` attributes and the toaster's stylesheet.
-// img-src allows `data:` for avatars, `blob:` for workspace previews and `https:` for the MCP
-// Registry's publisher-chosen icons (Markdown images are never fetched).
+// img-src allows `data:` for avatars, `blob:` for workspace previews, `https:` for the MCP
+// Registry's publisher-chosen icons (Markdown images are never fetched) and the control plane for
+// the Team page's photos.
 
 import { agentApiBase } from '@/config/env';
 import { themeBootScript } from '@/lib/theme';
@@ -17,7 +18,7 @@ import { themeBootScript } from '@/lib/theme';
 interface ContentSecurityPolicyOptions {
   nonce: string;
   themeScriptHash: string;
-  /** An absolute URL adds its origin to connect-src. */
+  /** An absolute URL adds its origin to connect-src and img-src. */
   apiBase?: string;
   /** `next dev` evaluates code from strings; never true in a built image. */
   development?: boolean;
@@ -54,6 +55,7 @@ export function contentSecurityPolicy({
   formTargets = [],
 }: ContentSecurityPolicyOptions): string {
   const apiOrigin = crossOriginApi(apiBase);
+  const api = ["'self'", ...(apiOrigin ? [apiOrigin] : [])];
   const directives: [string, string[]][] = [
     ['default-src', ["'self'"]],
     [
@@ -68,8 +70,8 @@ export function contentSecurityPolicy({
       ],
     ],
     ['style-src', ["'self'", "'unsafe-inline'"]],
-    ['img-src', ["'self'", 'data:', 'blob:', 'https:']],
-    ['connect-src', ["'self'", ...(apiOrigin ? [apiOrigin] : [])]],
+    ['img-src', [...api, 'data:', 'blob:', 'https:']],
+    ['connect-src', api],
     // The Turnstile challenge on the sign-up and phone-code forms.
     ['frame-src', ["'self'", 'https://challenges.cloudflare.com']],
     ['object-src', ["'none'"]],
