@@ -434,6 +434,20 @@ describe('output that joins the end', () => {
     await output(100);
     expect(region.scrollTop).toBe(1300);
   });
+
+  it('lets go of a reader whose wheel it follows with output before the wheel has scrolled', async () => {
+    const region = renderConversation();
+    await settle();
+    fireEvent.wheel(region, { deltaY: -200 });
+    await output(300);
+    // The browser takes the wheel off the offset it finds, and sends one event for both.
+    region.scrollTop -= 200;
+    fireEvent.scroll(region);
+    expect(screen.getByTestId('mode')).toHaveTextContent('reading');
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+    expect(region.scrollTop).toBe(1500);
+  });
 });
 
 describe('stored turns the browser has not laid out', () => {

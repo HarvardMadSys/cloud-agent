@@ -81,6 +81,13 @@ function settledLine(text: string, node: MarkdownNode): number | null {
   return LINE_END.test(text.slice(start)) ? line : null;
 }
 
+/** What a character reference such as `&amp;` writes, which for a few names is two characters. */
+export function referenceText(reference: string): string {
+  const [paragraph] = parser.parse(reference).children;
+  const text = paragraph?.type === 'paragraph' ? paragraph.children[0] : undefined;
+  return text?.type === 'text' ? text.value : reference;
+}
+
 function definesReferences(tree: MarkdownTree): boolean {
   const pending: { type: string; children?: unknown[] }[] = [...tree.children];
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {

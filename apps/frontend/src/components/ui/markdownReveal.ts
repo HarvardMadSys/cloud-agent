@@ -3,7 +3,7 @@
 // moving the cut parses nothing, and half of a mark such as `**bold**` is not drawn as typed when
 // the other half is there.
 
-import type { MarkdownBlock, MarkdownOutline } from './markdownBlocks';
+import { referenceText, type MarkdownBlock, type MarkdownOutline } from './markdownBlocks';
 
 /** What a cut reads of a parsed node. */
 interface CutNode {
@@ -13,13 +13,54 @@ interface CutNode {
   position?: { start: { offset?: number }; end: { offset?: number } };
 }
 
-/** `nodes` up to the first that `end` cuts, and what that one shows. */
-function cutNodes(nodes: readonly CutNode[], source: string, end: number): CutNode[] {
+/** `nodes`, found in `from` to `to`, up to the first that `end` cuts, and what that one shows. */
+function cutNodes(
+  nodes: readonly CutNode[],
+  source: string,
+  end: number,
+  from: number,
+  to: number,
+): CutNode[] {
   const kept: CutNode[] = [];
-  for (const node of nodes) {
+  for (let index = 0; index < nodes.length; index += 1) {
+    const node = nodes[index];
+    if (node.position === undefined) {
+      // The parser finds the address in `[0, 1) see www.x.org` in the text it has parsed, and gives
+      // the parts of that text no position. They are cut as the one text they were.
+      const next = nodes.findIndex((other, at) => at > index && other.position !== undefined);
+      const parts = nodes.slice(index, next === -1 ? nodes.length : next);
+      const start = { offset: nodes[index - 1]?.position?.end.offset ?? from };
+      const stop = { offset: nodes[next]?.position?.start.offset ?? to };
+      const value = parts.map(textOf).join('');
+      const text = { type: 'text', value, position: { start, end: stop } };
+      const part = cutNode(text, source, end);
+      if (part !== text) return [...kept, ...cutText(parts, part?.value?.length ?? 0)];
+      kept.push(...parts);
+      index += parts.length - 1;
+      continue;
+    }
     const part = cutNode(node, source, end);
     if (part !== null) kept.push(part);
     if (part !== node) break;
+  }
+  return kept;
+}
+
+function textOf({ value, children = [] }: CutNode): string {
+  return value ?? children.map(textOf).join('');
+}
+
+/** `nodes` as far as the first `length` characters of their text. */
+function cutText(nodes: readonly CutNode[], length: number): CutNode[] {
+  const kept: CutNode[] = [];
+  let left = length;
+  for (const node of nodes) {
+    if (left <= 0) break;
+    const { length: whole } = textOf(node);
+    if (whole <= left) kept.push(node);
+    else if (node.children) kept.push({ ...node, children: cutText(node.children, left) });
+    else kept.push({ ...node, value: node.value?.slice(0, left) });
+    left -= whole;
   }
   return kept;
 }
@@ -35,7 +76,7 @@ function cutNode(node: CutNode, source: string, end: number): CutNode | null {
   if (from === undefined || to === undefined || to <= end) return node;
   if (from >= end) return null;
   if (node.children && node.type !== 'tableRow') {
-    const children = cutNodes(node.children, source, end);
+    const children = cutNodes(node.children, source, end, from, to);
     return children.length > 0 ? { ...node, children } : null;
   }
   const value = cutValue(node, source.slice(from, to), end - from);
@@ -45,6 +86,17 @@ function cutNode(node: CutNode, source: string, end: number): CutNode | null {
 }
 
 const REFERENCE = /&(?:#\d{1,7}|#x[\da-f]{1,6}|[a-z][\da-z]{1,31});/iy;
+const referenceTexts = new Map<string, string>();
+
+/** The reference that starts at `index` of `source`, and what it writes. */
+function referenceAt(source: string, index: number): [string, string] | null {
+  REFERENCE.lastIndex = index;
+  const reference = REFERENCE.exec(source)?.[0];
+  if (reference === undefined) return null;
+  const text = referenceTexts.get(reference) ?? referenceText(reference);
+  referenceTexts.set(reference, text);
+  return [reference, text];
+}
 
 /**
  * How much of `value` the first `end` characters of its Markdown `source` write. The Markdown can
@@ -54,10 +106,10 @@ const REFERENCE = /&(?:#\d{1,7}|#x[\da-f]{1,6}|[a-z][\da-z]{1,31});/iy;
 function written(value: string, source: string, end: number): number {
   let at = 0;
   for (let index = 0; index < end && at < value.length; index += 1) {
-    REFERENCE.lastIndex = index;
-    const reference = REFERENCE.exec(source)?.[0];
-    if (reference !== undefined && !value.startsWith(reference, at)) {
-      at += value.codePointAt(at)! > 0xffff ? 2 : 1;
+    const [reference, text] = referenceAt(source, index) ?? [];
+    // Inline code holds a reference as it is typed.
+    if (reference && text && value.startsWith(text, at) && !value.startsWith(reference, at)) {
+      at += text.length;
       index += reference.length - 1;
     } else if (source[index] === value[at]) {
       at += 1;
@@ -99,7 +151,8 @@ export function revealedBlocks(
       continue;
     }
     const nodes = tree.children as CutNode[];
-    const kept = cutNodes(nodes, text.slice(origin), shown - origin);
+    const parsed = text.slice(origin);
+    const kept = cutNodes(nodes, parsed, shown - origin, 0, parsed.length);
     if (kept.length === nodes.length && kept.at(-1) === nodes.at(-1)) {
       drawn.push(block);
       continue;

@@ -143,6 +143,42 @@ it('ends at the same word where the Markdown is longer than what it writes', () 
   );
 });
 
+it('draws an address after an open bracket word by word, like the text around it', () => {
+  const lead = 'Read:\n\n';
+  for (const [line, address] of [
+    ['A range [0, 1) &amp; see www.x.test/a then some more words.', 'www.x.test/a'],
+    ['Then **see [http://x.test/a or [www.x.test/b now** and go on.', 'http://x.test/a'],
+    ['The start of [http://x.test/one', 'http://x.test/one'],
+  ]) {
+    const text = lead + line;
+    const whole = render(<Markdown text={text} />).container.textContent!;
+    const { container, rerender } = render(<Markdown text={lead} />);
+    const drawn = [...text.matchAll(/(?<=\S)(?=\s)/g)].map(({ index }) => {
+      rerender(<Markdown text={text} shown={index} />);
+      return container.textContent!;
+    });
+    const words = line.replace('&amp;', '&').replaceAll('**', '').split(' ');
+    expect(drawn.slice(1)).toEqual(
+      words.slice(0, -1).map((_, index) => `Read:\n${words.slice(0, index + 1).join(' ')}`),
+    );
+    rerender(<Markdown text={text} />);
+    expect(container.textContent).toBe(whole);
+    expect(container.querySelector('a')?.textContent).toBe(address);
+    cleanup();
+  }
+});
+
+it('goes on after a reference that writes two characters', () => {
+  const lead = 'Read:\n\n';
+  const text = `${lead}A &fjlig;ord and a &NotEqualTilde; b, then more words.`;
+  const { container, rerender } = render(<Markdown text={lead} />);
+  const last = [...text.matchAll(/(?<=\S)(?=\s)/g)].map(({ index }) => {
+    rerender(<Markdown text={text} shown={index} />);
+    return container.textContent!.split(/\s/).at(-1);
+  });
+  expect(last.slice(1).join(' ')).toBe('A fjord and a \u2242\u0338 b, then more');
+});
+
 it('draws a text that defines a reference link or a footnote whole', () => {
   for (const definition of ['[x]: https://x.test', '[^x]: A note.']) {
     const lead = 'See [x] and [^x].\n\n';
