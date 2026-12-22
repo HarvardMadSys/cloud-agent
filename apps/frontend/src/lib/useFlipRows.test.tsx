@@ -259,6 +259,34 @@ describe('useFlipRows', () => {
     expect(slides(started)).toEqual(['p2 translateY(150px)']);
   });
 
+  it('slides everything down with a list that got shorter while scrolled to its end', async () => {
+    const started = browser();
+    const { rerender, getByTestId } = render(<Projects open />);
+    const list = getByTestId('list');
+    let scrollTop = 0;
+    let scrollHeight = 210;
+    Object.defineProperties(list, {
+      clientHeight: { value: 100 },
+      scrollHeight: { get: () => scrollHeight },
+      scrollTop: { get: () => Math.min(scrollTop, scrollHeight - 100) },
+    });
+    scrollTop = 60;
+    list.dispatchEvent(new Event('scroll'));
+
+    // 150px shorter: the browser can scroll no further than the top.
+    scrollHeight = 100;
+    rerender(<Projects open={false} />);
+    await followed();
+
+    // The heading is drawn from where it was on screen, and so is the copy of its rows.
+    expect(slides(started)).toContain('p1 translateY(-60px)');
+    const copy = list.querySelector<HTMLElement>('[data-exit-ghost]')!;
+    expect(copy.style.top).toBe('-30px');
+    const below = slides(started).find((slide) => slide.startsWith('p2'))!;
+    // It was below the 100px in view, so it comes from that edge to its place at 30px.
+    expect(below).toBe('p2 translateY(70px)');
+  });
+
   it('fades in the rows an open group loads, and only fades a group with reduced motion', async () => {
     const started = browser();
     const first = render(<Projects open tasks={[]} />);

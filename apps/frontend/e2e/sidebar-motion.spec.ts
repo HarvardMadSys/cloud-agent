@@ -166,6 +166,34 @@ test('a project closed and opened again at once turns back without a jump', asyn
   expect(frames.at(-1)!.copies).toBe(0);
 });
 
+test('a project closed at the end of a scrolled list brings its heading down smoothly', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 440 });
+  await twoProjects(page);
+  const sidebar = await openTask(page);
+  await sidebar.getByRole('button', { name: /second/ }).click();
+  await expect(sidebar.getByRole('link', { name: 'Extra three', exact: true })).toBeAttached();
+  await settled(sidebar);
+  const heading = `${SECOND_ROW} button[aria-expanded]`;
+  const scrolled = await page.locator(SECOND_ROW).evaluate((element) => {
+    const list = element.closest('.overflow-y-auto')!;
+    list.scrollTop = list.scrollHeight;
+    return list.scrollTop;
+  });
+  expect(scrolled).toBeGreaterThan(40);
+  await page.waitForTimeout(50);
+
+  // The list becomes shorter than it is scrolled to, so the browser moves all of it down.
+  const frames = await sample(page, heading, [heading]);
+  const tops = frames.map(({ tops: [top] }) => top!);
+  const travelled = tops.at(-1)! - tops[0];
+  expect(travelled).toBeGreaterThan(40);
+  const between = tops.filter((top) => top - tops[0] > 2 && tops.at(-1)! - top > 2);
+  expect(between.length).toBeGreaterThan(3);
+  expect(largestStep(tops)).toBeLessThan(travelled * 0.6);
+});
+
 test('with reduced motion a project fades and the rows below are simply in place', async ({
   page,
 }) => {

@@ -65,6 +65,21 @@ it('waits while its button has focus, and Escape closes it and gives focus back'
   expect(undo()).toBeNull();
 });
 
+it('waits while the pointer is on it', () => {
+  show();
+  pass(4000);
+  fireEvent.mouseEnter(screen.getByRole('status'));
+  pass(60_000);
+  expect(undo()).toBeInTheDocument();
+  // The time left goes on from there.
+  fireEvent.mouseLeave(screen.getByRole('status'));
+  pass(3500);
+  expect(undo()).toBeInTheDocument();
+  pass(1000);
+  pass(2000);
+  expect(undo()).toBeNull();
+});
+
 it('starts its time again when focus leaves, and does not take focus from elsewhere', () => {
   const field = document.createElement('input');
   document.body.append(field);

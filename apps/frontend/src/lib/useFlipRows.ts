@@ -197,14 +197,23 @@ function startInView(root: HTMLElement, place: Place, from: number): number | nu
   return Math.max(top, Math.min(place.top + from, bottom)) - place.top;
 }
 
-/** Of the `moves` of whole rows, only those the reader sees, from within the view. */
-function keepInView(root: HTMLElement, rows: Places, moves: Map<HTMLElement, number>) {
+/**
+ * Of the `moves` of whole rows, only those the reader sees, from within the
+ * view. A list `pulled` down is about to slide with everything in it, so what
+ * is on screen is worked out with that and a row not seen is held against it.
+ */
+function keepInView(
+  root: HTMLElement,
+  rows: Places,
+  moves: Map<HTMLElement, number>,
+  pulled: number,
+) {
   for (const place of rows.values()) {
     const from = moves.get(place.element);
     if (from === undefined || place.inside !== null) continue;
-    const start = startInView(root, place, from);
-    if (start === null) moves.delete(place.element);
-    else moves.set(place.element, start);
+    const start = startInView(root, place, from - pulled);
+    if (start === null && !pulled) moves.delete(place.element);
+    else moves.set(place.element, (start ?? 0) + pulled);
   }
 }
 
@@ -262,7 +271,7 @@ export function useFlipRows(list: RefObject<HTMLElement | null>, enabled = true)
       // A heading that opens or closes its rows moves every row below it, so
       // only those in view are followed then.
       if (!toggled && moves.size > MOST_MOVED) return;
-      if (toggled) keepInView(root, now.rows, moves);
+      if (toggled) keepInView(root, now.rows, moves, pulled);
       for (const child of pulled ? root.children : []) {
         if (!(child instanceof HTMLElement) || isInertCopy(child)) continue;
         moves.set(child, (moves.get(child) ?? drawnShift(child, sliding)) - pulled);
