@@ -16,7 +16,8 @@ function fades(): boolean {
  * `HOLD_MS`: a run passes through some of its states in less time than it
  * takes to read them, and a label that keeps changing reads as a flicker. Of
  * several states that pass meanwhile only the newest is said. One that is
- * `final` (Done, Failed, Stopped) is said at once.
+ * `final` (Done, Failed, Stopped) is said at once, as is the first after
+ * nothing (a null value).
  */
 export function useHeldState<T>(value: T, id: string, final = false): T {
   const [shown, setShown] = useState({ value, id });
@@ -24,7 +25,12 @@ export function useHeldState<T>(value: T, id: string, final = false): T {
   const latest = useRef({ value, id });
   latest.current = { value, id };
   const changed = shown.id !== id;
-  const holding = changed && !final && fades() && Date.now() - since.current < HOLD_MS;
+  // A clock or an output in `value` goes on until the state is over, and a
+  // state held past its end keeps the last of it.
+  const last = useRef(value);
+  if (!changed) last.current = value;
+  const passing = changed && !final && last.current !== null;
+  const holding = passing && fades() && Date.now() - since.current < HOLD_MS;
   if (changed && !holding) setShown({ value, id });
   useLayoutEffect(() => {
     since.current = Date.now();
@@ -35,8 +41,7 @@ export function useHeldState<T>(value: T, id: string, final = false): T {
     const timer = setTimeout(() => setShown({ ...latest.current }), left);
     return () => clearTimeout(timer);
   }, [holding]);
-  // The state it is in is live: a clock or an output in `value` goes on.
-  return changed && holding ? shown.value : value;
+  return holding ? last.current : value;
 }
 
 /**

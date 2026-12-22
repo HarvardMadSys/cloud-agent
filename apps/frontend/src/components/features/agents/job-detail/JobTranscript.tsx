@@ -508,7 +508,7 @@ export function JobTranscript({
             fold when it ends. */}
         <GlideOnChange
           target={activity}
-          scope={job.id}
+          scope={`${job.id}:${attemptNo}`}
           on={[shownKeys.length, shownKeys.at(-1), job.state, statusShown, presentation].join('|')}
           enabled={read && live}
         />

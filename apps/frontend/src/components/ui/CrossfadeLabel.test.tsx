@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, render } from '@testing-library/react';
+import { act, render, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CrossfadeLabel, useHeldState } from './CrossfadeLabel';
 
@@ -48,6 +48,22 @@ describe('where the browser can fade', () => {
     act(() => vi.advanceTimersByTime(250));
     expect(live(container)).toEqual(['Awaiting reply']);
     expect(leaving(container)).toEqual(['Setting up']);
+  });
+
+  it('keeps what a held state last said, and holds nothing for nothing', () => {
+    const { result, rerender } = renderHook(
+      ({ id, value }: { id: string; value: string | null }) => useHeldState(value, id),
+      { initialProps: { id: 'a', value: 'a' as string | null } },
+    );
+    rerender({ id: 'a', value: 'a, line 1' });
+    rerender({ id: 'b', value: 'b' });
+    expect(result.current).toBe('a, line 1');
+    act(() => vi.advanceTimersByTime(300));
+    expect(result.current).toBe('b');
+    act(() => vi.advanceTimersByTime(300));
+    rerender({ id: '', value: null });
+    rerender({ id: 'c', value: 'c' });
+    expect(result.current).toBe('c');
   });
 
   it('says a final state at once', () => {

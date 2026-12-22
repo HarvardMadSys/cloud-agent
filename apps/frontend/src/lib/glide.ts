@@ -50,6 +50,9 @@ const STALE_MS = 400;
 
 const running = new Map<Element, Animation>();
 
+/** When the change now waiting to be laid out was announced, by the page part it is in. */
+const waiting = new WeakMap<Element, number>();
+
 /** How far below its place `element` is drawn now, because it or what holds it is gliding. */
 export function glideShift(element: Element): number {
   let shift = 0;
@@ -256,6 +259,11 @@ function fadeAway(parts: Part[], host: Element, view: Box) {
   });
   for (const { element, box } of shown) {
     const copy = inertCopy(element);
+    // Nor is it a row: what looks one up by its key must not find the copy.
+    for (const row of [copy, ...copy.querySelectorAll(ROWS)]) {
+      row.removeAttribute('data-block-key');
+      row.removeAttribute(GLIDE_ROW);
+    }
     copy.hidden = false;
     Object.assign(copy.style, {
       position: 'absolute',
@@ -347,11 +355,16 @@ export function glideAround(element: HTMLElement | null, options: GlideOptions =
   const closing = new Set(
     (options.closing ?? []).filter((node): node is Element => !!node && copyable(node)),
   );
+  const began = performance.now();
+  // A second change before the first is drawn is drawn with it, from what the
+  // reader last saw: the page between the two was never on screen.
+  if (began - (waiting.get(root) ?? Number.NEGATIVE_INFINITY) < STALE_MS) return;
   const parts = partsAround(element, root, closing);
   if (!parts) return;
-  const began = performance.now();
+  waiting.set(root, began);
 
   afterLayout(root, () => {
+    waiting.delete(root);
     if (!element.isConnected || performance.now() - began > STALE_MS) return;
     const view = viewOf(scroller);
     const left: Part[] = [];

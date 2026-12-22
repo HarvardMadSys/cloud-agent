@@ -9,6 +9,7 @@ import { glideAround, GlideOnChange, glideShift } from './glide';
 const tops = new Map<string, number>();
 let laidOut: (() => void)[] = [];
 let animated: { id: string; from: string }[] = [];
+let cancelled: string[] = [];
 
 class Observer {
   constructor(private readonly callback: () => void) {}
@@ -28,6 +29,7 @@ beforeEach(() => {
   tops.clear();
   laidOut = [];
   animated = [];
+  cancelled = [];
   vi.stubGlobal('CSS', { escape: (text: string) => text });
   vi.stubGlobal('ResizeObserver', Observer);
   vi.stubGlobal('matchMedia', () => ({ matches: false }));
@@ -46,16 +48,24 @@ beforeEach(() => {
   HTMLElement.prototype.getAnimations = () => [];
   HTMLElement.prototype.animate = function (this: HTMLElement, frames: unknown) {
     const [first] = frames as { transform?: string }[];
+    let end = () => {};
     if (first.transform) animated.push({ id: this.id, from: first.transform });
     return {
       playState: 'finished',
-      cancel: () => {},
-      finished: new Promise(() => {}),
+      cancel: () => {
+        cancelled.push(this.id);
+        end();
+      },
+      finished: new Promise<void>((_, reject) => {
+        end = reject;
+      }),
     } as unknown as Animation;
   };
 });
 
 afterEach(() => {
+  // Ends what the test left moving.
+  window.dispatchEvent(new Event('wheel'));
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(HTMLElement.prototype, 'checkVisibility');
@@ -93,7 +103,29 @@ describe('glideAround', () => {
     const copy = document.querySelector('[data-exit-ghost]')!;
     expect(copy.hasAttribute('inert')).toBe(true);
     expect(copy.getAttribute('aria-hidden')).toBe('true');
-    expect(copy.querySelector('[data-block-key="row"]')).not.toBeNull();
+    expect(copy.querySelector('[data-block-key]')).toBeNull();
+  });
+
+  it('draws two changes made before either is painted as one, from what was on screen', () => {
+    const box = page();
+    glideAround(box);
+    tops.set('after', 90);
+    glideAround(box);
+    tops.set('after', 140);
+    layOut();
+    expect(animated).toEqual([{ id: 'after', from: 'translateY(-100px)' }]);
+    glideAround(box);
+    tops.set('after', 40);
+    layOut();
+    expect(animated).toHaveLength(2);
+  });
+
+  it('ends every glide when the reader scrolls', () => {
+    glideAround(page());
+    tops.set('after', 140);
+    layOut();
+    window.dispatchEvent(new Event('wheel'));
+    expect(cancelled).toEqual(['after']);
   });
 
   it('brings in a new section with what slides above it', () => {
@@ -137,10 +169,11 @@ describe('GlideOnChange', () => {
     const { rerender } = render(<List on={1} enabled scope="a" />);
     rerender(<List on={2} enabled scope="a" />);
     expect(laidOut).toHaveLength(1);
+    layOut();
     // The run is over in one commit and its steps fold in the next.
     rerender(<List on={2} enabled={false} scope="a" />);
     rerender(<List on={3} enabled={false} scope="a" />);
-    expect(laidOut).toHaveLength(2);
+    expect(laidOut).toHaveLength(1);
   });
 
   it('does not glide while history is read, nor to another page', () => {
