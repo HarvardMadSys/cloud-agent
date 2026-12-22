@@ -9,7 +9,7 @@
 // The examples show what the hero leads with, in one repository, as the page's
 // two feature sections do: the first saves a rule as a memory (auto-memory).
 // The second (agentability) starts from a short draft while the new-task
-// screen's suggestion beside the owner's portrait is lit, has Improve prompt
+// screen's suggestion under the box is lit, has Improve prompt
 // turn it into a full prompt with the success check that suggestion asks for,
 // and follows the saved rule without being asked, on another agent.
 
@@ -27,11 +27,11 @@ export const AGENT_NAMES: Record<AgentId, string> = {
 
 /** The model pill the composer shows next to each agent. */
 export const AGENT_MODELS: Record<AgentId, string> = {
-  claude: 'sonnet · My key',
-  codex: 'gpt-5 · My key',
-  pi: 'sonnet · My key',
-  opencode: 'sonnet · My key',
-  kilo: 'sonnet · My key',
+  claude: 'sonnet',
+  codex: 'gpt-5',
+  pi: 'sonnet',
+  opencode: 'sonnet',
+  kilo: 'sonnet',
 };
 
 /** The rule the first example saves as a memory, and every later task here follows. */

@@ -158,7 +158,6 @@ export function LandingDemoPlaceholder() {
         <div aria-hidden="true" className={styles.scene} data-entering>
           <div className={styles.rig} data-entering>
             <div className={styles.app}>
-              <div className={styles.top} />
               <div className={styles.grid} />
             </div>
           </div>

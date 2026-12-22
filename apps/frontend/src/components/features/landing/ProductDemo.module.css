@@ -1,5 +1,5 @@
-/* The home page's product window: a drawing of the app, tilted in 3D, that
-   plays a task through. State arrives as data attributes; every change below
+/* The home page's product window: a drawing of the app, facing the visitor,
+   that plays a task through. State arrives as data attributes; every change below
    is a transition, so the window moves between frames rather than cutting.
    `data-instant` turns the transitions off for a jump. The window's timings
    are paced with the beats of demoScript.ts and useDemoPlayer.ts, and a
@@ -63,54 +63,6 @@
 
 /* ---------- chrome ---------- */
 
-/* The app's own bar: its name, and the two places it has. */
-.top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  height: 40px;
-  padding: 0 10px 0 12px;
-  border-bottom: 1px solid rgb(var(--ui-border));
-}
-
-.brand {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-}
-
-/* A segmented control, drawn: the chosen segment is raised. */
-.segmented {
-  display: inline-flex;
-  flex: none;
-  gap: 1px;
-  padding: 2px;
-  border: 1px solid rgb(var(--ui-border));
-  border-radius: 8px;
-  color: rgb(var(--ui-muted));
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.segmented > span {
-  padding: 2px 9px;
-  border-radius: 6px;
-}
-
-.segmented > span[data-on='true'] {
-  background: rgb(var(--ui-surface-raised));
-  box-shadow:
-    var(--ui-shadow-xs),
-    0 0 0 1px rgb(var(--ui-border));
-  color: rgb(var(--ui-foreground));
-  font-weight: 500;
-}
-
 .button {
   display: inline-flex;
   height: 26px;
@@ -151,7 +103,7 @@
 
 .grid {
   display: grid;
-  height: 484px;
+  height: 524px;
   grid-template-columns: minmax(0, 21%) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
 }
@@ -163,22 +115,46 @@
   flex-direction: column;
 }
 
-/* The task's own bar, over the chat and the workspace. */
+/* The task's two bars, over the chat and the workspace: its name and state,
+   then its views and its changes. The new-task page has neither, so they open
+   with the task. */
 .head {
   display: flex;
-  height: 44px;
+  height: 71px;
   flex: none;
-  align-items: center;
-  gap: 10px;
-  padding: 0 10px 0 16px;
+  flex-direction: column;
+  overflow: hidden;
   border-bottom: 1px solid rgb(var(--ui-border));
   white-space: nowrap;
+  transition:
+    height 0.5s var(--ease-out),
+    opacity 0.3s ease,
+    border-color 0.3s ease;
+}
+
+.head[data-task='false'] {
+  height: 0;
+  border-color: transparent;
+  opacity: 0;
+}
+
+.headRow {
+  display: flex;
+  height: 36px;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 16px;
+}
+
+.headRow + .headRow {
+  height: 34px;
 }
 
 .headTitle {
   min-width: 0;
   overflow: hidden;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.01em;
   text-overflow: ellipsis;
@@ -186,42 +162,72 @@
 
 .headRepo {
   color: rgb(var(--ui-muted));
-  font-size: 12px;
+  font-size: 11.5px;
 }
 
-.headTools {
+.headEnd {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+  margin-left: auto;
   color: rgb(var(--ui-muted));
 }
 
-/* A task not yet sent has no views or changes to show. */
-.headTools,
-.headEnd {
-  transition: opacity 0.3s ease;
-}
-
-.head[data-task='false'] .headTools,
-.head[data-task='false'] .headEnd,
-.head[data-task='false'] .headRepo {
-  opacity: 0;
-}
-
-.headEnd {
-  display: flex;
-  flex: none;
+/* How the run stands, in the pill the app keeps at the end of the first bar. */
+.state {
+  display: inline-flex;
+  min-width: 92px;
+  height: 20px;
   align-items: center;
-  gap: 10px;
-  margin-left: auto;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid rgb(var(--ui-border));
+  border-radius: 999px;
+  color: rgb(var(--ui-foreground));
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.state i {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgb(var(--ui-status-info));
+  transition: background-color 0.3s ease;
+}
+
+.state[data-state='done'] i {
+  background: rgb(var(--ui-status-success));
+}
+
+/* The task's views, as underlined words: Chat is the one shown. */
+.views {
+  display: flex;
+  align-self: stretch;
+  gap: 14px;
+  color: rgb(var(--ui-muted));
+  font-size: 12.5px;
+}
+
+.views > span {
+  display: inline-flex;
+  align-items: center;
+  border-bottom: 2px solid transparent;
+}
+
+.views > span[data-on='true'] {
+  border-bottom-color: rgb(var(--ui-foreground));
+  color: rgb(var(--ui-foreground));
+  font-weight: 500;
 }
 
 .headChanges {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12.5px;
+  color: rgb(var(--ui-foreground));
+  font-size: 12px;
   font-weight: 500;
   opacity: 0;
   transition: opacity 0.3s ease;
@@ -247,15 +253,16 @@
   font-weight: 500;
 }
 
+/* The workspace's button, held down while the workspace is open. */
 .panelButton {
   display: inline-flex;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   align-items: center;
   justify-content: center;
-  border-radius: 8px;
-  background: rgb(var(--ui-foreground));
-  color: rgb(var(--ui-surface));
+  border-radius: 7px;
+  background: rgb(var(--ui-surface-hover));
+  color: rgb(var(--ui-foreground));
 }
 
 /* ---------- task list ---------- */
@@ -264,47 +271,75 @@
   display: flex;
   min-height: 0;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   overflow: hidden;
-  padding: 10px 8px 8px;
+  padding: 10px 8px 6px;
   border-right: 1px solid rgb(var(--ui-border));
   background: rgb(var(--ui-surface-muted));
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+/* The app's name heads its task list, beside the button that closes the list. */
+.brand {
+  display: flex;
+  height: 26px;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 8px;
+  padding: 0 6px;
+}
+
+.brand b {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+}
+
+.brand > svg:last-child {
+  flex: none;
+  color: rgb(var(--ui-muted));
 }
 
 .newTask {
   display: flex;
-  height: 32px;
+  height: 30px;
   flex: none;
   align-items: center;
   gap: 8px;
-  padding: 0 8px;
+  padding: 0 9px;
   border: 1px solid rgb(var(--ui-border));
-  border-radius: 9px;
+  border-radius: 8px;
   background: rgb(var(--ui-surface));
   font-weight: 500;
-  white-space: nowrap;
   box-shadow: var(--ui-shadow-xs);
 }
 
-.newTaskTile {
-  display: inline-flex;
-  width: 18px;
-  height: 18px;
+.newTask svg {
   flex: none;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  background: rgb(var(--ui-accent));
-  color: rgb(var(--ui-accent-foreground));
+  color: rgb(var(--ui-accent));
 }
 
 .label {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
   padding: 14px 8px 4px;
   color: rgb(var(--ui-muted));
-  font-size: 10.5px;
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 11.5px;
+}
+
+.label svg {
+  flex: none;
+}
+
+.label svg:first-of-type {
+  margin-left: auto;
 }
 
 .project {
@@ -314,10 +349,8 @@
   align-items: center;
   gap: 6px;
   overflow: hidden;
-  padding: 0 6px;
-  font-size: 12.5px;
+  padding: 0 8px;
   font-weight: 500;
-  white-space: nowrap;
 }
 
 .project svg {
@@ -325,57 +358,54 @@
   color: rgb(var(--ui-muted));
 }
 
-.project svg + svg {
-  color: rgb(var(--ui-accent));
-}
-
-/* A project's tasks hang from a rule under its name. */
-.tasks {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0 0 4px 12px;
-  padding-left: 6px;
-  border-left: 1px solid rgb(var(--ui-border));
-}
-
+/* A task: its name, then how it stands and whether it has something unread. */
 .task {
+  position: relative;
   display: flex;
   height: 28px;
+  flex: none;
   align-items: center;
-  gap: 7px;
-  padding: 0 8px 0 7px;
+  gap: 6px;
+  overflow: hidden;
+  padding: 0 8px 0 25px;
   border-radius: 7px;
-  color: rgb(var(--ui-muted));
-  font-size: 12.5px;
 }
 
-.task > span:not(.dot) {
+.task > span:first-child {
   min-width: 0;
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-/* A title that changes still ends in an ellipsis where it is cut. */
-.task .swap {
-  display: block;
-}
-
+/* The open task, marked in the accent. It joins the list when it is sent. */
 .taskHere {
-  background: rgb(var(--ui-surface));
-  color: rgb(var(--ui-foreground));
+  background: rgb(var(--ui-surface-hover));
   font-weight: 500;
-  box-shadow:
-    var(--ui-shadow-xs),
-    0 0 0 1px rgb(var(--ui-border));
+  transition:
+    height 0.45s var(--ease-out),
+    opacity 0.3s ease;
+}
+
+.taskHere::before {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: rgb(var(--ui-accent));
+  content: '';
+}
+
+.taskHere[data-in='false'] {
+  height: 0;
+  opacity: 0;
 }
 
 .taskDone {
   flex: none;
-  color: rgb(var(--ui-muted));
+  color: rgb(var(--ui-status-success));
 }
 
 .taskSpin {
@@ -390,40 +420,49 @@
 }
 
 .dot {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   flex: none;
   border-radius: 999px;
   background: transparent;
   transition: background-color 0.3s ease;
 }
 
-.dot[data-state='review'] {
-  background: rgb(var(--ui-status-info));
-}
-
-.dot[data-state='ask'] {
-  background: rgb(var(--ui-status-warning));
+.dot[data-on='true'] {
+  background: rgb(var(--ui-accent));
 }
 
 .sideFoot {
   display: flex;
+  flex: none;
   flex-direction: column;
-  gap: 8px;
   margin-top: auto;
-  padding: 8px 6px 0;
-  border-top: 1px solid rgb(var(--ui-border));
-  color: rgb(var(--ui-muted));
-  font-size: 12.5px;
 }
 
 .sideFoot > span {
   display: flex;
+  height: 30px;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
+  padding: 0 8px;
 }
 
-.sideFoot .avatar + svg {
+.sideFoot svg {
+  flex: none;
+  color: rgb(var(--ui-muted));
+}
+
+.account {
+  margin-top: 4px;
+  border-top: 1px solid rgb(var(--ui-border));
+  font-weight: 500;
+}
+
+.sideFoot > .account {
+  height: 38px;
+}
+
+.account svg {
   margin-left: auto;
 }
 
@@ -433,6 +472,7 @@
   display: flex;
   min-width: 0;
   min-height: 0;
+  flex: 1 1 0;
   flex-direction: column;
 }
 
@@ -445,17 +485,19 @@
   transition: opacity 0.3s ease;
 }
 
+/* The new-task page's portrait, question and line, resting on its box. */
 .empty {
   position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 0 16px 10px;
+  justify-content: flex-end;
+  gap: 3px;
+  padding: 0 16px 12px;
   color: rgb(var(--ui-muted));
-  font-size: 12px;
+  font-size: 12.5px;
+  text-align: center;
   transition:
     opacity 0.3s ease,
     transform 0.5s var(--ease-out);
@@ -463,9 +505,10 @@
 
 .empty strong {
   color: rgb(var(--ui-foreground));
-  font-size: 18px;
+  font-size: 21px;
   font-weight: 600;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
 }
 
 .empty[data-out='true'] {
@@ -473,13 +516,24 @@
   transform: translateY(-12px);
 }
 
-/* Room for a rewritten prompt in the composer (`NewTaskScreen`). */
-.empty[data-compact='true'] {
-  padding-bottom: 0;
+/* The room under the new-task page's box, where its suggestion sits and its
+   lists open. It closes when the task is sent, so the box comes to rest at
+   the foot of the chat. */
+.after {
+  display: flex;
+  flex: 0 0 172px;
+  align-items: flex-start;
+  justify-content: center;
+  overflow: hidden;
+  padding: 0 16px;
+  transition:
+    flex-basis 0.55s var(--ease-out),
+    opacity 0.25s ease;
 }
 
-.empty[data-compact='true'] > .mono {
-  display: none;
+.after[data-task='true'] {
+  flex-basis: 0px;
+  opacity: 0;
 }
 
 /* ---------- the new-task screen: the portrait and a suggestion ---------- */
@@ -488,7 +542,7 @@
   position: relative;
   width: 44px;
   height: 44px;
-  margin-bottom: 6px;
+  margin-bottom: 12px;
 }
 
 /* The tilted card the app draws behind a portrait. */
@@ -573,10 +627,10 @@
 
 .tip {
   display: flex;
-  width: min(100%, 272px);
+  width: min(100%, 300px);
   flex-direction: column;
   gap: 2px;
-  margin-top: 8px;
+  margin-top: 2px;
   padding: 8px 11px 9px;
   border: 1px solid rgb(var(--ui-border));
   border-radius: 10px;
@@ -584,7 +638,13 @@
   text-align: left;
   transition:
     border-color 0.35s ease,
-    box-shadow 0.35s ease;
+    box-shadow 0.35s ease,
+    opacity 0.3s ease;
+}
+
+/* Under an open list the suggestion steps back. */
+.after[data-covered='true'] .tip {
+  opacity: 0.25;
 }
 
 .tip[data-lit='true'] {
@@ -626,6 +686,9 @@
 .thread {
   position: relative;
   display: flex;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
   flex-direction: column;
   gap: 10px;
   transition: transform 0.5s var(--ease-out);
@@ -837,7 +900,7 @@
   font-size: 12px;
 }
 
-/* What the run left: its figures, then the way to its changes. */
+/* What the run left: the way to its changes and to what it ran. */
 .row,
 .opened {
   opacity: 0;
@@ -862,10 +925,6 @@
   transform: none;
 }
 
-.runSummary {
-  font-variant-numeric: tabular-nums;
-}
-
 .rowActions {
   display: flex;
   flex-wrap: wrap;
@@ -874,7 +933,9 @@
 }
 
 .rowLink {
-  margin-left: auto;
+  margin-left: 8px;
+  color: rgb(var(--ui-foreground));
+  font-weight: 500;
 }
 
 /* The agent's turn after it is asked for a pull request: at work, then done. */
@@ -963,120 +1024,53 @@
 
 /* ---------- composer ---------- */
 
+/* The box and the lists that open under it. As wide as the chat's column. */
+.dock {
+  position: relative;
+  /* Its lists open over what comes after it. */
+  z-index: 1;
+  width: calc(100% - 32px);
+  max-width: 560px;
+  flex: none;
+  margin: 6px auto 14px;
+}
+
 .composer {
   container-type: inline-size;
-  margin: 6px 16px 14px;
   border: 1px solid rgb(var(--ui-border-strong) / 0.6);
-  border-radius: 12px;
+  border-radius: 13px;
   background: rgb(var(--ui-surface));
   transition:
     border-color 0.25s ease,
     box-shadow 0.25s ease;
 }
 
+/* On the new-task page the box is the page's one surface, and is raised. */
+.dock[data-task='false'] .composer {
+  box-shadow: 0 12px 24px -16px rgb(0 0 0 / 0.22);
+}
+
 .composer[data-focus='true'] {
-  border-color: rgb(var(--ui-foreground));
-  box-shadow: 0 0 0 4px rgb(var(--ui-foreground) / 0.06);
+  border-color: rgb(var(--ui-border-strong));
 }
 
 .composerText {
-  min-height: 41px;
-  padding: 11px 13px 6px;
+  min-height: 39px;
+  padding: 10px 14px 5px;
   color: rgb(var(--ui-muted) / 0.8);
   font-size: 13px;
   white-space: pre-line;
-  transition: opacity 0.3s ease;
+  transition:
+    opacity 0.3s ease,
+    min-height 0.5s var(--ease-out);
+}
+
+.dock[data-task='false'] .composerText {
+  min-height: 58px;
 }
 
 .composer[data-rewrite='busy'] .composerText {
   opacity: 0.45;
-}
-
-/* Improve prompt, under the text as in the app. */
-.rewrite {
-  padding: 0 8px 1px;
-}
-
-.rewriteRow {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 8px;
-}
-
-.rewriteButton {
-  display: inline-grid;
-  height: 24px;
-  flex-shrink: 0;
-  align-items: center;
-  padding: 0 6px;
-  border-radius: 7px;
-  color: rgb(var(--ui-muted));
-  font-size: 11.5px;
-  font-weight: 500;
-  white-space: nowrap;
-  transition:
-    background-color 0.2s ease,
-    color 0.2s ease,
-    opacity 0.2s ease,
-    transform 0.14s ease;
-}
-
-.rewriteButton svg {
-  width: 13px;
-  height: 13px;
-}
-
-/* Its two faces share one place, so the button keeps the wider one's width
-   and nothing beside it moves while it works. */
-.rewriteIdle,
-.rewriteBusy {
-  display: inline-flex;
-  grid-area: 1 / 1;
-  align-items: center;
-  gap: 5px;
-}
-
-.rewriteButton[data-ready='false'] {
-  opacity: 0.5;
-}
-
-.rewriteButton[data-pressed='true'] {
-  background: rgb(var(--ui-surface-hover));
-  color: rgb(var(--ui-foreground));
-  transform: scale(0.95);
-}
-
-.rewriteBusy,
-.rewrite[data-state='busy'] .rewriteIdle {
-  visibility: hidden;
-}
-
-.rewrite[data-state='busy'] .rewriteBusy {
-  visibility: visible;
-}
-
-.rewriteSpin {
-  width: 10px;
-  height: 10px;
-  flex-shrink: 0;
-  border: 1.5px solid rgb(var(--ui-border-strong) / 0.6);
-  border-top-color: rgb(var(--ui-muted));
-  border-radius: 999px;
-  animation: spin 0.8s linear infinite;
-}
-
-.rewriteApplied {
-  display: none;
-  padding: 1px 6px 0;
-  color: rgb(var(--ui-muted));
-  font-size: 11px;
-  line-height: 1.45;
-}
-
-.rewrite[data-state='done'] .rewriteApplied {
-  display: block;
-  animation: rise 0.3s ease both;
 }
 
 .typed {
@@ -1088,7 +1082,7 @@
   width: 1.5px;
   height: 15px;
   margin-left: 1px;
-  background: rgb(var(--ui-foreground));
+  background: rgb(var(--ui-accent));
   vertical-align: -3px;
   animation: blink 1s steps(1) infinite;
 }
@@ -1097,7 +1091,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 4px 8px 8px;
+  padding: 4px 7px 7px;
 }
 
 .barIcon {
@@ -1107,21 +1101,27 @@
   flex: none;
   align-items: center;
   justify-content: center;
+  border-radius: 7px;
   color: rgb(var(--ui-muted));
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
 }
 
 /* A choice in the bar: what is chosen, and the mark that it opens a list. */
 .pill {
   display: inline-flex;
+  min-width: 0;
   height: 26px;
   flex: none;
   align-items: center;
-  gap: 4px;
-  padding: 0 6px;
+  gap: 5px;
+  padding: 0 7px;
   border-radius: 7px;
   color: rgb(var(--ui-foreground));
   font-size: 12px;
   white-space: nowrap;
+  transition: background-color 0.2s ease;
 }
 
 .pill > svg {
@@ -1129,25 +1129,68 @@
   color: rgb(var(--ui-muted));
 }
 
-/* A narrow composer drops what says least here first, then shortens the
-   model; the agent and send keep their size. */
-@container (max-width: 380px) {
+.pill b {
+  font-weight: 600;
+}
+
+/* Held down while its list is open. */
+.barIcon[data-on='true'],
+.pill[data-on='true'] {
+  background: rgb(var(--ui-surface-hover));
+  color: rgb(var(--ui-foreground));
+}
+
+.pillLabel,
+.pillModel {
+  color: rgb(var(--ui-muted));
+}
+
+/* The bar of the new-task page, and the bar of a task's chat. */
+.dock[data-task='true'] .barNew,
+.dock[data-task='false'] .barTask {
+  display: none;
+}
+
+/* A narrow box keeps the agent and Run: it drops the project and the branch,
+   which with them need about 466px, then the model's name. */
+@container (max-width: 470px) {
   .barExtra {
     display: none;
   }
 }
 
-.pillModel {
-  min-width: 0;
-  flex-shrink: 1;
-  color: rgb(var(--ui-muted));
+@container (max-width: 290px) {
+  .barNew .pillModel {
+    display: none;
+  }
 }
 
-.pillModel .swap {
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.run {
+  display: inline-flex;
+  height: 28px;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: rgb(var(--ui-surface-hover));
+  color: rgb(var(--ui-muted));
+  font-size: 12px;
+  font-weight: 600;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease,
+    transform 0.14s ease;
+}
+
+.run[data-ready='true'] {
+  background: rgb(var(--ui-accent));
+  color: rgb(var(--ui-accent-foreground));
+}
+
+.run[data-pressed='true'] {
+  transform: scale(0.93);
 }
 
 .send {
@@ -1174,6 +1217,117 @@
   transform: scale(0.84);
 }
 
+/* The prompt options, opened under the box from the second button of its bar. */
+.options {
+  --z: 44px;
+  top: calc(100% + 6px);
+  left: 30px;
+  width: min(300px, calc(100% - 30px));
+  padding: 6px;
+}
+
+.rewrite {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.rewriteButton {
+  display: inline-grid;
+  height: 26px;
+  flex-shrink: 0;
+  align-items: center;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color 0.2s ease,
+    opacity 0.2s ease,
+    transform 0.14s ease;
+}
+
+.rewriteButton svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* Its two faces share one place, so the button keeps the wider one's width
+   and nothing beside it moves while it works. */
+.rewriteIdle,
+.rewriteBusy {
+  display: inline-flex;
+  grid-area: 1 / 1;
+  align-items: center;
+  gap: 6px;
+}
+
+.rewriteButton[data-ready='false'] {
+  opacity: 0.5;
+}
+
+.rewriteButton[data-pressed='true'] {
+  background: rgb(var(--ui-surface-hover));
+  transform: scale(0.95);
+}
+
+.rewriteBusy,
+.rewrite[data-state='busy'] .rewriteIdle {
+  visibility: hidden;
+}
+
+.rewrite[data-state='busy'] .rewriteBusy {
+  visibility: visible;
+}
+
+.rewriteSpin {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border: 1.5px solid rgb(var(--ui-border-strong) / 0.6);
+  border-top-color: rgb(var(--ui-muted));
+  border-radius: 999px;
+  animation: spin 0.8s linear infinite;
+}
+
+.rewriteCheck {
+  display: flex;
+  height: 24px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
+.rewriteCheck i {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  border: 1px solid rgb(var(--ui-border-strong));
+  border-radius: 3px;
+  background: rgb(var(--ui-surface));
+}
+
+.rewriteApplied {
+  display: none;
+  padding: 3px 8px 2px;
+  color: rgb(var(--ui-muted));
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.rewriteApplied u {
+  color: rgb(var(--ui-foreground));
+  font-weight: 500;
+}
+
+.rewrite[data-state='done'] .rewriteApplied {
+  display: block;
+  animation: rise 0.3s ease both;
+}
+
 .swap {
   display: inline-flex;
   align-items: center;
@@ -1187,27 +1341,42 @@
 
 /* ---------- workspace ---------- */
 
-/* The chat, and beside it the workspace. */
+/* The chat, and beside it the workspace, which opens with the task. */
 .cols {
-  display: grid;
+  display: flex;
   min-height: 0;
   flex: 1;
-  grid-template-columns: minmax(0, 1fr) minmax(250px, 45%);
-  grid-template-rows: minmax(0, 1fr);
-}
-
-@media (max-width: 900px) {
-  .cols {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 .workspace {
+  container-type: inline-size;
   display: flex;
-  min-width: 0;
+  width: 45%;
+  min-width: 250px;
   min-height: 0;
+  flex: none;
   flex-direction: column;
+  overflow: hidden;
   border-left: 1px solid rgb(var(--ui-border));
+  transition:
+    width 0.55s var(--ease-out),
+    min-width 0.55s var(--ease-out),
+    opacity 0.35s ease,
+    visibility 0s;
+}
+
+/* Closed on the new-task page: out of sight, and out of the tab order. */
+.workspace[data-open='false'] {
+  width: 0;
+  min-width: 0;
+  border-left-color: transparent;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    width 0.55s var(--ease-out),
+    min-width 0.55s var(--ease-out),
+    opacity 0.35s ease,
+    visibility 0s 0.55s;
 }
 
 .tabs {
@@ -1219,7 +1388,6 @@
   gap: 16px;
   padding: 0 14px;
   border-bottom: 1px solid rgb(var(--ui-border));
-  background: rgb(var(--ui-surface-muted));
   color: rgb(var(--ui-muted));
   font-size: 12.5px;
   font-weight: 500;
@@ -1251,12 +1419,26 @@ button.tab:hover {
 }
 
 .tab[aria-selected='true'] {
-  color: rgb(var(--ui-accent));
+  color: rgb(var(--ui-foreground));
 }
 
 /* No files yet, no count: the tab is its name alone. */
 .tabCount[data-on='false'] {
   display: none;
+}
+
+/* The panel's own controls: a new view, full screen and close. */
+.tabTools {
+  display: flex;
+  align-self: center;
+  gap: 12px;
+  margin-left: auto;
+}
+
+@container (max-width: 340px) {
+  .tabTools {
+    display: none;
+  }
 }
 
 .tabLine {
@@ -1353,7 +1535,7 @@ button.tab:hover {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 12px 14px 10px;
+  padding: 12px 16px 10px 14px;
 }
 
 .gitRepo {
@@ -1376,13 +1558,18 @@ button.tab:hover {
   text-overflow: ellipsis;
 }
 
+.gitRefresh {
+  flex: none;
+  font-size: 12px;
+  font-weight: 500;
+}
+
 .gitViews {
   display: flex;
   flex: none;
-  align-items: flex-end;
-  gap: 16px;
-  margin: 0 14px;
-  border-bottom: 1px solid rgb(var(--ui-border));
+  align-items: center;
+  gap: 2px;
+  margin: 0 14px 0 10px;
   color: rgb(var(--ui-muted));
   font-size: 12px;
   font-weight: 500;
@@ -1390,24 +1577,25 @@ button.tab:hover {
 }
 
 .gitViews > span {
-  padding-bottom: 7px;
+  padding: 3px 9px;
+  border-radius: 7px;
 }
 
 .gitViews > span[data-on='true'] {
-  margin-bottom: -1px;
-  border-bottom: 2px solid rgb(var(--ui-accent));
+  background: rgb(var(--ui-surface-hover));
   color: rgb(var(--ui-foreground));
 }
 
-.gitStat {
+.gitViews > .gitStat {
   margin-left: auto;
+  padding-right: 2px;
   font-size: 11px;
   font-weight: 400;
 }
 
 .gitCard {
   min-height: 0;
-  margin: 12px 14px 0;
+  margin: 10px 14px 0;
   overflow: hidden;
   border: 1px solid rgb(var(--ui-border));
   border-bottom: 0;
@@ -1419,8 +1607,7 @@ button.tab:hover {
   align-items: center;
   gap: 10px;
   padding: 7px 8px 7px 11px;
-  background: rgb(var(--ui-surface-muted));
-  color: rgb(var(--ui-muted));
+  color: rgb(var(--ui-foreground));
   font-size: 12px;
   white-space: nowrap;
 }
@@ -1436,6 +1623,7 @@ button.tab:hover {
   border: 1px solid rgb(var(--ui-border-control));
   border-radius: 6px;
   background: rgb(var(--ui-surface));
+  color: rgb(var(--ui-muted));
 }
 
 .file {
@@ -1445,6 +1633,7 @@ button.tab:hover {
   padding: 7px 11px;
   border-top: 1px solid rgb(var(--ui-border));
   border-bottom: 1px solid rgb(var(--ui-border));
+  background: rgb(var(--ui-surface-muted));
   font-size: 11.5px;
 }
 
@@ -1461,10 +1650,8 @@ button.tab:hover {
 }
 
 .diff > div {
-  display: grid;
-  grid-template-columns: 26px minmax(0, 1fr);
   overflow: hidden;
-  padding: 0 10px 0 4px;
+  padding: 0 10px 0 12px;
   color: rgb(var(--ui-muted));
   text-overflow: ellipsis;
   overflow-wrap: anywhere;
@@ -1481,12 +1668,6 @@ button.tab:hover {
 .pane[data-on='true'] .file,
 .pane[data-on='true'] .diff > div {
   opacity: 1;
-}
-
-.lineNumber {
-  padding-right: 8px;
-  color: rgb(var(--ui-muted) / 0.7);
-  text-align: right;
 }
 
 .added {
@@ -1512,7 +1693,7 @@ button.tab:hover {
     0 34px 60px -24px rgb(0 0 0 / 0.4),
     0 10px 18px -12px rgb(0 0 0 / 0.2);
   opacity: 0;
-  /* Drawings only: a card overlapping the workspace's tabs never takes their clicks. */
+  /* Drawings only: a list never takes a click meant for what it lies over. */
   pointer-events: none;
   transform: translate3d(0, 14px, calc(var(--z) * 0.4));
   transition:
@@ -1526,31 +1707,55 @@ button.tab:hover {
   transform: translate3d(0, 0, var(--z));
 }
 
+/* The agent, model and reasoning list, opened under the box at its end: the
+   agents, and beside them the model of the one the pointer is on. */
 .picker {
   --z: 44px;
-  left: calc(21% + 44px);
-  bottom: 62px;
-  width: 210px;
-  padding: 6px;
-}
-
-.pickerCaption {
-  padding: 6px 8px 4px;
-  color: rgb(var(--ui-muted));
-  font-size: 11px;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  width: min(360px, 100%);
+  grid-template-columns: 152px minmax(0, 1fr);
 }
 
 .pickerList {
   position: relative;
+  padding: 6px;
+  border-right: 1px solid rgb(var(--ui-border));
 }
 
 .pickerHighlight {
   position: absolute;
-  inset: 0 0 auto;
+  inset: 6px 6px auto;
   height: 30px;
   border-radius: 7px;
-  background: rgb(var(--ui-surface-hover));
+  background: rgb(var(--ui-accent) / 0.08);
   transition: transform 0.36s var(--ease-out);
+}
+
+.pickerModels {
+  min-width: 0;
+  padding: 6px;
+}
+
+.pickerCaption {
+  padding: 5px 8px 6px;
+  color: rgb(var(--ui-muted));
+  font-size: 11px;
+}
+
+.pickerModel {
+  display: flex;
+  height: 30px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px;
+  border-radius: 7px;
+  background: rgb(var(--ui-accent) / 0.08);
+  color: rgb(var(--ui-accent));
+  font-size: 12.5px;
+  font-weight: 500;
 }
 
 .pickerItem {
@@ -1565,11 +1770,12 @@ button.tab:hover {
   color: rgb(var(--ui-muted));
   font-size: 13px;
   text-align: left;
+  white-space: nowrap;
   transition: color 0.2s ease;
 }
 
 .pickerItem[aria-pressed='true'] {
-  color: rgb(var(--ui-foreground));
+  color: rgb(var(--ui-accent));
   font-weight: 500;
 }
 
@@ -1640,11 +1846,6 @@ button.tab:hover {
     transform: none;
   }
 
-  .picker {
-    left: 250px;
-    bottom: 58px;
-  }
-
   .app {
     box-shadow: 0 24px 48px -28px rgb(0 0 0 / 0.3);
   }
@@ -1660,24 +1861,17 @@ button.tab:hover {
   }
 }
 
-/* Beside the sidebar the header has no room for the title, the repository and
-   the three views together. */
+/* Beside the sidebar the first bar has no room for the repository. */
 @media (max-width: 760px) {
-  .headRepo,
-  .headTools {
+  .headRepo {
     display: none;
   }
 }
 
 @media (max-width: 640px) {
   .grid {
-    height: 472px;
+    height: 512px;
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .picker {
-    left: 52px;
-    bottom: 58px;
   }
 
   .sidebar {

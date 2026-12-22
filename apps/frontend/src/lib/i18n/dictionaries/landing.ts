@@ -65,10 +65,6 @@ export const landingEn = {
   'landing.demo.suggestions': 'Suggestions for your next request',
   'landing.demo.working': 'Working…',
   'landing.demo.prOpened': 'Draft PR #{number} opened',
-  // The app's own words for its bars, its Git view and a finished run
-  // (`appShell.ts`, `composer.ts`, `taskPage.ts`, `conversationActivity.ts`).
-  'landing.demo.tasks': 'Tasks',
-  'landing.demo.settings': 'My settings',
   'landing.demo.archived': 'Archived',
   'landing.demo.chat': 'Chat',
   'landing.demo.trajectory': 'Trajectory',
@@ -80,13 +76,24 @@ export const landingEn = {
   'landing.demo.commits': 'Commits',
   'landing.demo.changedFiles': '{count} changed files',
   'landing.demo.jumpToFile': 'Jump to a file',
-  'landing.demo.runSummary': 'This run {time} · {count} tool calls',
   'landing.demo.viewChanges': 'View changes',
   'landing.demo.viewExecution': 'View execution',
   'landing.demo.openPr': 'Open PR',
   'landing.demo.effortAuto': 'Auto',
   // What the task's owner asks for once the run has ended.
   'landing.demo.askPr': 'Open a draft pull request.',
+  // The new-task page's line and box, its bar, and the task's state
+  // (`newTask.ts`, `composer.ts`, `conversation.ts`, `modelSources.ts`).
+  'landing.demo.emptyLede': 'Describe it. The agent does the work in its own sandbox.',
+  'landing.demo.describe': 'Describe a task',
+  'landing.demo.branch': 'Branch',
+  'landing.demo.run': 'Run',
+  'landing.demo.connection': 'Your connection',
+  'landing.demo.clarify': 'Ask clarification questions first',
+  'landing.demo.revert': 'Revert',
+  'landing.demo.running': 'Running',
+  'landing.demo.done': 'Done',
+  'landing.demo.you': 'You',
   'landing.demo.placeholder': 'Add a message for the agent, / for commands',
   // The app's own words for Improve prompt at work
   // (`rewrite.generating`, `rewrite.applied`).
@@ -97,11 +104,9 @@ export const landingEn = {
   'landing.demo.files': 'Files',
   'landing.demo.terminal': 'Terminal',
   'landing.demo.views': 'Workspace views',
-  'landing.demo.agent': 'Agent',
   'landing.demo.checksRunning': 'checks running',
   'landing.demo.checksPassed': 'checks passed',
   'landing.demo.watchMerge': 'Watch PR and merge',
-  'landing.demo.myKey': '{model} · My key',
   'landing.demo.stepFailed': '{count} failed',
   'landing.demo.stepPassed': '{count} passed',
   'landing.demo.callers': '{count} callers',
