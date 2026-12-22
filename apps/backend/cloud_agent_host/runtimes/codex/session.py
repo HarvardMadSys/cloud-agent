@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.drivers import (
@@ -54,6 +55,9 @@ if TYPE_CHECKING:
 #: read by the turn's own stream, which never pauses while a turn is live.
 STEER_REPLY_TIMEOUT_S = 10.0
 
+#: The item types that are a tool the agent used.
+_TOOL_ITEMS = frozenset({"commandExecution", "mcpToolCall"})
+
 
 def _codex_raw_row(
     value: dict[str, Any], line: str, owner: Mapping[str, str] | None = None
@@ -66,6 +70,190 @@ def _codex_raw_row(
         RAW,
         raw_payload(line, protocol="codex-app-server", notification=value, **(owner or {})),
         raw_line=line,
+    )
+
+
+@dataclass(frozen=True)
+class _Notification:
+    """One app-server message that is not an error answer, read once for its handler."""
+
+    line: str
+    method: str
+    #: The JSON-RPC id, which only a request from Codex carries.
+    request_id: Any
+    params: dict[str, Any]
+    #: ``params.item``, empty when the message carries none.
+    item: dict[str, Any]
+    item_type: str
+    #: What marks another thread's notification as that subagent's.
+    owner: dict[str, str]
+
+    @property
+    def item_identity(self) -> dict[str, str]:
+        """The app-server item's identity, as an event names it.
+
+        Kept separate from provider message/usage identity. Trajectory can
+        join deltas to this item without inventing a provider request or
+        attributing turn-wide usage to one reply.
+        """
+        return {"native_item_id": str(self.item["id"])} if self.item.get("id") else {}
+
+
+def _error_answer_event(error: Any, line: str) -> HarnessEvent:
+    """A JSON-RPC error answer: {code, message}.
+
+    Its message, not the Python spelling of the whole object.
+    """
+    message = error.get("message") if isinstance(error, dict) else None
+    return HarnessEvent(
+        ERROR,
+        cut_by_runner({"text": str(message or error), "error": error}, text=2000),
+        raw_line=line,
+    )
+
+
+def _turn_error_event(note: _Notification) -> HarnessEvent | None:
+    """The error that fails the turn, which 0.145.0 sends before the failed turn/completed.
+
+    A retried one says ``willRetry`` and stays raw, as a subagent's does.
+    """
+    if note.params.get("willRetry") is True or note.owner:
+        return None
+    error = note.params.get("error")
+    message = error.get("message") if isinstance(error, dict) else None
+    if not message:
+        return None
+    return HarnessEvent(
+        ERROR,
+        cut_by_runner({"text": codex_error_text(str(message)), "error": error}, text=2000),
+        raw_line=note.line,
+    )
+
+
+def _reply_delta_event(
+    note: _Notification, turn: JsonResidentTurn[CodexRuntime]
+) -> HarnessEvent | None:
+    """A piece of the answer being written, batched rather than stored per token."""
+    if not note.params.get("itemId"):
+        return None
+    if note.owner:
+        # A subagent's text is not the conversation's answer.
+        return HarnessEvent(LINE, raw_line=note.line)
+    piece = turn.preview.add(str(note.params["itemId"]), str(note.params.get("delta") or ""))
+    return (
+        HarnessEvent(RAW, piece, raw_line=note.line)
+        if piece
+        else HarnessEvent(LINE, raw_line=note.line)
+    )
+
+
+def _tool_use_event(
+    note: _Notification, turn: JsonResidentTurn[CodexRuntime]
+) -> HarnessEvent | None:
+    """A command's or an MCP call's first report; its later updates stay raw."""
+    item = note.item
+    if note.item_type not in _TOOL_ITEMS:
+        return None
+    item_id = str(item.get("id") or "")
+    if (item_id and item_id in turn.reported_tools) or (
+        not item_id and note.method == "item/updated"
+    ):
+        return None
+    if item_id:
+        turn.reported_tools.add(item_id)
+    # An MCP call keeps the tool's own name, which a server may have
+    # called "task" or "list_agents"; the server it went to is what
+    # says it is not Codex's own delegation.
+    server = item.get("server") if note.item_type == "mcpToolCall" else None
+    return HarnessEvent(
+        TOOL_USE,
+        {
+            "name": item.get("tool") or note.item_type,
+            "id": item_id or None,
+            "input": item.get("command") or item.get("arguments"),
+            **({"mcp_server": server} if isinstance(server, str) and server else {}),
+            **note.owner,
+        },
+        raw_line=note.line,
+    )
+
+
+def _completed_item_event(
+    note: _Notification, turn: JsonResidentTurn[CodexRuntime]
+) -> HarnessEvent | None:
+    """A finished message, piece of reasoning or tool call; other items stay raw."""
+    if note.item_type == "agentMessage":
+        return _message_event(note, turn)
+    if note.item_type == "reasoning":
+        text = "\n".join(str(value) for value in note.item.get("summary") or [])
+        return HarnessEvent(
+            THINKING,
+            cut_by_runner({"text": text, **note.item_identity, **note.owner}, text=4000),
+            raw_line=note.line,
+        )
+    if note.item_type in _TOOL_ITEMS:
+        return _tool_result_event(note)
+    return None
+
+
+def _message_event(note: _Notification, turn: JsonResidentTurn[CodexRuntime]) -> HarnessEvent:
+    """A whole message, which ends the preview of the conversation's own answer."""
+    item = note.item
+    preview = {"preview_id": str(item["id"])} if item.get("id") and not note.owner else {}
+    if preview:
+        turn.preview.finish(preview["preview_id"])
+    return HarnessEvent(
+        MESSAGE,
+        {"text": str(item.get("text") or ""), **note.item_identity, **preview, **note.owner},
+        raw_line=note.line,
+    )
+
+
+def _tool_result_event(note: _Notification) -> HarnessEvent:
+    """What a finished command or MCP call returned."""
+    item = note.item
+    exit_code = item.get("exitCode")
+    return HarnessEvent(
+        TOOL_RESULT,
+        cut_by_runner(
+            {
+                "tool_use_id": item.get("id"),
+                "is_error": (isinstance(exit_code, int) and exit_code != 0)
+                or bool(item.get("error")),
+                "content": codex_tool_output(item),
+                "exit_code": exit_code,
+                **note.owner,
+            },
+            content=4000,
+        ),
+        raw_line=note.line,
+    )
+
+
+def _diff_event(note: _Notification) -> HarnessEvent:
+    """The turn's diff so far."""
+    return HarnessEvent(
+        DIFF,
+        cut_by_runner({"text": str(note.params.get("diff") or ""), **note.owner}, text=4000),
+        raw_line=note.line,
+    )
+
+
+def _turn_completed_event(note: _Notification) -> HarnessEvent:
+    """A turn's end, with its status.
+
+    A subagent's turn ending is not this turn's result, so it stays a
+    marked lifecycle record; its usage came in tokenUsage notifications.
+    """
+    completed = note.params.get("turn")
+    return HarnessEvent(
+        LIFECYCLE,
+        {
+            "phase": "result",
+            "status": completed.get("status") if isinstance(completed, dict) else None,
+            **note.owner,
+        },
+        raw_line=note.line,
     )
 
 
@@ -291,7 +479,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             lambda merged, merged_line: _codex_raw_row(merged, merged_line, owner),
         )
 
-    def event_for_protocol_line(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
+    def event_for_protocol_line(
         self, line: str, turn: JsonResidentTurn[CodexRuntime]
     ) -> HarnessEvent:
         """Normalize one Codex app-server notification for the active turn."""
@@ -299,27 +487,33 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         if value is None:
             return HarnessEvent(LINE, raw_line=line)
         if value.get("error") is not None:
-            # A JSON-RPC error answer: {code, message}. Its message, not the
-            # Python spelling of the whole object.
-            error = value["error"]
-            message = error.get("message") if isinstance(error, dict) else None
-            return HarnessEvent(
-                ERROR,
-                cut_by_runner({"text": str(message or error), "error": error}, text=2000),
-                raw_line=line,
-            )
-        method = str(value.get("method") or "")
+            return _error_answer_event(value["error"], line)
         params = value.get("params")
         params = params if isinstance(params, dict) else {}
         item = params.get("item")
         item = item if isinstance(item, dict) else {}
-        item_type = str(item.get("type") or "")
-        # Keep the app-server item identity separate from provider message/usage
-        # identity. Trajectory can join deltas to this item without inventing a
-        # provider request or attributing turn-wide usage to one reply.
-        identity = {"native_item_id": str(item["id"])} if item.get("id") else {}
+        # Before the owner is read: a spawn item names the thread it starts.
+        self._note_spawned_threads(item, turn)
+        owner = self._thread_owner(params)
+        raw_notification = _codex_raw_row(value, line, owner)
+        note = _Notification(
+            line=line,
+            method=str(value.get("method") or ""),
+            request_id=value.get("id"),
+            params=params,
+            item=item,
+            item_type=str(item.get("type") or ""),
+            owner=owner,
+        )
+        event = self._notification_event(note, turn)
+        return raw_notification if event is None else event
+
+    def _note_spawned_threads(
+        self, item: dict[str, Any], turn: JsonResidentTurn[CodexRuntime]
+    ) -> None:
+        """Remember which call, in which turn, spawned each thread ``item`` names."""
         if (
-            item_type == "collabAgentToolCall"
+            str(item.get("type") or "") == "collabAgentToolCall"
             and item.get("tool") == "spawnAgent"
             and item.get("id")
         ):
@@ -327,170 +521,98 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                 if isinstance(receiver, str) and receiver:
                     self._agent_calls.setdefault(receiver, str(item["id"]))
                     self._usage.spawned(receiver, turn.protocol_turn_id)
-        owner = self._thread_owner(params)
-        raw_notification = _codex_raw_row(value, line, owner)
-        if method == "thread/tokenUsage/updated":
-            usage = self._usage.counted(params, turn.protocol_turn_id, owner)
-            return HarnessEvent(USAGE, usage, raw_line=line) if usage else raw_notification
-        if method == "error" and params.get("willRetry") is not True and not owner:
-            # The error that fails the turn (0.145.0 sends it before the failed
-            # turn/completed); a retried one says ``willRetry`` and stays raw.
-            error = params.get("error")
-            message = error.get("message") if isinstance(error, dict) else None
-            if message:
-                return HarnessEvent(
-                    ERROR,
-                    cut_by_runner(
-                        {"text": codex_error_text(str(message)), "error": error}, text=2000
-                    ),
-                    raw_line=line,
-                )
-        if method == "item/tool/requestUserInput":
-            native_id = value.get("id")
-            questions = question_choices(params.get("questions"), dialect="codex")
-            if (
-                isinstance(native_id, (str, int))
-                and not isinstance(native_id, bool)
-                and params.get("threadId") == self.runtime.session_id
-                and params.get("turnId") == turn.protocol_turn_id
-                and questions
-            ):
 
-                def respond(
-                    answers: dict[str, list[str]],
-                    reject: bool,
-                    admission: Callable[[], bool] | None = None,
-                ) -> None:
-                    # Codex's pinned protocol has no reject discriminator:
-                    # an empty answers map is its skipped-question response.
-                    self._write_json(
-                        {
-                            "id": native_id,
-                            "result": {
-                                "answers": {}
-                                if reject
-                                else {key: {"answers": values} for key, values in answers.items()}
-                            },
-                        },
-                        activation=turn,
-                        admission=admission,
-                    )
+    def _notification_event(
+        self, note: _Notification, turn: JsonResidentTurn[CodexRuntime]
+    ) -> HarnessEvent | None:
+        """The event ``note`` stands for, or ``None`` to store it as it came."""
+        match note.method:
+            case "thread/tokenUsage/updated":
+                usage = self._usage.counted(note.params, turn.protocol_turn_id, note.owner)
+                return HarnessEvent(USAGE, usage, raw_line=note.line) if usage else None
+            case "error":
+                return _turn_error_event(note)
+            case "item/tool/requestUserInput":
+                self._receive_question(note, turn)
+                return None
+            case "serverRequest/resolved":
+                self._forget_resolved_question(note, turn)
+                return None
+            case "item/agentMessage/delta":
+                return _reply_delta_event(note, turn)
+            case "item/started" | "item/updated":
+                return _tool_use_event(note, turn)
+            case "item/completed":
+                return _completed_item_event(note, turn)
+            case "turn/diff/updated" | "turn/diffUpdated":
+                return _diff_event(note)
+            case "turn/completed":
+                return _turn_completed_event(note)
+            case _:
+                return None
 
-                turn.remember_question(
-                    json.dumps(native_id),
-                    questions,
-                    respond,
-                    respond_with_admission=lambda answers, reject, admission: respond(
-                        answers, reject, admission
-                    ),
-                )
-            elif isinstance(native_id, (str, int)) and not isinstance(native_id, bool):
+    def _receive_question(self, note: _Notification, turn: JsonResidentTurn[CodexRuntime]) -> None:
+        """Offer the owner a question Codex asks, or refuse one that is not this turn's."""
+        native_id = note.request_id
+        params = note.params
+        questions = question_choices(params.get("questions"), dialect="codex")
+        if (
+            isinstance(native_id, (str, int))
+            and not isinstance(native_id, bool)
+            and params.get("threadId") == self.runtime.session_id
+            and params.get("turnId") == turn.protocol_turn_id
+            and questions
+        ):
+
+            def respond(
+                answers: dict[str, list[str]],
+                reject: bool,
+                admission: Callable[[], bool] | None = None,
+            ) -> None:
+                # Codex's pinned protocol has no reject discriminator:
+                # an empty answers map is its skipped-question response.
                 self._write_json(
                     {
                         "id": native_id,
-                        "error": {
-                            "code": -32602,
-                            "message": "Invalid or stale user question request.",
+                        "result": {
+                            "answers": {}
+                            if reject
+                            else {key: {"answers": values} for key, values in answers.items()}
                         },
                     },
                     activation=turn,
+                    admission=admission,
                 )
-            return raw_notification
-        if method == "serverRequest/resolved" and params.get("threadId") == self.runtime.session_id:
-            native_id = params.get("requestId")
-            if isinstance(native_id, (str, int)) and not isinstance(native_id, bool):
-                turn.forget_question(json.dumps(native_id))
-            return raw_notification
-        if method == "item/agentMessage/delta" and params.get("itemId"):
-            if owner:
-                # A subagent's text is not the conversation's answer.
-                return HarnessEvent(LINE, raw_line=line)
-            # Batched rather than one stored notification per token.
-            piece = turn.preview.add(str(params["itemId"]), str(params.get("delta") or ""))
-            return (
-                HarnessEvent(RAW, piece, raw_line=line)
-                if piece
-                else HarnessEvent(LINE, raw_line=line)
-            )
-        if method == "item/completed" and item_type == "agentMessage":
-            preview = {"preview_id": str(item["id"])} if item.get("id") and not owner else {}
-            if preview:
-                turn.preview.finish(preview["preview_id"])
-            return HarnessEvent(
-                MESSAGE,
-                {"text": str(item.get("text") or ""), **identity, **preview, **owner},
-                raw_line=line,
-            )
-        if method == "item/completed" and item_type == "reasoning":
-            text = "\n".join(str(value) for value in item.get("summary") or [])
-            return HarnessEvent(
-                THINKING,
-                cut_by_runner({"text": text, **identity, **owner}, text=4000),
-                raw_line=line,
-            )
-        if method in {"item/started", "item/updated"} and item_type in {
-            "commandExecution",
-            "mcpToolCall",
-        }:
-            item_id = str(item.get("id") or "")
-            if (item_id and item_id in turn.reported_tools) or (
-                not item_id and method == "item/updated"
-            ):
-                return raw_notification
-            if item_id:
-                turn.reported_tools.add(item_id)
-            # An MCP call keeps the tool's own name, which a server may have
-            # called "task" or "list_agents"; the server it went to is what
-            # says it is not Codex's own delegation.
-            server = item.get("server") if item_type == "mcpToolCall" else None
-            return HarnessEvent(
-                TOOL_USE,
-                {
-                    "name": item.get("tool") or item_type,
-                    "id": item_id or None,
-                    "input": item.get("command") or item.get("arguments"),
-                    **({"mcp_server": server} if isinstance(server, str) and server else {}),
-                    **owner,
-                },
-                raw_line=line,
-            )
-        if method == "item/completed" and item_type in {"commandExecution", "mcpToolCall"}:
-            exit_code = item.get("exitCode")
-            return HarnessEvent(
-                TOOL_RESULT,
-                cut_by_runner(
-                    {
-                        "tool_use_id": item.get("id"),
-                        "is_error": (isinstance(exit_code, int) and exit_code != 0)
-                        or bool(item.get("error")),
-                        "content": codex_tool_output(item),
-                        "exit_code": exit_code,
-                        **owner,
-                    },
-                    content=4000,
+
+            turn.remember_question(
+                json.dumps(native_id),
+                questions,
+                respond,
+                respond_with_admission=lambda answers, reject, admission: respond(
+                    answers, reject, admission
                 ),
-                raw_line=line,
             )
-        if method in {"turn/diff/updated", "turn/diffUpdated"}:
-            return HarnessEvent(
-                DIFF,
-                cut_by_runner({"text": str(params.get("diff") or ""), **owner}, text=4000),
-                raw_line=line,
-            )
-        if method == "turn/completed":
-            # A subagent's turn ending is not this turn's result, so it stays a
-            # marked lifecycle record; its usage came in tokenUsage notifications.
-            completed = params.get("turn")
-            return HarnessEvent(
-                LIFECYCLE,
+        elif isinstance(native_id, (str, int)) and not isinstance(native_id, bool):
+            self._write_json(
                 {
-                    "phase": "result",
-                    "status": completed.get("status") if isinstance(completed, dict) else None,
-                    **owner,
+                    "id": native_id,
+                    "error": {
+                        "code": -32602,
+                        "message": "Invalid or stale user question request.",
+                    },
                 },
-                raw_line=line,
+                activation=turn,
             )
-        return raw_notification
+
+    def _forget_resolved_question(
+        self, note: _Notification, turn: JsonResidentTurn[CodexRuntime]
+    ) -> None:
+        """Drop the question Codex says is resolved, if it was this thread's."""
+        if note.params.get("threadId") != self.runtime.session_id:
+            return
+        native_id = note.params.get("requestId")
+        if isinstance(native_id, (str, int)) and not isinstance(native_id, bool):
+            turn.forget_question(json.dumps(native_id))
 
     def inject_input(
         self, turn: JsonResidentTurn[CodexRuntime], pending: PendingInput
