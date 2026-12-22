@@ -32,7 +32,7 @@ export function SampleBreakdown({
   );
   const { data, error, loading, stale } = useAdminRead(read, refreshKey, onDenied);
   return (
-    <div>
+    <div className="flex flex-col gap-4">
       {error && (
         <Notice error>
           {error}

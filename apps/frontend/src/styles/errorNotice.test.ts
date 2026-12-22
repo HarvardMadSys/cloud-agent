@@ -17,6 +17,8 @@ const ERROR_INK = /(?<![\w:-])text-(?:status-error|red-\d+)(?![\w/-])/;
 const OWN_LOOK = [
   // The sign-in pages' message is a box: it stands alone on the card.
   'components/features/auth/AccountFrame.tsx',
+  // `StatusLine` itself.
+  'components/ui/ErrorText.tsx',
 ];
 
 function sources(folder: string): string[] {
@@ -30,7 +32,7 @@ function sources(folder: string): string[] {
 /** The alerts that set the error ink on an element of their own. */
 function handMade(source: string): string[] {
   return (source.match(OPENING_TAG) ?? []).filter(
-    (tag) => tag.includes('role="alert"') && ERROR_INK.test(tag),
+    (tag) => /role=("alert"|\{[^{}]*'alert')/.test(tag) && ERROR_INK.test(tag),
   );
 }
 
@@ -50,6 +52,11 @@ describe('error messages', () => {
     expect(
       handMade(
         '<div\n  id={`${id}-error`}\n  role="alert"\n  className="bg-red-50 text-red-700"\n>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      handMade(
+        "<p role={bad ? 'alert' : 'status'} className={bad ? 'text-status-error' : 'text-muted'}>",
       ),
     ).toHaveLength(1);
     expect(handMade('<ErrorText role="alert" className="text-sm">')).toEqual([]);
