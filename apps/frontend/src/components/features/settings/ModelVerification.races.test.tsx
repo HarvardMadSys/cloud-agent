@@ -212,6 +212,21 @@ it('a verifying save cannot be submitted twice', async () => {
   expect(await screen.findByText('https://new.example/v1', { exact: true })).toBeVisible();
 });
 
+/** Chooses an action from the connection's More menu. */
+function chooseMore(item: string) {
+  fireEvent.click(screen.getByRole('button', { name: /^More actions for / }));
+  fireEvent.click(screen.getByRole('menuitem', { name: item }));
+}
+
+/** What the connection's More menu offers now; the menu is closed again. */
+function moreActions() {
+  const more = screen.getByRole('button', { name: /^More actions for / });
+  fireEvent.click(more);
+  const items = screen.getAllByRole('menuitem').map((item) => item.textContent);
+  fireEvent.click(more);
+  return items;
+}
+
 it.each(['edit-first', 'disable-first', 'same-batch'])(
   'overlapping edit and disable re-read the committed state (%s)',
   async (order) => {
@@ -225,7 +240,7 @@ it.each(['edit-first', 'disable-first', 'same-batch'])(
     mount();
     await screen.findByRole('article', { name: 'My provider' });
     editBaseUrl(edited.base_url);
-    fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
+    chooseMore('Disable');
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([disabled]));
     if (order === 'same-batch') {
@@ -247,8 +262,8 @@ it.each(['edit-first', 'disable-first', 'same-batch'])(
       });
     }
     await waitFor(() => expect(api.listModelConnections).toHaveBeenCalledTimes(2));
-    expect(await screen.findByRole('button', { name: 'Enable' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Disable' })).not.toBeInTheDocument();
+    expect(await screen.findByText('Disabled')).toBeVisible();
+    expect(moreActions()).toEqual(['Refresh reasoning levels', 'Enable', 'Delete']);
     expect(screen.getByText(edited.base_url, { exact: true })).toBeVisible();
   },
 );
@@ -264,7 +279,7 @@ it('a delayed list refresh cannot restore a connection deleted by a later action
   mount();
   await screen.findByRole('article', { name: 'My provider' });
   editBaseUrl('https://new.example/v1');
-  fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
+  chooseMore('Disable');
   fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
   vi.mocked(api.listModelConnections)
     .mockReturnValueOnce(refresh.promise)
@@ -297,13 +312,13 @@ it('saving an unchanged editor does not restore the snapshot from before a disab
   });
   mount();
   fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
+  chooseMore('Disable');
   fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
-  await screen.findByRole('button', { name: 'Enable' });
+  await screen.findByText('Disabled');
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(screen.queryByLabelText('API key')).not.toBeInTheDocument());
-  expect(screen.getByRole('button', { name: 'Enable' })).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Disable' })).not.toBeInTheDocument();
+  expect(screen.getByText('Disabled')).toBeVisible();
+  expect(moreActions()).toEqual(['Refresh reasoning levels', 'Enable', 'Delete']);
   expect(api.updateModelConnection).toHaveBeenCalledTimes(1);
 });
 
@@ -319,7 +334,7 @@ it('a delayed list refresh cannot discard a connection created after the read be
   mount();
   await screen.findByRole('article', { name: 'My provider' });
   editBaseUrl('https://new.example/v1');
-  fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
+  chooseMore('Disable');
   fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
   vi.mocked(api.listModelConnections)
     .mockReturnValueOnce(refresh.promise)

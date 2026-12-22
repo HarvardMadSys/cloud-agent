@@ -245,7 +245,7 @@ function RepositoryImage({
     return <img src={url} alt={alt} className="inline-block max-w-full rounded align-middle" />;
   }
   if (failed && !insideLink) return <DocumentLink href={src}>{label}</DocumentLink>;
-  return <span className="text-muted">{label}</span>;
+  return <span className="text-secondary">{label}</span>;
 }
 
 /**
@@ -285,7 +285,7 @@ const HEADING_CLASS = {
   h3: 'mb-3 mt-6 text-[1.2em] font-semibold leading-snug',
   h4: 'mb-2 mt-6 text-[1em] font-semibold leading-snug',
   h5: 'mb-2 mt-5 text-[0.9em] font-semibold',
-  h6: 'mb-2 mt-5 text-[0.85em] font-semibold text-muted',
+  h6: 'mb-2 mt-5 text-[0.85em] font-semibold text-secondary',
 } as const;
 
 function heading(Tag: keyof typeof HEADING_CLASS) {

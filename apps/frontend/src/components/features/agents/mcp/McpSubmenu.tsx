@@ -43,7 +43,7 @@ function NoServers() {
   const t = useT();
   return (
     <div className="flex flex-col items-center gap-3 px-2.5 py-5 text-center">
-      <p className="text-[13px] text-muted">{t('attach.mcpEmpty')}</p>
+      <p className="text-[13px] text-secondary">{t('attach.mcpEmpty')}</p>
       <Link
         href="/settings/plugins"
         className="ui-button ui-button-primary min-h-9 text-[13px] [@media(pointer:coarse)]:min-h-11"
@@ -164,7 +164,7 @@ export function McpSubmenu({
             <button
               type="button"
               onClick={onRetry}
-              className="mt-1.5 text-[12.5px] text-muted underline"
+              className="mt-1.5 text-[12.5px] text-secondary underline"
             >
               {t('attach.mcpRetry')}
             </button>
@@ -187,7 +187,7 @@ export function McpSubmenu({
                   </span>
                   <span
                     className={`block truncate text-[12px] ${
-                      choice.error ? 'text-status-warning' : 'text-muted'
+                      choice.error ? 'text-status-warning' : 'text-secondary'
                     }`}
                   >
                     {choice.busy
@@ -200,7 +200,7 @@ export function McpSubmenu({
                   {choice.error || choice.blocked ? (
                     <Link
                       href="/settings/plugins"
-                      className="ui-focus-ring block w-fit text-[12px] text-muted underline"
+                      className="ui-focus-ring block w-fit text-[12px] text-secondary underline"
                     >
                       {t('attach.mcpManage')}
                     </Link>

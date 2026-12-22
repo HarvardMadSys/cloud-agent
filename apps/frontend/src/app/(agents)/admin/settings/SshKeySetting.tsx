@@ -103,7 +103,7 @@ export default function SshKeySetting({
               ...keys.map((key) => ({ value: key.id, label: key.name })),
             ]}
           />
-          <span className="block text-xs text-gray-500 dark:text-gray-400">
+          <span className="block text-xs text-secondary">
             {keys.length
               ? 'Add or generate keys under Accounts & SSH keys below.'
               : 'Add or generate one under Accounts & SSH keys below, or let Server setup add one.'}

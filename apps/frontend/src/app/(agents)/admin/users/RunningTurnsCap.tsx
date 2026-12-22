@@ -110,7 +110,7 @@ function CapForm({
           />
         )}
       </div>
-      <p id={`${id}-hint`} className="text-xs text-muted">
+      <p id={`${id}-hint`} className="text-xs text-secondary">
         {mode === 'limited' && typed !== '' && limit === null
           ? t('adminAccounts.runningTurns.range', { max: MAX_LIMIT })
           : t('adminAccounts.runningTurns.hint')}

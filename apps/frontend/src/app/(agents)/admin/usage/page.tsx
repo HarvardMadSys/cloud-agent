@@ -332,11 +332,7 @@ function Dashboard({
 }) {
   const summary = usage.summary;
   if (summary.run_count === 0) {
-    return (
-      <p className="mt-10 text-sm text-gray-500 dark:text-gray-400">
-        No turns were created in this window.
-      </p>
-    );
+    return <p className="mt-10 text-sm text-secondary">No turns were created in this window.</p>;
   }
   const unfinished = notFinal(summary);
   const cost = usage.provided_cost;
@@ -351,7 +347,7 @@ function Dashboard({
       />
       {unfinished.clauses.length > 0 && (
         <p
-          className="mt-5 text-xs text-gray-500 dark:text-gray-400"
+          className="mt-5 text-xs text-secondary"
           title={[
             ...unfinished.detail,
             `Usage is read from a cache; the oldest read is from ${dateTime(summary.oldest_queried_at)}.`,
@@ -419,7 +415,7 @@ function DailyChart({ days, filters }: { days: AdminUsageDay[]; filters: AdminUs
               className={`rounded-md px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                 item.metric === metric
                   ? 'bg-white text-gray-900 shadow-sm dark:bg-gray-800 dark:text-gray-50'
-                  : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100'
+                  : 'text-secondary hover:text-foreground'
               }`}
             >
               {item.label}
@@ -524,7 +520,7 @@ function FilterChip({
 }) {
   return (
     <span className="inline-flex min-h-9 min-w-0 max-w-xs items-center gap-1.5 rounded-lg bg-surface-muted pl-3 pr-1 text-xs text-foreground">
-      <span className="text-gray-500 dark:text-gray-400">{label}</span>
+      <span className="text-secondary">{label}</span>
       <span className="min-w-0 truncate font-mono" title={value}>
         {value}
       </span>

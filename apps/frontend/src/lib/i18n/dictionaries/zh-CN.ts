@@ -37,6 +37,7 @@ import { contextRequestZhCN } from './contextRequest.zh-CN';
 import { commandExecutionsZhCN } from './commandExecutions.zh-CN';
 import { contextParityZhCN } from './contextParity.zh-CN';
 import { contextDashboardZhCN } from './contextDashboard.zh-CN';
+import { contextMeterZhCN } from './contextMeter.zh-CN';
 import { filesZhCN } from './files.zh-CN';
 import { contextZhCN } from './context.zh-CN';
 import { usageZhCN } from './usage.zh-CN';
@@ -113,6 +114,7 @@ export const zhCN: Record<TranslationKey, string> = {
   ...commandExecutionsZhCN,
   ...contextParityZhCN,
   ...contextDashboardZhCN,
+  ...contextMeterZhCN,
   ...filesZhCN,
   ...contextZhCN,
   ...usageZhCN,

@@ -26,7 +26,7 @@ export default function SetupPage() {
         Configure sign-in for this deployment. Use the administrator recovery token supplied when
         this service was deployed.
       </p>
-      <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+      <p className="mt-2 text-xs text-secondary">
         The token is kept only while this page is open. Reloading or locking setup clears access.
       </p>
       {token ? (

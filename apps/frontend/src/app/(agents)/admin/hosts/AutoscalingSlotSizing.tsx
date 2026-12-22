@@ -6,14 +6,14 @@ import { Section } from './autoscaling-ui';
 export default function AutoscalingSlotSizing({ policy }: { policy: CloudLabAutoscalingPolicy }) {
   return (
     <Section title="Automatic slot sizing">
-      <p className="text-sm text-muted">
+      <p className="text-sm text-secondary">
         Formula v{policy.slot_policy.formula_version}: slots = min(floor(
         {policy.slot_policy.cpu_reservation_fraction} × logical cores ÷{' '}
         {policy.slot_policy.cpu_per_slot}), floor((RAM GiB − {policy.slot_policy.memory_reserve_gib}
         ) ÷ {policy.slot_policy.memory_per_slot_gib}), {policy.slot_policy.max_slots}), with a
         minimum of {policy.slot_policy.min_slots}.
       </p>
-      <p className="text-xs text-muted">
+      <p className="text-xs text-secondary">
         The controller calculates the result from each fresh Host capacity report; the member list
         above shows desired and applied values.
       </p>

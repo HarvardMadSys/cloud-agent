@@ -2,9 +2,8 @@
 
 import { useT } from '@/components/providers';
 import Link from 'next/link';
-import type { ReactNode, RefObject } from 'react';
-import { ActivityIcon } from '../conversation/ActivityWindow';
-import { BoxesIcon, SubagentPaneToggle } from '../conversation/SubagentPane';
+import type { RefObject } from 'react';
+import { SubagentPaneToggle } from '../conversation/SubagentPane';
 import { ThreadActions } from '../conversation/ThreadActions';
 import { SharedWorkspaceBadge } from '../fork/ForkParent';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
@@ -16,20 +15,22 @@ import {
 import { isLiveRunState, type RunState } from '../runState';
 import type { AgentJob } from '../types';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import type { ActivityKind, ActivityPaneState } from './JobActivityPane';
+import type { ActivityPaneState } from './JobActivityPane';
 import type { SubagentPaneState } from './JobSubagentPane';
 import type { JobDetailPanels } from './useJobDetailPanels';
-import { shortcutAriaLabel, shortcutKeys } from '@/lib/keyboardShortcuts';
-import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
-import { Tooltip } from '@/components/ui/Tooltip';
-import { useChangeCount } from '../workspace/changeCount';
+import {
+  ActivityToggle,
+  ChangesSlot,
+  HeaderSlot,
+  StopSlot,
+  SubagentsSlot,
+  TodosSlot,
+  ViewTabs,
+  WorkspaceToggle,
+} from './HeaderControls';
+import { ContextMeter } from './ContextMeter';
 import { RunStatusPill } from './RunStatusPill';
-
-const VIEW_LABELS = {
-  chat: 'jobPage.view.chat',
-  trajectory: 'jobPage.view.trajectory',
-  context: 'jobPage.view.context',
-} as const;
+import { useHeaderRows } from './useHeaderRows';
 
 /**
  * Where a Fork, an Edit & rewind or a side chat was copied from, linking back
@@ -40,7 +41,7 @@ function ForkedFrom({ source }: { source: AgentJob['forkedFrom'] }) {
   if (!source) return null;
   return (
     <span
-      className="agent-conversation-fork min-w-0 truncate text-xs text-muted"
+      className="agent-conversation-fork min-w-0 truncate text-xs text-secondary"
       title={`${t('conversationPage.forkedFrom')} ${source.title}`}
     >
       {t('conversationPage.forkedFrom')}{' '}
@@ -100,16 +101,25 @@ export function JobDetailHeader({
   onStop: () => void;
 }) {
   const t = useT();
-  const apple = useApplePlatform();
   const isArchived = Boolean(job.archivedAt);
-  const isActive = isLiveRunState(run);
   const { tab, setTab, openWorkspace, workspaceOpen, toggleWorkspace, workspaceShortcut } = panels;
-  const workspaceLabel = t(workspaceOpen ? 'jobPage.closeWorkspace' : 'jobPage.openWorkspace');
-  const changes = useChangeCount(job.diffFiles.length);
+  // One row, the title beside the controls, where the header has the room
+  // (`useHeaderRows`, and `data-rows` in `globals.css`).
+  const { oneRow, headerRef, titleRef, probeRef } = useHeaderRows();
   return (
-    <header className="agent-conversation-header relative z-20 shrink-0 border-b border-border bg-surface px-3 sm:px-4">
+    <header
+      ref={headerRef}
+      data-rows={oneRow ? 'one' : 'two'}
+      className="agent-conversation-header relative z-20 shrink-0 border-b border-border bg-surface px-3 sm:px-4"
+    >
+      {/* As wide as the header and 1rem tall, for `useHeaderRows` to observe. */}
+      <span
+        ref={probeRef}
+        aria-hidden="true"
+        className="pointer-events-none invisible absolute inset-x-0 top-0 h-4"
+      />
       {isArchived ? (
-        <div className="flex items-center gap-2 pt-2 text-xs text-gray-500 dark:text-gray-400">
+        <div className="flex items-center gap-2 pt-2 text-xs text-secondary">
           <Link href="/archived" className="hover:underline">
             {t('sessionArchive.back')}
           </Link>
@@ -121,6 +131,7 @@ export function JobDetailHeader({
         <div className="agent-conversation-context flex min-w-0 items-center gap-2 py-1.5">
           <div className="agent-conversation-title flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
             <h1
+              ref={titleRef}
               title={title}
               className="max-w-full truncate text-sm font-semibold tracking-tight text-foreground"
             >
@@ -128,7 +139,7 @@ export function JobDetailHeader({
             </h1>
             {!isTemporaryWorkspace(job.repo) && (
               <span
-                className="agent-conversation-repo min-w-0 truncate text-xs text-muted"
+                className="agent-conversation-repo min-w-0 truncate text-xs text-secondary"
                 title={job.repo}
               >
                 {job.repo}
@@ -137,6 +148,7 @@ export function JobDetailHeader({
             <ForkedFrom source={job.forkedFrom} />
             <SharedWorkspaceBadge shared={Boolean(job.workspaceShared)} />
           </div>
+          <ContextMeter onOpen={() => setTab('context')} />
           <RunStatusPill job={job} run={run} />
           <ThreadActions
             key={job.threadId}
@@ -149,174 +161,54 @@ export function JobDetailHeader({
           />
         </div>
         <div className="agent-conversation-controls flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pb-1.5">
-          <nav
-            aria-label={t('jobPage.views')}
-            className="flex shrink-0 items-center gap-4 text-[13px]"
-          >
-            {(['chat', 'trajectory', 'context'] as const).map((view) => (
-              <button
-                key={view}
-                type="button"
-                onClick={() => setTab(view)}
-                aria-current={tab === view ? 'page' : undefined}
-                // Plain words, the open view marked by a rule under it: three
-                // boxed buttons read as controls, and these are places.
-                className={`ui-focus-ring relative min-h-9 rounded-sm capitalize transition-colors after:absolute after:inset-x-0 after:bottom-0.5 after:h-[1.5px] after:rounded-full after:transition-colors [@media(pointer:coarse)]:min-h-11 ${
-                  tab === view
-                    ? 'font-medium text-foreground after:bg-accent'
-                    : 'text-muted after:bg-transparent hover:text-foreground'
-                }`}
-              >
-                {t(VIEW_LABELS[view])}
-              </button>
-            ))}
-          </nav>
+          <ViewTabs tab={tab} setTab={setTab} />
+          {/* Every control keeps its place as the tab and the run change
+              (`HeaderControls`). */}
           <div className="ml-auto flex max-w-full flex-wrap items-center gap-1">
-            {tab === 'chat' ? (
-              <TranscriptPresentationControl value={presentation} onChange={onPresentationChange} />
-            ) : null}
-            <SubagentPaneToggle
-              count={subagentPane.count}
-              open={subagentPane.visible}
-              onToggle={subagentPane.toggle}
-            />
-            {activity.hasTodos ? (
+            {/* The to-dos' and subagents' toggles, which only Chat has, lead
+                the row: a narrow header keeps no place for them, and the
+                controls after them stay put when they come. */}
+            <TodosSlot shown={activity.hasTodos}>
               <ActivityToggle
                 kind="todos"
                 open={activity.shownKind === 'todos'}
                 onToggle={() => activity.toggleActivity('todos')}
                 toggleRef={activityToggleRef}
-                icon={<ActivityIcon />}
                 count={`${activity.todosDone}/${activity.todosTotal}`}
               />
-            ) : null}
-            {activity.hasSubagents ? (
-              <ActivityToggle
-                kind="subagents"
-                open={activity.shownKind === 'subagents'}
-                onToggle={() => activity.toggleActivity('subagents')}
-                icon={<BoxesIcon />}
-                count={String(activity.subagentCount)}
-              />
-            ) : null}
-            {job.diffFiles.length ? (
-              <Tooltip content={changes.title}>
-                <button
-                  type="button"
-                  onClick={() => openWorkspace('git')}
-                  className="ui-focus-ring hidden min-h-9 items-center rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-gray-600 dark:text-gray-400 transition-colors hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100 sm:inline-flex [@media(pointer:coarse)]:min-h-11"
-                >
-                  {t('jobPage.changes')}
-                  <span className="ml-1 rounded bg-gray-100 dark:bg-white/5 px-1.5 py-0.5 text-[12px]">
-                    {changes.label}
-                  </span>
-                </button>
-              </Tooltip>
-            ) : null}
-            {isActive ? (
-              // Secondary, with a square for its icon: filled, it competed with the
-              // message box's send button.
-              <button
-                type="button"
-                onClick={onStop}
-                disabled={stopping}
-                title={t('jobPage.stopTitle')}
-                className="ui-button ui-button-secondary min-h-9 rounded-lg px-3 py-1.5 text-[13px] [@media(pointer:coarse)]:min-h-11"
-              >
-                <span
-                  aria-hidden="true"
-                  className="h-2.5 w-2.5 shrink-0 rounded-[2px] bg-current"
+            </TodosSlot>
+            {/* In a wide window the subagents have a pane of their own beside
+                Chat, and elsewhere a list in the to-dos' window. */}
+            <SubagentsSlot shown={subagentPane.count > 0 || activity.hasSubagents}>
+              {panels.wideLayout ? (
+                <SubagentPaneToggle
+                  count={subagentPane.count}
+                  open={subagentPane.visible}
+                  onToggle={subagentPane.toggle}
                 />
-                {stopping ? t('jobPage.stopping') : t('jobPage.stop')}
-                {!stopping ? (
-                  <kbd
-                    aria-hidden="true"
-                    className="agent-conversation-shortcut rounded bg-surface-muted px-1 text-[10px] text-muted ring-1 ring-inset ring-border"
-                  >
-                    Esc
-                  </kbd>
-                ) : null}
-              </button>
-            ) : null}
-            <Tooltip
-              content={workspaceLabel}
-              shortcut={workspaceShortcut ? shortcutKeys(workspaceShortcut, apple) : undefined}
-            >
-              <button
-                type="button"
-                onClick={toggleWorkspace}
-                aria-label={workspaceLabel}
-                aria-expanded={workspaceOpen}
-                aria-controls="job-workspace-pane"
-                aria-keyshortcuts={shortcutAriaLabel(workspaceShortcut, apple)}
-                className={`ui-focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
-                  workspaceOpen
-                    ? 'bg-surface-hover text-foreground'
-                    : 'text-muted hover:bg-surface-hover hover:text-foreground'
-                }`}
-              >
-                <svg
-                  aria-hidden="true"
-                  className="h-4 w-4"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={1.8}
-                >
-                  <rect x="3.5" y="4" width="17" height="16" rx="2" />
-                  <path d="M14.5 4v16" />
-                </svg>
-              </button>
-            </Tooltip>
+              ) : (
+                <ActivityToggle
+                  kind="subagents"
+                  open={activity.shownKind === 'subagents'}
+                  onToggle={() => activity.toggleActivity('subagents')}
+                  count={String(activity.subagentCount)}
+                />
+              )}
+            </SubagentsSlot>
+            {/* Chat's own control. Its place stays on the other tabs. */}
+            <HeaderSlot shown={tab === 'chat'}>
+              <TranscriptPresentationControl value={presentation} onChange={onPresentationChange} />
+            </HeaderSlot>
+            <ChangesSlot count={job.diffFiles.length} onOpen={() => openWorkspace('git')} />
+            <StopSlot live={isLiveRunState(run)} stopping={stopping} onStop={onStop} />
+            <WorkspaceToggle
+              workspaceOpen={workspaceOpen}
+              toggleWorkspace={toggleWorkspace}
+              workspaceShortcut={workspaceShortcut}
+            />
           </div>
         </div>
       </div>
     </header>
-  );
-}
-
-/**
- * The way in to one of the shown turn's two lists, to-dos or subagents: its
- * mark and its count. Each list has its own, so the pane holds one at a time.
- */
-function ActivityToggle({
-  kind,
-  open,
-  onToggle,
-  toggleRef,
-  icon,
-  count,
-}: {
-  kind: ActivityKind;
-  open: boolean;
-  onToggle: () => void;
-  toggleRef?: RefObject<HTMLButtonElement>;
-  icon: ReactNode;
-  count: string;
-}) {
-  const t = useT();
-  const label = t(open ? 'jobPage.hideActivity' : 'jobPage.showActivity', {
-    name: t(`activityWindow.name.${kind}`),
-  });
-  return (
-    <Tooltip content={label}>
-      <button
-        ref={toggleRef}
-        type="button"
-        onClick={onToggle}
-        aria-label={label}
-        aria-expanded={open}
-        aria-controls="job-activity-window"
-        data-activity-toggle={kind}
-        className={`ui-focus-ring inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium tabular-nums transition-colors [@media(pointer:coarse)]:h-11 ${
-          open
-            ? 'bg-surface-hover text-foreground'
-            : 'text-muted hover:bg-surface-hover hover:text-foreground'
-        }`}
-      >
-        {icon}
-        {count}
-      </button>
-    </Tooltip>
   );
 }

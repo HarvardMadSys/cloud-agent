@@ -43,7 +43,7 @@ const FIELDS: ReviewField<ChameleonDefaults>[] = [
 ];
 
 const inputClass = 'ui-input min-h-11 w-full';
-const hintClass = 'block text-xs text-gray-500 dark:text-gray-400';
+const hintClass = 'block text-xs text-secondary';
 
 /**
  * Settings' defaults for new Chameleon servers and auto-scaling policies. A new
@@ -183,7 +183,7 @@ export default function ChameleonSettings({
           Chameleon defaults
         </h2>
       </CardHeading>
-      <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+      <p className="mt-1 text-sm text-secondary">
         Set up Chameleon once for every new Chameleon server: its node types, image, networks and
         SSH access. Add server uses these and does not ask for them again; only the initial duration
         can change per server. An auto-scaling policy takes these for the fields it leaves blank

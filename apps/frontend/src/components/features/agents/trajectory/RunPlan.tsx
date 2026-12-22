@@ -129,7 +129,7 @@ export function RunOutcomeCard({
       {message ? (
         <>
           <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className="text-muted">
+            <span className="text-secondary">
               {t(
                 message.final && outcome === 'completed'
                   ? 'trajectory.outcomeCard.finalMessage'
@@ -139,7 +139,7 @@ export function RunOutcomeCard({
             <button
               type="button"
               onClick={() => onSelectStep(message.step.key)}
-              className="ui-focus-ring shrink-0 rounded px-1.5 py-0.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100"
+              className="ui-focus-ring shrink-0 rounded px-1.5 py-0.5 text-secondary transition-colors hover:bg-gray-100 hover:text-foreground dark:hover:bg-white/10"
             >
               {t('trajectory.outcomeCard.openStep')}
             </button>

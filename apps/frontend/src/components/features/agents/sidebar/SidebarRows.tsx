@@ -288,7 +288,7 @@ export function TaskRow({
             <Highlight text={job.title} query={query} />
             <SessionReviewBadge review={review} className="block truncate text-[12px]" />
             {flat && (
-              <span className="mt-0.5 block truncate text-[12px] font-normal text-muted">
+              <span className="mt-0.5 block truncate text-[12px] font-normal text-secondary">
                 <Highlight text={projectTitle(job.repo, t)} query={query} />
                 {row.archived ? ` · ${t('sidebar.archived')}` : ''}
               </span>
@@ -391,7 +391,7 @@ export function ListStatus({
         </ErrorText>
       )}
       {!loading && !error && empty && (
-        <p className={`${indent} py-2 text-[12px] text-muted`}>
+        <p className={`${indent} py-2 text-[12px] text-secondary`}>
           {t(search ? 'sidebar.noMatches' : 'sidebar.noJobs')}
         </p>
       )}
@@ -399,7 +399,7 @@ export function ListStatus({
         <button
           disabled={loading}
           onClick={onMore}
-          className={`ui-focus-ring min-h-8 w-full rounded-lg ${indent} py-1.5 text-left text-[12px] text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50 [@media(pointer:coarse)]:min-h-11`}
+          className={`ui-focus-ring min-h-8 w-full rounded-lg ${indent} py-1.5 text-left text-[12px] text-secondary transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50 [@media(pointer:coarse)]:min-h-11`}
         >
           {t('sidebar.loadMore')}
         </button>

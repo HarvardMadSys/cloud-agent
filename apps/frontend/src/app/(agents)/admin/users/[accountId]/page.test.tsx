@@ -104,7 +104,6 @@ describe("an account's own page", () => {
     expect(await screen.findByText('Former Member')).toBeInTheDocument();
     expect(admin.getAccount).toHaveBeenCalledWith('01WITHDRAWN', expect.any(AbortSignal));
     expect(screen.getByText('former@example.test · 01WITHDRAWN')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Back to users' })).toHaveAttribute(
       'href',
       '/admin/users',

@@ -8,11 +8,10 @@ import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 export const ADMIN_PAGE = 'mx-auto w-full max-w-[1440px] px-4 py-4 sm:px-5 lg:px-6';
 
 /**
- * An admin page's name, and what it is for on one line. The admin sections
- * sit under this header on every page, so it keeps one height whatever a page
- * says: a description longer than its line is cut, and an (i) beside it opens
- * all of it. `details` is what a page says about itself beyond that line; the
- * (i) opens it too.
+ * An admin page's name, and what it is for on one line. The header keeps one
+ * height whatever a page says: a description longer than its line is cut, and
+ * an (i) beside it opens all of it. `details` is what a page says about itself
+ * beyond that line; the (i) opens it too.
  */
 export function AdminPageHeader({
   section,
@@ -26,15 +25,12 @@ export function AdminPageHeader({
   const { line, cut, lang } = useCut(description);
   return (
     <header>
-      <h1 lang="en" className="text-[12px] font-semibold uppercase tracking-[0.12em] text-accent">
-        Admin
-      </h1>
-      <p className="mt-0.5 truncate text-xl font-semibold tracking-[-0.015em] text-foreground">
+      <h1 className="text-[1.375rem] font-semibold leading-7 tracking-[-0.02em] text-foreground">
         {section}
-      </p>
+      </h1>
       {/* One line high, the (i) too: on a touch screen its larger target
           overhangs the line rather than making it taller. */}
-      <div className="mt-1 flex h-5 max-w-3xl items-center gap-1 text-[13px] leading-5 text-muted">
+      <div className="mt-1 flex h-5 max-w-3xl items-center gap-1 text-[13px] leading-5 text-secondary">
         <span ref={line} className="min-w-0 truncate">
           {description}
         </span>

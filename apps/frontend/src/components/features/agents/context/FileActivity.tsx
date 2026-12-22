@@ -306,7 +306,7 @@ export function FileActivity({
                 className={`ui-focus-ring whitespace-nowrap rounded px-1.5 py-0.5 text-[12px] ${
                   query.sort === sort
                     ? 'bg-surface font-medium text-foreground shadow-subtle'
-                    : 'text-muted hover:bg-surface-hover'
+                    : 'text-secondary hover:bg-surface-hover'
                 }`}
               >
                 {t(SORT_LABEL[sort])}
@@ -386,7 +386,7 @@ function FileList({
   const { t } = useLocale();
   if (error) {
     return (
-      <p className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2 text-xs text-muted">
+      <p className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2 text-xs text-secondary">
         {t('files.loadError')}
         <button
           type="button"
@@ -405,7 +405,7 @@ function FileList({
   }
   if (rows.length === 0) {
     return (
-      <p className="border-t border-border px-3 py-2 text-xs text-muted">
+      <p className="border-t border-border px-3 py-2 text-xs text-secondary">
         {query.q || query.filter !== 'all' ? t('files.noneMatching') : t('files.none')}
       </p>
     );
@@ -434,7 +434,7 @@ function FileList({
         <li className="sticky bottom-0 flex shrink-0 items-center justify-center gap-2 bg-surface-raised/95 px-2 py-1 backdrop-blur">
           {pagesError ? (
             <>
-              <span className="text-[12px] text-muted">{t('files.moreError')}</span>
+              <span className="text-[12px] text-secondary">{t('files.moreError')}</span>
               {/* A failed page must stay retryable: only the in-flight read
                   disables the control, never the failure it reported. */}
               <button

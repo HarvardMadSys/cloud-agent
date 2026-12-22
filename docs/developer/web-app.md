@@ -42,9 +42,10 @@ reconnection and every 30 seconds while visible.
 Each row starts with an icon for the conversation's state: a blue dot in a
 ring that pulses while it runs (and holds still under reduced motion), a clock
 while it is queued, a green check when its latest turn is done, an amber stop
-button (a square in a ring) when it was stopped, a red cross when it failed
-and a dash when it is idle. No state is drawn as a plain dot or square, which
-would read as the unread dot. The icon's label names the state and when the
+button (a square in a ring) when it was stopped, a red cross when it failed,
+an amber exclamation mark in a ring while its latest turn waits for its
+owner's sign-in, and a dash when it is idle. No state is drawn as a plain dot
+or square, which would read as the unread dot. The icon's label names the state and when the
 conversation last moved, such as "Stopped · 14h ago". It shows as a tooltip
 when a mouse rests on the icon, and screen readers read it as the row link's
 description (`ConversationStatusIcon.tsx`). The row of the conversation the
@@ -366,36 +367,116 @@ that has already answered is not used and the click reads again
 
 ### The header's controls
 
-The view tabs, **Activity**, **Changes**, **Stop** and the workspace toggle
-share one row, and the header keeps its height when **Changes** and **Stop**
-appear. The header is a size container (`conversation-header` in
-`globals.css`), so the sidebar and the workspace pane narrow it too. From
-900px it puts the title beside the controls on one line, and the repository
-name shortens before the title does. Below 42rem **Activity** shows only its
-icon, with its label as its accessible name and tooltip, and **Stop** drops
-its Esc hint, which its tooltip still gives. Where even those controls do not
-fit, as on a 320px phone or beside the open sidebar on a 768px screen, the
-controls still wrap onto a second row.
+The header has two rows: the title, the status pill and the task menu above,
+and the view tabs and the controls below. Where the header is wide enough it
+puts the title beside the controls on one row, which leaves the conversation
+more of a short window's height, and there the repository name shortens before
+the title does (`useHeaderRows.ts`). The header's own width decides, since the
+sidebar beside it can be from 180px to 520px wide. One row needs 72rem
+(1152px), which holds every control that can show at once, the status pill and
+a title of 12rem; a header in two rows takes one row from 74rem, so a header
+that only just fits does not flip as it is resized. While the sidebar moves,
+the header is judged at the width it will have once the sidebar stops: it takes
+two rows as soon as an opening sidebar would leave the row too little room, and
+one row only once a closing sidebar has gone, so the rows never change while
+the sidebar moves. A font that draws the controls wider than these widths allow
+for would cut the title short, so a title left less than 10rem in one row sends
+the header to two rows, and it takes one again only where the title has its
+10rem. The header judges its rows again when fonts finish loading or the root
+font size changes. The outline shown while a task loads has the rows its header
+will have. The view tabs are plain words; the current one is drawn in the
+foreground's ink with a rule under it. All three have one weight, so a tab
+keeps its width when it becomes current. With forced colours (Windows High
+Contrast), which drop the rule's fill, the rule is drawn in the system's
+highlight colour.
+
+The controls after the view tabs are the to-dos and subagent toggles, the
+activity control, **Changes**, **Stop** and the workspace toggle, and each
+keeps its place when the tab or the run changes (`HeaderControls.tsx`). The
+activity control, which only Chat has, shows only its icon, with **Activity:**
+and the level as its accessible name and tooltip, and keeps its place on the
+other tabs. The to-dos toggle and the subagent toggle, which opens the subagent
+pane from 1024px and the to-dos window's list of subagents below, show on Chat
+once the turn has to-dos or subagents, each with its count, in places as wide
+as counts of two digits. **Changes** keeps its place before the turn has
+changed a file, as wide as a rounded count of thousands, and **Stop** keeps its
+place while no run is live, as wide as the wider of **Stop** and
+**Stopping…**. A control that comes or goes fades in or out over 160 ms. A
+hidden control is inert. When the control that has focus goes, focus moves to
+the next control in the header that shows, not to the page. While the run
+stops, **Stop** is marked unavailable rather than disabled, so it keeps focus,
+and a press or Esc does nothing more. The header is a size container
+(`conversation-header` in `globals.css`), so the sidebar beside it narrows it
+too. Below 42rem **Stop** drops its Esc hint, which its tooltip still gives;
+there Stop's place keeps the width of **Stop** alone, and Changes' place the
+width of a count of hundreds. A narrow header keeps no place for a control that
+is not shown. Below 42rem the to-dos and subagent toggles take no room before
+the turn has to-dos or subagents; they lead the row, so the controls after them
+stay put when they come. Below 34rem, as beside the open sidebar on a 768px
+screen, **Changes** takes no room before the turn has changed a file, and below
+22.5rem, as on a 320px phone, neither do the activity control on another tab
+nor **Stop** between runs. Where the controls that show do not fit, they wrap
+onto a second row.
 
 The title row ends with one status pill for the shown turn's run
 (`RunStatusPill.tsx`). It reads **Queued**, **Setting up**, **Starting agent**,
-**Awaiting reply**, **Thinking**, **Running tool**, **Finishing**, **Stopping**, **Done**, **Stopped** or
-**Failed**, followed by the run's time: from the message being sent while it
-is queued, from its start while it runs, and from its start to its end once
-it has ended. Its dot has the colour of the sidebar row's icon (blue while
-the run is under way, green when done, amber when stopped, red when failed,
-grey while queued or stopping; `stateTones.ts`) and pulses while the run is
-live, except under reduced motion. Below 900px, where the title can wrap,
-the pill keeps one width whatever it says, so the title does not move as the
-run goes from one state to the next. Below 42rem it shows the time while the run is live and the state
-once it has ended, and the rest is its tooltip and accessible text. The pill,
+**Awaiting reply**, **Thinking**, **Running tool**, **Finishing**, **Stopping**, **Done**, **Stopped**,
+**Waiting for sign-in** or **Failed**, followed by the run's time: from the
+message being sent while it is queued, from its start while it runs, and from
+its start to its end once it has ended. A turn that ended because its agent
+was not signed in to its owner's own plan reads **Waiting for sign-in** while
+it is still the conversation's latest turn, as its sidebar row does: signing
+in is the owner's next step, and the turn's card offers it. Its dot has the
+colour of the sidebar row's icon (blue while the run is under way, green when
+done, amber when stopped or waiting for a sign-in, red when failed, grey while
+queued or stopping; `stateTones.ts`) and pulses while the run is
+live, except under reduced motion. The pill keeps one width whatever it says,
+12rem, so the title does not move as the run goes from one state to the next.
+Below 42rem it shows the time while the run is live and the state once it has
+ended, and the rest is its tooltip and accessible text. In English
+**Waiting for sign-in** is the one state wider than the pill: with a time of
+hours, and below 42rem. The pill grows for it once, as the run ends. The pill,
 the status line in the transcript and the message box, and the sidebar row's
-icon all read one state, derived from the turn's row and its records
-(`runState.ts`). The run is **Finishing** from the agent CLI's closing
-`result` record until the job ends, while the platform saves the workspace.
-**Stop** is a secondary button with a square for its icon, so it does not
-compete with the message box's send button, and it stays until the run has
-ended.
+icon all read one state, derived from the turn's row and its records (`runState.ts`). The run
+is **Finishing** from the agent CLI's closing `result` record until the job
+ends, while the platform saves the workspace. **Stop** is a secondary button
+with a square for its icon, so it does not compete with the message box's send
+button, and it stays until the run has ended.
+
+Left of the pill, the context meter shows the input size of the main agent's
+latest finished request, such as `38.8k / 200k · 19%`, and opens the Context
+tab (`ContextMeter.tsx`). The window and the share show only when the agent
+reported a window. Claude Code reports its windows when a turn ends, so until
+then a run takes the window last reported in the conversation by a run of the
+same agent on the same model, and the tooltip says that an earlier run
+reported it. A window is never carried across a change of agent or model, or
+from a run whose model is unknown, so a task's first run has a size alone
+until it ends. OpenCode and Kilo report no window. From 70% of the window the
+meter is amber and says **High**, and from 90% it is red and says **Nearly
+full**. After the agent has compacted the conversation it keeps the size
+without the warning, and its tooltip says so, until the next request finishes.
+Its name and tooltip say that it is the latest request and not what the window
+holds now, which no agent reports. The meter keeps one width, also while
+nothing is recorded. Below 42rem it shows the size and the share, with a
+triangle in place of **High** and a filled octagon in place of **Nearly
+full**, and the rest is in its name. Below 22.5rem, as on a 320px phone, the
+header has no meter, so the title stays readable.
+
+Where the header is one row, the meter shows what fits in the room the controls
+leave beside a title of 10rem, so it never sends the header to two rows. With
+42.5rem of that room it shows everything. From 36rem it shows the size, the
+share and the mark, and from 32.5rem the share and the mark alone, or the size
+when no window was reported. A header that takes one row leaves at least that.
+Below 32.5rem, as in one that keeps its one row while it is narrowed to 72rem,
+there is no meter.
+
+The meter reads the usage records in the events the page already holds and
+streams (`latestRequest.ts`), so it follows the run with no request of its
+own. It stays empty until the whole history has been read once, also when a
+read of it failed part-way. It does not read the Context tab's endpoint, which
+derives a running attempt's profile again on every read. The two follow the
+same rules for each agent, so a change to `context_profile.py`'s reading of
+usage also belongs in `latestRequest.ts`.
 
 ### The width of Chat
 
@@ -464,6 +545,23 @@ The message box starts at one line, grows to eight and then scrolls. Its
 popovers (the **+** menu, **Prompt options**, the model and the reasoning
 level) follow the new-task composer's rule. This composer rests at the bottom
 of the window with no room under it, so they open above it.
+
+Between the message box and that row, one line of chips names what is selected
+for the message besides its text (`ContextBar.tsx`). In a new task these are
+the MCP servers, SSH servers and plugins turned on, a goal typed with `/goal`,
+an environment other than the project's default, and the skills. In a
+follow-up they are the MCP servers, the SSH servers and the skills. The page
+reads a conversation's SSH servers when the **+** menu opens, so their chips
+come after that. A follow-up's `/goal` sets the goal and sends nothing else,
+so its line has the goal alone. The line shows only once something differs
+from a default message: a follow-up with the last turn's skills and no server
+has none. A server's chip turns it off, and the others open the dialog where
+they are chosen, which gives focus back to the message box. Files keep their
+own chips above the text. The line never wraps; it scrolls sideways. It gives
+no token total, because nothing has measured the message before it is sent. A
+follow-up's line ends with the size of the tool schemas in the latest
+request's run, when the request meter measured them. Its tooltip says that the
+size is estimated.
 
 On the Trajectory and Context tabs the composer is one line high, with no
 controls, until it is used. Focus, a draft, an attachment or open prompt options keep it
@@ -1008,10 +1106,11 @@ a task with no workspace offers neither on any message. For the turn on
 screen, the task menu's Fork says why.
 
 A fork's header has a **Shared workspace** badge, whose tooltip names the task
-it came from; from 900px the badge shows only its icon. A fork copies its
-source's turns but not their events, so its Trajectory reads them from the
-tasks that ran them: `GET /v1/agent/jobs/{job_id}/thread/events` for the turn
-it was forked from (`fork_anchor_job_id`), then up a chain of forks, at most
+it came from; in a header of one row the badge shows only its icon. A
+fork copies its source's turns but not their events, so its Trajectory reads
+them from the tasks that ran them:
+`GET /v1/agent/jobs/{job_id}/thread/events` for the turn it was forked from
+(`fork_anchor_job_id`), then up a chain of forks, at most
 four tasks. The inherited steps come first, faded, above a divider that says
 **Forked from “title” at turn N** and links to that task. If an earlier task in
 the chain cannot be read, or the chain is longer than four tasks, the divider
@@ -1374,7 +1473,13 @@ the Git, Terminal, Files and Environment tabs show icons instead of words, so
 no tab is cut off at the edge of the bar. Screen readers still read each tab's
 name, and with a mouse it shows in a tooltip. Touch screens show no tooltips,
 so on a phone held upright, where the pane is that narrow, these tabs show only
-their icons.
+their icons. The current tab is marked by its underline alone, and every tab
+has one weight, so no tab changes width when it is picked. With forced colours
+the current tab's underline is in the system's highlight colour, and the other
+tabs show none. The tabs inside the views, such as Git's **preview** and
+**diff** and Files' **All files** and **Changes**, mark the current one with a
+fill, which forced colours drop, so there the current one is outlined in the
+highlight colour, except while it has focus and its focus ring shows.
 
 From 1024px wide the workspace is a column beside the conversation. On a
 narrower screen it opens as a sheet over the page, at the pane's default width

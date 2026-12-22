@@ -108,7 +108,7 @@ export function NewVersionNotice() {
       <button
         type="button"
         onClick={() => setClosed(true)}
-        className="ui-focus-ring rounded-md px-1.5 py-0.5 text-muted hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+        className="ui-focus-ring rounded-md px-1.5 py-0.5 text-secondary hover:text-foreground [@media(pointer:coarse)]:min-h-11"
       >
         {t('deployment.notNow')}
       </button>

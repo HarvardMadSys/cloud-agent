@@ -5,6 +5,7 @@ import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { UserMessage } from '../conversation/MessageBubbles';
 import type { TaskOpening } from '../taskOpening';
 import { CHAT_COLUMN_MAX_WIDTH, CHAT_PROSE_MEASURE } from './TranscriptOverlays';
+import { useHeaderRows } from './useHeaderRows';
 
 const BONE = 'rounded-md bg-surface-hover motion-safe:animate-pulse';
 
@@ -21,18 +22,30 @@ const BONE = 'rounded-md bg-surface-hover motion-safe:animate-pulse';
 export function TaskOpeningView({ opening }: { opening: TaskOpening | null }) {
   const t = useT();
   const repo = opening?.repo;
+  // The rows the task's header will have at this width (`JobDetailHeader`).
+  const { oneRow, headerRef, titleRef, probeRef } = useHeaderRows();
   return (
     <section
       aria-busy="true"
       data-task-opening=""
       className="flex h-full min-h-0 flex-col bg-surface"
     >
-      <header className="agent-conversation-header relative z-20 shrink-0 border-b border-border bg-surface px-3 sm:px-4">
+      <header
+        ref={headerRef}
+        data-rows={oneRow ? 'one' : 'two'}
+        className="agent-conversation-header relative z-20 shrink-0 border-b border-border bg-surface px-3 sm:px-4"
+      >
+        <span
+          ref={probeRef}
+          aria-hidden="true"
+          className="pointer-events-none invisible absolute inset-x-0 top-0 h-4"
+        />
         <div className="agent-conversation-toolbar flex flex-col">
           <div className="agent-conversation-context flex min-w-0 items-center gap-2 py-1.5">
             <div className="agent-conversation-title flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
               {opening ? (
                 <h1
+                  ref={titleRef}
                   title={opening.title}
                   className="max-w-full truncate text-sm font-semibold tracking-tight text-foreground"
                 >
@@ -42,7 +55,7 @@ export function TaskOpeningView({ opening }: { opening: TaskOpening | null }) {
                 <span aria-hidden="true" className={`h-4 w-48 max-w-full ${BONE}`} />
               )}
               {repo && !isTemporaryWorkspace(repo) ? (
-                <span className="agent-conversation-repo min-w-0 truncate text-xs text-muted">
+                <span className="agent-conversation-repo min-w-0 truncate text-xs text-secondary">
                   {repo}
                 </span>
               ) : null}

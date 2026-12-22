@@ -8,6 +8,7 @@ import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { accountSignInUrl } from '@/lib/auth/signin';
 
 import { AdminNavigation, adminSectionAt } from './AdminNavigation';
+import { AdminSectionLinks } from '@/components/features/admin/AdminSectionLinks';
 import { ADMIN_PAGE, AdminPageHeader } from './AdminPageHeader';
 import { CARD } from './shared';
 
@@ -114,7 +115,7 @@ function Unreachable({ status, retry }: { status: number | null | undefined; ret
   return (
     <>
       <h2 className="text-base font-semibold text-foreground">Cannot reach the Agent service</h2>
-      <p role="alert" className="mt-1.5 text-sm leading-6 text-muted">
+      <p role="alert" className="mt-1.5 text-sm leading-6 text-secondary">
         {`The console asked the service to confirm your admin access, and the request ${answer(status)}.`}{' '}
         This is a problem with the service. You do not need to sign in again.
       </p>
@@ -159,11 +160,11 @@ function Refused({
   return (
     <>
       <h2 className="text-base font-semibold text-foreground">Session not accepted</h2>
-      <p role="alert" className="mt-1.5 text-sm leading-6 text-muted">
+      <p role="alert" className="mt-1.5 text-sm leading-6 text-secondary">
         The Agent service refused this browser&apos;s session (HTTP {status}), so the console cannot
         confirm your admin access. Sign in again to continue.
       </p>
-      <p role="status" className="mt-0.5 min-h-5 text-xs text-muted">
+      <p role="status" className="mt-0.5 min-h-5 text-xs text-secondary">
         {retry.checking ? 'Trying again now…' : null}
       </p>
       <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -205,6 +206,12 @@ export function AdminSessionOutage() {
           current={section?.key ?? 'notFound'}
           setupNotice={false}
           queueNotice={false}
+        />
+        {/* The shell and its sidebar are not shown with this notice. */}
+        <AdminSectionLinks
+          current={section?.key ?? null}
+          layout="row"
+          className="-mx-3 mt-4 border-b border-border pb-3"
         />
         <div className={`${CARD} mt-6 max-w-2xl p-5`}>
           {refused ? (

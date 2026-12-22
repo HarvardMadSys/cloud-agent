@@ -25,8 +25,7 @@ function renderSettings() {
   );
 }
 
-const setting = () =>
-  screen.getByRole('checkbox', { name: 'Fold the task list when a run starts' });
+const setting = () => screen.getByRole('switch', { name: 'Fold the task list when a run starts' });
 
 beforeEach(() => {
   localStorage.clear();
@@ -83,9 +82,7 @@ describe('task list settings', () => {
   it('is in Chinese for a Chinese reader', async () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     renderSettings();
-    expect(
-      await screen.findByRole('checkbox', { name: '运行开始时收起任务列表' }),
-    ).not.toBeChecked();
+    expect(await screen.findByRole('switch', { name: '运行开始时收起任务列表' })).not.toBeChecked();
     expect(screen.getByRole('region', { name: '任务列表' })).toBeInTheDocument();
   });
 });

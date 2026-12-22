@@ -71,7 +71,7 @@ function Check({ row }: { row: CheckRow }) {
       <span className="col-start-1 row-start-1 font-medium text-foreground sm:col-start-2">
         {row.title}
       </span>
-      <p className="col-span-2 text-muted sm:col-span-1 sm:col-start-3 sm:row-start-1">
+      <p className="col-span-2 text-secondary sm:col-span-1 sm:col-start-3 sm:row-start-1">
         {row.line}
       </p>
       {/* One link per fix; a row failing for two reasons stacks both. */}

@@ -505,7 +505,7 @@ describe('UsageSettings: one range for History and Context insights', () => {
     );
   });
 
-  it('has exactly one range control, offering today, 7 days, 30 days and all time, above both sections and below the live containers', async () => {
+  it('has exactly one range control, offering today, 7 days, 30 days and all time, beside the History label, below the live containers and above the insights', async () => {
     section();
     await screen.findByRole('link', { name: 'Long refactor' });
     const controls = screen.getAllByRole('combobox', { name: 'Range' });
@@ -515,19 +515,25 @@ describe('UsageSettings: one range for History and Context insights', () => {
     const group = screen.getByRole('group', { name: 'Range for History and Context insights' });
     expect(group).toContainElement(control);
     expect(group).toHaveAccessibleDescription(
-      'Containers above are live and not limited to this range.',
+      'This range also applies to Context insights below. Containers above are live and not limited to it.',
     );
     const containers = screen.getByRole('region', { name: 'Containers' });
     const history = screen.getByRole('region', { name: 'History' });
     const insightsCard = screen.getByRole('region', { name: 'Context insights' });
-    for (const card of [containers, history, insightsCard]) {
+    // The control sits in History, the first section it applies to, and the
+    // section says under its label that the insights read it too.
+    expect(history).toContainElement(group);
+    expect(
+      within(history).getByText(/This range also applies to Context insights below/),
+    ).toBeInTheDocument();
+    for (const card of [containers, insightsCard]) {
       expect(card).not.toContainElement(control);
     }
-    // Containers, then the control, then the two sections it applies to.
+    // Containers, then the control, then what History and the insights show.
     const follows = (a: Element, b: Element) =>
       Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     expect(follows(containers, group)).toBe(true);
-    expect(follows(group, history)).toBe(true);
+    expect(follows(group, within(history).getByRole('table', { name: 'By model' }))).toBe(true);
     expect(follows(history, insightsCard)).toBe(true);
     // Sorting stays the insights' own.
     expect(within(insightsCard).getByRole('combobox', { name: 'Sort by' })).toBeInTheDocument();

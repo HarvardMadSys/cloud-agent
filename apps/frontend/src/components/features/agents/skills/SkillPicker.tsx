@@ -80,10 +80,7 @@ export function SkillSelectionDialog({
       returnFocus={returnFocus}
       footer={
         <>
-          <Link
-            href="/settings/plugins"
-            className="mr-auto text-sm text-gray-500 underline dark:text-gray-400"
-          >
+          <Link href="/settings/plugins" className="mr-auto text-sm text-secondary underline">
             {t('skills.manage')}
           </Link>
           <button type="button" onClick={onClose} className={SKILL_BUTTON}>
@@ -127,9 +124,7 @@ export function SkillSelectionDialog({
                   {skill.name}
                 </span>
                 {!available.has(skill.id) ? (
-                  <span className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400">
-                    {t('skills.removed')}
-                  </span>
+                  <span className="mt-0.5 block text-xs text-secondary">{t('skills.removed')}</span>
                 ) : null}
               </div>
               <SkillSwitch
@@ -147,13 +142,13 @@ export function SkillSelectionDialog({
             </div>
           ))}
           {!skills.length && !missing.length ? (
-            <p className="py-5 text-sm text-gray-500 dark:text-gray-400">{t('skills.empty')}</p>
+            <p className="py-5 text-sm text-secondary">{t('skills.empty')}</p>
           ) : null}
         </div>
       )}
       {tooMany ? <SkillErrorMessage message={t('skills.atMost', { limit: maxSelected })} /> : null}
       {oversized ? <SkillErrorMessage message={t('skills.oversized')} /> : null}
-      <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">{t('skills.appliesNext')}</p>
+      <p className="mt-3 text-xs text-secondary">{t('skills.appliesNext')}</p>
     </SkillDialog>
   );
 }

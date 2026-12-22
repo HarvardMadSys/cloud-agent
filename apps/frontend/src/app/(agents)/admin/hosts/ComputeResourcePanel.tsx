@@ -105,7 +105,7 @@ export default function ComputeResourcePanel({
     <div className="space-y-6">
       {(section === 'all' || section === 'lease') && (
         <div className="rounded-xl bg-gray-50 p-4 dark:bg-white/5">
-          <p className="text-xs text-gray-500 dark:text-gray-400">
+          <p className="text-xs text-secondary">
             {allocation.provider_id === 'existing_ssh' ? 'Lease' : 'Confirmed expiry'}
           </p>
           <p className="mt-1 text-xl font-semibold tracking-tight">
@@ -134,13 +134,13 @@ export default function ComputeResourcePanel({
           )}
           <dl className="divide-y divide-gray-100 rounded-xl border border-gray-200 text-sm dark:divide-white/10 dark:border-white/10">
             <div className="flex justify-between gap-4 px-4 py-3">
-              <dt className="shrink-0 text-gray-500 dark:text-gray-400">Resource ID</dt>
+              <dt className="shrink-0 text-secondary">Resource ID</dt>
               <dd className="break-all text-right">
                 {allocation.external_id ?? 'Pending acquisition'}
               </dd>
             </div>
             <div className="flex justify-between gap-4 px-4 py-3">
-              <dt className="shrink-0 text-gray-500 dark:text-gray-400">Status</dt>
+              <dt className="shrink-0 text-secondary">Status</dt>
               <dd className="text-right">
                 {allocation.state === 'absent'
                   ? neverCreated(allocation)
@@ -151,13 +151,13 @@ export default function ComputeResourcePanel({
             </div>
             {allocation.sandbox_storage_path && (
               <div className="flex justify-between gap-4 px-4 py-3">
-                <dt className="shrink-0 text-gray-500 dark:text-gray-400">Sandbox storage path</dt>
+                <dt className="shrink-0 text-secondary">Sandbox storage path</dt>
                 <dd className="break-all text-right">{allocation.sandbox_storage_path}</dd>
               </div>
             )}
             {allocation.nodes.map((node) => (
               <div key={node.id} className="flex flex-wrap justify-between gap-2 px-4 py-3">
-                <dt className="text-gray-500 dark:text-gray-400">
+                <dt className="text-secondary">
                   {allocation.nodes.length > 1 ? node.name : 'Host'}
                 </dt>
                 <dd className="min-w-0 break-all text-right">
@@ -170,21 +170,21 @@ export default function ComputeResourcePanel({
                   ) : (
                     node.name
                   )}
-                  <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+                  <span className="mt-1 block text-xs text-secondary">
                     {node.hosts.join(', ') || 'Awaiting agent'}
                   </span>
                 </dd>
               </div>
             ))}
             <div className="flex justify-between gap-4 px-4 py-3">
-              <dt className="shrink-0 text-gray-500 dark:text-gray-400">Last observed</dt>
+              <dt className="shrink-0 text-secondary">Last observed</dt>
               <dd className="text-right">
                 <Time value={allocation.observed_at} fallback="Not observed" />
               </dd>
             </div>
           </dl>
           {allocation.check_interval_seconds != null && (
-            <p className="text-xs text-gray-500 dark:text-gray-400">
+            <p className="text-xs text-secondary">
               Periodic provider checks: about {everyInterval(allocation.check_interval_seconds)}.
               Pending operations can delay a check.
             </p>
@@ -329,7 +329,7 @@ export default function ComputeResourcePanel({
             </div>
           )}
           {policy.rotation_enabled && (
-            <p className="text-xs text-gray-500 dark:text-gray-400">
+            <p className="text-xs text-secondary">
               Renewal is tried first. Sessions and sandboxes move together if a replacement is
               needed. New work queues while running turns finish and the server moves.
             </p>
@@ -378,7 +378,7 @@ export default function ComputeResourcePanel({
                 />
               </Field>
             </div>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
+            <p className="text-xs text-secondary">
               Renewal starts before sandbox admission closes. The extension horizon must exceed the
               renewal lead time.
             </p>
@@ -570,7 +570,7 @@ function RotationSummary({ rotation }: { rotation: ComputeRotation }) {
   const { last } = rotation;
   if (!rotation.enabled && !last) return null;
   return (
-    <div className="mt-3 space-y-1 text-sm text-gray-500 dark:text-gray-400">
+    <div className="mt-3 space-y-1 text-sm text-secondary">
       {rotation.enabled && rotation.decide_at && (
         <p>
           Renewed or moved to a new node from <Time value={rotation.decide_at} />

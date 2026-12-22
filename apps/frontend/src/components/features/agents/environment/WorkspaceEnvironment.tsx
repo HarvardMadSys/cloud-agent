@@ -64,21 +64,21 @@ function VariableList({
 }) {
   const t = useT();
   if (!variables.length)
-    return <p className="text-xs text-muted">{t('environment.noVariables')}</p>;
+    return <p className="text-xs text-secondary">{t('environment.noVariables')}</p>;
   return (
     <ul className="divide-y divide-border rounded-lg border border-border text-xs">
       {variables.map((v) => (
         <li key={v.name} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-1.5">
           <code className="min-w-0 truncate text-foreground">{v.name}</code>
-          <span className="min-w-0 flex-1 truncate font-mono text-muted">
+          <span className="min-w-0 flex-1 truncate font-mono text-secondary">
             {v.secret ? '••••••' : v.value}
           </span>
           {v.phase !== 'both' ? (
-            <span className="text-muted">
+            <span className="text-secondary">
               {t(v.phase === 'setup' ? 'environment.setupOnly' : 'environment.runtimeOnly')}
             </span>
           ) : null}
-          <span className="text-muted">{sourceLabel(v.source)}</span>
+          <span className="text-secondary">{sourceLabel(v.source)}</span>
         </li>
       ))}
     </ul>
@@ -327,7 +327,7 @@ export function WorkspaceEnvironment({
               {name}
             </h2>
             {bound.environment_id ? (
-              <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+              <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-secondary">
                 {t('environment.versionLabel', { revision: bound.revision ?? 0 })}
                 {bound.team ? <TeamBadge name={bound.team.name} /> : null}
               </p>
@@ -336,7 +336,7 @@ export function WorkspaceEnvironment({
           <Badge tone={STATUS[state].tone}>{t(STATUS[state].key)}</Badge>
         </div>
         {state === 'pending' ? (
-          <p className="text-xs text-muted">{t('environment.pendingHint')}</p>
+          <p className="text-xs text-secondary">{t('environment.pendingHint')}</p>
         ) : null}
         <EnvironmentSteps steps={bound.steps} />
         {failed ? (
@@ -379,7 +379,7 @@ export function WorkspaceEnvironment({
               ) : null}
             </div>
             {failed.phase === 'start' ? (
-              <p className="text-xs text-muted">
+              <p className="text-xs text-secondary">
                 {t(skipArmed ? 'environment.skipArmed' : 'environment.skipHint')}
               </p>
             ) : null}
@@ -388,7 +388,7 @@ export function WorkspaceEnvironment({
       </div>
 
       {bound.environment_archived ? (
-        <p className="rounded-lg border border-border bg-surface-muted p-3 text-xs text-muted">
+        <p className="rounded-lg border border-border bg-surface-muted p-3 text-xs text-secondary">
           {t('environment.archived')}
         </p>
       ) : bound.has_new_version ? (
@@ -479,7 +479,7 @@ export function WorkspaceEnvironment({
                       {t('environment.openOutput')}
                     </button>
                   </div>
-                  <code className="block truncate font-mono text-xs text-muted">
+                  <code className="block truncate font-mono text-xs text-secondary">
                     {action.command}
                   </code>
                   {run?.output ? (
@@ -504,13 +504,15 @@ export function WorkspaceEnvironment({
         <div className="space-y-4 border-t border-border p-3">
           <div className="space-y-2">
             {bound.runtime_variables ? (
-              <h3 className="text-xs font-medium text-muted">{t('environment.baseVariables')}</h3>
+              <h3 className="text-xs font-medium text-secondary">
+                {t('environment.baseVariables')}
+              </h3>
             ) : null}
             <VariableList variables={bound.variables} sourceLabel={sourceLabel} />
           </div>
           {bound.runtime_variables ? (
             <div className="space-y-2">
-              <h3 className="text-xs font-medium text-muted">
+              <h3 className="text-xs font-medium text-secondary">
                 {t('environment.runtimeVariables')}
               </h3>
               <VariableList variables={bound.runtime_variables} sourceLabel={sourceLabel} />
@@ -524,7 +526,7 @@ export function WorkspaceEnvironment({
           ).map(([key, label]) =>
             bound[key] ? (
               <div key={key}>
-                <p className="mb-1 text-xs text-muted">{t(label)}</p>
+                <p className="mb-1 text-xs text-secondary">{t(label)}</p>
                 <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-surface-muted p-2 font-mono text-xs">
                   {bound[key]}
                 </pre>
@@ -546,7 +548,7 @@ export function WorkspaceEnvironment({
               >
                 {t('environment.refreshRuntime')}
               </button>
-              <p className="text-xs text-muted">{t('environment.runtimeHint')}</p>
+              <p className="text-xs text-secondary">{t('environment.runtimeHint')}</p>
             </div>
           ) : null}
         </div>

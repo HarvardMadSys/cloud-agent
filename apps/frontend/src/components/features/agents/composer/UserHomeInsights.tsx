@@ -115,7 +115,7 @@ export function UserHomeInsights({
           {t('home.suggestions.loading')}
         </p>
       ) : error ? (
-        <p role="status" className="text-center text-[12.5px] leading-[18px] text-muted">
+        <p role="status" className="text-center text-[12.5px] leading-[18px] text-secondary">
           {t('home.suggestions.error')}{' '}
           <button
             type="button"
@@ -168,7 +168,7 @@ export function UserHomeInsights({
               eye. It keeps two lines' room, so advice that wraps moves nothing. */}
           <p
             data-suggestion-note=""
-            className="min-h-[36px] w-full max-w-[35rem] text-balance text-center text-[12.5px] leading-[18px] text-muted"
+            className="min-h-[36px] w-full max-w-[35rem] text-balance text-center text-[12.5px] leading-[18px] text-secondary"
           >
             {note}
           </p>

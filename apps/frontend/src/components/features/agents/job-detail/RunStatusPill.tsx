@@ -22,11 +22,11 @@ import { RUN_STATE_TONES, TONE_FILL } from '../stateTones';
  * not a live region: the transcript's status line announces what the agent
  * does.
  *
- * Below 900px, where the title can wrap, the pill keeps one width whatever it
- * says, so the title does not move as the run goes from Thinking to Running
- * tool. Below 42rem it shows what changes: the time while the run is live, and
- * the state once it has ended. The rest stays its accessible text and its
- * tooltip (`agent-conversation-status` in `globals.css`).
+ * The pill keeps one width whatever it says, so the title does not move as
+ * the run goes from Thinking to Running tool. In a header narrower than 42rem
+ * it shows what changes: the time while the run is live, and the state once it
+ * has ended. The rest stays its accessible text and its tooltip
+ * (`agent-conversation-status` in `globals.css`).
  */
 export function RunStatusPill({ job, run }: { job: RunTimeJob & { id: string }; run: RunState }) {
   const t = useT();

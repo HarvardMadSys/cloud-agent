@@ -137,7 +137,9 @@ function Rows({
     );
   if (accounts.length === 0)
     return (
-      <p className="px-4 py-12 text-center text-[13px] text-muted">{t('adminAccounts.empty')}</p>
+      <p className="px-4 py-12 text-center text-[13px] text-secondary">
+        {t('adminAccounts.empty')}
+      </p>
     );
   return table;
 }

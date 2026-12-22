@@ -28,7 +28,7 @@ const KINDS: { kind: CredentialKind; label: TranslationKey }[] = [
 ];
 /** The kinds whose runs record when they were last used. */
 const USE_RECORDED: ReadonlySet<CredentialKind> = new Set(['model_key', 'kept_sign_in']);
-const LABEL = 'text-[12px] font-medium uppercase tracking-wide text-muted';
+const LABEL = 'text-[12px] font-medium uppercase tracking-wide text-secondary';
 
 /** A day in the administrator's language, its time on hover, as the page's other days. */
 function Day({ value, locale }: { value: string; locale: Locale }) {
@@ -80,7 +80,7 @@ function Entry({ item }: { item: ConnectedCredential }) {
             </span>
           )}
         </p>
-        {provider && <p className="break-all text-muted">{provider}</p>}
+        {provider && <p className="break-all text-secondary">{provider}</p>}
         {item.identifier && (
           <p className="break-all font-mono text-[12px] text-foreground">{item.identifier}</p>
         )}
@@ -89,7 +89,7 @@ function Entry({ item }: { item: ConnectedCredential }) {
       <dl className="grid grid-cols-[7rem_7rem] gap-x-4 text-[12px]">
         {dates.map(([label, hint, value]) => (
           <div key={label} className="min-w-0">
-            <dt className="text-muted">
+            <dt className="text-secondary">
               {hint ? (
                 <span title={hint} className="cursor-help underline decoration-dotted">
                   {label}
@@ -139,7 +139,9 @@ export function ConnectedCredentials({ accountId }: { accountId: string }) {
       <h2 id={headingId} className="text-sm font-semibold text-foreground">
         {t('adminAccounts.credentials.title')}
       </h2>
-      <p className="mt-1 text-[13px] text-muted">{t('adminAccounts.credentials.description')}</p>
+      <p className="mt-1 text-[13px] text-secondary">
+        {t('adminAccounts.credentials.description')}
+      </p>
       <p className="mt-1 text-[13px] text-foreground">{t('adminAccounts.credentials.lifecycle')}</p>
       {error && (
         <div className="mt-3">
@@ -152,7 +154,7 @@ export function ConnectedCredentials({ accountId }: { accountId: string }) {
         </p>
       )}
       {credentials?.length === 0 && (
-        <p className="mt-3 text-[13px] text-muted">{t('adminAccounts.credentials.none')}</p>
+        <p className="mt-3 text-[13px] text-secondary">{t('adminAccounts.credentials.none')}</p>
       )}
       {groups.map(({ kind, label, items }) => (
         <div key={kind} className="mt-4">

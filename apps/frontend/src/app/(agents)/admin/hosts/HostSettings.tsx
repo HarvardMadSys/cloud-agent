@@ -259,7 +259,7 @@ const SETTINGS_LINK_CLASS =
 /** Points from the Servers page to the settings every server shares. */
 export function ServerDefaultsNote() {
   return (
-    <p className="mt-6 max-w-3xl text-sm leading-6 text-muted">
+    <p className="mt-6 max-w-3xl text-sm leading-6 text-secondary">
       Settings for every server are in Settings:{' '}
       <Link href="/admin/settings?tab=sandbox" className={SETTINGS_LINK_CLASS}>
         sandbox defaults
@@ -295,7 +295,7 @@ export function ServerSettingsPanel({
   return (
     <section aria-label={`Sandbox settings for ${name}`} className="mt-6 min-w-0">
       <h3 className="text-base font-semibold text-foreground">Sandbox</h3>
-      <p className="mt-2 text-sm leading-6 text-muted">
+      <p className="mt-2 text-sm leading-6 text-secondary">
         Values set here override the defaults for every server in{' '}
         <Link
           href="/admin/settings?tab=sandbox"
@@ -325,7 +325,7 @@ export function ServerSettingsPanel({
                     <caption className="sr-only">
                       {group.title} for {name}
                     </caption>
-                    <thead className="border-b border-border bg-surface-muted text-xs text-muted">
+                    <thead className="border-b border-border bg-surface-muted text-xs text-secondary">
                       <tr>
                         <th scope="col" className="px-4 py-3 font-medium">
                           Setting
@@ -358,7 +358,9 @@ export function ServerSettingsPanel({
                               </span>
                               <span
                                 className={`mt-1 block text-xs leading-5 ${
-                                  fact.state === 'applied' ? 'text-muted' : 'text-status-warning'
+                                  fact.state === 'applied'
+                                    ? 'text-secondary'
+                                    : 'text-status-warning'
                                 }`}
                               >
                                 {factNote(fact)}

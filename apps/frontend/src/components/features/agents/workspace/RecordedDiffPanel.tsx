@@ -34,7 +34,7 @@ export function RecordedDiffPanel({
           {t('turnResults.backToWorkspace')}
         </button>
       </div>
-      <p className="text-xs text-muted">{t('turnResults.recordedHint')}</p>
+      <p className="text-xs text-secondary">{t('turnResults.recordedHint')}</p>
       <div className="ui-card overflow-hidden" data-recorded-job-id={selection.jobId}>
         <div className="border-b border-border px-4 py-3 font-mono text-xs text-foreground break-all">
           {selection.file.path}

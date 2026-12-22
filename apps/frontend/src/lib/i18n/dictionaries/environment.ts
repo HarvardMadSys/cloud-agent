@@ -17,6 +17,7 @@ export const environmentEn = {
   'environment.loadFailed':
     'Environments could not be loaded. You can still run the task with the repository default, or retry.',
   'environment.retry': 'Retry',
+  'environment.everyProject': 'Every project',
   'environment.globalVariables': 'Personal global variables',
   'environment.globalScope': 'Used in every project, Scratch included',
   'environment.globalDescription':

@@ -35,37 +35,44 @@ const WORK_AREAS = [
 export function AvatarGuide() {
   const t = useT();
   return (
-    <details className="group mt-3 rounded-xl border border-border bg-surface-raised shadow-xs">
-      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-4 py-3 text-sm font-medium text-foreground transition-colors hover:bg-surface-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus [&::-webkit-details-marker]:hidden">
+    // A row of the Profile group, as `SettingsRow` draws one, that opens in place.
+    <details className="group bg-surface">
+      <summary className="ui-focus-ring flex min-h-[3.25rem] cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 text-sm font-medium leading-5 text-foreground [&::-webkit-details-marker]:hidden">
+        {t('avatarGuide.title')}
         <svg
           aria-hidden="true"
-          className="h-4 w-4 shrink-0 text-muted transition-transform group-open:rotate-90"
-          viewBox="0 0 20 20"
+          viewBox="0 0 12 12"
           fill="none"
           stroke="currentColor"
-          strokeWidth="1.8"
+          strokeWidth={1.4}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="h-3 w-3 shrink-0 text-muted transition-transform group-open:rotate-180 motion-reduce:transition-none"
         >
-          <path d="m8 5 5 5-5 5" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="m3 4.5 3 3 3-3" />
         </svg>
-        {t('avatarGuide.title')}
       </summary>
-      <div className="border-t border-border p-4">
-        <p className="mb-3 text-sm leading-relaxed text-muted">{t('avatarGuide.choice')}</p>
-        <p className="text-sm leading-relaxed text-muted">{t('avatarGuide.generation')}</p>
-        <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
+      <div className="px-4 pb-4">
+        <p className="mb-3 max-w-xl text-[13px] leading-5 text-secondary">
+          {t('avatarGuide.choice')}
+        </p>
+        <p className="max-w-xl text-[13px] leading-5 text-secondary">
+          {t('avatarGuide.generation')}
+        </p>
+        <dl className="mt-4 grid gap-4 text-[13px] leading-5 sm:grid-cols-2">
           {(['character', 'theme', 'badges', 'default'] as const).map((aspect) => (
             <div key={aspect}>
               <dt className="font-medium text-foreground">{t(`avatarGuide.${aspect}`)}</dt>
-              <dd className="mt-1 leading-relaxed text-muted">
-                {t(`avatarGuide.${aspect}Description`)}
-              </dd>
+              <dd className="mt-0.5 text-secondary">{t(`avatarGuide.${aspect}Description`)}</dd>
             </div>
           ))}
         </dl>
-        <h3 className="mt-5 text-sm font-medium text-foreground">{t('avatarGuide.legend')}</h3>
+        <h3 className="mt-5 text-[13px] font-medium leading-5 text-foreground">
+          {t('avatarGuide.legend')}
+        </h3>
         <ul className="mt-3 grid gap-3 text-xs sm:grid-cols-2">
           {WORK_AREAS.map(([area, color, path]) => (
-            <li key={area} className="flex items-center gap-2 text-muted">
+            <li key={area} className="flex items-center gap-2 text-secondary">
               <span
                 aria-hidden="true"
                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white ${color}`}
@@ -87,7 +94,9 @@ export function AvatarGuide() {
             </li>
           ))}
         </ul>
-        <p className="mt-4 text-xs leading-relaxed text-muted">{t('avatarGuide.controls')}</p>
+        <p className="mt-4 max-w-xl text-xs leading-5 text-secondary">
+          {t('avatarGuide.controls')}
+        </p>
       </div>
     </details>
   );

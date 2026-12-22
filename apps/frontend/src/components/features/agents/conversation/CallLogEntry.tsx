@@ -72,7 +72,7 @@ function CallSubject({ event, reading }: { event: ToolUseEvent; reading: ToolCal
   const t = useT();
   if (reading?.kind === 'command') {
     return reading.description ? (
-      <span title={reading.description} className="min-w-0 truncate text-[12px] text-muted">
+      <span title={reading.description} className="min-w-0 truncate text-[12px] text-secondary">
         ({reading.description})
       </span>
     ) : null;
@@ -81,12 +81,14 @@ function CallSubject({ event, reading }: { event: ToolUseEvent; reading: ToolCal
   return (
     <>
       {subject ? (
-        <span title={subject} className="min-w-0 truncate font-mono text-[12px] text-muted">
+        <span title={subject} className="min-w-0 truncate font-mono text-[12px] text-secondary">
           ({subject})
         </span>
       ) : null}
       {reading?.kind === 'read' && reading.lines ? (
-        <span className="shrink-0 text-[12px] text-muted">{lineRangeText(t, reading.lines)}</span>
+        <span className="shrink-0 text-[12px] text-secondary">
+          {lineRangeText(t, reading.lines)}
+        </span>
       ) : null}
       {reading?.kind === 'change' ? (
         <span className="text-[12px]">
@@ -115,10 +117,12 @@ function StopNoticeResult({ output, detailed }: { output: string[]; detailed: bo
   const t = useT();
   return (
     <>
-      <p className={`${RESULT_GUTTER} text-xs text-muted`}>{t('transcript.noOutputBeforeStop')}</p>
+      <p className={`${RESULT_GUTTER} text-xs text-secondary`}>
+        {t('transcript.noOutputBeforeStop')}
+      </p>
       {detailed ? (
         <div className="space-y-0.5 pl-6">
-          <p className="text-[12px] text-muted">{t('transcript.agentNotice')}</p>
+          <p className="text-[12px] text-secondary">{t('transcript.agentNotice')}</p>
           <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] leading-relaxed text-gray-700 dark:text-gray-300">
             {output.join('\n')}
           </pre>
@@ -151,7 +155,7 @@ function CallResult({
   const [open, setOpen] = useState(false);
   if (event.output === undefined) {
     return (
-      <p className={`${RESULT_GUTTER} text-xs text-muted`}>
+      <p className={`${RESULT_GUTTER} text-xs text-secondary`}>
         {event.resultState === 'waiting'
           ? t('transcript.waitingResult')
           : toolResultLabel(event, t)}
@@ -181,7 +185,7 @@ function CallResult({
       aria-expanded={open}
       aria-controls={id}
       onClick={() => setOpen(!open)}
-      className="ui-focus-ring ml-6 rounded font-mono text-[12px] text-muted hover:text-foreground"
+      className="ui-focus-ring ml-6 rounded font-mono text-[12px] text-secondary hover:text-foreground"
     >
       {open ? t('transcript.resultFewerLines') : t(more, { count: hidden })}
     </button>
@@ -214,7 +218,7 @@ function CallInput({ event, reading }: { event: ToolUseEvent; reading: ToolCallR
         <InlineDiff reading={reading} />
       ) : (
         <pre
-          className={`${INPUT_GUTTER} max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] leading-relaxed text-muted`}
+          className={`${INPUT_GUTTER} max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] leading-relaxed text-secondary`}
         >
           {reading?.kind === 'command' ? reading.command : inputText(event)}
         </pre>

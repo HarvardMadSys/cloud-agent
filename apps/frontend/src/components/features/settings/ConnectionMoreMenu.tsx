@@ -2,19 +2,31 @@
 
 import { useId, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
-import { MENU_ACTIONS, MENU_POSITIONED, MENU_ROW_DESTRUCTIVE } from '@/components/ui/menuStyles';
+import {
+  MENU_ACTIONS,
+  MENU_DIVIDER,
+  MENU_POSITIONED,
+  MENU_ROW,
+  MENU_ROW_DESTRUCTIVE,
+} from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 
 /**
- * A connection's More button and its menu, which holds Delete. Delete cannot
- * be undone, so it is kept apart from Edit and Disable, in the error colour,
- * and choosing it opens the card's confirmation: nothing is sent before
- * Confirm. Choosing gives focus back to More, as closing the menu does.
+ * A connection's More button and its menu: Refresh reasoning levels, Disable
+ * or Enable, and Delete. An action the connection cannot take now is left
+ * out. Delete cannot be undone, so it is last, under a rule, in the error
+ * colour; choosing it, or Disable, opens the connection's confirmation, and
+ * nothing is sent before Confirm. Choosing gives focus back to More, as
+ * closing the menu does.
  */
 export function ConnectionMoreMenu({
   name,
   focus,
   busy,
+  enabled,
+  onToggle,
+  onRefresh,
+  refreshHint,
   onDelete,
 }: {
   /** The connection's name, which the button's label says. */
@@ -23,6 +35,14 @@ export function ConnectionMoreMenu({
   focus: string;
   /** Another action on the card is running: the button waits, as the others do. */
   busy: boolean;
+  /** Whether the connection is enabled, which says what `onToggle` does. */
+  enabled: boolean;
+  /** Disable an enabled connection, or enable a disabled one; left out where it cannot be. */
+  onToggle?: () => void;
+  /** Read the provider's reasoning levels again; left out where it cannot be. */
+  onRefresh?: () => void;
+  /** What a refresh does and costs, as the item's tooltip. */
+  refreshHint?: string;
   onDelete: () => void;
 }) {
   const t = useT();
@@ -35,9 +55,14 @@ export function ConnectionMoreMenu({
     onOpenChange: setOpen,
     triggerRef: trigger,
     menuRef: menu,
-    placement: { gap: 4, width: 176, preferredHeight: 80, maxHeight: 200 },
+    placement: { gap: 4, width: 216, preferredHeight: 150, maxHeight: 240 },
   });
   const label = t('connections.more', { name });
+  const choose = (action: () => void) => () => {
+    setOpen(false);
+    trigger.current?.focus();
+    action();
+  };
 
   return (
     <>
@@ -57,7 +82,7 @@ export function ConnectionMoreMenu({
         onKeyDown={(event) => {
           if (!busy) popup.triggerKeyDown(event);
         }}
-        className="ui-button ui-button-secondary min-h-11 min-w-11 px-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        className="ui-icon-button ui-button-ghost min-h-8 min-w-8 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
       >
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
           <circle cx="5" cy="12" r="1.75" />
@@ -75,16 +100,36 @@ export function ConnectionMoreMenu({
           className={`${MENU_ACTIONS} ${MENU_POSITIONED}`}
           onKeyDown={popup.onKeyDown}
         >
+          {onRefresh ? (
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              title={refreshHint}
+              className={MENU_ROW}
+              onClick={choose(onRefresh)}
+            >
+              {t('connections.refreshEfforts')}
+            </button>
+          ) : null}
+          {onToggle ? (
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              className={MENU_ROW}
+              onClick={choose(onToggle)}
+            >
+              {t(enabled ? 'connections.disable' : 'connections.enable')}
+            </button>
+          ) : null}
+          {onRefresh || onToggle ? <div role="separator" className={MENU_DIVIDER} /> : null}
           <button
             type="button"
             role="menuitem"
             tabIndex={-1}
             className={MENU_ROW_DESTRUCTIVE}
-            onClick={() => {
-              setOpen(false);
-              trigger.current?.focus();
-              onDelete();
-            }}
+            onClick={choose(onDelete)}
           >
             <svg
               aria-hidden="true"

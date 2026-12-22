@@ -133,9 +133,9 @@ export default function SettingsSummary({
           const value = shown(field);
           return (
             <div key={field.key} className="contents">
-              <dt className="text-gray-500 dark:text-gray-400">{field.label}</dt>
+              <dt className="text-secondary">{field.label}</dt>
               <dd
-                className={`min-w-0 truncate ${value ? '' : 'text-gray-500 dark:text-gray-400'}`}
+                className={`min-w-0 truncate ${value ? '' : 'text-secondary'}`}
                 title={value || undefined}
               >
                 {value || 'Not set'}

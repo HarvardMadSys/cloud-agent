@@ -82,7 +82,7 @@ function DiffLinesView({ file }: { file: AgentDiffFile }) {
         </pre>
       ) : null}
       {remaining > 0 ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-[12px] text-muted">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-[12px] text-secondary">
           <p>
             {t('gitPanel.diffLimited', {
               shown: shown.length.toLocaleString(),
@@ -96,7 +96,7 @@ function DiffLinesView({ file }: { file: AgentDiffFile }) {
               if (remaining <= MAX_DIFF_LINES) region.current?.focus({ preventScroll: true });
               setDrawn({ file, rows: shown.length + MAX_DIFF_LINES });
             }}
-            className="ui-focus-ring rounded-md border border-gray-200 dark:border-white/10 px-2.5 py-1 text-xs text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/5"
+            className="ui-focus-ring rounded-md border border-gray-200 dark:border-white/10 px-2.5 py-1 text-xs text-secondary hover:bg-gray-50 dark:hover:bg-white/5"
           >
             {remaining > MAX_DIFF_LINES
               ? t('gitPanel.showMore', { count: MAX_DIFF_LINES.toLocaleString() })
@@ -132,7 +132,7 @@ function GitHeading({
             {t('temporaryWorkspace.name')}
           </p>
           {/* The host's Git leaves these out, as a repository's .gitignore would. */}
-          <p className="mt-0.5 text-xs leading-5 text-muted">
+          <p className="mt-0.5 text-xs leading-5 text-secondary">
             {t('gitPanel.scratchFiles')} {t('gitPanel.scratchIgnored')}
           </p>
         </div>
@@ -143,7 +143,7 @@ function GitHeading({
   return (
     <div className="min-w-0">
       <p className="truncate text-sm font-medium text-gray-800 dark:text-gray-200">{job.repo}</p>
-      <p className="truncate font-mono text-xs text-muted">
+      <p className="truncate font-mono text-xs text-secondary">
         {live?.available ? live.branch || 'detached HEAD' : job.branch}
       </p>
     </div>
@@ -280,7 +280,7 @@ export function GitPanel({
           type="button"
           onClick={() => setRefreshKey((value) => value + 1)}
           disabled={loading}
-          className="ui-focus-ring ml-auto min-h-8 rounded-md px-2.5 text-xs font-medium text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          className="ui-focus-ring ml-auto min-h-8 rounded-md px-2.5 text-xs font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
         >
           {t(loading ? 'gitPanel.refreshing' : 'gitPanel.refresh')}
         </button>
@@ -322,7 +322,7 @@ export function GitPanel({
             className={`ui-focus-ring min-h-8 rounded-md px-2.5 text-xs font-medium capitalize transition-colors [@media(pointer:coarse)]:min-h-11 ${
               view === item
                 ? 'bg-surface-hover text-foreground'
-                : 'text-muted hover:text-foreground'
+                : 'text-secondary hover:text-foreground'
             }`}
           >
             {t(`gitPanel.view.${item}`)}
@@ -350,7 +350,7 @@ export function GitPanel({
                 <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
                   {changedFiles}
                 </p>
-                <p className="mt-1 text-xs text-muted">
+                <p className="mt-1 text-xs text-secondary">
                   {t('gitPanel.comparedWith', {
                     base: job.baseRef || job.baseSha || t('gitPanel.pinnedBase'),
                   })}
@@ -388,7 +388,7 @@ export function GitPanel({
                 <WatchPullRequestButton onWatchPr={onWatchPr} />
               </div>
             ) : (
-              <p className="text-xs text-muted">{t('gitPanel.noPullRequest')}</p>
+              <p className="text-xs text-secondary">{t('gitPanel.noPullRequest')}</p>
             )}
           </section>
         ) : view === 'commits' ? (
@@ -403,7 +403,7 @@ export function GitPanel({
                         <p className="truncate text-sm text-gray-700 dark:text-gray-300">
                           {commit.subject}
                         </p>
-                        <p className="mt-1 text-[12px] text-muted">
+                        <p className="mt-1 text-[12px] text-secondary">
                           {commit.author} · {commit.authored_at}
                         </p>
                       </div>
@@ -412,7 +412,9 @@ export function GitPanel({
                 ))}
               </ul>
             ) : (
-              <p className="px-5 py-12 text-center text-sm text-muted">{t('gitPanel.noCommits')}</p>
+              <p className="px-5 py-12 text-center text-sm text-secondary">
+                {t('gitPanel.noCommits')}
+              </p>
             )}
           </section>
         ) : files.length ? (

@@ -45,7 +45,7 @@ export function GitReadChip({ read }: { read: GitRead }) {
   const t = useT();
   const key = chipKey(read);
   return key ? (
-    <span className="rounded bg-gray-100 dark:bg-white/5 px-2 py-1 text-[12px] text-gray-500 dark:text-gray-400">
+    <span className="rounded bg-gray-100 dark:bg-white/5 px-2 py-1 text-[12px] text-secondary">
       {t(key)}
     </span>
   ) : null;
@@ -75,14 +75,14 @@ export function GitReadNotice({
       <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
         {t('gitPanel.tooLarge')}
       </p>
-      <p className="mt-1 text-xs leading-5 text-muted">
+      <p className="mt-1 text-xs leading-5 text-secondary">
         {t(scratch ? 'gitPanel.tooLargeNextScratch' : 'gitPanel.tooLargeNext')}
       </p>
       {onShowFiles ? (
         <button
           type="button"
           onClick={onShowFiles}
-          className="ui-focus-ring mt-4 rounded-md border border-gray-200 dark:border-white/10 px-2.5 py-1 text-xs text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/5"
+          className="ui-focus-ring mt-4 rounded-md border border-gray-200 dark:border-white/10 px-2.5 py-1 text-xs text-secondary hover:bg-gray-50 dark:hover:bg-white/5"
         >
           {t('gitPanel.openFiles')}
         </button>
@@ -107,7 +107,7 @@ export function NoChanges({ read }: { read: GitRead }) {
   return key ? (
     <div
       role={key === 'conversationPage.loadingChanges' ? 'status' : undefined}
-      className="px-5 py-12 text-center text-sm text-muted"
+      className="px-5 py-12 text-center text-sm text-secondary"
     >
       {t(key)}
     </div>

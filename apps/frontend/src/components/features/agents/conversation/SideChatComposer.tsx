@@ -122,7 +122,7 @@ export function SideChatComposer({
             />
           </>
         ) : (
-          <span className="min-w-0 flex-1 truncate text-xs text-gray-500 dark:text-gray-400">
+          <span className="min-w-0 flex-1 truncate text-xs text-secondary">
             {choiceLabel(config, model, t, { runtime, unavailable: modelUnavailable })}
           </span>
         )}

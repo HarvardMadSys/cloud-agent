@@ -24,7 +24,7 @@ function draftOf(filters: AuditFilters): Draft {
   return { q, actor, target, action, from, to };
 }
 
-const LABEL = 'flex min-w-0 flex-col gap-1 text-xs font-medium text-muted';
+const LABEL = 'flex min-w-0 flex-col gap-1 text-xs font-medium text-secondary';
 
 export function AuditFilterForm({
   filters,
@@ -71,7 +71,7 @@ export function AuditFilterForm({
             className={`ui-focus-ring min-h-11 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
               item.key === filters.category
                 ? 'bg-surface text-foreground shadow-subtle'
-                : 'text-muted hover:bg-surface-hover hover:text-foreground'
+                : 'text-secondary hover:bg-surface-hover hover:text-foreground'
             }`}
           >
             {item.label}
@@ -163,7 +163,7 @@ export function AuditFilterForm({
             </button>
           )}
           {/* Not a field of the form: it applies at once, as the kinds above do. */}
-          <label className="flex min-h-11 items-center gap-2 text-sm text-muted sm:ml-auto">
+          <label className="flex min-h-11 items-center gap-2 text-sm text-secondary sm:ml-auto">
             <input
               type="checkbox"
               checked={filters.everyone}

@@ -148,7 +148,7 @@ function MeasuredCell({ value, shared }: { value: string | null; shared: boolean
   return (
     <span
       title={shared ? t('turnFooter.shared') : undefined}
-      className={shared ? 'text-gray-500 dark:text-gray-400' : undefined}
+      className={shared ? 'text-secondary' : undefined}
     >
       {value}
       {shared ? <span className="ml-0.5">*</span> : null}
@@ -342,7 +342,7 @@ function ToolTimingTable({
             <col className="w-28" />
           </colgroup>
           <thead>
-            <tr className="text-left text-gray-500 dark:text-gray-400">
+            <tr className="text-left text-secondary">
               <th className="py-1 font-medium">{t('turnFooter.col.tool')}</th>
               <th className="py-1 font-medium">{t('turnFooter.col.detail')}</th>
               <th className="py-1 text-right font-medium">{t('turnFooter.col.duration')}</th>
@@ -375,7 +375,7 @@ function ToolTimingTable({
                       </span>
                     ) : null}
                   </td>
-                  <td className="max-w-0 py-1 pr-3 align-top font-mono text-gray-500 dark:text-gray-400">
+                  <td className="max-w-0 py-1 pr-3 align-top font-mono text-secondary">
                     <details className="group">
                       <summary
                         className="flex cursor-pointer list-none items-start gap-1 marker:content-none"
@@ -435,9 +435,7 @@ function ToolTimingTable({
           </tbody>
         </table>
       </div>
-      {truncated ? (
-        <p className="text-[12px] text-gray-500 dark:text-gray-400">{t('turnFooter.truncated')}</p>
-      ) : null}
+      {truncated ? <p className="text-[12px] text-secondary">{t('turnFooter.truncated')}</p> : null}
     </div>
   );
 }
@@ -456,7 +454,7 @@ function ProcessObservationTable({
         <div className="overflow-x-auto">
           <table className="w-full text-[12px]">
             <thead>
-              <tr className="text-left text-gray-500 dark:text-gray-400">
+              <tr className="text-left text-secondary">
                 <th className="py-1 font-medium">{t('turnFooter.col.program')}</th>
                 <th className="py-1 text-right font-medium">PID</th>
                 <th className="py-1 text-right font-medium">{t('turnFooter.col.started')}</th>
@@ -558,7 +556,7 @@ function RunFigures({ figures }: { figures: ReactElement[] }) {
 function measuredFigures(stats: { label: string; value: string }[]): ReactElement[] {
   return stats.map((stat) => (
     <span key={stat.label} className="tabular-nums">
-      <span className="text-gray-500 dark:text-gray-400">{stat.label} </span>
+      <span className="text-secondary">{stat.label} </span>
       {stat.value}
     </span>
   ));
@@ -651,7 +649,7 @@ export function TurnFooter({
         type="button"
         onClick={() => controls.toggle('details')}
         aria-expanded={open}
-        className="text-gray-500 dark:text-gray-400 underline-offset-2 hover:text-gray-800 dark:hover:text-gray-200 hover:underline"
+        className="text-secondary underline-offset-2 hover:text-foreground hover:underline"
       >
         {open
           ? t('turnFooter.hide')

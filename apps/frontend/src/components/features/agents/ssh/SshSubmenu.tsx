@@ -73,7 +73,7 @@ export function SshSubmenu({
             <button
               type="button"
               onClick={onRetry}
-              className="mt-1.5 text-[12.5px] text-muted underline"
+              className="mt-1.5 text-[12.5px] text-secondary underline"
             >
               {t('attach.sshRetry')}
             </button>
@@ -91,7 +91,7 @@ export function SshSubmenu({
                   </span>
                   <span
                     className={`block truncate text-[12px] ${
-                      choice.blocked ? 'text-status-warning' : 'text-muted'
+                      choice.blocked ? 'text-status-warning' : 'text-secondary'
                     }`}
                   >
                     {/* A server that cannot be turned on says why, in the words of

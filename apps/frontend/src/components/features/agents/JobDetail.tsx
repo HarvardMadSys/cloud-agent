@@ -63,6 +63,7 @@ export function JobDetail({
   events = EMPTY_STORED_EVENTS,
   threadJobs = EMPTY_THREAD_JOBS,
   eventsLoading = false,
+  eventsFailed = false,
   onReload,
 }: {
   job: AgentJob;
@@ -73,6 +74,8 @@ export function JobDetail({
   threadJobs?: AgentJobApi[];
   /** The page is still reading the conversation's events, so a step link waits for them. */
   eventsLoading?: boolean;
+  /** The page's last read of the conversation failed: the events may be incomplete. */
+  eventsFailed?: boolean;
   onReload?: () => void;
 }) {
   const t = useT();
@@ -127,7 +130,7 @@ export function JobDetail({
   const { stopping, forking, stop, forkFrom, canReview } = runActions;
   // One reading of where the run stands, for every place on the page that says
   // it and for the sidebar row of this conversation.
-  const run = runState(job, stopping);
+  const run = runState(job, { latest: parentTurn === undefined, stopping });
   useShowRun(job);
   const lineage = useForkLineage({ job, threadJobs, load: panels.trajectoryBuilt });
   // The first turn of the owner's first conversation explains itself as it
@@ -456,7 +459,12 @@ export function JobDetail({
     </section>
   );
   return (
-    <JobDetailProviders panels={panels}>
+    <JobDetailProviders
+      panels={panels}
+      events={events}
+      eventsLoading={eventsLoading}
+      eventsFailed={eventsFailed}
+    >
       <ForkProviders
         lineage={lineage}
         phase={runActions.forkPhase}

@@ -83,7 +83,7 @@ export function AuditActor({
         <>
           Admin token<span className="sr-only"> · </span>
           <span className="block break-all font-medium text-foreground">{described.token}</span>
-          <span className="block text-xs font-normal text-muted">
+          <span className="block text-xs font-normal text-secondary">
             <span className="sr-only"> · </span>
             owned by <TokenOwner actor={actor} currentUserId={currentUserId} />
           </span>

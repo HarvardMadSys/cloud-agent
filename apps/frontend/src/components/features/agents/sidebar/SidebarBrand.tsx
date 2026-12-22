@@ -46,12 +46,14 @@ export function SidebarBrand({ action }: { action: React.ReactNode }) {
                 href={branding.orgUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="ui-focus-ring truncate rounded-sm text-[12px] leading-4 text-muted transition-colors hover:text-foreground"
+                className="ui-focus-ring truncate rounded-sm text-[12px] leading-4 text-secondary transition-colors hover:text-foreground"
               >
                 {branding.orgName}
               </a>
             ) : (
-              <span className="truncate text-[12px] leading-4 text-muted">{branding.orgName}</span>
+              <span className="truncate text-[12px] leading-4 text-secondary">
+                {branding.orgName}
+              </span>
             )}
           </div>
         </div>

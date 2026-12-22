@@ -217,8 +217,9 @@ describe('a turn that completed without a reply', () => {
     render(<JobDetail {...conversation({ records: [FINISHED] })} />);
     const newest = turnRegion('Run 2');
     const notice = within(newest).getByText(`${NO_REPLY} ${TRY_AGAIN}`);
-    // Muted, under the turn's activity and above the footer every turn ends with.
-    expect(notice).toHaveClass('text-xs', 'text-gray-500');
+    // In the secondary ink, under the turn's activity and above the footer
+    // every turn ends with.
+    expect(notice).toHaveClass('text-xs', 'text-secondary');
     const footer = document.querySelector('[data-block-key="newest-turn:footer"]')!;
     expect(notice.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The run keeps its Done state: no failure card.

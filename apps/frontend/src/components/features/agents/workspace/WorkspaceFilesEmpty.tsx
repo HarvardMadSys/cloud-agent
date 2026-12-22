@@ -76,7 +76,7 @@ export function WorkspaceFilesEmpty({
       <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
         {t('workspaceFiles.emptyTitle')}
       </p>
-      <p className="mt-1 max-w-sm text-xs leading-5 text-gray-500 dark:text-gray-400">
+      <p className="mt-1 max-w-sm text-xs leading-5 text-secondary">
         {t('workspaceFiles.emptyNote')}
       </p>
       {/* Not `disabled` while it reads: Chromium would move focus off the button. */}

@@ -68,7 +68,7 @@ export function Ranking(props: RankingProps) {
   const nameOf = useAccountNames(dimension === 'user_id' ? rows.map((row) => row.key) : []);
   return (
     <section aria-labelledby={headingId} className="min-w-0">
-      <div className="flex items-center gap-2 px-2 pb-1 text-xs text-gray-500 dark:text-gray-400">
+      <div className="flex items-center gap-2 px-2 pb-1 text-xs text-secondary">
         <h3 id={headingId} className="min-w-0 flex-1 font-medium text-gray-900 dark:text-gray-100">
           {title}
         </h3>
@@ -100,7 +100,7 @@ export function Ranking(props: RankingProps) {
         })}
       </ul>
       {rows.length === 0 ? (
-        <p className="px-2 py-2 text-sm text-gray-500 dark:text-gray-400">No {noun}s.</p>
+        <p className="px-2 py-2 text-sm text-secondary">No {noun}s.</p>
       ) : (
         <DownloadRows ranking={props} rows={rows} />
       )}

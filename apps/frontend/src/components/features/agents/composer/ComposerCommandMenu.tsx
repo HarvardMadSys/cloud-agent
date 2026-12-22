@@ -89,7 +89,7 @@ export function ComposerCommandMenu({
               }`}
             >
               {entry.icon}
-              <span className={`shrink-0 ${entry.unavailable ? 'text-muted' : ''}`}>
+              <span className={`shrink-0 ${entry.unavailable ? 'text-secondary' : ''}`}>
                 {t(entry.labelKey)}
               </span>
               <span title={detail} className={COMPOSER_MENU_DETAIL}>

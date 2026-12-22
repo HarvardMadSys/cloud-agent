@@ -31,7 +31,7 @@ export function SideChatTranscript({
           <HistoryTurn key={turn.key} turn={turn} busy={false} live={turn === liveTurn} />
         ))}
       {turns.length && current && ownerRunNote(current) ? (
-        <p className="py-2 text-xs text-gray-500 dark:text-gray-400">{ownerRunNote(current!)}</p>
+        <p className="py-2 text-xs text-secondary">{ownerRunNote(current!)}</p>
       ) : null}
       {/* What the agent is doing now, where its next output will appear. */}
       {active && current ? (

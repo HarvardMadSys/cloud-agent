@@ -266,7 +266,7 @@ export function UpdateControls({
       ) : (
         <>
           {item.latest_version && !updated && (
-            <p className="text-xs leading-5 text-muted">
+            <p className="text-xs leading-5 text-secondary">
               Up to date (latest {item.latest_version}).
             </p>
           )}
@@ -274,7 +274,7 @@ export function UpdateControls({
         </>
       )}
       {item.latest_error && (
-        <p className="break-words text-xs leading-5 text-muted">
+        <p className="break-words text-xs leading-5 text-secondary">
           Could not check for a newer version: {item.latest_error}
         </p>
       )}
@@ -295,7 +295,7 @@ function downloadText(version: string, missing: number): string {
 }
 
 function DownloadNote({ version, missing }: { version: string; missing: number }) {
-  return <p className="mt-2 text-xs leading-5 text-muted">{downloadText(version, missing)}</p>;
+  return <p className="mt-2 text-xs leading-5 text-secondary">{downloadText(version, missing)}</p>;
 }
 
 /** A version as the menu names it: the server default stands for the version each server has. */
@@ -447,12 +447,12 @@ function VersionRow({
           <LackingNote missing={missing} pending={pending} release={release} />
         )}
         {releases?.deprecated && (
-          <p className="mt-2 break-words text-xs leading-5 text-muted">
+          <p className="mt-2 break-words text-xs leading-5 text-secondary">
             npm marks this package deprecated: {releases.deprecated}
           </p>
         )}
         {releases?.error && !update?.latest_error && (
-          <p className="mt-2 break-words text-xs leading-5 text-muted">
+          <p className="mt-2 break-words text-xs leading-5 text-secondary">
             Could not list npm releases: {releases.error}
           </p>
         )}
@@ -481,7 +481,7 @@ function VersionRow({
             Review change
           </button>
         </div>
-        {pending && <p className="mt-2 text-xs text-muted">Unsaved change</p>}
+        {pending && <p className="mt-2 text-xs text-secondary">Unsaved change</p>}
       </div>
       {update && (
         <div className="min-w-0 lg:col-span-2">
@@ -622,7 +622,7 @@ export default function AgentVersions({
         )}
         <RegistryWaitingNote waitingOn={registryWaitingOn} servers={servers} />
         {entries.size === 0 ? (
-          <p className="mt-5 rounded-xl bg-surface-muted p-4 text-sm text-muted">
+          <p className="mt-5 rounded-xl bg-surface-muted p-4 text-sm text-secondary">
             No server has reported available versions yet.
           </p>
         ) : (
@@ -659,13 +659,15 @@ export default function AgentVersions({
         description="Review the versions installed on each server."
       >
         {servers.length === 0 ? (
-          <p className="py-4 text-sm text-muted">No active servers have reported versions yet.</p>
+          <p className="py-4 text-sm text-secondary">
+            No active servers have reported versions yet.
+          </p>
         ) : (
           <div className="overflow-x-auto py-3">
             <table className="w-full text-left text-sm">
               <caption className="sr-only">Agent versions installed on each server</caption>
               <thead>
-                <tr className="border-b border-border text-muted">
+                <tr className="border-b border-border text-secondary">
                   <th scope="col" className="p-2 font-medium">
                     Server
                   </th>

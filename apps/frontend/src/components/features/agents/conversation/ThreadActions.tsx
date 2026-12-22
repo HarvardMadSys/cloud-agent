@@ -310,7 +310,7 @@ export function ThreadActions({
               <h2 id={`${id}-title`} className="mb-4 text-base font-semibold text-foreground">
                 {t('taskActions.renameTitle')}
               </h2>
-              <label htmlFor={`${id}-input`} className="mb-2 block text-sm text-muted">
+              <label htmlFor={`${id}-input`} className="mb-2 block text-sm text-secondary">
                 {t('taskActions.title')}
               </label>
               <input

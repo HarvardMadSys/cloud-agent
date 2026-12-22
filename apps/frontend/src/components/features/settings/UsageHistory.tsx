@@ -12,7 +12,8 @@ import {
 } from '@/lib/api/ownerUsage';
 import type { AdminUsageAggregate } from '@/lib/api/adminUsage';
 import { UsageChart } from './UsageChart';
-import { Card, LoadError, RangeNote, Tile, errorKey } from './UsageParts';
+import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { FOOTNOTE, LoadError, RangeNote, StatStrip, Tile, errorKey } from './UsageParts';
 import {
   cachedShare,
   chartDays,
@@ -73,28 +74,62 @@ function useHistory(range: UsageRangePreset, attempt: number) {
   return { tokens, resources, tokenError, resourceError, loading };
 }
 
-/** The range's model usage and container use, with the chart and the model table. */
-export function UsageHistory({ range }: { range: UsageRangePreset }) {
+/**
+ * The range's model usage and container use, with the chart and the model
+ * table. `action` is the range control and `description` says what else it
+ * applies to.
+ */
+export function UsageHistory({
+  range,
+  action,
+  description,
+}: {
+  range: UsageRangePreset;
+  action?: React.ReactNode;
+  description?: React.ReactNode;
+}) {
   const { t } = useLocale();
   const [attempt, setAttempt] = useState(0);
   const { tokens, resources, tokenError, resourceError, loading } = useHistory(range, attempt);
   const retry = () => setAttempt((value) => value + 1);
   const period = tokens?.period ?? resources?.period ?? null;
+  const totals = resources?.totals;
+  const hours = (seconds: number) => {
+    const { unit, value } = duration(seconds);
+    return t(DURATION_UNIT[unit], { value });
+  };
   return (
-    <Card id="settings-usage-history" title={t('settings.usage.history')}>
-      <RangeNote period={period} />
-      {tokenError ? <LoadError error={tokenError} onRetry={retry} /> : null}
-      {resourceError ? <LoadError error={resourceError} onRetry={retry} /> : null}
-      <HistoryTiles tokens={tokens} resources={resources} loading={loading} />
-      {tokens || resources ? (
-        <UsageChart
-          days={chartDays(tokens?.days, resources?.days)}
-          bucket={period?.bucket ?? 'day'}
-        />
-      ) : null}
-      {tokens ? <UsageByModel usage={tokens} /> : null}
-      <DayNote generatedAt={resources?.generated_at ?? tokens?.generated_at} />
-    </Card>
+    <SettingsSection
+      id="settings-usage-history"
+      title={t('settings.usage.history')}
+      description={description}
+      action={action}
+    >
+      <SettingsGroup>
+        {tokenError ? <LoadError error={tokenError} onRetry={retry} /> : null}
+        {resourceError ? <LoadError error={resourceError} onRetry={retry} /> : null}
+        <HistoryTiles tokens={tokens} resources={resources} loading={loading} />
+        {tokens || resources ? (
+          <UsageChart
+            days={chartDays(tokens?.days, resources?.days)}
+            bucket={period?.bucket ?? 'day'}
+          />
+        ) : null}
+        {tokens ? <UsageByModel usage={tokens} /> : null}
+      </SettingsGroup>
+      <div className="mt-3 space-y-1">
+        <RangeNote period={period} />
+        {totals && partlyMeasured(totals) ? (
+          <p className={FOOTNOTE}>
+            {t('settings.usage.partlyMeasured', {
+              measured: hours(totals.measured_seconds),
+              running: hours(totals.running_seconds),
+            })}
+          </p>
+        ) : null}
+        <DayNote generatedAt={resources?.generated_at ?? tokens?.generated_at} />
+      </div>
+    </SettingsSection>
   );
 }
 
@@ -123,50 +158,38 @@ function HistoryTiles({
   }
   const dash = (value: string | null) => value ?? '—';
   return (
-    <>
-      <dl
-        aria-busy={loading}
-        className={`mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4 ${loading ? 'opacity-60' : ''}`}
-      >
-        {/* What each agent reported: its provider keeps the bill and the limits. */}
-        <Tile
-          label={t('settings.usage.cost')}
-          value={t('settings.usage.costProvider')}
-          detail={t('settings.usage.costProviderDetail')}
-        />
-        <Tile
-          label={t('settings.usage.tokens')}
-          value={dash(summary ? compactCount(tokenTotal(summary)) : null)}
-          detail={tokenDetail ?? t('settings.usage.tokensReported')}
-        />
-        <CacheTile usage={summary} />
-        <ReasoningTile usage={summary} />
-        <Tile
-          label={t('settings.usage.runningTime')}
-          value={dash(totals ? hours(totals.running_seconds) : null)}
-        />
-        <Tile
-          label={t('settings.usage.cpuTime')}
-          value={dash(
-            totals ? t('settings.usage.coreHours', { value: decimal(coreHours(totals)) }) : null,
-          )}
-        />
-        <Tile
-          label={t('settings.usage.memoryTime')}
-          value={dash(
-            totals ? t('settings.usage.gbHours', { value: decimal(gibHours(totals)) }) : null,
-          )}
-        />
-      </dl>
-      {totals && partlyMeasured(totals) ? (
-        <p className="mt-2 text-xs text-muted">
-          {t('settings.usage.partlyMeasured', {
-            measured: hours(totals.measured_seconds),
-            running: hours(totals.running_seconds),
-          })}
-        </p>
-      ) : null}
-    </>
+    <StatStrip busy={loading}>
+      {/* What each agent reported: its provider keeps the bill and the limits. */}
+      <Tile
+        label={t('settings.usage.cost')}
+        value={t('settings.usage.costProvider')}
+        detail={t('settings.usage.costProviderDetail')}
+        words
+      />
+      <Tile
+        label={t('settings.usage.tokens')}
+        value={dash(summary ? compactCount(tokenTotal(summary)) : null)}
+        detail={tokenDetail ?? t('settings.usage.tokensReported')}
+      />
+      <CacheTile usage={summary} />
+      <ReasoningTile usage={summary} />
+      <Tile
+        label={t('settings.usage.runningTime')}
+        value={dash(totals ? hours(totals.running_seconds) : null)}
+      />
+      <Tile
+        label={t('settings.usage.cpuTime')}
+        value={dash(
+          totals ? t('settings.usage.coreHours', { value: decimal(coreHours(totals)) }) : null,
+        )}
+      />
+      <Tile
+        label={t('settings.usage.memoryTime')}
+        value={dash(
+          totals ? t('settings.usage.gbHours', { value: decimal(gibHours(totals)) }) : null,
+        )}
+      />
+    </StatStrip>
   );
 }
 
@@ -178,12 +201,12 @@ function DayNote({ generatedAt }: { generatedAt: string | undefined }) {
   const dayStart = generatedAt ? utcMidnightLocal(Date.parse(generatedAt), locale) : null;
   return (
     <>
-      <p className="mt-4 text-xs text-muted">
+      <p className={FOOTNOTE}>
         {dayStart
           ? t('settings.usage.utcNoteLocal', { time: dayStart })
           : t('settings.usage.utcNote')}
       </p>
-      <p className="mt-1 text-xs text-muted">{t('settings.usage.reportedNote')}</p>
+      <p className={FOOTNOTE}>{t('settings.usage.reportedNote')}</p>
     </>
   );
 }
@@ -231,31 +254,31 @@ function UsageByModel({ usage }: { usage: OwnerTokenUsage }) {
   const { t } = useLocale();
   const rows = [...usage.by_model.groups, ...(usage.by_model.other ? [usage.by_model.other] : [])];
   if (rows.length === 0) {
-    return <p className="mt-4 text-sm text-muted">{t('settings.usage.noData')}</p>;
+    return <SettingsRow description={t('settings.usage.noData')} />;
   }
   const other = usage.by_model.other;
   return (
-    <div className="mt-5 overflow-x-auto">
-      <table className="w-full min-w-[28rem] text-left text-sm">
-        <caption className="mb-1 text-left text-sm font-semibold text-foreground">
+    <div className="overflow-x-auto bg-surface pb-1.5">
+      <table className="w-full min-w-[28rem] text-left text-sm leading-5">
+        <caption className="px-4 pb-1 pt-4 text-left text-sm font-medium leading-5 text-foreground">
           {t('settings.usage.byModel')}
         </caption>
-        <thead className="text-xs text-muted">
-          <tr className="border-b border-border">
-            <th scope="col" className="py-1.5 pr-3 font-medium">
+        <thead className="text-[13px] text-secondary">
+          <tr>
+            <th scope="col" className="py-1.5 pl-4 pr-3 font-normal">
               {t('settings.usage.model')}
             </th>
             <th
               scope="col"
-              className="py-1.5 pr-3 text-right font-medium"
+              className="py-1.5 pr-3 text-right font-normal"
               title={t('metric.inputTokens')}
             >
               {t('settings.usage.tokensIn')}
             </th>
-            <th scope="col" className="py-1.5 pr-3 text-right font-medium">
+            <th scope="col" className="py-1.5 pr-3 text-right font-normal">
               {t('settings.usage.tokensOut')}
             </th>
-            <th scope="col" className="py-1.5 text-right font-medium">
+            <th scope="col" className="py-1.5 pr-4 text-right font-normal">
               {t('settings.usage.turnsColumn')}
             </th>
           </tr>
@@ -264,23 +287,27 @@ function UsageByModel({ usage }: { usage: OwnerTokenUsage }) {
           {rows.map((group) => (
             <tr
               key={group === other ? '\u0000other' : (group.key ?? '\u0000unknown')}
-              className="border-b border-border last:border-0"
+              className="border-t border-border/60"
             >
               <th
                 scope="row"
-                className="max-w-[16rem] truncate py-1.5 pr-3 font-normal text-foreground"
+                className={`max-w-[16rem] truncate py-2 pl-4 pr-3 font-normal text-foreground ${
+                  group !== other && group.key ? 'font-mono text-[13px]' : ''
+                }`}
               >
                 {group === other
                   ? t('settings.usage.otherModels')
                   : (group.key ?? t('settings.usage.unknownModel'))}
               </th>
-              <td className="py-1.5 pr-3 text-right">
+              <td className="py-2 pr-3 text-right">
                 {compactCount(group.usage.totals?.tokens_in)}
               </td>
-              <td className="py-1.5 pr-3 text-right">
+              <td className="py-2 pr-3 text-right">
                 {compactCount(group.usage.totals?.tokens_out)}
               </td>
-              <td className="py-1.5 text-right">{group.usage.run_count.toLocaleString('en-US')}</td>
+              <td className="py-2 pr-4 text-right">
+                {group.usage.run_count.toLocaleString('en-US')}
+              </td>
             </tr>
           ))}
         </tbody>

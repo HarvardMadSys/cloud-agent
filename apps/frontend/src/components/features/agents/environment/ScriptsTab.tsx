@@ -62,13 +62,13 @@ export function ScriptsTab({
               </button>
             ) : null}
           </div>
-          <p className="text-xs text-muted">{t(help)}</p>
+          <p className="text-xs text-secondary">{t(help)}</p>
           {key === 'setup_script' && suggestions ? (
             suggestions.length ? (
               <ul className="divide-y divide-border rounded-md border border-border text-sm">
                 {suggestions.map((s) => (
                   <li key={s.file} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                    <span className="text-xs text-muted">{s.file}</span>
+                    <span className="text-xs text-secondary">{s.file}</span>
                     <code className="min-w-0 flex-1 truncate">{s.script}</code>
                     <button
                       type="button"
@@ -84,7 +84,7 @@ export function ScriptsTab({
                 ))}
               </ul>
             ) : (
-              <p className="text-xs text-muted">{t('environment.noSuggestion')}</p>
+              <p className="text-xs text-secondary">{t('environment.noSuggestion')}</p>
             )
           ) : null}
           <textarea
@@ -97,7 +97,7 @@ export function ScriptsTab({
           />
         </section>
       ))}
-      <details className="text-xs text-muted">
+      <details className="text-xs text-secondary">
         <summary className="cursor-pointer select-none hover:text-foreground">
           {t('environment.platformInfo')}
         </summary>

@@ -23,7 +23,7 @@ function shownName(name: string): string {
 /** One draft's stored fields, rendered for confirmation. */
 function DraftBody({ draft }: { draft: McpImportDraftApi }) {
   return (
-    <dl className="mt-2 space-y-1 text-xs text-gray-500 dark:text-gray-400">
+    <dl className="mt-2 space-y-1 text-xs text-secondary">
       <div className="flex gap-2">
         <dt className="shrink-0 font-medium text-gray-600 dark:text-gray-300">
           {draft.argv.length ? 'Command' : 'Address'}
@@ -197,7 +197,7 @@ export function McpImportStep({
           <label htmlFor={inputId} className="font-mono text-xs text-gray-600 dark:text-gray-300">
             mcp.json
           </label>
-          <div className="flex gap-3 text-xs text-gray-500 dark:text-gray-400">
+          <div className="flex gap-3 text-xs text-secondary">
             <button
               type="button"
               disabled={saving}
@@ -230,11 +230,11 @@ export function McpImportStep({
           className="block w-full resize-y bg-transparent p-4 font-mono text-xs leading-6 text-gray-900 outline-none focus:ring-2 focus:ring-inset focus:ring-focus dark:text-gray-100"
         />
       </div>
-      <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+      <p className="mt-2 text-xs text-secondary">
         Supports JSON and TOML configurations. Adding servers keeps your existing connections.
       </p>
       {checking ? (
-        <p role="status" className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+        <p role="status" className="mt-3 text-xs text-secondary">
           Checking configuration…
         </p>
       ) : null}

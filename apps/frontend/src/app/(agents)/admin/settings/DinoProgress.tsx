@@ -54,7 +54,7 @@ export default function DinoProgress({ progress, label }: { progress: number; la
   const value = Math.min(100, Math.max(0, Math.round(progress)));
   return (
     <div className="mt-3 min-w-0">
-      <div className="flex items-baseline justify-between gap-3 text-xs text-muted">
+      <div className="flex items-baseline justify-between gap-3 text-xs text-secondary">
         <span className="min-w-0 truncate">{label}</span>
         <span className="shrink-0 tabular-nums">{value}%</span>
       </div>

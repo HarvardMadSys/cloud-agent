@@ -213,7 +213,7 @@ function ScopeNotice({
       <span>
         Showing only <span className="font-medium">{about}</span>
       </span>
-      <Link href={AUDIT} className="font-medium text-muted underline hover:text-foreground">
+      <Link href={AUDIT} className="font-medium text-secondary underline hover:text-foreground">
         Show everything
       </Link>
     </p>
@@ -265,7 +265,7 @@ function Entries({
   }
   if (entries.length === 0) {
     return error ? null : (
-      <p className="mt-8 text-sm text-gray-500 dark:text-gray-400">
+      <p className="mt-8 text-sm text-secondary">
         {filtered ? 'Nothing recorded matches these filters.' : 'Nothing recorded here yet.'}
       </p>
     );
@@ -341,7 +341,7 @@ function AuditRow({
               result && (
                 <span
                   className={`ml-2 text-xs ${
-                    entry.result === 'failed' ? 'text-red-600 dark:text-red-400' : 'text-muted'
+                    entry.result === 'failed' ? 'text-red-600 dark:text-red-400' : 'text-secondary'
                   }`}
                 >
                   · {result}

@@ -80,7 +80,7 @@ export function AuditRowDetails({
   const subject = entry.target_user_id;
   const changes = auditChanges(entry.details);
   return (
-    <dl className="grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 gap-y-1 px-4 pb-4 text-xs text-gray-500 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-x-4 sm:px-5 dark:text-gray-400">
+    <dl className="grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 gap-y-1 px-4 pb-4 text-xs text-secondary sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-x-4 sm:px-5">
       <dt>Action</dt>
       <dd className={CODE}>{entry.action}</dd>
       <dt>When</dt>
@@ -137,7 +137,7 @@ export function AuditRowDetails({
           <dd>
             <ChangeTable changes={changes} definitions={definitions} />
             <details className="mt-2">
-              <summary className="ui-focus-ring list-item w-fit cursor-pointer rounded font-medium text-muted hover:text-foreground">
+              <summary className="ui-focus-ring list-item w-fit cursor-pointer rounded font-medium text-secondary hover:text-foreground">
                 Raw JSON
               </summary>
               <pre className={`mt-1 ${PRE}`}>{JSON.stringify(entry.details, null, 2)}</pre>
@@ -169,7 +169,7 @@ function ChangeTable({
   return (
     <table className="w-full table-fixed border-collapse text-left">
       <thead>
-        <tr className="text-gray-500 dark:text-gray-400">
+        <tr className="text-secondary">
           <th scope="col" className="w-1/3 pb-1 pr-3 font-medium">
             Field
           </th>

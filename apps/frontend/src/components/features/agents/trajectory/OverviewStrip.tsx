@@ -151,7 +151,7 @@ export function OverviewStrip({
           aria-expanded={false}
           onClick={onOpen}
           title={t('trajectory.overviewOpen')}
-          className="ui-focus-ring flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
+          className="ui-focus-ring flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
         >
           <span className="trajectory-strip-title">{t('trajectory.overview')}</span>
           <OverviewChevron open={false} />

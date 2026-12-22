@@ -63,12 +63,12 @@ export function DetailSection({
   return (
     <section className="space-y-1.5">
       <div className="flex items-baseline justify-between gap-2">
-        <h4 className="text-[12px] font-medium text-muted">{title}</h4>
+        <h4 className="text-[12px] font-medium text-secondary">{title}</h4>
         {onOpen ? (
           <button
             type="button"
             onClick={onOpen}
-            className="rounded px-1 text-[12px] text-muted transition-colors hover:text-gray-900 dark:hover:text-gray-100"
+            className="rounded px-1 text-[12px] text-secondary transition-colors hover:text-foreground"
           >
             {t('stepDetails.openTab')}
           </button>
@@ -103,7 +103,7 @@ export function DetailRow({
         : 'text-gray-800 dark:text-gray-200';
   return (
     <>
-      <dt className="text-gray-500 dark:text-gray-400" title={tip}>
+      <dt className="text-secondary" title={tip}>
         {label}
       </dt>
       <dd className={`min-w-0 [overflow-wrap:anywhere] ${value}`}>{children}</dd>
@@ -112,7 +112,7 @@ export function DetailRow({
 }
 
 export function EmptyNote({ children }: { children: ReactNode }) {
-  return <p className="text-[12px] text-muted">{children}</p>;
+  return <p className="text-[12px] text-secondary">{children}</p>;
 }
 
 /** A recorded payload may have been cut by the platform; that stays visible. */
@@ -143,7 +143,7 @@ function CopyRow({ text, what }: { text: string; what: string }) {
     <button
       type="button"
       onClick={() => void copyText(text, what, t)}
-      className="rounded border border-gray-200 px-2 py-0.5 text-[12px] text-gray-500 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100"
+      className="rounded border border-gray-200 px-2 py-0.5 text-[12px] text-secondary transition-colors hover:border-gray-300 hover:text-foreground dark:border-white/10 dark:hover:border-white/20"
     >
       {t('stepDetails.copy')}
     </button>
@@ -250,7 +250,7 @@ export function DownloadButton({ text, filename }: { text: string; filename: str
     <button
       type="button"
       onClick={download}
-      className="rounded border border-gray-200 px-2 py-0.5 text-[12px] text-gray-500 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100"
+      className="rounded border border-gray-200 px-2 py-0.5 text-[12px] text-secondary transition-colors hover:border-gray-300 hover:text-foreground dark:border-white/10 dark:hover:border-white/20"
     >
       {t('stepDetails.download')}
     </button>
@@ -303,7 +303,7 @@ export function TabStrip<T extends string>({
           className={`shrink-0 border-b-2 px-2.5 py-2 text-[12px] transition-colors ${
             active === tab.key
               ? 'border-gray-900 font-medium text-gray-900 dark:border-gray-100 dark:text-gray-50'
-              : 'border-transparent text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100'
+              : 'border-transparent text-secondary hover:text-foreground'
           }`}
         >
           {t(tab.label)}

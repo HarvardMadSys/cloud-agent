@@ -602,7 +602,7 @@ function HostsView() {
         {loading && pool === null ? (
           <TableSkeleton />
         ) : scopedVisible.length === 0 ? (
-          <p className="mt-4 text-sm text-gray-500 dark:text-gray-400">No servers available.</p>
+          <p className="mt-4 text-sm text-secondary">No servers available.</p>
         ) : (
           <div className="mt-4 overflow-x-auto rounded-2xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 shadow-sm">
             <table className={`${hostStyles.table} w-full text-left text-sm`}>
@@ -686,7 +686,7 @@ function HostsView() {
           </div>
         )}
         {(scopedInactive.length > 0 || scopedHosts.some((host) => host.status === 'disabled')) && (
-          <details className="mt-4 text-sm text-gray-500 dark:text-gray-400">
+          <details className="mt-4 text-sm text-secondary">
             <summary className="cursor-pointer">
               Unavailable servers and removed Host records
             </summary>

@@ -100,7 +100,7 @@ export function IssuerChangeImpact({ links, error }: IssuerLinks) {
       : 'Counting the accounts linked at the current issuer…';
   // The note is a warning; only a count of accounts it unlinks keeps that colour.
   return (
-    <span role="status" className={links && links.accounts > 0 ? undefined : 'text-muted'}>
+    <span role="status" className={links && links.accounts > 0 ? undefined : 'text-secondary'}>
       {text}
     </span>
   );

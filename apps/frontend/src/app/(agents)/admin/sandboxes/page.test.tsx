@@ -471,11 +471,6 @@ describe('running sandbox inventory', () => {
     expect(within(table).getByText('Executing')).toBeInTheDocument();
     expect(within(table).getByText('Retained')).toBeInTheDocument();
     expect(screen.queryByText('Loading running sandboxes…')).not.toBeInTheDocument();
-    expect(
-      within(screen.getByRole('navigation', { name: 'Admin sections' })).getByRole('link', {
-        name: 'Sandboxes',
-      }),
-    ).toHaveAttribute('aria-current', 'page');
   });
 
   it('links each sandbox to its encoded admin trajectory route', async () => {

@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import type { ListMotion } from '@/components/features/agents/sidebar/sidebarMotionSignal';
 import { motionAllowed, UI_DURATION_ENTER_MS, UI_DURATION_EXIT_MS, UI_EASE } from '@/lib/motion';
 
 // The task list's width moves when the reader opens or closes it, or a run
@@ -8,6 +9,8 @@ import { motionAllowed, UI_DURATION_ENTER_MS, UI_DURATION_EXIT_MS, UI_EASE } fro
 // of jumping. Only the frame around the list is animated. The list itself
 // stays React's: a closing list is kept drawn, and inert, until the frame has
 // shrunk to nothing, and is then unmounted as a closed list always was.
+// The page beside the list learns where each motion ends from `signal`, which
+// the layout hands it (`sidebarMotionSignal.ts`).
 
 /**
  * An opening list arrives, at the pace of the page's entrances; a closing one
@@ -23,6 +26,8 @@ export type Direction = 'open' | 'close';
 interface SidebarMotion {
   /** The frame around the list, whose width is animated. */
   frameRef: RefObject<HTMLDivElement>;
+  /** The place of the rail a closed list leaves, which grows as the list closes. */
+  railRef: RefObject<HTMLDivElement>;
   /** The list is closed but still shrinking: keep drawing it. */
   closing: boolean;
   /** A motion is under way, for whatever moves in step with it. */
@@ -31,6 +36,8 @@ interface SidebarMotion {
   direction: Direction | null;
   /** Animate the change the caller makes to the list in the same event. */
   start: (direction: Direction) => void;
+  /** The motion as the page beside the list needs it (`SidebarMotionSignal`). */
+  signal: ListMotion;
 }
 
 /**
@@ -39,9 +46,12 @@ interface SidebarMotion {
  */
 export function useSidebarMotion(collapsed: boolean, enabled: boolean): SidebarMotion {
   const frameRef = useRef<HTMLDivElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
   const [motion, setMotion] = useState<{ direction: Direction } | null>(null);
   /** The width a motion was cut short at, where the next one starts. */
   const interruptedAt = useRef<number | null>(null);
+  /** The frame's width when the running animation ends; null when none runs. */
+  const target = useRef<number | null>(null);
   /**
    * The list as last drawn. `start` reads it from here so that it keeps one
    * identity: the layout builds the fold it hands every page on `start`, and
@@ -80,6 +90,7 @@ export function useSidebarMotion(collapsed: boolean, enabled: boolean): SidebarM
     }
     frame.style.overflow = 'hidden';
     if (motion.direction === 'close') frame.setAttribute('inert', '');
+    target.current = to;
     // Held at the end until React has drawn the result: a closed list is
     // unmounted then, in the same commit that lets go of the frame.
     const animation = frame.animate([{ width: `${from}px` }, { width: `${to}px` }], {
@@ -95,17 +106,35 @@ export function useSidebarMotion(collapsed: boolean, enabled: boolean): SidebarM
     return () => {
       // A new motion starts where this one is drawn, not where `cancel` snaps.
       if (!finished) interruptedAt.current = frame.getBoundingClientRect().width;
+      target.current = null;
       animation.cancel();
       frame.style.overflow = '';
       frame.removeAttribute('inert');
     };
   }, [motion, collapsed, enabled]);
 
+  // Neither the frame nor the rail's place shrinks, and the page beside them
+  // takes the rest of the window (`layout.tsx`). So the page widens by as much
+  // as the frame narrows, less what the rail's place grows: the rail's place
+  // ends as wide as the rail drawn in it, or at nothing where none is.
+  const pageGrowth = useCallback(() => {
+    const frame = frameRef.current;
+    if (target.current === null || !frame) return null;
+    const rail = railRef.current;
+    const railNow = rail?.getBoundingClientRect().width ?? 0;
+    const railEnd = rail?.firstElementChild?.getBoundingClientRect().width ?? 0;
+    return frame.getBoundingClientRect().width - target.current + railNow - railEnd;
+  }, []);
+  const moving = motion !== null;
+  const signal = useMemo(() => ({ moving, pageGrowth }), [moving, pageGrowth]);
+
   return {
     frameRef,
+    railRef,
     closing: collapsed && motion?.direction === 'close',
-    moving: motion !== null,
+    moving,
     direction: motion?.direction ?? null,
     start,
+    signal,
   };
 }

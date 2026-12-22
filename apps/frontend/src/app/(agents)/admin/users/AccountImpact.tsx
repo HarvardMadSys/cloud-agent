@@ -205,14 +205,14 @@ export function ImpactList({
     );
   if (!impact)
     return (
-      <p role="status" className="text-sm text-muted">
+      <p role="status" className="text-sm text-secondary">
         {t('adminAccounts.impact.loading')}
       </p>
     );
   const title = t('adminAccounts.impact.title');
   return (
     <div className="space-y-1">
-      <p className="text-xs font-medium text-muted">{title}</p>
+      <p className="text-xs font-medium text-secondary">{title}</p>
       <ul aria-label={title} className="list-disc space-y-0.5 pl-5 text-sm">
         {impactLines(t, impact, action).map(({ text, blocks }) => (
           <li key={text} className={blocks ? 'font-medium text-status-warning' : undefined}>

@@ -32,7 +32,7 @@ export function EnvironmentDialogTitle({
         <h2 id={titleId} className="truncate text-lg font-semibold text-foreground">
           {global ? t('environment.globalVariables') : isNew ? t('environment.new') : value.name}
         </h2>
-        <p className="mt-0.5 truncate text-sm text-muted">
+        <p className="mt-0.5 truncate text-sm text-secondary">
           {global ? t('environment.globalDescription') : value.repo}
           {!isNew ? ` · ${t('environment.versionLabel', { revision: value.revision })}` : ''}
         </p>
@@ -79,7 +79,7 @@ export function EnvironmentFields({
   return (
     <div className="grid gap-2 sm:grid-cols-2">
       <label className="space-y-1 text-sm">
-        <span className="text-muted">{t('environment.name')}</span>
+        <span className="text-secondary">{t('environment.name')}</span>
         <input
           data-environment-name
           className="ui-input w-full"
@@ -92,7 +92,7 @@ export function EnvironmentFields({
       </label>
       {isNew && !initial.repo ? (
         <label className="space-y-1 text-sm">
-          <span className="text-muted">{t('environment.repository')}</span>
+          <span className="text-secondary">{t('environment.repository')}</span>
           <Select
             className="ui-input block w-full"
             value={value.repo ?? ''}

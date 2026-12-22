@@ -93,14 +93,14 @@ export function TreeLevel({
   // The host leaves out entries past its limit and names that are not UTF-8,
   // and says so; without this a partial folder reads as the whole of it.
   const incomplete = state.truncated ? (
-    <p style={indent} className="py-1 pr-2 text-[12px] text-muted">
+    <p style={indent} className="py-1 pr-2 text-[12px] text-secondary">
       {t('workspaceFiles.listingIncomplete')}
     </p>
   ) : null;
   if (state.entries.length === 0) {
     return (
       incomplete ?? (
-        <p style={indent} className="py-1 pr-2 text-[12px] text-muted">
+        <p style={indent} className="py-1 pr-2 text-[12px] text-secondary">
           {t('workspaceFiles.emptyFolder')}
         </p>
       )

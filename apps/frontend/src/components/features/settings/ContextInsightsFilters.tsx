@@ -7,7 +7,7 @@
 // loaded into the page. Projects are the conversations' repositories; a
 // conversation without one is in the Scratch bucket.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import type { ContextInsightsFilters, ContextProject } from '@/lib/api/ownerUsage';
@@ -17,6 +17,7 @@ import {
   projectChoice,
   projectFilters,
 } from './contextInsightsPresent';
+import { SettingsRow, Switch } from './layout';
 import { compactCount } from './usagePresent';
 
 /** How long typing pauses before the search is sent. */
@@ -27,9 +28,12 @@ export function ContextInsightsFilterBar({
   projects,
   grouped,
   matching,
+  sort,
   onChange,
   onGroupedChange,
 }: {
+  /** The sort control, drawn first: the list's own, and not a filter. */
+  sort?: React.ReactNode;
   filters: ContextInsightsFilters;
   projects: ContextProject[];
   grouped: boolean;
@@ -39,6 +43,7 @@ export function ContextInsightsFilterBar({
   onGroupedChange: (grouped: boolean) => void;
 }) {
   const { t, locale } = useLocale();
+  const groupedId = useId();
   const [text, setText] = useState(filters.q);
   // A cleared filter (or one set elsewhere) is what the box shows.
   useEffect(() => setText(filters.q), [filters.q]);
@@ -69,6 +74,7 @@ export function ContextInsightsFilterBar({
   return (
     <div className="mt-3 flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
+        {sort}
         <input
           type="search"
           value={text}
@@ -79,28 +85,25 @@ export function ContextInsightsFilterBar({
           }}
           aria-label={t('contextInsights.search')}
           placeholder={t('contextInsights.searchPlaceholder')}
-          className="ui-input min-h-9 w-full text-sm sm:w-64 [@media(pointer:coarse)]:min-h-11"
+          className="ui-input min-h-8 w-full text-[13px] sm:w-auto sm:min-w-[10rem] sm:flex-1 [@media(pointer:coarse)]:min-h-11"
         />
         <Select
           id="settings-context-project"
           value={chosen}
           onValueChange={(value) => onChange({ ...filters, ...projectFilters(value) })}
           aria-label={t('contextInsights.project')}
-          className="ui-input min-h-9 w-full text-sm sm:w-64 [@media(pointer:coarse)]:min-h-11"
+          className="ui-input min-h-8 w-full text-[13px] sm:w-44 [@media(pointer:coarse)]:min-h-11"
           options={options}
         />
-        <label className="flex min-h-9 items-center gap-2 text-sm text-foreground [@media(pointer:coarse)]:min-h-11">
-          <input
-            type="checkbox"
-            checked={grouped}
-            onChange={(event) => onGroupedChange(event.target.checked)}
-            className="h-4 w-4"
-          />
-          {t('contextInsights.groupBy')}
-        </label>
+        <span className="flex items-center gap-2 sm:pl-1">
+          <span id={groupedId} className="text-[13px] leading-5 text-foreground">
+            {t('contextInsights.groupBy')}
+          </span>
+          <Switch checked={grouped} onChange={onGroupedChange} aria-labelledby={groupedId} />
+        </span>
       </div>
       {hasFilters(filters) ? (
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-[13px] leading-5">
           {matching !== null ? (
             <span role="status" className="text-muted">
               {t('contextInsights.filters.matching', { count: matching.toLocaleString(locale) })}
@@ -112,7 +115,7 @@ export function ContextInsightsFilterBar({
               onClick={() => onChange({ ...filters, day: null })}
               aria-label={t('contextInsights.filters.clearDay')}
               title={t('contextInsights.filters.clearDay')}
-              className="ui-focus-ring inline-flex items-center gap-1 rounded-md border border-accent px-2 py-1 text-foreground [@media(pointer:coarse)]:min-h-11"
+              className="ui-focus-ring inline-flex min-h-7 items-center gap-1.5 rounded-md bg-surface-hover px-2 tabular-nums text-foreground [@media(pointer:coarse)]:min-h-11"
             >
               {t('contextInsights.filters.day', { day: filters.day })}
               <span aria-hidden="true">×</span>
@@ -121,7 +124,7 @@ export function ContextInsightsFilterBar({
           <button
             type="button"
             onClick={() => onChange({ q: '', repo: null, temporary: false, day: null })}
-            className="ui-focus-ring rounded px-1 ui-link [@media(pointer:coarse)]:min-h-11"
+            className="ui-button ui-button-ghost min-h-7 px-2 text-[13px] [@media(pointer:coarse)]:min-h-11"
           >
             {t('contextInsights.filters.clear')}
           </button>
@@ -146,19 +149,16 @@ export function ContextProjectGroups({
       ? ''
       : ` · ${t('contextInsights.group.peak', { tokens: compactCount(project.peak_prompt_tokens) })}`;
   return (
-    <div className="mt-3">
-      <p className="text-xs text-muted">{t('contextInsights.groups.note')}</p>
-      <ul className="mt-2 divide-y divide-border rounded-lg border border-border">
+    <>
+      <SettingsRow description={t('contextInsights.groups.note')} />
+      <ul className="divide-y divide-border">
         {orderedProjects(projects).map((project) => (
-          <li
+          <SettingsRow
             key={project.repo ?? '\u0000none'}
-            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm"
-          >
-            <div className="min-w-0">
-              <p className="truncate font-medium text-foreground">
-                {project.repo ?? t('contextInsights.project.none')}
-              </p>
-              <p className="text-xs tabular-nums text-muted">
+            as="li"
+            title={project.repo ?? t('contextInsights.project.none')}
+            description={
+              <span className="tabular-nums">
                 {t('contextInsights.group.summary', {
                   conversations: project.conversations.toLocaleString(locale),
                   turns: project.turns.toLocaleString(locale),
@@ -166,18 +166,19 @@ export function ContextProjectGroups({
                   compactions: project.compactions.toLocaleString(locale),
                 })}
                 {peak(project)}
-              </p>
-            </div>
+              </span>
+            }
+          >
             <button
               type="button"
               onClick={() => onOpen(project)}
-              className="ui-button ui-button-secondary min-h-9 px-3 text-xs [@media(pointer:coarse)]:min-h-11"
+              className="ui-button ui-button-secondary min-h-8 [@media(pointer:coarse)]:min-h-11"
             >
               {t('contextInsights.group.open')}
             </button>
-          </li>
+          </SettingsRow>
         ))}
       </ul>
-    </div>
+    </>
   );
 }

@@ -46,7 +46,7 @@ export function ResourceSampleAge({ observation }: { observation: SandboxObserva
   });
   return (
     <span
-      className={`mt-1 block whitespace-nowrap ${label.startsWith('Stale') ? 'text-amber-700 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400'}`}
+      className={`mt-1 block whitespace-nowrap ${label.startsWith('Stale') ? 'text-amber-700 dark:text-amber-400' : 'text-secondary'}`}
     >
       {label}
     </span>
@@ -72,10 +72,7 @@ export function SandboxAgeCell({
   });
   const stale = display.endsWith('\\0');
   return (
-    <td
-      className="whitespace-nowrap px-3 py-3 text-xs text-gray-500 dark:text-gray-400"
-      title={timeTitle(value)}
-    >
+    <td className="whitespace-nowrap px-3 py-3 text-xs text-secondary" title={timeTitle(value)}>
       {stale ? display.slice(0, -2) : display}
       {stale && <span className="mt-1 block text-amber-700 dark:text-amber-400">Stale</span>}
     </td>
@@ -154,7 +151,7 @@ export function FleetSummary({
   return (
     <>
       {others > 0 && (
-        <p className="mt-5 text-xs text-muted">
+        <p className="mt-5 text-xs text-secondary">
           These figures count running sandboxes only; the list below also shows {others}{' '}
           {others === 1 ? 'sandbox that is' : 'sandboxes that are'} not running.
         </p>
@@ -165,12 +162,12 @@ export function FleetSummary({
       >
         {cards.map(({ label, value, coverage }) => (
           <div key={label} className="ui-card p-4">
-            <dt className="text-xs text-muted">{label}</dt>
+            <dt className="text-xs text-secondary">{label}</dt>
             <dd className="mt-1 text-lg font-semibold tabular-nums text-gray-900 dark:text-gray-100">
               {value}
             </dd>
             {coverage !== undefined && (
-              <dd className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              <dd className="mt-1 text-xs text-secondary">
                 {coverage} / {countOf(summary.sandboxCount, 'sandbox', 'sandboxes')} · fresh samples
                 only
               </dd>
@@ -301,7 +298,7 @@ export function SandboxDetails({
       aria-label={`Stats for ${sandbox.title ?? sandbox.origin_thread_id}`}
     >
       <p
-        className={`mb-3 text-xs ${usage && freshness.stale ? 'text-amber-700 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400'}`}
+        className={`mb-3 text-xs ${usage && freshness.stale ? 'text-amber-700 dark:text-amber-400' : 'text-secondary'}`}
       >
         {usage
           ? `Container metrics from Docker stats${freshness.stale ? ' · stale values are excluded from fleet totals' : ''}. Network and disk I/O are cumulative counters, with rates from consecutive samples.`
@@ -310,7 +307,7 @@ export function SandboxDetails({
       <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
         {stats.map(([label, value]) => (
           <div key={label}>
-            <dt className="text-xs text-muted">{label}</dt>
+            <dt className="text-xs text-secondary">{label}</dt>
             <dd className="mt-1 break-words text-xs tabular-nums text-gray-900 dark:text-gray-100">
               {value}
             </dd>

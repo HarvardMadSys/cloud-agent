@@ -29,7 +29,10 @@ export default {
           muted: 'rgb(var(--ui-surface-muted) / <alpha-value>)',
           hover: 'rgb(var(--ui-surface-hover) / <alpha-value>)',
         },
+        // The three text inks (globals.css): `foreground` is the primary,
+        // `secondary` the secondary and `muted` the tertiary.
         foreground: 'rgb(var(--ui-foreground) / <alpha-value>)',
+        secondary: 'rgb(var(--ui-ink-secondary) / <alpha-value>)',
         muted: 'rgb(var(--ui-muted) / <alpha-value>)',
         border: {
           DEFAULT: 'rgb(var(--ui-border) / <alpha-value>)',

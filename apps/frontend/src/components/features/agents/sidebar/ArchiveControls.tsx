@@ -317,10 +317,7 @@ export function ArchiveDeleteDialog({
             { count },
           )}
         </h2>
-        <div
-          id={descriptionId}
-          className="mt-3 space-y-3 text-xs leading-relaxed text-gray-500 dark:text-gray-400"
-        >
+        <div id={descriptionId} className="mt-3 space-y-3 text-xs leading-relaxed text-secondary">
           <p>
             {t(
               count === 0

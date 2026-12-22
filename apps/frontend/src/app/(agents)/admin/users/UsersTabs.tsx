@@ -40,7 +40,7 @@ export function UsersTabs({
             className={`ui-focus-ring inline-flex min-h-8 items-center rounded-md px-3 py-1 text-[13px] font-medium transition-colors ${
               view.key === current
                 ? 'bg-surface text-foreground shadow-subtle'
-                : 'text-muted hover:bg-surface-hover hover:text-foreground'
+                : 'text-secondary hover:bg-surface-hover hover:text-foreground'
             }`}
           >
             {t(view.label)}

@@ -206,7 +206,7 @@ function TaskOnlyItem({
         <span id={`${id}-task-label`} className="block text-sm">
           {t('transcript.taskOnly')}
         </span>
-        <span id={`${id}-task-description`} className="mt-0.5 block text-xs text-muted">
+        <span id={`${id}-task-description`} className="mt-0.5 block text-xs text-secondary">
           {description}
         </span>
       </span>
@@ -253,7 +253,7 @@ export function TranscriptPresentationControl({
         onClick={() => setOpen(!open)}
         onKeyDown={popup.triggerKeyDown}
         title={label}
-        className="ui-focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-hover aria-expanded:text-foreground [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+        className="ui-focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-secondary transition-colors hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-hover aria-expanded:text-foreground [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
       >
         <svg
           aria-hidden="true"
@@ -312,7 +312,7 @@ export function TranscriptPresentationControl({
                   </span>
                   <span
                     id={`${id}-${mode}-description`}
-                    className="mt-0.5 block text-xs text-muted"
+                    className="mt-0.5 block text-xs text-secondary"
                   >
                     {t(`transcript.${mode}Description`)}
                   </span>
@@ -323,7 +323,7 @@ export function TranscriptPresentationControl({
             <TaskOnlyItem id={id} value={value} onChange={onChange} />
             <div
               id={`${id}-hint`}
-              className="mt-1.5 border-t border-border px-2.5 pb-2 pt-2.5 text-xs text-muted"
+              className="mt-1.5 border-t border-border px-2.5 pb-2 pt-2.5 text-xs text-secondary"
             >
               {t('transcript.displayHint')}
             </div>

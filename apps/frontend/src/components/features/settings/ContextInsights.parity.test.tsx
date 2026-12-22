@@ -236,7 +236,7 @@ it('filters to one project or to the conversations without a repository', async 
 
 it('groups by project, with the no-repository bucket, and opens one group', async () => {
   show();
-  fireEvent.click(await screen.findByRole('checkbox', { name: 'Group by project' }));
+  fireEvent.click(await screen.findByRole('switch', { name: 'Group by project' }));
   expect(screen.queryByRole('link', { name: 'Conversation a' })).not.toBeInTheDocument();
   const groups = screen.getAllByRole('button', { name: 'List tasks' });
   expect(groups).toHaveLength(2);
@@ -247,7 +247,7 @@ it('groups by project, with the no-repository bucket, and opens one group', asyn
   await waitFor(() =>
     expect(lastFilters()).toEqual(expect.objectContaining({ temporary: true, repo: null })),
   );
-  expect(screen.getByRole('checkbox', { name: 'Group by project' })).not.toBeChecked();
+  expect(screen.getByRole('switch', { name: 'Group by project' })).not.toBeChecked();
 });
 
 it('tells each day of the heatmap and lists the conversations of a chosen day', async () => {

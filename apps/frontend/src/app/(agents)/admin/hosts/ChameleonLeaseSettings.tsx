@@ -48,7 +48,7 @@ export default function ChameleonLeaseSettings({
   const durationDefault = fieldDefault(catalog, 'chameleon', 'duration');
   return (
     <Section title="Chameleon lease">
-      <p className="text-xs text-muted">
+      <p className="text-xs text-secondary">
         Each Host is a one-node bare-metal lease with a reserved floating IP. Leave a field blank to
         use the default shown.
       </p>
@@ -82,7 +82,7 @@ export default function ChameleonLeaseSettings({
         })}
       </div>
       <NodeTypesField value={nodeTypes} onChange={onNodeTypes} />
-      <p className="text-xs text-muted">
+      <p className="text-xs text-secondary">
         Leases try each node type from top to bottom until one has a free node. Enter one type per
         line, or separate with commas.
       </p>

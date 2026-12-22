@@ -55,7 +55,7 @@ export default function AutoscalingSaveControls({
           Auto-scaling settings saved.
         </p>
       )}
-      <p className="text-xs text-muted">Revision {revision}</p>
+      <p className="text-xs text-secondary">Revision {revision}</p>
       {editing && (
         <ReviewFooter
           subject="Auto-scaling"

@@ -115,10 +115,13 @@ export function SettingsSearch({
                       className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"
                     >
                       <span className="text-sm font-medium text-foreground">{item.label}</span>
-                      <span className="text-xs text-muted">{item.section}</span>
+                      <span className="text-xs text-secondary">{item.section}</span>
                     </span>
                     {item.description && (
-                      <span lang={item.lang} className="mt-1 block text-sm leading-6 text-muted">
+                      <span
+                        lang={item.lang}
+                        className="mt-1 block text-sm leading-6 text-secondary"
+                      >
                         {item.description}
                       </span>
                     )}

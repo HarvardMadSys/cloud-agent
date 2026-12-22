@@ -78,7 +78,7 @@ export function Resources({
             <ResourceReadings resources={telemetry.resources} />
           </>
         ) : (
-          <p className={`${CARD} mt-4 p-5 text-sm text-gray-500 dark:text-gray-400`}>
+          <p className={`${CARD} mt-4 p-5 text-sm text-secondary`}>
             Resource measurements are unavailable for this turn.
           </p>
         ))
@@ -97,7 +97,7 @@ function TurnResourceSummary({ telemetry }: { telemetry: AgentAttemptTelemetryAp
   const summary = telemetry.resources?.turn_summary ?? null;
   if (!summary) {
     return (
-      <p className={`${CARD} mt-4 p-5 text-sm text-gray-500 dark:text-gray-400`}>
+      <p className={`${CARD} mt-4 p-5 text-sm text-secondary`}>
         No resource measurements were recorded for this turn.
       </p>
     );
@@ -105,7 +105,7 @@ function TurnResourceSummary({ telemetry }: { telemetry: AgentAttemptTelemetryAp
   const rows = turnSummaryRows(summary);
   return (
     <div role="group" aria-label="Resource summary" className={`${CARD} mt-4 overflow-hidden`}>
-      <p className="border-b border-gray-100 px-5 py-3 text-xs text-gray-500 dark:border-white/5 dark:text-gray-400">
+      <p className="border-b border-gray-100 px-5 py-3 text-xs text-secondary dark:border-white/5">
         Agent and tools
         {summary.state === 'interrupted' ? ' · Collection interrupted' : ''}
         {summary.state === 'collecting' ? ' · Still collecting' : ''}
@@ -113,7 +113,7 @@ function TurnResourceSummary({ telemetry }: { telemetry: AgentAttemptTelemetryAp
       <dl className="divide-y divide-gray-100 text-sm dark:divide-white/5">
         {rows.map((row) => (
           <div key={row.label} className="flex items-baseline justify-between gap-4 px-5 py-3">
-            <dt className="text-gray-500 dark:text-gray-400">{row.label}</dt>
+            <dt className="text-secondary">{row.label}</dt>
             <dd
               className="text-right tabular-nums text-gray-900 dark:text-gray-100"
               title={row.detail ?? undefined}
@@ -141,7 +141,7 @@ function ResourceReadings({ resources }: { resources: AttemptResourcesApi }) {
 
   return (
     <div className={`${CARD} mt-4 overflow-hidden`}>
-      <div className="space-y-2 border-b border-gray-100 p-5 text-xs text-gray-500 dark:border-white/5 dark:text-gray-400">
+      <div className="space-y-2 border-b border-gray-100 p-5 text-xs text-secondary dark:border-white/5">
         {resources.process_observer ? (
           <p>
             Process observer: {resources.process_observer} ·{' '}
@@ -164,7 +164,7 @@ function ResourceReadings({ resources }: { resources: AttemptResourcesApi }) {
       {tools.length ? (
         <div className="overflow-x-auto">
           <table className="min-w-full text-left text-xs">
-            <thead className="text-gray-500 dark:text-gray-400">
+            <thead className="text-secondary">
               <tr>
                 {[
                   'Tool',
@@ -186,7 +186,7 @@ function ResourceReadings({ resources }: { resources: AttemptResourcesApi }) {
                 <tr key={tool.call_seq} className="align-top">
                   <th scope="row" className="max-w-52 px-4 py-3 text-left font-normal">
                     <span className="break-all font-medium">{tool.tool_name || 'Tool'}</span>
-                    <p className="mt-1 text-gray-500 dark:text-gray-400">
+                    <p className="mt-1 text-secondary">
                       Call {tool.call_seq}
                       {tool.process_resources_partial ? ' · Incomplete' : ''}
                     </p>
@@ -222,9 +222,7 @@ function ResourceReadings({ resources }: { resources: AttemptResourcesApi }) {
           </table>
         </div>
       ) : (
-        <p className="p-5 text-sm text-gray-500 dark:text-gray-400">
-          No tool resource measurements recorded.
-        </p>
+        <p className="p-5 text-sm text-secondary">No tool resource measurements recorded.</p>
       )}
       {resources.tool_calls_truncated && (
         <p className="px-5 pb-4 text-xs text-amber-700 dark:text-amber-400">
@@ -238,7 +236,7 @@ function ResourceReadings({ resources }: { resources: AttemptResourcesApi }) {
         {processes.length ? (
           <div className="mt-4 overflow-x-auto">
             <table className="min-w-full text-left text-xs">
-              <thead className="text-gray-500 dark:text-gray-400">
+              <thead className="text-secondary">
                 <tr>
                   {[
                     'Process',
@@ -286,9 +284,7 @@ function ResourceReadings({ resources }: { resources: AttemptResourcesApi }) {
             </table>
           </div>
         ) : (
-          <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-            No process records available.
-          </p>
+          <p className="mt-3 text-xs text-secondary">No process records available.</p>
         )}
         {resources.processes_truncated && (
           <p className="mt-3 text-xs text-amber-700 dark:text-amber-400">
@@ -301,7 +297,7 @@ function ResourceReadings({ resources }: { resources: AttemptResourcesApi }) {
         {sampled ? (
           <>
             <p
-              className={`mt-2 text-xs ${sampleIncomplete ? 'text-amber-700 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400'}`}
+              className={`mt-2 text-xs ${sampleIncomplete ? 'text-amber-700 dark:text-amber-400' : 'text-secondary'}`}
             >
               {Math.round(resources.coverage * 100)}% of the turn sampled · {resources.sample_count}{' '}
               samples{sampleIncomplete ? ' · Incomplete' : ''}
@@ -314,14 +310,14 @@ function ResourceReadings({ resources }: { resources: AttemptResourcesApi }) {
                 ['Write', metric(formatBytes(resources.io_write_bytes))],
               ].map(([label, value]) => (
                 <div key={label}>
-                  <dt className="text-gray-500 dark:text-gray-400">{label}</dt>
+                  <dt className="text-secondary">{label}</dt>
                   <dd className="mt-1 tabular-nums">{value}</dd>
                 </div>
               ))}
             </dl>
           </>
         ) : (
-          <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+          <p className="mt-2 text-xs text-secondary">
             Unavailable — whole-sandbox totals were not collected for this turn. Tool and process
             values cannot substitute for them.
           </p>

@@ -22,7 +22,7 @@ export function CopyableId({ value, name }: { value: string; name: string }) {
     }
   };
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted">
+    <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-secondary">
       <span className="select-all break-all font-mono">{value}</span>
       <button
         type="button"

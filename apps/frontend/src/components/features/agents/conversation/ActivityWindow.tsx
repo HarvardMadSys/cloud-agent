@@ -80,7 +80,7 @@ function TodoMark({ status }: { status?: string }) {
 function TodoDetail({ id, task }: { id: string; task: ActivityTask }) {
   const t = useT();
   return (
-    <div id={id} className="space-y-1 pb-2 pl-[2.375rem] pr-8 text-xs leading-5 text-muted">
+    <div id={id} className="space-y-1 pb-2 pl-[2.375rem] pr-8 text-xs leading-5 text-secondary">
       {task.description ? (
         <p className="whitespace-pre-wrap break-words">
           <span className="sr-only">{t('toolActivity.description')}: </span>
@@ -98,7 +98,7 @@ function TodoDetail({ id, task }: { id: string; task: ActivityTask }) {
           ).map(([label, value]) =>
             value ? (
               <div key={label} className="flex min-w-0 flex-wrap gap-x-2">
-                <dt>{t(label)}</dt>
+                <dt className="text-muted">{t(label)}</dt>
                 <dd className="min-w-0 break-words text-foreground">{value}</dd>
               </div>
             ) : null,
@@ -304,7 +304,7 @@ export function ActivityWindow({
         {kind === 'todos' ? (
           <div className="px-1 pb-3 pt-2">
             {overview.taskActivity?.explanation ? (
-              <p className="break-words px-3 pb-1.5 pt-1 text-xs leading-5 text-muted">
+              <p className="break-words px-3 pb-1.5 pt-1 text-xs leading-5 text-secondary">
                 {overview.taskActivity.explanation}
               </p>
             ) : null}

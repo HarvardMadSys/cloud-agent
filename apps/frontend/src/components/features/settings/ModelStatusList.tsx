@@ -1,12 +1,13 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { effortList } from '@/components/features/agents/composer/effort';
 import { useT } from '@/components/providers';
 import type { ModelEffortOfferApi } from '@/lib/api/agents/config';
 import type { ModelStatus } from '@/lib/api/modelConnections';
 import type { Translator } from '@/lib/i18n/translate';
-import { connectionAgentNames, unavailableLines } from './modelConnectionDisplay';
+import { DisclosureChevron, SettingsGroup, SettingsRow, StatusText } from './layout';
+import { agentLines, connectionAgentNames, unavailableLines } from './modelConnectionDisplay';
 
 /** Agents offered the same: the same levels, or Auto alone for the same kind of reason. */
 interface OfferGroup {
@@ -76,8 +77,7 @@ function effortLines(status: ModelStatus, t: Translator): string[] {
  * Every saved model was verified before it was saved; how each agent reaches
  * it is the platform's concern and is not shown here, but an agent left out
  * names the API checks it needed that did not pass (#1684). Without `efforts`
- * the levels are left out, for a page that shows them on request
- * (`ModelEffortList`). `action` adds a control under a model's lines, such as
+ * the levels are left out. `action` adds a control under a model's lines, such as
  * its Re-check; `focus` names each model's row (`data-focus`), which can then
  * take focus from script, for a control on it that an answer took away.
  */
@@ -111,19 +111,21 @@ export function ModelStatusList({
           tabIndex={focus ? -1 : undefined}
         >
           <p className="break-all font-mono text-[13px]">{status.model}</p>
-          <p className={`text-xs ${status.runtimes.length ? 'text-muted' : 'text-status-warning'}`}>
+          <p
+            className={`text-xs ${status.runtimes.length ? 'text-secondary' : 'text-status-warning'}`}
+          >
             {status.runtimes.length
               ? t('connections.agents', { agents: connectionAgentNames(status.runtimes) })
               : (notUsable ?? t('connections.notUsable'))}
           </p>
           {unavailableLines(status, t).map((line) => (
-            <p key={line} className="text-xs text-muted">
+            <p key={line} className="text-xs text-secondary">
               {line}
             </p>
           ))}
           {efforts ? <EffortLines status={status} /> : null}
           {detail?.(status.model) ? (
-            <p className="text-xs text-muted">{detail(status.model)}</p>
+            <p className="text-xs text-secondary">{detail(status.model)}</p>
           ) : null}
           {action?.(status)}
         </li>
@@ -137,7 +139,7 @@ function EffortLines({ status }: { status: ModelStatus }) {
   return (
     <>
       {effortLines(status, t).map((line) => (
-        <p key={line} className="text-xs text-muted">
+        <p key={line} className="text-xs text-secondary">
           {line}
         </p>
       ))}
@@ -145,22 +147,149 @@ function EffortLines({ status }: { status: ModelStatus }) {
   );
 }
 
-/**
- * Each model's reasoning levels alone, as `ModelStatusList` gives them: for a
- * page that lists the models and shows their levels on request. A model no
- * agent can use is offered none, and is left out.
- */
-export function ModelEffortList({ statuses }: { statuses: ModelStatus[] }) {
+/** The agents a model was checked for and does not work with. */
+function missingAgents(status: ModelStatus): string[] {
+  return Object.keys(status.unavailable ?? {}).filter(
+    (runtime) => !status.runtimes.includes(runtime),
+  );
+}
+
+/** Whether a model's row starts open: some agent cannot use it, so the row has something to say. */
+function opensByDefault(status: ModelStatus): boolean {
+  return !status.runtimes.length || missingAgents(status).length > 0;
+}
+
+/** A model's agents in a few words: all of them, or the ones it works with. */
+function AgentSummary({ status }: { status: ModelStatus }) {
+  const t = useT();
+  if (!status.runtimes.length) {
+    return <StatusText tone="warning">{t('connections.summary.none')}</StatusText>;
+  }
+  const agents = connectionAgentNames(status.runtimes);
+  // Only a verification's answer names the agents left out: without one, the
+  // row names the agents it knows and does not claim they are all of them.
+  if (status.unavailable === undefined || status.status !== 'ready') {
+    return <StatusText tone="success">{agents}</StatusText>;
+  }
+  if (!missingAgents(status).length) {
+    return <StatusText tone="success">{t('connections.summary.all')}</StatusText>;
+  }
   return (
-    <ul className="divide-y divide-border">
-      {statuses
-        .filter((status) => status.runtimes.length > 0)
-        .map((status) => (
-          <li key={status.model} className="py-2">
-            <p className="break-all font-mono text-[13px]">{status.model}</p>
-            <EffortLines status={status} />
-          </li>
-        ))}
-    </ul>
+    <StatusText tone="warning">
+      {status.runtimes.length === 1 ? t('connections.summary.only', { agents }) : agents}
+    </StatusText>
+  );
+}
+
+function ModelRow({
+  status,
+  open,
+  onOpen,
+  action,
+  focus,
+}: {
+  status: ModelStatus;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  action?: ReactNode;
+  focus?: string;
+}) {
+  const t = useT();
+  const id = useId();
+  const lines = agentLines(status, t);
+  const details = (
+    <div id={id} className="space-y-3 text-[13px] leading-5">
+      {status.runtimes.length ? null : (
+        <p className="max-w-lg text-pretty text-status-warning">{t('connections.notUsable')}</p>
+      )}
+      {lines.length ? (
+        <dl className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-4 gap-y-1">
+          {lines.map((line) => (
+            <div key={line.runtime} className="contents">
+              <dt className="break-words text-secondary">{line.name}</dt>
+              <dd
+                className={`text-pretty break-words ${line.works ? 'text-foreground/80' : 'text-status-warning'}`}
+              >
+                {line.works
+                  ? t('connections.agentWorks')
+                  : line.reason || t('connections.agentUnavailable')}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {status.runtimes.length ? (
+        <div className="text-secondary">
+          {effortLines(status, t).map((line) => (
+            <p key={line} className="max-w-lg text-pretty">
+              {line}
+            </p>
+          ))}
+        </div>
+      ) : null}
+      {action ? <div>{action}</div> : null}
+    </div>
+  );
+  return (
+    <li
+      data-focus={focus}
+      tabIndex={focus ? -1 : undefined}
+      className="focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+    >
+      <SettingsRow mono title={status.model} details={open ? details : undefined}>
+        <AgentSummary status={status} />
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={open ? id : undefined}
+          // The row shows the model; the button's name says whose details it opens.
+          aria-label={t('connections.modelDetails', { model: status.model })}
+          onClick={() => onOpen(!open)}
+          className="ui-icon-button ui-button-ghost min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+        >
+          <DisclosureChevron open={open} />
+        </button>
+      </SettingsRow>
+    </li>
+  );
+}
+
+/**
+ * A connection's saved models on Settings → Models: one row each, the model
+ * and in a few words the agents it works with. A row opens in place to one
+ * line for each agent (it works, or the API checks it needed that did not
+ * pass), the reasoning levels the composer offers, and `action`, such as its
+ * Re-check. `opened` is what the owner opened or closed, by model; a row they
+ * have not touched starts open where some agent cannot use the model.
+ * `focus` names each row (`data-focus`), which can then take focus from
+ * script, for a control on it that an answer took away.
+ */
+export function ModelRows({
+  statuses,
+  opened,
+  onOpen,
+  action,
+  focus,
+}: {
+  statuses: ModelStatus[];
+  opened?: Record<string, boolean>;
+  onOpen: (model: string, open: boolean) => void;
+  action?: (status: ModelStatus) => ReactNode;
+  focus?: (model: string) => string;
+}) {
+  if (!statuses.length) return null;
+  return (
+    <SettingsGroup as="ul">
+      {statuses.map((status) => (
+        <ModelRow
+          key={status.model}
+          status={status}
+          open={opened?.[status.model] ?? opensByDefault(status)}
+          onOpen={(open) => onOpen(status.model, open)}
+          action={action?.(status)}
+          focus={focus?.(status.model)}
+        />
+      ))}
+    </SettingsGroup>
   );
 }

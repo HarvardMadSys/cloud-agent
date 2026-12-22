@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useEffect, useState } from 'react';
@@ -16,7 +17,6 @@ import {
   SkillDefault,
   SkillDialog,
   SkillErrorMessage,
-  SkillIcon,
   SKILL_BUSY,
   SKILL_BUTTON,
 } from './SkillDialog';
@@ -24,6 +24,9 @@ import { SkillEditor } from './SkillEditor';
 import { SkillImportDialog } from './SkillImportDialog';
 import { useSkillLibrary } from './useSkillLibrary';
 import { SkillRow, SOURCE_LABELS, type SkillAction } from './SkillRow';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
+
+const ROW_BUTTON = 'min-h-8 [@media(pointer:coarse)]:min-h-11';
 
 function SkillDetails({
   summary,
@@ -113,7 +116,7 @@ function SkillDetails({
         skill && !loading ? (
           removing ? (
             <>
-              <p className="w-full pb-2 text-sm leading-6 text-muted">
+              <p className="w-full pb-2 text-sm leading-6 text-secondary">
                 Remove this skill from your library? Existing conversations keep their saved
                 version.
               </p>
@@ -173,7 +176,7 @@ function SkillDetails({
         </p>
       ) : skill ? (
         <>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-secondary">
             <span>{SOURCE_LABELS[skill.source]}</span>
             <span>· Version {skill.content_revision ?? skill.revision}</span>
             {skill.source_revision ? <span>· {skill.source_revision.slice(0, 7)}</span> : null}
@@ -225,6 +228,17 @@ type DialogState =
   | null;
 
 /** Personal instruction library, directly below MCP on the Integrations page. */
+/** "Skills", and how many there are once the list is read. */
+function SkillsTitle({ count, read }: { count: number; read: boolean }) {
+  return read && count ? (
+    <>
+      Skills <span className="tabular-nums">· {count}</span>
+    </>
+  ) : (
+    <>Skills</>
+  );
+}
+
 export function SkillsSection() {
   const t = useT();
   const { skills, setSkills, loading, error, reload } = useSkillLibrary();
@@ -267,82 +281,63 @@ export function SkillsSection() {
     }
   }
 
+  const listError = mutationError ?? (error && say(t, error));
   return (
-    <section
-      aria-labelledby="skills-heading"
-      lang="en"
-      className="ui-card mt-4 bg-surface px-3 pt-3 sm:px-4 sm:pt-4"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 flex-1 basis-56">
-          <h2 id="skills-heading" className="text-base font-semibold text-foreground">
-            Skills
-          </h2>
-          <p className="mt-1 text-sm leading-6 text-muted">
-            Save reusable instructions for your agents.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setDialog({ kind: 'import' })}
-            disabled={loading}
-            className={`${SKILL_BUTTON} ui-focus-ring min-h-11`}
-          >
-            Import skill
-          </button>
-          <button
-            type="button"
-            onClick={() => setDialog({ kind: 'create' })}
-            disabled={loading}
-            className="ui-button ui-button-primary min-h-11"
-          >
-            <span aria-hidden="true">+</span>Create skill
-          </button>
-        </div>
-      </div>
-      {notice ? (
-        <p
-          role="status"
-          className="mt-4 break-words rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-300"
-        >
-          {notice}
-        </p>
-      ) : null}
-      <SkillErrorMessage message={mutationError ?? (error && say(t, error))} />
-      {error ? (
-        <button
-          type="button"
-          onClick={() => void reload()}
-          className={`${SKILL_BUTTON} ui-focus-ring mt-3 mb-5 min-h-11`}
-        >
-          Try again
-        </button>
-      ) : null}
-      {loading ? (
-        <p role="status" className="py-10 text-center text-sm text-muted">
-          Loading skills…
-        </p>
-      ) : !error && skills.length ? (
-        <>
-          <div className="mt-6 flex items-center justify-between border-b border-border pb-3 text-xs font-medium text-muted">
-            <span className="flex items-center gap-2">
-              Your skills{' '}
-              <span
-                aria-hidden="true"
-                className="rounded-full bg-surface-muted px-2 py-0.5 text-foreground"
-              >
-                {skills.length}
-              </span>
-            </span>
-            <span
-              className="mr-10 w-16 text-center sm:mr-11"
-              title="Automatically enable skills in new tasks"
+    <div lang="en">
+      <SettingsSection
+        id="skills-heading"
+        title={<SkillsTitle count={skills.length} read={!loading && !error} />}
+        description="Save reusable instructions for your agents."
+        action={
+          <>
+            <button
+              type="button"
+              onClick={() => setDialog({ kind: 'import' })}
+              disabled={loading}
+              className={`ui-button ui-button-ghost ${ROW_BUTTON}`}
             >
-              Auto-use
-            </span>
+              Import skill
+            </button>
+            <button
+              type="button"
+              onClick={() => setDialog({ kind: 'create' })}
+              disabled={loading}
+              className={`ui-button ui-button-secondary ${ROW_BUTTON}`}
+            >
+              Create skill
+            </button>
+          </>
+        }
+      >
+        {notice ? (
+          <p role="status" className="mt-3 break-words text-[13px] leading-5 text-foreground/80">
+            {notice}
+          </p>
+        ) : null}
+        {listError || error ? (
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5">
+            {listError ? (
+              <ErrorText role="alert" className="min-w-0 break-words">
+                {listError}
+              </ErrorText>
+            ) : null}
+            {error ? (
+              <button
+                type="button"
+                onClick={() => void reload()}
+                className={`ui-button ui-button-ghost ${ROW_BUTTON}`}
+              >
+                Try again
+              </button>
+            ) : null}
           </div>
-          <div className="divide-y divide-border">
+        ) : null}
+        {loading ? (
+          <SettingsGroup>
+            <SettingsRow description={<span role="status">Loading skills…</span>} />
+          </SettingsGroup>
+        ) : !error && skills.length ? (
+          <SettingsGroup as="ul">
             {skills.map((skill) => (
               <SkillRow
                 key={skill.id}
@@ -352,19 +347,20 @@ export function SkillsSection() {
                 onAction={(action) => setDialog({ kind: 'detail', skill, action })}
               />
             ))}
-          </div>
-        </>
-      ) : !error ? (
-        <div className="my-5 rounded-xl border border-dashed border-border bg-surface-muted/40 px-4 py-10 text-center">
-          <span className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-border bg-surface text-accent">
-            <SkillIcon className="h-6 w-6" />
-          </span>
-          <h3 className="text-sm font-semibold text-foreground">Your workflows, ready to reuse</h3>
-          <p className="mt-2 text-sm leading-6 text-muted">
-            Import a skill or create your own instructions.
-          </p>
-        </div>
-      ) : null}
+          </SettingsGroup>
+        ) : !error ? (
+          <SettingsGroup>
+            <SettingsRow
+              description={
+                <>
+                  <span className="block">Your workflows, ready to reuse</span>
+                  <span className="block">Import a skill or create your own instructions.</span>
+                </>
+              }
+            />
+          </SettingsGroup>
+        ) : null}
+      </SettingsSection>
       {dialog?.kind === 'create' ? (
         <SkillEditor skill={dialog.skill} onClose={() => setDialog(null)} onSaved={saved} />
       ) : null}
@@ -386,6 +382,6 @@ export function SkillsSection() {
           }}
         />
       ) : null}
-    </section>
+    </div>
   );
 }

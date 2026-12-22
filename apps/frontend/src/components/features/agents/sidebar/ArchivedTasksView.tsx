@@ -366,9 +366,7 @@ export function ArchivedTasksView() {
           >
             {t('archive.title')}
           </h1>
-          <p className="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
-            {t('archive.subtitle')}
-          </p>
+          <p className="mt-1 text-xs leading-5 text-secondary">{t('archive.subtitle')}</p>
         </div>
         {/* Shown only while the last read found archived sessions in scope.
             A new filter keeps the last count until its own read answers, so
@@ -436,13 +434,13 @@ export function ArchivedTasksView() {
         </div>
       ) : null}
       {busy === 'prepare-delete' ? (
-        <p role="status" className="mt-4 text-xs text-gray-500 dark:text-gray-400">
+        <p role="status" className="mt-4 text-xs text-secondary">
           {t('archive.preparing')}
         </p>
       ) : null}
 
       <div className="my-7 grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(130px,auto)_minmax(140px,auto)]">
-        <label className="col-span-2 flex min-w-0 items-center gap-2 rounded-lg border border-border bg-surface px-3 text-muted focus-within:border-focus focus-within:ring-1 focus-within:ring-focus sm:col-span-1">
+        <label className="col-span-2 flex min-w-0 items-center gap-2 rounded-lg border border-border bg-surface px-3 text-secondary focus-within:border-focus focus-within:ring-1 focus-within:ring-focus sm:col-span-1">
           <ArchiveIcon name="search" className="h-4 w-4 shrink-0" />
           <span className="sr-only">{t('archive.search')}</span>
           <input
@@ -518,7 +516,7 @@ export function ArchivedTasksView() {
           <h2 className="text-sm font-medium text-gray-700 dark:text-gray-200">
             {t(filtered ? 'archive.noResults' : 'archive.empty')}
           </h2>
-          <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+          <p className="mt-2 text-xs text-secondary">
             {t(filtered ? 'archive.noResultsHint' : 'archive.emptyHint')}
           </p>
           {filtered ? (

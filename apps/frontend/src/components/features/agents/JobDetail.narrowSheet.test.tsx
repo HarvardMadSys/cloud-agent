@@ -124,6 +124,15 @@ function windowWidth(narrow: boolean) {
 
 const scrim = () => document.querySelector<HTMLElement>('[data-sheet-scrim]');
 
+/**
+ * What is inert on the page but the header's hidden controls, which are inert
+ * of their own while they are not shown (`HeaderSlot`).
+ */
+const madeInert = () =>
+  [...document.querySelectorAll('[inert]')].filter(
+    (element) => !element.parentElement?.matches('.agent-conversation-slot[data-shown="false"]'),
+  );
+
 beforeEach(() => {
   vi.mocked(cancelAgentJob)
     .mockReset()
@@ -180,7 +189,7 @@ describe('the workspace on a narrow screen', () => {
     fireEvent.keyDown(within(sheet).getByRole('tab', { name: /^Git/ }), { key: 'Escape' });
 
     expect(sheet).toHaveAttribute('hidden');
-    expect(document.querySelector('[inert]')).toBeNull();
+    expect(madeInert()).toEqual([]);
     expect(scrim()).toBeNull();
     await waitFor(() => expect(toggle).toHaveFocus());
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -230,7 +239,7 @@ describe('the workspace on a narrow screen', () => {
 
     expect(screen.getByRole('region', { name: 'Task workspace' })).toBe(sheet);
     expect(sheet).not.toHaveAttribute('aria-modal');
-    expect(document.querySelector('[inert]')).toBeNull();
+    expect(madeInert()).toEqual([]);
     expect(scrim()).toBeNull();
 
     resize(true);
@@ -250,7 +259,7 @@ describe('the workspace on a wide screen', () => {
     const workspace = screen.getByRole('region', { name: 'Task workspace' });
     expect(workspace).not.toHaveAttribute('aria-modal');
     expect(workspace).not.toHaveAttribute('tabindex');
-    expect(document.querySelector('[inert]')).toBeNull();
+    expect(madeInert()).toEqual([]);
     expect(scrim()).toBeNull();
   });
 });

@@ -239,11 +239,6 @@ describe('admin usage page', () => {
     expect(comparison.until).toBe(selection.since);
     expect(Date.parse(comparison.until!) - Date.parse(comparison.since!)).toBe(7 * DAY_MS);
     expect(screen.getByLabelText('Turn created')).toHaveTextContent('Last 7 days');
-    expect(
-      within(screen.getByRole('navigation', { name: 'Admin sections' })).getByRole('link', {
-        name: 'Usage',
-      }),
-    ).toHaveAttribute('aria-current', 'page');
 
     // Each day of the chart links to that day in Activity.
     const day = screen.getByRole('link', { name: 'Sep 3 · 40.1K · 4 turns' });

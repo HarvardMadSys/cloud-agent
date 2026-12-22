@@ -1,12 +1,13 @@
 'use client';
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useAuth, useLocale } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import { getMemoryProjects } from '@/lib/api/agentMemory';
 import { MemoryScopePanel } from './MemoryScopePanel';
 import { RefreshIcon } from './icons';
-import { ErrorText } from '@/components/ui/ErrorText';
+import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
 
 /** Per-repository memory, chosen from the repositories the user has worked in. */
 export function ProjectMemorySettings() {
@@ -14,15 +15,14 @@ export function ProjectMemorySettings() {
   const { t } = useLocale();
   const userId = state.user?.id;
 
-  return (
-    <>
-      <p className="text-xs leading-relaxed text-muted">{t('settings.projectMemory.hint')}</p>
-      {userId ? (
-        <ProjectMemorySelector key={`user:${userId}`} />
-      ) : (
-        <p className="mt-3 text-sm text-muted">{t('settings.memory.signIn')}</p>
-      )}
-    </>
+  return userId ? (
+    <ProjectMemorySelector key={`user:${userId}`} />
+  ) : (
+    <SettingsSection title={t('settings.projectMemory.hint')}>
+      <SettingsGroup>
+        <SettingsRow description={t('settings.memory.signIn')} />
+      </SettingsGroup>
+    </SettingsSection>
   );
 }
 
@@ -35,6 +35,7 @@ function ProjectMemorySelector() {
   const request = useRef<AbortController | null>(null);
   const mounted = useRef(false);
   const selectId = useId();
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
 
   const loadProjects = useCallback(async () => {
     request.current?.abort();
@@ -63,11 +64,24 @@ function ProjectMemorySelector() {
     };
   }, [loadProjects]);
 
+  // With a project chosen this is a line under the label; with none, the group's one row.
+  const notice = loading ? (
+    <span role="status">{t('settings.projectMemory.loadingProjects')}</span>
+  ) : error ? (
+    <ErrorText as="span" role="alert">
+      {t('settings.projectMemory.projectsError')}
+    </ErrorText>
+  ) : null;
+
+  // The section is drawn here, not by the panel, so the select stays mounted,
+  // and keeps focus, when the project changes. The panel puts Clear in `slot`.
   return (
-    <>
-      <div className="mt-3 flex items-end gap-2">
-        <div className="min-w-0 flex-1">
-          <label htmlFor={selectId} className="text-xs font-medium text-foreground">
+    <SettingsSection
+      title={t('settings.projectMemory.hint')}
+      description={repo ? notice : undefined}
+      action={
+        <>
+          <label htmlFor={selectId} className="sr-only">
             {t('settings.projectMemory.project')}
           </label>
           <Select
@@ -75,7 +89,7 @@ function ProjectMemorySelector() {
             value={repo}
             onValueChange={setRepo}
             disabled={loading || projects.length === 0}
-            className="ui-input mt-1 block min-h-11 w-full rounded-lg"
+            className="ui-input min-h-8 w-56 max-w-full text-[13px] [@media(pointer:coarse)]:min-h-11"
             options={[
               ...(projects.length
                 ? []
@@ -83,30 +97,27 @@ function ProjectMemorySelector() {
               ...projects.map((project) => ({ value: project, label: project })),
             ]}
           />
-        </div>
-        <button
-          type="button"
-          onClick={() => void loadProjects()}
-          disabled={loading}
-          aria-label={t('settings.projectMemory.refreshProjects')}
-          title={t('settings.projectMemory.refreshProjects')}
-          className="ui-icon-button ui-button-secondary min-h-11 min-w-11"
-        >
-          <RefreshIcon />
-        </button>
-      </div>
-      {loading ? (
-        <p role="status" className="mt-3 text-sm text-muted">
-          {t('settings.projectMemory.loadingProjects')}
-        </p>
-      ) : error ? (
-        <ErrorText role="alert" className="mt-3 text-sm">
-          {t('settings.projectMemory.projectsError')}
-        </ErrorText>
-      ) : projects.length === 0 ? (
-        <p className="mt-3 text-sm text-muted">{t('settings.projectMemory.noProjects')}</p>
-      ) : null}
-      {repo ? <MemoryScopePanel key={repo} repo={repo} /> : null}
-    </>
+          <button
+            type="button"
+            onClick={() => void loadProjects()}
+            disabled={loading}
+            aria-label={t('settings.projectMemory.refreshProjects')}
+            title={t('settings.projectMemory.refreshProjects')}
+            className="ui-icon-button ui-button-ghost min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+          >
+            <RefreshIcon />
+          </button>
+          <span ref={setSlot} className="contents" />
+        </>
+      }
+    >
+      {repo ? (
+        <MemoryScopePanel key={repo} repo={repo} headerSlot={slot} />
+      ) : (
+        <SettingsGroup>
+          <SettingsRow description={notice ?? t('settings.projectMemory.noProjects')} />
+        </SettingsGroup>
+      )}
+    </SettingsSection>
   );
 }

@@ -61,7 +61,7 @@ export function Toggle<T extends string>({
           className={`ui-focus-ring rounded py-0.5 transition-colors [@media(pointer:coarse)]:min-h-11 ${
             value === option.value
               ? 'font-medium text-foreground'
-              : 'text-muted hover:text-foreground'
+              : 'text-secondary hover:text-foreground'
           } disabled:cursor-not-allowed disabled:opacity-50`}
         >
           {/* An option that explains itself on hover says so with the dotted underline. */}

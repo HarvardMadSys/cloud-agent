@@ -44,7 +44,7 @@ export function DiffFileFacts({ facts, empty }: { facts: DiffFileFact[]; empty: 
         </span>
       ))}
       {empty ? (
-        <span className="text-muted">
+        <span className="text-secondary">
           {t(binary ? 'gitPanel.binaryNotShown' : 'gitPanel.noLineChanges')}
         </span>
       ) : null}

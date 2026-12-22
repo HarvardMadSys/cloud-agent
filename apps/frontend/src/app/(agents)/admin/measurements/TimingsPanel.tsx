@@ -52,7 +52,7 @@ export function TimingsPanel({
           Timings
         </h3>
         {runs.length > 1 || (runs.length === 1 && !run) ? (
-          <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+          <label className="flex items-center gap-2 text-xs text-secondary">
             Run
             <Select
               className={`${INPUT} w-64 py-1.5`}
@@ -65,7 +65,7 @@ export function TimingsPanel({
             />
           </label>
         ) : (
-          <span className="text-xs text-gray-500 dark:text-gray-400" title={runId}>
+          <span className="text-xs text-secondary" title={runId}>
             Run {run ? runLabel(run) : runId}
           </span>
         )}
@@ -87,12 +87,12 @@ export function TimingsPanel({
           <>
             <div className={`${CARD} mt-3 overflow-x-auto`}>
               {rows.length === 0 ? (
-                <p className="px-5 py-5 text-sm text-gray-500 dark:text-gray-400">
+                <p className="px-5 py-5 text-sm text-secondary">
                   No samples stored for this run yet.
                 </p>
               ) : (
                 <table className="w-full min-w-[720px] text-left text-sm">
-                  <thead className="border-b border-gray-100 bg-gray-50/70 text-xs uppercase text-gray-500 dark:border-white/5 dark:bg-white/[0.02] dark:text-gray-400">
+                  <thead className="border-b border-gray-100 bg-gray-50/70 text-xs uppercase text-secondary dark:border-white/5 dark:bg-white/[0.02]">
                     <tr>
                       <th className="px-5 py-3 font-medium">Operation</th>
                       <th className="px-5 py-3 text-right font-medium">Samples</th>
@@ -120,9 +120,7 @@ export function TimingsPanel({
                             {row.label}
                           </span>
                           {row.detail && (
-                            <span className="ml-2 text-xs text-gray-500 dark:text-gray-400">
-                              {row.detail}
-                            </span>
+                            <span className="ml-2 text-xs text-secondary">{row.detail}</span>
                           )}
                         </th>
                         <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-gray-700 dark:text-gray-300">
@@ -147,7 +145,7 @@ export function TimingsPanel({
               )}
             </div>
             {rows.some((row) => row.few) && (
-              <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+              <p className="mt-2 text-xs text-secondary">
                 A row with fewer than {number(MIN_PERCENTILE_SAMPLES)} counted samples gives only a
                 rough figure.
               </p>

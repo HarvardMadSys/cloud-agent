@@ -79,7 +79,7 @@ describe('the skill pressed keeps focus', () => {
     pressWhileBusy(toggle, api.updateSkill);
     await act(async () => answer.resolve({ ...skill, revision: 2, default_enabled: true }));
     expect(toggle).toBeChecked();
-    expect(toggle).toHaveAttribute('aria-disabled', 'false');
+    expect(toggle).not.toHaveAttribute('aria-disabled');
     expect(toggle).toHaveFocus();
   });
 

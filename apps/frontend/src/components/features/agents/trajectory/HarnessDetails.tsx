@@ -95,7 +95,7 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
             </DetailRows>
           </DetailSection>
         ) : null}
-        <p className="text-[12px] text-muted">{t('stepDetails.toolsNote')}</p>
+        <p className="text-[12px] text-secondary">{t('stepDetails.toolsNote')}</p>
       </TabPanel>
     );
   }
@@ -103,7 +103,7 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
   return (
     <TabPanel idPrefix={idPrefix} tab="systemPrompt">
       <TruncationNote payload={payload} />
-      <p className="text-gray-500 dark:text-gray-400">{t('stepDetails.systemPromptNote')}</p>
+      <p className="text-secondary">{t('stepDetails.systemPromptNote')}</p>
       <DetailRows>
         <DetailRow label={t('stepDetails.runtimeVersion')}>
           <Reported value={harness.runtimeVersion} />
@@ -115,7 +115,7 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
           <Reported value={harness.permissionMode} />
         </DetailRow>
       </DetailRows>
-      <p className="text-[12px] text-muted">{t('stepDetails.permissionNote')}</p>
+      <p className="text-[12px] text-secondary">{t('stepDetails.permissionNote')}</p>
     </TabPanel>
   );
 }

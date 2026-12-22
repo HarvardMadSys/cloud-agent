@@ -51,7 +51,7 @@ function TeamRow({
         {team.name} <span className="font-mono text-xs text-muted">{team.id}</span>
       </p>
       {team.members.length === 0 ? (
-        <p className="text-xs text-muted">{t('adminAccounts.teams.alone')}</p>
+        <p className="text-xs text-secondary">{t('adminAccounts.teams.alone')}</p>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           <label className="text-sm" htmlFor={`team-owner-${team.id}`}>
@@ -115,7 +115,7 @@ export function OwnedTeams({
   return (
     <div className="space-y-2">
       <p className="text-sm font-medium">{t('adminAccounts.teams.title')}</p>
-      <p className="text-xs text-muted">{t('adminAccounts.teams.explain')}</p>
+      <p className="text-xs text-secondary">{t('adminAccounts.teams.explain')}</p>
       <ul className="space-y-2">
         {teams.map((team) => (
           <TeamRow

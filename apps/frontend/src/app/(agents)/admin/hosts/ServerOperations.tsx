@@ -119,11 +119,7 @@ export function ServerActivity({
 }) {
   const own = operations.filter((operation) => operation.allocation_id === allocationId);
   if (!own.length) {
-    return (
-      <p className="py-6 text-sm text-gray-500 dark:text-gray-400">
-        No operations for this server.
-      </p>
-    );
+    return <p className="py-6 text-sm text-secondary">No operations for this server.</p>;
   }
   return own.map((operation) => (
     <button
@@ -133,9 +129,7 @@ export function ServerActivity({
       onClick={() => onOpen(operation.id)}
     >
       {operation.kind} · {operation.state}
-      <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
-        {operation.message}
-      </span>
+      <span className="mt-1 block text-xs text-secondary">{operation.message}</span>
       <OperationTime operation={operation} />
     </button>
   ));

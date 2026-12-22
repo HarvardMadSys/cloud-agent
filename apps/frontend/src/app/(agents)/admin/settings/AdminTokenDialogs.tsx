@@ -66,7 +66,7 @@ function Dialog({
         <h2 id={`${id}-title`} className="text-lg font-semibold tracking-tight text-foreground">
           {title}
         </h2>
-        <div id={`${id}-description`} className="mt-2 text-sm leading-6 text-muted">
+        <div id={`${id}-description`} className="mt-2 text-sm leading-6 text-secondary">
           {description}
         </div>
         {children}
@@ -107,12 +107,12 @@ function ScopeChoice({
             />
             <span className="min-w-0 text-sm">
               <span className="font-medium text-foreground">{scope.label}</span>
-              <span className="mt-0.5 block leading-5 text-muted">{scope.description}</span>
+              <span className="mt-0.5 block leading-5 text-secondary">{scope.description}</span>
             </span>
           </label>
         ))}
       </div>
-      <p className="mt-2 text-xs leading-5 text-muted">{OUT_OF_REACH}</p>
+      <p className="mt-2 text-xs leading-5 text-secondary">{OUT_OF_REACH}</p>
     </fieldset>
   );
 }
@@ -187,7 +187,7 @@ export function CreateAdminTokenDialog({
         />
         <p
           id="admin-token-name-hint"
-          className={`mt-1 text-xs leading-5 ${nameInvalid ? 'text-status-error' : 'text-muted'}`}
+          className={`mt-1 text-xs leading-5 ${nameInvalid ? 'text-status-error' : 'text-secondary'}`}
         >
           {NAME_HINT}
         </p>
@@ -224,7 +224,7 @@ export function CreateAdminTokenDialog({
             label: daysLabel(choice),
           }))}
         />
-        <p id="admin-token-expiry-hint" className="mt-1 text-xs text-muted">
+        <p id="admin-token-expiry-hint" className="mt-1 text-xs text-secondary">
           On {expiresOn(days)}. The longest is {daysLabel(maxDays)}.
         </p>
         {error && (

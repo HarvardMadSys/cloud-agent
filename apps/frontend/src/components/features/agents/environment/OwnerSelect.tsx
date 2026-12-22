@@ -20,7 +20,7 @@ export function OwnerSelect({
   const t = useT();
   return (
     <label className="space-y-1 text-sm">
-      <span className="text-muted">{label}</span>
+      <span className="text-secondary">{label}</span>
       <Select
         className="ui-input block w-full"
         value={value}

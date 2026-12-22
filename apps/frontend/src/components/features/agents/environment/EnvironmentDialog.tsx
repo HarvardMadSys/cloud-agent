@@ -319,7 +319,7 @@ export function EnvironmentDialog({
             />
           )}
           {team ? (
-            <p className="rounded-lg bg-surface-muted px-3 py-2 text-xs leading-5 text-muted">
+            <p className="rounded-lg bg-surface-muted px-3 py-2 text-xs leading-5 text-secondary">
               {t(
                 readOnly
                   ? 'environment.teamReadOnly'
@@ -365,7 +365,7 @@ export function EnvironmentDialog({
                   className={`ui-focus-ring min-h-8 shrink-0 rounded-md px-3 text-sm font-medium transition-colors [@media(pointer:coarse)]:min-h-11 ${
                     tab === id
                       ? 'bg-surface text-foreground shadow-subtle'
-                      : 'text-muted hover:bg-surface-hover hover:text-foreground'
+                      : 'text-secondary hover:bg-surface-hover hover:text-foreground'
                   }`}
                 >
                   {t(TAB_LABELS[id])}

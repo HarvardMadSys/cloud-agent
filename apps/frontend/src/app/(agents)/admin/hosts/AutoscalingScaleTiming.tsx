@@ -53,7 +53,7 @@ export default function AutoscalingScaleTiming({
         />
         <span>
           <span className="block font-medium">Allow guarded scale-down</span>
-          <span className="mt-1 block text-xs text-muted">
+          <span className="mt-1 block text-xs text-secondary">
             Only controller-owned, idle members that pass the normal retirement checks are eligible.
             Manual servers are never selected.
           </span>

@@ -130,7 +130,8 @@ describe('McpConnectionsSection', () => {
     );
     render(<McpConnectionsSection />);
     await screen.findByText(connection.label);
-    fireEvent.click(screen.getByRole('button', { name: 'Add with JSON' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
+    fireEvent.click(screen.getByRole('button', { name: 'JSON configuration' }));
     fireEvent.change(screen.getByLabelText('MCP configuration'), {
       target: { value: JSON.stringify({ mcpServers: { wiki: { url: connection.url } } }) },
     });
@@ -290,7 +291,7 @@ describe('McpConnectionsSection', () => {
     mockedDisconnect.mockResolvedValue(undefined);
 
     render(<McpConnectionsSection />);
-    fireEvent.click(await screen.findByText('Server details'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Server details: Team wiki' }));
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
 
     await waitFor(() => expect(mockedDisconnect).toHaveBeenCalledWith(3));
@@ -302,7 +303,7 @@ describe('McpConnectionsSection', () => {
     mockedDisconnect.mockRejectedValue(new APIError('UNKNOWN_ERROR', '', 500));
 
     render(<McpConnectionsSection />);
-    fireEvent.click(await screen.findByText('Server details'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Server details: Team wiki' }));
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not disconnect the server.');
@@ -318,9 +319,14 @@ describe('McpConnectionsSection', () => {
 
     expect(await screen.findByText('Team wiki')).toBeInTheDocument();
     expect(screen.getByText('Sign-in required')).toBeInTheDocument();
-    expect(screen.getByText('https://wiki.example.com/mcp', { selector: 'p' })).toBeInTheDocument();
+    expect(screen.getByText('https://wiki.example.com/mcp')).toBeInTheDocument();
     expect(screen.getByText('the server rejected the credential')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('Server details'));
+    // Its details stay closed until asked for.
+    const details = screen.getByRole('button', { name: 'Server details: Team wiki' });
+    expect(details).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('wiki 2.1.0')).not.toBeInTheDocument();
+    fireEvent.click(details);
+    expect(details).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('wiki 2.1.0')).toBeVisible();
     expect(screen.getByText('2025-06-18')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
@@ -427,10 +433,10 @@ describe('McpConnectionsSection', () => {
       mockedAuthorize.mockResolvedValue({ needs_client_id: true, message: 'Enter client ID' });
       vi.mocked(enableMcpOAuth).mockResolvedValue({ ...saved, auth_kind: 'oauth' });
       render(<McpConnectionsSection />);
-      await waitFor(() =>
-        expect(screen.getByRole('button', { name: 'Add with JSON' })).toBeEnabled(),
-      );
-      fireEvent.click(screen.getByRole('button', { name: 'Add with JSON' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Add server' })).toBeEnabled());
+      // JSON configuration is a tab of the one add dialog.
+      fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
+      fireEvent.click(screen.getByRole('button', { name: 'JSON configuration' }));
       fireEvent.change(screen.getByLabelText('MCP configuration'), {
         target: { value: '{"mcpServers":{"wiki":{"url":"https://wiki.example.com/mcp"}}}' },
       });
@@ -507,7 +513,7 @@ describe('a server at work keeps focus on the control pressed, and ignores a sec
     expect(setMcpConnectionEnabled).toHaveBeenCalledTimes(1);
     await act(async () => saved());
     await waitFor(() => expect(toggle).not.toBeChecked());
-    expect(toggle).toHaveAttribute('aria-disabled', 'false');
+    expect(toggle).not.toHaveAttribute('aria-disabled');
     expect(toggle).toHaveFocus();
   });
 

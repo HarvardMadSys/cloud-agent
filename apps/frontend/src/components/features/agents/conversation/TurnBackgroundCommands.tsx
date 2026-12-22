@@ -102,7 +102,7 @@ export function TurnBackgroundCommands({
       ) : null}
       {/* What the records prove, and why the output path is the agent's to read. The
           Open terminal button above is where to look further. */}
-      <p className="border-t border-border px-3 py-2 text-xs leading-5 text-muted">
+      <p className="border-t border-border px-3 py-2 text-xs leading-5 text-secondary">
         {t(one ? 'backgroundCommands.status.one' : 'backgroundCommands.status.other')}
         {anyOutputFile ? ` ${t('backgroundCommands.askAgent')}` : null}
       </p>

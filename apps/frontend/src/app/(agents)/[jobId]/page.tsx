@@ -60,7 +60,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
         <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
           {t('jobPage.loadFailed')}
         </h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400">{error}</p>
+        <p className="text-sm text-secondary">{error}</p>
         <button type="button" onClick={reload} className="text-sm underline">
           {t('common.retry')}
         </button>
@@ -77,7 +77,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
         <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
           {t('jobPage.notFound')}
         </h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400">{t('jobPage.notFoundBody')}</p>
+        <p className="text-sm text-secondary">{t('jobPage.notFoundBody')}</p>
         <Link href="/" className="text-sm font-medium ui-link">
           {t('jobPage.backHome')}
         </Link>
@@ -107,6 +107,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
         events={events}
         threadJobs={threadJobs}
         eventsLoading={loading}
+        eventsFailed={Boolean(error)}
         onReload={reload}
       />
     </>

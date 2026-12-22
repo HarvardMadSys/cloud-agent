@@ -1,7 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { ErrorText } from '@/components/ui/ErrorText';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useAuth, useLocale, useT } from '@/components/providers';
+import {
+  DisclosureChevron,
+  SettingsBadge,
+  SettingsGroup,
+  SettingsRow,
+  SettingsSection,
+  StatusText,
+} from '@/components/features/settings/layout';
 import { SettingsPage } from '@/components/features/settings/SettingsPage';
 import {
   createTeam,
@@ -12,19 +21,15 @@ import {
   type Team,
 } from '@/lib/api/teams';
 import { TeamDetails } from './TeamDetails';
-import { CARD, INPUT, SECONDARY, formatTeamTime, teamErrorMessage } from './teamUi';
-import { ErrorText } from '@/components/ui/ErrorText';
+import { GHOST, INPUT, SECONDARY, formatTeamTime, teamErrorMessage } from './teamUi';
 
 export function TeamsSettingsView() {
   const t = useT();
   const { state } = useAuth();
+  if (state.user?.id) return <Teams key={state.user.id} />;
   return (
     <SettingsPage title={t('teams.title')} description={t('teams.description')}>
-      {state.user?.id ? (
-        <Teams key={state.user.id} />
-      ) : (
-        <p className="mt-6 text-sm text-muted">{t('teams.signIn')}</p>
-      )}
+      <p className="mt-6 text-sm text-secondary">{t('teams.signIn')}</p>
     </SettingsPage>
   );
 }
@@ -37,6 +42,9 @@ function Teams() {
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
   const [openTeamId, setOpenTeamId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const createButton = useRef<HTMLButtonElement>(null);
+  const createFormId = useId();
   const refresh = useCallback(() => setReload((value) => value + 1), []);
 
   useEffect(() => {
@@ -64,72 +72,111 @@ function Teams() {
   const pending = requests.filter((request) => request.state === 'pending');
 
   return (
-    <div className="mt-6 space-y-6">
-      {pending.length ? (
-        <section aria-labelledby="teams-pending-heading" className={`${CARD} px-4 py-4 sm:px-6`}>
-          <h2 id="teams-pending-heading" className="text-sm font-medium text-foreground">
-            {t('teams.pendingTitle')}
-          </h2>
-          <ul className="mt-2 space-y-1">
-            {pending.map((request) => (
-              <li key={request.id} className="text-sm text-muted">
-                {t('teams.pendingItem', {
-                  team: request.team_name,
-                  expires: formatTeamTime(locale, request.expires_at),
-                })}
-              </li>
-            ))}
-          </ul>
-        </section>
+    <SettingsPage
+      title={t('teams.title')}
+      description={t('teams.description')}
+      action={
+        <button
+          ref={createButton}
+          type="button"
+          className="ui-button ui-button-secondary"
+          aria-expanded={creating}
+          aria-controls={creating ? createFormId : undefined}
+          onClick={() => setCreating((value) => !value)}
+        >
+          {t('teams.create.label')}
+        </button>
+      }
+    >
+      {creating ? (
+        <CreateTeam
+          id={createFormId}
+          onCancel={() => {
+            setCreating(false);
+            createButton.current?.focus();
+          }}
+          onCreated={(team) => {
+            setCreating(false);
+            createButton.current?.focus();
+            setOpenTeamId(team.id);
+            refresh();
+          }}
+        />
       ) : null}
 
-      <CreateTeam
-        onCreated={(team) => {
-          setOpenTeamId(team.id);
-          refresh();
-        }}
-      />
+      {pending.length ? (
+        <SettingsSection title={t('teams.pendingTitle')}>
+          <SettingsGroup as="ul">
+            {pending.map((request) => (
+              <SettingsRow
+                as="li"
+                key={request.id}
+                title={request.team_name}
+                description={t('teams.join.expires', {
+                  expires: formatTeamTime(locale, request.expires_at),
+                })}
+              >
+                <StatusText tone="warning">{t('teams.join.pendingBadge')}</StatusText>
+              </SettingsRow>
+            ))}
+          </SettingsGroup>
+        </SettingsSection>
+      ) : null}
 
       {failed ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
-          <ErrorText as="span">{t('teams.loadFailed')}</ErrorText>
+        <ErrorText
+          as="div"
+          role="alert"
+          className="mt-10 flex flex-wrap items-center gap-3 text-sm"
+        >
+          {t('teams.loadFailed')}
           <button type="button" className={SECONDARY} onClick={refresh}>
             {t('teams.retry')}
           </button>
-        </div>
+        </ErrorText>
       ) : teams === null ? (
-        <p role="status" className="text-sm text-muted">
+        <p role="status" className="mt-10 text-[13px] leading-5 text-muted">
           {t('teams.loading')}
         </p>
       ) : teams.length === 0 ? (
-        <p className="text-sm text-muted">{t('teams.empty')}</p>
+        <SettingsSection>
+          <SettingsGroup>
+            <SettingsRow description={t('teams.empty')} />
+          </SettingsGroup>
+        </SettingsSection>
       ) : (
-        <ul className="space-y-3" aria-label={t('teams.listLabel')}>
+        // Teams are divided by hairlines; an open one lays its sections out
+        // under its own line, each with the one bordered group it needs.
+        <ul
+          className="mt-10 divide-y divide-border border-y border-border"
+          aria-label={t('teams.listLabel')}
+        >
           {teams.map((team) => {
             const open = openTeamId === team.id;
             return (
-              <li key={team.id} className={CARD}>
+              <li key={team.id}>
                 <button
                   type="button"
                   aria-expanded={open}
                   aria-controls={`team-${team.id}`}
                   onClick={() => setOpenTeamId(open ? null : team.id)}
-                  className="ui-focus-ring flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl px-4 py-4 text-left sm:px-6"
+                  className="ui-focus-ring flex min-h-14 w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-md py-3 text-left"
                 >
-                  <span className="min-w-0 flex-1 truncate text-base font-medium text-foreground">
+                  <span className="min-w-0 break-words text-[15px] font-semibold leading-6 text-foreground">
                     {team.name}
                   </span>
-                  <span className="rounded-full bg-surface-muted px-2 py-0.5 text-xs text-muted">
-                    {t(`teams.role.${team.role}`)}
-                  </span>
-                  <span className="text-xs text-muted">
+                  <SettingsBadge>{t(`teams.role.${team.role}`)}</SettingsBadge>
+                  <StatusText dot={false}>
                     {t(team.member_count === 1 ? 'teams.memberCountOne' : 'teams.memberCount', {
                       count: team.member_count,
                     })}
+                  </StatusText>
+                  <span className="ml-auto flex h-6 items-center">
+                    <DisclosureChevron open={open} />
                   </span>
                 </button>
                 {open ? (
-                  <div id={`team-${team.id}`} className="border-t border-border px-4 pb-5 sm:px-6">
+                  <div id={`team-${team.id}`} className="pb-10">
                     <TeamDetails team={team} onChanged={refresh} />
                   </div>
                 ) : null}
@@ -138,22 +185,35 @@ function Teams() {
           })}
         </ul>
       )}
-    </div>
+    </SettingsPage>
   );
 }
 
-function CreateTeam({ onCreated }: { onCreated: (team: Team) => void }) {
+function CreateTeam({
+  id,
+  onCreated,
+  onCancel,
+}: {
+  id: string;
+  onCreated: (team: Team) => void;
+  onCancel: () => void;
+}) {
   const t = useT();
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const labelId = useId();
+  const input = useRef<HTMLInputElement>(null);
+  // The form opens from the page's New team button: typing starts at once.
+  useEffect(() => input.current?.focus(), []);
   // One key per intended team: a retry after a lost response finds the first
   // create instead of making a second team.
   const requestKey = useRef(newRequestKey());
 
   return (
     <form
-      className={`${CARD} flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-end sm:px-6`}
+      id={id}
+      className="mt-5"
       aria-busy={saving}
       onSubmit={async (event) => {
         event.preventDefault();
@@ -173,28 +233,38 @@ function CreateTeam({ onCreated }: { onCreated: (team: Team) => void }) {
         }
       }}
     >
-      <label className="min-w-0 flex-1 text-sm text-foreground">
-        {t('teams.create.label')}
-        <input
-          className={`${INPUT} mt-1`}
-          value={name}
-          maxLength={80}
-          placeholder={t('teams.create.placeholder')}
-          onChange={(event) => {
-            setName(event.target.value);
-            setError(null);
-          }}
-          disabled={saving}
-        />
-      </label>
-      <button type="submit" className={SECONDARY} disabled={saving || !name.trim()}>
-        {saving ? t('teams.create.saving') : t('teams.create.submit')}
-      </button>
-      {error ? (
-        <ErrorText role="alert" className="w-full text-sm">
-          {error}
-        </ErrorText>
-      ) : null}
+      <SettingsGroup>
+        <SettingsRow
+          title={t('teams.create.placeholder')}
+          titleId={labelId}
+          details={
+            error ? (
+              <ErrorText role="alert" className="text-[13px] leading-5">
+                {error}
+              </ErrorText>
+            ) : null
+          }
+        >
+          <input
+            ref={input}
+            aria-labelledby={labelId}
+            className={`${INPUT} w-56 max-w-full`}
+            value={name}
+            maxLength={80}
+            onChange={(event) => {
+              setName(event.target.value);
+              setError(null);
+            }}
+            disabled={saving}
+          />
+          <button type="button" className={GHOST} disabled={saving} onClick={onCancel}>
+            {t('teams.cancel')}
+          </button>
+          <button type="submit" className={SECONDARY} disabled={saving || !name.trim()}>
+            {saving ? t('teams.create.saving') : t('teams.create.submit')}
+          </button>
+        </SettingsRow>
+      </SettingsGroup>
     </form>
   );
 }

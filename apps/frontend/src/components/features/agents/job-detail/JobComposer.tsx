@@ -56,6 +56,7 @@ import type { usePendingMessages } from '../composer/usePendingMessages';
 import { ComposerOptionsButton, ComposerOptionsPanel, useComposerOptions } from './ComposerOptions';
 import { ComposerStatusLine, type ComposerTodosControl } from './ComposerStatusLine';
 import { composerBox, restingView, useComposerRest } from './composerRest';
+import { FollowUpContextBar } from './FollowUpContextBar';
 import { SkillSelectionDialog } from './LazyPanels';
 import { ContinueInNewTask, SandboxAsleepNote } from './TaskContinuity';
 import type { useJobComposerSettings } from './useJobComposerSettings';
@@ -292,7 +293,7 @@ export function JobComposer({
                     is told what is missing — beside the box the token is still
                     sitting in. A command that cannot act now says why here. */}
         {goalHint ? (
-          <p className="mb-2 text-[12px] text-gray-500 dark:text-gray-400" role="status">
+          <p className="mb-2 text-[12px] text-secondary" role="status">
             {goalHint}
           </p>
         ) : null}
@@ -350,7 +351,7 @@ export function JobComposer({
                   <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
                     {t('sessionArchive.title')}
                   </p>
-                  <p className="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+                  <p className="mt-1 text-xs leading-relaxed text-secondary">
                     {t(
                       contextLost
                         ? 'sessionArchive.contextLost'
@@ -457,6 +458,18 @@ export function JobComposer({
                   aria-describedby={`${noteId}-asleep ${noteId}-note ${noteId}-queued`}
                   className={`block max-h-[40vh] w-full border-0 bg-transparent px-4 text-sm leading-6 text-foreground placeholder:text-muted focus:outline-none focus:ring-0 ${AUTO_GROW_CLASS} ${box.className}`}
                 />
+                <FollowUpContextBar
+                  draft={followUp}
+                  skills={selectedSkills}
+                  sentSkills={job.skills}
+                  onOpenSkills={() => setSkillsOpen(true)}
+                  mcp={mcp}
+                  mcpBlocked={mcpBlockedReason !== undefined}
+                  ssh={ssh}
+                  disabled={submitting}
+                  hidden={rest.resting}
+                  returnFocus={followUpBox}
+                />
                 {/* One surface with the box: no rule between them. One row from
                   the `sm` width up, however narrow the column beside the
                   workspace or the inspector: words that repeat a control's
@@ -493,7 +506,10 @@ export function JobComposer({
                       focusDraft={() => followUpBox.current?.focus()}
                     />
                     {/* Standing help for the next message; the box is described by it. */}
-                    <p id={`${noteId}-note`} className="px-3 pt-1 text-[12px] leading-4 text-muted">
+                    <p
+                      id={`${noteId}-note`}
+                      className="px-3 pt-1 text-[12px] leading-4 text-secondary"
+                    >
                       {runtimeNote(job, t)}
                       {modelPicker ? '' : ` · ${inheritedLabel}`}
                       {isActive ? ` · ${t('queue.afterThisTurn')}` : ''}
@@ -556,7 +572,7 @@ export function JobComposer({
                 <p
                   id={`${noteId}-queued`}
                   hidden={!queued}
-                  className="px-4 pb-2.5 text-[12px] leading-4 text-muted"
+                  className="px-4 pb-2.5 text-[12px] leading-4 text-secondary"
                 >
                   {queued}
                 </p>

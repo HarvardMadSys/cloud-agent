@@ -53,7 +53,7 @@ export function RunRawTab({
   return (
     <>
       <div className="flex items-center justify-between gap-2">
-        <p className="text-gray-500 dark:text-gray-400">
+        <p className="text-secondary">
           {t(runEvents.length === 1 ? 'runDetails.events.one' : 'runDetails.events.other', {
             count: runEvents.length,
             number: turnNo,
@@ -81,7 +81,7 @@ export function RunRawTab({
           </DetailSection>
         ))
       )}
-      <p className="text-[12px] text-muted">{t('runDetails.exportNote', { number: turnNo })}</p>
+      <p className="text-[12px] text-secondary">{t('runDetails.exportNote', { number: turnNo })}</p>
     </>
   );
 }

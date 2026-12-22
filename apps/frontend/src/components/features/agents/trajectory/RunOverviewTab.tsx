@@ -67,7 +67,7 @@ function RunSummary({
           </h3>
         </div>
         <div className="text-right">
-          <p className="text-xs text-gray-500 dark:text-gray-400">{t('runDetails.elapsed')}</p>
+          <p className="text-xs text-secondary">{t('runDetails.elapsed')}</p>
           <p className="mt-1 text-sm font-medium tabular-nums text-gray-800 dark:text-gray-200">
             {elapsedLabel(startedAt, finishedAt, t)}
           </p>
@@ -178,7 +178,7 @@ export function RunOverviewTab({
         >
           {t('runDetails.openDiff')}
         </button>
-        <p className="text-[12px] text-muted">{t('runDetails.diffNote')}</p>
+        <p className="text-[12px] text-secondary">{t('runDetails.diffNote')}</p>
         {openUrl ? (
           <a
             href={openUrl}

@@ -369,16 +369,13 @@ export function BatchSandboxManagement({
           {busy === 'review' ? 'Reviewing sandboxes…' : 'Review selected sandboxes'}
         </button>
       </div>
-      <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+      <p className="mt-2 text-xs text-secondary">
         Select rows or all visible sandboxes, choose an action, then review their current details.
         Each sandbox is checked separately; busy or changed sandboxes are skipped or refused.
       </p>
       {review && kind && (
         <>
-          <ul
-            aria-label="Sandbox batch review"
-            className="mt-3 space-y-1 text-xs text-gray-500 dark:text-gray-400"
-          >
+          <ul aria-label="Sandbox batch review" className="mt-3 space-y-1 text-xs text-secondary">
             {review.map((item) => (
               <li key={item.id}>
                 <SandboxName title={item.title} id={item.id} />:{' '}
@@ -401,10 +398,7 @@ export function BatchSandboxManagement({
           <p role="status" className="mt-3 text-sm text-gray-700 dark:text-gray-200">
             {batchStatus(busy === 'apply', results)}
           </p>
-          <ul
-            aria-label="Sandbox batch results"
-            className="mt-2 space-y-1 text-xs text-gray-500 dark:text-gray-400"
-          >
+          <ul aria-label="Sandbox batch results" className="mt-2 space-y-1 text-xs text-secondary">
             {results.map((item) => (
               <li key={item.id}>
                 <SandboxName title={item.title} id={item.id} />: {item.status} — {item.message}

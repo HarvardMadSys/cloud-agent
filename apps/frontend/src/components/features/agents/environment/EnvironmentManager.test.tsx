@@ -22,6 +22,8 @@ vi.mock('@/components/providers', () => ({
   useT: () => (key: string, vars?: { team?: string }) =>
     key === 'environment.ownerTeam' ? `${key} ${vars?.team}` : key,
 }));
+// The page names the tab through providers this test does not mount.
+vi.mock('@/components/DocumentTitle', () => ({ useDocumentTitle: () => {} }));
 vi.mock('@/lib/api/agents', () => ({ getAgentConfig: vi.fn() }));
 vi.mock('@/lib/api/environments', () => ({
   copyEnvironment: vi.fn(),
@@ -91,13 +93,16 @@ afterEach(() => {
 
 it('groups environments by repository with their default and test state', async () => {
   render(<EnvironmentManager />);
-  const web = (await screen.findByText('org/web')).parentElement!;
+  const web = (await screen.findByText('org/web')).closest('section')!;
   expect(within(web).getByText('Development')).toBeInTheDocument();
   expect(within(web).getByText('environment.default')).toBeInTheDocument();
   expect(within(web).getByText('environment.test.passed')).toBeInTheDocument();
   expect(within(web).getByText('environment.test.never')).toBeInTheDocument();
-  expect(screen.getByText('org/api').parentElement).toHaveTextContent('Base');
+  expect(screen.getByText('org/api').closest('section')).toHaveTextContent('Base');
   expect(screen.getByText('environment.globalVariables')).toBeInTheDocument();
+  // One bordered group per section, and no card around the page.
+  expect(document.querySelector('.ui-card')).toBeNull();
+  expect(within(web).getAllByRole('list')).toHaveLength(1);
   // Nothing about snapshots where the deployment keeps none.
   expect(screen.queryByText(/environment.snapshot/)).toBeNull();
 });
@@ -140,7 +145,7 @@ it('reads the list again when the editor closes, so a test run there shows', asy
     })
     .mockResolvedValueOnce({ globals, environments: [environment({})] });
   render(<EnvironmentManager />);
-  const web = (await screen.findByText('org/web')).parentElement!;
+  const web = (await screen.findByText('org/web')).closest('section')!;
   expect(within(web).getByText('environment.test.never')).toBeInTheDocument();
   // A test of the saved version saves nothing, so only closing tells the list.
   fireEvent.click(screen.getByRole('button', { name: 'environment.editItem' }));
@@ -162,7 +167,7 @@ it('follows a test the editor left running until it ends', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   try {
     render(<EnvironmentManager />);
-    const web = (await screen.findByText('org/web')).parentElement!;
+    const web = (await screen.findByText('org/web')).closest('section')!;
     expect(within(web).getByText('environment.test.running')).toBeInTheDocument();
     await act(async () => {
       vi.advanceTimersByTime(10_000);
@@ -272,10 +277,10 @@ it('keeps focus on Remove while it is sent, then gives it to the next row, the o
   await waitFor(() => expect(screen.queryByText('Integration')).toBeNull());
   expect(within(rowOf('Base')).getAllByRole('button')[0]).toHaveFocus();
 
-  // No row left: the list's heading takes it.
+  // No row left: the page's heading takes it.
   await remove('Base', []);
   await waitFor(() => expect(screen.queryByText('Base')).toBeNull());
-  expect(screen.getByRole('heading', { name: 'environment.sectionTitle' })).toHaveFocus();
+  expect(screen.getByRole('heading', { level: 1, name: 'settings.environments' })).toHaveFocus();
 });
 
 it('keeps focus on Delete snapshot and Copy while they are sent', async () => {
@@ -454,7 +459,7 @@ it('shows which environments skip installation and lets the owner rebuild or del
   vi.mocked(rebuildEnvironmentSnapshot).mockResolvedValue({ snapshot_id: 's2', base_sha: 'c' });
   vi.mocked(deleteEnvironmentSnapshot).mockResolvedValue(undefined);
   render(<EnvironmentManager />);
-  const web = (await screen.findByText('org/web')).parentElement!;
+  const web = (await screen.findByText('org/web')).closest('section')!;
   expect(within(web).getByText('environment.snapshot.ready')).toBeInTheDocument();
   expect(within(web).getByText('environment.snapshot.none')).toBeInTheDocument();
   // An environment with nothing to install has nothing to prebuild.
@@ -535,11 +540,12 @@ it("lets a member view, copy and choose a team's environment but not change it",
   });
   vi.mocked(listTeams).mockResolvedValue([team('team-1', 'Platform', 'member')]);
   render(<EnvironmentManager />);
-  const web = (await screen.findByText('org/web')).parentElement!;
+  const web = (await screen.findByText('org/web')).closest('section')!;
   expect(within(web).getByText('environment.teamBadge')).toBeInTheDocument();
-  expect(within(web).getByRole('button', { name: 'environment.viewItem' })).toBeInTheDocument();
-  expect(within(web).getByRole('button', { name: 'environment.view' })).toBeInTheDocument();
-  expect(within(web).queryByRole('button', { name: 'environment.edit' })).toBeNull();
+  expect(within(web).getByRole('button', { name: 'environment.viewItem' })).toHaveTextContent(
+    'environment.view',
+  );
+  expect(within(web).queryByRole('button', { name: 'environment.editItem' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'environment.manageItem' }));
   expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
     'environment.copy',

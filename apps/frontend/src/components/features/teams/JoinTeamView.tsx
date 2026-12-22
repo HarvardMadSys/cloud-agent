@@ -147,7 +147,7 @@ export function JoinTeamView() {
             <h2 className="break-words text-base font-semibold text-foreground">
               {request.team_name}
             </h2>
-            <p className="mt-1 break-words text-xs text-muted">
+            <p className="mt-1 break-words text-xs text-secondary">
               {t('teams.join.invitedBy', {
                 inviter: request.inviter_display_name || t('teams.join.theOwner'),
               })}
@@ -165,7 +165,7 @@ export function JoinTeamView() {
             </span>
           </div>
         ) : null}
-        <p role="status" className="text-sm leading-6 text-muted">
+        <p role="status" className="text-sm leading-6 text-secondary">
           {t(`teams.join.state.${request.state}`)}
         </p>
         <div className="flex flex-col gap-2 pt-1 sm:flex-row">
@@ -195,11 +195,11 @@ export function JoinTeamView() {
     body = (
       <>
         {membership ? (
-          <p role="status" className="text-sm leading-6 text-muted">
+          <p role="status" className="text-sm leading-6 text-secondary">
             {membership}
           </p>
         ) : (
-          <p className="text-sm leading-6 text-muted">{t('teams.join.noLink')}</p>
+          <p className="text-sm leading-6 text-secondary">{t('teams.join.noLink')}</p>
         )}
         <Link href={SETTINGS_PATHS.teams} className={primary}>
           {t('teams.join.openTeams')}
@@ -209,7 +209,7 @@ export function JoinTeamView() {
   } else if (!state.isAuthenticated) {
     body = (
       <>
-        <p className="text-sm leading-6 text-muted">{t('teams.join.signInFirst')}</p>
+        <p className="text-sm leading-6 text-secondary">{t('teams.join.signInFirst')}</p>
         <button
           type="button"
           className={primary}
@@ -225,7 +225,7 @@ export function JoinTeamView() {
   } else {
     body = (
       <>
-        <p className="text-sm leading-6 text-muted">{t('teams.join.explain')}</p>
+        <p className="text-sm leading-6 text-secondary">{t('teams.join.explain')}</p>
         <button type="button" className={primary} disabled={busy} onClick={() => void claim()}>
           {busy ? t('teams.join.requesting') : t('teams.join.request')}
         </button>
@@ -258,7 +258,7 @@ export function JoinTeamView() {
             >
               <TeamJoinIcon kind={kind} />
             </span>
-            <p className="mb-1.5 text-xs font-medium text-muted">{t('teams.join.eyebrow')}</p>
+            <p className="mb-1.5 text-xs font-medium text-secondary">{t('teams.join.eyebrow')}</p>
             <h1
               id="join-team-heading"
               className="text-2xl font-semibold tracking-tight text-foreground"
@@ -279,7 +279,7 @@ export function JoinTeamView() {
           </div>
         </section>
         {request?.state === 'pending' ? (
-          <p className="mt-5 text-center text-xs leading-5 text-muted">
+          <p className="mt-5 text-center text-xs leading-5 text-secondary">
             {t('teams.join.closeHint')}
           </p>
         ) : null}

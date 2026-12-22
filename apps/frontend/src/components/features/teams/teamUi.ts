@@ -3,13 +3,14 @@ import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import type { Translator } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 
-export const CARD = 'rounded-2xl border border-border bg-surface';
-export const INPUT =
-  'ui-focus-ring w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground disabled:opacity-50';
-export const SECONDARY = 'ui-button ui-button-secondary ui-focus-ring min-h-9 rounded-lg';
-export const GHOST = 'ui-button ui-button-ghost ui-focus-ring min-h-9 rounded-lg';
-export const DANGER =
-  'ui-button ui-button-secondary ui-focus-ring min-h-9 rounded-lg text-status-error';
+// A row's controls are a line high; a finger gets the full target.
+const ROW_HEIGHT = 'min-h-8 [@media(pointer:coarse)]:min-h-11';
+export const INPUT = `ui-input ${ROW_HEIGHT} min-w-0`;
+export const SECONDARY = `ui-button ui-button-secondary ${ROW_HEIGHT}`;
+export const GHOST = `ui-button ui-button-ghost ${ROW_HEIGHT}`;
+export const DANGER = `ui-button ui-button-secondary ${ROW_HEIGHT} text-status-error`;
+/** What opens under a row: set off by a hairline, with no box of its own. */
+export const DETAILS = 'border-t border-border/60 pt-3';
 
 const KNOWN_ERRORS = {
   already_member: 'teams.error.alreadyMember',

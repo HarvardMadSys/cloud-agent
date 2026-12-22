@@ -47,7 +47,7 @@ export function NewTaskNotices({
           sent to the model, and this is where the owner is told what is
           missing — beside the box the token is still sitting in. */}
       {goalHint ? (
-        <p className="mt-3 text-center text-[13px] text-gray-500 dark:text-gray-400" role="status">
+        <p className="mt-3 text-center text-[13px] text-secondary" role="status">
           {goalHint}
         </p>
       ) : null}
@@ -56,7 +56,7 @@ export function NewTaskNotices({
         {unavailableHint}
       </ErrorText>
       {unavailableRepo && !disconnected ? (
-        <p className="mt-3 text-center text-[13px] text-gray-500 dark:text-gray-400" role="status">
+        <p className="mt-3 text-center text-[13px] text-secondary" role="status">
           {t('composer.repositoryUnavailable', { repo: unavailableRepo })}
         </p>
       ) : null}

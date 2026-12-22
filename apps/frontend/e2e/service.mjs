@@ -517,13 +517,17 @@ export function createFixture() {
       );
       json(res, { events, next_cursor: events.at(-1)?.id ?? after });
     } else if (/\/thread\/environment$/.test(api))
+      // A bound workspace's environment, as the API answers it: with the
+      // binding's id, and its preparation steps, a list empty until they run.
       json(res, {
+        binding_id: 'binding-source',
         environment_id: null,
         environment_name: null,
         variables: [],
         setup_script: '',
         start_script: '',
         actions: [],
+        steps: [],
       });
     else if (/\/thread\/stats$/.test(api)) json(res, { detail: 'No stats' }, 404);
     else if (/\/thread\/model-ttft$/.test(api)) json(res, { detail: 'No thread' }, 404);

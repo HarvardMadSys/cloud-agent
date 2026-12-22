@@ -94,15 +94,22 @@ export function ModelSuggestions({
           onClick={onLoad}
           disabled={disabled || loading || missing !== null}
           aria-describedby={`${id}-hint`}
-          className="ui-focus-ring inline-flex min-h-9 items-center rounded text-sm font-medium ui-link disabled:cursor-not-allowed disabled:text-muted disabled:no-underline"
+          className="ui-focus-ring inline-flex min-h-8 items-center rounded text-[13px] font-medium text-foreground underline decoration-border-strong underline-offset-4 hover:decoration-foreground disabled:cursor-not-allowed disabled:text-muted disabled:no-underline [@media(pointer:coarse)]:min-h-11"
         >
           {t(loading ? 'connections.suggest.loadingShort' : 'connections.suggest.load')}
         </button>
-        <p id={`${id}-hint`} className="min-w-0 flex-1 basis-56 text-xs leading-5 text-muted">
+        <p
+          id={`${id}-hint`}
+          className="min-w-0 flex-1 basis-56 text-[13px] leading-5 text-secondary"
+        >
           {t('connections.suggest.hint')}
         </p>
       </div>
-      <p role="status" aria-live="polite" className="text-xs leading-5 text-muted empty:hidden">
+      <p
+        role="status"
+        aria-live="polite"
+        className="text-[13px] leading-5 text-secondary empty:hidden"
+      >
         <Status
           suggestions={suggestions}
           missing={missing}
@@ -123,8 +130,9 @@ export function ModelSuggestions({
                 disabled={disabled || full}
                 aria-label={t('connections.suggest.pick', { model })}
                 onClick={() => onPick(model)}
-                className="ui-focus-ring inline-flex min-h-9 max-w-full items-center rounded-md border border-dashed border-border px-2 text-left font-mono text-[12px] break-all hover:border-border-strong hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                className="ui-focus-ring inline-flex min-h-8 max-w-full items-center gap-1 rounded-md px-2 text-left font-mono text-[12px] break-all text-secondary hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
               >
+                <span aria-hidden="true">+</span>
                 {model}
               </button>
             </li>
@@ -132,7 +140,9 @@ export function ModelSuggestions({
         </ul>
       ) : null}
       {suggestions?.phase === 'loaded' && shown.length && full ? (
-        <p className="mt-1 text-xs leading-5 text-muted">{t('connections.modelLimit', { max })}</p>
+        <p className="mt-1 text-[13px] leading-5 text-secondary">
+          {t('connections.modelLimit', { max })}
+        </p>
       ) : null}
     </div>
   );

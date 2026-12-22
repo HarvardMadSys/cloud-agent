@@ -173,7 +173,7 @@ function FileChip({
       </span>
       <span
         className={`shrink-0 text-[12px] ${
-          rejected ? 'text-amber-700 dark:text-amber-400' : 'text-muted'
+          rejected ? 'text-amber-700 dark:text-amber-400' : 'text-secondary'
         }`}
       >
         {rejected
@@ -239,7 +239,7 @@ function ImageThumb({
       />
       {uploading ? (
         // Read out as well as shown: a chip says it in text, so must this.
-        <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-surface/85 px-1.5 py-1 text-center text-[12px] leading-4 text-muted">
+        <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-surface/85 px-1.5 py-1 text-center text-[12px] leading-4 text-secondary">
           {t('attach.uploading')}
         </span>
       ) : null}

@@ -212,7 +212,7 @@ export function DatabaseExplorer({ trackRequest, onDenied }: DatabaseAccessProps
         </div>
       )}
       {!loadingTables && !tablesError && tables.length === 0 && (
-        <p role="status" className="mt-5 text-sm text-gray-500 dark:text-gray-400">
+        <p role="status" className="mt-5 text-sm text-secondary">
           No tables are available to browse.
         </p>
       )}
@@ -281,16 +281,14 @@ export function DatabaseExplorer({ trackRequest, onDenied }: DatabaseAccessProps
                 Filters
               </legend>
               {filters.length === 0 && (
-                <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-                  No filters. Query all rows.
-                </p>
+                <p className="mt-2 text-xs text-secondary">No filters. Query all rows.</p>
               )}
               {filters.map((filter, index) => {
                 const column = table.columns.find((candidate) => candidate.name === filter.column);
                 const hint = valueHint(column?.data_type);
                 return (
                   <div key={index} className="mt-3 flex flex-wrap items-end gap-3">
-                    <label className="flex flex-col gap-2 text-xs text-muted">
+                    <label className="flex flex-col gap-2 text-xs text-secondary">
                       Column {index + 1}
                       <Select
                         className={INPUT}
@@ -302,7 +300,7 @@ export function DatabaseExplorer({ trackRequest, onDenied }: DatabaseAccessProps
                         }))}
                       />
                     </label>
-                    <label className="flex flex-col gap-2 text-xs text-muted">
+                    <label className="flex flex-col gap-2 text-xs text-secondary">
                       Operator {index + 1}
                       <Select
                         className={INPUT}
@@ -365,7 +363,7 @@ export function DatabaseExplorer({ trackRequest, onDenied }: DatabaseAccessProps
               </button>
             </fieldset>
             <div className="mt-5 flex flex-wrap items-end gap-3">
-              <label className="flex flex-col gap-2 text-xs text-muted">
+              <label className="flex flex-col gap-2 text-xs text-secondary">
                 Sort by
                 <Select
                   className={INPUT}
@@ -380,7 +378,7 @@ export function DatabaseExplorer({ trackRequest, onDenied }: DatabaseAccessProps
                   ]}
                 />
               </label>
-              <label className="flex flex-col gap-2 text-xs text-muted">
+              <label className="flex flex-col gap-2 text-xs text-secondary">
                 Sort direction
                 <Select
                   className={INPUT}
@@ -396,7 +394,7 @@ export function DatabaseExplorer({ trackRequest, onDenied }: DatabaseAccessProps
                   ]}
                 />
               </label>
-              <label className="flex flex-col gap-2 text-xs text-muted">
+              <label className="flex flex-col gap-2 text-xs text-secondary">
                 Rows per page
                 <Select
                   className={INPUT}
@@ -421,7 +419,7 @@ export function DatabaseExplorer({ trackRequest, onDenied }: DatabaseAccessProps
             </div>
           </form>
           {querying && (
-            <p role="status" className="mt-5 text-sm text-gray-500 dark:text-gray-400">
+            <p role="status" className="mt-5 text-sm text-secondary">
               Running query…
             </p>
           )}
@@ -442,7 +440,7 @@ export function DatabaseExplorer({ trackRequest, onDenied }: DatabaseAccessProps
             </div>
           )}
           {!result && !querying && !queryError && (
-            <p className="mt-5 text-sm text-gray-500 dark:text-gray-400">
+            <p className="mt-5 text-sm text-secondary">
               Choose filters and run a query to view rows.
             </p>
           )}
@@ -512,7 +510,7 @@ function QueryResults({
           Pagination limit reached. Refine your filters to browse more matching rows.
         </p>
       )}
-      <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+      <p className="mt-2 text-xs text-secondary">
         Text cells are limited to {result.text_limit} characters; shortened values end with ….
       </p>
       {result.rows.length > 0 && (
@@ -524,7 +522,7 @@ function QueryResults({
         >
           <table className="w-full text-left text-sm text-gray-700 dark:text-gray-300">
             <caption className="sr-only">Query results for {result.table}</caption>
-            <thead className="bg-surface-muted text-muted">
+            <thead className="bg-surface-muted text-secondary">
               <tr>
                 {result.columns.map((column) => (
                   <th

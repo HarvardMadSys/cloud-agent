@@ -30,7 +30,7 @@ const FIRST_RUN_CAPTIONS: Partial<Record<string, TranslationKey>> = {
   workspace_created: 'firstRun.workspaceCreated',
 };
 
-const ROW = 'flex items-center gap-2.5 text-[13px] text-gray-500 dark:text-gray-400';
+const ROW = 'flex items-center gap-2.5 text-[13px] text-secondary';
 
 /**
  * A row's mark: a tick for a milestone, a cross for one that needs attention,
@@ -77,7 +77,7 @@ function Captioned({
     <div data-block-key={blockKey} className="relative pb-2">
       {children}
       {captions.map((caption) => (
-        <p key={caption} className="ml-[26px] mt-0.5 text-xs leading-relaxed text-muted">
+        <p key={caption} className="ml-[26px] mt-0.5 text-xs leading-relaxed text-secondary">
           {caption}
         </p>
       ))}
@@ -119,7 +119,10 @@ export function LifecycleRow({
   // no tick, muted, and clearly a passthrough of what the runtime said.
   if (!milestone || diagnostic) {
     return (
-      <div data-block-key={blockKey} className="flex items-center gap-2.5 py-1 text-xs text-muted">
+      <div
+        data-block-key={blockKey}
+        className="flex items-center gap-2.5 py-1 text-xs text-secondary"
+      >
         <span className="h-1 w-1 shrink-0 rounded-full bg-gray-300 dark:bg-gray-600" />
         <span className="font-mono [overflow-wrap:anywhere]">{diagnostic ? text : label}</span>
       </div>

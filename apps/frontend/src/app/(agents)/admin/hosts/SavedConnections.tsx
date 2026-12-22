@@ -159,7 +159,7 @@ export default function SavedConnections({
       >
         Accounts & SSH keys
       </h2>
-      <p className="text-sm text-gray-500 dark:text-gray-400">
+      <p className="text-sm text-secondary">
         Add each once and check it: Add server, auto-scaling and Server setup only choose from
         these. One can be removed once nothing uses it; a server uses its account and SSH key until
         it is removed from the inventory, even after it has ended.
@@ -191,7 +191,7 @@ function GroupHeading({ id, title, children }: { id: string; title: string; chil
       <h3 id={id} className="text-sm font-semibold text-gray-900 dark:text-gray-50">
         {title}
       </h3>
-      <div className="space-y-2 text-sm leading-6 text-gray-500 dark:text-gray-400">{children}</div>
+      <div className="space-y-2 text-sm leading-6 text-secondary">{children}</div>
     </div>
   );
 }
@@ -289,9 +289,7 @@ function ConnectionList({
 
   if (!saved) {
     if (loadError) return <ErrorNotice error={loadError} />;
-    return (
-      <p className="text-sm text-gray-500 dark:text-gray-400">Loading accounts and SSH keys…</p>
-    );
+    return <p className="text-sm text-secondary">Loading accounts and SSH keys…</p>;
   }
   // Accounts, then keys, each in the order the control plane lists them.
   const accounts = saved.connections.filter((item) => item.provider_id !== SSH);
@@ -421,7 +419,7 @@ function ConnectionList({
         ))}
       </ul>
     ) : (
-      <p className="text-sm text-gray-500 dark:text-gray-400">{empty}</p>
+      <p className="text-sm text-secondary">{empty}</p>
     );
 
   return (
@@ -585,7 +583,7 @@ function GenerateKeyForm({
       }}
     >
       <h3 className="text-sm font-semibold">Generate SSH key</h3>
-      <p className="text-sm leading-6 text-gray-500 dark:text-gray-400">
+      <p className="text-sm leading-6 text-secondary">
         The control plane makes a new Ed25519 key pair and keeps its private key encrypted; only the
         public key is ever shown, to put on the machines the key signs in to.
       </p>
@@ -655,7 +653,7 @@ function ConnectionRow({
     <li className="space-y-2 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs text-gray-500 dark:text-gray-400">
+          <p className="text-xs text-secondary">
             {label} · {statusText(connection)}
           </p>
           {connection.provider_id === SSH ? (
@@ -699,7 +697,7 @@ function ConnectionRow({
           )}
         </div>
       </div>
-      <p className="text-sm text-gray-500 dark:text-gray-400">
+      <p className="text-sm text-secondary">
         {users
           ? `Used by ${new Intl.ListFormat('en', { type: 'conjunction' }).format([...users])}.`
           : 'Not used by any server, auto-scaling or Server setup.'}

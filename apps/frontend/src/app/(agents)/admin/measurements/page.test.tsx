@@ -347,11 +347,6 @@ describe('admin measurements page', () => {
     expect(vi.mocked(listMeasurements).mock.calls[0][0]).toMatchObject({ run_id: 'run-1' });
     expect(getMeasurement).not.toHaveBeenCalled();
 
-    const nav = screen.getByRole('navigation', { name: 'Admin sections' });
-    expect(within(nav).getByRole('link', { name: 'Measurements' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
     // What every number covers is said once, where the page says what it is.
     expect(screen.getByText('timed on the server')).toHaveAttribute(
       'title',

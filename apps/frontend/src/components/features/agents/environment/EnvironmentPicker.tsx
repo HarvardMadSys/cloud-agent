@@ -54,21 +54,21 @@ function EffectiveConfiguration({
           {Array.from(effective.values()).map((v) => (
             <li key={v.name} className="flex items-center gap-3 px-3 py-1.5">
               <code className="min-w-0 flex-1 truncate text-foreground">{v.name}</code>
-              <span className="text-muted">
+              <span className="text-secondary">
                 {v.secret ? t('environment.secret') : t('environment.ordinary')}
               </span>
-              <span className="w-24 truncate text-right text-muted" title={v.from}>
+              <span className="w-24 truncate text-right text-secondary" title={v.from}>
                 {v.from}
               </span>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="text-xs text-muted">{t('environment.noVariables')}</p>
+        <p className="text-xs text-secondary">{t('environment.noVariables')}</p>
       )}
       {scripts.map(([key, label]) => (
         <div key={key}>
-          <p className="mb-1 text-xs text-muted">{t(label)}</p>
+          <p className="mb-1 text-xs text-secondary">{t(label)}</p>
           <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-md bg-surface-muted p-2 font-mono text-xs">
             {environment![key]}
           </pre>
@@ -97,7 +97,8 @@ export function EnvironmentPicker({
   onClose: () => void;
   onChange: (selection: EnvironmentSelection | null) => void;
   onStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
-  onSummaryChange?: (summary: string) => void;
+  /** The selected environment's name, and whether it is other than the repository's default. */
+  onSummaryChange?: (summary: string, chosen: boolean) => void;
 }) {
   const t = useT();
   const titleId = useId();
@@ -199,8 +200,12 @@ export function EnvironmentPicker({
   }, [globals, items, selected, onChange]);
   const env = items.find((e) => e.id === selected);
   useEffect(() => {
-    onSummaryChange?.(globals ? (env?.name ?? t('environment.none')) : '');
-  }, [globals, env, onSummaryChange, t]);
+    const standard = items.find((e) => e.is_default)?.id ?? '';
+    onSummaryChange?.(
+      globals ? (env?.name ?? t('environment.none')) : '',
+      Boolean(globals) && (env?.id ?? '') !== standard,
+    );
+  }, [globals, env, items, onSummaryChange, t]);
   const errorNotice = error ? (
     <ErrorText role="alert" className="text-sm">
       {t('environment.loadFailed')} {error}
@@ -261,12 +266,12 @@ export function EnvironmentPicker({
             {t('environment.title')}
           </h2>
           <p
-            className="mt-0.5 truncate text-sm text-muted"
+            className="mt-0.5 truncate text-sm text-secondary"
             title={temporary ? t('temporaryWorkspace.name') : repo}
           >
             {temporary ? t('temporaryWorkspace.name') : repo}
           </p>
-          <p className="mt-3 text-sm text-muted">
+          <p className="mt-3 text-sm text-secondary">
             {t(temporary ? 'environment.temporaryHint' : 'environment.automaticHint')}
           </p>
         </div>
@@ -288,7 +293,7 @@ export function EnvironmentPicker({
                 option(
                   item.id,
                   item.name,
-                  <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                  <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-secondary">
                     {item.team ? <TeamBadge name={item.team.name} /> : null}
                     {item.is_default ? (
                       <Badge tone="neutral" dot={false}>
@@ -307,7 +312,7 @@ export function EnvironmentPicker({
               {option(
                 '',
                 t('environment.none'),
-                <span className="mt-0.5 block text-xs text-muted">
+                <span className="mt-0.5 block text-xs text-secondary">
                   {t('environment.noneDescription')}
                 </span>,
               )}

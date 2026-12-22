@@ -33,10 +33,10 @@ export const MENU_SCROLL = 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-
 
 /** A group label inside a menu. */
 export const MENU_HEADING =
-  'px-2.5 pb-1 pt-2 text-[12px] font-semibold uppercase tracking-wide text-muted';
+  'px-2.5 pb-1 pt-2 text-[12px] font-semibold uppercase tracking-wide text-secondary';
 
 /** A panel label at the top of a menu, such as the picker's name. */
-export const MENU_LABEL = 'px-3.5 pb-1 pt-3 text-xs font-medium text-muted';
+export const MENU_LABEL = 'px-3.5 pb-1 pt-3 text-xs font-medium text-secondary';
 
 /** A separator between menu groups. */
 export const MENU_DIVIDER = 'my-1 h-px shrink-0 bg-border';
@@ -54,10 +54,10 @@ export const MENU_SEARCH_INPUT =
   'h-8 min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted sm:text-[13px]';
 
 /** A muted status line for an empty or filtered menu. */
-export const MENU_EMPTY = 'px-2.5 py-5 text-center text-[13px] text-muted';
+export const MENU_EMPTY = 'px-2.5 py-5 text-center text-[13px] text-secondary';
 
 /** An empty/status note aligned with left-aligned explanatory copy. */
-export const MENU_EMPTY_START = 'px-2.5 py-5 text-left text-[13px] text-muted';
+export const MENU_EMPTY_START = 'px-2.5 py-5 text-left text-[13px] text-secondary';
 
 /** A footer action in a menu, such as Refresh or Configure. */
 const MENU_FOOTER_ACTION_BASE =

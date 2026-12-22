@@ -184,7 +184,7 @@ export function GitHubStep({
       </button>
       {open ? (
         <div id={panelId} className={panelClassName}>
-          <p id={aboutId} className="text-[12px] leading-5 text-muted">
+          <p id={aboutId} className="text-[12px] leading-5 text-secondary">
             {t(GITHUB_STEPS[step], { app_name: branding.appName })}
           </p>
           <StepAction
@@ -297,7 +297,7 @@ export function GettingStartedStepList({
     <ol aria-label={label} className={className}>
       {steps.map((step, index) =>
         step.done ? (
-          <li key={step.id} className={`${ITEM} text-muted`}>
+          <li key={step.id} className={`${ITEM} text-secondary`}>
             <StepMark done number={index + 1} />
             <span aria-hidden="true" className="min-w-0 flex-1">
               {t(stepLabel(step))}
@@ -383,7 +383,7 @@ function SkippedNote({
         onMouseLeave={() => setPointedAt(false)}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
-        className="flex items-center gap-2 rounded-xl bg-surface-hover px-2.5 py-2 text-[12px] leading-snug text-muted"
+        className="flex items-center gap-2 rounded-xl bg-surface-hover px-2.5 py-2 text-[12px] leading-snug text-secondary"
       >
         <span className="min-w-0 flex-1">{t('gettingStarted.hidden')}</span>
         <button

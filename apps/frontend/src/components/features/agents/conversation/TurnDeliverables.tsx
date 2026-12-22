@@ -109,7 +109,7 @@ export function TurnDeliverables({ job, outputs, onOpenFile }: TurnDeliverablesP
               aria-expanded={expanded}
               aria-controls={detailsId}
               onClick={() => setExpandedJobId(expanded ? null : job.id)}
-              className="rounded-md px-1 py-0.5 text-xs text-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+              className="rounded-md px-1 py-0.5 text-xs text-secondary hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
             >
               {expanded
                 ? t('turnResults.showLess')

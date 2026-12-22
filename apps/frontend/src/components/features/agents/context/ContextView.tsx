@@ -180,7 +180,7 @@ function ContextState({
     return (
       <div role="alert" className="ui-card p-4 text-sm">
         <p className="text-foreground">{heading}</p>
-        {detail === heading ? null : <p className="mt-1 text-xs text-muted">{detail}</p>}
+        {detail === heading ? null : <p className="mt-1 text-xs text-secondary">{detail}</p>}
         <button
           type="button"
           onClick={retry}
@@ -191,7 +191,7 @@ function ContextState({
       </div>
     );
   }
-  if (missing) return <p className="p-4 text-sm text-muted">{t('context.notFound')}</p>;
+  if (missing) return <p className="p-4 text-sm text-secondary">{t('context.notFound')}</p>;
   return (
     <p role="status" className="p-4 text-sm text-muted">
       {t('context.loading')}

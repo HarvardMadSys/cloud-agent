@@ -62,7 +62,7 @@ function SubagentCallView({
         <div
           data-block-key={blockKey}
           title={`${summary} · ${toolResultLabel(event, t)}`}
-          className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-violet-50 px-2 py-1 text-xs text-muted ring-1 ring-inset ring-violet-200 dark:bg-violet-500/10 dark:ring-violet-500/30"
+          className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-violet-50 px-2 py-1 text-xs text-secondary ring-1 ring-inset ring-violet-200 dark:bg-violet-500/10 dark:ring-violet-500/30"
         >
           <ToolIcon kind="subagent" className="text-violet-600 dark:text-violet-400" />
           {onInspectEvent && jobId ? (

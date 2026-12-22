@@ -18,7 +18,7 @@ export function ResultState({ step }: { step: TrajectoryStep }) {
       <>
         <TextBlock text={text} what={t('stepDetails.result')} maxHeight="max-h-40" />
         {stripped ? (
-          <p className="text-[12px] text-muted">{t('stepDetails.ansiStripped')}</p>
+          <p className="text-[12px] text-secondary">{t('stepDetails.ansiStripped')}</p>
         ) : null}
       </>
     );
@@ -26,9 +26,7 @@ export function ResultState({ step }: { step: TrajectoryStep }) {
   if (step.outputPreview) {
     return (
       <>
-        <p className="text-[12px] text-gray-500 dark:text-gray-400">
-          {t('stepDetails.partialOutput')}
-        </p>
+        <p className="text-[12px] text-secondary">{t('stepDetails.partialOutput')}</p>
         <TextBlock
           text={stripAnsi(step.outputPreview).text}
           what={t('stepDetails.outputSoFar')}
@@ -77,7 +75,7 @@ export function ToolResultTab({
     <>
       <ResultState step={step} />
       {resultEvents.length === 0 ? (
-        <p className="text-[12px] text-muted">
+        <p className="text-[12px] text-secondary">
           {t(step.status === 'waiting' ? 'stepDetails.attemptRunning' : 'stepDetails.attemptEnded')}
         </p>
       ) : null}

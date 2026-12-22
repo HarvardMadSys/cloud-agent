@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
-import { createRef } from 'react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { createRef, type ComponentProps } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
@@ -18,14 +18,18 @@ beforeAll(async () => {
 });
 
 // The parts of the panels the header reads; the rest is unused here.
-const panels = {
-  tab: 'chat',
-  setTab: vi.fn(),
-  openWorkspace: vi.fn(),
-  workspaceOpen: false,
-  toggleWorkspace: vi.fn(),
-  workspaceShortcut: null,
-} as unknown as JobDetailPanels;
+function panelsOn(tab: JobDetailPanels['tab'], wideLayout = true) {
+  return {
+    tab,
+    setTab: vi.fn(),
+    openWorkspace: vi.fn(),
+    workspaceOpen: false,
+    toggleWorkspace: vi.fn(),
+    workspaceShortcut: null,
+    // A wide window by default, where the subagents have a pane of their own.
+    wideLayout,
+  } as unknown as JobDetailPanels;
+}
 
 /** A queued first turn, so the header offers Stop, with one changed file. */
 const job: AgentJob = {
@@ -48,11 +52,26 @@ const job: AgentJob = {
   gates: [],
 };
 
-function header(title = 'Fix the issue', shown: AgentJob = job, run: RunState = 'queued') {
+/** The turn's to-dos and subagents, as the header is handed them. */
+interface Lists {
+  wideLayout?: boolean;
+  activity?: Partial<ComponentProps<typeof JobDetailHeader>['activity']>;
+  subagentPane?: { count: number };
+}
+
+function header(
+  title = 'Fix the issue',
+  shown: AgentJob = job,
+  run: RunState = 'queued',
+  tab: JobDetailPanels['tab'] = 'chat',
+  stopping = false,
+  onStop: () => void = vi.fn(),
+  lists: Lists = {},
+) {
   return (
     <LocaleProvider>
       <JobDetailHeader
-        panels={panels}
+        panels={panelsOn(tab, lists.wideLayout)}
         job={shown}
         title={title}
         forkBlocked="fork.blocked.workspace"
@@ -69,12 +88,13 @@ function header(title = 'Fix the issue', shown: AgentJob = job, run: RunState = 
           subagentCount: 0,
           shownKind: null,
           toggleActivity: vi.fn(),
+          ...lists.activity,
         }}
         activityToggleRef={createRef()}
-        subagentPane={{ count: 2, visible: false, toggle: vi.fn() }}
+        subagentPane={{ count: 2, visible: false, toggle: vi.fn(), ...lists.subagentPane }}
         run={run}
-        stopping={false}
-        onStop={vi.fn()}
+        stopping={stopping}
+        onStop={onStop}
       />
     </LocaleProvider>
   );
@@ -166,4 +186,150 @@ it('gives a count under a thousand as it is', () => {
   expect(screen.getByRole('button', { name: /^Changes\s*1$/ })).toHaveAccessibleDescription(
     '1 changed file',
   );
+});
+
+it('keeps the places of Activity, Changes and Stop where none of them applies', () => {
+  const { rerender } = render(header(undefined, { ...job, diffFiles: [] }, 'done', 'trajectory'));
+
+  // Activity is Chat's, the turn has changed nothing, and its run has ended.
+  const controls = [/^Activity/, /^Changes/, /^Stop/];
+  for (const name of controls) {
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    // The control stays in its place, unseen, untouchable and unread, so the
+    // controls beside it do not move when it comes back.
+    const place = screen.getByRole('button', { name, hidden: true }).parentElement!;
+    expect(place).toHaveAttribute('aria-hidden', 'true');
+    expect(place).toHaveAttribute('inert');
+    expect(place).toHaveClass('invisible', 'opacity-0', 'pointer-events-none');
+    expect(place.parentElement).toHaveAttribute('data-shown', 'false');
+  }
+
+  rerender(header(undefined, job, 'thinking', 'chat'));
+  for (const name of controls) {
+    const place = screen.getByRole('button', { name }).parentElement!;
+    expect(place).not.toHaveAttribute('aria-hidden');
+    expect(place).not.toHaveAttribute('inert');
+    expect(place).toHaveClass('opacity-100');
+    expect(place.parentElement).toHaveAttribute('data-shown', 'true');
+  }
+});
+
+it('holds Stop’s place for the wider of Stop and Stopping…, and Changes’ for a rounded count', () => {
+  render(header());
+
+  // Unseen stand-ins share each place's one cell and set its width.
+  const standIns = (control: HTMLElement) => [
+    ...control.closest('[data-shown]')!.querySelectorAll(':scope > [aria-hidden="true"].invisible'),
+  ];
+  const stop = standIns(screen.getByRole('button', { name: 'Stop' }));
+  expect(stop.map((standIn) => standIn.textContent)).toEqual(['StopEsc', 'Stopping…']);
+  // Below 42rem, where Stop drops its Esc hint, its place holds Stop alone.
+  expect(stop[1].firstElementChild).toHaveClass('agent-conversation-stopping-size');
+  const changes = standIns(screen.getByRole('button', { name: /^Changes/ }));
+  expect(changes.map((standIn) => standIn.textContent)).toEqual(['Changes2.4K+', 'Changes999']);
+  // Below 42rem it holds a count of hundreds.
+  expect(changes[0].firstElementChild).toHaveClass('agent-conversation-changes-size');
+});
+
+it('keeps the places of the to-dos and subagent toggles, for counts of two digits', () => {
+  const none = {
+    activity: { hasTodos: false, hasSubagents: false },
+    subagentPane: { count: 0 },
+  };
+  const { rerender } = render(header(undefined, job, 'thinking', 'chat', false, vi.fn(), none));
+  const places = () => [
+    ...screen.getByRole('banner').querySelectorAll<HTMLElement>('.agent-conversation-list-slot'),
+  ];
+  expect(places()).toHaveLength(2);
+  for (const place of places()) {
+    expect(place).toHaveAttribute('data-shown', 'false');
+    expect(place.lastElementChild).toHaveAttribute('inert');
+  }
+  // Unseen stand-ins set each place's width: a count of to-dos done and in
+  // all, and the subagent pane's toggle, which has a border.
+  const standIn = (place: HTMLElement) =>
+    place.querySelector(':scope > [aria-hidden="true"].invisible')!;
+  expect(places().map((place) => standIn(place).textContent)).toEqual(['88/88', '88']);
+  expect(standIn(places()[1]).firstElementChild).toHaveClass('border');
+
+  // To-dos come, and subagents in a window too narrow for their pane: each
+  // takes its place, the to-dos' first.
+  const narrow = {
+    wideLayout: false,
+    activity: { hasTodos: true, todosDone: 1, todosTotal: 3, hasSubagents: true, subagentCount: 4 },
+    subagentPane: { count: 0 },
+  };
+  rerender(header(undefined, job, 'thinking', 'chat', false, vi.fn(), narrow));
+  for (const place of places()) expect(place).toHaveAttribute('data-shown', 'true');
+  const todos = screen.getByRole('button', { name: 'Show to-dos' });
+  const subagents = screen.getByRole('button', { name: 'Show subagents' });
+  expect(todos).toHaveTextContent('1/3');
+  expect(subagents).toHaveTextContent('4');
+  expect(places()[0]).toContainElement(todos);
+  expect(places()[1]).toContainElement(subagents);
+  expect(subagents).toHaveAttribute('data-activity-toggle', 'subagents');
+  // Borderless, filled only while its list shows.
+  expect(subagents).not.toHaveClass('border');
+  expect(subagents).toHaveClass('text-muted');
+});
+
+it('draws every view tab in the regular weight, the current one too', () => {
+  render(header());
+
+  const views = within(screen.getByRole('navigation', { name: 'Run views' })).getAllByRole(
+    'button',
+  );
+  expect(views[0]).toHaveAttribute('aria-current', 'page');
+  // The current one is marked by its ink and its rule alone.
+  for (const view of [screen.getByRole('navigation', { name: 'Run views' }), ...views]) {
+    expect(view.className).not.toMatch(/font-(medium|semibold|bold)/);
+  }
+});
+
+it('moves focus from a control as it goes to the next control that shows, not to the page', () => {
+  const { rerender } = render(header(undefined, job, 'thinking'));
+  const stop = screen.getByRole('button', { name: 'Stop' });
+  stop.focus();
+
+  rerender(header(undefined, job, 'done'));
+
+  // Focus left before the place became inert, so it never sat in a hidden one.
+  expect(stop.parentElement).toHaveAttribute('inert');
+  expect(screen.getByRole('button', { name: 'Open workspace' })).toHaveFocus();
+});
+
+it('holds Stop while it stops, keeping its focus, and ignores it until Stop goes', () => {
+  const onStop = vi.fn();
+  const { rerender } = render(header(undefined, job, 'thinking', 'chat', false, onStop));
+  const stop = screen.getByRole('button', { name: 'Stop' });
+  stop.focus();
+  rerender(header(undefined, job, 'stopping', 'chat', true, onStop));
+
+  // Marked, not disabled: a browser takes focus from a disabled control.
+  expect(stop).toHaveAccessibleName('Stopping…');
+  expect(stop).toHaveAttribute('aria-disabled', 'true');
+  expect(stop).toBeEnabled();
+  expect(stop).toHaveFocus();
+  fireEvent.click(stop);
+  expect(onStop).not.toHaveBeenCalled();
+
+  rerender(header(undefined, job, 'stopped', 'chat', false, onStop));
+  expect(screen.getByRole('button', { name: 'Open workspace' })).toHaveFocus();
+});
+
+it('leaves focus the reader took elsewhere where it is when a control goes', () => {
+  const { rerender } = render(header(undefined, job, 'thinking'));
+  screen.getByRole('button', { name: 'Stop' }).focus();
+  const trajectory = screen.getByRole('button', { name: 'trajectory' });
+  trajectory.focus();
+  rerender(header(undefined, job, 'done'));
+  expect(trajectory).toHaveFocus();
+
+  // Nor does a click on the page after Stop had focus bring focus back.
+  rerender(header(undefined, job, 'thinking'));
+  const stop = screen.getByRole('button', { name: 'Stop' });
+  stop.focus();
+  stop.blur();
+  rerender(header(undefined, job, 'done'));
+  expect(document.body).toHaveFocus();
 });

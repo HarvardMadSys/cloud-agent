@@ -54,7 +54,7 @@ export function ModelChoices({
         focusNow={false}
       >
         {options.length ? null : (
-          <p className="px-2.5 py-2 text-[13px] text-muted">{t('composer.noModels')}</p>
+          <p className="px-2.5 py-2 text-[13px] text-secondary">{t('composer.noModels')}</p>
         )}
         <NewModelsSection
           offers={newModels.offers}
@@ -107,7 +107,7 @@ export function ReasoningChoice({
         onChange={(next) => onChange(next === AUTO_EFFORT ? '' : next)}
       />
       {note ? (
-        <p title={note} className="px-1.5 text-xs text-muted">
+        <p title={note} className="px-1.5 text-xs text-secondary">
           <span>{t('effort.autoOnly')}</span>
           <span className="sr-only"> {note}</span>
         </p>

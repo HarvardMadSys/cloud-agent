@@ -164,9 +164,7 @@ export function ToolActivityDetails({
           ) : null}
         </div>
         {activity.explanation ? (
-          <p className="break-words text-xs text-gray-500 dark:text-gray-400">
-            {activity.explanation}
-          </p>
+          <p className="break-words text-xs text-secondary">{activity.explanation}</p>
         ) : null}
         {tasks.length ? (
           <ul className="space-y-2">
@@ -186,7 +184,7 @@ export function ToolActivityDetails({
                     <TaskState status={task.status} />
                   </div>
                   {task.description ? (
-                    <details className="text-xs text-gray-500 dark:text-gray-400">
+                    <details className="text-xs text-secondary">
                       <summary className={`${DISCLOSURE_SUMMARY} w-fit`}>
                         <DisclosureChevron />
                         {t('toolActivity.description')}
@@ -216,7 +214,7 @@ export function ToolActivityDetails({
             ))}
           </ul>
         ) : (
-          <p className="text-xs text-muted">{t('toolActivity.noTasks')}</p>
+          <p className="text-xs text-secondary">{t('toolActivity.noTasks')}</p>
         )}
       </section>
     );
@@ -247,7 +245,7 @@ export function ToolActivityDetails({
         {activity.description && activity.description !== activity.title ? (
           <>
             {' '}
-            <span className="min-w-0 font-normal text-muted">{title}</span>
+            <span className="min-w-0 font-normal text-secondary">{title}</span>
           </>
         ) : null}
       </h3>
@@ -262,7 +260,7 @@ export function ToolActivityDetails({
       ) : null}
       {activity.prompt ? (
         <details className="w-fit max-w-full rounded-md border border-gray-100 text-xs dark:border-white/5">
-          <summary className={`${DISCLOSURE_SUMMARY} px-2 py-1 text-gray-500 dark:text-gray-400`}>
+          <summary className={`${DISCLOSURE_SUMMARY} px-2 py-1 text-secondary`}>
             <DisclosureChevron />
             {t(PROMPT_LABELS[activity.promptLabel])}
           </summary>
@@ -304,7 +302,7 @@ const LONG_REPLY_CHARACTERS = 600;
 const LONG_REPLY_LINES = 8;
 
 function ReplyNote({ children }: { children: ReactNode }) {
-  return <p className="text-[12px] text-muted">{children}</p>;
+  return <p className="text-[12px] text-secondary">{children}</p>;
 }
 
 /** What a delegating call returned to the main agent, read only from its recorded result. */
@@ -331,7 +329,7 @@ export function DelegationReplyDetails({
   const { text } = reply;
   if (!text && reply.state !== 'received') {
     return (
-      <p className="flex flex-wrap items-center gap-2 text-[12px] text-gray-500 dark:text-gray-400">
+      <p className="flex flex-wrap items-center gap-2 text-[12px] text-secondary">
         {status ? <Status value={status} /> : null}
         {t(
           reply.state === 'failed'
@@ -347,9 +345,7 @@ export function DelegationReplyDetails({
   return (
     <section aria-label={t('toolActivity.reply')} className="min-w-0 space-y-1.5">
       <div className="flex flex-wrap items-center gap-2">
-        <h4 className="text-[12px] font-medium text-gray-500 dark:text-gray-400">
-          {t('toolActivity.returned')}
-        </h4>
+        <h4 className="text-[12px] font-medium text-secondary">{t('toolActivity.returned')}</h4>
         {status ? <Status value={status} /> : null}
       </div>
       {text ? (
@@ -381,7 +377,7 @@ export function DelegationReplyDetails({
           aria-expanded={expanded}
           aria-controls={bodyId}
           onClick={() => setExpanded((value) => !value)}
-          className="rounded text-[12px] font-medium text-gray-500 hover:text-gray-800 focus-visible:outline-focus dark:text-gray-400 dark:hover:text-gray-100"
+          className="rounded text-[12px] font-medium text-secondary hover:text-foreground focus-visible:outline-focus"
         >
           {t(expanded ? 'toolActivity.showLess' : 'toolActivity.showFull')}
         </button>

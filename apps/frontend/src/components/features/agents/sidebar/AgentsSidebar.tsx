@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth, useT } from '@/components/providers';
 import { useKeyboardShortcuts } from '@/components/features/settings/keyboardShortcutPreferences';
 import { SettingsSidebar } from '@/components/features/settings/SettingsSidebar';
+import { AdminSidebar } from '@/components/features/admin/AdminSidebar';
 import { useSidebarScroll } from './useSidebarScroll';
 import { AccountMenu } from './AccountMenu';
 import { NewTaskIcon, SidebarBrand, SIDEBAR_SECTION_LABEL } from './SidebarBrand';
@@ -51,18 +52,32 @@ import {
 } from './SidebarRows';
 import { ErrorText } from '@/components/ui/ErrorText';
 export const SIDEBAR_WIDTH_STORAGE_KEY = 'agents.sidebar.width';
+
+/**
+ * What takes the task list's place, if anything: My settings' navigation, or
+ * the admin sections on an admin page. Settings wins, as it did alone.
+ */
+function sidebarReplacement(settings?: { backHref: string }, admin?: { backHref: string }) {
+  if (settings) return { Sidebar: SettingsSidebar, backHref: settings.backHref };
+  if (admin) return { Sidebar: AdminSidebar, backHref: admin.backHref };
+  return null;
+}
 export function AgentsSidebar({
   collapsed = false,
   headerAction,
   settingsNavigation,
+  adminNavigation,
 }: {
   collapsed?: boolean;
   headerAction?: React.ReactNode;
   settingsNavigation?: { backHref: string };
+  /** On an admin page: the admin sections take the task list's place. */
+  adminNavigation?: { backHref: string };
 }) {
   const route = usePathname() ?? '';
   const routeParams = useSearchParams();
-  const active = !settingsNavigation;
+  const replacement = sidebarReplacement(settingsNavigation, adminNavigation);
+  const active = !replacement;
   const lastLocation = useRef({ pathname: route, search: routeParams.toString() });
   if (active) lastLocation.current = { pathname: route, search: routeParams.toString() };
   const { pathname, search: queryString } = lastLocation.current;
@@ -361,12 +376,12 @@ export function AgentsSidebar({
   if (collapsed) return null;
   return (
     <>
-      {settingsNavigation && (
-        <SettingsSidebar
+      {replacement && (
+        <replacement.Sidebar
           collapsed={collapsed}
           headerAction={headerAction}
           pane={pane}
-          backHref={settingsNavigation.backHref}
+          backHref={replacement.backHref}
         />
       )}
       <aside
@@ -627,7 +642,7 @@ export function AgentsSidebar({
             className={`ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 transition-colors [@media(pointer:coarse)]:min-h-11 ${
               pathname === '/archived'
                 ? 'bg-surface-hover font-medium text-foreground'
-                : 'text-muted hover:bg-surface-hover hover:text-foreground'
+                : 'text-secondary hover:bg-surface-hover hover:text-foreground'
             }`}
           >
             <svg

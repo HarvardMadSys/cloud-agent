@@ -108,7 +108,7 @@ describe('memory controls keep focus where the owner was', () => {
     staysFocusedWhileSent(toggle, setMemoryEnabled);
     await saving.answer({ ...scope, enabled: false });
     await waitFor(() => expect(toggle).not.toBeChecked());
-    expect(toggle).toHaveAttribute('aria-disabled', 'false');
+    expect(toggle).not.toHaveAttribute('aria-disabled');
     expect(toggle).toHaveFocus();
   });
 

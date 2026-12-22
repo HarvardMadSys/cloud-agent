@@ -17,7 +17,7 @@ export function SettingsSection({
   return (
     <div className={className}>
       <h3 className="text-base font-semibold text-foreground">{title}</h3>
-      {description && <p className="mt-1 text-sm leading-6 text-muted">{description}</p>}
+      {description && <p className="mt-1 text-sm leading-6 text-secondary">{description}</p>}
       <div className="mt-3">{children}</div>
     </div>
   );
@@ -100,7 +100,7 @@ export function AdvancedSettings({
         )}
       </summary>
       <div className="border-t border-border px-4 pb-4 pt-3 sm:px-5">
-        <p className="text-xs leading-5 text-muted">{description}</p>
+        <p className="text-xs leading-5 text-secondary">{description}</p>
         <div className="mt-4">{children}</div>
       </div>
     </details>

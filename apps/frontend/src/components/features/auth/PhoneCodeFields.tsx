@@ -78,7 +78,7 @@ export function PhoneCodeFields({
   return (
     <>
       {fixedPhone ? (
-        <p className="text-sm text-muted">{t('phone.codeTo', { phone: fixedPhone })}</p>
+        <p className="text-sm text-secondary">{t('phone.codeTo', { phone: fixedPhone })}</p>
       ) : (
         <AccountField id={`phone-${purpose}`} label={t('phone.number')}>
           <input
@@ -127,7 +127,7 @@ export function PhoneCodeFields({
               : t('phone.send')}
         </button>
       </div>
-      {sent && <p className="text-xs text-muted">{t('phone.sentHint')}</p>}
+      {sent && <p className="text-xs text-secondary">{t('phone.sentHint')}</p>}
     </>
   );
 }

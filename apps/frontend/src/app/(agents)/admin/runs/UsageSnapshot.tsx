@@ -45,7 +45,7 @@ export function UsageSnapshot({ usage }: { usage: AgentJobUsageApi }) {
           </table>
         </div>
       ) : (
-        <p className={`${CARD} mt-4 p-5 text-sm text-gray-500 dark:text-gray-400`}>
+        <p className={`${CARD} mt-4 p-5 text-sm text-secondary`}>
           Unavailable: the agent reported no token usage for this turn.
         </p>
       )}

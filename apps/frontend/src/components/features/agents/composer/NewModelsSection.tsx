@@ -126,7 +126,10 @@ export function NewModelsSection({
       className="mt-1.5 border-t border-border px-2.5 pb-1.5"
     >
       <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 pb-1 pt-2">
-        <h3 id={`${id}-title`} className="shrink-0 text-[12px] font-medium leading-4 text-muted">
+        <h3
+          id={`${id}-title`}
+          className="shrink-0 text-[12px] font-medium leading-4 text-secondary"
+        >
           {t('connections.kept.listTitle')}
         </h3>
         <Link

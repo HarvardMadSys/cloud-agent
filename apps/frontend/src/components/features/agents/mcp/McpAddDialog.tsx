@@ -97,7 +97,7 @@ export function McpAddDialog({
                 {template.label}
               </span>
             </span>
-            <span className="mt-3 block text-xs leading-5 text-gray-500 dark:text-gray-400">
+            <span className="mt-3 block text-xs leading-5 text-secondary">
               {template.description}
             </span>
           </button>
@@ -106,11 +106,11 @@ export function McpAddDialog({
       {selected ? (
         <div className="mt-5 border-t border-gray-100 pt-4 dark:border-white/10">
           {selected.launch ? (
-            <p className="break-all font-mono text-xs text-gray-500 dark:text-gray-400">
+            <p className="break-all font-mono text-xs text-secondary">
               {[selected.launch.command, ...selected.launch.args].join(' ')}
             </p>
           ) : selected.name !== 'github' ? (
-            <p className="break-all text-xs text-gray-500 dark:text-gray-400">{selected.url}</p>
+            <p className="break-all text-xs text-secondary">{selected.url}</p>
           ) : null}
           {selected.documentation_url ? (
             <a
@@ -191,18 +191,18 @@ export function McpAddDialog({
             </p>
           )}
           {selected.name === 'github' && !selected.browser_sign_in_available ? (
-            <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+            <p className="mt-2 text-xs text-secondary">
               Browser sign-in is not available yet. You can use a token or ask the service
               administrator to enable GitHub sign-in.
             </p>
           ) : null}
           {selected.name === 'github' && authKind === 'static' ? (
-            <p id="github-token-help" className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+            <p id="github-token-help" className="mt-2 text-xs text-secondary">
               We’ll check the connection and discover available tools after you connect.
             </p>
           ) : null}
           {notes.map((note) => (
-            <p key={note} className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+            <p key={note} className="mt-2 text-xs text-secondary">
               {note}
             </p>
           ))}
@@ -225,7 +225,7 @@ export function McpAddDialog({
           </button>
         </div>
       ) : (
-        <p className="mt-4 text-xs text-gray-500 dark:text-gray-400">
+        <p className="mt-4 text-xs text-secondary">
           Choose a service, browse the MCP directory, or paste a custom configuration in the JSON
           tab.
         </p>
@@ -259,7 +259,7 @@ export function McpAddDialog({
             >
               Add MCP server
             </h2>
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+            <p className="mt-1 text-sm text-secondary">
               Connect your tools and data to your agents.
             </p>
           </div>
@@ -267,7 +267,7 @@ export function McpAddDialog({
             type="button"
             onClick={onClose}
             disabled={saving}
-            className="rounded-md px-2 py-1 text-sm text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5"
+            className="rounded-md px-2 py-1 text-sm text-secondary hover:bg-gray-100 dark:hover:bg-white/5"
           >
             Close
           </button>
@@ -292,7 +292,7 @@ export function McpAddDialog({
                 setMode(item.key);
                 setError(null);
               }}
-              className={`-mb-px shrink-0 whitespace-nowrap border-b-2 py-3 text-sm ${mode === item.key ? 'border-gray-900 font-medium text-gray-900 dark:border-gray-100 dark:text-gray-100' : 'border-transparent text-gray-500 dark:text-gray-400'}`}
+              className={`-mb-px shrink-0 whitespace-nowrap border-b-2 py-3 text-sm ${mode === item.key ? 'border-gray-900 font-medium text-gray-900 dark:border-gray-100 dark:text-gray-100' : 'border-transparent text-secondary'}`}
             >
               {item.label}
             </button>

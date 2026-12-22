@@ -6,11 +6,12 @@ import NotFound from '@/app/not-found';
 import { WaitlistPanel } from '@/components/features/auth/WaitlistPanel';
 
 import { usePathname, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ProtectedRoute } from '@/components/features/auth/ProtectedRoute';
 import { SessionSwitchWatcher } from '@/components/features/auth/SessionSwitchWatcher';
 import { AgentsSidebar } from '@/components/features/agents/sidebar/AgentsSidebar';
 import { SidebarFold } from '@/components/features/agents/sidebar/sidebarFold';
+import { SidebarMotionSignal } from '@/components/features/agents/sidebar/sidebarMotionSignal';
 import { useSidebarFoldPreference } from '@/components/features/agents/sidebar/sidebarFoldPreference';
 import { useAgentChangeStream } from '@/components/features/agents/agentPush';
 import { AgentNotifications } from '@/components/features/agents/AgentNotifications';
@@ -21,6 +22,7 @@ import { AgentReadProvider } from '@/components/features/agents/AgentReadProvide
 import { isUnknownTaskAddress } from '@/components/features/agents/taskAddress';
 import { useAuth, useT } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
+import { showsAdminSections, sidebarNavigation } from './sidebarNavigation';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { AboutProvider } from '@/components/AboutDialog';
 import { BrandMark } from '@/components/BrandMark';
@@ -185,15 +187,18 @@ function CollapsedRail({
   shown,
   moving,
   toggle,
+  slotRef,
 }: {
   shown: boolean;
   moving: Direction | null;
   toggle: ToggleProps;
+  /** The rail's place, which the list's motion measures (`sidebarMotion.ts`). */
+  slotRef: RefObject<HTMLDivElement>;
 }) {
   const t = useT();
   const pathname = usePathname();
   return (
-    <div className={railSlot(shown, moving)}>
+    <div ref={slotRef} className={railSlot(shown, moving)}>
       {shown ? (
         <div
           id="agents-rail"
@@ -224,20 +229,39 @@ function CollapsedRail({
 type ToggleProps = {
   shortcut: ShortcutBinding | null;
   settings: boolean;
+  admin: boolean;
   onToggleSidebar: () => void;
 };
+
+/** What the list's toggle is called: it names the list it opens or closes. */
+function toggleLabel(
+  t: ReturnType<typeof useT>,
+  {
+    settings,
+    admin,
+    sidebarCollapsed,
+  }: { settings: boolean; admin: boolean; sidebarCollapsed: boolean },
+): string {
+  if (settings)
+    return sidebarCollapsed ? t('settings.expandNavigation') : t('settings.collapseNavigation');
+  if (admin)
+    return sidebarCollapsed ? t('nav.expandAdminSections') : t('nav.collapseAdminSections');
+  return sidebarCollapsed ? t('nav.expandTaskList') : t('nav.collapseTaskList');
+}
 
 function SidebarToggleButton({
   sidebarCollapsed,
   onToggleSidebar,
   shortcut,
   settings = false,
+  admin = false,
   ghost = false,
 }: {
   sidebarCollapsed: boolean;
   onToggleSidebar: () => void;
   shortcut: ShortcutBinding | null;
   settings?: boolean;
+  admin?: boolean;
   /**
    * The toggle of a list or header that is on its way out. It is drawn so that
    * nothing jumps, and is neither named nor reachable: the live toggle is
@@ -247,13 +271,7 @@ function SidebarToggleButton({
 }) {
   const t = useT();
   const apple = useApplePlatform();
-  const label = settings
-    ? sidebarCollapsed
-      ? t('settings.expandNavigation')
-      : t('settings.collapseNavigation')
-    : sidebarCollapsed
-      ? t('nav.expandTaskList')
-      : t('nav.collapseTaskList');
+  const label = toggleLabel(t, { settings, admin, sidebarCollapsed });
   const icon = (
     <svg
       aria-hidden="true"
@@ -308,6 +326,7 @@ function AgentsShell({
   mobileSidebarOpen,
   onSidebarNavigate,
   settingsNavigation,
+  adminNavigation,
 }: {
   children: React.ReactNode;
   sidebarCollapsed: boolean;
@@ -321,6 +340,7 @@ function AgentsShell({
   mobileSidebarOpen: boolean;
   onSidebarNavigate: () => void;
   settingsNavigation?: { backHref: string };
+  adminNavigation?: { backHref: string };
 }) {
   const { state } = useAuth();
   const workspace = usePageEntrance<HTMLElement>();
@@ -359,6 +379,7 @@ function AgentsShell({
               collapsed={sidebarCollapsed}
               headerAction={sidebarToggle}
               settingsNavigation={settingsNavigation}
+              adminNavigation={adminNavigation}
             />
           </div>
           {rail}
@@ -385,6 +406,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
   const pathname = usePathname();
   const search = useSearchParams().toString();
   const onSettings = isSettingsPath(pathname ?? '');
+  const onAdmin = showsAdminSections(pathname ?? '', state.user?.agent_access);
   const t = useT();
   const [chatReturn, setChatReturn] = useState<{ userId?: string; href: string }>({ href: '/' });
   useEffect(() => {
@@ -553,6 +575,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
   const toggle = {
     shortcut: shortcuts.sidebar,
     settings: onSettings,
+    admin: onAdmin,
     onToggleSidebar: toggleSidebar,
   };
   const header = chrome.header ? <AgentsHeader chrome={chrome} toggle={toggle} /> : null;
@@ -585,17 +608,21 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
             <ReconnectingNotice />
             <NewVersionNotice />
             <AgentsShell
-              settingsNavigation={
-                onSettings
-                  ? { backHref: chatReturn.userId === state.user?.id ? chatReturn.href : '/' }
-                  : undefined
-              }
+              {...sidebarNavigation(
+                { settings: onSettings, admin: onAdmin },
+                chatReturn.userId === state.user?.id ? chatReturn.href : '/',
+              )}
               sidebarCollapsed={collapsed && !motion.closing}
               sidebarFrame={motion.frameRef}
               header={mobile ? undefined : header}
               rail={
                 chrome.rail ? (
-                  <CollapsedRail shown={collapsed} moving={motion.direction} toggle={toggle} />
+                  <CollapsedRail
+                    shown={collapsed}
+                    moving={motion.direction}
+                    toggle={toggle}
+                    slotRef={motion.railRef}
+                  />
                 ) : undefined
               }
               sidebarToggle={
@@ -608,7 +635,9 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
               mobileSidebarOpen={mobileSidebarOpen}
               onSidebarNavigate={closeMobileSidebar}
             >
-              <SidebarFold.Provider value={foldForSandbox}>{children}</SidebarFold.Provider>
+              <SidebarMotionSignal.Provider value={motion.signal}>
+                <SidebarFold.Provider value={foldForSandbox}>{children}</SidebarFold.Provider>
+              </SidebarMotionSignal.Provider>
             </AgentsShell>
             {/* No footer here. A strip of credits and build details under every
               page took its height from the conversation on short windows and

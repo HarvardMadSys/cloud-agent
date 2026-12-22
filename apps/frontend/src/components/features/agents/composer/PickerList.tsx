@@ -366,7 +366,7 @@ export function PickerList({
         {noteId ? (
           <p
             id={noteId}
-            className="mt-1 border-t border-border px-2.5 pb-1 pt-2 text-[12px] leading-4 text-muted"
+            className="mt-1 border-t border-border px-2.5 pb-1 pt-2 text-[12px] leading-4 text-secondary"
           >
             {factsNote}
           </p>

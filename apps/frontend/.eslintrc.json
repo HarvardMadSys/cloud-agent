@@ -71,6 +71,10 @@
       {
         "selector": "JSXOpeningElement[name.name='datalist']",
         "message": "Use SuggestionInput from @/components/ui/SuggestionInput instead of a native <datalist>."
+      },
+      {
+        "selector": "JSXElement:has(> JSXOpeningElement:has(JSXAttribute[name.name='className'] :matches(Literal[value=/(^|\\s)(text-muted|text-gray-500|text-zinc-500)(\\s|$)/], TemplateElement[value.raw=/(^|\\s)(text-muted|text-gray-500|text-zinc-500)(\\s|$)/]))):has(> JSXText[value=/(\\S+\\s+){6}\\S/])",
+        "message": "Text of more than six words is a sentence or a description: set it in text-secondary. The muted ink (text-muted, or text-gray-500 or text-zinc-500) is for timestamps, counts, keyboard hints and placeholders."
       }
     ],
     "prefer-const": "error",

@@ -14,7 +14,7 @@ import { menuOptionClass } from '@/components/ui/menuStyles';
 
 /** A group's label: quieter than its rows, and in their case. */
 const GROUP_LABEL =
-  'flex min-w-0 items-baseline gap-1.5 px-2.5 pb-1 pt-2 text-[12px] font-medium leading-4 text-muted';
+  'flex min-w-0 items-baseline gap-1.5 px-2.5 pb-1 pt-2 text-[12px] font-medium leading-4 text-secondary';
 
 interface Run {
   /** The group's heading; `undefined` for options outside any group. */
@@ -137,7 +137,7 @@ function PickerOption({
         {/* A space, so the two lines read as two phrases in the row's text. */}
         {note ? ' ' : null}
         {note ? (
-          <span id={`${rowId}-note`} className="block text-[12px] leading-4 text-muted">
+          <span id={`${rowId}-note`} className="block text-[12px] leading-4 text-secondary">
             {note}
           </span>
         ) : null}

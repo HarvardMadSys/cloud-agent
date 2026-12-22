@@ -132,9 +132,7 @@ function EventStepDetails({
       <TabPanel idPrefix={idPrefix} tab="raw">
         {step.kind === 'user' && step.sourceEvents.length === 0 ? (
           <>
-            <p className="text-[12px] text-gray-500 dark:text-gray-400">
-              {t('stepDetails.inputOnTurn')}
-            </p>
+            <p className="text-[12px] text-secondary">{t('stepDetails.inputOnTurn')}</p>
             <ValueBlock
               value={{ job_id: step.jobId, task_prompt: step.inputText }}
               what={t('stepDetails.userInput')}
@@ -333,7 +331,7 @@ export function TrajectoryInspector({
         onSelect={(tab) => onSelectTab(tab)}
       />
       {delegationParent ? (
-        <p className="border-b border-gray-100 px-4 py-2 text-xs text-gray-500 dark:border-white/5 dark:text-gray-400">
+        <p className="border-b border-gray-100 px-4 py-2 text-xs text-secondary dark:border-white/5">
           {t('stepDetails.delegatedBy')}{' '}
           <button
             type="button"

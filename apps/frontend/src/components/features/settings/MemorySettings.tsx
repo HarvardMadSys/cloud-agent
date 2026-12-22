@@ -11,19 +11,19 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
 
-/** User and project memory in one card under the Memory page's heading. Both stay mounted, so
- * switching tabs keeps drafts. */
+/** User and project memory under the Memory page's heading, switched by a segmented control.
+ * Both stay mounted, so switching keeps drafts. */
 export function MemorySettings() {
   const { t } = useLocale();
   const [selected, setSelected] = useState<Tab>('user');
   const tabButtons = useRef<(HTMLButtonElement | null)[]>([]);
 
   return (
-    <section aria-label={t('settings.memory.title')} className="ui-card mt-6 bg-surface p-3 sm:p-4">
+    <section aria-label={t('settings.memory.title')} className="mt-6">
       <div
         role="tablist"
         aria-label={t('settings.memory.tabs')}
-        className="inline-flex gap-1 rounded-lg border border-border bg-surface-muted p-1"
+        className="inline-flex rounded-[10px] bg-surface-hover p-0.5"
       >
         {TABS.map(({ id, label }, index) => (
           <button
@@ -51,10 +51,10 @@ export function MemorySettings() {
               setSelected(TABS[nextIndex].id);
               tabButtons.current[nextIndex]?.focus();
             }}
-            className={`ui-focus-ring min-h-9 rounded-md px-3 text-sm font-medium transition-colors [@media(pointer:coarse)]:min-h-11 ${
+            className={`ui-focus-ring min-h-8 rounded-lg px-3 text-[13px] font-medium transition-colors motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11 ${
               selected === id
-                ? 'bg-surface text-foreground shadow-subtle'
-                : 'text-muted hover:bg-surface-hover hover:text-foreground'
+                ? 'bg-surface text-foreground shadow-xs'
+                : 'text-secondary hover:text-foreground'
             }`}
           >
             {t(label)}
@@ -68,7 +68,6 @@ export function MemorySettings() {
           id={`settings-memory-panel-${id}`}
           aria-labelledby={`settings-memory-tab-${id}`}
           hidden={selected !== id}
-          className="mt-4"
         >
           {id === 'user' ? <UserMemorySettings /> : <ProjectMemorySettings />}
         </div>

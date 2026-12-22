@@ -198,8 +198,8 @@ export function RunSettings({
         </span>
         <span aria-hidden className="min-w-0 truncate font-medium">
           {agent}
-          {model ? <span className="ml-[7px] font-normal text-muted">{model}</span> : null}
-          {level && !quiet ? <span className="font-normal text-muted"> · {level}</span> : null}
+          {model ? <span className="ml-[7px] font-normal text-secondary">{model}</span> : null}
+          {level && !quiet ? <span className="font-normal text-secondary"> · {level}</span> : null}
         </span>
         {unseen ? (
           <>
@@ -298,7 +298,7 @@ export function RunSetting({
       >
         <span
           aria-hidden
-          className="shrink-0 truncate px-2 py-1.5 text-xs font-medium leading-4 text-muted"
+          className="shrink-0 truncate px-2 py-1.5 text-xs font-medium leading-4 text-secondary"
         >
           {label}
         </span>

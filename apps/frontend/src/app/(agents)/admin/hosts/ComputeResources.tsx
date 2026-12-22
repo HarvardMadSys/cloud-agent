@@ -261,7 +261,7 @@ export default function ComputeResources({
     return (
       <div className="mt-6 space-y-3 border-t border-gray-200 pt-5 dark:border-white/10">
         <h3 className="text-sm font-semibold">Remove from inventory</h3>
-        <p className="text-sm text-gray-500 dark:text-gray-400">{hint}</p>
+        <p className="text-sm text-secondary">{hint}</p>
         <div className="flex flex-wrap gap-2">
           {release && (
             <button type="button" className={buttonClass} onClick={release.onSelect}>
@@ -333,7 +333,7 @@ export default function ComputeResources({
       {error && (
         <div className="mb-4 rounded-xl border border-amber-200 p-4 dark:border-amber-500/25">
           <ErrorNotice error={error} />
-          <p className="text-xs text-gray-500 dark:text-gray-400">
+          <p className="text-xs text-secondary">
             Last updated <Time value={readAt} fallback="Not observed" />. Displayed data may be
             stale.
           </p>
@@ -368,7 +368,7 @@ export default function ComputeResources({
             </button>
           </div>
           {shownOperations.length === 0 && (
-            <p className="py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+            <p className="py-6 text-center text-sm text-secondary">
               No {showAllOperations ? 'recent' : 'active'} operations.
             </p>
           )}
@@ -384,7 +384,7 @@ export default function ComputeResources({
                   {allocations.find((item) => item.id === operation.allocation_id)?.name ??
                     'New server'}{' '}
                   · {operation.state}
-                  <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+                  <span className="mt-1 block text-xs text-secondary">
                     {operation.message || operation.step}
                   </span>
                   <OperationTime operation={operation} />
@@ -459,7 +459,7 @@ export default function ComputeResources({
                   key={tab}
                   type="button"
                   aria-pressed={serverTab === tab}
-                  className={`border-b-2 px-4 py-2 text-sm ${serverTab === tab ? 'border-crimson font-medium text-crimson dark:text-crimson-light' : 'border-transparent text-gray-500 dark:text-gray-400'}`}
+                  className={`border-b-2 px-4 py-2 text-sm ${serverTab === tab ? 'border-crimson font-medium text-crimson dark:text-crimson-light' : 'border-transparent text-secondary'}`}
                   onClick={() => setServerTab(tab)}
                 >
                   {tab === 'overview' ? 'Overview' : tab === 'lease' ? 'Lease' : 'Activity'}
@@ -499,7 +499,7 @@ export default function ComputeResources({
           {(serverTab === 'access' || serverTab === 'retire' || serverTab === 'remove') && (
             <button
               type="button"
-              className="mb-4 text-sm text-gray-500 hover:underline dark:text-gray-400"
+              className="mb-4 text-sm text-secondary hover:underline"
               onClick={() => setServerTab('overview')}
             >
               ← Overview

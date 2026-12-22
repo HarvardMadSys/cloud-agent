@@ -246,7 +246,11 @@ describe('SshServersSection', () => {
     });
     render(<SshServersSection />);
     const db = await screen.findByRole('button', { name: 'Manage db' });
-    expect(screen.getByRole('button', { name: 'Manage gpu' })).toHaveTextContent('Manage');
+    // Manage is the row's More button: three dots, named for its server.
+    expect(screen.getByRole('button', { name: 'Manage gpu' })).toHaveAttribute(
+      'aria-haspopup',
+      'menu',
+    );
     expect(screen.getByRole('button', { name: 'Check connection gpu' })).toHaveTextContent(
       'Check connection',
     );

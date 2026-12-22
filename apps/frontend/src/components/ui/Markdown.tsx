@@ -149,7 +149,7 @@ const HEADING = {
   h3: 'mb-1.5 mt-4 text-[1.1em] font-semibold leading-snug',
   h4: 'mb-1.5 mt-4 text-[1em] font-semibold leading-snug',
   h5: 'mb-1 mt-3 text-[0.9em] font-semibold',
-  h6: 'mb-1 mt-3 text-[0.9em] font-semibold text-muted',
+  h6: 'mb-1 mt-3 text-[0.9em] font-semibold text-secondary',
 };
 
 // A table's text is 13px, a size under the body's so a wide table still fits,

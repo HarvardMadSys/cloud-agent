@@ -107,7 +107,6 @@ describe('Admin Database', () => {
     expect(link).toHaveAttribute('href', url);
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(screen.getByRole('link', { name: 'Database' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('does not contact or expose pgAdmin to a non-admin', () => {

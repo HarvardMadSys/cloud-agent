@@ -215,7 +215,9 @@ export function SignInHistory({ account }: { account: AccountEntry }) {
       {error && <AccountNotice error>{error}</AccountNotice>}
       {events && (
         <ul className="space-y-1 text-xs">
-          {events.length === 0 && <li className="text-muted">{t('adminAccounts.history.none')}</li>}
+          {events.length === 0 && (
+            <li className="text-secondary">{t('adminAccounts.history.none')}</li>
+          )}
           {events.map((event, index) => (
             <li key={index} className="break-all" title={timeTitle(event.created_at, locale)}>
               {attemptLine(t, locale, event)}

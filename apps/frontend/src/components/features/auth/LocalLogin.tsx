@@ -194,7 +194,7 @@ function PasswordLogin({
       </form>
       {unverified && emailCode && (
         <div className="space-y-3 border-t border-border pt-4">
-          <p className="text-sm text-muted">{t('account.emailCodeHint')}</p>
+          <p className="text-sm text-secondary">{t('account.emailCodeHint')}</p>
           <EmailCodeForm email={email.trim()} />
         </div>
       )}
@@ -353,7 +353,7 @@ export function LocalLogin({
       )}
       {others > 0 && <AccountChooserLink count={others} />}
       {(signupEnabled || options?.phone_signup_enabled) && (
-        <p className="border-t border-border pt-5 text-center text-sm text-muted">
+        <p className="border-t border-border pt-5 text-center text-sm text-secondary">
           {t('login.newAccount')}{' '}
           <Link className={LOGIN_LINK} href="/signup">
             {t('account.signup')}

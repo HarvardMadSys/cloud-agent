@@ -330,7 +330,7 @@ function Operations({
 
   if (current?.error) {
     return (
-      <p className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2 text-muted">
+      <p className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2 text-secondary">
         {t('files.loadError')}
         <button
           type="button"
@@ -348,7 +348,7 @@ function Operations({
   return (
     <div className="mb-1 ml-4 mr-1 border-l-2 border-border py-1 pl-2">
       {operations.length === 0 ? (
-        <p className="text-[12px] text-muted">{t('files.ops.none')}</p>
+        <p className="text-[12px] text-secondary">{t('files.ops.none')}</p>
       ) : (
         <ol aria-label={t('files.ops.label', { name: path })} className="grid gap-px">
           {operations.map((operation) => (
@@ -362,7 +362,7 @@ function Operations({
           ))}
         </ol>
       )}
-      <p className="flex flex-wrap items-center gap-2 text-[12px] text-muted">
+      <p className="flex flex-wrap items-center gap-2 text-[12px] text-secondary">
         {current.page ? (
           <span>
             {t('files.ops.recorded', {
@@ -444,17 +444,17 @@ function OperationRow({
       className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded px-1 py-0.5 text-[12px] hover:bg-surface-hover"
       data-status={operation.status}
     >
-      <span className="w-11 shrink-0 text-muted" title={operation.action}>
+      <span className="w-11 shrink-0 text-secondary" title={operation.action}>
         {t(KIND_LABEL[operation.kind])}
       </span>
       <span
-        className="max-w-[9rem] shrink-0 truncate rounded-full border border-border px-1.5 text-[12px] text-muted"
+        className="max-w-[9rem] shrink-0 truncate rounded-full border border-border px-1.5 text-[12px] text-secondary"
         title={operation.tool || operation.action}
       >
         {operation.tool || operation.action}
       </span>
       <span
-        className="min-w-0 flex-1 truncate text-muted"
+        className="min-w-0 flex-1 truncate text-secondary"
         title={operationDetail(operation, t) || undefined}
       >
         {t('files.ops.turn', { turn: operation.turn_no })}
@@ -484,14 +484,14 @@ function OperationRow({
           onClick={() =>
             onOpenPoint({ jobId: operation.job_id, turnNo: operation.turn_no, eventId: step })
           }
-          className="ui-focus-ring rounded px-1 text-[12px] text-muted hover:bg-surface-raised hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+          className="ui-focus-ring rounded px-1 text-[12px] text-secondary hover:bg-surface-raised hover:text-foreground [@media(pointer:coarse)]:min-h-11"
         >
           {t('files.ops.step')}
         </button>
         <button
           type="button"
           onClick={() => onOpenTurn(operation.job_id, operation.turn_no)}
-          className="ui-focus-ring rounded px-1 text-[12px] text-muted hover:bg-surface-raised hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+          className="ui-focus-ring rounded px-1 text-[12px] text-secondary hover:bg-surface-raised hover:text-foreground [@media(pointer:coarse)]:min-h-11"
         >
           {t('files.ops.turnLink')}
         </button>

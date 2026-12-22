@@ -8,7 +8,7 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 function PanelLoading({ label }: { label: TranslationKey }) {
   const t = useT();
   return (
-    <p role="status" className="p-4 text-sm text-gray-500 dark:text-gray-400">
+    <p role="status" className="p-4 text-sm text-secondary">
       {t(label)}
     </p>
   );

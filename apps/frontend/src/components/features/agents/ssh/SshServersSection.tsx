@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { useT } from '@/components/providers';
 import {
@@ -21,21 +22,30 @@ import { ERROR_MESSAGES, getErrorMessage } from '@/lib/utils/errors';
 import { SshCheckDialog } from './SshCheckDialog';
 import { WAITING } from './SshDialogFrame';
 import { SshServerDialog } from './SshServerDialog';
-import { ErrorIcon } from '@/components/ui/ErrorText';
+import {
+  SettingsGroup,
+  SettingsRow,
+  SettingsSection,
+  StatusText,
+  type StatusTone,
+} from '@/components/features/settings/layout';
 
-const ACTION = 'ui-button ui-button-secondary min-h-11';
+const COARSE = '[@media(pointer:coarse)]:min-h-11';
+const ACTION = `ui-button ui-button-secondary min-h-8 ${COARSE}`;
+const QUIET = `ui-button ui-button-ghost min-h-8 ${COARSE}`;
 
-/** The badge beside a server's name: Ready, or whether a check has failed yet. */
-function statusLabel(server: SshServerApi): TranslationKey {
-  if (server.status === 'ready') return 'ssh.statusReady';
+/** A server's state in its row: Ready, or whether a check has failed yet. */
+function status(server: SshServerApi): { label: TranslationKey; tone: StatusTone } {
+  if (server.status === 'ready') return { label: 'ssh.statusReady', tone: 'success' };
   // The control plane clears the error once a check passes or the address changes.
-  return server.last_check_error ? 'ssh.statusFailed' : 'ssh.statusPending';
+  return server.last_check_error
+    ? { label: 'ssh.statusFailed', tone: 'error' }
+    : { label: 'ssh.statusPending', tone: 'neutral' };
 }
 
 /** The per-server overflow actions, with the shared menu keyboard contract. */
 function ServerActionsMenu({
   label,
-  manageLabel,
   editLabel,
   rotateLabel,
   deleteLabel,
@@ -46,7 +56,6 @@ function ServerActionsMenu({
   focusName,
 }: {
   label: string;
-  manageLabel: string;
   editLabel: string;
   rotateLabel: string;
   deleteLabel: string;
@@ -85,9 +94,14 @@ function ServerActionsMenu({
         aria-controls={open ? id : undefined}
         onClick={() => setOpen((current) => !current)}
         onKeyDown={popup.triggerKeyDown}
-        className={ACTION}
+        title={label}
+        className={`ui-icon-button ui-button-ghost min-h-8 min-w-8 ${COARSE} [@media(pointer:coarse)]:min-w-11`}
       >
-        {manageLabel}
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+          <circle cx="5" cy="12" r="1.75" />
+          <circle cx="12" cy="12" r="1.75" />
+          <circle cx="19" cy="12" r="1.75" />
+        </svg>
       </button>
       {open ? (
         <div
@@ -133,30 +147,71 @@ function ServerActionsMenu({
   );
 }
 
-function ServerIcon() {
+/** What the section says above its list: a notice, an error with Retry, why none can be added. */
+function Messages({
+  notice,
+  error,
+  errorKey,
+  configured,
+  loading,
+  onRetry,
+}: {
+  notice: Message | null;
+  error: Message | null;
+  /** Changes with each failed read: the error is put there anew, to be said again. */
+  errorKey: number;
+  configured: boolean;
+  loading: boolean;
+  onRetry: () => void;
+}) {
+  const t = useT();
   return (
-    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-muted text-foreground">
-      <svg
-        className="h-5 w-5"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.6}
-        aria-hidden="true"
-      >
-        <rect x="3" y="4" width="18" height="7" rx="2" />
-        <rect x="3" y="13" width="18" height="7" rx="2" />
-        <path strokeLinecap="round" d="M7 7.5h.01M7 16.5h.01" />
-      </svg>
-    </span>
+    <>
+      {notice ? (
+        <p role="status" className="mt-3 break-words text-[13px] leading-5 text-foreground/80">
+          {say(t, notice)}
+        </p>
+      ) : null}
+      {error ? (
+        <ErrorText
+          as="div"
+          role="alert"
+          className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5"
+        >
+          {/* Put there anew by each failed read, to be said again in the same words. */}
+          <span key={errorKey} className="min-w-0 break-words">
+            {say(t, error)}
+          </span>
+          <button
+            type="button"
+            aria-disabled={loading}
+            onClick={onRetry}
+            className={`${QUIET} shrink-0 ${WAITING}`}
+          >
+            {t('common.retry')}
+          </button>
+        </ErrorText>
+      ) : null}
+      {!configured ? (
+        <p className="mt-3 text-[13px] leading-5 text-secondary">{t('ssh.unconfigured')}</p>
+      ) : null}
+    </>
   );
 }
 
 /**
  * The owner's SSH servers: add, check, rename, rotate the key, delete.
  * `heading` is the page's, which takes focus once a retried read lands.
+ * `frame` lays the section out in its page, with Add server as the page's
+ * action; without it the button sits beside the section's description.
  */
-export function SshServersSection({ heading }: { heading?: RefObject<HTMLHeadingElement> }) {
+export function SshServersSection({
+  heading,
+  frame,
+}: {
+  heading?: RefObject<HTMLHeadingElement>;
+  frame?: (action: React.ReactNode, body: React.ReactNode) => React.ReactNode;
+}) {
   const t = useT();
   const [servers, setServers] = useState<SshServerApi[]>([]);
   const [configured, setConfigured] = useState(true);
@@ -174,7 +229,7 @@ export function SshServersSection({ heading }: { heading?: RefObject<HTMLHeading
   // deleted. `refocus` names, by `data-focus`, the buttons to give focus to
   // once the rows are drawn: the first that can take it does, else Add server.
   // Focus the owner moved elsewhere meanwhile stays.
-  const section = useRef<HTMLElement>(null);
+  const section = useRef<HTMLDivElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const confirmPrompt = useId();
   const [refocus, setRefocus] = useState<string[] | null>(null);
@@ -291,169 +346,145 @@ export function SshServersSection({ heading }: { heading?: RefObject<HTMLHeading
     }
   }
 
-  return (
-    <section
-      ref={section}
-      aria-label={t('settings.ssh')}
-      className="ui-card mt-6 bg-surface px-3 sm:px-4"
+  const add = (
+    <button
+      ref={addButton}
+      type="button"
+      disabled={!configured || loading}
+      onClick={() => setEditing('new')}
+      className={ACTION}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 py-3">
-        <p className="min-w-0 flex-1 text-xs leading-5 text-muted">{t('ssh.risk')}</p>
-        <button
-          ref={addButton}
-          type="button"
-          disabled={!configured || loading}
-          onClick={() => setEditing('new')}
-          className="ui-button ui-button-primary min-h-11"
-        >
-          {t('ssh.add')}
-        </button>
-      </div>
-      {notice ? (
-        <p
-          role="status"
-          className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-300"
-        >
-          {say(t, notice)}
-        </p>
-      ) : null}
-      {error ? (
-        <div
-          role="alert"
-          className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400"
-        >
-          {/* Put there anew by each failed read, to be said again in the same words. */}
-          <span key={failedReads} className="min-w-0 break-words">
-            <ErrorIcon className="mr-1.5 align-[-0.15em]" />
-            {say(t, error)}
-          </span>
-          <button
-            type="button"
-            aria-disabled={loading}
-            onClick={() => void retry()}
-            className={`ui-button ui-focus-ring min-h-11 shrink-0 ${WAITING}`}
-          >
-            {t('common.retry')}
-          </button>
-        </div>
-      ) : null}
-      {!configured ? <p className="pb-3 text-sm text-muted">{t('ssh.unconfigured')}</p> : null}
-      {loading && servers.length === 0 ? (
-        <p role="status" className="border-t border-border py-3 text-sm text-muted">
-          {t('common.loading')}
-        </p>
-      ) : servers.length === 0 && configured && !error ? (
-        <p className="border-t border-border py-3 text-sm text-muted">{t('ssh.empty')}</p>
-      ) : null}
-      <ul>
-        {servers.map((server) => (
-          <li
-            key={server.id}
-            className="flex flex-col justify-center gap-3 border-t border-border py-3 lg:flex-row lg:items-center"
-          >
-            <div className="flex min-w-0 flex-1 items-start gap-3 sm:gap-4">
-              <ServerIcon />
-              <div className="min-w-0">
-                <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
-                  {server.name}
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                      server.status === 'ready'
-                        ? 'bg-emerald-50 text-status-success dark:bg-emerald-500/10'
-                        : 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300'
-                    }`}
-                  >
-                    {t(statusLabel(server))}
-                  </span>
-                </h3>
-                <p className="mt-1 break-words font-mono text-xs text-muted">
-                  {server.username}@{server.address}:{server.port}
-                  {server.pinned_address && server.pinned_address !== server.address
-                    ? ` (${server.pinned_address})`
-                    : ''}
-                </p>
-                {server.description ? (
-                  <p className="mt-1 break-words text-sm text-muted">{server.description}</p>
-                ) : null}
-                {server.last_check_message ? (
-                  <p className="mt-1 break-words text-sm text-amber-700 dark:text-amber-400">
-                    {server.last_check_message}
-                  </p>
-                ) : null}
-              </div>
-            </div>
-            <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-2 lg:justify-end">
-              {confirming === server.id ? (
-                // Asked in place: focus comes to Cancel, which the question names.
-                <div
-                  role="group"
-                  aria-labelledby={confirmPrompt}
-                  className="flex flex-col gap-2 lg:max-w-sm"
+      {t('ssh.add')}
+    </button>
+  );
+  const body = (
+    <div ref={section} role="region" aria-label={t('settings.ssh')}>
+      <SettingsSection description={t('ssh.risk')} action={frame ? undefined : add}>
+        <Messages
+          notice={notice}
+          error={error}
+          errorKey={failedReads}
+          configured={configured}
+          loading={loading}
+          onRetry={() => void retry()}
+        />
+        {loading && servers.length === 0 ? (
+          <SettingsGroup>
+            <SettingsRow description={<span role="status">{t('common.loading')}</span>} />
+          </SettingsGroup>
+        ) : servers.length === 0 && configured && !error ? (
+          <SettingsGroup>
+            <SettingsRow description={t('ssh.empty')} />
+          </SettingsGroup>
+        ) : null}
+        {servers.length > 0 ? (
+          <SettingsGroup as="ul">
+            {servers.map((server) => {
+              const state = status(server);
+              return (
+                <SettingsRow
+                  as="li"
+                  key={server.id}
+                  mono
+                  title={server.name}
+                  description={
+                    <>
+                      <span className="block font-mono">
+                        {server.username}@{server.address}:{server.port}
+                        {server.pinned_address && server.pinned_address !== server.address
+                          ? ` (${server.pinned_address})`
+                          : ''}
+                      </span>
+                      {server.description ? (
+                        <span className="block">{server.description}</span>
+                      ) : null}
+                      {server.last_check_message ? (
+                        <span
+                          className={`block ${server.last_check_error ? 'text-status-error' : ''}`}
+                        >
+                          {server.last_check_message}
+                        </span>
+                      ) : null}
+                    </>
+                  }
+                  details={
+                    confirming === server.id ? (
+                      // Asked in place: focus comes to Cancel, which the question names.
+                      <div
+                        role="group"
+                        aria-labelledby={confirmPrompt}
+                        className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3"
+                      >
+                        <p
+                          id={confirmPrompt}
+                          className="mr-auto min-w-0 flex-[1_1_16rem] text-[13px] leading-5 text-foreground"
+                        >
+                          {t('ssh.deleteConfirm', { name: server.name })}
+                        </p>
+                        <button
+                          type="button"
+                          data-focus={`cancel:${server.id}`}
+                          aria-disabled={busy === server.id}
+                          onClick={() => {
+                            if (busy === server.id) return;
+                            setConfirming(null);
+                            setRefocus([`manage:${server.id}`]);
+                          }}
+                          className={`${QUIET} ${WAITING}`}
+                        >
+                          {t('ssh.cancel')}
+                        </button>
+                        <button
+                          type="button"
+                          aria-disabled={busy === server.id}
+                          onClick={() => void remove(server)}
+                          className={`${ACTION} text-status-error ${WAITING}`}
+                        >
+                          {t('ssh.delete')}
+                        </button>
+                      </div>
+                    ) : undefined
+                  }
                 >
-                  <p id={confirmPrompt} className="text-sm text-foreground">
-                    {t('ssh.deleteConfirm', { name: server.name })}
-                  </p>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      aria-disabled={busy === server.id}
-                      onClick={() => void remove(server)}
-                      className={`ui-button ui-button-secondary min-h-11 text-status-error hover:bg-red-50 dark:hover:bg-red-500/10 ${WAITING}`}
-                    >
-                      {t('ssh.delete')}
-                    </button>
-                    <button
-                      type="button"
-                      data-focus={`cancel:${server.id}`}
-                      aria-disabled={busy === server.id}
-                      onClick={() => {
-                        if (busy === server.id) return;
-                        setConfirming(null);
-                        setRefocus([`manage:${server.id}`]);
-                      }}
-                      className={`${ACTION} ${WAITING}`}
-                    >
-                      {t('ssh.cancel')}
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    // Named for its server, as Manage is: every row has both.
-                    aria-label={`${server.pending_public_key ? t('ssh.testNewKey') : t('ssh.check')} ${server.name}`}
-                    data-focus={`check:${server.id}`}
-                    aria-disabled={busy === server.id}
-                    onClick={() => {
-                      if (busy !== server.id) setChecking(server);
-                    }}
-                    className={`${ACTION} ${WAITING}`}
-                  >
-                    {server.pending_public_key ? t('ssh.testNewKey') : t('ssh.check')}
-                  </button>
-                  <ServerActionsMenu
-                    // Named for its server: every row has a Manage button.
-                    label={`${t('ssh.manage')} ${server.name}`}
-                    manageLabel={t('ssh.manage')}
-                    editLabel={t('ssh.edit')}
-                    rotateLabel={t('ssh.rotate')}
-                    deleteLabel={t('ssh.delete')}
-                    busy={busy === server.id}
-                    onEdit={() => setEditing(server)}
-                    onRotate={() => void rotate(server)}
-                    onDelete={() => {
-                      setConfirming(server.id);
-                      setRefocus([`cancel:${server.id}`]);
-                    }}
-                    focusName={`manage:${server.id}`}
-                  />
-                </>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
+                  <StatusText tone={state.tone}>{t(state.label)}</StatusText>
+                  {confirming === server.id ? null : (
+                    <>
+                      <button
+                        type="button"
+                        // Named for its server, as Manage is: every row has both.
+                        aria-label={`${server.pending_public_key ? t('ssh.testNewKey') : t('ssh.check')} ${server.name}`}
+                        data-focus={`check:${server.id}`}
+                        aria-disabled={busy === server.id}
+                        onClick={() => {
+                          if (busy !== server.id) setChecking(server);
+                        }}
+                        className={`${ACTION} ${WAITING}`}
+                      >
+                        {server.pending_public_key ? t('ssh.testNewKey') : t('ssh.check')}
+                      </button>
+                      <ServerActionsMenu
+                        // Named for its server: every row has a Manage button.
+                        label={`${t('ssh.manage')} ${server.name}`}
+                        editLabel={t('ssh.edit')}
+                        rotateLabel={t('ssh.rotate')}
+                        deleteLabel={t('ssh.delete')}
+                        busy={busy === server.id}
+                        onEdit={() => setEditing(server)}
+                        onRotate={() => void rotate(server)}
+                        onDelete={() => {
+                          setConfirming(server.id);
+                          setRefocus([`cancel:${server.id}`]);
+                        }}
+                        focusName={`manage:${server.id}`}
+                      />
+                    </>
+                  )}
+                </SettingsRow>
+              );
+            })}
+          </SettingsGroup>
+        ) : null}
+      </SettingsSection>
       {editing ? (
         <SshServerDialog
           server={editing === 'new' ? null : editing}
@@ -473,6 +504,7 @@ export function SshServersSection({ heading }: { heading?: RefObject<HTMLHeading
           refresh={async () => (await load())?.find((row) => row.id === checking.id)}
         />
       ) : null}
-    </section>
+    </div>
   );
+  return frame ? frame(add, body) : body;
 }

@@ -142,9 +142,9 @@ export function ToolCallChip({
   const { summary, name, server, subject } = chipLabel(event, presentation);
   const label = (
     <>
-      {server ? <span className="text-muted">{server} · </span> : null}
+      {server ? <span className="text-secondary">{server} · </span> : null}
       <span className="font-medium text-gray-800 dark:text-gray-200">{name}</span>
-      {subject ? <span className="text-muted"> {subject}</span> : null}
+      {subject ? <span className="text-secondary"> {subject}</span> : null}
     </>
   );
   return (

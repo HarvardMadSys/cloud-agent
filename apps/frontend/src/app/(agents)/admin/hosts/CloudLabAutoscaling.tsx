@@ -58,7 +58,7 @@ function AutoscalingHeader({
           <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-50">Auto-scaling</h2>
           {editing && <EditingBadge />}
         </div>
-        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        <p className="mt-1 text-sm text-secondary">
           Grow and shrink a pool of cloud servers with demand, using a verified account from
           Accounts & SSH keys and the SSH key above.
         </p>
@@ -371,7 +371,7 @@ export default function CloudLabAutoscaling({
               new decisions; it does not release experiments or leases, or change manually allocated
               servers.
             </p>
-            <p className="mt-2 text-muted">
+            <p className="mt-2 text-secondary">
               Auto-scaled CloudLab and Chameleon nodes use first-boot host-key registration. Each
               concurrent Host needs its own deployment profile. Lease rotation is not available for
               auto-scaled members in this version.

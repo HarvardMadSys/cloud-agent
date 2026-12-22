@@ -115,7 +115,28 @@ export function usePhaseLabel(): (phase: string) => string {
   return (phase) => (Object.hasOwn(PHASES, phase) ? t(PHASES[phase]) : phase);
 }
 
-/** What the last test says about the saved version a list row shows. */
+/**
+ * What the last test says about the saved version a list row shows, as a
+ * sentence and its tone.
+ */
+export function testStatus(
+  environment: EnvironmentConfig,
+  globalRevision: number,
+): { key: TranslationKey; tone: Tone } {
+  const test = environment.latest_test;
+  if (!test) return { key: 'environment.test.never', tone: 'neutral' };
+  if (ACTIVE_STATES.includes(test.state))
+    return { key: 'environment.test.running', tone: 'progress' };
+  // A pass for another version, or another set of global variables, says
+  // nothing about this one.
+  if (test.revision !== environment.revision || test.global_revision !== globalRevision)
+    return { key: 'environment.test.outdated', tone: 'warning' };
+  if (test.state === 'succeeded') return { key: 'environment.test.passed', tone: 'success' };
+  if (test.state === 'failed') return { key: 'environment.test.failed', tone: 'error' };
+  return { key: 'environment.test.cancelled', tone: 'neutral' };
+}
+
+/** `testStatus` as a coloured label. */
 export function TestBadge({
   environment,
   globalRevision,
@@ -124,37 +145,46 @@ export function TestBadge({
   globalRevision: number;
 }) {
   const t = useT();
-  const test = environment.latest_test;
-  if (!test) return <Badge tone="neutral">{t('environment.test.never')}</Badge>;
-  if (ACTIVE_STATES.includes(test.state))
-    return <Badge tone="progress">{t('environment.test.running')}</Badge>;
-  // A pass for another version, or another set of global variables, says
-  // nothing about this one.
-  if (test.revision !== environment.revision || test.global_revision !== globalRevision)
-    return <Badge tone="warning">{t('environment.test.outdated')}</Badge>;
-  if (test.state === 'succeeded')
-    return <Badge tone="success">{t('environment.test.passed')}</Badge>;
-  if (test.state === 'failed') return <Badge tone="error">{t('environment.test.failed')}</Badge>;
-  return <Badge tone="neutral">{t('environment.test.cancelled')}</Badge>;
+  const { key, tone } = testStatus(environment, globalRevision);
+  return <Badge tone={tone}>{t(key)}</Badge>;
 }
 
-/** Whether new tasks of an environment skip its installation. */
+/**
+ * Whether new tasks of an environment skip its installation, as a sentence,
+ * its tone, and what a pointer held over it adds: when it was built, or why
+ * the build failed.
+ */
+export function snapshotStatus(snapshot?: EnvironmentSnapshotSummary | null): {
+  key: TranslationKey;
+  tone: Tone;
+  title?: string;
+} {
+  if (!snapshot) return { key: 'environment.snapshot.none', tone: 'neutral' };
+  if (snapshot.state === 'ready')
+    return {
+      key: 'environment.snapshot.ready',
+      tone: 'success',
+      title: snapshot.ready_at ? new Date(snapshot.ready_at).toLocaleString() : undefined,
+    };
+  if (snapshot.state === 'failed')
+    return {
+      key: 'environment.snapshot.failed',
+      tone: 'error',
+      title: snapshot.detail ?? undefined,
+    };
+  return { key: 'environment.snapshot.building', tone: 'progress' };
+}
+
+/** `snapshotStatus` as a coloured label. */
 export function SnapshotBadge({ snapshot }: { snapshot?: EnvironmentSnapshotSummary | null }) {
   const t = useT();
-  if (!snapshot) return <Badge tone="neutral">{t('environment.snapshot.none')}</Badge>;
-  if (snapshot.state === 'ready')
-    return (
-      <span title={snapshot.ready_at ? new Date(snapshot.ready_at).toLocaleString() : undefined}>
-        <Badge tone="success">{t('environment.snapshot.ready')}</Badge>
-      </span>
-    );
-  if (snapshot.state === 'failed')
-    return (
-      <span title={snapshot.detail ?? undefined}>
-        <Badge tone="error">{t('environment.snapshot.failed')}</Badge>
-      </span>
-    );
-  return <Badge tone="progress">{t('environment.snapshot.building')}</Badge>;
+  const { key, tone, title } = snapshotStatus(snapshot);
+  const badge = <Badge tone={tone}>{t(key)}</Badge>;
+  return snapshot?.state === 'ready' || snapshot?.state === 'failed' ? (
+    <span title={title}>{badge}</span>
+  ) : (
+    badge
+  );
 }
 
 /** A step satisfied without running: installed from a snapshot, or before a restore. */
@@ -207,7 +237,7 @@ export function EnvironmentSteps({ steps }: { steps: EnvironmentStep[] }) {
                   {step.output}
                 </pre>
               ) : (
-                <p className="text-xs text-muted">{t('environment.noOutput')}</p>
+                <p className="text-xs text-secondary">{t('environment.noOutput')}</p>
               )}
             </div>
           </details>

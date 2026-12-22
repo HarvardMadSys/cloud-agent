@@ -16,7 +16,7 @@ export function PluginsSettingsView({
   const t = useT();
   return (
     <SettingsPage title={t('settings.plugins')} description={t('settings.pluginsDescription')}>
-      <div id="settings-mcp" className="ui-card mt-6 bg-surface p-3 sm:p-4">
+      <div id="settings-mcp">
         <McpConnectionsSection authorizationResult={authorizationResult} />
       </div>
       <div id="settings-skills">

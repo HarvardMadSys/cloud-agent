@@ -113,9 +113,7 @@ export function SshCheckDialog({
         <div className="mt-5 space-y-5 text-sm text-gray-700 dark:text-gray-200">
           <section>
             <h3 className="font-medium">{t('ssh.stepInstall', { user: server.username })}</h3>
-            {rotating ? (
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t('ssh.rotateHint')}</p>
-            ) : null}
+            {rotating ? <p className="mt-1 text-xs text-secondary">{t('ssh.rotateHint')}</p> : null}
             <div className="mt-2 flex items-start gap-2">
               <code className="min-w-0 flex-1 break-all rounded-lg bg-gray-50 px-3 py-2 font-mono text-xs text-gray-800 dark:bg-white/5 dark:text-gray-200">
                 {command}
@@ -174,7 +172,7 @@ export function SshCheckDialog({
                           <span className="block break-all font-mono text-xs">
                             {key.fingerprint}
                           </span>
-                          <span className="block text-xs text-gray-500 dark:text-gray-400">
+                          <span className="block text-xs text-secondary">
                             {key.type} ·{' '}
                             {t('ssh.fingerprintHint', { command: fingerprintCommand(key.type) })}
                           </span>
