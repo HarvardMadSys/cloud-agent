@@ -9,7 +9,7 @@ import { createConversationStepsReader, type ConversationStepsReader } from './c
 import type { StepLabel } from './trajectoryStepText';
 import type { RunOutcome, StepOutcome } from './runOutcome';
 import { projectProtocolEvents } from './trajectoryProtocol';
-import { asRecord } from './payload';
+import { asRecord } from '@/lib/record';
 import { addEvent, createStepBuild, pushUser } from './trajectoryStepHandlers';
 import { jobIdOf } from './trajectoryStepIdentity';
 import {

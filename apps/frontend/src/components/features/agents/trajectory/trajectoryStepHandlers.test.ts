@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { stored } from '@/test/storedEvents';
-import { asRecord } from './payload';
+import { asRecord } from '@/lib/record';
 import type { StoredEvent, TurnContext } from './trajectorySteps';
 import { addEvent, createStepBuild, pushUser, type StepBuild } from './trajectoryStepHandlers';
 import { indexCalls } from './trajectoryStepPasses';

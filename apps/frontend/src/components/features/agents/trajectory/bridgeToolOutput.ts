@@ -2,7 +2,8 @@
 // command prints, with everything printed so far, and the host stores that line as a `raw` record.
 
 import type { AgentJobEventApi } from '@/lib/api/agents';
-import { asParsedRecord, asRecord } from './payload';
+import { asParsedRecord } from './payload';
+import { asRecord } from '@/lib/record';
 
 export interface BridgeToolOutput {
   callId: string;

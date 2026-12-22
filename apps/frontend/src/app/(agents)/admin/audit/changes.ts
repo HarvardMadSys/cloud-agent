@@ -3,6 +3,7 @@
 // single value or a whole snapshot.
 
 import type { HostSettingDefinition } from '@/lib/api/admin';
+import { isRecord } from '@/lib/record';
 
 import { formatSettingValue } from '../hosts/settings';
 
@@ -13,10 +14,6 @@ export interface AuditChange {
   /** `undefined` when the row did not record it. */
   before: unknown;
   after: unknown;
-}
-
-function isRecord(value: unknown): value is Details {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function same(a: unknown, b: unknown): boolean {

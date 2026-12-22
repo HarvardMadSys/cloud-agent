@@ -1,6 +1,6 @@
 import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
 import type { AgentEvent, ToolUseEvent } from '../types';
-import { asRecord } from '../trajectory/payload';
+import { asRecord } from '@/lib/record';
 import {
   createProtocolProjection,
   notificationHasError,

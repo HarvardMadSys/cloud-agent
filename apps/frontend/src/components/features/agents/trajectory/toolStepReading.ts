@@ -6,7 +6,7 @@ import {
   type RecordedCall,
   type ToolCallReading,
 } from '../conversation/toolCallReading';
-import { asRecord } from './payload';
+import { asRecord } from '@/lib/record';
 import { withoutErrorTag } from './taskStepText';
 import { preview } from './trajectory';
 import type { TrajectoryStep } from './trajectorySteps';

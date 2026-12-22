@@ -1,6 +1,7 @@
 import type { AgentJobEventApi } from '@/lib/api/agents';
 import type { AgentEvent, ToolUseEvent } from '../types';
-import { asRecord, isTruncatedPayload } from '../trajectory/payload';
+import { isTruncatedPayload } from '../trajectory/payload';
+import { asRecord } from '@/lib/record';
 import { replyPreviewPiece } from '../trajectory/trajectoryProtocol';
 import { toolErrorCount } from '../trajectory/runOutcome';
 import { ownerFailureMessage } from './jobState';

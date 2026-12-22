@@ -10,7 +10,7 @@ import {
   type TaskList,
 } from '../conversation/activityOverviewTasks';
 import { parseToolActivity, type ActivityTask } from '../conversation/toolActivity';
-import { asRecord } from './payload';
+import { asRecord } from '@/lib/record';
 import type { TrajectoryStep } from './trajectorySteps';
 
 /** Consecutive steps that ran while one to-do was in progress. */

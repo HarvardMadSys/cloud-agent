@@ -15,7 +15,8 @@ import {
   type ToolCallReading,
 } from '../conversation/toolCallReading';
 import { OutputTail, ToolCallReadingDetails } from '../conversation/ToolCallReadingView';
-import { isRecord, isTruncatedPayload } from './payload';
+import { isTruncatedPayload } from './payload';
+import { isRecord } from '@/lib/record';
 import {
   DetailRow,
   DetailRows,

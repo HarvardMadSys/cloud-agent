@@ -1,4 +1,5 @@
 import type { AdminAuditActor, AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
+import { asRecord } from '@/lib/record';
 import { shortId } from '@/lib/shortId';
 
 import { countOf } from '../hosts/format';
@@ -19,12 +20,6 @@ function flag(value: unknown): boolean | null {
   return typeof value === 'boolean' ? value : null;
 }
 
-function record(value: unknown): Details {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Details)
-    : {};
-}
-
 /**
  * One sentence per changed setting. A cleared value falls back to what the scope inherits, so it is
  * named as that.
@@ -34,8 +29,8 @@ function settingChanges(
   definitions: HostSettingDefinition[],
   scope: { where: string; inherited: string },
 ): string[] {
-  const old = record(details.old_values);
-  return Object.entries(record(details.changes)).map(([key, value]) => {
+  const old = asRecord(details.old_values);
+  return Object.entries(asRecord(details.changes)).map(([key, value]) => {
     const definition = definitions.find((item) => item.key === key);
     const label = definition?.label ?? key;
     const show = (raw: unknown) => {
@@ -94,7 +89,7 @@ const FIXED: Record<string, string> = {
 export function auditOutcome(
   entry: AdminAuditLogEntry,
 ): 'done' | 'replayed' | 'refused' | 'failed' {
-  const recorded = record(entry.details).outcome;
+  const recorded = asRecord(entry.details).outcome;
   if (entry.outcome === 'refused' || recorded === 'refused') return 'refused';
   if (entry.outcome === 'failed') return 'failed';
   return entry.outcome === 'replayed' || recorded === 'replayed' ? 'replayed' : 'done';
@@ -291,7 +286,7 @@ const PROVIDED_SENTENCES: Record<string, Sentence> = {
 
 /** A number, `no limit` or `default`, as recorded. */
 function runningTurns(value: unknown): string {
-  const cap = record(value).running_turns;
+  const cap = asRecord(value).running_turns;
   if (count(cap) !== null) return String(cap);
   return cap === 'no limit' ? 'no limit' : 'the default';
 }
@@ -363,8 +358,8 @@ const SENTENCES: Record<string, Sentence> = {
     return table ? `Queried database table ${table}` : 'Queried the database';
   },
   'agent.sandbox_archive_settings.set': ({ details }) => {
-    const previous = flag(record(details.old_settings).enabled);
-    const next = flag(record(details.new_settings).enabled);
+    const previous = flag(asRecord(details.old_settings).enabled);
+    const next = flag(asRecord(details.new_settings).enabled);
     if (previous !== null && next !== null && previous !== next) {
       return next ? 'Enabled sandbox archives' : 'Disabled sandbox archives';
     }
@@ -423,7 +418,7 @@ export function describeAuditEntry(
 ): string {
   const sentence = SENTENCES[entry.action];
   if (sentence) {
-    const details = record(entry.details);
+    const details = asRecord(entry.details);
     return sentence({ details, host: text(details.host) ?? 'a server', definitions, entry });
   }
   return FIXED[entry.action] ?? actionWords(entry.action);
