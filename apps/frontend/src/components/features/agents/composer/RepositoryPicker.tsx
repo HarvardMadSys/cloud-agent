@@ -13,20 +13,22 @@ import {
 import { useT } from '@/components/providers';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import {
-  MENU_COMPOSER,
   MENU_EMPTY_START,
   MENU_FOOTER,
   MENU_FOOTER_ACTION,
+  MENU_POSITIONED,
   MENU_ROW,
   MENU_ROW_SELECTED,
   MENU_SCROLL,
   MENU_SEARCH,
   MENU_SEARCH_INPUT,
+  MENU_SURFACE,
 } from '@/components/ui/menuStyles';
+import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
+import { useComposerPlacement } from './composerFrame';
 import { TOOLBAR_CONTROL } from './composerMenuStyles';
 import { ToolbarChevron } from './ToolbarChevron';
-import { useComposerMenuLayout } from './useComposerMenuLayout';
 
 // Which repository a new task works on — chosen, never assumed.
 //
@@ -43,6 +45,13 @@ import { useComposerMenuLayout } from './useComposerMenuLayout';
 //
 // The first row is not a repository: a temporary workspace starts empty and
 // publishes nothing, so it is always on offer, GitHub connected or not.
+//
+// The panel is a popover lined up with its button, placed like every composer
+// popover (`useComposerPlacement`): under the box where it has room. It
+// spanned the composer's width, above it, once.
+
+/** Wide enough for `owner/name` on a row and the footer's actions, in full, on one line. */
+const PANEL_PLACEMENT = { width: 560, maxHeight: 448 } as const;
 
 const CONFIGURE_CLASS = MENU_FOOTER_ACTION;
 
@@ -139,7 +148,8 @@ export function RepositoryPicker({
   const panel = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
-  const menuStyle = useComposerMenuLayout(open, panel, { takesFocus: true });
+  // Placed before the search field takes focus below: a hidden panel cannot.
+  const menuStyle = useAnchoredPopover(open, trigger, panel, useComposerPlacement(PANEL_PLACEMENT));
   useTopLayerEscape(open, () => close(), trigger);
   // Read through a ref so a caller's inline handler cannot re-run the effect
   // below on every render, which would refocus the search box mid-typing.
@@ -238,7 +248,7 @@ export function RepositoryPicker({
       <TemporaryMark className="h-3.5 w-3.5 shrink-0 text-muted" />
       <span className="min-w-0 flex-1">
         <span className="block truncate">{temporaryLabel}</span>
-        <span className="block truncate text-[12px] text-secondary">
+        <span className="block text-[12px] leading-4 text-secondary">
           {t('temporaryWorkspace.optionHint')}
         </span>
       </span>
@@ -303,7 +313,7 @@ export function RepositoryPicker({
           id={id}
           role="dialog"
           aria-label={t('composer.repository')}
-          className={MENU_COMPOSER}
+          className={`${MENU_SURFACE} ${MENU_POSITIONED}`}
           style={menuStyle}
           onBlur={(event) => {
             if (

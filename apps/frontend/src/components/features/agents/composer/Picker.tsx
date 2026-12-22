@@ -6,14 +6,13 @@ import { popoverContainer, useAnchoredPopover } from '@/components/ui/anchoredPo
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import { MENU_LABEL, MENU_POSITIONED, MENU_SURFACE } from '@/components/ui/menuStyles';
 import { PickerList, type PickerListProps } from './PickerList';
+import { useComposerPlacement } from './composerFrame';
 import { TOOLBAR_CONTROL } from './composerMenuStyles';
 import { ToolbarChevron } from './ToolbarChevron';
 
 /** The menu is wider for a list long enough to search, or with a line of figures a row. */
 function pickerPlacement(wide: boolean) {
   return {
-    gap: 6,
-    preferredHeight: 240,
     maxHeight: 384,
     width: wide ? 320 : 240,
     maxWidth: 384,
@@ -205,7 +204,8 @@ export function Picker({
     visible,
     trigger,
     panel,
-    pickerPlacement(options.length > 7 || Boolean(list.factsNote)),
+    // Beside the composer box when it is a composer's control.
+    useComposerPlacement(pickerPlacement(options.length > 7 || Boolean(list.factsNote))),
   );
   const [container, setContainer] = useState<HTMLElement | null>(null);
 

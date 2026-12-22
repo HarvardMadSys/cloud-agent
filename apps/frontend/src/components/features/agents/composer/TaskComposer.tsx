@@ -27,6 +27,7 @@ import { failure, say } from '@/lib/i18n/translate';
 import { useComposerDraft } from './useComposerDraft';
 import { Picker } from './Picker';
 import { PromptRewrite } from './PromptRewrite';
+import { ComposerFrame } from './composerFrame';
 import { RepositoryPicker } from './RepositoryPicker';
 import { RunButton } from './RunButton';
 import { TaskRunSettings } from './RunSettings';
@@ -534,172 +535,175 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         style={{ '--ui-welcome-order': 1 } as CSSProperties}
         className={`ui-composer ui-composer-hero ui-welcome-enter-box ${dropping ? 'ui-composer-dropping' : ''} ${locked || noRepositories ? 'mt-3' : 'mt-8'} ${locked ? 'bg-surface-muted' : ''}`}
       >
-        <ComposerCommandMenu
-          id={goalCommand.menuId}
-          entries={goalCommand.entries}
-          activeIndex={goalCommand.activeIndex}
-          onHighlight={goalCommand.onHighlight}
-          onChoose={goalCommand.onChoose}
-        />
-        <AttachmentStrip
-          entries={attachments.entries}
-          onRemove={attachments.remove}
-          disabled={submitting}
-        />
+        <ComposerFrame.Provider value={composerFrame}>
+          <ComposerCommandMenu
+            id={goalCommand.menuId}
+            entries={goalCommand.entries}
+            activeIndex={goalCommand.activeIndex}
+            onHighlight={goalCommand.onHighlight}
+            onChoose={goalCommand.onChoose}
+          />
+          <AttachmentStrip
+            entries={attachments.entries}
+            onRemove={attachments.remove}
+            disabled={submitting}
+          />
 
-        <textarea
-          ref={taskBox}
-          rows={3}
-          value={task}
-          onPaste={(event) => {
-            if (locked || busy) return;
-            attachments.onPaste(event);
-          }}
-          onChange={(event) => {
-            setTask(event.target.value);
-            if (goalHint) setGoalHint(null);
-          }}
-          onKeyDown={(event) => {
-            // The menu owns the keys while it is showing: Enter confirms the
-            // highlighted command instead of sending half of one to the model.
-            if (goalCommand.onKeyDown(event)) return;
-            if (!isComposerSubmit(event)) return;
-            event.preventDefault();
-            void run();
-          }}
-          // A command is being chosen, so the list is the box's own popup and
-          // the highlighted row is named to it — the caret never leaves here.
-          // `aria-expanded` is deliberately not used: the textbox role does not
-          // support it, and `aria-controls` pointing at a list that is only in
-          // the DOM while it is open says the same thing without lying.
-          aria-autocomplete="list"
-          aria-controls={goalCommand.open ? goalCommand.menuId : undefined}
-          aria-activedescendant={goalCommand.activeId}
-          // Named on the box itself, in the heading's words. The placeholder
-          // shows what a task looks like; it goes at the first key, so it is
-          // never run as one.
-          id={NEW_TASK_PROMPT_ID}
-          disabled={locked}
-          aria-label={t('composer.heading')}
-          placeholder={t('composer.placeholder')}
-          aria-describedby={modes.describedBy(keyboardHintId)}
-          className={`block min-h-24 w-full rounded-t-[15px] border-0 bg-transparent px-5 pb-1.5 pt-[18px] text-base leading-6 tracking-[-0.006em] text-foreground placeholder:text-muted focus:outline-none focus:ring-0 disabled:cursor-not-allowed ${AUTO_GROW_CLASS}`}
-        />
+          <textarea
+            ref={taskBox}
+            rows={3}
+            value={task}
+            onPaste={(event) => {
+              if (locked || busy) return;
+              attachments.onPaste(event);
+            }}
+            onChange={(event) => {
+              setTask(event.target.value);
+              if (goalHint) setGoalHint(null);
+            }}
+            onKeyDown={(event) => {
+              // The menu owns the keys while it is showing: Enter confirms the
+              // highlighted command instead of sending half of one to the model.
+              if (goalCommand.onKeyDown(event)) return;
+              if (!isComposerSubmit(event)) return;
+              event.preventDefault();
+              void run();
+            }}
+            // A command is being chosen, so the list is the box's own popup and
+            // the highlighted row is named to it — the caret never leaves here.
+            // `aria-expanded` is deliberately not used: the textbox role does not
+            // support it, and `aria-controls` pointing at a list that is only in
+            // the DOM while it is open says the same thing without lying.
+            aria-autocomplete="list"
+            aria-controls={goalCommand.open ? goalCommand.menuId : undefined}
+            aria-activedescendant={goalCommand.activeId}
+            // Named on the box itself, in the heading's words. The placeholder
+            // shows what a task looks like; it goes at the first key, so it is
+            // never run as one.
+            id={NEW_TASK_PROMPT_ID}
+            disabled={locked}
+            aria-label={t('composer.heading')}
+            placeholder={t('composer.placeholder')}
+            aria-describedby={modes.describedBy(keyboardHintId)}
+            className={`block min-h-24 w-full rounded-t-[15px] border-0 bg-transparent px-5 pb-1.5 pt-[18px] text-base leading-6 tracking-[-0.006em] text-foreground placeholder:text-muted focus:outline-none focus:ring-0 disabled:cursor-not-allowed ${AUTO_GROW_CLASS}`}
+          />
 
-        <NewTaskContextBar
-          task={task}
-          environment={environmentSummary}
-          onOpenEnvironment={() => setEnvironmentOpen(true)}
-          skills={selectedSkills}
-          skillsChosen={chosenSkills !== null}
-          onOpenSkills={() => setSkillsOpen(true)}
-          mcp={mcp}
-          ssh={ssh}
-          plugins={plugins.length}
-          onOpenPlugins={() => setPluginsOpen(true)}
-          disabled={busy}
-          returnFocus={taskBox}
-        />
-        <EnvironmentPicker
-          key={repo}
-          repo={temporary ? '' : repo}
-          temporary={temporary}
-          open={environmentOpen}
-          onClose={() => setEnvironmentOpen(false)}
-          onChange={setEnvironmentSelection}
-          onStatusChange={setEnvironmentStatus}
-          onSummaryChange={environmentSummary.onChange}
-        />
-        {/* One row under the text, in the same surface: what the task
+          <NewTaskContextBar
+            task={task}
+            environment={environmentSummary}
+            onOpenEnvironment={() => setEnvironmentOpen(true)}
+            skills={selectedSkills}
+            skillsChosen={chosenSkills !== null}
+            onOpenSkills={() => setSkillsOpen(true)}
+            mcp={mcp}
+            ssh={ssh}
+            plugins={plugins.length}
+            onOpenPlugins={() => setPluginsOpen(true)}
+            disabled={busy}
+            returnFocus={taskBox}
+          />
+          <EnvironmentPicker
+            key={repo}
+            repo={temporary ? '' : repo}
+            temporary={temporary}
+            open={environmentOpen}
+            onClose={() => setEnvironmentOpen(false)}
+            onChange={setEnvironmentSelection}
+            onStatusChange={setEnvironmentStatus}
+            onSummaryChange={environmentSummary.onChange}
+          />
+          {/* One row under the text, in the same surface: what the task
             carries and how its prompt is worded, where it runs, how, and Run.
             It wraps by the composer's own width, so nothing scrolls sideways
             or hides behind Run; in a narrow box the run settings chip takes
-            the second row with Run. It stays unpositioned so the repository
-            menu anchors to the composer itself. */}
-        <div className="p-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-0.5">
-            {/* Their tooltips go below, clear of the text. */}
-            <ComposerPlusMenu
-              toolbar
-              tooltipSide="below"
-              disabled={busy}
-              onOpen={goalCommand.dismiss}
-              onFiles={attachments.add}
-              onOpenSkills={() => setSkillsOpen(true)}
-              skillSummary={
-                pendingSkillDefaults ? t('attach.skillsDefaults') : String(selectedSkills.length)
-              }
-              goalSummary={t('commands.goalHint')}
-              onOpenGoal={insertGoalCommand}
-              mcp={mcp}
-              mcpBlockedReason={runtime ? mcpBlockedReason(config, runtime, t) : undefined}
-              ssh={ssh}
-              onOpenPlugins={
-                pluginsSupported || plugins.length ? () => setPluginsOpen(true) : undefined
-              }
-              pluginSummary={String(plugins.length)}
-              onOpenEnvironment={repo ? () => setEnvironmentOpen(true) : undefined}
-              environmentSummary={environmentSummary.name}
-            />
-            <ComposerOptionsButton toolbar options={options} tooltipSide="below" />
-            <ComposerOptionsPanel options={options} keepClear={composerFrame}>
-              <PromptRewrite
-                {...composerModel.rewrite}
-                value={task}
-                disabled={locked || submitting}
-                onApply={setTask}
-                onActiveChange={setRewriting}
-                focusDraft={() => taskBox.current?.focus()}
-              />
-            </ComposerOptionsPanel>
-            <RepositoryPicker
-              repos={selectableRepos(config)}
-              value={repo}
-              onChange={chooseRepository}
-              open={repoPickerOpen}
-              onOpenChange={(next) => {
-                if (next) openRepositoryPicker(false);
-                else setRepoPickerOpen(false);
-              }}
-              onRefresh={() => void refreshRepositories()}
-              onConfigure={config?.github_install_url ? () => void goToGitHub('manage') : undefined}
-              onCreate={() => {
-                if (!submitting) setCreateRepositoryOpen(true);
-              }}
-              // Repository access is GitHub's to give; until it is connected
-              // the picker offers the connection instead of managing any.
-              disconnected={disconnected}
-              onConnect={canConnect ? () => void goToGitHub('connect') : undefined}
-              refreshing={refreshing}
-              createDisabled={submitting}
-              returnFocusTo={repoPickerFromTask ? taskBox : undefined}
-            />
-            {temporary ? null : (
-              <Picker
+            the second row with Run. */}
+          <div className="p-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-0.5">
+              {/* Their tooltips go below, clear of the text. */}
+              <ComposerPlusMenu
                 toolbar
-                label={t('composer.branch')}
-                value={branch}
-                options={branches}
-                onChange={setBranch}
+                tooltipSide="below"
+                disabled={busy}
+                onOpen={goalCommand.dismiss}
+                onFiles={attachments.add}
+                onOpenSkills={() => setSkillsOpen(true)}
+                skillSummary={
+                  pendingSkillDefaults ? t('attach.skillsDefaults') : String(selectedSkills.length)
+                }
+                goalSummary={t('commands.goalHint')}
+                onOpenGoal={insertGoalCommand}
+                mcp={mcp}
+                mcpBlockedReason={runtime ? mcpBlockedReason(config, runtime, t) : undefined}
+                ssh={ssh}
+                onOpenPlugins={
+                  pluginsSupported || plugins.length ? () => setPluginsOpen(true) : undefined
+                }
+                pluginSummary={String(plugins.length)}
+                onOpenEnvironment={repo ? () => setEnvironmentOpen(true) : undefined}
+                environmentSummary={environmentSummary.name}
               />
-            )}
-            <TaskRunSettings
-              open={settingsOpen}
-              onOpenChange={setSettingsOpen}
-              config={config}
-              modes={modes}
-              model={composerModel}
-              effort={{ value: effort, choice: effortChoice, connectionId }}
-            />
-            <RunButton
-              disabled={!canRun}
-              starting={submitting || goalCommand.busy}
-              missing={missingRepository ? 'repository' : missingModel ? 'model' : null}
-              onRun={() => void run()}
-            />
+              <ComposerOptionsButton toolbar options={options} tooltipSide="below" />
+              <ComposerOptionsPanel options={options}>
+                <PromptRewrite
+                  {...composerModel.rewrite}
+                  value={task}
+                  disabled={locked || submitting}
+                  onApply={setTask}
+                  onActiveChange={setRewriting}
+                  focusDraft={() => taskBox.current?.focus()}
+                />
+              </ComposerOptionsPanel>
+              <RepositoryPicker
+                repos={selectableRepos(config)}
+                value={repo}
+                onChange={chooseRepository}
+                open={repoPickerOpen}
+                onOpenChange={(next) => {
+                  if (next) openRepositoryPicker(false);
+                  else setRepoPickerOpen(false);
+                }}
+                onRefresh={() => void refreshRepositories()}
+                onConfigure={
+                  config?.github_install_url ? () => void goToGitHub('manage') : undefined
+                }
+                onCreate={() => {
+                  if (!submitting) setCreateRepositoryOpen(true);
+                }}
+                // Repository access is GitHub's to give; until it is connected
+                // the picker offers the connection instead of managing any.
+                disconnected={disconnected}
+                onConnect={canConnect ? () => void goToGitHub('connect') : undefined}
+                refreshing={refreshing}
+                createDisabled={submitting}
+                returnFocusTo={repoPickerFromTask ? taskBox : undefined}
+              />
+              {temporary ? null : (
+                <Picker
+                  toolbar
+                  label={t('composer.branch')}
+                  value={branch}
+                  options={branches}
+                  onChange={setBranch}
+                />
+              )}
+              <TaskRunSettings
+                open={settingsOpen}
+                onOpenChange={setSettingsOpen}
+                config={config}
+                modes={modes}
+                model={composerModel}
+                effort={{ value: effort, choice: effortChoice, connectionId }}
+              />
+              <RunButton
+                disabled={!canRun}
+                starting={submitting || goalCommand.busy}
+                missing={missingRepository ? 'repository' : missingModel ? 'model' : null}
+                onRun={() => void run()}
+              />
+            </div>
+            <PlanHint config={config} modes={modes} />
           </div>
-          <PlanHint config={config} modes={modes} />
-        </div>
+        </ComposerFrame.Provider>
       </div>
 
       {pluginsBlocked ? (

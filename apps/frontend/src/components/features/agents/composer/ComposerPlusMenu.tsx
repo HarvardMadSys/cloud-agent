@@ -9,6 +9,7 @@ import { SshSubmenu } from '../ssh/SshSubmenu';
 import type { ComposerSsh } from '../ssh/useComposerSsh';
 import type { McpChoice } from '../mcp/useComposerMcp';
 import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
+import { useComposerPlacement } from './composerFrame';
 import { menuRowClass } from '@/components/ui/menuStyles';
 import { Tooltip, type TooltipSide } from '@/components/ui/Tooltip';
 import {
@@ -41,24 +42,13 @@ import { useSubmenuFocus } from './useSubmenuFocus';
 // a folder is dropped onto the composer, which takes files and folders in the
 // same gesture.
 //
-// The menu is a fixed-width popover on its button (`useAnchoredPopover`):
-// below it when the menu fits there, else on the side with more room, kept
-// inside the window, and scrolling when the window is too short for it. It
-// spanned the composer's width once, and on a laptop screen its last rows
-// could only be reached by scrolling the menu.
+// The menu is a fixed-width popover lined up with its button, placed like
+// every composer popover (`useComposerPlacement`): under the box where it has
+// room, above it on a task page, kept inside the window, and scrolling when
+// the room is shorter than the menu. It spanned the composer's width once.
 
-/**
- * The menu's width, and where it starts to scroll. `preferredHeight` is above
- * the height of every row, touch-sized ones included: with less room than that
- * below, the menu opens on the side with more.
- */
-const MENU_PLACEMENT = {
-  gap: 4,
-  margin: 6,
-  width: 280,
-  maxHeight: 480,
-  preferredHeight: 400,
-} as const;
+/** The menu's width, and where it starts to scroll. */
+const MENU_PLACEMENT = { margin: 6, width: 280, maxHeight: 480 } as const;
 
 /**
  * A group's label. The rows' own padding already separates the groups, and
@@ -285,7 +275,7 @@ export function ComposerPlusMenu({
   const filePicker = useRef<HTMLInputElement>(null);
   const wasSubmenu = useRef<'mcp' | 'ssh' | null>(null);
   const openAtEnd = useRef(false);
-  const menuStyle = useAnchoredPopover(open, trigger, menu, MENU_PLACEMENT);
+  const menuStyle = useAnchoredPopover(open, trigger, menu, useComposerPlacement(MENU_PLACEMENT));
   useSubmenuFocus(menu, submenu, listLoading(submenu, { mcp, ssh }));
 
   useEffect(() => {

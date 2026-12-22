@@ -226,8 +226,9 @@ test('the column sits a little above the middle of a tall pane, and at the top o
 });
 
 // The box fades in as the page opens, without moving. A panel opened while it
-// does is placed against the window, and is on its chip once the box is drawn.
-test('a panel opened while the box fades in stays on its chip', async ({ page }) => {
+// does is placed against the window, and is under the box on its chip's side
+// once the box is drawn.
+test('a panel opened while the box fades in stays under the box, by its chip', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.goto(`/?repo=${encodeURIComponent('fixture/repository')}`);
@@ -239,14 +240,16 @@ test('a panel opened while the box fades in stays on its chip', async ({ page })
     .locator('.ui-composer')
     .evaluate((box) => Promise.all(box.getAnimations().map((animation) => animation.finished)));
   await expect(settings).toBeInViewport({ ratio: 1 });
-  const [chipBox, panelBox] = [(await chip.boundingBox())!, (await settings.boundingBox())!];
-  expect(Math.abs(panelBox.x - chipBox.x)).toBeLessThan(1);
-  // Under the chip or over it, 6px away.
-  const gap = Math.min(
-    Math.abs(panelBox.y - (chipBox.y + chipBox.height)),
-    Math.abs(chipBox.y - (panelBox.y + panelBox.height)),
-  );
-  expect(Math.abs(gap - 6)).toBeLessThan(1);
+  const [chipBox, panelBox, composer] = [
+    (await chip.boundingBox())!,
+    (await settings.boundingBox())!,
+    (await page.locator('.ui-composer').boundingBox())!,
+  ];
+  // Lined up with the chip, or moved left to end at the box's right edge.
+  const right = composer.x + composer.width;
+  expect(Math.abs(panelBox.x - Math.min(chipBox.x, right - panelBox.width))).toBeLessThan(1);
+  // Under the box, 8px away.
+  expect(Math.abs(panelBox.y - (composer.y + composer.height) - 8)).toBeLessThan(1);
 });
 
 test('a composer narrower than the viewport wraps by its own width', async ({ page }) => {
@@ -272,7 +275,7 @@ test('a composer narrower than the viewport wraps by its own width', async ({ pa
   await expect(settings.getByRole('listbox', { name: 'Model', exact: true })).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(settings.getByRole('radio', { name: 'Claude Code', exact: true })).toBeFocused();
-  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
   const codex = settings.getByRole('radio', { name: 'Codex', exact: true });
   await expect(codex).toBeFocused();
   await page.keyboard.press('Space');

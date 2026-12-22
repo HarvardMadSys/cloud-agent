@@ -2,9 +2,9 @@ import { type Page } from '@playwright/test';
 import { agentConfig, offers } from './modelConnectionFixtures';
 import { expect, test } from './network-change';
 
-// New task's run settings: one panel under the chip holds the agent as
-// segments, the models as one list to search, and the reasoning level as
-// segments, with nothing in it opening a layer of its own. A model is two
+// New task's run settings: one panel under the composer holds the agents as
+// a list, the models beside them as one list to search, and the reasoning
+// level as segments under both, with nothing in it opening a layer of its own. A model is two
 // clicks away, the keyboard reaches every choice, and Escape hands focus
 // back to the chip. The fixture serves every API response.
 
@@ -90,7 +90,9 @@ for (const [name, viewport] of [
     );
     const models = panel.getByRole('listbox', { name: 'Model', exact: true });
     const reasoning = panel.getByRole('radiogroup', { name: 'Reasoning', exact: true });
-    // Agent on top, the models below it, the level at the bottom; all inside the panel.
+    // On a laptop the agents on the left and the models beside them; on a
+    // phone the agents in one row over the models, which keep the panel's
+    // width. The level is under both; all inside the panel.
     const parts = ['agent', 'model', 'reasoning'].map((name) =>
       panel.locator(`[data-run-setting="${name}"]`),
     );
@@ -100,8 +102,21 @@ for (const [name, viewport] of [
       expect(box!.x).toBeGreaterThanOrEqual(outer.x);
       expect(box!.x + box!.width).toBeLessThanOrEqual(outer.x + outer.width + 0.5);
     }
-    expect(boxes[0]!.y + boxes[0]!.height).toBeLessThanOrEqual(boxes[1]!.y);
-    expect(boxes[1]!.y + boxes[1]!.height).toBeLessThanOrEqual(boxes[2]!.y);
+    const composer = (await page.locator('.ui-composer').boundingBox())!;
+    if (viewport === LAPTOP) {
+      expect(boxes[0]!.x + boxes[0]!.width).toBeLessThanOrEqual(boxes[1]!.x + 0.5);
+      expect(Math.abs(boxes[0]!.y - boxes[1]!.y)).toBeLessThan(1);
+      // The models take the wider column, and the panel is under the composer.
+      expect(boxes[1]!.width).toBeGreaterThan(boxes[0]!.width);
+      expect(Math.abs(outer.y - (composer.y + composer.height) - 8)).toBeLessThan(1);
+    } else {
+      expect(boxes[0]!.y + boxes[0]!.height).toBeLessThanOrEqual(boxes[1]!.y + 0.5);
+      expect(Math.abs(boxes[1]!.width - outer.width)).toBeLessThan(3);
+      // One row of agents, however many.
+      expect(boxes[0]!.height).toBeLessThanOrEqual(64);
+    }
+    expect(boxes[0]!.y + boxes[0]!.height).toBeLessThanOrEqual(boxes[2]!.y + 0.5);
+    expect(boxes[1]!.y + boxes[1]!.height).toBeLessThanOrEqual(boxes[2]!.y + 0.5);
     await expect(reasoning).toBeInViewport({ ratio: 1 });
     // The list keeps room for several models, and scrolls inside itself.
     expect(boxes[1]!.height).toBeGreaterThanOrEqual(160);
@@ -143,7 +158,7 @@ test('a model is two clicks away, and the panel stays for the next choice', asyn
     1,
   );
   // A press on text that is not a control leaves the panel open.
-  await panel.locator('[data-run-setting="agent"] > span').click();
+  await panel.locator('[data-run-setting="reasoning"] span[aria-hidden]').click();
   await expect(panel).toBeVisible();
   await panel.getByRole('option', { name: 'model-a', exact: true }).click();
   await panel.getByText('High', { exact: true }).click();
@@ -189,7 +204,7 @@ test('the keyboard searches, moves and chooses in the list, and Escape hands foc
   const claude = panel.getByRole('radio', { name: 'Claude Code', exact: true });
   const codex = panel.getByRole('radio', { name: 'Codex', exact: true });
   await expect(claude).toBeFocused();
-  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
   await expect(codex).toBeFocused();
   await expect(claude).toBeChecked();
   await expect(chip).toHaveAccessibleDescription(/^Claude Code · /);

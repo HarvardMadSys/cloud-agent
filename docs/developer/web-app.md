@@ -269,30 +269,51 @@ in the repository menu and nowhere else on the page; for a newcomer, the
 Under the box, one row holds the **+** menu, **Prompt options**, one chip for
 the run settings and **Run**. The chip names the agent, the model and, where
 the model offers it, the reasoning effort (*Claude Code · glm-5.4 · Auto*).
-It opens one panel: the agent as segments at the top, the models as one list
-to search below them, and the reasoning effort as segments at the bottom.
-Nothing in the panel opens a layer of its own, so a model takes two clicks,
-and a choice leaves the panel open. The panel opens with focus on the model
+It opens one panel, 520px wide: the agents as a list on the left, a row each;
+the models as one list to search on the right; and the reasoning effort as
+segments in a row under both. Neither list has a heading, so the room goes to
+the models. Each list scrolls on its own in a short window, and the reasoning
+row stays in view. On a phone the panel takes the window's width and the
+agents are one row over the models, scrolling sideways, so each model's line
+of figures stays on one line. Nothing in the panel opens a layer of its own,
+so a model takes two clicks, and a choice leaves the panel open. The panel opens with focus on the model
 list, or on its search field once it lists eight models or more, and the arrow
 keys move in the list. Among the agents, the arrow keys move without choosing
 and Space or Enter chooses, since choosing an agent can move the composer onto
 a plan or drop a reasoning level. Escape closes the panel and gives focus back
 to the chip. **Run** with no model opens the panel on the model list. A dot on
-the chip says that new models are on offer, which the panel lists above the
+the chip says that new models are on offer, which the panel lists under the
 models (see [Models and the composer picker](#models-and-the-composer-picker)).
 **Improve prompt** and its clarifying questions are behind **Prompt options**,
 as in a conversation.
 
-The **+** menu is a popover 280px wide on its button: below it when 400px
-are free there, else on the side with more room, kept inside the window, and
-scrolling when the window is too short for all of it. Its **MCP servers** list
-has a search field from six servers on; with none, **Add MCP server** is its
-main action. **Prompt options** opens a popover lined up with its
-button, above or below the composer rather than over it, so the draft stays in
-view and nothing under it moves. In a window too short for it on either side of
-the composer, it opens against its button, over part of the composer. Their
-tooltips show below the buttons, clear of the project and branch row above
-them. The box is four lines high at rest, grows with the task to eight lines
+Every control in the row opens its popover the same way
+(`useComposerPlacement`): under the composer, 8px from it, lined up with the
+control's left edge, and moved left where it would pass the composer's right
+edge or the window's. It opens there when 160px are free under the composer,
+or when the popover is shorter than the room there is; a popover taller than
+the room scrolls inside. With less room under the composer it opens above it
+when there is more room there, and in a window too short on both sides it
+opens against its control, over part of the composer. An open popover keeps
+its side while its content changes height, and stays against its control once
+it is there. The draft stays in view and nothing under the popover moves. The
+run settings panel asks for more room than 160px: 180px for its models and
+48px for its reasoning row, and on a phone 48px more for the agents' row. In a
+phone's short window neither side of the composer has that, so there the panel
+opens against its chip, over the composer. The **+** menu is 280px wide; its **MCP servers**
+list has a search field from six servers on, and with none, **Add MCP server**
+is its main action. **Prompt options** is 384px wide, the project list 560px,
+and the run settings panel 520px. The list of commands that `/` opens follows
+the same rule, at the composer's width, and stays beside the box in a short
+window, since the caret is in the box. The **+** and **Prompt options**
+tooltips show below the buttons, clear of the box's text
+([`composerFrame.ts`](../../apps/frontend/src/components/features/agents/composer/composerFrame.ts),
+[`anchoredPopover.ts`](../../apps/frontend/src/components/ui/anchoredPopover.ts)).
+[`composer-popovers.spec.ts`](../../apps/frontend/e2e/composer-popovers.spec.ts)
+checks where each popover opens at 1440 x 900, 1084 x 685 and phone widths, on
+New task and on a task page.
+
+The box is four lines high at rest, grows with the task to eight lines
 and then scrolls, and has no resize grip; its height eases over 160ms, and
 changes at once with reduced motion
 ([`useAutoGrow.ts`](../../apps/frontend/src/components/features/agents/composer/useAutoGrow.ts)).
@@ -520,9 +541,10 @@ words that repeat a control's name, such as **Reasoning** and **Auto only**,
 and cuts the model's name short, so the row does not wrap. A phone keeps two
 rows.
 
-The message box starts at one line, grows to eight and then scrolls. The **+**
-menu and **Prompt options** open as popovers here too, the menu above its
-button and the options above the composer.
+The message box starts at one line, grows to eight and then scrolls. Its
+popovers (the **+** menu, **Prompt options**, the model and the reasoning
+level) follow the new-task composer's rule. This composer rests at the bottom
+of the window with no room under it, so they open above it.
 
 Between the message box and that row, one line of chips names what is selected
 for the message besides its text (`ContextBar.tsx`). In a new task these are
@@ -1620,11 +1642,13 @@ lists, each on a row with an **Add** button and, above them, what adding one
 costs. A model is new when it is offered and the browser has not yet shown it
 in the new-task composer's run settings panel; the cards mark these **New**,
 and the run settings chip shows a dot while there are any. The panel lists them
-above its models, each marked **New**, with an **Add** that does what the
-card's does, what adding costs, and **Open Settings → Models**, which links to
-`/settings/models#settings-new-models`; past a few models the list scrolls on
-its own. A model is seen once its row has been in view, its **Add** has had
-focus, or it was added. A seen model is remembered in this browser, so the
+under its models, in the same scrolling list, each marked **New**, with an
+**Add** that does what the card's does, what adding costs, and **Open Settings
+→ Models**, which links to `/settings/models#settings-new-models`. While any is
+unseen, the top of the models' column says how many are (*3 new models
+available*); pressing that gives the first **Add** focus, which brings the new
+models into view. A model is seen once its row has been in view, its **Add**
+has had focus, or it was added. A seen model is remembered in this browser, so the
 cards no longer mark it **New**, and the dot goes once every model is seen;
 the panel keeps listing them until the page is left. Once a model is added,
 the next **Add** takes focus, and once the last is added the list goes and

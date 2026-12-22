@@ -12,9 +12,9 @@ import type { useComposerModel } from './useComposerModel';
 import type { NewModels } from './useNewModels';
 
 /**
- * The run settings panel's models: the new models on offer, if any, where the
- * panel opens (`NewModelsSection`), then one list to search, each source's
- * models under its label (`modelMenuSections`). A click or Enter chooses and
+ * The run settings panel's models: one list to search, each source's models
+ * under its label (`modelMenuSections`), then the new models on offer, if
+ * any, under them in the same scrolling area (`NewModelsSection`). A click or Enter chooses and
  * leaves the panel open. Once the last new model is added its section goes,
  * and focus that was on it comes to the list, or its search field.
  */
@@ -43,14 +43,6 @@ export function ModelChoices({
 
   return (
     <div ref={wrapper} className="flex min-h-0 flex-1 flex-col">
-      <NewModelsSection
-        offers={newModels.offers}
-        onSeen={newModels.markSeen}
-        onAdded={(connection, model) => {
-          newModels.onAdded(connection, model);
-          setRefocus(true);
-        }}
-      />
       <PickerList
         id={id}
         label={t('composer.model')}
@@ -64,6 +56,14 @@ export function ModelChoices({
         {options.length ? null : (
           <p className="px-2.5 py-2 text-[13px] text-secondary">{t('composer.noModels')}</p>
         )}
+        <NewModelsSection
+          offers={newModels.offers}
+          onSeen={newModels.markSeen}
+          onAdded={(connection, model) => {
+            newModels.onAdded(connection, model);
+            setRefocus(true);
+          }}
+        />
       </PickerList>
     </div>
   );

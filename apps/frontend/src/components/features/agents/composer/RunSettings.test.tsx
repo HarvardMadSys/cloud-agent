@@ -4,7 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { RunSetting, RunSettings } from './RunSettings';
+import { RunSetting, RunSettingColumns, RunSettings } from './RunSettings';
 import { PickerList } from './PickerList';
 import { SegmentedChoice } from './SegmentedChoice';
 
@@ -21,26 +21,29 @@ function Settings({ models, unseen = 0 }: { models: string[]; unseen?: number })
       unseen={unseen}
       summary={[agent, model || 'Choose model', '']}
     >
-      <RunSetting name="agent" label="Agent">
-        <SegmentedChoice
-          name="agent"
-          label="Agent"
-          value={agent}
-          options={['claude-code', 'codex', 'pi']}
-          manual
-          onChange={setAgent}
-        />
-      </RunSetting>
-      <RunSetting name="model">
-        <PickerList
-          id="models"
-          label="Model"
-          value={model}
-          options={models}
-          onChoose={setModel}
-          focusNow={false}
-        />
-      </RunSetting>
+      <RunSettingColumns>
+        <RunSetting name="agent">
+          <SegmentedChoice
+            name="agent"
+            label="Agent"
+            value={agent}
+            options={['claude-code', 'codex', 'pi']}
+            manual
+            layout="list"
+            onChange={setAgent}
+          />
+        </RunSetting>
+        <RunSetting name="model">
+          <PickerList
+            id="models"
+            label="Model"
+            value={model}
+            options={models}
+            onChoose={setModel}
+            focusNow={false}
+          />
+        </RunSetting>
+      </RunSettingColumns>
     </RunSettings>
   );
 }
@@ -79,7 +82,30 @@ describe('RunSettings', () => {
     expect(panel).toBeInTheDocument();
   });
 
-  it('chooses an agent with one click among its segments', () => {
+  it('lists the agents a row each beside the models, each named by its control alone', () => {
+    render(<Settings models={['glm-5.4']} />);
+    const panel = openPanel();
+    expect(screen.getByRole('radiogroup', { name: 'Agent' })).toBeInTheDocument();
+    expect(screen.getAllByRole('radio').map((radio) => radio.getAttribute('value'))).toEqual([
+      'claude-code',
+      'codex',
+      'pi',
+    ]);
+    // The agents come first, then the models, in one row of two columns.
+    const [agent, model] = [...panel.querySelectorAll('[data-run-setting]')];
+    expect(agent).toHaveAttribute('data-run-setting', 'agent');
+    expect(model).toHaveAttribute('data-run-setting', 'model');
+    expect(agent.parentElement).toBe(model.parentElement);
+    // Neither column spends a line on its name: the room is the models'.
+    expect(agent).not.toHaveTextContent('Agent');
+    expect(model).not.toHaveTextContent('Model');
+    // The chosen agent is checked for the eye too.
+    const chosen = screen.getByRole('radio', { name: 'codex' }).closest('label')!;
+    expect(chosen.querySelector('svg')).not.toBeNull();
+    expect(panel.querySelectorAll('[data-run-setting="agent"] svg')).toHaveLength(1);
+  });
+
+  it('chooses an agent with one click in its list', () => {
     render(<Settings models={['glm-5.4']} />);
     openPanel();
     fireEvent.click(screen.getByRole('radio', { name: 'claude-code' }));
@@ -109,10 +135,10 @@ describe('RunSettings', () => {
     const codex = screen.getByRole('radio', { name: 'codex' });
     act(() => codex.focus());
     // Passing an agent does not choose it: choosing one can change more than the agent.
-    expect(fireEvent.keyDown(codex, { key: 'ArrowRight' })).toBe(false);
+    expect(fireEvent.keyDown(codex, { key: 'ArrowDown' })).toBe(false);
     const pi = screen.getByRole('radio', { name: 'pi' });
     expect(pi).toHaveFocus();
-    expect(fireEvent.keyDown(pi, { key: 'ArrowRight' })).toBe(false);
+    expect(fireEvent.keyDown(pi, { key: 'ArrowDown' })).toBe(false);
     expect(screen.getByRole('radio', { name: 'claude-code' })).toHaveFocus();
     expect(codex).toBeChecked();
     expect(chip()).toHaveAccessibleDescription('codex · Choose model');

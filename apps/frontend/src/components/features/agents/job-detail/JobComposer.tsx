@@ -17,6 +17,7 @@ import {
 } from 'react';
 import { ComposerCommandMenu } from '../composer/ComposerCommandMenu';
 import { ComposerDialogLoading } from '../composer/ComposerDialogLoading';
+import { ComposerFrame } from '../composer/composerFrame';
 import { ComposerPlusMenu } from '../composer/ComposerPlusMenu';
 import { ComposerMessageActions, ComposerTextarea } from '../composer/ConversationComposer';
 import { AUTO_GROW_CLASS, useAutoGrow } from '../composer/useAutoGrow';
@@ -323,267 +324,269 @@ export function JobComposer({
           onFocus={rest.onFocus}
           onBlur={rest.onBlur}
         >
-          {job.goal ? (
-            <GoalBar
-              attached={!closed}
-              onCleared={() => followUpBox.current?.focus()}
-              threadId={threadId}
-              goal={job.goal}
-              limits={config?.goal_limits}
-              state={{
-                live: hasLiveWork(job),
-                repairing: job.goalTurn?.kind === 'repair' && isActive,
-              }}
-              onChanged={() => {
-                // The goal belongs to the conversation, so the page's own
-                // reload is what re-reads it. Reimplementing
-                // fetch-and-adapt here would be a second reader of the
-                // same endpoint, and the two would drift.
-                onReload?.();
-              }}
-            />
-          ) : null}
-          {isArchived ? (
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-200 bg-white p-4 dark:border-white/10 dark:bg-gray-900">
-              <div className="min-w-0 flex-1 basis-64">
-                <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                  {t('sessionArchive.title')}
-                </p>
-                <p className="mt-1 text-xs leading-relaxed text-secondary">
+          <ComposerFrame.Provider value={composerFrame}>
+            {job.goal ? (
+              <GoalBar
+                attached={!closed}
+                onCleared={() => followUpBox.current?.focus()}
+                threadId={threadId}
+                goal={job.goal}
+                limits={config?.goal_limits}
+                state={{
+                  live: hasLiveWork(job),
+                  repairing: job.goalTurn?.kind === 'repair' && isActive,
+                }}
+                onChanged={() => {
+                  // The goal belongs to the conversation, so the page's own
+                  // reload is what re-reads it. Reimplementing
+                  // fetch-and-adapt here would be a second reader of the
+                  // same endpoint, and the two would drift.
+                  onReload?.();
+                }}
+              />
+            ) : null}
+            {isArchived ? (
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-200 bg-white p-4 dark:border-white/10 dark:bg-gray-900">
+                <div className="min-w-0 flex-1 basis-64">
+                  <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                    {t('sessionArchive.title')}
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-secondary">
+                    {t(
+                      contextLost
+                        ? 'sessionArchive.contextLost'
+                        : isActive
+                          ? 'sessionArchive.running'
+                          : 'sessionArchive.body',
+                    )}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={restoring}
+                  onClick={() => void unarchive()}
+                  className="rounded-lg bg-gray-900 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-gray-700 disabled:opacity-50 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white"
+                >
                   {t(
-                    contextLost
-                      ? 'sessionArchive.contextLost'
-                      : isActive
-                        ? 'sessionArchive.running'
-                        : 'sessionArchive.body',
+                    restoring
+                      ? 'sessionArchive.restoring'
+                      : contextLost
+                        ? 'sessionArchive.restore'
+                        : 'sessionArchive.continue',
                   )}
-                </p>
+                </button>
               </div>
-              <button
-                type="button"
-                disabled={restoring}
-                onClick={() => void unarchive()}
-                className="rounded-lg bg-gray-900 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-gray-700 disabled:opacity-50 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white"
-              >
-                {t(
-                  restoring
-                    ? 'sessionArchive.restoring'
-                    : contextLost
-                      ? 'sessionArchive.restore'
-                      : 'sessionArchive.continue',
-                )}
-              </button>
-            </div>
-          ) : contextLost ? (
-            <ContinueInNewTask job={job} />
-          ) : (
-            <form
-              onSubmit={(event) => void submitFollowUp(event, goalCommand.submit)}
-              onDragOver={(event) => {
-                if (submitting || !event.dataTransfer.types.includes('Files')) return;
-                event.preventDefault();
-                setDropping(true);
-              }}
-              onDragLeave={(event) => {
-                if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-                setDropping(false);
-              }}
-              onDrop={(event) => {
-                event.preventDefault();
-                setDropping(false);
-                if (submitting) return;
-                setReadingFiles(true);
-                void filesFromDataTransfer(event.dataTransfer)
-                  .then((dropped) => droppedFiles(dropped, setActionError, t))
-                  .then(attachments.add)
-                  .catch(() => {
-                    // The browser could not list what was dropped: its words
-                    // for that are its own, not the reader's.
-                    setActionError(t('attach.dropFailed'));
-                  })
-                  .finally(() => setReadingFiles(false));
-              }}
-            >
-              <ComposerCommandMenu
-                id={goalCommand.menuId}
-                entries={goalCommand.entries}
-                activeIndex={goalCommand.activeIndex}
-                onHighlight={goalCommand.onHighlight}
-                onChoose={goalCommand.onChoose}
-              />
-              <AttachmentStrip
-                entries={attachments.entries}
-                onRemove={attachments.remove}
-                disabled={submitting}
-              />
-              <ComposerTextarea
-                textareaRef={followUpBoxRef}
-                // While empty, Escape here stops the running turn (escapeStopsRun.ts).
-                {...escapeStopsRunMark(attachments.entries.length)}
-                // One line, growing to eight (useAutoGrow.ts), or to 40% of a
-                // short window, and then it scrolls.
-                rows={box.rows}
-                onPaste={(event) => {
+            ) : contextLost ? (
+              <ContinueInNewTask job={job} />
+            ) : (
+              <form
+                onSubmit={(event) => void submitFollowUp(event, goalCommand.submit)}
+                onDragOver={(event) => {
+                  if (submitting || !event.dataTransfer.types.includes('Files')) return;
+                  event.preventDefault();
+                  setDropping(true);
+                }}
+                onDragLeave={(event) => {
+                  if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+                  setDropping(false);
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  setDropping(false);
                   if (submitting) return;
-                  attachments.onPaste(event);
+                  setReadingFiles(true);
+                  void filesFromDataTransfer(event.dataTransfer)
+                    .then((dropped) => droppedFiles(dropped, setActionError, t))
+                    .then(attachments.add)
+                    .catch(() => {
+                      // The browser could not list what was dropped: its words
+                      // for that are its own, not the reader's.
+                      setActionError(t('attach.dropFailed'));
+                    })
+                    .finally(() => setReadingFiles(false));
                 }}
-                onChange={(event) => {
-                  setFollowUp(event.target.value);
-                  if (goalHint) setGoalHint(null);
-                }}
-                // The menu owns the keys while it is showing: Enter
-                // confirms the highlighted command rather than sending
-                // half of one to the model.
-                onKeyDown={(event) => {
-                  goalCommand.onKeyDown(event);
-                  if (event.defaultPrevented) return;
-                  if (canSteer && isSteerChord(event)) {
-                    event.preventDefault();
-                    void steerNow(goalCommand.submit);
-                  }
-                }}
-                // The list is this box's own popup, and the highlighted
-                // row is named to it — the caret never leaves here.
-                // `aria-expanded` is deliberately not used: the textbox
-                // role does not support it, and `aria-controls` pointing
-                // at a list that is only in the DOM while it is open says
-                // the same thing without lying.
-                aria-autocomplete="list"
-                aria-controls={goalCommand.open ? goalCommand.menuId : undefined}
-                aria-activedescendant={goalCommand.activeId}
-                placeholder={t('composer.followUpPlaceholder')}
-                aria-label={t('composer.followUp')}
-                aria-describedby={`${noteId}-asleep ${noteId}-note ${noteId}-queued`}
-                className={`block max-h-[40vh] w-full border-0 bg-transparent px-4 text-sm leading-6 text-foreground placeholder:text-muted focus:outline-none focus:ring-0 ${AUTO_GROW_CLASS} ${box.className}`}
-              />
-              <FollowUpContextBar
-                draft={followUp}
-                skills={selectedSkills}
-                sentSkills={job.skills}
-                onOpenSkills={() => setSkillsOpen(true)}
-                mcp={mcp}
-                mcpBlocked={mcpBlockedReason !== undefined}
-                ssh={ssh}
-                disabled={submitting}
-                hidden={rest.resting}
-                returnFocus={followUpBox}
-              />
-              {/* One surface with the box: no rule between them. One row from
+              >
+                <ComposerCommandMenu
+                  id={goalCommand.menuId}
+                  entries={goalCommand.entries}
+                  activeIndex={goalCommand.activeIndex}
+                  onHighlight={goalCommand.onHighlight}
+                  onChoose={goalCommand.onChoose}
+                />
+                <AttachmentStrip
+                  entries={attachments.entries}
+                  onRemove={attachments.remove}
+                  disabled={submitting}
+                />
+                <ComposerTextarea
+                  textareaRef={followUpBoxRef}
+                  // While empty, Escape here stops the running turn (escapeStopsRun.ts).
+                  {...escapeStopsRunMark(attachments.entries.length)}
+                  // One line, growing to eight (useAutoGrow.ts), or to 40% of a
+                  // short window, and then it scrolls.
+                  rows={box.rows}
+                  onPaste={(event) => {
+                    if (submitting) return;
+                    attachments.onPaste(event);
+                  }}
+                  onChange={(event) => {
+                    setFollowUp(event.target.value);
+                    if (goalHint) setGoalHint(null);
+                  }}
+                  // The menu owns the keys while it is showing: Enter
+                  // confirms the highlighted command rather than sending
+                  // half of one to the model.
+                  onKeyDown={(event) => {
+                    goalCommand.onKeyDown(event);
+                    if (event.defaultPrevented) return;
+                    if (canSteer && isSteerChord(event)) {
+                      event.preventDefault();
+                      void steerNow(goalCommand.submit);
+                    }
+                  }}
+                  // The list is this box's own popup, and the highlighted
+                  // row is named to it — the caret never leaves here.
+                  // `aria-expanded` is deliberately not used: the textbox
+                  // role does not support it, and `aria-controls` pointing
+                  // at a list that is only in the DOM while it is open says
+                  // the same thing without lying.
+                  aria-autocomplete="list"
+                  aria-controls={goalCommand.open ? goalCommand.menuId : undefined}
+                  aria-activedescendant={goalCommand.activeId}
+                  placeholder={t('composer.followUpPlaceholder')}
+                  aria-label={t('composer.followUp')}
+                  aria-describedby={`${noteId}-asleep ${noteId}-note ${noteId}-queued`}
+                  className={`block max-h-[40vh] w-full border-0 bg-transparent px-4 text-sm leading-6 text-foreground placeholder:text-muted focus:outline-none focus:ring-0 ${AUTO_GROW_CLASS} ${box.className}`}
+                />
+                <FollowUpContextBar
+                  draft={followUp}
+                  skills={selectedSkills}
+                  sentSkills={job.skills}
+                  onOpenSkills={() => setSkillsOpen(true)}
+                  mcp={mcp}
+                  mcpBlocked={mcpBlockedReason !== undefined}
+                  ssh={ssh}
+                  disabled={submitting}
+                  hidden={rest.resting}
+                  returnFocus={followUpBox}
+                />
+                {/* One surface with the box: no rule between them. One row from
                   the `sm` width up, however narrow the column beside the
                   workspace or the inspector: words that repeat a control's
                   name or tooltip give way first (`ui-composer-controls`). */}
-              <div
-                hidden={rest.resting}
-                className={`ui-composer-controls ${box.controls} flex-wrap items-end gap-1 px-2.5 pb-2 pt-1 sm:flex-nowrap sm:items-center`}
-              >
-                <ComposerPlusMenu
-                  onFiles={attachments.add}
-                  onOpenSkills={() => setSkillsOpen(true)}
-                  skillSummary={String(selectedSkills.length)}
-                  goalSummary={t('commands.goalHint')}
-                  onOpenGoal={insertGoalCommand}
-                  mcp={mcp}
-                  ssh={ssh}
-                  onOpen={() => {
-                    goalCommand.dismiss();
-                    mcp.reload();
-                  }}
-                  mcpBlockedReason={mcpBlockedReason}
-                  onMcpPermissions={permissions.open}
-                  disabled={submitting}
-                />
-                <ComposerOptionsButton options={options} />
-                <ComposerOptionsPanel options={options} keepClear={composerFrame}>
-                  <PromptRewrite
-                    {...settings.rewrite}
-                    value={followUp}
+                <div
+                  hidden={rest.resting}
+                  className={`ui-composer-controls ${box.controls} flex-wrap items-end gap-1 px-2.5 pb-2 pt-1 sm:flex-nowrap sm:items-center`}
+                >
+                  <ComposerPlusMenu
+                    onFiles={attachments.add}
+                    onOpenSkills={() => setSkillsOpen(true)}
+                    skillSummary={String(selectedSkills.length)}
+                    goalSummary={t('commands.goalHint')}
+                    onOpenGoal={insertGoalCommand}
+                    mcp={mcp}
+                    ssh={ssh}
+                    onOpen={() => {
+                      goalCommand.dismiss();
+                      mcp.reload();
+                    }}
+                    mcpBlockedReason={mcpBlockedReason}
+                    onMcpPermissions={permissions.open}
                     disabled={submitting}
-                    sending={submission === 'draft'}
-                    onApply={setFollowUp}
-                    onActiveChange={setRewriting}
-                    focusDraft={() => followUpBox.current?.focus()}
                   />
-                  {/* Standing help for the next message; the box is described by it. */}
-                  <p
-                    id={`${noteId}-note`}
-                    className="px-3 pt-1 text-[12px] leading-4 text-secondary"
-                  >
-                    {runtimeNote(job, t)}
-                    {modelPicker ? '' : ` · ${inheritedLabel}`}
-                    {isActive ? ` · ${t('queue.afterThisTurn')}` : ''}
-                    {steerNote(queue.canSendNow, otherModel, apple, t)}
-                  </p>
-                </ComposerOptionsPanel>
-                <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1 sm:flex-nowrap">
-                  {modelPicker ? (
-                    <>
-                      {/* The harness stays the thread's; the model is offered
+                  <ComposerOptionsButton options={options} />
+                  <ComposerOptionsPanel options={options}>
+                    <PromptRewrite
+                      {...settings.rewrite}
+                      value={followUp}
+                      disabled={submitting}
+                      sending={submission === 'draft'}
+                      onApply={setFollowUp}
+                      onActiveChange={setRewriting}
+                      focusDraft={() => followUpBox.current?.focus()}
+                    />
+                    {/* Standing help for the next message; the box is described by it. */}
+                    <p
+                      id={`${noteId}-note`}
+                      className="px-3 pt-1 text-[12px] leading-4 text-secondary"
+                    >
+                      {runtimeNote(job, t)}
+                      {modelPicker ? '' : ` · ${inheritedLabel}`}
+                      {isActive ? ` · ${t('queue.afterThisTurn')}` : ''}
+                      {steerNote(queue.canSendNow, otherModel, apple, t)}
+                    </p>
+                  </ComposerOptionsPanel>
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1 sm:flex-nowrap">
+                    {modelPicker ? (
+                      <>
+                        {/* The harness stays the thread's; the model is offered
                           again. A model change restarts this member's CLI and
                           native-resumes it in the same retained workspace; it
                           does not replace or clone the sandbox. The model's
                           name is cut short before anything wraps. */}
-                      <span className="flex min-w-0">
-                        <Picker
-                          compact
-                          label={t('composer.modelForTurn')}
-                          {...modelPicker}
-                          triggerRef={modelCommand.triggerRef}
-                        />
-                      </span>
-                      <span className="flex shrink-0">
-                        <EffortPicker
-                          label={t('composer.reasoningForTurn')}
-                          value={effort}
-                          offer={effortOffer}
-                          connectionId={choice.connectionId}
-                          dropped={effortDropped}
-                          onChange={setChosenEffort}
-                        />
-                      </span>
-                    </>
-                  ) : null}
-                  <ComposerMessageActions
-                    label={t(isActive ? 'composer.queue' : 'composer.send')}
-                    title={t(isActive ? 'composer.queueHint' : 'composer.sendHint')}
-                    steerLabel={t('composer.steer')}
-                    labelled={isActive}
-                    steerTitle={t('composer.steerHint', { keys: chordLabel('Enter', apple) })}
-                    onSteer={
-                      canSteer && attachments.entries.length === 0
-                        ? () => void steerNow(goalCommand.submit)
-                        : undefined
-                    }
-                    disabled={
-                      inheritedUnavailable ||
-                      !followUp.trim() ||
-                      submitting ||
-                      attachments.uploading ||
-                      readingFiles ||
-                      mcp.saving ||
-                      Boolean(ssh?.saving) ||
-                      goalCommand.busy
-                    }
-                    busy={submitting || goalCommand.busy}
-                  />
+                        <span className="flex min-w-0">
+                          <Picker
+                            compact
+                            label={t('composer.modelForTurn')}
+                            {...modelPicker}
+                            triggerRef={modelCommand.triggerRef}
+                          />
+                        </span>
+                        <span className="flex shrink-0">
+                          <EffortPicker
+                            label={t('composer.reasoningForTurn')}
+                            value={effort}
+                            offer={effortOffer}
+                            connectionId={choice.connectionId}
+                            dropped={effortDropped}
+                            onChange={setChosenEffort}
+                          />
+                        </span>
+                      </>
+                    ) : null}
+                    <ComposerMessageActions
+                      label={t(isActive ? 'composer.queue' : 'composer.send')}
+                      title={t(isActive ? 'composer.queueHint' : 'composer.sendHint')}
+                      steerLabel={t('composer.steer')}
+                      labelled={isActive}
+                      steerTitle={t('composer.steerHint', { keys: chordLabel('Enter', apple) })}
+                      onSteer={
+                        canSteer && attachments.entries.length === 0
+                          ? () => void steerNow(goalCommand.submit)
+                          : undefined
+                      }
+                      disabled={
+                        inheritedUnavailable ||
+                        !followUp.trim() ||
+                        submitting ||
+                        attachments.uploading ||
+                        readingFiles ||
+                        mcp.saving ||
+                        Boolean(ssh?.saving) ||
+                        goalCommand.busy
+                      }
+                      busy={submitting || goalCommand.busy}
+                    />
+                  </div>
                 </div>
-              </div>
-              <p
-                id={`${noteId}-queued`}
-                hidden={!queued}
-                className="px-4 pb-2.5 text-[12px] leading-4 text-secondary"
-              >
-                {queued}
-              </p>
-              <ModelConnectionNotice config={config} />
-              <ErrorText
-                role="status"
-                hidden={!inheritedUnavailable}
-                className="px-4 pb-2.5 text-[12px] leading-4"
-              >
-                {t('modelSource.inheritedUnavailable', { label: inheritedLabel })}
-              </ErrorText>
-            </form>
-          )}
+                <p
+                  id={`${noteId}-queued`}
+                  hidden={!queued}
+                  className="px-4 pb-2.5 text-[12px] leading-4 text-secondary"
+                >
+                  {queued}
+                </p>
+                <ModelConnectionNotice config={config} />
+                <ErrorText
+                  role="status"
+                  hidden={!inheritedUnavailable}
+                  className="px-4 pb-2.5 text-[12px] leading-4"
+                >
+                  {t('modelSource.inheritedUnavailable', { label: inheritedLabel })}
+                </ErrorText>
+              </form>
+            )}
+          </ComposerFrame.Provider>
         </div>
         {permissions.dialog}
         {skillsOpen ? (
