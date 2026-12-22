@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 02:41+0000\n"
+"POT-Creation-Date: 2026-12-21 23:05+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -321,19 +321,53 @@ msgstr ""
 " `NULL` 读作关闭，所以在替换它的控制平面开始服务之前，它可以在这个修订版上照常服务，只在所有者打开了导入的仓库中导入。降级会把每个 "
 "`NULL` 改回 `FALSE`，并恢复默认值和 `NOT NULL`：此后只有所有者打开了导入的仓库才会导入。"
 
-#: ../developer/upgrade-notes.md
+#: ../developer/upgrade-notes.md:165
+msgid "Running turns are indexed by user"
+msgstr "按用户索引正在运行的轮次"
+
+#: ../developer/upgrade-notes.md:167
+msgid ""
+"`0164_running_turns_index` adds a small index of the running turns, which"
+" every claim reads while [Running turns per user](operations.md#running-"
+"turns-per-user) is set. It changes no row. The index is built "
+"`CONCURRENTLY`: turns go on being written, and the build waits for the "
+"transactions already running to finish. When it is interrupted, apply the"
+" revision again, which drops the invalid index and builds it anew. The "
+"control plane being replaced serves on this revision, and the downgrade "
+"drops the index."
+msgstr "`0164_running_turns_index` 为正在运行的轮次新增一个小索引。设置了[每个用户同时运行的轮次数](operations.md#running-turns-per-user)之后，每次认领都会读取它。它不修改任何行。索引以 `CONCURRENTLY` 方式构建：期间轮次照常写入，构建会等待已在运行的事务结束。如果构建中断，重新应用该修订即可，它会删除无效的索引并重新构建。被替换的控制平面可以在这个修订上继续服务，降级会删除该索引。"
+
+#: ../developer/upgrade-notes.md:176
 msgid "Imported notes wait for their owner's approval"
 msgstr "导入的笔记等待所有者批准"
 
-#: ../developer/upgrade-notes.md
-msgid "`0161_pending_native_memories` lets a memory's status be `pending`: a memory imported from a sandbox note now waits there, given to no task, until the repository's owner approves it under **My settings → Memory**. The revision makes every active imported memory (origin `native`) pending, so none reaches a task again until its owner approves it. Replacing the `CHECK` on `agent_memories.status` reads `agent_memories` once while holding its lock; the revision waits at most five seconds for that lock, which memory writes and turn claims contend for, and fails without a change when it cannot get it; apply it again. The control plane being replaced reads only active memories, so it serves on this revision without the pending ones, and imports new notes as active until its replacement does. The downgrade archives every pending memory: none reaches a task unapproved, and the owner can restore it."
-msgstr "`0161_pending_native_memories` 允许记忆的状态为 `pending`：从沙箱笔记导入的记忆现在先在这个状态下等待，不交给任何任务，直到仓库所有者在 **My settings → Memory** 中批准它。这个修订会把每条活跃的导入记忆（origin 为 `native`）改为待批准，所以在所有者批准之前，它们都不会再交给任务。替换 `agent_memories.status` 上的 `CHECK` 时，会在持有 `agent_memories` 锁的情况下读一遍该表；这个修订最多等待该锁五秒，记忆写入和轮次认领都会争用这把锁，拿不到就不做任何改动并失败；重新应用即可。被替换的控制平面只读取活跃记忆，因此在被替换之前，它在这个修订上照常提供服务，只是看不到待批准的记忆，并且仍把新笔记导入为活跃记忆。降级会归档每条待批准的记忆：未经批准的记忆不会交给任务，所有者仍可以恢复它。"
+#: ../developer/upgrade-notes.md:178
+msgid ""
+"`0161_pending_native_memories` lets a memory's status be `pending`: a "
+"memory imported from a sandbox note now waits there, given to no task, "
+"until the repository's owner approves it under **My settings → Memory**. "
+"The revision makes every active imported memory (origin `native`) "
+"pending, so none reaches a task again until its owner approves it. "
+"Replacing the `CHECK` on `agent_memories.status` reads `agent_memories` "
+"once while holding its lock; the revision waits at most five seconds for "
+"that lock, which memory writes and turn claims contend for, and fails "
+"without a change when it cannot get it; apply it again. The control plane"
+" being replaced reads only active memories, so it serves on this revision"
+" without the pending ones, and imports new notes as active until its "
+"replacement does. The downgrade archives every pending memory: none "
+"reaches a task unapproved, and the owner can restore it."
+msgstr ""
+"`0161_pending_native_memories` 允许记忆的状态为 "
+"`pending`：从沙箱笔记导入的记忆现在先在这个状态下等待，不交给任何任务，直到仓库所有者在 **My settings → Memory**"
+" 中批准它。这个修订会把每条活跃的导入记忆（origin 为 `native`）改为待批准，所以在所有者批准之前，它们都不会再交给任务。替换 "
+"`agent_memories.status` 上的 `CHECK` 时，会在持有 `agent_memories` "
+"锁的情况下读一遍该表；这个修订最多等待该锁五秒，记忆写入和轮次认领都会争用这把锁，拿不到就不做任何改动并失败；重新应用即可。被替换的控制平面只读取活跃记忆，因此在被替换之前，它在这个修订上照常提供服务，只是看不到待批准的记忆，并且仍把新笔记导入为活跃记忆。降级会归档每条待批准的记忆：未经批准的记忆不会交给任务，所有者仍可以恢复它。"
 
-#: ../developer/upgrade-notes.md:165
+#: ../developer/upgrade-notes.md:191
 msgid "Conversations keep their activity time"
 msgstr "对话在自身行上保存活动时间"
 
-#: ../developer/upgrade-notes.md:167
+#: ../developer/upgrade-notes.md:193
 msgid ""
 "`0154_conversation_activity` adds `agent_threads.last_activity_at`, the "
 "time the conversation list sorts by: the later of the conversation's own "
@@ -352,7 +386,7 @@ msgstr ""
 "或更新版本，因为用到了 `CREATE OR REPLACE TRIGGER` 和基于表达式的统计信息；内置 `postgres` 服务运行的是 "
 "16 版。"
 
-#: ../developer/upgrade-notes.md:177
+#: ../developer/upgrade-notes.md:203
 msgid ""
 "While it writes the column, the revision holds `agent_threads` in `ACCESS"
 " EXCLUSIVE` mode, which keeps conversations from being read as well as "
@@ -371,7 +405,7 @@ msgstr ""
 "秒。它获取每把锁最多等待五秒，拿不到时不做任何修改就失败；再执行一次即可。随后它以 `CONCURRENTLY` "
 "方式创建索引，期间写入照常进行；如果创建被中断，再次执行这个修订版时会重新创建。"
 
-#: ../developer/upgrade-notes.md:188
+#: ../developer/upgrade-notes.md:214
 msgid ""
 "The control plane being replaced does not read the column, so it serves "
 "on this revision until its replacement does. A turn's write now writes "
@@ -389,11 +423,11 @@ msgstr ""
 "随即中止其中一个。被中止的认领会在主机下次轮询时重试，定期处理流程会在下一次运行时重试；被中止的所有者操作会失败，可以再做一次。降级会删除这一列、它的触发器和索引以及这个"
 " `CHECK`，不拒绝任何情况：计算这一列所依据的轮次都会保留。"
 
-#: ../developer/upgrade-notes.md:199
+#: ../developer/upgrade-notes.md:225
 msgid "An account's wrong verification codes are counted for good"
 msgstr "账号输错的验证码永久计数"
 
-#: ../developer/upgrade-notes.md:201
+#: ../developer/upgrade-notes.md:227
 msgid ""
 "`0155_email_code_failures` adds "
 "`agent_local_accounts.email_code_failures`, how many wrong verification "
@@ -412,7 +446,7 @@ msgstr ""
 " `CHECK` "
 "时，会在持有账号表锁的情况下读一遍该表。这个修订最多等待该锁五秒，拿不到就不做任何改动并失败；重新应用即可。被替换的控制平面既不写也不读这一列，因此在被替换之前，它可以继续在这个修订上提供服务。降级会删除这一列及其计数。"
 
-#: ../developer/upgrade-notes.md:212
+#: ../developer/upgrade-notes.md:238
 msgid ""
 "From this release a code also never verifies an address listed in **Admin"
 " → Settings → Accounts** as an administrator's, since proving it makes "
@@ -423,11 +457,11 @@ msgstr ""
 "从这个版本起，验证码也永远不能验证在 **Admin → Settings → Accounts** "
 "中列为管理员的地址，因为证明这个地址会让账号成为管理员；也不能验证审批策略所列注册域名下的地址，因为证明这个地址就会批准该账号；发往这类地址的验证邮件只带链接。"
 
-#: ../developer/upgrade-notes.md:218
+#: ../developer/upgrade-notes.md:244
 msgid "Saved settings are read only under their own names"
 msgstr "已保存的设置只按自己的名称读取"
 
-#: ../developer/upgrade-notes.md:220
+#: ../developer/upgrade-notes.md:246
 msgid ""
 "An existing deployment's saved settings are no longer completed from its "
 "environment when the control plane starts: a setting they lack takes its "
@@ -437,7 +471,7 @@ msgstr ""
 "控制平面启动时，不再用环境变量补全现有部署已保存的设置：已保存的设置中缺少的项取默认值，直到在 Admin → Settings "
 "中保存它为止。升级之后，请检查一遍设置页面。"
 
-#: ../developer/upgrade-notes.md:225
+#: ../developer/upgrade-notes.md:251
 msgid ""
 "The Sandbox Manager credential and its allowed hosts, which earlier "
 "releases saved as `workspace_broker_token` and "
@@ -462,11 +496,11 @@ msgstr ""
 "`SANDBOX_MANAGER_URL_ALLOWED_HOSTS` "
 "设为已保存的允许列表，留空则接受任何主机名。被替换的控制平面会忽略这两个新条目。"
 
-#: ../developer/upgrade-notes.md:267
+#: ../developer/upgrade-notes.md:293
 msgid "CloudLab servers without SSH host-key checking"
 msgstr "未检查 SSH 主机密钥的 CloudLab 服务器"
 
-#: ../developer/upgrade-notes.md:269
+#: ../developer/upgrade-notes.md:295
 msgid ""
 "The control plane now opens SSH to a server only with its host key "
 "checked. A CloudLab server that an earlier build added without host-key "
@@ -482,7 +516,7 @@ msgstr ""
 "server**。这样的服务器保存着一个本版本不再解析的引用：凡是要通过 SSH 访问它的节点的步骤，都会在连接之前以 "
 "`credential_unavailable` 失败。于是它上面的 Host 既不能安装也不能更新，会停留在当前运行的提交上，不再接收新对话。"
 
-#: ../developer/upgrade-notes.md:277
+#: ../developer/upgrade-notes.md:303
 msgid ""
 "Before deploying, add a replacement for each such server with **SSH host-"
 "key checking → Registered by the node at first boot** ([CloudLab nodes "
@@ -496,7 +530,7 @@ msgstr ""
 "#cloudlab-nodes-that-register-their-own-host-"
 "keys)），并趁早期构建还在运行时释放旧服务器。下面的查询列出实验仍然存在的服务器："
 
-#: ../developer/upgrade-notes.md:291
+#: ../developer/upgrade-notes.md:317
 msgid ""
 "A release begun after the upgrade still checks first that nothing depends"
 " on the server. It then stops at the scan of the server's node with "
@@ -507,18 +541,18 @@ msgstr ""
 "升级之后才开始的释放仍会先确认没有任何东西依赖这台服务器，然后在扫描服务器节点时以 `credential_unavailable` "
 "停下；只要实验还在，它就什么也不删除。请在 CloudLab 门户中删除这个实验，或者等它过期，然后重试释放：释放会发现实验已经不在，随即完成。"
 
-#: ../developer/upgrade-notes.md:297
+#: ../developer/upgrade-notes.md:323
 msgid "Requests that span the upgrade"
 msgstr "跨越升级的请求"
 
-#: ../developer/upgrade-notes.md:299
+#: ../developer/upgrade-notes.md:325
 msgid ""
 "The control plane no longer reads the forms of these requests that "
 "earlier releases sent or issued, so each is refused once around the "
 "upgrade. None of them changes stored data."
 msgstr "早期版本发出或签发的以下几种请求形式，控制平面不再读取，所以升级前后，每种请求都会被拒绝一次。它们都不会改动已存储的数据。"
 
-#: ../developer/upgrade-notes.md:303
+#: ../developer/upgrade-notes.md:329
 msgid ""
 "**Sign-in.** A browser tab that loaded the web app before the upgrade "
 "names the account in a field the control plane no longer reads, so its "
@@ -527,7 +561,7 @@ msgstr ""
 "**登录**。在升级之前加载了 Web 应用的浏览器标签页，会把账号填在控制平面不再读取的字段里，所以在重新加载页面之前，它的登录请求会以 422"
 " 被拒绝。"
 
-#: ../developer/upgrade-notes.md:306
+#: ../developer/upgrade-notes.md:332
 msgid ""
 "**Retries.** A new conversation or message retried with the same "
 "`Idempotency-Key` across the upgrade is refused with 409, the answer to a"
@@ -537,14 +571,14 @@ msgstr ""
 "**重试**。在升级前后用同一个 `Idempotency-Key` 重试的新对话或消息会以 409 "
 "被拒绝，这是同一个键被用于不同内容时的响应。第一次发送已被接受，仍然有效。"
 
-#: ../developer/upgrade-notes.md:309
+#: ../developer/upgrade-notes.md:335
 msgid ""
 "**Next pages.** A next-page cursor of the conversation list or of a "
 "conversation search issued before the upgrade is refused. Loading the "
 "list again starts from its first page."
 msgstr "**下一页**。升级之前签发的对话列表或对话搜索的下一页游标会被拒绝。重新加载列表会从第一页开始。"
 
-#: ../developer/upgrade-notes.md:312
+#: ../developer/upgrade-notes.md:338
 msgid ""
 "**Profiling samples.** While operation profiling collects, each record a "
 "host of the previous release delivers is refused with 422, and the host "
@@ -554,11 +588,11 @@ msgstr ""
 "**性能剖析样本**。操作性能剖析在采集时，上一版本的主机送来的每条记录都会以 422 "
 "被拒绝，主机随即丢弃这个样本。要让样本保持完整，请在上线期间停止采集。"
 
-#: ../developer/upgrade-notes.md:316
+#: ../developer/upgrade-notes.md:342
 msgid "The tunnel firewall on the control-plane machine"
 msgstr "控制平面机器上的隧道防火墙"
 
-#: ../developer/upgrade-notes.md:318
+#: ../developer/upgrade-notes.md:344
 msgid ""
 "Server setup installs the `ip cloud_agent_tunnels` firewall table on the "
 "control-plane machine before it authorizes any tunnel key ([Automatic "
@@ -572,11 +606,11 @@ msgstr ""
 "setup)）。如果一台机器上的设置全都是早期构建准备的，那么在这台机器上重新准备设置之前，它都没有这张表。升级之后，请准备一次设置，再确认 "
 "`sudo nft list table ip cloud_agent_tunnels` 能显示这张表。"
 
-#: ../developer/upgrade-notes.md:325
+#: ../developer/upgrade-notes.md:351
 msgid "Archive reads name an exact object version"
 msgstr "读取归档时指明确切的对象版本"
 
-#: ../developer/upgrade-notes.md:327
+#: ../developer/upgrade-notes.md:353
 msgid ""
 "The control plane now signs a checkpoint restore or an environment "
 "snapshot read only at the object version its receipt recorded, and a "
@@ -588,31 +622,31 @@ msgid ""
 "reported unavailable. To find any, before upgrading:"
 msgstr "控制平面现在只按收据记录的对象版本为检查点恢复或环境快照读取签名，并且只在检查点所属沙箱自己的键下为它签名。主机写入的每个对象都会报告版本，因为只有在存储桶开启版本控制时写入才会被签名，所以现有记录都带有版本。没有记录版本的检查点或快照记录将无法再被读取：检查点的恢复会被拒绝，直到该组被标记为丢失；快照会被报告为不可用。升级前可以这样查找这类记录："
 
-#: ../developer/upgrade-notes.md:342
+#: ../developer/upgrade-notes.md:368
 msgid ""
 "Archive storage requires bucket versioning: as before this release, the "
 "control plane signs no archive write to a bucket without it, and a host "
 "now also refuses a checkpoint upload that returns no version."
 msgstr "归档存储要求存储桶开启版本控制：与此前版本一样，控制平面不会为未开启版本控制的存储桶签名任何归档写入；现在主机也会拒绝没有返回版本的检查点上传。"
 
-#: ../developer/upgrade-notes.md:346
+#: ../developer/upgrade-notes.md:372
 msgid "Records stored by earlier builds"
 msgstr "早期构建存储的记录"
 
-#: ../developer/upgrade-notes.md:348
+#: ../developer/upgrade-notes.md:374
 msgid ""
 "The web app reads only the forms of records that current builds store. "
 "Older records still open, with less detail:"
 msgstr "Web 应用只读取当前构建所存储的记录形式。较早的记录仍然可以打开，只是细节少一些："
 
-#: ../developer/upgrade-notes.md:351
+#: ../developer/upgrade-notes.md:377
 msgid ""
 "**Trajectories.** A Codex event stored without the mark that names its "
 "protocol shows as a raw step, and a Claude progress counter that a run "
 "kept as a diagnostic shows as a step of its own."
 msgstr "**轨迹**。存储时没有标明协议的 Codex 事件显示为原始步骤；运行中作为诊断信息保留下来的 Claude 进度计数器会单独显示为一个步骤。"
 
-#: ../developer/upgrade-notes.md:354
+#: ../developer/upgrade-notes.md:380
 msgid ""
 "**Audit log.** A sandbox archive settings change recorded without the "
 "settings before and after it reads *Changed sandbox archive settings*."
@@ -620,32 +654,32 @@ msgstr ""
 "**审计日志**。记录沙箱归档设置的变更时，如果没有记下变更前后的设置，这条记录会显示为 *Changed sandbox archive "
 "settings*。"
 
-#: ../developer/upgrade-notes.md:357
+#: ../developer/upgrade-notes.md:383
 msgid "When a change needs a note here"
 msgstr "哪些改动要在这里说明"
 
-#: ../developer/upgrade-notes.md:359
+#: ../developer/upgrade-notes.md:385
 msgid "Describe it here in the same pull request:"
 msgstr "在同一个拉取请求中把它写在这里："
 
-#: ../developer/upgrade-notes.md:361
+#: ../developer/upgrade-notes.md:387
 msgid ""
 "a migration: which existing rows it changes, how long it can lock, "
 "whether the control plane being replaced can serve on it until its "
 "replacement, and whether its downgrade refuses;"
 msgstr "迁移：它改动哪些现有行、可能锁多久、即将被替换的控制平面在被替换之前能否在它上面继续服务，以及降级是否会拒绝；"
 
-#: ../developer/upgrade-notes.md:364
+#: ../developer/upgrade-notes.md:390
 msgid "a `.env` line an upgraded deployment can then delete;"
 msgstr "升级后的部署随之可以删除的 `.env` 行；"
 
-#: ../developer/upgrade-notes.md:365
+#: ../developer/upgrade-notes.md:391
 msgid ""
 "a new pinned Postgres or nginx image, which the next deploy restarts that"
 " service on."
 msgstr "新固定的 Postgres 或 nginx 镜像：下一次部署会重启对应的服务。"
 
-#: ../developer/upgrade-notes.md:368
+#: ../developer/upgrade-notes.md:394
 msgid "A note stays until every deployment has upgraded past it."
 msgstr "一条说明会一直保留，直到每个部署都升级到了它之后的版本。"
 

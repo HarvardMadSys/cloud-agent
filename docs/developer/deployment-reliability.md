@@ -161,7 +161,9 @@ minutes old:
 | `queue_recovered` | A reported problem cleared. |
 
 Follow-ups waiting behind an earlier turn are excluded, and occupied slots with
-running work are normal backpressure. The monitor only reports: it never claims
+running work are normal backpressure. So is a turn held back by
+[Running turns per user](operations.md#running-turns-per-user): its user has a
+turn running. The monitor only reports: it never claims
 jobs, restarts hosts, changes scheduling or relaxes isolation. A dead API cannot
 monitor itself, so keep external process and HTTP monitoring.
 

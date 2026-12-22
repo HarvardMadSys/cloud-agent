@@ -2391,7 +2391,34 @@ returns the turn with `POST /v1/agent/worker/jobs/<job>/release`, spending no
 attempt; once the CLI has admitted the turn, release is refused, so a prompt
 never runs twice. Consecutive launch failures pause claims with backoff and show
 on the Servers page. Run one runner container per host: scaling it would enroll
-the host twice. The queue is global FIFO with no per-user fairness or quota.
+the host twice. The queue is global FIFO: the oldest turn a host may take starts
+first, whoever owns it. [Running turns per user](#running-turns-per-user) can
+limit how many turns one user runs at once.
+
+#### Running turns per user
+
+**Admin → Settings → Operations → Running turns per user**
+(`turns.max_running_per_user`) is how many turns of one user may run at the same
+time. The default, `0`, sets no limit. It applies to every user, administrators
+included, and to every turn: new chats, follow-ups, automatic goal rounds and
+Forks.
+
+A user's turn over the limit stays queued, and other users' turns start ahead of
+it. It is never refused or failed. When one of the user's running turns ends,
+their oldest waiting turn that a host may take can start, usually at once and
+within about five seconds when another host has to take it. A turn that is being
+stopped, or that waits for an answer from its user, counts until it ends.
+
+A change applies to the next claim, within about five seconds. Lowering the limit
+stops nothing: the user's running turns finish, and none starts until fewer than
+the new limit are running. CloudLab and Chameleon autoscaling counts only the
+waiting turns the limit allows to start, so it adds no server for the others.
+It gives a user's free places to their oldest waiting turns first, including
+follow-ups that an existing server can start now.
+Turns waiting for the limit raise no queue alert by themselves.
+
+Environment tests and prebuilds are not turns. They are not counted, and the
+limit does not hold them back, although each uses a slot on its host.
 
 #### Queued turns per user
 

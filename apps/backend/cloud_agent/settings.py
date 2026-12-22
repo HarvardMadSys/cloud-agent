@@ -475,6 +475,23 @@ SETTINGS: tuple[Setting, ...] = (
     # The page serves at most 24 hours, so by default anything older is deleted
     # rather than merely hidden.
     _numeric(
+        "turns.max_running_per_user",
+        "Running turns per user",
+        "Operations",
+        0,
+        0,
+        10_000,
+        description=(
+            "How many turns of one user, administrators included, may run at once. The rest "
+            "wait in the queue. 0 means no limit."
+        ),
+        guide="operations.md#running-turns-per-user",
+        apply_mode="next_operation",
+        apply_description=(
+            "Checked each time a server asks for a turn; lowering it stops no running turn."
+        ),
+    ),
+    _numeric(
         "capacity_history_retention_s",
         "Capacity history retention (seconds)",
         "Operations",
