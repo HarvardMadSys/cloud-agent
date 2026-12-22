@@ -144,10 +144,11 @@ test('with reduced motion a toast fades where it stands, and Copy swaps at once'
   await expect(copy.locator('svg').first()).toHaveCSS('transition-property', 'none');
 });
 
-/** Hold the conversation's read, once, for `ms`. */
-async function slowTask(page: Page, ms: number) {
+/** Hold the conversation's read for `wait` ms or until it is over. */
+async function slowTask(page: Page, wait: number | Promise<void>) {
   await page.route('**/api/v1/agent/jobs/other/thread**', async (route: Route) => {
-    await new Promise((resolve) => setTimeout(resolve, ms));
+    if (typeof wait === 'number') await new Promise((resolve) => setTimeout(resolve, wait));
+    else await wait;
     await route.continue();
   });
 }
@@ -182,24 +183,37 @@ interface Outline {
 test('a task that is slow to open shows its outline after a moment, then fades it out', async ({
   page,
 }) => {
+  let answer = () => {};
+  await slowTask(page, new Promise<void>((resolve) => (answer = resolve)));
+  await page.clock.install();
   await openMessage(page);
-  await slowTask(page, 220);
-  const seen = frames<Outline | null>(page, 1300, OUTLINE);
+  const outline = () => page.evaluate(OUTLINE) as Promise<Outline | null>;
+  // The page's clock stands still, so each step lasts until it has been looked at.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await page.locator('#agents-sidebar').getByRole('link', { name: 'Other conversation' }).click();
-  const all = await seen;
-  const drawn = all.filter((frame): frame is Outline => frame !== null);
-  // Its place is kept unseen, then it is drawn, and it goes once the task is here.
-  expect(drawn[0].seen).toBe(false);
-  expect(drawn.some((frame) => frame.seen && !frame.over)).toBe(true);
-  const over = drawn.filter((frame) => frame.over);
-  expect(over.length).toBeGreaterThan(5);
-  // The conversation is on the page and in reach under it.
-  expect(over.every((frame) => frame.inert && frame.composer)).toBe(true);
-  // It takes the clicks while it hides the page, and lets them through as it fades.
-  expect(over.some((frame) => !frame.fading)).toBe(true);
-  expect(over.every((frame) => frame.covers !== frame.fading)).toBe(true);
-  expect(over.some((frame) => frame.opacity > 0.05 && frame.opacity < 0.95)).toBe(true);
-  expect(all.at(-1)).toBeNull();
+  // Its place is kept unseen, then it is drawn.
+  await expect.poll(outline).toMatchObject({ seen: false, over: false });
+  await page.clock.runFor(140);
+  expect(await outline()).toMatchObject({ seen: false, over: false });
+  await page.clock.runFor(20);
+  await expect.poll(outline).toMatchObject({ seen: true, over: false });
+
+  // Once the task is here, it is on the page and in reach under the outline, which takes the
+  // clicks while it hides the page.
+  answer();
+  const over = { seen: true, over: true, inert: true, composer: true };
+  await expect.poll(outline).toMatchObject({ ...over, covers: true, fading: false, opacity: 1 });
+  // It lets them through as it fades.
+  await page.clock.runFor(300);
+  await expect.poll(outline).toMatchObject({ ...over, covers: false, fading: true });
+  const half = await page.locator('#agents-workspace section.ui-skeleton-out').evaluate((view) => {
+    for (const animation of view.getAnimations()) animation.currentTime = 60;
+    return Number(getComputedStyle(view).opacity);
+  });
+  expect(half).toBeGreaterThan(0.05);
+  expect(half).toBeLessThan(0.95);
+  await page.clock.runFor(200);
+  await expect.poll(outline).toBeNull();
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeEnabled();
 });
 

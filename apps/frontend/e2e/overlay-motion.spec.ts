@@ -1,4 +1,4 @@
-import { settled } from './motion';
+import { playbackRate, settled } from './motion';
 import { expect, test } from './network-change';
 
 // A menu grows from the control that opened it and fades out when it closes
@@ -13,6 +13,8 @@ test('a menu grows from its trigger, lands where it is placed, and fades out as 
   await expect(trigger).toBeVisible();
   await settled(page.locator('body'));
 
+  // Slow enough that a busy machine finds it still arriving, and later its copy still there.
+  await playbackRate(page, 0.01);
   await trigger.click();
   const menu = page.getByRole('menu', { name: 'Account menu' });
   await expect(menu).toBeVisible();
@@ -23,6 +25,7 @@ test('a menu grows from its trigger, lands where it is placed, and fades out as 
   }));
   expect(arriving.names).toContain('ui-pop-in');
   expect(arriving.running).toBeGreaterThan(0);
+  await playbackRate(page, 1);
   await settled(menu);
   // At rest nothing is left on it: a transform there would become the
   // containing block of a submenu placed against the window.
@@ -39,6 +42,7 @@ test('a menu grows from its trigger, lands where it is placed, and fades out as 
   await settled(menu);
   expect(await menu.boundingBox()).toEqual(placed);
 
+  await playbackRate(page, 0.01);
   await page.keyboard.press('Escape');
   // The menu is gone in the same update, and focus is back on its trigger.
   await expect(menu).toHaveCount(0);
@@ -48,6 +52,7 @@ test('a menu grows from its trigger, lands where it is placed, and fades out as 
   await expect(copy).toHaveAttribute('inert', '');
   await expect(copy).toHaveAttribute('aria-hidden', 'true');
   await expect(copy).toHaveCSS('pointer-events', 'none');
+  await playbackRate(page, 1);
   await expect(copy).toHaveCount(0);
 });
 

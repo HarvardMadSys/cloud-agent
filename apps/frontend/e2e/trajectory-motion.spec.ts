@@ -1,10 +1,11 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { taskHeader } from './fixture';
+import { playbackRate } from './motion';
 import { expect, test } from './network-change';
 
 // How the Trajectory and the Context view move when the reader changes them.
-// The page's animations are slowed to a crawl, so what is read just after a
-// press is their first frame, and a test puts them where it wants them.
+// The page's animations are held still, so what is read after a press is their
+// first frame, and a test puts them where it wants them.
 
 let nextId = 0;
 function stored(event_type: string, payload: object) {
@@ -90,11 +91,9 @@ async function openTrajectory(page: Page) {
   await expect(page.locator('[data-step-key]').first()).toBeVisible();
 }
 
-/** Slows every animation of the page to a hundredth, or lets them run again. */
-async function crawl(page: Page) {
-  const session = await page.context().newCDPSession(page);
-  await session.send('Animation.enable');
-  await session.send('Animation.setPlaybackRate', { playbackRate: 0.01 });
+/** Holds every animation of the page where it is, and each that starts at its first frame. */
+async function hold(page: Page) {
+  await playbackRate(page, 0);
 }
 
 /**
@@ -142,7 +141,7 @@ test.describe('the step list', () => {
   test.beforeEach(async ({ page, request }) => {
     await configure(request, { threadEvents: { source: commands() } });
     await openTrajectory(page);
-    await crawl(page);
+    await hold(page);
   });
 
   test('gives way to the execution overview and closes after it, from wherever it is', async ({
@@ -296,7 +295,7 @@ test('a to-do section opens and folds in place, and the sections below move whol
 }) => {
   await configure(request, { threadEvents: { source: planned() } });
   await openTrajectory(page);
-  await crawl(page);
+  await hold(page);
   const headers = page.locator('[data-section-key]');
   const [first, second] = [headers.nth(0), headers.nth(1)];
   const line = await y(first);
@@ -336,7 +335,7 @@ test('with reduced motion rows take their places at once and only what is new fa
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await configure(request, { threadEvents: { source: commands() } });
   await openTrajectory(page);
-  await crawl(page);
+  await hold(page);
   const step = row(page, 'c0');
   const before = await y(step);
   await press(page.locator('[data-call-group]'));
