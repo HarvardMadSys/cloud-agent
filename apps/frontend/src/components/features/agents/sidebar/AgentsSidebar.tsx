@@ -361,7 +361,7 @@ export function AgentsSidebar({
     onDelete: requestDelete,
   };
   const flatRows = orderedRows(flatListRows(list, pinUpdates, current, hiddenThreads), 'flat');
-  const forks = useForkOptions(preferences, updatePreferences, pane.width);
+  const forks = useForkOptions(preferences, updatePreferences, pane.width, activeKey, pathname);
   const flatTree = useForkTree(flatRows, forks, activeKey);
   const pinnedRows = orderedRows(
     pinnedListRows(pinnedList, pinUpdates, current, hiddenThreads),

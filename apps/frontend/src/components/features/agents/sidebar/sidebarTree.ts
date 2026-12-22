@@ -5,8 +5,8 @@ export interface TreeRow {
   row: SidebarConversation;
   /** How many tasks above it in this list it descends from. */
   depth: number;
-  /** The task it is drawn under. */
-  parent?: SidebarConversation;
+  /** The row of the task it is drawn under. */
+  parent?: TreeRow;
   hasForks: boolean;
   folded: boolean;
   /** Every fork below it that its fold hides. */
@@ -72,15 +72,10 @@ export function forkTree(
   const closed = new Set(folded);
   const under = (row: SidebarConversation): SidebarConversation[] =>
     (forks.get(row.key) ?? []).flatMap((fork) => [fork, ...under(fork)]);
-  const draw = (
-    siblings: SidebarConversation[],
-    depth: number,
-    parent?: SidebarConversation,
-  ): TreeRow[] =>
+  const draw = (siblings: SidebarConversation[], depth: number, parent?: TreeRow): TreeRow[] =>
     siblings.flatMap((row) => {
       const own = forks.get(row.key) ?? [];
       const isFolded = own.length > 0 && closed.has(row.key);
-      const below = isFolded ? [] : draw(own, depth + 1, row);
       const entry: TreeRow = {
         row,
         depth,
@@ -91,7 +86,7 @@ export function forkTree(
         siblings,
         closes: [],
       };
-      const drawn = [entry, ...below];
+      const drawn = [entry, ...(isFolded ? [] : draw(own, depth + 1, entry))];
       drawn[drawn.length - 1].closes.push(row.key);
       return drawn;
     });

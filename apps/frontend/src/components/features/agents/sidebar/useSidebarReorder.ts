@@ -6,6 +6,12 @@ import type { SidebarReorderProps } from './SidebarRows';
 import type { TreeRow } from './sidebarTree';
 import type { SidebarConversation } from './useConversationList';
 
+/** A row or the family it is in, and the rows that one can be ordered among. */
+interface Place {
+  id: string;
+  ids: string[];
+}
+
 /**
  * Drag and drop, and Alt+ArrowUp or Alt+ArrowDown, for the manual order of projects and of the rows
  * in each group. A row moves only among the peers of its group. `announcement` tells a screen
@@ -30,11 +36,24 @@ export function useSidebarReorder(
     updatePreferences((old) => withGroupOrder(old, group, ids, next));
     setAnnouncement(t('sidebar.moved'));
   }
-  function reorderProps(group: string, ids: string[], id: string): SidebarReorderProps {
+  /** `above`: the families the row is in, the nearest first, for a drop that goes beside one. */
+  function reorderProps(
+    group: string,
+    ids: string[],
+    id: string,
+    above: Place[] = [],
+  ): SidebarReorderProps {
     if (preferences.order !== 'manual' || searching) return {};
-    const canDrop = () =>
-      drag.current?.group === group && drag.current.id !== id && ids.includes(drag.current.id);
-    const positionAt = (element: HTMLElement, y: number): 'before' | 'after' => {
+    /** What a drop on this row goes beside: the dragged row's own peer. */
+    const placeOfDrop = (): Place | undefined => {
+      const dragged = drag.current;
+      if (dragged?.group !== group) return undefined;
+      const place = [{ id, ids }, ...above].find((level) => level.ids.includes(dragged.id));
+      return place?.id === dragged.id ? undefined : place;
+    };
+    const positionAt = (place: Place, element: HTMLElement, y: number): 'before' | 'after' => {
+      // A fork's row is in the lower part of its family.
+      if (place.id !== id) return 'after';
       const rect = element.getBoundingClientRect();
       return y > rect.top + rect.height / 2 ? 'after' : 'before';
     };
@@ -70,35 +89,38 @@ export function useSidebarReorder(
         pointerAllowsDrag.current = true;
       },
       onDragOver: (event) => {
-        if (!canDrop()) {
+        const place = placeOfDrop();
+        if (!place) {
           setDropTarget(null);
           return;
         }
         event.preventDefault();
         event.stopPropagation();
         if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-        const position = positionAt(event.currentTarget, event.clientY);
+        const position = positionAt(place, event.currentTarget, event.clientY);
         setDropTarget((old) =>
-          old?.group === group && old.id === id && old.position === position
+          old?.group === group && old.id === place.id && old.position === position
             ? old
-            : { group, id, position },
+            : { group, id: place.id, position },
         );
       },
       onDragLeave: (event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-          setDropTarget((old) => (old?.group === group && old.id === id ? null : old));
+          const left = placeOfDrop()?.id;
+          setDropTarget((old) => (old?.group === group && old.id === left ? null : old));
         }
       },
       onDrop: (event) => {
         event.preventDefault();
         event.stopPropagation();
-        if (canDrop())
+        const place = placeOfDrop();
+        if (place)
           reorder(
             group,
-            ids,
+            place.ids,
             drag.current!.id,
-            id,
-            positionAt(event.currentTarget, event.clientY) === 'after',
+            place.id,
+            positionAt(place, event.currentTarget, event.clientY) === 'after',
           );
         drag.current = null;
         setDropTarget(null);
@@ -130,11 +152,18 @@ export function useSidebarReorder(
     );
   }
   /**
-   * A row of a list drawn as a tree moves among its siblings, and its family with it. Below a
-   * family, the place a drop would take is marked after the family's last row.
+   * A row of a list drawn as a tree moves among its siblings, and its family with it. A drop on any
+   * row of a family goes beside that family; below it, the place is marked after its last row.
    */
   function treeReorder(entry: TreeRow, group = `repo:${entry.row.job.repo}`): SidebarReorderProps {
-    const props = taskReorder(entry.siblings, entry.row, group);
+    const place = ({ row, siblings }: TreeRow) => ({
+      id: row.key,
+      ids: siblings.map((peer) => peer.key),
+    });
+    const above: Place[] = [];
+    for (let family = entry.parent; family; family = family.parent) above.push(place(family));
+    const own = place(entry);
+    const props = reorderProps(group, own.ids, own.id, above);
     if (!('draggable' in props)) return props;
     const { id, position } = dropTarget?.group === group ? dropTarget : {};
     const after = position === 'after' && id !== undefined && entry.closes.includes(id);

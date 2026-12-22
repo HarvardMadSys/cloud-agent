@@ -108,13 +108,17 @@ no mark; its accessible name says which conversation it is a fork of
 
 Siblings keep the list's order. A family stands where its newest activity puts
 it, so work in a fork lifts the whole family. In manual order it stands where
-its parent was put, moves as one, and a fork moves only among its siblings.
+its parent was put, moves as one, and a fork moves only among its siblings. A
+drop on any row of a family goes beside that family.
 
 A row with forks has a chevron after its title that folds them. Families are
 open until folded, and the choice is kept with the rest of the sidebar's
-layout. Opening a conversation unfolds the families it is in. While folded, the
+layout. Opening a conversation unfolds the families it is in, once: folded
+again while it stays open, they stay so. While folded, the
 row's status mark shows a hidden fork that waits for an answer, runs or is
-queued, and its label adds the row's own state. A project's first 15
+queued, and its unread dot also stands for a hidden fork with a result to read,
+one that failed or waits for a sign-in among them. The label says both and adds
+the row's own state. A project's first 15
 rows, and each 15 that **Show more** adds, are the rows drawn: a nested fork
 counts as one and a folded one as none. The chevron keeps one place, clear of
 the buttons that show on hover. In a list narrower than 240px a row with forks

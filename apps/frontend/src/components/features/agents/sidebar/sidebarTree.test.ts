@@ -30,7 +30,12 @@ describe('forkTree', () => {
     const tree = forkTree(rows);
     expect(drawn(tree)).toEqual(['0:root', '1:child', '2:grandchild', '0:other']);
     expect(tree.map(({ hasForks }) => hasForks)).toEqual([true, true, false, false]);
-    expect(tree.map(({ parent }) => parent?.key)).toEqual([undefined, 'root', 'child', undefined]);
+    expect(tree.map(({ parent }) => parent?.row.key)).toEqual([
+      undefined,
+      'root',
+      'child',
+      undefined,
+    ]);
   });
 
   it('places a family by its newest member and keeps the order of siblings', () => {

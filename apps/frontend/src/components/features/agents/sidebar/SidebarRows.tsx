@@ -5,7 +5,7 @@ import { isActiveConversationState } from '../conversationJob';
 import { ArchiveIcon } from './ArchiveControls';
 import { projectLabel, projectTitle } from './conversations';
 import { REVIEW_MARK, useRowStatus } from './ConversationStatusIcon';
-import { FamilyStatusIcon } from './FamilyStatusIcon';
+import { FamilyStatusIcon, hiddenUnread } from './FamilyStatusIcon';
 import { ForkChevron, forkIndent, parentLayout } from './ForkChevron';
 import { activityLabel } from './relativeTime';
 import type { ConversationReader } from './sidebarReadQueue';
@@ -97,7 +97,7 @@ function rowTitle(
   t: ReturnType<typeof useT>,
 ): string {
   const { title } = row.job;
-  if (tree?.parent) return t('sidebar.forkOf', { title, parent: tree.parent.job.title });
+  if (tree?.parent) return t('sidebar.forkOf', { title, parent: tree.parent.row.job.title });
   return row.forked && !titleSaysFork(title) ? t('sidebar.forkedTitle', { title }) : title;
 }
 
@@ -152,6 +152,20 @@ function rowTone(isActive: boolean, stopped: boolean): string {
     return 'relative bg-surface-hover font-medium text-foreground active:bg-border before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-accent';
   }
   return `${stopped ? 'text-muted' : 'text-foreground'} hover:bg-surface-hover active:bg-border`;
+}
+
+/** The dot of a result to read: the row's own, or that of a fork its fold hides. */
+function UnreadDot({ own, forks }: { own: boolean; forks: boolean }) {
+  const t = useT();
+  if (!own && !forks) return null;
+  const label = t(own ? 'sidebar.unread' : 'sidebar.forkUnread');
+  return (
+    <span
+      aria-label={label}
+      title={label}
+      className={`h-1.5 w-1.5 shrink-0 rounded-full bg-accent ${GIVES_WAY_TO_ACTIONS}`}
+    />
+  );
 }
 
 /** Pin (or Unpin) and Archive as buttons of the row, for a mouse. */
@@ -258,6 +272,7 @@ export function TaskRow({
     if (isActive && !inProgress) onRead(row);
   }, [isActive, inProgress, row, onRead]);
   const activity = activityLabel(row.lastActivityAt, Date.now(), t);
+  const forksUnread = hiddenUnread(tree, activeKey, isUnread);
   const layout = parentLayout(tree, forks, activity, FADE_UNDER_ACTIONS);
   const pin = () => onSetPinned(key, job.id, !job.pinnedAt);
   const archive = () => onArchive(key, job.id);
@@ -311,15 +326,15 @@ export function TaskRow({
           {needsReview ? (
             REVIEW_MARK
           ) : (
-            <FamilyStatusIcon tree={tree} job={job} since={row.lastActivityAt} id={statusId} />
-          )}
-          {!inProgress && !isActive && isUnread(row) ? (
-            <span
-              aria-label={t('sidebar.unread')}
-              title={t('sidebar.unread')}
-              className={`h-1.5 w-1.5 shrink-0 rounded-full bg-accent ${GIVES_WAY_TO_ACTIONS}`}
+            <FamilyStatusIcon
+              tree={tree}
+              forksUnread={forksUnread}
+              job={job}
+              since={row.lastActivityAt}
+              id={statusId}
             />
-          ) : null}
+          )}
+          <UnreadDot own={!inProgress && !isActive && isUnread(row)} forks={forksUnread} />
           {activity && (
             <span
               aria-hidden="true"

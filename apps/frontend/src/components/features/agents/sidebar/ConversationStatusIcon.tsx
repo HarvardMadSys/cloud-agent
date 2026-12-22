@@ -132,6 +132,7 @@ export function ConversationStatusIcon({
   since,
   id,
   forks,
+  forksUnread = false,
 }: {
   job: ShownRun;
   /** When the conversation last moved; the label leaves the time out when unknown. */
@@ -139,6 +140,8 @@ export function ConversationStatusIcon({
   id?: string;
   /** Shown in place of the row's own state, which the label then adds. */
   forks?: ForksStatus;
+  /** Whether a folded fork has a result to read, which the label says. */
+  forksUnread?: boolean;
 }) {
   const t = useT();
   const own = useRowStatus(job);
@@ -146,9 +149,13 @@ export function ConversationStatusIcon({
   const state = t(ROW_STATUS_KEYS[own]);
   const time = activityLabel(since, Date.now(), t, 'ago');
   const ownLabel = time ? t('sidebar.statusAt', { state, time }) : state;
-  const label = forks
-    ? t('sidebar.forkStatusAnd', { forks: t(FORKS_STATUS_KEYS[forks]), own: ownLabel })
-    : ownLabel;
+  const label = [
+    ...(forks ? [t(FORKS_STATUS_KEYS[forks])] : []),
+    ...(forksUnread ? [t('sidebar.forkUnread')] : []),
+  ].reduceRight(
+    (rest, forksLabel) => t('sidebar.forkStatusThen', { forks: forksLabel, rest }),
+    forks || forksUnread ? t('sidebar.ownStatus', { own: ownLabel }) : ownLabel,
+  );
   if (status === 'idle') {
     return (
       <span id={id} className="sr-only">

@@ -1,12 +1,22 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { jobRow } from '@/test/agentJobs';
 
 const api = vi.hoisted(() => ({ list: vi.fn(), projects: vi.fn(), job: vi.fn(), thread: vi.fn() }));
 const review = vi.hoisted(() => vi.fn());
+const receipts = vi.hoisted(() => vi.fn());
 const nav = vi.hoisted(() => ({ pathname: '/', search: '' }));
 vi.mock('./AccountMenu', () => ({ AccountMenu: () => null }));
 vi.mock('./useSessionReview', () => ({ useSessionReview: review }));
@@ -33,11 +43,7 @@ vi.mock('@/lib/api/agents', () => ({
   unpinAgentJob: vi.fn(),
 }));
 vi.mock('@/lib/api/agents/readReceipts', () => ({
-  listAgentReadReceipts: vi.fn(async () => ({
-    user_id: 'owner',
-    receipts: [],
-    next_cursor: null,
-  })),
+  listAgentReadReceipts: receipts,
   saveAgentReadReceipts: vi.fn(async () => ({
     user_id: 'owner',
     receipts: [],
@@ -87,6 +93,7 @@ beforeEach(() => {
   nav.search = '';
   localStorage.clear();
   review.mockReturnValue(false);
+  receipts.mockResolvedValue({ user_id: 'owner', receipts: [], next_cursor: null });
   listed = [task('root'), task('child', 'root'), task('grandchild', 'child'), task('other')];
   api.list.mockImplementation(async ({ pinned }: { pinned?: boolean }) => ({
     conversations: listed.filter((row) => Boolean(row.job.pinned_at) === Boolean(pinned)),
@@ -107,6 +114,19 @@ const order = () =>
     .map((link) => link.getAttribute('href')!.slice(1))
     .filter((id) => listed.some((row) => row.job.id === id));
 const chevron = (id: string) => screen.getByRole('button', { name: `Forks of ${id}` });
+function openGrandchild() {
+  nav.pathname = '/grandchild';
+  const { job } = listed[2];
+  api.job.mockResolvedValue(job);
+  api.thread.mockResolvedValue({
+    thread_id: 'grandchild',
+    title: 'grandchild',
+    jobs: [job],
+    messages: [],
+    current_job_id: 'grandchild',
+    forked_from: { job_id: 'child', thread_id: 'child', title: 'child' },
+  });
+}
 async function shown() {
   render(<AgentsSidebar />);
   await screen.findByRole('link', { name: 'other' });
@@ -205,19 +225,42 @@ describe('folding a family', () => {
     expect(rowLink('root')).toHaveAccessibleDescription(/^Running/);
   });
 
+  it('shows on the folded row that a fork has a result to read', async () => {
+    remember({ foldedForks: ['root'] });
+    const at = { state: 'succeeded', conversation_state: 'idle' } as const;
+    receipts.mockResolvedValue({
+      user_id: 'owner',
+      receipts: ['root', 'other'].map((id) => ({
+        job_id: id,
+        thread_id: id,
+        turn_no: 1,
+        attempt_id: null,
+      })),
+      next_cursor: null,
+    });
+    listed = [
+      task('root', null, at),
+      task('failed', 'root', { state: 'failed', conversation_state: 'failed' }),
+      task('running', 'root', { state: 'running', conversation_state: 'running' }),
+      task('other', null, at),
+    ];
+    await shown();
+    await waitFor(() =>
+      expect(within(rowLink('root')).getByTitle('A fork has an unread result')).toBeInTheDocument(),
+    );
+    expect(rowLink('root')).toHaveAccessibleDescription(
+      /^A fork is running\. A fork has an unread result\. This task: Done/,
+    );
+    expect(within(rowLink('other')).queryByTitle(/unread/)).toBeNull();
+    // Unfolding reads nothing: the dot goes to the fork's own row.
+    fireEvent.click(chevron('root'));
+    expect(within(rowLink('root')).queryByTitle(/unread/)).toBeNull();
+    expect(within(rowLink('failed')).getByTitle('Unread result')).toBeInTheDocument();
+  });
+
   it('unfolds for the task that is opened, and lets the reader fold it again', async () => {
     remember({ foldedForks: ['root', 'child'] });
-    nav.pathname = '/grandchild';
-    const opened = listed[2];
-    api.job.mockResolvedValue(opened.job);
-    api.thread.mockResolvedValue({
-      thread_id: 'grandchild',
-      title: 'grandchild',
-      jobs: [opened.job],
-      messages: [],
-      current_job_id: 'grandchild',
-      forked_from: { job_id: 'child', thread_id: 'child', title: 'child' },
-    });
+    openGrandchild();
     await shown();
     expect(
       await screen.findByRole('link', { name: 'grandchild, a fork of child' }),
@@ -225,6 +268,50 @@ describe('folding a family', () => {
     expect(remembered().foldedForks).toEqual([]);
     fireEvent.click(chevron('root'));
     expect(order()).toEqual(['root', 'other']);
+  });
+
+  it('stays as the reader folded it through a search and another grouping', async () => {
+    openGrandchild();
+    await shown();
+    await screen.findByRole('link', { name: 'grandchild, a fork of child' });
+    fireEvent.click(chevron('root'));
+    expect(order()).toEqual(['root', 'other']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Search and filter tasks' }));
+    const input = screen.getByLabelText('Search tasks');
+    fireEvent.change(input, { target: { value: 'other' } });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'repo' })).toBeNull());
+    fireEvent.change(input, { target: { value: '' } });
+    await waitFor(() => expect(chevron('root')).toBeInTheDocument());
+    await waitFor(() => expect(order()).toEqual(['root', 'other']));
+
+    for (const [grouping, name] of [
+      ['In one list', 'root · owner/repo'],
+      ['Project', 'root'],
+    ]) {
+      fireEvent.click(screen.getByRole('button', { name: 'View options' }));
+      fireEvent.click(screen.getByRole('menuitemradio', { name: grouping }));
+      await waitFor(() => expect(rowLink('root')).toHaveAccessibleName(name));
+      await waitFor(() => expect(order()).toEqual(['root', 'other']));
+    }
+    expect(remembered().foldedForks).toEqual(['root']);
+  });
+
+  it('unfolds again when the task is opened again', async () => {
+    openGrandchild();
+    const { rerender } = render(<AgentsSidebar />);
+    await screen.findByRole('link', { name: 'grandchild, a fork of child' });
+    fireEvent.click(chevron('root'));
+    expect(order()).toEqual(['root', 'other']);
+    nav.pathname = '/';
+    rerender(<AgentsSidebar />);
+    await waitFor(() =>
+      expect(document.querySelector('a[aria-current="page"][href="/"]')).toBeTruthy(),
+    );
+    expect(order()).toEqual(['root', 'other']);
+    nav.pathname = '/grandchild';
+    rerender(<AgentsSidebar />);
+    await waitFor(() => expect(order()).toEqual(['root', 'child', 'grandchild', 'other']));
   });
 
   it('leaves the remembered layout alone where a project is drawn before it is read', async () => {
@@ -283,6 +370,27 @@ describe('ordering families by hand', () => {
     fireEvent.dragEnd(rowLink('other').parentElement!);
     fireEvent.keyDown(rowLink('root'), { key: 'ArrowDown', altKey: true });
     expect(order()).toEqual(['other', 'root', 'child', 'grandchild']);
+  });
+
+  it.each(['child', 'grandchild'])('takes a drop on its fork %s as one below it', async (fork) => {
+    listed.push(task('last'));
+    await shown();
+    lift('last');
+    const target = rowLink(fork).parentElement!;
+    over(target, 'dragOver', 5);
+    expect(target).not.toHaveAttribute('data-drop-position', 'before');
+    expect(rowLink('grandchild').parentElement).toHaveAttribute('data-drop-position', 'after');
+    over(target, 'drop', 5);
+    expect(order()).toEqual(['root', 'child', 'grandchild', 'last', 'other']);
+  });
+
+  it('takes no drop on its own forks', async () => {
+    await shown();
+    lift('root');
+    over(rowLink('grandchild').parentElement!, 'dragOver', 5);
+    expect(document.querySelector('[data-drop-position]')).toBeNull();
+    over(rowLink('grandchild').parentElement!, 'drop', 5);
+    expect(order()).toEqual(['root', 'child', 'grandchild', 'other']);
   });
 
   it('keeps a fork among its siblings', async () => {
