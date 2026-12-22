@@ -363,7 +363,7 @@ interface GlideOnChangeProps {
   scope?: string;
   /**
    * Whether the reader is watching changes come, rather than history being
-   * read. Asked of the state before the change, so the one that ends a run
+   * read. Asked of the moment before the change, so the one that ends a run
    * still counts.
    */
   enabled?: boolean;
@@ -377,9 +377,18 @@ interface GlideOnChangeProps {
  * (`getSnapshotBeforeUpdate`), which is where the surroundings are noted.
  */
 export class GlideOnChange extends Component<GlideOnChangeProps> {
+  /**
+   * When the reader was last known to be watching. A run's end can reach the
+   * page in two commits, the first saying it is over and the second folding
+   * its steps, and both belong to what they watched.
+   */
+  private watchedAt = Number.NEGATIVE_INFINITY;
+
   getSnapshotBeforeUpdate(previous: GlideOnChangeProps): null {
     const { on, scope } = this.props;
-    if (previous.on !== on && previous.scope === scope && previous.enabled !== false) {
+    if (previous.scope !== scope) this.watchedAt = Number.NEGATIVE_INFINITY;
+    else if (previous.enabled !== false) this.watchedAt = performance.now();
+    if (previous.on !== on && performance.now() - this.watchedAt < STALE_MS) {
       glideAround(this.props.target.current, { within: this.props.within?.() });
     }
     return null;
