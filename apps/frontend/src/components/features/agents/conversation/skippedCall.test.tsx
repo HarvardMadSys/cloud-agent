@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
 import { RUNNING_JOB } from '@/test/agentJobs';
+import { stepResult, stepRow, stepToggle, workLine } from '@/test/chatSteps';
 import { displayEvents } from '../adapt/transcriptFold';
 import { EventList, EventRow } from './ChatMessages';
 import type { TranscriptPresentation } from './transcriptPresentation';
@@ -45,14 +46,6 @@ function renderLog(presentation: TranscriptPresentation) {
   render(<EventList {...{ events, jobId, presentation }} />);
 }
 
-function chips(): HTMLElement[] {
-  return within(screen.getByRole('list', { name: 'Tool calls' })).getAllByRole('listitem');
-}
-
-function mark(item: HTMLElement) {
-  return item.querySelector<HTMLElement>('[data-outcome]')!;
-}
-
 afterEach(cleanup);
 
 describe('an edit that had nothing to change', () => {
@@ -62,33 +55,25 @@ describe('an edit that had nothing to change', () => {
   });
 
   it.each(['standard', 'compact', 'detailed'] as const)(
-    'reads Skipped on a plain chip in the %s view, beside a failed call in red',
+    'reads Skipped on a plain row in %s, beside a failed call in red',
     (presentation) => {
       renderLog(presentation);
-      const [skipped, failed] = chips();
+      if (presentation === 'compact') fireEvent.click(workLine('2 steps, 1 failed'));
 
-      expect(skipped).toHaveTextContent('Skipped');
-      expect(skipped).not.toHaveTextContent('Call failed');
-      expect(skipped.className).not.toMatch(/rose|amber/);
-      expect(mark(skipped)).toHaveAttribute('data-outcome', 'skipped');
-      expect(mark(skipped).className).toContain('text-muted');
+      expect(stepResult('Edit app.ts')).toHaveTextContent(/^Skipped$/);
+      expect(stepToggle('Edit app.ts')).not.toHaveTextContent('Call failed');
+      expect(stepToggle('Edit app.ts').innerHTML).not.toMatch(/rose|amber|status-error/);
 
-      expect(failed).toHaveTextContent('Call failed');
-      expect(mark(failed)).toHaveAttribute('data-outcome', 'failed');
+      expect(stepToggle('Run npm run lint')).toHaveTextContent('Call failed');
+      expect(stepResult('Run npm run lint')).toHaveClass('text-rose-700');
     },
   );
 
-  it('shows the runtime’s answer in grey in the call’s details', () => {
-    renderLog('standard');
-    fireEvent.click(screen.getByRole('button', { name: /^Show tool calls?$/ }));
-    const hide = screen.getByRole('button', { name: /^Hide tool calls?$/ });
-    const details = document.getElementById(hide.getAttribute('aria-controls')!)!;
-    const section = within(details).getByText('Edit · Call 1').closest('section')!;
-
-    expect(within(section).getByText('Skipped')).toBeVisible();
-    expect(within(section).getByText(/No changes to make/)).not.toHaveClass('text-rose-700');
-    // Its dot is grey; only the edit's own line counts keep their colours.
-    expect(section.querySelector('.bg-rose-600')).toBeNull();
+  it('shows the runtime’s answer in grey in the row’s evidence', () => {
+    renderLog('detailed');
+    const answer = within(stepRow('Edit app.ts')).getByText(/No changes to make/);
+    expect(answer).toBeVisible();
+    expect(answer.className).not.toMatch(/rose/);
   });
 
   it('says Skipped in grey on a result whose call was not stored', () => {

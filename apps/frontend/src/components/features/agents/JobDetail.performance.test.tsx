@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { answerQueue } from '@/test/jobDetailPage';
+import { stepToggle, trajectoryLink } from '@/test/chatSteps';
 import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
@@ -20,7 +21,7 @@ const drawn = vi.hoisted(() => ({
   links: 0,
   storedSubagentLookups: 0,
   storedEvents: new Set<unknown>(),
-  toolChips: new Set<unknown>(),
+  steps: new Set<unknown>(),
 }));
 
 vi.mock('./conversation/ChatMessages', async (importOriginal) => {
@@ -35,13 +36,14 @@ vi.mock('./conversation/ChatMessages', async (importOriginal) => {
   };
 });
 
-vi.mock('./conversation/toolSummary', async (importOriginal) => {
-  const original = await importOriginal<typeof import('./conversation/toolSummary')>();
+vi.mock('./conversation/steps/stepReading', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./conversation/steps/stepReading')>();
   return {
     ...original,
-    toolSummary: (...args: Parameters<typeof original.toolSummary>) => {
-      drawn.toolChips.add(args[0]);
-      return original.toolSummary(...args);
+    // Each step row reads its calls whenever it is drawn.
+    readStep: (...args: Parameters<typeof original.readStep>) => {
+      for (const event of args[0]) drawn.steps.add(event);
+      return original.readStep(...args);
     },
   };
 });
@@ -186,7 +188,7 @@ function resetCounts() {
   drawn.workspace = 0;
   drawn.links = 0;
   drawn.storedSubagentLookups = 0;
-  drawn.toolChips.clear();
+  drawn.steps.clear();
 }
 
 function storedCall(id: number): AgentThreadEventApi {
@@ -277,14 +279,14 @@ describe('job page rendering work', () => {
       view.rerender(<JobDetail job={conversation(streamed)} userId={OWNER} />);
     }
 
-    expect(screen.getByTitle(/^Bash: npm test -- streamed-2 · /)).toBeInTheDocument();
+    expect(stepToggle('Run npm test -- streamed-2')).toBeInTheDocument();
     expect(drawn.currentTurn).toBeGreaterThan(0);
     expect(drawn).toMatchObject({ workspace: 0, links: 0, storedSubagentLookups: 0 });
     fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
     expect(screen.getByLabelText('Git workspace')).toBeVisible();
   });
 
-  it("draws only a streamed call's own chip, not the current turn's settled calls", async () => {
+  it("draws only a streamed call's own row, not the current turn's settled calls", async () => {
     let stored = [storedCall(101)];
     const view = render(<JobDetail job={conversation()} userId={OWNER} events={stored} />);
     await screen.findByLabelText('Model for this run');
@@ -298,14 +300,11 @@ describe('job page rendering work', () => {
       view.rerender(<JobDetail job={conversation(streamed)} userId={OWNER} events={stored} />);
     }
 
-    expect(screen.getByTitle(/^Bash: npm test -- streamed-2 · /)).toBeInTheDocument();
-    expect([...drawn.toolChips].every((event) => streamed.includes(event as AgentEvent))).toBe(
-      true,
-    );
+    expect(stepToggle('Run npm test -- streamed-2')).toBeInTheDocument();
+    expect(drawn.steps.size).toBe(3);
+    expect([...drawn.steps].every((event) => streamed.includes(event as AgentEvent))).toBe(true);
     fireEvent.click(
-      within(screen.getByRole('region', { name: 'Run 5' })).getByRole('button', {
-        name: 'Inspect Bash: npm test -- current',
-      }),
+      trajectoryLink('Run npm test -- current', screen.getByRole('region', { name: 'Run 5' })),
     );
     const inspector = await screen.findByRole('region', { name: 'Step details' });
     await within(inspector).findByRole('button', { name: 'Close details' });

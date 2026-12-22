@@ -6,10 +6,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentJobApi, AgentThreadEventApi } from '@/lib/api/agents';
 import { RUNNING_JOB } from '@/test/agentJobs';
+import { stepRow, stepToggle } from '@/test/chatSteps';
 import { ActivityWindow } from './ActivityWindow';
 import { buildActivityOverview } from './activityOverview';
 import { toDisplayJob } from '../adapt/jobAdapter';
-import { EventRow } from './ChatMessages';
+import { EventList } from './ChatMessages';
 import { eventBlockKey } from './conversationTurnNavigation';
 import { ToolActivityDetails } from './ToolActivityDetails';
 import { ToolStepDetails } from '../trajectory/ToolStepDetails';
@@ -184,7 +185,7 @@ describe('task and delegation activity in the conversation', () => {
     expect(screen.queryByText('Task #1')).not.toBeInTheDocument();
   });
 
-  it('renders a recorded native plan as a checklist without waiting for a tool result', () => {
+  it('leaves a recorded native plan to the to-do bar, without waiting for a tool result', () => {
     const events = [
       event(1, 'raw', {
         protocol: 'codex-app-server',
@@ -201,16 +202,13 @@ describe('task and delegation activity in the conversation', () => {
         },
       }),
     ];
-    const [activity] = toDisplayJob(job, { events }).events;
-    render(<EventRow event={activity} blockKey="job:event:1" />);
-    expect(screen.getByText('Inspect failures')).toBeInTheDocument();
-    expect(screen.getByText('Repair tests')).toBeInTheDocument();
-    expect(screen.getByText('1 of 2 marked completed')).toBeInTheDocument();
-    expect(screen.getByText('Result received')).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'To-do activity' })).toHaveAttribute(
-      'data-block-key',
-      'job:event:1',
-    );
+    const rows = toDisplayJob(job, { events }).events;
+    const { container } = render(<EventList events={rows} jobId="job" presentation="detailed" />);
+    expect(container).toBeEmptyDOMElement();
+    expect(buildActivityOverview(rows).taskActivity?.tasks).toMatchObject([
+      { subject: 'Inspect failures' },
+      { subject: 'Repair tests' },
+    ]);
   });
 
   it('keeps the launch result distinct from a background agent’s state', () => {
@@ -227,14 +225,13 @@ describe('task and delegation activity in the conversation', () => {
       }),
       event(2, 'tool_result', { tool_use_id: 'delegate', content: 'Started in background.' }),
     ];
-    const [activity] = toDisplayJob(job, { events }).events;
-    render(<EventRow event={activity} />);
-    expect(screen.getByText('Review tests')).toBeInTheDocument();
-    expect(screen.getByText('Background requested')).toBeInTheDocument();
-    expect(screen.getByText('Result received')).toBeInTheDocument();
+    const rows = toDisplayJob(job, { events }).events;
+    render(<EventList events={rows} jobId="job" />);
     expect(screen.queryByText('Completed')).not.toBeInTheDocument();
-    const prompt = screen.getByText('Review test coverage without changing files.');
-    expect(prompt.closest('details')).not.toHaveAttribute('open');
+    fireEvent.click(stepToggle('Review tests'));
+    expect(screen.getByText('Background requested')).toBeInTheDocument();
+    expect(screen.getByText('Review test coverage without changing files.')).toBeInTheDocument();
+    expect(screen.queryByText('Completed')).not.toBeInTheDocument();
   });
 
   describe('a Claude subagent card, from records shaped like the pinned CLI’s', () => {
@@ -454,15 +451,11 @@ describe('task and delegation activity in the conversation', () => {
       event(2, 'tool_result', { tool_use_id: 'mcp-1', is_error: false, content: 'Looks good.' }),
     ];
     const rows = toDisplayJob(job, { events }).events;
-    render(<EventRow event={rows[0]} />);
-    expect(screen.queryByRole('region', { name: 'Subagent activity' })).not.toBeInTheDocument();
-    const chip = screen.getByRole('listitem');
-    expect(chip).toHaveAttribute('title', 'review__task: Review the change · Result received');
-    expect(within(chip).getByText('review__task')).toBeInTheDocument();
-    expect(within(chip).getByText('Review the change')).toBeInTheDocument();
+    render(<EventList events={rows} jobId="job" />);
     // Drawn as a call to its server, not as one that starts a subagent.
-    expect(chip.querySelector('[data-tool-kind]')).toHaveAttribute('data-tool-kind', 'mcp');
-    expect(within(chip).getByText('session ·')).toBeInTheDocument();
+    const toggle = stepToggle('review · task');
+    expect(toggle).toHaveTextContent('Looks good.');
+    expect(toggle.querySelector('[data-tool-kind]')).toHaveAttribute('data-tool-kind', 'mcp');
     expect(buildActivityOverview(rows).subagents).toEqual([]);
     cleanup();
 
@@ -485,7 +478,7 @@ describe('task and delegation activity in the conversation', () => {
     });
   });
 
-  it('labels delegated tool calls and leaves child replies in Trajectory', () => {
+  it('draws a delegated call whose start is missing, and leaves child replies in Trajectory', () => {
     const events = [
       event(1, 'tool_use', {
         name: 'Bash',
@@ -497,12 +490,9 @@ describe('task and delegation activity in the conversation', () => {
     ];
     const rows = toDisplayJob(job, { events }).events;
     expect(rows).toHaveLength(1);
-    render(<EventRow event={rows[0]} blockKey="child-anchor" />);
-    expect(screen.getByText('Subagent tool')).toBeInTheDocument();
-    expect(screen.getByText('Subagent tool').closest('[data-block-key]')).toHaveAttribute(
-      'data-block-key',
-      'child-anchor',
-    );
+    render(<EventList events={rows} jobId="job" />);
+    expect(stepRow('Run npm test')).toHaveAttribute('data-block-key', 'job:e1');
+    expect(screen.queryByText('Child findings')).not.toBeInTheDocument();
     expect(buildTrajectorySteps(events).some((step) => step.detail === 'Child findings')).toBe(
       true,
     );
@@ -592,9 +582,9 @@ describe('recorded delegation hierarchy', () => {
         },
       }),
     ];
-    const [activity] = toDisplayJob(job, { events }).events;
-    render(<EventRow event={activity} />);
-    expect(screen.getByText('Cancelled')).toBeInTheDocument();
+    render(<EventList events={toDisplayJob(job, { events }).events} jobId="job" />);
+    const toggle = screen.getByRole('button', { name: /Cancelled/ });
+    fireEvent.click(toggle);
     expect(screen.getByText('Running')).toBeInTheDocument();
     expect(screen.queryByText('Completed')).not.toBeInTheDocument();
   });

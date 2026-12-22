@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { answerQueue } from '@/test/jobDetailPage';
+import { stepTitles, stepToggle, trajectoryLink } from '@/test/chatSteps';
 import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
@@ -111,7 +112,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-/** Standard draws each call as its own row; Compact folds them. */
+/** Standard draws each step as its own row; Compact folds them. */
 function renderPage() {
   localStorage.setItem(transcriptPresentationDefaultKey('reader'), 'standard');
   render(<JobDetail job={JOB} events={STORED} threadJobs={[]} userId="reader" />);
@@ -132,7 +133,7 @@ function boxes(pane: HTMLElement) {
 }
 
 describe('the subagent pane', () => {
-  it('draws a box for each subagent, with its calls folded to the latest two', () => {
+  it('draws a box for each subagent, with a row for each of its calls', () => {
     const page = renderPage();
 
     const pane = page.pane()!;
@@ -148,18 +149,14 @@ describe('the subagent pane', () => {
     expect(frontend).toHaveAccessibleName('Review the frontend');
     expect(backend).toHaveTextContent('code-reviewer');
     expect(within(backend).getByText('Instructions from the main agent')).toBeInTheDocument();
-    expect(within(backend).getByRole('button', { name: '+2 more' })).toBeInTheDocument();
-    expect(backend).toHaveTextContent('src/routes.py');
-    expect(backend).toHaveTextContent('src/auth.py');
-    expect(backend).not.toHaveTextContent('src/api.py');
+    expect(stepTitles(backend)).toEqual([
+      'Read api.py',
+      'Read models.py',
+      'Read routes.py',
+      'Read auth.py',
+    ]);
     expect(backend).toHaveTextContent('The handlers validate input.');
-    expect(backend).not.toHaveTextContent('src/form.tsx');
-    expect(frontend).toHaveTextContent('src/form.tsx');
-    expect(within(frontend).queryByRole('button', { name: /more$/ })).not.toBeInTheDocument();
-
-    fireEvent.click(within(backend).getByRole('button', { name: '+2 more' }));
-    expect(backend).toHaveTextContent('src/api.py');
-    expect(backend).toHaveTextContent('src/models.py');
+    expect(stepTitles(frontend)).toEqual(['Read form.tsx']);
   });
 
   it('takes the subagents’ work from the transcript while it shows', async () => {
@@ -168,8 +165,7 @@ describe('the subagent pane', () => {
     expect(page.transcript()).toHaveTextContent('Review the backend');
     expect(page.transcript()).toHaveTextContent('pytest -q');
     expect(page.transcript()).toHaveTextContent('Both reviews are done.');
-    expect(page.transcript()).not.toHaveTextContent('src/auth.py');
-    expect(page.transcript()).not.toHaveTextContent('src/form.tsx');
+    expect(page.transcript()).not.toHaveTextContent(/\d calls?/);
     expect(page.activity()).not.toBeInTheDocument();
 
     fireEvent.click(within(page.pane()!).getByRole('button', { name: 'Close subagents' }));
@@ -177,12 +173,14 @@ describe('the subagent pane', () => {
     const toggle = screen.getByRole('button', { name: 'Show subagents (2)' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await waitFor(() => expect(toggle).toHaveFocus());
-    expect(page.transcript()).toHaveTextContent('src/auth.py');
-    expect(page.transcript()).toHaveTextContent('src/form.tsx');
+    expect(page.transcript()).toHaveTextContent('4 calls');
+    expect(page.transcript()).toHaveTextContent('1 call');
+    fireEvent.click(stepToggle('Review the backend', page.transcript()));
+    expect(stepToggle('Read auth.py', page.transcript())).toBeVisible();
 
     fireEvent.click(toggle);
     expect(boxes(page.pane()!)).toHaveLength(2);
-    expect(page.transcript()).not.toHaveTextContent('src/auth.py');
+    expect(page.transcript()).not.toHaveTextContent('4 calls');
   });
 
   it('switches Chat to a subagent from its box and marks the box current', () => {
@@ -205,12 +203,10 @@ describe('the subagent pane', () => {
   it('gives the right-hand region to the inspector and takes it back from its toggle', async () => {
     const page = renderPage();
 
-    fireEvent.click(
-      within(page.transcript()).getByRole('button', { name: 'Inspect Bash: pytest -q' }),
-    );
+    fireEvent.click(trajectoryLink('Run pytest -q', page.transcript()));
     expect(await screen.findByRole('region', { name: 'Step details' })).toBeVisible();
     expect(page.pane()).not.toBeInTheDocument();
-    expect(page.transcript()).toHaveTextContent('src/auth.py');
+    expect(page.transcript()).toHaveTextContent('4 calls');
 
     const toggle = screen.getByRole('button', { name: 'Show subagents (2)' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -226,7 +222,7 @@ describe('the subagent pane', () => {
 
     expect(page.pane()).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /subagents \(\d+\)$/ })).not.toBeInTheDocument();
-    expect(page.transcript()).toHaveTextContent('src/auth.py');
+    expect(page.transcript()).toHaveTextContent('4 calls');
     page.showActivity('subagents');
     const sheet = screen.getByRole('dialog', { name: 'Subagents pane' });
     expect(within(sheet).getByRole('region', { name: 'Subagents details' })).toBeVisible();
@@ -257,7 +253,7 @@ describe('the to-dos and subagents pane', () => {
     expect(within(activity).getByRole('region', { name: 'To-dos details' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Show subagents' })).not.toBeInTheDocument();
     expect(activity).not.toHaveTextContent('Review the backend');
-    expect(page.transcript()).toHaveTextContent('src/auth.py');
+    expect(page.transcript()).toHaveTextContent('4 calls');
     expect(screen.getByRole('button', { name: 'Show subagents (2)' })).toHaveAttribute(
       'aria-expanded',
       'false',
@@ -267,7 +263,7 @@ describe('the to-dos and subagents pane', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show subagents (2)' }));
     expect(page.activity()).not.toBeInTheDocument();
     expect(boxes(page.pane()!)).toHaveLength(2);
-    expect(page.transcript()).not.toHaveTextContent('src/auth.py');
+    expect(page.transcript()).not.toHaveTextContent('4 calls');
     expect(saved()).toEqual(before);
   });
 

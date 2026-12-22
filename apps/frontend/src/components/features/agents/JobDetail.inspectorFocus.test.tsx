@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { answerQueue } from '@/test/jobDetailPage';
+import { trajectoryLink } from '@/test/chatSteps';
 import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
@@ -104,7 +105,7 @@ describe('the step details in Chinese', () => {
   });
 });
 
-describe('a tool call chip in Chat', () => {
+describe('a step in Chat', () => {
   it('opens the call’s own step, not the message that made it', async () => {
     const job: AgentJob = {
       ...JOB,
@@ -130,7 +131,8 @@ describe('a tool call chip in Chat', () => {
         <JobDetail job={job} events={EVENTS} threadJobs={[]} userId="reader" />
       </LocaleProvider>,
     );
-    fireEvent.click(await screen.findByRole('button', { name: '查看Bash: pytest -q' }));
+    await screen.findByRole('button', { name: /pytest -q/ });
+    fireEvent.click(trajectoryLink('运行 pytest -q'));
 
     const inspector = document.getElementById('job-inspector-pane')!;
     expect(

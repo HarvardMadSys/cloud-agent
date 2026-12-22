@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 
+import { stepToggle } from '@/test/chatSteps';
 import type { AgentEvent } from '../types';
 import { EventList, HistoryTurn } from './ChatMessages';
 
@@ -60,7 +61,7 @@ describe('a recorded call in Chinese', () => {
     );
   }
 
-  it('says its row, the way to open it and what it recorded in Chinese', () => {
+  it('says its row and what it recorded in Chinese', () => {
     renderCall({
       kind: 'tool_use',
       tool: 'Bash',
@@ -68,19 +69,9 @@ describe('a recorded call in Chinese', () => {
       input: { command: 'pytest -q' },
       output: [''],
       resultState: 'received',
-      parentToolUseId: 'toolu_lead',
     });
-    const calls = screen.getByRole('list', { name: '工具调用' });
-    expect(within(calls).getByText('子 Agent 工具')).toHaveAttribute('title', '委派自 toolu_lead');
-
-    fireEvent.click(screen.getByRole('button', { name: '展开工具调用' }));
-    expect(screen.getByRole('button', { name: '收起工具调用' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
-    expect(screen.getByText('Bash · 第 1 次调用')).toBeInTheDocument();
-    expect(screen.getByText('工具调用')).toBeInTheDocument();
-    expect(screen.getByText('结果')).toBeInTheDocument();
+    fireEvent.click(stepToggle('运行 pytest -q'));
+    expect(stepToggle('运行 pytest -q')).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('没有记录输出文本。')).toBeInTheDocument();
   });
 });
@@ -127,12 +118,13 @@ describe("the run's own status in Chinese", () => {
     expect(screen.getByText('已取消')).toBeInTheDocument();
   });
 
-  it('says a call the owner stopped was stopped by them, keeping its message for Detailed', () => {
+  it('says a call the owner stopped was stopped by them, without its message', () => {
     renderList([
       {
         kind: 'tool_use',
         tool: 'Bash',
         detail: 'npm test',
+        input: { command: 'npm test' },
         output: ['[Request interrupted by user for tool use]'],
         outputIsError: true,
         resultState: 'cancelled',
@@ -141,9 +133,9 @@ describe("the run's own status in Chinese", () => {
       },
     ]);
 
-    expect(screen.getAllByText('已由你停止').length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole('button', { name: '展开工具调用' }));
+    expect(screen.getByText('已由你停止')).toBeInTheDocument();
+    fireEvent.click(stepToggle('运行 npm test'));
     expect(screen.getByText('调用停止前没有记录到输出。')).toBeInTheDocument();
-    expect(screen.queryByText('发送给 Agent 的消息')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Request interrupted/)).not.toBeInTheDocument();
   });
 });
