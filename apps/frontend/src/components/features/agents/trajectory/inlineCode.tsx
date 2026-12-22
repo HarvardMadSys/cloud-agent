@@ -5,10 +5,13 @@
 import { Fragment } from 'react';
 
 /**
- * A code span: its marks, and its text up to the same marks. A mark without its pair, such as one
- * whose pair a preview cut, stays as written.
+ * A code span or a fence: its marks, and its text up to the same marks. A fence's language, the
+ * word right after its marks, is left out; a fence is told by the space or line break before its
+ * closing marks, since a preview has its lines joined by spaces. A mark without its pair, such as
+ * one whose pair a preview cut, stays as written.
  */
-const CODE_SPAN = /(?<!`)(`+)(?!`)([\s\S]+?)(?<!`)\1(?!`)/g;
+const CODE_SPAN =
+  /(?<!`)(`+)(?!`)(?:(?<=`{3})[\w+#.-]+\s(?=(?:(?!\1)[\s\S])+\s\1(?!`)))?\s?([\s\S]+?)\s?(?<!`)\1(?!`)/g;
 
 /** The text as `InlineCode` shows it. */
 export function withoutCodeMarks(text: string): string {

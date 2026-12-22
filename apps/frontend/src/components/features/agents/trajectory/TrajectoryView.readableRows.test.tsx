@@ -92,6 +92,29 @@ describe('a readable trajectory row', () => {
     expect(line.querySelectorAll('code')).toHaveLength(1);
   });
 
+  it('leaves out a fence’s language, and finds the row by what it shows', () => {
+    const texts = [
+      'Run:\n```bash\nnpm test\n```\nthen stop',
+      'Plain:\n```\nnpm ci\n```',
+      'Inline ```npm run lint``` too',
+    ];
+    const events = texts.map((text, index) =>
+      event({ id: index + 1, payload: { text, usage_id: `m${index}` } }),
+    );
+    render(<Harness events={events} />);
+    const fence = screen.getByText('npm test', { selector: 'code' });
+    expect(fence.closest('button')).toHaveTextContent('Run: npm test then stop');
+    for (const code of ['npm ci', 'npm run lint']) {
+      expect(screen.getByText(code, { selector: 'code' })).toBeInTheDocument();
+    }
+
+    const search = screen.getByLabelText('Search steps');
+    fireEvent.change(search, { target: { value: 'run: npm test then' } });
+    expect(screen.getByText('1 of 3')).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: 'bash' } });
+    expect(screen.getByText('0 of 3')).toBeInTheDocument();
+  });
+
   it('keeps the recorded row for a task call it cannot honestly put in words', () => {
     render(
       <Harness

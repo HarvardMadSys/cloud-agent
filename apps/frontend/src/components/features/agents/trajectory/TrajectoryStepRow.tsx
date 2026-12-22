@@ -12,7 +12,7 @@ import { rowResultText, rowShowsResult, stepReading } from './toolStepReading';
 import { RunningDot } from './TrajectoryLiveRow';
 import type { TrajectoryRow } from './trajectoryRows';
 import type { TrajectoryStep } from './trajectorySteps';
-import { stepDetail, stepLabel } from './trajectoryStepText';
+import { isProse, stepDetail, stepLabel } from './trajectoryStepText';
 
 const STATUS_TONE: Partial<Record<TrajectoryStep['status'], string>> = {
   failed: 'text-rose-600 dark:text-rose-400',
@@ -80,9 +80,7 @@ function RowText({ step, wrap }: { step: TrajectoryStep; wrap: boolean }) {
     );
   }
   const detail = stepDetail(t, step);
-  // A call's arguments and a platform record are data, shown as recorded.
-  const prose = step.kind === 'user' || step.kind === 'assistant';
-  if (detail) return prose ? <InlineCode text={detail} /> : <>{detail}</>;
+  if (detail) return isProse(step) ? <InlineCode text={detail} /> : <>{detail}</>;
   if (step.kind === 'user') return <>{t('trajectory.noText')}</>;
   if (step.kind !== 'assistant') return null;
   const calls = step.toolKeys?.length ?? 0;
