@@ -103,8 +103,9 @@ class GoalRepository(Protocol):
         """``paused`` → ``active``, and record the obligation to schedule.
 
         Returns the goal as written, or ``None`` when the revision moved under
-        the caller. The owner's authorization is the trigger: no model report is
-        needed to start working again.
+        the caller or the conversation has been deleted. The owner's
+        authorization is the trigger: no model report is needed to start
+        working again.
 
         **Resuming releases a bound that has been spent.** A goal is only ever
         bounded because the owner stated a number, and a goal sitting at that
@@ -127,7 +128,8 @@ class GoalRepository(Protocol):
     ) -> bool:
         """Remove the goal entirely, cancelling any queued automatic round.
 
-        Raises ``GoalConflict`` when ``expected_revision`` no longer matches.
+        Raises ``GoalConflict`` when ``expected_revision`` no longer matches, so a
+        clear confirmed against one goal never removes a newer one.
         """
         ...
 

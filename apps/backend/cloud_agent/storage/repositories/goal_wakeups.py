@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import uuid
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
+
+from cloud_agent.ports.goal_wakeups import GoalWakeupRepository
 
 if TYPE_CHECKING:
     import asyncpg
@@ -107,29 +109,20 @@ async def _lock_live_wakeup(conn: Any, wakeup_id: str, lease_owner: str) -> bool
     )
 
 
-class PostgresGoalWakeupRepository:
+class PostgresGoalWakeupRepository(GoalWakeupRepository):
     """The pending-advance queue behind one conversation's goal."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
+    @override
     @asynccontextmanager
     async def transaction(self) -> Any:
-        """One transaction, over one connection, for a whole decision.
-
-        The controller holds this across "read the goal under its lock → create
-        the round → mark the wakeup processed". Anything less and a crash
-        between the last two leaves either a round nobody accounted for or a
-        pending wakeup that would create a second one.
-
-        It is on this port because every method here takes the connection it
-        produces: the queue is the only subject whose work spans a transaction
-        the caller owns end to end.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             yield conn
 
+    @override
     async def claim_wakeups(
         self,
         *,
@@ -137,22 +130,6 @@ class PostgresGoalWakeupRepository:
         thread_id: str | None = None,
         max_queued_turns_per_user: int = 0,
     ) -> list[dict[str, Any]]:
-        """Lease up to ``limit`` due wakeups, oldest first, and return them.
-
-        ``thread_id`` takes only that conversation's, which is what a finished
-        turn drains; ``None`` takes the deployment's, which is the reaper's
-        pass. The lease lasts two minutes. The decision under it commits in one
-        transaction, but its consumer may first ask the Gateway and GitHub
-        whether the owner and the repository still allow the work, so a lease
-        can be held across network calls. Each claim spends one attempt, which
-        stays spent only if the consumer backs off or its lease expires.
-
-        With ``max_queued_turns_per_user`` (0: no limit) the deployment's pass
-        takes no more of an owner's wakeups than they may still queue turns,
-        and none of an owner's at the limit. The rest wait where they are, so
-        they never take the place of another owner's. Those taken are the
-        longest due, one put back by a backoff counting from its retry time.
-        """
         lease = (uuid.uuid4().hex, 120.0, limit)
         async with self._pool.acquire() as conn:
             if max_queued_turns_per_user > 0 and thread_id is None:
@@ -161,6 +138,7 @@ class PostgresGoalWakeupRepository:
                 rows = await conn.fetch(_CLAIM_SQL, *lease, thread_id)
         return [dict(row) for row in rows]
 
+    @override
     async def release_wakeup(
         self,
         *,
@@ -172,23 +150,6 @@ class PostgresGoalWakeupRepository:
         lease_owner: str | None = None,
         restore_attempt: bool = False,
     ) -> None:
-        """Give a lease back, optionally parking it behind a turn.
-
-        Parking is not a failure: "a person's turn is already waiting, judge
-        this again when it ends" is the ordinary answer, and the turn's finish
-        will clear ``waiting_job_id``. ``retry_in_seconds`` is for the other
-        case — a temporary scheduling failure — and it defers the row's
-        ``not_before`` rather than its lease, so a backoff and a dead worker's
-        expiry never look alike. The caller bounds it by the
-        ``goals.wakeup_backoff_max_seconds`` setting. ``lease_owner`` fences a
-        consumer's write.
-
-        Only a backoff keeps the attempt its claim spent. A release without
-        ``retry_in_seconds`` gives it back, so a goal that waited behind its
-        owner's turns still has its retries for a real failure;
-        ``restore_attempt`` gives it back for a backoff that is not the
-        wakeup's failure either, such as an access-service outage.
-        """
         if conn is not None:
             await _release_on(
                 conn,
@@ -211,6 +172,7 @@ class PostgresGoalWakeupRepository:
                 restore_attempt=restore_attempt,
             )
 
+    @override
     async def finish_wakeup(
         self,
         *,
@@ -220,12 +182,6 @@ class PostgresGoalWakeupRepository:
         conn: Any | None = None,
         lease_owner: str | None = None,
     ) -> None:
-        """Mark a wakeup processed, or record a permanent refusal.
-
-        A refusal is still terminal: a goal that cannot be scheduled must be
-        paused with a reason, not retried behind an "active" badge. The row
-        stays as the audit record of what was decided.
-        """
         sql = """
             UPDATE agent_goal_wakeups
             SET state = CASE WHEN $2 THEN 'processed' ELSE 'pending' END,
@@ -251,15 +207,8 @@ class PostgresGoalWakeupRepository:
                 return
             await acquired.execute(sql, wakeup_id, processed, detail, lease_owner)
 
+    @override
     async def lock_wakeup(self, *, wakeup_id: str, lease_owner: str, conn: Any) -> bool:
-        """Fence a goal mutation on its live wakeup lease under the caller's transaction.
-
-        Call after locking the conversation, matching the goal-write lock order.
-        Holding this row lock makes the decision and wakeup completion atomic
-        against another consumer reclaiming an expired lease.
-        Check the wall clock: NOW() stays fixed while a transaction waits for
-        the conversation lock and can predate the lease's expiry.
-        """
         return await _lock_live_wakeup(conn, wakeup_id, lease_owner)
 
 
