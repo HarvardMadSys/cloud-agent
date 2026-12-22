@@ -132,7 +132,7 @@ describe('TrajectoryTimeBreakdown', () => {
 
     render(<TrajectoryTimeBreakdown jobs={[first, second]} />);
 
-    await waitFor(() => expect(value('Using tools')).toBe('≥ ≈ 15s'));
+    await waitFor(() => expect(value('Using tools')).toBe('15s'));
     expect(value('Elapsed')).toBe('2m');
     expect(value('Other work')).toBe('—');
   });
@@ -157,7 +157,7 @@ describe('TrajectoryTimeBreakdown', () => {
     });
     render(<TrajectoryTimeBreakdown jobs={[retry]} />);
     expect(value('Elapsed')).toBe('1m 30s');
-    expect(value('Using tools')).toBe('≥ 15s');
+    expect(value('Using tools')).toBe('15s');
     expect(value('Other work')).toBe('—');
     const row = screen.getByRole('rowheader', { name: '1 / 0' }).parentElement!;
     expect(within(row).getAllByText('—')).toHaveLength(2);
@@ -167,7 +167,7 @@ describe('TrajectoryTimeBreakdown', () => {
     render(<TrajectoryTimeBreakdown jobs={[job()]} />);
     const tip = (label: string) => term(label).parentElement!.getAttribute('title');
     expect(tip('Elapsed')).toMatch(/^From each run’s start to its end/);
-    expect(tip('Elapsed')).toMatch(/The Trajectory, Context and the line under the composer/);
+    expect(tip('Elapsed')).toMatch(/The Trajectory, Context and the status line on the composer/);
     expect(tip('Using tools')).toMatch(/Context’s Tool runs times the same calls/);
     expect(tip('Other work')).toMatch(/^Elapsed minus the time using tools/);
     // No paragraph under the numbers explains them.
@@ -190,15 +190,13 @@ describe('TrajectoryTimeBreakdown', () => {
     expect(document.querySelector('[data-time-bar]')).toBeNull();
   });
 
-  it('marks timing derived from messages as approximate, and says so on hover', () => {
+  it('says on hover that timing was derived from messages', () => {
     const approximate = job();
     approximate.resources!.tool_calls![0].timing_source = 'message';
     render(<TrajectoryTimeBreakdown jobs={[approximate]} />);
-    expect(value('Using tools')).toBe('≈ 15s');
-    expect(value('Other work')).toBe('≈ 45s');
-    expect(term('Using tools').parentElement!.getAttribute('title')).toMatch(
-      /≈ uses message timing/,
-    );
+    expect(value('Using tools')).toBe('15s');
+    expect(value('Other work')).toBe('45s');
+    expect(term('Using tools').parentElement!.getAttribute('title')).toMatch(/timed from messages/);
   });
 
   it('does not treat absent or truncated tool measurements as zero', () => {
@@ -246,8 +244,8 @@ describe('TrajectoryTimeBreakdown', () => {
         expect.any(AbortSignal),
       ),
     );
-    expect(value('Elapsed')).toBe('≥ 1m');
-    expect(value('Using tools')).toBe('≥ 15s');
+    expect(value('Elapsed')).toBe('1m');
+    expect(value('Using tools')).toBe('15s');
     expect(value('Other work')).toBe('—');
   });
 
@@ -258,8 +256,8 @@ describe('TrajectoryTimeBreakdown', () => {
 
     const tools = term('Using tools').parentElement!;
     // A floor of no tool time is not a warning.
-    expect(within(tools).getByText('≥ 0ms')).not.toHaveClass('text-amber-600');
-    expect(within(tools).getByText('≥ 0ms').className).not.toMatch(/amber|violet/);
+    expect(within(tools).getByText('0ms')).not.toHaveClass('text-amber-600');
+    expect(within(tools).getByText('0ms').className).not.toMatch(/amber|violet/);
     expect(tools.querySelector('dt span.bg-amber-400')).not.toBeNull();
   });
 
@@ -360,7 +358,7 @@ describe('TrajectoryTimeBreakdown', () => {
     });
     render(<TrajectoryTimeBreakdown jobs={[job(), running]} />);
 
-    expect(value('Elapsed')).toBe('≥ 1m');
+    expect(value('Elapsed')).toBe('1m');
     expect(document.querySelector('[data-live-dot]')).toBeNull();
   });
 });

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { ErrorText } from '@/components/ui/ErrorText';
 import {
   listAgentSessions,
   type AgentSessionApi,
@@ -25,7 +26,7 @@ export interface ArchiveProject {
   repo: string;
   count: number;
 }
-const TEXT_BUTTON = `rounded px-1 py-1 text-xs font-medium text-crimson hover:underline disabled:opacity-50 dark:text-rose-300 ${ARCHIVE_FOCUS}`;
+const TEXT_BUTTON = `rounded px-1 py-1 text-xs font-medium ui-link disabled:opacity-50 ${ARCHIVE_FOCUS}`;
 
 function ArchiveSessionReviewBadge({ session }: { session: AgentSessionApi }) {
   const review = useSessionReview({
@@ -233,7 +234,7 @@ export function ArchiveProjectSection({
                 className={`group min-w-0 basis-full rounded sm:flex-1 sm:basis-auto ${ARCHIVE_FOCUS}`}
                 title={session.title}
               >
-                <h3 className="break-words text-xs font-normal text-gray-800 group-hover:text-crimson sm:truncate dark:text-gray-100 dark:group-hover:text-rose-300">
+                <h3 className="break-words text-xs font-normal text-gray-800 group-hover:underline sm:truncate dark:text-gray-100">
                   {session.title}
                 </h3>
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-gray-500 dark:text-gray-400">
@@ -291,7 +292,7 @@ export function ArchiveProjectSection({
         ) : null}
         {error ? (
           <div role="alert" className="py-4 text-center">
-            <p className="text-xs text-red-600 dark:text-red-300">{t('archive.loadFailed')}</p>
+            <ErrorText className="text-xs">{t('archive.loadFailed')}</ErrorText>
             <button
               type="button"
               onClick={() => (cursor ? void loadMore() : setRetry((count) => count + 1))}

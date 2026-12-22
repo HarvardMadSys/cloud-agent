@@ -76,6 +76,51 @@ export const listAccountCredentials = (accountId: string, signal?: AbortSignal) 
     `/v1/admin/accounts/${encodeURIComponent(accountId)}/credentials`,
     { signal },
   );
+/**
+ * What withdrawing access, suspending, closing or erasing the account would
+ * reach, counted when the confirmation opens. Nothing is changed by the read.
+ */
+export interface AccountImpact {
+  /** What ending its access stops. */
+  running_turns: number;
+  queued_turns: number;
+  waiting_messages: number;
+  active_goals: number;
+  /** Running sandboxes whose every chat is the account's; their agents and terminals close. */
+  live_sandboxes: number;
+  resident_chats: number;
+  environment_runs: number;
+  environment_actions: number;
+  /** Live sign-ins; suspending and closing end them, withdrawing access does not. */
+  sessions: number;
+  teams_alone: number;
+  teams_shared: number;
+  /** What erasure waits for and settles. */
+  sandboxes: number;
+  unsettled_environment_runs: number;
+  retained_archives: number;
+  team_environments: number;
+  termination_open: boolean;
+}
+export const getAccountImpact = (accountId: string, signal?: AbortSignal) =>
+  admin<AccountImpact>(`/v1/admin/accounts/${encodeURIComponent(accountId)}/impact`, { signal });
+
+/** The accounts linked to the sign-in provider at one issuer, which changing it unlinks. */
+export interface ProviderLinks {
+  issuer: string;
+  accounts: number;
+  administrators: number;
+  /** Accounts with no other way to sign in. */
+  provider_only: number;
+  /** The administrator asking is one of them. */
+  includes_you: boolean;
+}
+export const getProviderLinks = (issuer: string, signal?: AbortSignal) =>
+  admin<ProviderLinks>(
+    `/v1/admin/accounts/provider-links?${new URLSearchParams({ issuer }).toString()}`,
+    { signal },
+  );
+
 export interface ErasureResult {
   account: AccountEntry;
   deleted: Record<string, number>;

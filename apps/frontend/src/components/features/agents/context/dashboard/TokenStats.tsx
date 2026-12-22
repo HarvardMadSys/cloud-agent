@@ -25,27 +25,43 @@ import { useState } from 'react';
 import { useLocale } from '@/components/providers';
 import type { AgentThreadStatsApi, SessionTokensApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { formatTokenEstimate, formatTokens } from '@/lib/metricFormat';
+import { formatTokens } from '@/lib/metricFormat';
 import type { ThreadStatsStatus } from '../../conversation/useThreadStats';
+import type { CardNote } from '../CardInfo';
 import { DashCard, Toggle, shareText } from './DashCard';
 import { Donut, type DonutSegment } from './Donut';
 import { SliceList, type SliceRow } from './SliceList';
-import { PALETTE, labelOf, swatchOf } from './palette';
+import { BILLING_SWATCH, PALETTE, labelOf, swatchOf } from './palette';
 
 type Basis = 'recorded' | 'provider';
 
 type Part = readonly [key: string, label: TranslationKey, bg: string, stroke: string];
 
 const SPLIT_PARTS: readonly Part[] = [
-  ['uncached', 'dashboard.tokens.uncached', 'bg-sky-500', 'stroke-sky-500'],
-  ['cache_read', 'dashboard.tokens.cacheRead', 'bg-teal-500', 'stroke-teal-500'],
-  ['cache_write', 'dashboard.tokens.cacheWrite', 'bg-amber-500', 'stroke-amber-500'],
-  ['output', 'dashboard.tokens.output', 'bg-pink-500', 'stroke-pink-500'],
+  [
+    'uncached',
+    'dashboard.tokens.uncached',
+    BILLING_SWATCH.uncached.bg,
+    BILLING_SWATCH.uncached.stroke,
+  ],
+  [
+    'cache_read',
+    'dashboard.tokens.cacheRead',
+    BILLING_SWATCH.cache_read.bg,
+    BILLING_SWATCH.cache_read.stroke,
+  ],
+  [
+    'cache_write',
+    'dashboard.tokens.cacheWrite',
+    BILLING_SWATCH.cache_write.bg,
+    BILLING_SWATCH.cache_write.stroke,
+  ],
+  ['output', 'dashboard.tokens.output', BILLING_SWATCH.output.bg, BILLING_SWATCH.output.stroke],
 ];
 /** When the agent's counters cannot be split by cache (an unverified agent). */
 const RAW_PARTS: readonly Part[] = [
-  ['input', 'dashboard.tokens.input', 'bg-sky-500', 'stroke-sky-500'],
-  ['output', 'dashboard.tokens.output', 'bg-pink-500', 'stroke-pink-500'],
+  ['input', 'dashboard.tokens.input', BILLING_SWATCH.uncached.bg, BILLING_SWATCH.uncached.stroke],
+  ['output', 'dashboard.tokens.output', BILLING_SWATCH.output.bg, BILLING_SWATCH.output.stroke],
 ];
 /** What each reported part counts, as every screen defines it. */
 const PART_TIP: Record<string, TranslationKey> = {
@@ -142,14 +158,14 @@ function recordedView(tokens: SessionTokensApi, t: Translator, locale: string): 
         key: share.key,
         bg: swatchOf(share.key).bg,
         label: t(labelOf(share.key)),
-        count: formatTokenEstimate(share.tokens),
+        count: formatTokens(share.tokens),
         pct: shareText(share.tokens, total),
         tip: t('dashboard.tokens.items', { count: share.items.toLocaleString(locale) }),
       })),
     ],
-    center: formatTokenEstimate(total),
+    center: formatTokens(total),
     sub: t('dashboard.tokens.recordedSub'),
-    note: t('dashboard.tokens.recordedNote', {
+    note: t(tokens.truncated ? 'dashboard.tokens.runsReadLow' : 'dashboard.tokens.runsRead', {
       read: tokens.turns_read.toLocaleString(locale),
       turns: tokens.turns.toLocaleString(locale),
     }),
@@ -164,17 +180,49 @@ function ReportedRates({ stats }: { stats: AgentThreadStatsApi | null }) {
   return (
     <>
       {typeof hit === 'number' ? (
-        <span className="text-[12px] text-muted" title={t('dashboard.tokens.cacheHitTip')}>
+        <span
+          className="text-[12px] tabular-nums text-foreground"
+          title={t('dashboard.tokens.cacheHitTip')}
+        >
           {t('dashboard.tokens.cacheHit', { pct: `${Math.round(hit * 100)}%` })}
         </span>
       ) : null}
       {typeof rate === 'number' ? (
-        <span className="text-[12px] text-muted" title={t('dashboard.tokens.speedTip')}>
+        <span
+          className="text-[12px] tabular-nums text-foreground"
+          title={t('dashboard.tokens.speedTip')}
+        >
           {t('dashboard.tokens.speed', { rate: Math.round(rate) })}
         </span>
       ) : null}
     </>
   );
+}
+
+/** The card's notes: what each basis counts, its rates, and what it leaves out. */
+function tokenNotes(
+  tokens: SessionTokensApi | null,
+  stats: AgentThreadStatsApi | null,
+  t: Translator,
+): CardNote[] {
+  const parts = (stats && reportedValues(stats)?.parts) ?? SPLIT_PARTS;
+  const notes: CardNote[] = [
+    { term: t('dashboard.tokens.provider'), text: t('dashboard.tokens.providerTip') },
+    ...parts
+      .filter(([key]) => PART_TIP[key])
+      .map(([key, label]) => ({ term: t(label), text: t(PART_TIP[key]) })),
+    { text: t('dashboard.tokens.cacheHitTip') },
+    { text: t('dashboard.tokens.speedTip') },
+    {
+      term: t('dashboard.tokens.recorded'),
+      text: `${t('dashboard.tokens.recordedTip')} ${t('dashboard.tokens.recordedNote')}`,
+    },
+  ];
+  if (tokens?.truncated) notes.push({ text: t('dashboard.tokens.truncated') });
+  if (tokens && tokens.not_recorded.length > 0) {
+    notes.push({ term: t('dashboard.notRecorded'), text: t('dashboard.notRecordedTip') });
+  }
+  return notes;
 }
 
 export function TokenStats({
@@ -191,6 +239,7 @@ export function TokenStats({
   const { t, locale } = useLocale();
   const [basis, setBasis] = useState<Basis>('provider');
   const [hover, setHover] = useState<string | null>(null);
+  const notes = tokenNotes(tokens, stats, t);
   const aside = (
     <div className="flex flex-wrap items-center gap-2">
       <ReportedRates stats={stats} />
@@ -219,7 +268,7 @@ export function TokenStats({
     let words: TranslationKey = 'dashboard.tokens.none';
     if (unread) words = status === 'loading' ? 'context.loading' : 'dashboard.tokens.failed';
     return (
-      <DashCard title={t('dashboard.tokens.title')} aside={aside}>
+      <DashCard title={t('dashboard.tokens.title')} notes={notes} aside={aside}>
         <p className="text-xs text-muted">{t(words)}</p>
       </DashCard>
     );
@@ -228,7 +277,7 @@ export function TokenStats({
     basis === 'recorded' && tokens ? recordedView(tokens, t, locale) : reportedView(stats, t);
   const empty = view.segments.every((segment) => segment.value <= 0);
   return (
-    <DashCard title={t('dashboard.tokens.title')} aside={aside}>
+    <DashCard title={t('dashboard.tokens.title')} notes={notes} aside={aside}>
       <div className="flex flex-wrap items-center gap-3">
         <Donut
           segments={view.segments}
@@ -244,10 +293,7 @@ export function TokenStats({
           label={t('dashboard.tokens.title')}
         />
       </div>
-      <p className="mt-2 text-[12px] text-muted">{view.note}</p>
-      {basis === 'recorded' && tokens?.truncated ? (
-        <p className="text-[12px] text-muted">{t('dashboard.tokens.truncated')}</p>
-      ) : null}
+      <p className="mt-2 text-[12px] tabular-nums text-muted">{view.note}</p>
     </DashCard>
   );
 }

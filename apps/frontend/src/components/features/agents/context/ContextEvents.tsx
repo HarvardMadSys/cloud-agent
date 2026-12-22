@@ -34,6 +34,7 @@ import {
   supportReasonKey,
 } from './contextEventsPresent';
 import { DashCard } from './dashboard/DashCard';
+import { PALETTE } from './dashboard/palette';
 
 /** Events drawn before "show all". */
 const FIRST_EVENTS = 40;
@@ -62,12 +63,13 @@ const TRIGGER: Record<string, TranslationKey> = {
   overflow: 'context.trigger.overflow',
 };
 
+// An event about a kind of content has that content's colour; the rest are neutral.
 const KIND_MARK: Record<ContextEventKind, string> = {
-  injection: 'bg-yellow-500/70',
-  compaction: 'bg-rose-400/80',
-  prune: 'bg-orange-600/70',
-  model_switch: 'bg-indigo-500/70',
-  mode: 'bg-teal-500/70',
+  injection: PALETTE.inject.bg,
+  compaction: PALETTE.summary.bg,
+  prune: 'bg-slate-700 dark:bg-slate-200',
+  model_switch: 'bg-slate-400 dark:bg-slate-500',
+  mode: 'border border-muted bg-transparent',
 };
 
 export function ContextEvents({
@@ -95,12 +97,11 @@ export function ContextEvents({
   const drawn = all ? shown : shown.slice(-FIRST_EVENTS);
   const total = CONTEXT_EVENT_KINDS.reduce((sum, key) => sum + counts[key], 0);
   return (
-    <DashCard title={t('context.events')}>
-      <p className="text-xs text-muted">{t('context.events.note')}</p>
+    <DashCard title={t('context.events')} notes={[{ text: t('context.events.note') }]}>
       <div
         role="group"
         aria-label={t('context.events.filter')}
-        className="mt-2 flex flex-wrap gap-1 text-xs"
+        className="flex flex-wrap gap-1 text-xs"
       >
         <Chip active={kind === null} onClick={() => setKind(null)}>
           {t('context.events.all')} {total.toLocaleString(locale)}
@@ -129,7 +130,7 @@ export function ContextEvents({
               <button
                 type="button"
                 onClick={() => setAll(true)}
-                className="ui-focus-ring rounded text-accent hover:underline"
+                className="ui-focus-ring rounded ui-link"
               >
                 {t('context.events.showEarlier', {
                   count: (shown.length - drawn.length).toLocaleString(locale),
@@ -228,7 +229,7 @@ function EventRow({
           </span>
         </p>
         {[...eventDetail(event, t), ...observedDetail(compaction, t)].map((line) => (
-          <p key={line} className="break-words tabular-nums text-muted">
+          <p key={line} className="break-words tabular-nums text-foreground">
             {line}
           </p>
         ))}
@@ -346,7 +347,7 @@ function EventCoverage({ view }: { view: ThreadContextApi }) {
   if (rows.length === 0) return null;
   return (
     <details className="mt-2 text-xs">
-      <summary className="ui-focus-ring cursor-pointer rounded text-accent">
+      <summary className="ui-focus-ring cursor-pointer rounded text-foreground">
         {t('context.events.coverage')}
       </summary>
       <ul className="mt-1 space-y-1 text-muted">

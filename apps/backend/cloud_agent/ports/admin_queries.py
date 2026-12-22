@@ -98,6 +98,33 @@ class AdminCredentialQueries(Protocol):
         ...
 
 
+class AdminAccountImpactQueries(Protocol):
+    """What an action on an account, or an issuer change, would reach; read before it is taken."""
+
+    async def account_impact(self, account_id: str) -> dict[str, Any]:
+        """The account's counts, and ``termination_open``.
+
+        What ending its access stops: ``running_turns``, ``queued_turns``,
+        ``waiting_messages`` (in queues not paused yet), ``active_goals``,
+        ``live_sandboxes`` (running groups whose every member is its own),
+        ``resident_chats``, ``environment_runs`` (tests and prebuilds queued
+        or running), ``environment_actions`` and ``sessions`` (live sign-ins).
+        What erasure checks and settles: ``sandboxes`` not yet deleted,
+        ``unsettled_environment_runs`` a host has yet to clean up,
+        ``retained_archives``, ``team_environments`` it made in active teams,
+        and the active teams it owns, ``teams_alone`` and ``teams_shared``.
+        """
+        ...
+
+    async def provider_links(self, issuer: str, actor_account_id: str | None) -> dict[str, Any]:
+        """Accounts linked to the sign-in provider at ``issuer``.
+
+        ``accounts``, ``administrators``, ``provider_only`` (no other way to
+        sign in) and ``includes_you`` (``actor_account_id`` is one of them).
+        """
+        ...
+
+
 class AdminDatabaseQueries(Protocol):
     """Read-only, parameterized access to explicitly reviewed Agent columns."""
 
@@ -128,6 +155,14 @@ class AdminOverviewQueries(Protocol):
 
         The same turns the admin runs list shows for ``state=failed`` and that
         window.
+        """
+        ...
+
+    async def shared_token_actions(self, *, since: datetime) -> tuple[int, datetime | None]:
+        """How many audit entries the shared ``ADMIN_TOKEN`` wrote from ``since``, and the newest.
+
+        The entries the Audit log lists for that actor: what the token changed
+        or read there, not every request it made.
         """
         ...
 

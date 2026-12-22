@@ -333,3 +333,63 @@ test.describe('on a phone', () => {
     await expect(page).toHaveURL(/\/admin\/users\/01LEAD$/);
   });
 });
+
+test('suspending says what it stops before it applies, and the four actions compare', async ({
+  page,
+}) => {
+  await asAdministrator(page, []);
+  const impact = {
+    running_turns: 2,
+    queued_turns: 0,
+    waiting_messages: 1,
+    active_goals: 0,
+    live_sandboxes: 1,
+    resident_chats: 1,
+    environment_runs: 0,
+    environment_actions: 0,
+    sessions: 3,
+    teams_alone: 0,
+    teams_shared: 1,
+    sandboxes: 1,
+    unsettled_environment_runs: 0,
+    retained_archives: 0,
+    team_environments: 0,
+    termination_open: false,
+  };
+  const counted: string[] = [];
+  await page.route('**/api/v1/admin/accounts/01LEAD/impact', (route) => {
+    counted.push(route.request().url());
+    return route.fulfill({ json: impact });
+  });
+  await page.goto('/admin/users/01LEAD');
+  await page.getByText('Compare Withdraw access, Suspend, Close and Erase').click();
+  const table = page.getByRole('table', {
+    name: 'What each of the four actions does to an account',
+  });
+  await expect(table.getByRole('columnheader')).toHaveText([
+    'Effect',
+    'Withdraw access',
+    'Suspend',
+    'Close',
+    'Erase',
+  ]);
+  await page.getByRole('combobox', { name: 'Action' }).click();
+  await page.getByRole('option', { name: 'Suspend account' }).click();
+  expect(counted).toHaveLength(0);
+  await page.getByRole('button', { name: 'Suspend account' }).click();
+  const confirm = page.getByRole('alertdialog');
+  const list = confirm.getByRole('list', { name: 'What this affects, counted now' });
+  await expect(list.getByRole('listitem')).toHaveText([
+    'Stops 2 running turns',
+    'No queued turns',
+    'Closes the agents and terminals in 1 running sandbox; its files stay',
+    'No environment tests, prebuilds or actions running',
+    'Pauses 1 waiting message',
+    'No active goals',
+    'Signs out 3 sessions',
+    'Owns no team alone',
+    'Owns 1 team other members use',
+  ]);
+  await expect(confirm.getByRole('button', { name: 'Suspend account' })).toBeEnabled();
+  expect(counted).toHaveLength(1);
+});

@@ -2,15 +2,19 @@
 
 import type { ReactNode } from 'react';
 import { TERM_CLASS } from '@/components/ui/Term';
+import { CardInfo, type CardNote } from '../CardInfo';
 
 /** One dashboard card: a titled surface with an optional control on the right. */
 export function DashCard({
   title,
+  notes = [],
   aside,
   children,
   className = '',
 }: {
   title: string;
+  /** The card's longer notes, behind its (i). */
+  notes?: CardNote[];
   aside?: ReactNode;
   children: ReactNode;
   className?: string;
@@ -18,7 +22,10 @@ export function DashCard({
   return (
     <section className={`min-w-0 rounded-xl border border-border bg-surface p-3 ${className}`}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+        <div className="flex items-center gap-1">
+          <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+          <CardInfo card={title} notes={notes} />
+        </div>
         {aside}
       </div>
       {children}

@@ -259,7 +259,7 @@ function ToolActivityBody({
           aria-expanded={expanded}
           aria-controls={detailsId}
           onClick={() => setExpanded((value) => !value)}
-          className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[12px] transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-crimson dark:hover:bg-white/10 dark:hover:text-gray-100"
+          className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[12px] transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-focus dark:hover:bg-white/10 dark:hover:text-gray-100"
         >
           <Chevron className={`transition-transform ${expanded ? 'rotate-90' : ''}`} />
           {t(expanded ? `transcript.hideCalls.${calls}` : `transcript.showCalls.${calls}`)}

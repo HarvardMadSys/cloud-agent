@@ -10,6 +10,7 @@ import {
   type McpConnectionApi,
 } from '@/lib/api/mcp';
 import { failureText } from '@/lib/utils/errors';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 const FIELD =
   'w-full rounded-lg border border-gray-200 dark:border-white/10 bg-transparent px-2.5 py-2 text-sm text-gray-900 dark:text-gray-100';
@@ -226,7 +227,7 @@ export function McpImportStep({
           spellCheck={false}
           autoCapitalize="off"
           autoCorrect="off"
-          className="block w-full resize-y bg-transparent p-4 font-mono text-xs leading-6 text-gray-900 outline-none focus:ring-2 focus:ring-inset focus:ring-gray-400 dark:text-gray-100"
+          className="block w-full resize-y bg-transparent p-4 font-mono text-xs leading-6 text-gray-900 outline-none focus:ring-2 focus:ring-inset focus:ring-focus dark:text-gray-100"
         />
       </div>
       <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
@@ -238,9 +239,9 @@ export function McpImportStep({
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">
+        <ErrorText role="alert" className="mt-3 text-sm">
           {error}
-        </p>
+        </ErrorText>
       ) : null}
       {preview ? (
         <div className="mt-4">

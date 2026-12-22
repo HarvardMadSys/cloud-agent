@@ -44,9 +44,9 @@ interface TimelineSpan extends DomainRange {
   durationMs: number | null;
   /** Whether the width came from a recorded duration rather than the order. */
   timed: boolean;
-  /** `time` only: the ends are receipt times of the records around the work (≈). */
+  /** `time` only: the ends are receipt times of the records around the work. */
   approximate?: boolean;
-  /** `time` only: the start or the end is not recorded, so the width is a floor (≥). */
+  /** `time` only: the start or the end is not recorded, so the width is a floor. */
   floor?: boolean;
 }
 

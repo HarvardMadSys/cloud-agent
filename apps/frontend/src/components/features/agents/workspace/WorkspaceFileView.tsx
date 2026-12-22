@@ -8,6 +8,7 @@ import { highlightCode, TOKEN_CLASS, type CodeToken } from '@/lib/codeHighlight'
 
 import { basename, FittedImage, LargeFilePreview } from './WorkspaceImage';
 import { WorkspaceMarkdown } from './WorkspaceMarkdown';
+import { CHANGE_INK } from '@/components/features/agents/changeInks';
 
 /** Rows rendered at once; the API already caps a preview at 512 KB. */
 const MAX_PREVIEW_LINES = 4000;
@@ -15,9 +16,9 @@ const MAX_PREVIEW_LINES = 4000;
 export type FileStatus = 'added' | 'modified' | 'deleted';
 
 export function statusClass(status?: FileStatus | null): string {
-  if (status === 'added') return 'text-emerald-600 dark:text-emerald-400';
-  if (status === 'deleted') return 'text-red-500 dark:text-red-400';
-  return 'text-amber-600 dark:text-amber-400';
+  if (status === 'added') return CHANGE_INK.added;
+  if (status === 'deleted') return CHANGE_INK.deleted;
+  return CHANGE_INK.modified;
 }
 
 function formatFileSize(size?: number | null): string {
@@ -186,7 +187,7 @@ function ImagePreview({ path, url }: { path: string; url: string }) {
 }
 
 const META_ACTION =
-  'rounded px-2 py-1 font-medium text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-white/10';
+  'rounded px-2 py-1 font-medium text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50 dark:text-gray-300 dark:hover:bg-white/10';
 
 /** Rendered or source: the choice a Markdown file offers, GitHub's Preview and Code. */
 function MarkdownViewToggle({
@@ -209,7 +210,7 @@ function MarkdownViewToggle({
           type="button"
           aria-pressed={view === option}
           onClick={() => onChange(option)}
-          className="rounded px-2 py-0.5 font-medium text-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 aria-pressed:bg-surface aria-pressed:text-foreground aria-pressed:shadow-xs"
+          className="rounded px-2 py-0.5 font-medium text-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus aria-pressed:bg-surface aria-pressed:text-foreground aria-pressed:shadow-xs"
         >
           {t(option === 'preview' ? 'workspaceFiles.preview' : 'workspaceFiles.source')}
         </button>

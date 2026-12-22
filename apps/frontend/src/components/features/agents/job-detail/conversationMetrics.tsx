@@ -1,7 +1,7 @@
 'use client';
 
-// What the line under the composer says about the whole conversation: how long
-// its turns ran, and how many tool calls the trajectory lists. Each comes from
+// What the status line on the composer says about the whole conversation: how
+// long its turns ran, and how many tool calls the trajectory lists. Each comes from
 // the function the Trajectory tab uses for the same number, so the two tabs
 // never disagree:
 //
@@ -19,12 +19,12 @@
 // Tool calls, not steps: every runtime records one call record per tool call,
 // while how many steps its messages and reasoning make depends on whether the
 // runtime records a message's identity (one step per message) or not (one per
-// record). A turn's own line counts the same call records (`TurnFooter`).
+// record).
 //
 // The steps cover every turn, since the page reads the whole conversation's
 // events, but the attempts cover only the turn rows the page has loaded (one
 // history page, and the current turn). While the steps hold a turn whose row
-// is not loaded, the elapsed time is written as a floor, with "≥".
+// is not loaded, the elapsed time's tooltip says that turns are left out.
 //
 // Everything else (tokens, cache hits, output speed, where the time went) is
 // in the Context tab, which the line opens.
@@ -43,7 +43,12 @@ import {
 } from 'react';
 import type { AgentJobApi } from '@/lib/api/agents';
 import { isActiveConversationState, isActiveJobState } from '../conversationJob';
-import { attemptTotal, useAttemptTimings, type AttemptTiming } from '../trajectory/attemptTimings';
+import {
+  attemptTotal,
+  leavesOutRuns,
+  useAttemptTimings,
+  type AttemptTiming,
+} from '../trajectory/attemptTimings';
 import { useLiveAttempts } from '../trajectory/liveAttempts';
 import type { TrajectoryStep } from '../trajectory/trajectorySteps';
 import { executionSteps } from '../trajectory/trajectoryStepText';
@@ -65,6 +70,8 @@ export const STEP_COUNT_SETTLE_MS = 2_000;
 export interface ConversationMetrics {
   /** Every attempt's elapsed time summed, as the trajectory writes it; null before any has one. */
   elapsed: string | null;
+  /** The sum leaves out a turn that is not loaded, or an attempt with no time. */
+  leftOut: boolean;
   /** The tool calls the trajectory lists; null until counted. */
   toolCalls: number | null;
 }
@@ -218,10 +225,11 @@ export function ConversationMetricsProvider({
   const { attempts, live: counting } = useLiveAttempts(jobs, recorded);
   const tally = useStepCount(getSteps, live, builtSteps);
   const partial = useMemo(() => holdsUnloadedTurn(tally, jobs), [tally, jobs]);
-  const total = attemptTotal(attempts, 'durationMs', partial);
+  const total = attemptTotal(attempts, 'durationMs');
+  const leftOut = leavesOutRuns(attempts, 'durationMs', partial);
   const elapsed = total === '—' ? null : total;
   const toolCalls = tally?.tools ?? null;
-  const value = useMemo(() => ({ elapsed, toolCalls }), [elapsed, toolCalls]);
+  const value = useMemo(() => ({ elapsed, leftOut, toolCalls }), [elapsed, leftOut, toolCalls]);
   const timing = useMemo(
     () => ({ jobs, attempts, partial, live: counting }),
     [jobs, attempts, partial, counting],

@@ -15,10 +15,10 @@ import { runRecovery } from './job-detail/runRecovery';
 import { useSignInAgain } from './job-detail/useSignInAgain';
 import { useTerminalWorkspaceReady } from './job-detail/terminalWorkspaceReady';
 import {
-  JobActivityWindow,
-  useActivityWindow,
-  useActivityWindowEscape,
-} from './job-detail/JobActivityWindow';
+  JobActivityPane,
+  useActivityPane,
+  useActivityPaneEscape,
+} from './job-detail/JobActivityPane';
 import { JobMainPane } from './job-detail/JobMainPane';
 import {
   BackToBottomOverlay,
@@ -178,6 +178,8 @@ export function JobDetail({
     selectAttempt,
   } = conversation;
   const activityOverview = useMemo(() => turnActivityOverview(visibleEvents), [visibleEvents]);
+  const activity = useActivityPane({ panels, overview: activityOverview });
+  const { hasActivity, activityVisible, toggleActivity } = activity;
   const subagentPane = useSubagentPane({
     panels,
     overview: activityOverview,
@@ -185,9 +187,8 @@ export function JobDetail({
     threadJobs,
     jobId: currentTurn.jobId,
     holdReading: scroll.holdReading,
+    activityVisible,
   });
-  const activity = useActivityWindow({ panels, subagentPane });
-  const { hasActivity, activityVisible, toggleActivity } = activity;
   const subagentView = useOpenSubagent({
     panels,
     currentTurn,
@@ -197,7 +198,7 @@ export function JobDetail({
     t,
   });
   const { openSubagent, showingSubagent } = subagentView;
-  useActivityWindowEscape(activity, panels);
+  useActivityPaneEscape(activity);
   const send = useFollowUpSend({
     job,
     threadId,
@@ -237,7 +238,6 @@ export function JobDetail({
   const showRail = showsTurnRail({
     tab,
     showingSubagent,
-    activityVisible,
     navigationEntries,
     scroll,
   });
@@ -273,12 +273,21 @@ export function JobDetail({
           so this row overflows by up to the transcript's height. As
           `overflow: hidden` it could be scrolled, and a scroll into view
           moved the chat column up and left a blank band under the composer
-          until the page was reloaded. */}
-      <div ref={layoutContainerRef} className="flex min-h-0 flex-1 overflow-clip">
+          until the page was reloaded.
+          A grid of one row: the conversation is the first track,
+          `minmax(0, 1fr)`, and each pane beside it that is open and in the
+          row adds a track of its own width. Opening a pane narrows the
+          conversation's track, so its views lay out again in what is left
+          and nothing of them runs under the pane. A pane shown as a sheet or
+          in full screen is fixed, so it takes no track. */}
+      <div
+        ref={layoutContainerRef}
+        className="grid min-h-0 flex-1 grid-flow-col grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-clip"
+      >
         {/* The rail's positioning layer: a sibling of the scroller, so it never
             adds to the transcript's scrollHeight, and inside the Chat column,
             so it stays beside the conversation when the workspace opens. */}
-        <div className="relative flex min-w-0 flex-1">
+        <div className="relative flex min-h-0 min-w-0">
           <div
             ref={scroll.containerRef}
             role="region"
@@ -288,7 +297,7 @@ export function JobDetail({
             // and the one thing this feature must never do is move a reader
             // who is looking somewhere else.
             tabIndex={0}
-            className="flex min-w-0 flex-1 flex-col overflow-y-auto overscroll-y-none [overflow-anchor:none] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson/40"
+            className="flex min-w-0 flex-1 flex-col overflow-y-auto overscroll-y-none [overflow-anchor:none] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
           >
             {/* The rail is an overlay, so where the column reaches it the
                 text gives back the width it occupies rather than running
@@ -369,7 +378,12 @@ export function JobDetail({
                 steerNow={steerNow}
                 insertGoalCommand={insertGoalCommand}
                 onReload={onReload}
-                todo={{ overview: activityOverview, open: activityVisible, toggle: toggleActivity }}
+                todo={{
+                  overview: activityOverview,
+                  open: activityVisible,
+                  toggle: toggleActivity,
+                  loading: eventsLoading,
+                }}
                 view={showingSubagent ? 'subagent' : tab}
                 commands={commands}
                 run={run}
@@ -379,16 +393,6 @@ export function JobDetail({
               />
             </div>
           </div>
-
-          <JobActivityWindow
-            activity={activity}
-            panels={panels}
-            subagentPane={subagentPane}
-            currentTurn={currentTurn}
-            attemptNo={attemptNo}
-            openSubagent={openSubagent}
-            composerHeight={composerHeight}
-          />
 
           {/* Above the transcript, below its composer and the page header:
               the design's order is body, rail preview, composer, header. */}
@@ -410,6 +414,14 @@ export function JobDetail({
             />
           ) : null}
         </div>
+
+        <JobActivityPane
+          activity={activity}
+          panels={panels}
+          currentTurn={currentTurn}
+          attemptNo={attemptNo}
+          openSubagent={openSubagent}
+        />
 
         <JobSubagentPane
           state={subagentPane}

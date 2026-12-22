@@ -20,8 +20,9 @@ in with: a name is chosen freely at sign-up. The action menu starts on
 _Choose an action…_ with the button disabled, for an application waiting for
 review as for any other account, so nothing is approved or taken away until you
 choose. **Withdrawn** lists the active
-accounts whose access was withdrawn; suspension and deletion withdraw access
-too, and those accounts are under **Suspended** and **Deleted**. **Last
+accounts whose access was withdrawn; suspending and closing an account
+withdraw access too, and those accounts are under **Suspended** and
+**Closed**. **Last
 active** is the latest of the account's last sign-in, the last turn it started
 (a goal's automatic rounds excluded) and the last change the audit log records
 it making, as an administrator or to its own account. A session lasts 30 days
@@ -31,10 +32,25 @@ did since.
 follow the administrator's language (English or Simplified Chinese); most
 other admin pages are English only.
 
-In **People** and **Teams**, an account without a name of its own is
-**Unnamed user**, shown with its email, login name or phone, or with its account
-ID when it has none of them. The audit log names an account it recorded without
-a name the same way, beside its short ID.
+In **People**, an account without a name of its own is **Unnamed user**,
+shown with its email, login name or phone, or with its account ID when it has
+none of them. The audit log names an account it recorded without a name the
+same way, beside its short ID.
+
+Every other admin page, **Teams** included, names an account one way: its
+initial, its name, then its email (or login name or phone), linking to the
+account's page. A card shows its full ID and a Copy button. The card opens when
+the pointer rests on the name, when the name has keyboard focus, and on a click
+or tap on the initial, which is how a touch screen opens it; Escape or a press
+elsewhere closes it. People's rows keep their own columns, with the same
+initial, card and same-name mark. Where an ID is shortened, for an account
+without a name or one that no longer exists, the page keeps its last six
+characters, as `…K8W9YZ`: an account ID begins with the time the account was
+made, so accounts imported together share its start. A mark beside a name says
+that another account the page shows has the same name, compared as a review
+compares names, and the card names that account. An application waiting for
+review is compared with every account; any other account only with those the
+page has read, so no page reads every account.
 
 ## How a request is admitted
 
@@ -62,7 +78,7 @@ and the web app denies access when that field is missing.
 | --- | --- |
 | No session, or a revoked or expired one | 401; the web app returns to sign-in |
 | Signed in without `agent.use` | 403; the web app shows the waiting list |
-| Account unknown, unverified, suspended or deleted | `subject_unavailable`: sign-in is refused and existing sessions get a denial |
+| Account unknown, unverified, suspended or closed | `subject_unavailable`: sign-in is refused and existing sessions get a denial |
 | The account store cannot be read | 503; the web app hides protected content and offers a retry |
 | `AGENT_LOCAL_SESSION_SECRET` or `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` missing, or a retired Gateway variable set | The control plane does not start, and names what to set or remove |
 
@@ -231,7 +247,7 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
   transport is set does not matter: nothing is mailed, so where email sign-up
   is closed for want of one the sign-up page still offers **Continue**.
 - **After that**, the linked account signs in, from any browser, with the
-  refusals a password sign-in gives (suspended, deleted).
+  refusals a password sign-in gives (`account_suspended`, `account_deleted`).
 - **An account that already exists** links in **Account settings**: its owner
   confirms with the password, or a phone code for an account without one, and
   then signs in at the provider. An owner may start five links an hour. A
@@ -242,7 +258,7 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
 - **Unlinking** is allowed while the account keeps another way in: a phone, or
   a password with a login name or verified email. Its owner confirms it as for
   linking, with the password or, for an account without one, a code sent to
-  its phone. It ends the account's other sessions. A deleted account keeps its link, as it keeps its other
+  its phone. It ends the account's other sessions. A closed account keeps its link, as it keeps its other
   identifiers, so Continue answers `account_deleted` until an administrator
   erases the account; erasing frees the provider account to make a new one.
 - **An account that signs in only with the provider** confirms its own changes
@@ -285,7 +301,13 @@ contract: set `IDENTITY_ISSUER`, `IDENTITY_JWT_PRIVATE_KEY` and
 
 A link is stored as the issuer and the subject together, so changing the
 issuer setting orphans every link: their owners sign in another way and link
-again. The sign-in history records these sign-ins with the method `provider`
+again. The review of an Issuer change says how many accounts it unlinks, how
+many of them are administrators and whether you are one, and how many sign in
+only with the provider and so cannot sign in to link again. **Apply changes**
+waits for that count; if the count fails, the review says so and the change can
+still be applied. Clearing the issuer
+unlinks nothing: provider sign-in is off until it is set, and links made at the
+same issuer match again. The sign-in history records these sign-ins with the method `provider`
 and the identifier `provider:<subject>`.
 
 ## Identity and admission
@@ -336,7 +358,7 @@ a row has no access.
 | Verified, rejected or revoked | Yes, sees the reason and may apply again | No | No |
 | Approved and marked administrator | Yes | Yes | Yes |
 | Suspended | No; every session is revoked | No | No |
-| Deleted | No; signed out everywhere, links ended | No | No |
+| Closed (stored as `deleted`) | No; signed out everywhere, links ended | No | No |
 
 With the `domains` policy, an account whose proven email domain is on the
 list (exactly, or under a `*.` entry) is approved, audited as
@@ -431,7 +453,8 @@ checked again in that transaction (`actor_not_admin`).
 - A session value is `cals1.` plus 256 random bits, and the database keeps
   only its HMAC, keyed from `AGENT_LOCAL_SESSION_SECRET`. A session lasts 30
   days by default (`accounts.session_ttl_days`), is never extended, and ends
-  at sign-out, a password change or reset, suspension or deletion.
+  at sign-out, a password change or reset, suspension, or the account's
+  closing.
 - Opening a session locks the account row before checking the password, so a
   concurrent reset or suspension always wins.
 - No recipient address, link or code is ever logged.
@@ -481,8 +504,9 @@ repeating a password or token.
 | `GET`/`POST /v1/waitlist` | A verified account's application. Submitting again while pending changes nothing |
 | `GET /v1/admin/accounts` | Search (`q`) and filter (`status`, `account_status`, `team`, `sort`), with counts per state and per pair of states (`admission:revoked,status:active`). Each account has its teams and `last_active_at`; an application waiting for review also has `same_name`, the number of other accounts with its name and the first three of them |
 | `GET /v1/admin/accounts/{id}` | One account as the list shows it, for its page; 404 `not_found` for an id no account has |
-| `PATCH /v1/admin/accounts/{id}` | `approve`, `reject`, `revoke`, `suspend`, `restore`, `grant_admin`, `revoke_admin`, `delete` or `resume`, at `expected_version`. Approval and rejection are mailed |
-| `PATCH /v1/admin/accounts/{id}/notes`, `GET /{id}/login-events`, `POST /{id}/erase`, `GET /{id}/teams`, `POST /{id}/teams/{team}/transfer` | The note (never shown to the account) and the suspension message (shown at sign-in), sign-in history, erasure, and the teams a deleted account owns |
+| `PATCH /v1/admin/accounts/{id}` | `approve`, `reject`, `revoke`, `suspend`, `restore`, `grant_admin`, `revoke_admin`, `delete` (**Close account** in the console) or `resume` (**Reopen account**), at `expected_version`. Approval and rejection are mailed |
+| `PATCH /v1/admin/accounts/{id}/notes`, `GET /{id}/login-events`, `POST /{id}/erase`, `GET /{id}/teams`, `POST /{id}/teams/{team}/transfer` | The note (never shown to the account) and the suspension message (shown at sign-in), sign-in history, erasure, and the teams a closed account owns |
+| `GET /v1/admin/accounts/{id}/impact`, `GET /v1/admin/accounts/provider-links?issuer=` | What withdrawing access, suspending, closing or erasing the account would reach, counted now ([below](#what-an-action-reaches)); the accounts linked at an issuer, which the review of an Issuer change counts. Both only read |
 | `GET /v1/admin/accounts/{id}/credentials` | [What the account has connected](#what-an-account-has-connected), read-only and without any secret; 404 `not_found` for an id no account has |
 | `GET`/`POST /v1/admin/accounts/signup-domains`, `DELETE /v1/admin/accounts/signup-domains/{domain}`, `DELETE /v1/admin/accounts/login-events` | The signup domain list; purging sign-in events |
 | `/v1/admin/account-mail` | [Mail to accounts](#mail-to-accounts): `POST /preview`, `POST /test`, create, list, detail and cancel |
@@ -513,27 +537,35 @@ reset would not take away. Each code is bound to the change it confirms
 | Email | A link goes to the new address, which replaces the old one only when followed. The old address is told and its reset links stop working. Whether an address is taken is answered only after the proof |
 | Phone | Bind a number to an account that has none, with the code sent to it and the proof (the number has no code for that yet). Remove it with the proof while another way in remains, which ends the other sessions; a number is never replaced, so another is bound after removing it |
 | Sign-in provider | Link with the proof and a sign-in at the provider; unlink with the proof while another way in remains, which ends the other sessions |
-| Delete | Type the account's identifier and give the proof. An administrator cannot delete their own account. The account is soft-deleted (below) |
+| Delete | Type the account's identifier and give the proof. An administrator cannot delete their own account. The account is closed, as an administrator closes one (below) |
 | Language | Kept with the account; the latest choice wins, including one made in this browser while signed out. One account's choice never moves to another account in the same browser |
 
-## Deleting and erasing
+## Closing and erasing
 
-Deleting an account, by its owner or an administrator, marks it `deleted`. The
-same transaction revokes every session, takes the account off every browser,
-ends open links and phone codes, turns approval into revocation, writes an
-audit row, and opens a termination record that stops its work
+An administrator closes an account with **Close account**, the API's `delete`
+action, and its owner by deleting it from Account settings. Either marks it
+`deleted`, the state People shows as **Closed**. The same transaction revokes
+every session, takes the account off every browser, ends open links and phone
+codes, turns approval into revocation, writes an audit row, and opens a
+termination record that stops its work
 ([below](#stopping-an-accounts-work)). Its data stays. Once that cleanup is
-acknowledged, an administrator may resume the account: it can sign in again,
-without Agent access.
+acknowledged, an administrator may reopen the account with **Reopen account**,
+the API's `resume`: it can sign in again, without Agent access. The audit log
+words these rows, older ones included, as closing and reopening; their stored
+actions stay `delete` and `resume`. An erased account keeps the `deleted` state,
+so the audit log reads its `erased_at` to tell the two apart: beside the name of
+an account closed after a row was written it says _since closed_, and beside one
+erased since, _since erased_.
 
 An administrator may then erase it by typing its account id, shown in the
 dialog, before the red **Erase account** button enables; the erased data cannot
 be recovered. Erasure is
-refused with `erase_blocked` until the account is deleted, its termination
+refused with `erase_blocked` until the account is closed, its termination
 acknowledged, none of its turns queued, running or resident, and every sandbox
 it owns deleted. It is also refused with `host_cleanup_pending`, naming the
 runs and hosts, while a host still has to clean up one of the account's
-environment runs; an offline host does so when it reconnects.
+environment runs, or one of its environment actions is still running; an
+offline host does so when it reconnects.
 
 Teams are settled first. A team the account owns alone is deleted. A team
 other members still use refuses erasure (`team_transfer_required`) until an
@@ -547,11 +579,46 @@ owner's row; a row of another owner that refers to the account's data blocks
 it. Identifiers, password, sessions, tokens, codes, sign-in events and mail
 recipients go too. The admin audit trail keeps every row about the account.
 The account row stays as an erased tombstone that every gate denies and that
-can never be resumed. The erasure's own audit row lists what was removed and
+can never be reopened. The erasure's own audit row lists what was removed and
 the sandbox deletion archives left in the bucket, which follow the bucket's
 retention policy. Ids in columns that name a person without owning a row
 (team owners and creators, team audit actors and targets, invitation creators,
 join-request deciders) stay, and resolve to nobody.
+
+### What an action reaches
+
+Under the action menu, **Compare Withdraw access, Suspend, Close and Erase**
+opens this table:
+
+| | Withdraw access | Suspend | Close | Erase |
+|---|---|---|---|---|
+| Can sign in | Yes, to see the decision and apply again | No; shown the suspension message | No; signed out and taken off every browser | No, never again |
+| Agent access | Withdrawn, administrator too | Withdrawn, administrator too | Withdrawn, administrator too | None; the account is gone |
+| Running work | Stopped | Stopped | Stopped | Must have stopped first |
+| Data kept | Yes | Yes | Yes | No; only the audit log and sandbox archives stay |
+| Undone by | Approve access again | Restore account, then approve access | Reopen account, then approve access | Nothing: it cannot be undone |
+
+The confirmation of **Withdraw access**, **Suspend account** and **Close
+account** reads `GET /v1/admin/accounts/{id}/impact` each time it opens and
+lists what the action stops, counted then: running and queued turns, sandboxes
+whose agents and terminals it closes (their files stay), environment tests,
+prebuilds and actions, waiting messages, active goals, the sessions that
+suspending or closing signs out, and the teams the account owns alone and with
+other members. A count of zero is said in words, such as _No running turns_. The
+confirm button waits for each count; if the count fails, the confirmation says
+so and the action can still be confirmed.
+
+**Erase account** lists what erasure still waits for, marked: turns not yet
+stopped, a termination pass not yet finished, sandboxes not deleted,
+environment runs waiting for their host to clean up, environment actions still
+running, and teams other members use. It also lists what erasure settles: the
+teams the account owns alone, which are deleted, the team environments it made,
+which stay with their teams, and the sandbox archives that stay in the bucket.
+The counts are read again after a team is handed over or an erasure is refused,
+and every 5 seconds while the account's work is still being stopped (turns,
+the termination pass, running sandboxes, host cleanup or environment actions),
+until nothing of it is left or the panel closes. Both reads write nothing, and
+each action checks again when it applies.
 
 ## Mail to accounts
 
@@ -570,11 +637,11 @@ One process at a time sends a message, under a claim another process may take
 over once it is 15 minutes old. Each recipient's outcome is recorded as soon as
 their message is handed over, so a stopped sender resends nothing; at most the
 one message in flight when the claim changed hands can arrive twice. Accounts
-deleted since are skipped.
+closed since are skipped.
 
 ## Stopping an account's work
 
-Revoking, suspending or deleting an account opens a termination record
+Revoking, suspending or closing an account opens a termination record
 (`agent_local_access_terminations`) for the new version in the same
 transaction. From that commit, every new owner request, claim, goal round,
 waiting message, residency establishment and residency heartbeat is refused,
@@ -635,7 +702,7 @@ client secret or program key, such as one without authentication or one whose
 OAuth sign-in was never completed. A Fork's copied turns ran on nothing and are
 not counted as use. Environment variables and Secrets are not on the list.
 
-Withdrawing access, suspending and deleting the account change none of these.
+Withdrawing access, suspending and closing the account change none of these.
 They stop the account's work ([above](#stopping-an-accounts-work)), and since
 only a running turn or the owner's own request uses a credential, none is used
 after that. Each stays stored until the account is erased, which removes it

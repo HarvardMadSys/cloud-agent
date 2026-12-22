@@ -22,7 +22,7 @@ import { useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 
-const LINK = 'ui-focus-ring rounded-sm text-accent hover:underline';
+const LINK = 'ui-focus-ring rounded-sm ui-link';
 
 function AboutPanel({
   onClose,

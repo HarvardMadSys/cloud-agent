@@ -87,6 +87,7 @@ async def test_each_key_names_when_it_was_added_and_who_added_it(compute_api):
         "actor_account_id": None,
         "actor_label": None,
         "actor_deleted": False,
+        "actor_erased": False,
     }
 
     made = (await client.post(f"{KEYS}/ssh-key", headers=ADMIN, json={"name": "Nodes"})).json()[

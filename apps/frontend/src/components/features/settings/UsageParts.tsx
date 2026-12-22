@@ -10,6 +10,7 @@ import { APIError } from '@/lib/utils/errors';
 import { USAGE_RANGE_PRESETS, type UsageRange, type UsageRangePreset } from '@/lib/api/ownerUsage';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { Select } from '@/components/ui/Select';
+import { ErrorIcon } from '@/components/ui/ErrorText';
 import { rangeSpan } from './usagePresent';
 
 const RANGE_LABEL: Record<UsageRangePreset, TranslationKey> = {
@@ -110,7 +111,10 @@ export function LoadError({ error, onRetry }: { error: TranslationKey; onRetry: 
       role="alert"
       className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400"
     >
-      <span className="min-w-0 break-words">{t(error)}</span>
+      <span className="min-w-0 break-words">
+        <ErrorIcon className="mr-1.5 align-[-0.15em]" />
+        {t(error)}
+      </span>
       <button type="button" onClick={onRetry} className="ui-button ui-focus-ring min-h-11 shrink-0">
         {t('settings.usage.retry')}
       </button>

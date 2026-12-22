@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import SecretStr
 
+from cloud_agent.application.compute_clock import moment as _moment, now as _now
 from cloud_agent.application.compute_creation_progress import booting_message
 from cloud_agent.application.compute_diagnostic_values import (
     cloudlab_observation_diagnostics,
@@ -78,10 +79,6 @@ def _create_unconfirmed(diagnostics: dict[str, str | int | bool] | None = None) 
     )
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
 def _provider_observation_is_fresh(observation: ResourceObservation) -> bool:
     """Reject stale provider snapshots before using them to authorize bootstrap."""
     observed_at = observation.observed_at
@@ -89,12 +86,6 @@ def _provider_observation_is_fresh(observation: ResourceObservation) -> bool:
         return False
     age = (_now() - observed_at.astimezone(UTC)).total_seconds()
     return -30 <= age <= 300
-
-
-def _moment(value: Any) -> datetime | None:
-    if value is None:
-        return None
-    return value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
 
 
 def registers_host_keys(allocation: dict[str, Any]) -> bool:

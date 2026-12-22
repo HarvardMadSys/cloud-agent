@@ -61,6 +61,9 @@ card links to the page where an administrator acts on it:
   last 7 days, with the Usage page's "Not final" note while counts can still
   change, linked to Usage for the same week. Each account is named as Users
   names it and opens Users at that account.
+- **Security checklist**: the checks below, each **Passed**, **Warning** or
+  **Failed**, with a line saying what it found and a link to the place that
+  fixes it. Passed checks stay listed.
 - **Sensitive actions**: the six latest taken by an administrator or with
   break-glass access, each linked to the Audit log filtered to its account or
   target. The actions are listed once, as `SENSITIVE_ACTIONS` in
@@ -78,6 +81,26 @@ owner's own usage is summed, so a week with more turns than one Usage read
 takes is counted rather than refused. Each card loads on its own, so a card
 whose read fails shows the error and **Retry** while the others still show
 their numbers.
+
+### The security checklist
+
+`GET /admin/agent/overview/security-checks` returns each check's id, status and
+the facts it is worded from. The checks and when each fails are listed once, in
+`cloud_agent/api/admin_security_checks.py`:
+
+| Check | Fails or warns when | Link |
+|---|---|---|
+| **Public sign-up** | Failed while sign-up is on and new accounts can use agents without an administrator: the `domains` approval policy with an empty domain list, or a sign-in provider set to approve the accounts it creates. A warning while sign-up is on and new accounts wait, or only listed domains are approved. | The sign-up, approval or provider setting; both of the last two when both apply |
+| **Captcha** | Failed while sign-up is on and no Turnstile secret key is saved. | The Turnstile secret key, or the site key when only that is empty |
+| **Alert webhook** | A warning while no alert webhook is set: queue and server alerts reach only the logs. | **Settings → Operations → Alerts** |
+| **Status page** | A warning while no status page URL is set. | **Settings → General → Navigation links** |
+| **Shared admin token** | A warning when `ADMIN_TOKEN` wrote an audit entry in the last 7 days. Those entries name no person. | The Audit log filtered to `admin-token` |
+| **Credential length** | Failed when the control plane reports a credential shorter than 32 bytes at startup (`agent_weak_credential`); today that is `ADMIN_TOKEN` only. | The environment's [own secrets](../../ENVIRONMENT.md#own-secrets) |
+
+The response never holds a secret. For a secret setting it says only whether
+it is set; for a short credential, only its name. Required setup that is
+missing, such as the sandbox manager credential, is not repeated here: the
+setup notice above every admin page names it.
 
 ## Admin Settings
 
@@ -841,9 +864,11 @@ totals show. The pages say so where the numbers appear.
 shows:
 
 - **Account status.** A ranked user whose account can no longer run agents
-  carries the status People shows for it: Suspended, Deleted, Access withdrawn,
-  Waiting for review or Declined (the response's `accounts`). The person icon on
-  the row opens the account in People.
+  carries the status People shows for it: Suspended, Closed, Access withdrawn,
+  Waiting for review or Declined (the response's `accounts`). A user is named
+  as every admin page names an account ([Local accounts](local-accounts.md)).
+  The name opens the account's page, and the rest of the row narrows the page
+  to that user.
 - **Estimated cost.** What the model relay recorded for provided models: each
   request's tokens at the model's listed prices then, added up over the whole
   UTC days the window touches and narrowed by the user and model filters (the
@@ -924,8 +949,12 @@ its target (`target_type`, `target_id`) and the user it affected
   `user` or `anonymous`. The page shows `admin` and `break_glass` unless asked
   for everything (`actors=all`), one account's history included; break-glass
   access is always shown, in red.
-- **Names** are kept as they were when the row was written, with a short id
-  beside them. Erasing an account deletes no audit row.
+- **Names** are kept as they were when the row was written. The page names
+  the acting and the affected account as every admin page names an account
+  ([Local accounts](local-accounts.md)), from the account as it is now; one
+  that no longer exists keeps its recorded name and the end of its id. A
+  sentence keeps the recorded name with the end of the id. Erasing an account
+  deletes no audit row.
 - **Outcome** is `applied`, `refused`, `failed`, `replayed`, or `requested` for
   work that runs later. A requested sandbox deletion or compute operation
   carries its final result; the worker's steps are in the sandbox's trajectory.
@@ -975,7 +1004,7 @@ administrators see every team, read-only, under **Admin → Users → Teams**:
 
 Only a team's owner can appoint or remove its admins, transfer it or delete it.
 An active team whose owner cannot use Agent is flagged by the owner in the list
-and at the top of its page, with the reason: **Suspended**, **Deleted**,
+and at the top of its page, with the reason: **Suspended**, **Closed**,
 **Access withdrawn**, or **No Agent access** for an application not approved
 or an identity not verified (`owner_standing`). The page also says when no team
 admin can use Agent, and gives the reason of each active member who cannot in
@@ -984,9 +1013,9 @@ place of **Member** (`standing`).
 **Show in People** opens a team's members in **Admin → Users → People**. Names,
 emails and whether each account may use Agent are read on each request and
 never stored. These pages change nothing, so they leave no audit record. An
-administrator hands a deleted owner's team to a member from the owner's account
+administrator hands a closed owner's team to a member from the owner's account
 in People, before erasing it
-([Deleting and erasing](local-accounts.md#deleting-and-erasing)); a team whose
+([Closing and erasing](local-accounts.md#closing-and-erasing)); a team whose
 owner is suspended or lost access cannot yet be moved.
 
 ## MCP servers

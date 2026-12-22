@@ -1,5 +1,6 @@
 import type { Config } from 'tailwindcss';
 import colors from 'tailwindcss/colors';
+import { ERROR_SCALE } from './src/styles/errorPalette';
 
 export default {
   content: ['./src/**/*.{ts,tsx}'],
@@ -12,6 +13,10 @@ export default {
         // second grey beside them. Mapping `gray` onto zinc makes them one
         // palette without touching the components that use either.
         gray: colors.zinc,
+        // `red-*` marks an error, a destructive action or a deletion. Tailwind's
+        // red was nearly the brand's crimson, so `red` is the error scale, a
+        // vermilion, and the components that use it keep their classes.
+        red: ERROR_SCALE,
         crimson: {
           DEFAULT: '#A51C30',
           dark: '#8B1729',

@@ -735,7 +735,7 @@ describe('TaskComposer source-control onboarding', () => {
 
     render(<TaskComposer />);
 
-    expect(await screen.findByText('Runs in an isolated sandbox.')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'What should the agent do?' })).toBeVisible();
     expect(listAgentConversations).not.toHaveBeenCalled();
   });
 

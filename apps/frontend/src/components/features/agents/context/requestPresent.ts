@@ -16,6 +16,7 @@ import type {
   RequestCompositionApi,
 } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import { PALETTE } from './dashboard/palette';
 
 /** Display order of the categories, from what the CLI adds to the conversation. */
 const CATEGORY_KEYS = [
@@ -38,24 +39,25 @@ const CATEGORY_KEYS = [
   'other',
 ] as const;
 
+/** Bar and dot colours: the dashboard's for the categories it has, others for the CLI's own. */
 export const CATEGORY_COLOR: Record<string, string> = {
-  system_prompt: 'bg-pink-500/70',
-  tool_definitions: 'bg-indigo-500/70',
-  mcp_tools: 'bg-fuchsia-500/70',
-  instructions: 'bg-teal-500/70',
-  skills: 'bg-cyan-500/70',
-  agents: 'bg-lime-600/70',
-  injected: 'bg-yellow-500/70',
-  compaction_summary: 'bg-rose-400/70',
-  turn_prompts: 'bg-sky-700/70',
-  platform_context: 'bg-stone-500/70',
-  user_messages: 'bg-sky-500/70',
-  assistant: 'bg-emerald-500/70',
-  reasoning: 'bg-violet-500/70',
-  tool_calls: 'bg-amber-500/70',
-  tool_results: 'bg-orange-600/70',
-  messages: 'bg-blue-500/70',
-  other: 'bg-muted/60',
+  system_prompt: PALETTE.system_prompt.bg,
+  tool_definitions: PALETTE.tool_schemas.bg,
+  mcp_tools: 'bg-yellow-400 dark:bg-yellow-600',
+  instructions: 'bg-stone-600 dark:bg-stone-300',
+  skills: PALETTE.skill.bg,
+  agents: 'bg-emerald-300 dark:bg-emerald-600',
+  injected: PALETTE.inject.bg,
+  compaction_summary: PALETTE.summary.bg,
+  turn_prompts: 'bg-green-800 dark:bg-green-400',
+  platform_context: 'bg-pink-700 dark:bg-pink-200',
+  user_messages: PALETTE.user.bg,
+  assistant: PALETTE.assistant.bg,
+  reasoning: PALETTE.reasoning.bg,
+  tool_calls: PALETTE.tool_calls.bg,
+  tool_results: PALETTE.tool_results.bg,
+  messages: 'bg-slate-600 dark:bg-slate-300',
+  other: PALETTE.other.bg,
 };
 
 export function categoryLabel(key: string): TranslationKey {

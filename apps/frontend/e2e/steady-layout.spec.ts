@@ -171,10 +171,7 @@ test.afterEach(async ({ request }) => {
 test.describe('in a 1046x685 window', () => {
   test.use({ viewport: { width: 1046, height: 685 } });
 
-  test('the composer keeps its place when the task line under it fills', async ({
-    page,
-    request,
-  }) => {
+  test('the composer keeps its place when the task line on it fills', async ({ page, request }) => {
     // Running, with no start on its row and no tool call yet: nothing to say.
     await configure(request, {
       jobs: { source: RUNNING },
@@ -195,7 +192,7 @@ test.describe('in a 1046x685 window', () => {
     });
     // A running turn's tool calls are counted once a window.
     await page.clock.runFor(16_000);
-    await expect(totals).toHaveText('Task 1 tool call');
+    await expect(totals).toHaveText('1 tool call');
     const after = await box(composer(page));
     expect(after.y).toBeCloseTo(before.y, 0);
     expect(after.height).toBeCloseTo(before.height, 0);
@@ -219,7 +216,7 @@ test.describe('in a 1046x685 window', () => {
     for (const seconds of [1, 2]) {
       await page.clock.runFor(1000);
       await expect(recorded).toHaveText(`3m 2${seconds}s`);
-      await expect(totals).toHaveText(`Task 3m 2${seconds}s · 2 tool calls`);
+      await expect(totals).toHaveText(`Elapsed 3m 2${seconds}s · 2 tool calls`);
     }
 
     await page
@@ -227,7 +224,7 @@ test.describe('in a 1046x685 window', () => {
       .getByRole('button', { name: 'chat' })
       .click();
     await page.clock.runFor(2000);
-    await expect(totals).toHaveText('Task 3m 24s · 2 tool calls');
+    await expect(totals).toHaveText('Elapsed 3m 24s · 2 tool calls');
   });
 
   test('Back to bottom covers no row’s Show tool call or View execution', async ({

@@ -1,5 +1,6 @@
 // What opens under an Audit log row: the record itself. The dotted action, who
-// acted and from where, what was acted on with links to their whole history,
+// acted (an account by its name, with its full id in its card) and from where,
+// what was acted on with links to their whole history,
 // and the details: a change as its fields before and after, with the raw JSON
 // one click away, or the JSON itself when the row recorded no change.
 
@@ -7,7 +8,9 @@ import Link from 'next/link';
 
 import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
 
+import { AccountName } from '../accountNames';
 import { TimeWithUtc } from '../shared';
+import { AuditActor } from './AuditActor';
 import { auditChanges, changeField, changeValue, type AuditChange } from './changes';
 import { actorHistory, NO_FILTERS, queryFromAuditFilters, type AuditFilters } from './filters';
 
@@ -18,6 +21,8 @@ const PRE =
 
 /** Actors the list shows without Include automation. */
 const PEOPLE = new Set(['admin', 'break_glass']);
+/** Actors that are an account, named as every admin page names one. */
+const ACCOUNTS = new Set(['admin', 'user']);
 
 function historyOf(filters: Partial<AuditFilters>): string {
   return `/admin/audit?${queryFromAuditFilters({ ...NO_FILTERS, ...filters })}`;
@@ -42,7 +47,11 @@ export function AuditRowDetails({
       </dd>
       <dt>By</dt>
       <dd className={VALUE}>
-        <span className="font-mono">{entry.actor_id}</span>
+        {ACCOUNTS.has(entry.actor_type) && entry.actor_account_id ? (
+          <AuditActor actor={entry} currentUserId={null} />
+        ) : (
+          <span className="font-mono">{entry.actor_id}</span>
+        )}
         {entry.actor_id && (
           <>
             {' · '}
@@ -61,8 +70,12 @@ export function AuditRowDetails({
         <>
           <dt>User</dt>
           <dd className={VALUE}>
-            <span className="font-mono">{subject}</span>
-            {entry.subject_label && ` · ${entry.subject_label}`}
+            <AccountName
+              id={subject}
+              recorded={entry.subject_label}
+              deleted={entry.subject_deleted}
+              erased={entry.subject_erased}
+            />
             {' · '}
             <Link href={historyOf({ user: subject })} className="underline">
               Show only this account

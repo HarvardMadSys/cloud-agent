@@ -126,7 +126,7 @@ export function NewModelsSection({
         </h3>
         <Link
           href={NEW_MODELS_HREF}
-          className="min-w-0 truncate rounded text-[12px] leading-4 text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 [@media(pointer:coarse)]:py-2"
+          className="min-w-0 truncate rounded text-[12px] leading-4 ui-link focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus [@media(pointer:coarse)]:py-2"
         >
           {t('connections.kept.settings')}
         </Link>

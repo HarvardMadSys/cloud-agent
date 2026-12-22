@@ -7,6 +7,7 @@ import type { ModelStatus } from '@/lib/api/modelConnections';
 import { isModelId, withModel } from './modelConnectionChanges';
 import { ModelSuggestions } from './ModelSuggestions';
 import type { Suggestions } from './useModelSuggestions';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 const inputClass = 'ui-input block min-h-11 w-full min-w-0 rounded-lg font-mono text-sm';
 
@@ -178,9 +179,9 @@ export function ModelIdsField({
         </button>
       </div>
       {problem ? (
-        <p id={`${id}-problem`} className="mt-1 text-xs leading-5 text-status-error">
+        <ErrorText id={`${id}-problem`} className="mt-1 text-xs leading-5">
           {t('connections.invalid.model')}
-        </p>
+        </ErrorText>
       ) : null}
       <p id={`${id}-hint`} className="mt-1 text-xs leading-5 text-muted">
         {t('connections.modelsHint', { max })}

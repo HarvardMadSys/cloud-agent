@@ -5,6 +5,7 @@ import { useState } from 'react';
 
 import { useDocumentTitle } from '@/components/DocumentTitle';
 import ApplicationSettings from '../(agents)/admin/settings/ApplicationSettings';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 export default function SetupPage() {
   useDocumentTitle({ key: 'pageTitle.setup' });
@@ -75,9 +76,9 @@ export default function SetupPage() {
             Unlock setup
           </button>
           {denied && (
-            <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">
+            <ErrorText role="alert" className="mt-3 text-sm">
               The recovery token was not accepted.
-            </p>
+            </ErrorText>
           )}
         </form>
       )}

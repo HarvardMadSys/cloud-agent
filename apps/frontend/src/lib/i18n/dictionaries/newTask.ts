@@ -6,6 +6,7 @@
 
 export const newTaskEn = {
   'composer.heading': 'What should the agent do?',
+  // Under the heading for a returning reader; a first visit's line says more.
   'composer.subheading': 'Runs in an isolated sandbox.',
   'composer.subheadingFirstVisit':
     'Describe a task. The agent works on a copy of your repository in an isolated sandbox, and opens a pull request when you ask.',

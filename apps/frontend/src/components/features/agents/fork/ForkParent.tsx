@@ -33,7 +33,7 @@ export function ForkParentLink({ className = '' }: { className?: string }) {
   return (
     <Link
       href={`/${encodeURIComponent(parent.anchorJobId)}`}
-      className={`ui-focus-ring rounded-sm text-accent underline-offset-2 hover:underline ${className}`}
+      className={`ui-focus-ring rounded-sm ui-link ${className}`}
     >
       {t('fork.openParent')}
     </Link>
@@ -116,7 +116,7 @@ export function TrajectoryForkDivider({ inherited }: { inherited: InheritedSteps
         <button
           type="button"
           onClick={inherited.retry}
-          className="ui-focus-ring rounded-sm text-accent underline-offset-2 hover:underline"
+          className="ui-focus-ring rounded-sm ui-link"
         >
           {t('fork.retry')}
         </button>

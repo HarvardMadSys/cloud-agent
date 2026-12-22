@@ -10,6 +10,7 @@ import { filesError } from '../readFailures';
 import type { AgentDiffFile } from '../types';
 import { diffDisplay } from './diffDisplay';
 import { FileView, PaneMessage, type MarkdownView } from './WorkspaceFileView';
+import { ErrorText, StatusLine } from '@/components/ui/ErrorText';
 
 // A changed file as the workspace holds it now, shown the way the Files tab
 // shows it: a document, code or a picture, rather than the lines a diff adds
@@ -85,9 +86,9 @@ function PreviewMessage({
     return (
       <PaneMessage>
         <span className="flex flex-col items-center gap-3">
-          <span role="alert" className="text-red-600 dark:text-red-400">
+          <ErrorText as="span" role="alert">
             {read.error}
-          </span>
+          </ErrorText>
           <button
             type="button"
             onClick={onRetry}
@@ -169,12 +170,9 @@ export function ChangedFilePreview({
       className={`ui-focus-ring overflow-auto bg-surface -outline-offset-2 ${height}`}
     >
       {notice ? (
-        <p
-          role={notice.error ? 'alert' : 'status'}
-          className={`px-4 py-1 text-[12px] ${notice.error ? 'text-red-600 dark:text-red-400' : 'text-muted'}`}
-        >
+        <StatusLine error={notice.error} className="px-4 py-1 text-[12px]">
           {notice.text}
-        </p>
+        </StatusLine>
       ) : null}
       {shown ? (
         <FileView

@@ -3,7 +3,7 @@
 // inside it.
 //
 // The conversation's elapsed time is these durations summed. Chat's totals
-// under the composer and the trajectory's time breakdown both write it with
+// on the composer and the trajectory's time breakdown both write it with
 // `attemptTotal` from one read (see `conversationMetrics`), so the two never
 // disagree; a turn's footer shows its own attempt's part of it. Context's
 // Timing Stats shows the same sum in the centre of its ring, and divides each
@@ -32,6 +32,8 @@ export interface AttemptTiming {
   otherMs: number | null;
   approximate: boolean;
 }
+
+type TimingField = 'durationMs' | 'toolsMs' | 'otherMs';
 
 function measured(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
@@ -153,24 +155,27 @@ function attemptTimings(
 
 /**
  * One column of the attempts' timing summed, as the trajectory's time breakdown
- * writes it: "≥ " when some attempt has no value (a running one, or one whose
- * timing could not be read) or when the attempts are `partial` (they leave out
- * turns the page has not loaded), "≈ " when a tool window came from message
- * timing, and a dash when none has a value.
+ * writes it, and a dash when none has a value. `leavesOutRuns` says whether the
+ * sum is short of the whole.
  */
-export function attemptTotal(
-  attempts: AttemptTiming[],
-  field: 'durationMs' | 'toolsMs' | 'otherMs',
-  partial = false,
-): string {
+export function attemptTotal(attempts: AttemptTiming[], field: TimingField): string {
   const values = attempts.flatMap((attempt) => (attempt[field] === null ? [] : [attempt[field]]));
   if (values.length === 0 || (field === 'otherMs' && values.length !== attempts.length)) return '—';
-  const duration = formatDuration(values.reduce((sum, value) => sum + value, 0));
-  const approximate =
-    field !== 'durationMs' &&
-    attempts.some((attempt) => attempt[field] !== null && attempt.approximate);
-  const floor = partial || values.length !== attempts.length;
-  return `${floor ? '≥ ' : ''}${approximate ? '≈ ' : ''}${duration}`;
+  return formatDuration(values.reduce((sum, value) => sum + value, 0)) ?? '—';
+}
+
+/**
+ * Whether a column's sum leaves something out: some attempt has no value (a
+ * running one, or one whose timing could not be read), or the attempts are
+ * `partial` (they leave out turns the page has not loaded). The number's
+ * tooltip then says so.
+ */
+export function leavesOutRuns(
+  attempts: AttemptTiming[],
+  field: TimingField,
+  partial: boolean,
+): boolean {
+  return partial || attempts.some((attempt) => attempt[field] === null);
 }
 
 /**

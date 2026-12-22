@@ -24,7 +24,7 @@ export const accountAdminEn = {
   'adminAccounts.state.any': 'Any state',
   'adminAccounts.state.active': 'Active',
   'adminAccounts.state.suspended': 'Suspended',
-  'adminAccounts.state.deleted': 'Deleted',
+  'adminAccounts.state.deleted': 'Closed',
   'adminAccounts.sort.created': 'Newest first',
   'adminAccounts.sort.lastLogin': 'Recently signed in',
   'adminAccounts.search': 'Search accounts',
@@ -46,6 +46,17 @@ export const accountAdminEn = {
   'adminAccounts.waitingSince': 'Waiting since {date}',
   'adminAccounts.sameName': '{count} other accounts already have the name “{name}”:',
   'adminAccounts.sameNameSearch': 'Search People for “{name}”',
+  'adminAccounts.identity.sameName': 'Same name as another account',
+  'adminAccounts.identity.sameNameAs': 'Same name as:',
+  'adminAccounts.identity.sameNameMore': 'and {count} more',
+  'adminAccounts.identity.about': 'About {label}',
+  'adminAccounts.identity.copy': 'Copy',
+  'adminAccounts.identity.copyId': 'Copy the account ID',
+  'adminAccounts.identity.copied': 'Copied',
+  'adminAccounts.identity.copiedId': 'Account ID copied',
+  'adminAccounts.identity.copyFailed': 'Could not copy. Select the ID and copy it.',
+  'adminAccounts.identity.none': 'No account has this ID now.',
+  'adminAccounts.identity.erased': 'Erased',
   'adminAccounts.viewsLabel': 'Views',
   'adminAccounts.clearFilters': 'Clear filters',
   'adminAccounts.density': 'Density',
@@ -63,7 +74,7 @@ export const accountAdminEn = {
   'adminAccounts.count.approved': 'Approved',
   'adminAccounts.count.withdrawn': 'Withdrawn',
   'adminAccounts.count.suspended': 'Suspended',
-  'adminAccounts.count.deleted': 'Deleted',
+  'adminAccounts.count.deleted': 'Closed',
   'adminAccounts.dismiss': 'Dismiss',
   'adminAccounts.column.user': 'User',
   'adminAccounts.column.access': 'Access',
@@ -83,7 +94,6 @@ export const accountAdminEn = {
   'adminAccounts.fact.accountId': 'Account ID',
   'adminAccounts.fact.teams': 'Teams',
   'adminAccounts.fact.reviewed': 'Reviewed',
-  'adminAccounts.fact.reviewedBy': '{actor}, {date}',
   'adminAccounts.fact.purpose': 'Application purpose',
   'adminAccounts.fact.reason': 'Review reason',
   'adminAccounts.never': 'Never',
@@ -101,8 +111,8 @@ export const accountAdminEn = {
   'adminAccounts.action.restore': 'Restore account',
   'adminAccounts.action.grantAdmin': 'Grant administrator',
   'adminAccounts.action.revokeAdmin': 'Remove administrator',
-  'adminAccounts.action.delete': 'Delete account',
-  'adminAccounts.action.resume': 'Resume deleted account',
+  'adminAccounts.action.delete': 'Close account',
+  'adminAccounts.action.resume': 'Reopen account',
   'adminAccounts.explain.suspend':
     'Signs this account out, withdraws Agent access, and stops its work. Restoring the account will not restore access automatically.',
   'adminAccounts.explain.revoke':
@@ -112,7 +122,7 @@ export const accountAdminEn = {
   'adminAccounts.explain.grantAdmin':
     'Grants platform administration, including account approvals and infrastructure management.',
   'adminAccounts.explain.delete':
-    'Signs the account out everywhere, takes it off every browser, stops its work and keeps its data. It can be resumed, but Agent access needs a new approval.',
+    'Signs the account out everywhere, takes it off every browser and stops its work. Its data is kept and it can be reopened, but Agent access then needs a new approval. Erasing it after closing deletes its data for good.',
   'adminAccounts.explain.resume':
     'Lets the account sign in again. Agent access stays withdrawn until it is approved again.',
   'adminAccounts.explain.listed':
@@ -132,7 +142,7 @@ export const accountAdminEn = {
 
   'adminAccounts.erase.title': 'Erase permanently',
   'adminAccounts.erase.explain':
-    'Removes the account’s identity and all its Agent data. Only once its work has stopped, its sandboxes are deleted, every host has cleaned up its environment runs, and each team other members use has a new owner. This cannot be undone, and it cannot be resumed after.',
+    'Removes the account’s identity and all its Agent data. Only once its work has stopped, its sandboxes are deleted, every host has cleaned up its environment runs, and each team other members use has a new owner. This cannot be undone, and the account cannot be reopened after.',
   'adminAccounts.erase.confirm': 'Type the account id to confirm',
   'adminAccounts.erase.button': 'Erase account',
   'adminAccounts.erase.unrecoverable': 'The erased data cannot be recovered.',
@@ -145,7 +155,7 @@ export const accountAdminEn = {
   'adminAccounts.teams.title': 'Teams it owns',
   'adminAccounts.teams.explain':
     'Hand each team other members use to one of them before erasing. The previous owner stays a member until the account is erased; the team’s open invitations are closed.',
-  'adminAccounts.teams.alone': 'No other member: it is deleted with the account.',
+  'adminAccounts.teams.alone': 'No other member: it is deleted when the account is erased.',
   'adminAccounts.teams.newOwner': 'New owner',
   'adminAccounts.teams.teamAdmin': '{label} (team admin)',
   'adminAccounts.teams.chooseOwner': 'Choose a member…',
@@ -156,7 +166,7 @@ export const accountAdminEn = {
   'adminAccounts.credentials.description':
     'What this account has connected. The secrets themselves are never shown, only what tells each one apart.',
   'adminAccounts.credentials.lifecycle':
-    'Withdrawing access, suspending or deleting this account stops its work, and none of these is used after that. They stay stored until the account is erased, and nothing is revoked at GitHub or any provider.',
+    'Withdrawing access, suspending or closing this account stops its work, and none of these is used after that. They stay stored until the account is erased, and nothing is revoked at GitHub or any provider.',
   'adminAccounts.credentials.loading': 'Loading connected credentials…',
   'adminAccounts.credentials.none':
     'Nothing connected: no model API keys, kept agent sign-ins, GitHub or GitLab connection, MCP connections or SSH servers.',
@@ -198,7 +208,7 @@ export const accountAdminEn = {
   'adminAccounts.history.failure.invalidCode': 'wrong code',
   'adminAccounts.history.failure.userNotFound': 'no such account',
   'adminAccounts.history.failure.rateLimited': 'too many attempts',
-  'adminAccounts.history.failure.accountDeleted': 'account deleted',
+  'adminAccounts.history.failure.accountDeleted': 'account closed',
   'adminAccounts.history.failure.accountInactive': 'account suspended',
   'adminAccounts.history.failure.emailUnverified': 'email not verified',
   'adminAccounts.history.failure.browserAccountLimit': 'browser already holds its most accounts',

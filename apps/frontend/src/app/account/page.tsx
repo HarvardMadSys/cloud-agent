@@ -24,11 +24,11 @@ export default function AccountPage() {
           <AccountSecurity isAdmin={state.user.is_local_admin === true} />
         ) : (
           // Signed out, the page is still the reader's goal: sign-in comes back here.
-          <Link className="text-accent underline" href={accountSignInUrl('/account')}>
+          <Link className="ui-link" href={accountSignInUrl('/account')}>
             {t('account.login')}
           </Link>
         )}
-        <Link className="block text-sm text-accent underline" href="/waiting-list">
+        <Link className="block text-sm ui-link" href="/waiting-list">
           {t('security.back')}
         </Link>
       </main>

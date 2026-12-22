@@ -18,6 +18,8 @@ export interface TrendColumn {
   cats: number[] | null;
   /** Observed input (exact) or its change. */
   observed: number;
+  /** The context window the CLI reported with the request; null when it reported none. */
+  window: number | null;
   afterCompaction: boolean;
   /** Event-derived step time, ms. */
   stepMs: number | null;
@@ -32,6 +34,7 @@ export function trendColumns(points: ContextPointApi[], granularity: Granularity
     turnNo: point.turn_no,
     cats: point.categories ?? null,
     observed: point.prompt_tokens,
+    window: point.context_window && point.context_window > 0 ? point.context_window : null,
     afterCompaction: point.after_compaction,
     stepMs: point.step_ms ?? null,
     requests: 1,
@@ -105,6 +108,43 @@ export function maxima(columns: TrendColumn[], from = 0, to = columns.length - 1
     m.durationMs = Math.max(m.durationMs, column.stepMs ?? 0);
   }
   return m;
+}
+
+/** Under this share of a window, drawing the window would flatten the plot. */
+const WINDOW_SCALE_SHARE = 0.1;
+
+/**
+ * The scale's top with the reported windows in it, so their line shows. A
+ * window more than ten times the largest request is left above the plot.
+ */
+export function withWindows(total: number, columns: TrendColumn[]): number {
+  return columns.reduce(
+    (top, { window }) =>
+      window !== null && total >= window * WINDOW_SCALE_SHARE ? Math.max(top, window) : top,
+    total,
+  );
+}
+
+/** Columns in a row that reported the same window. */
+export function windowRuns(columns: TrendColumn[]): { from: number; to: number; window: number }[] {
+  const runs: { from: number; to: number; window: number }[] = [];
+  columns.forEach(({ window }, i) => {
+    if (window === null) return;
+    const last = runs.at(-1);
+    if (last && last.to === i - 1 && last.window === window) last.to = i;
+    else runs.push({ from: i, to: i, window });
+  });
+  return runs;
+}
+
+/** About `count` round values from `-down` to `up`, 0 among them. */
+export function axisTicks(up: number, down = 0, count = 4): number[] {
+  const rough = Math.max(1, (up + down) / count);
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5, 10].map((n) => n * power).find((n) => n >= rough) ?? rough;
+  const ticks: number[] = [];
+  for (let i = -Math.floor(down / step); i * step <= up; i += 1) ticks.push(i * step || 0);
+  return ticks;
 }
 
 /** The overview's window: the latest `size` columns by default. */
@@ -270,6 +310,56 @@ export function stackedRuns(
     flush();
     return { key, polygons };
   });
+}
+
+/**
+ * Where the reported input is above the stacked areas: one polygon per unbroken
+ * stretch, between the areas' top and the reported line. A stretch ends where
+ * the two lines cross, which can be between two columns.
+ */
+export function gapRuns(
+  columns: TrendColumn[],
+  x: (i: number) => number,
+  y: (value: number) => number,
+): string[] {
+  const polygons: string[] = [];
+  let top: string[] = [];
+  let bottom: string[] = [];
+  const at = (cx: number, value: number) => `${cx.toFixed(2)},${y(value).toFixed(2)}`;
+  const flush = () => {
+    if (top.length > 1) polygons.push([...top, ...bottom.reverse()].join(' '));
+    top = [];
+    bottom = [];
+  };
+  let previous: { cx: number; stacked: number; gap: number } | null = null;
+  columns.forEach((column, i) => {
+    if (!column.cats) {
+      flush();
+      previous = null;
+      return;
+    }
+    const cx = x(i);
+    const stacked = column.cats.reduce((sum, value) => sum + value, 0);
+    const gap = column.observed - stacked;
+    if (previous && previous.gap * gap < 0) {
+      const part = previous.gap / (previous.gap - gap);
+      const crossing = at(
+        previous.cx + (cx - previous.cx) * part,
+        previous.stacked + (stacked - previous.stacked) * part,
+      );
+      top.push(crossing);
+      bottom.push(crossing);
+    }
+    if (gap > 0) {
+      top.push(at(cx, column.observed));
+      bottom.push(at(cx, stacked));
+    } else {
+      flush();
+    }
+    previous = { cx, stacked, gap };
+  });
+  flush();
+  return polygons;
 }
 
 /** A polyline per unbroken run of known values. */

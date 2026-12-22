@@ -173,8 +173,7 @@ const DocumentLinksContext = createContext<DocumentLinks | null>(null);
 // the link around it stays the one action.
 const InsideLinkContext = createContext(false);
 
-const LINK_CLASS =
-  'ui-focus-ring rounded-sm text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent';
+const LINK_CLASS = 'ui-focus-ring rounded-sm ui-link';
 
 type Props<Tag extends keyof JSX.IntrinsicElements> = ComponentPropsWithoutRef<Tag> & ExtraProps;
 

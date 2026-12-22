@@ -15,12 +15,12 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   listAdminTeams,
   personName,
-  UNNAMED_PERSON,
   type AdminTeamStateFilter,
   type AdminTeamSummary,
 } from '@/lib/api/adminTeams';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { AccountName } from '../../accountNames';
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
 import { useQueryFilters } from '../filters';
@@ -62,24 +62,21 @@ function nothingFound(state: AdminTeamStateFilter, query: string): string {
 }
 
 /**
- * A team's owner: their name, or Unnamed user, over their email or account id.
- * An owner who cannot use Agent, of a team still active, says why beside the name.
+ * A team's owner, as every admin page names an account. An owner who cannot
+ * use Agent, of a team still active, says why beside the name; the owner of a
+ * deleted team shows the account's own state.
  */
 function Owner({ team }: { team: AdminTeamSummary }) {
   const owner = team.owner;
-  const name = personName(owner);
   return (
-    <>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className={name ? 'text-foreground' : 'text-muted'}>{name ?? UNNAMED_PERSON}</span>
-        <OwnerStanding team={team} title={OWNER_HINT} />
-      </div>
-      {owner.email ? (
-        <div className="text-xs text-muted">{owner.email}</div>
-      ) : (
-        !name && <div className="font-mono text-xs text-muted">{owner.user_id}</div>
-      )}
-    </>
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <AccountName
+        id={owner.user_id}
+        recorded={personName(owner) ?? owner.email}
+        withState={team.state !== 'active'}
+      />
+      <OwnerStanding team={team} title={OWNER_HINT} />
+    </div>
   );
 }
 

@@ -5,6 +5,7 @@
 // page; this is the line that has to make sense without them.
 
 import type { AdminAuditActor, AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
+import { shortId } from '@/lib/shortId';
 
 import { countOf } from '../hosts/format';
 import { formatSettingValue } from '../hosts/settings';
@@ -208,21 +209,38 @@ function after(from: string, to: string): string {
   return `${Math.floor(seconds / 86_400)} d`;
 }
 
+/** What became of an account after a row was written: closed, erased, or neither. */
+export type Since = 'closed' | 'erased' | null;
+
 /**
- * An account as the page names it: its name when the row was written, with
- * a short id, because an erased account's name can belong to a new account.
- * One with no name recorded is Unnamed user, never its bare id.
+ * An account's fate from the row's flags. The stored `deleted` state is what
+ * the console calls closed, and an erased account keeps it, so erased is read
+ * first.
  */
-export function accountName(id: string | null, label: string | null, deleted = false): string {
+export function since(deleted = false, erased = false): Since {
+  if (erased) return 'erased';
+  return deleted ? 'closed' : null;
+}
+
+/**
+ * An account as a sentence names it: its name when the row was written, with
+ * the end of its id, because an erased account's name can belong to a new
+ * account, and accounts made together share the start of theirs. One with no
+ * name recorded is Unnamed user, never its bare id.
+ */
+export function accountName(id: string | null, label: string | null, gone: Since = null): string {
   if (id === null) return label ?? 'an account';
-  const short = id.length > 10 ? `${id.slice(0, 8)}…` : id;
-  const name = `${label || 'Unnamed user'} (${short})`;
-  return deleted ? `${name}, since deleted` : name;
+  const name = `${label || 'Unnamed user'} (${shortId(id)})`;
+  return gone ? `${name}, since ${gone}` : name;
 }
 
 /** The account a row is about. */
 function subject(entry: AdminAuditLogEntry): string {
-  return accountName(entry.target_user_id, entry.subject_label, entry.subject_deleted);
+  return accountName(
+    entry.target_user_id,
+    entry.subject_label,
+    since(entry.subject_deleted, entry.subject_erased),
+  );
 }
 
 /** Whose sandbox, and which. */
@@ -231,7 +249,11 @@ function sandbox(entry: AdminAuditLogEntry, details: Details): string {
   return entry.target_user_id ? `${subject(entry)}'s sandbox ${id}` : `sandbox ${id}`;
 }
 
-/** Administrators deciding about an account. */
+/**
+ * Administrators deciding about an account. The stored `delete` and `resume`
+ * keep their keys; their rows, older ones included, read as the console now
+ * names them: Close account and Reopen account.
+ */
 const ACCOUNT: Record<string, (who: string) => string> = {
   approve: (who) => `Approved ${who}`,
   reject: (who) => `Rejected ${who}'s application`,
@@ -240,8 +262,8 @@ const ACCOUNT: Record<string, (who: string) => string> = {
   restore: (who) => `Lifted the suspension of ${who}`,
   grant_admin: (who) => `Made ${who} an administrator`,
   revoke_admin: (who) => `Removed ${who}'s administrator access`,
-  delete: (who) => `Deleted ${who}`,
-  resume: (who) => `Restored deleted account ${who}`,
+  delete: (who) => `Closed account ${who}`,
+  resume: (who) => `Reopened account ${who}`,
   annotate: (who) => `Edited the note or suspension message of ${who}`,
   erase: (who) => `Erased ${who} and all of its data`,
   transfer_team: (who) => `Handed ${who}'s team to another member`,
@@ -256,23 +278,27 @@ const ACCOUNT: Record<string, (who: string) => string> = {
   link_provider: (who) => `${who} linked a sign-in provider`,
   unlink_provider: (who) => `${who} unlinked a sign-in provider`,
   reclaim: (who) => `${who} was reclaimed with a password reset`,
-  self_delete: (who) => `${who} deleted its own account`,
+  self_delete: (who) => `${who} closed its own account`,
 };
 
-/** Actions that delete the account themselves; saying so again would be noise. */
-const DELETING = new Set(['delete', 'erase', 'self_delete']);
+/** Actions that close the account themselves; "since closed" after them would be noise. */
+const CLOSING = new Set(['delete', 'self_delete']);
+
+/**
+ * What an account row adds about its account's fate: nothing the row already
+ * says. A closing row about an account erased since still says so.
+ */
+function sinceRow(name: string, entry: AdminAuditLogEntry): Since {
+  const gone = since(entry.subject_deleted, entry.subject_erased);
+  if (name === 'erase' || (gone === 'closed' && CLOSING.has(name))) return null;
+  return gone;
+}
 
 const ACCOUNT_SENTENCES: Record<string, Sentence> = Object.fromEntries(
   Object.entries(ACCOUNT).map(([name, sentence]) => [
     `agent.local_account.${name}`,
     (_details: Details, _host: string, _defs: HostSettingDefinition[], entry: AdminAuditLogEntry) =>
-      sentence(
-        accountName(
-          entry.target_user_id,
-          entry.subject_label,
-          entry.subject_deleted && !DELETING.has(name),
-        ),
-      ),
+      sentence(accountName(entry.target_user_id, entry.subject_label, sinceRow(name, entry))),
   ]),
 );
 
@@ -457,7 +483,8 @@ export function describeActor(
   if (type === 'admin' || type === 'user') {
     const id = entry.actor_account_id;
     if (id && currentUserId && id === currentUserId) return { label: 'You', title: id };
-    return { label: accountName(id, entry.actor_label, entry.actor_deleted), title: id ?? raw };
+    const gone = since(entry.actor_deleted, entry.actor_erased);
+    return { label: accountName(id, entry.actor_label, gone), title: id ?? raw };
   }
   if (type === 'break_glass') {
     const operator = raw.startsWith('operator:') ? `Operator ${raw.slice(9)}` : raw;

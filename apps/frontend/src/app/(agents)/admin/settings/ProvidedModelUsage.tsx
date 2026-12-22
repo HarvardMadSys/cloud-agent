@@ -11,6 +11,7 @@ import {
 } from '@/lib/api/adminOperatorModels';
 import { formatUsdCost } from '@/lib/money';
 
+import { AccountName } from '../accountNames';
 import { countText, isAccessDenied, providedFailure, utcDay } from './providedModelsForm';
 
 const inputClass = 'ui-input mt-1 block min-h-11 w-full rounded-lg';
@@ -37,8 +38,8 @@ function UsageRow({ row }: { row: OperatorModelUsageRow }) {
   return (
     <tr>
       <td className={`${cell} whitespace-nowrap tabular-nums`}>{row.day}</td>
-      <td className={`${cell} break-all`} title={row.account_id}>
-        {row.email || row.account_id}
+      <td className={`${cell} max-w-64`}>
+        <AccountName id={row.account_id} recorded={row.email || null} localized />
       </td>
       <td className={`${cell} break-all font-mono text-[13px]`}>{row.model}</td>
       <CountCell

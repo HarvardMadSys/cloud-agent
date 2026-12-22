@@ -19,10 +19,10 @@ describe('describeTeamEvent', () => {
         target_user: target,
       }) as AdminTeamAuditEvent;
     expect(describeTeamEvent(event(person('01M6DMPERW045CW6')))).toBe(
-      'removed Unnamed user (01M6DMPE…)',
+      'removed Unnamed user (…045CW6)',
     );
     expect(describeTeamEvent(event(person('01NOTHERUSER0001')))).toBe(
-      'removed Unnamed user (01NOTHER…)',
+      'removed Unnamed user (…ER0001)',
     );
   });
 });

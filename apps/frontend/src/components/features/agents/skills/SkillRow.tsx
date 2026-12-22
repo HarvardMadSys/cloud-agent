@@ -77,7 +77,7 @@ export function SkillRow({
         </span>
         <span className="min-w-0">
           <span
-            className="block truncate text-sm font-medium text-gray-900 group-hover:text-crimson dark:text-gray-100"
+            className="block truncate text-sm font-medium text-gray-900 group-hover:underline dark:text-gray-100"
             title={skill.name}
           >
             {skill.name}

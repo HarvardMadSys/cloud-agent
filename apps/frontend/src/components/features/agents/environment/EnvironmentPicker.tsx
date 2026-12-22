@@ -14,6 +14,7 @@ import type {
 import { EnvironmentDialog } from './EnvironmentDialog';
 import { emptyEnvironment } from './EnvironmentManager';
 import { Badge, TeamBadge, TestBadge, variableCount } from './EnvironmentStatus';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 export interface EnvironmentSelection {
   environment_id: string | null;
@@ -201,7 +202,7 @@ export function EnvironmentPicker({
     onSummaryChange?.(globals ? (env?.name ?? t('environment.none')) : '');
   }, [globals, env, onSummaryChange, t]);
   const errorNotice = error ? (
-    <p role="alert" className="text-sm text-status-error">
+    <ErrorText role="alert" className="text-sm">
       {t('environment.loadFailed')} {error}
       <button
         type="button"
@@ -210,7 +211,7 @@ export function EnvironmentPicker({
       >
         {t('environment.retry')}
       </button>
-    </p>
+    </ErrorText>
   ) : null;
   if (!scope) return null;
   if (!open) return errorNotice ? <div className="px-3 py-2">{errorNotice}</div> : null;

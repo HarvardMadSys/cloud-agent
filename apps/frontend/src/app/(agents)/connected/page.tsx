@@ -100,10 +100,7 @@ function ConnectedInner() {
           {t('integrations.return.failedTitle', { name: providerName })}
         </h1>
         <p className="max-w-md text-center text-sm text-gray-500 dark:text-gray-400">{reason}</p>
-        <Link
-          href="/settings/integrations"
-          className="text-sm font-medium text-crimson dark:text-crimson-light hover:underline"
-        >
+        <Link href="/settings/integrations" className="text-sm font-medium ui-link">
           {t('integrations.return.back')}
         </Link>
       </div>

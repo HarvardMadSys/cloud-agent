@@ -28,6 +28,7 @@ import {
   type ConnectionField,
   type ConnectionFields,
 } from './modelConnectionChanges';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 const inputClass = 'ui-input mt-1 block min-h-11 w-full rounded-lg';
 
@@ -121,9 +122,9 @@ function Field({
       </label>
       {children(problem ? id : undefined, `${id}-input`)}
       {problem ? (
-        <p id={id} className="mt-1 text-xs leading-5 text-status-error">
+        <ErrorText id={id} className="mt-1 text-xs leading-5">
           {problem}
-        </p>
+        </ErrorText>
       ) : null}
     </div>
   );
@@ -321,9 +322,9 @@ export function ModelConnectionForm({
         {busy && verify ? <p className="text-sm text-muted">{t('connections.verifying')}</p> : null}
       </div>
       {error ? (
-        <p role="alert" className="text-sm text-status-error">
+        <ErrorText role="alert" className="text-sm">
           {error}
-        </p>
+        </ErrorText>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <button

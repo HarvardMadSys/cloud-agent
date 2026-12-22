@@ -1,3 +1,5 @@
+import { shortId } from '@/lib/shortId';
+
 import { getJson } from './request';
 
 /** Someone a team page names: their profile name, else their account email. */
@@ -123,10 +125,9 @@ export function personName(person: AdminTeamPerson): string | null {
 
 /**
  * Someone in a sentence: their name, else their email, else Unnamed user with
- * the short id the audit log uses, so two such people read differently.
+ * the end of the id, as the audit log shortens it, so two such people read
+ * differently.
  */
 export function personLabel(person: AdminTeamPerson): string {
-  const id = person.user_id;
-  const short = id.length > 10 ? `${id.slice(0, 8)}…` : id;
-  return personName(person) ?? (person.email || `${UNNAMED_PERSON} (${short})`);
+  return personName(person) ?? (person.email || `${UNNAMED_PERSON} (${shortId(person.user_id)})`);
 }

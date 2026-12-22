@@ -3,7 +3,7 @@
 // the agent sign-ins kept for its tasks, its GitHub and GitLab connections,
 // its MCP connections and its SSH servers. Read-only, and never a secret:
 // each one is named by what tells it apart (an MCP key's hint, an SSH key's
-// fingerprint). A line says what withdrawing, suspending or deleting the
+// fingerprint). A line says what withdrawing, suspending or closing the
 // account does to them, since none of those actions removes one.
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { AccountNotice } from '@/components/features/auth/AccountFrame';

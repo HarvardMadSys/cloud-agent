@@ -2,16 +2,17 @@
 
 // One line over the dashboard with the counts no card below repeats: the
 // conversation's main-agent requests (and the subagents' own), its largest
-// request, and live occupancy, which no CLI here reports. Compactions are
-// counted on the Context events filter, the latest request on the window card.
+// request and, while a run is live, the size of the latest request reported.
+// That size is a finished request's, named so: no CLI here reports how full its
+// window is at the moment. Compactions are counted on the Context events filter.
 
 import { useLocale } from '@/components/providers';
 import type { ThreadContextApi } from '@/lib/api/agents';
 import { formatTokens } from '@/lib/metricFormat';
 
-function Fact({ label, value, title }: { label: string; value: string; title?: string }) {
+function Fact({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex min-w-0 items-baseline gap-1.5" title={title}>
+    <div className="flex min-w-0 items-baseline gap-1.5">
       <dt className="text-muted">{label}</dt>
       <dd className="font-medium tabular-nums text-foreground">{value}</dd>
     </div>
@@ -27,20 +28,19 @@ export function ContextOverview({ view }: { view: ThreadContextApi }) {
   if (observed && subagent > 0) {
     requests += ` · ${t('context.requestsDetail', { count: subagent.toLocaleString(locale) })}`;
   }
-  let peak = formatTokens(view.peak?.prompt_tokens);
-  if (view.peak) peak += ` · ${t('context.peakDetail', { turn: view.peak.turn_no })}`;
+  const size = (point: { prompt_tokens: number; turn_no: number } | null | undefined) =>
+    point
+      ? `${formatTokens(point.prompt_tokens)} · ${t('context.peakDetail', { turn: point.turn_no })}`
+      : '—';
+  const live = view.latest?.turn_active ? view.latest : null;
   return (
     <div className="text-xs">
       <dl className="flex flex-wrap gap-x-5 gap-y-1">
+        {live ? <Fact label={t('context.latestRequest')} value={size(live.point)} /> : null}
         <Fact label={t('context.requests')} value={requests} />
-        <Fact label={t('context.peak')} value={peak} />
-        <Fact
-          label={t('context.live')}
-          value={t('context.liveNotCollected')}
-          title={t('context.liveDetail')}
-        />
+        <Fact label={t('context.peak')} value={size(view.peak)} />
       </dl>
-      {view.latest?.turn_active ? (
+      {live ? (
         <p role="status" className="mt-1 text-muted">
           {t('context.turnActive')}
         </p>

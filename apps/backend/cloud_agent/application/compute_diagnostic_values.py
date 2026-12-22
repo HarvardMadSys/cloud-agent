@@ -10,16 +10,14 @@ from __future__ import annotations
 
 import re
 from contextlib import suppress
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from cloud_agent.application.compute_clock import now as _now
+
 if TYPE_CHECKING:
     from cloud_agent.ports.external.compute_provider import ProviderReceipt, ResourceObservation
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
 
 
 def _safe_uuid_fields(source: dict[str, Any]) -> dict[str, str]:

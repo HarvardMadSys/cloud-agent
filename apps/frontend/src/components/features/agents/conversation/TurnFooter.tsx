@@ -102,29 +102,6 @@ export function toolTimings(events: AgentEvent[], attemptNo?: number): ToolTimin
 }
 
 /**
- * How many tool calls one attempt made, as the line says it. The rows above
- * keep every record, but the Trajectory merges a call id recorded twice in one
- * attempt into one step, and the task line counts those steps, so a repeated
- * id is one call here too. A call with no id stays a call of its own.
- */
-export function toolCallCount(events: AgentEvent[], attemptNo?: number): number {
-  const seen = new Set<string>();
-  let count = 0;
-  for (const event of events) {
-    if (event.kind !== 'tool_use') continue;
-    if (attemptNo !== undefined && event.attemptNo !== undefined && event.attemptNo !== attemptNo)
-      continue;
-    if (event.id) {
-      const identity = `${event.attemptNo ?? ''}:${event.id}`;
-      if (seen.has(identity)) continue;
-      seen.add(identity);
-    }
-    count += 1;
-  }
-  return count;
-}
-
-/**
  * A translated sentence with nodes in its placeholders, so each number keeps
  * its own element, and its style, wherever the language puts it.
  */
@@ -185,9 +162,8 @@ function MeasuredCell({ value, shared }: { value: string | null; shared: boolean
  * A historical sampler reading is shown when it spanned the call. Otherwise
  * the guest kernel's exit-time accounting of the call's own processes is shown,
  * marked so the reader knows it counts child processes only — work the
- * agent did inside its own resident process is in neither number. A floor,
- * where a process the call may own was left out, is prefixed rather than
- * silently rounded into a total.
+ * agent did inside its own resident process is in neither number. Where a
+ * process the call may own was left out, the tooltip says so.
  */
 function ConsumptionCell({
   sampled,
@@ -209,7 +185,6 @@ function ConsumptionCell({
   }
   return (
     <span title={t(partial ? 'turnFooter.accountedPartial' : 'turnFooter.accounted')}>
-      {partial ? '≥' : ''}
       {accounted}
       <span className="ml-0.5 text-muted">ᵖ</span>
     </span>
@@ -355,7 +330,7 @@ function ToolTimingTable({
         role="region"
         aria-label={t('turnFooter.measurements')}
         tabIndex={0}
-        className="min-w-0 overflow-x-auto rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+        className="min-w-0 overflow-x-auto rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
       >
         <table className="w-full min-w-[720px] table-fixed text-[12px]">
           <colgroup>
@@ -436,11 +411,7 @@ function ToolTimingTable({
                         : undefined
                     }
                   >
-                    {processObservationComplete
-                      ? processCount
-                      : processCount > 0
-                        ? `≥${processCount}`
-                        : '—'}
+                    {processObservationComplete || processCount > 0 ? processCount : '—'}
                   </td>
                   <td className="py-1 pl-3 text-right align-top tabular-nums text-gray-700 dark:text-gray-300">
                     <ConsumptionCell
@@ -563,16 +534,14 @@ function partialCoverage(resources: TurnResources | undefined, statCount: number
 }
 
 /**
- * The attempt's own figures, after the words that say they are this run's.
- * The line under the composer gives the whole task's time and tool calls, and
- * both lines are on screen at a turn's end, so each says which it counts.
+ * The attempt's own figures. The task's time and tool calls are the status
+ * line's on top of the composer (`ComposerStatusLine`), so a turn's line
+ * keeps what was measured of its own run, and its details give its time.
  */
 function RunFigures({ figures }: { figures: ReactElement[] }) {
-  const t = useT();
   if (figures.length === 0) return null;
   return (
     <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1">
-      <span className="text-gray-500 dark:text-gray-400">{t('turnFooter.thisRun')}</span>
       {figures.map((figure, index) => (
         // Each figure's own key, so a control keeps its element (and focus)
         // when a figure before it appears.
@@ -585,25 +554,14 @@ function RunFigures({ figures }: { figures: ReactElement[] }) {
   );
 }
 
-/** The run's measured figures: how long it took, and the resources a sampler measured. */
-function measuredFigures(
-  duration: string | null,
-  stats: { label: string; value: string }[],
-): ReactElement[] {
-  const figures = stats.map((stat) => (
+/** The resources a sampler measured of the run. */
+function measuredFigures(stats: { label: string; value: string }[]): ReactElement[] {
+  return stats.map((stat) => (
     <span key={stat.label} className="tabular-nums">
       <span className="text-gray-500 dark:text-gray-400">{stat.label} </span>
       {stat.value}
     </span>
   ));
-  if (duration) {
-    figures.unshift(
-      <span key="duration" className="tabular-nums">
-        {duration}
-      </span>,
-    );
-  }
-  return figures;
 }
 
 const BOX =
@@ -657,7 +615,6 @@ export function TurnFooter({
   // switches with the attempt picker, and a footer that did not would label
   // one attempt's transcript with another's numbers.
   const timings = useMemo(() => toolTimings(job.events, attemptNo), [job.events, attemptNo]);
-  const duration = formatDuration(selectedTelemetry?.durationMs);
   const resources = selectedTelemetry?.resources;
   const stats = resources ? resourceStats(resources, t) : [];
   const processes = resources?.processes ?? [];
@@ -669,13 +626,9 @@ export function TurnFooter({
   const partial = partialCoverage(resources, stats.length);
   const controls = useFooterControls(disclosure, hasDetails, partial);
   const { details: open, partial: showPartialDetails } = controls.opened;
-  if (!duration && stats.length === 0 && !hasDetails) return null;
-  const callCount = toolCallCount(job.events, attemptNo);
-  const calls = t(callCount === 1 ? 'turnFooter.toolCalls.one' : 'turnFooter.toolCalls.other', {
-    count: callCount,
-  });
+  if (stats.length === 0 && !hasDetails) return null;
 
-  const figures = measuredFigures(duration, stats);
+  const figures = measuredFigures(stats);
   if (partial) {
     figures.push(
       <button
@@ -700,7 +653,9 @@ export function TurnFooter({
         aria-expanded={open}
         className="text-gray-500 dark:text-gray-400 underline-offset-2 hover:text-gray-800 dark:hover:text-gray-200 hover:underline"
       >
-        {open ? t('turnFooter.hide') : timings.length > 0 ? calls : t('turnFooter.processDetails')}
+        {open
+          ? t('turnFooter.hide')
+          : t(timings.length > 0 ? 'turnFooter.measurements' : 'turnFooter.processDetails')}
       </button>,
     );
   }

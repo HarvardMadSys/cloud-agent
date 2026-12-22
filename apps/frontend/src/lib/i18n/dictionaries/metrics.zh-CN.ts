@@ -5,7 +5,7 @@ import type { metricsEn } from './metrics';
 
 export const metricsZhCN: Record<keyof typeof metricsEn, string> = {
   'metric.recordedExecution':
-    '每次运行从开始到结束的耗时，按运行相加。轨迹、上下文和输入框下方那一行显示的都是这个数字。',
+    '每次运行从开始到结束的耗时，按运行相加。轨迹、上下文和输入框上的状态行显示的都是这个数字。',
   'metric.usingTools':
     '沙箱测得的工具调用运行时间；重叠的调用只算一次。“上下文”中的“工具运行”按平台收到调用和结果的时间计算同一批调用，所以两者可能差几秒。',
   'metric.otherWork': '耗时减去工具用时：模型请求、思考和运行框架自身的工作。',

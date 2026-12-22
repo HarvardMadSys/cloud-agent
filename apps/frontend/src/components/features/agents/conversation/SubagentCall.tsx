@@ -4,7 +4,7 @@
 // under it: where its work began, then the work, apart from the main agent's
 // own calls and from another subagent's working at the same time. The
 // subagent goes by the task the model gave it, as the subagent pane and the
-// Tasks and subagents window name it.
+// To-dos and subagents pane name it.
 
 import { memo } from 'react';
 

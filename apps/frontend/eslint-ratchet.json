@@ -155,11 +155,18 @@
     {
       "files": [
         "src/components/features/agents/mcp/McpAddDialog.tsx",
-        "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
-        "src/components/features/agents/conversation/TurnFooter.tsx"
+        "src/components/features/agents/environment/WorkspaceEnvironment.tsx"
       ],
       "rules": {
         "complexity": ["error", 27]
+      }
+    },
+    {
+      "files": [
+        "src/components/features/agents/conversation/TurnFooter.tsx"
+      ],
+      "rules": {
+        "complexity": ["error", 25]
       }
     },
     {
@@ -228,7 +235,7 @@
     {
       "files": ["src/app/(agents)/admin/measurements/Timeline.tsx"],
       "rules": {
-        "complexity": ["error", 21]
+        "complexity": ["error", 20]
       }
     },
     {
@@ -240,7 +247,7 @@
     {
       "files": ["src/components/features/agents/job-detail/JobComposer.tsx"],
       "rules": {
-        "complexity": ["error", 35]
+        "complexity": ["error", 34]
       }
     },
     {
@@ -255,7 +262,7 @@
     {
       "files": ["src/components/features/agents/workspace/WorkspaceFiles.tsx"],
       "rules": {
-        "complexity": ["error", 42]
+        "complexity": ["error", 40]
       }
     },
     {

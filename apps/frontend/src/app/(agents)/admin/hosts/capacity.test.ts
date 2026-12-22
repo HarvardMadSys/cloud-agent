@@ -486,7 +486,7 @@ describe('one physical server', () => {
 
     expect(facts.sandboxes.partial).toBe(true);
     expect(facts.stale).toBe(true);
-    expect(facts.sandboxes.text).toBe('≥2 observed · Partial');
+    expect(facts.sandboxes.text).toBe('2 observed · Partial');
     // The unidentified source is named in the panel, where an operator can
     // see that a whole environment is not being counted.
     expect(facts.sandboxes.perSource.map((line) => line.host)).toContain('anonymous');

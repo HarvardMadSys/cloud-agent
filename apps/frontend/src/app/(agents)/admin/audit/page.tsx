@@ -30,17 +30,18 @@ import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
 import { accessDenied, AdminRequired, RetryAlert, Time } from '../shared';
 import { useQueryFilters } from '../users/filters';
+import { AuditActor } from './AuditActor';
 import { AuditExport } from './AuditExport';
 import { AuditFilterForm } from './AuditFilterForm';
 import { AuditRowDetails } from './AuditRowDetails';
 import {
   accountName,
   auditOutcome,
-  describeActor,
   describeAuditEntry,
   describeResult,
   describeStale,
   describeWhen,
+  since,
   STALE_AFTER_HOURS,
 } from './describe';
 import {
@@ -199,7 +200,11 @@ function ScopeNotice({
   if (filters.user !== null) {
     // The newest row about the account names it as the trail knows it.
     const named = entries?.find((entry) => entry.target_user_id === filters.user);
-    about = accountName(filters.user, named?.subject_label ?? null, named?.subject_deleted);
+    about = accountName(
+      filters.user,
+      named?.subject_label ?? null,
+      since(named?.subject_deleted, named?.subject_erased),
+    );
   } else {
     about = `${filters.object?.type} ${filters.object?.id}`;
   }
@@ -281,11 +286,6 @@ function Entries({
   );
 }
 
-const TONE: Record<string, string> = {
-  alert: 'font-medium text-red-600 dark:text-red-400',
-  quiet: 'text-muted',
-};
-
 function AuditRow({
   entry,
   userId,
@@ -299,63 +299,60 @@ function AuditRow({
   open: boolean;
   onToggle: () => void;
 }) {
-  const actor = describeActor(entry, userId);
   const outcome = auditOutcome(entry);
   const result = describeResult(entry);
   const stale = describeStale(entry);
+  // The actor names an account with a link and a card of its own, so it sits
+  // beside the row's button rather than in it; the rest of the row opens it.
   return (
     <li className="first:rounded-t-2xl last:rounded-b-2xl">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={onToggle}
-        className="ui-focus-ring grid w-full grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1 px-4 py-4 text-left hover:bg-surface-hover/50 focus-visible:-outline-offset-2 sm:flex sm:gap-4 sm:px-5"
-      >
-        <span
-          title={actor.title}
-          className={`col-start-1 row-start-1 shrink-0 truncate text-xs sm:w-40 sm:text-sm ${
-            actor.tone ? TONE[actor.tone] : 'text-muted'
-          }`}
+      <div className="relative flex flex-col gap-1 px-4 py-4 hover:bg-surface-hover/50 sm:flex-row sm:items-baseline sm:gap-4 sm:px-5">
+        <AuditActor
+          actor={entry}
+          currentUserId={userId}
+          className="relative z-10 shrink-0 text-xs text-muted sm:w-52 sm:text-sm"
+        />
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={onToggle}
+          className="ui-focus-ring flex min-w-0 flex-1 items-baseline gap-3 rounded-sm text-left after:absolute after:inset-0 sm:gap-4"
         >
-          {actor.label}
-        </span>
-        <span className="col-span-2 col-start-1 row-start-2 min-w-0 flex-1 text-sm leading-relaxed text-foreground">
-          {(outcome === 'refused' || outcome === 'failed') && (
-            <span className="mr-2 font-medium text-red-600 dark:text-red-400">
-              {outcome === 'refused' ? 'Refused' : 'Failed'}
-            </span>
-          )}
-          {describeAuditEntry(entry, definitions)}
-          {stale ? (
-            <span className="ml-2 text-xs text-amber-700 dark:text-amber-300">
-              ·{' '}
-              <span
-                title={`No update in more than ${STALE_AFTER_HOURS} hours`}
-                className="font-medium"
-              >
-                Stale
+          <span className="min-w-0 flex-1 text-sm leading-relaxed text-foreground">
+            {(outcome === 'refused' || outcome === 'failed') && (
+              <span className="mr-2 font-medium text-red-600 dark:text-red-400">
+                {outcome === 'refused' ? 'Refused' : 'Failed'}
               </span>
-              : still in progress, no update for <Time value={stale.since}>{stale.age}</Time>
-            </span>
-          ) : (
-            result && (
-              <span
-                className={`ml-2 text-xs ${
-                  entry.result === 'failed' ? 'text-red-600 dark:text-red-400' : 'text-muted'
-                }`}
-              >
-                · {result}
+            )}
+            {describeAuditEntry(entry, definitions)}
+            {stale ? (
+              <span className="ml-2 text-xs text-amber-700 dark:text-amber-300">
+                ·{' '}
+                <span
+                  title={`No update in more than ${STALE_AFTER_HOURS} hours`}
+                  className="font-medium"
+                >
+                  Stale
+                </span>
+                : still in progress, no update for <Time value={stale.since}>{stale.age}</Time>
               </span>
-            )
-          )}
-        </span>
-        <Time
-          value={entry.created_at}
-          className="col-start-2 row-start-1 shrink-0 text-xs tabular-nums text-muted"
-        >
-          {describeWhen(entry.created_at)}
-        </Time>
-      </button>
+            ) : (
+              result && (
+                <span
+                  className={`ml-2 text-xs ${
+                    entry.result === 'failed' ? 'text-red-600 dark:text-red-400' : 'text-muted'
+                  }`}
+                >
+                  · {result}
+                </span>
+              )
+            )}
+          </span>
+          <Time value={entry.created_at} className="shrink-0 text-xs tabular-nums text-muted">
+            {describeWhen(entry.created_at)}
+          </Time>
+        </button>
+      </div>
       {open && <AuditRowDetails entry={entry} definitions={definitions} />}
     </li>
   );

@@ -7,7 +7,7 @@ import type {
 } from '@/lib/api/adminUsage';
 import { accountAdminEn } from '@/lib/i18n/dictionaries/accountAdmin';
 
-import { adminUserHref } from '../userHref';
+import { adminUserHref } from '../adminLinks';
 import { accountStatus, rankedCosts, rankingCsv, rankingFileName, rankingRows } from './rows';
 
 function aggregate(runs: number, tokensIn: number | null, tokensOut = 10): AdminUsageAggregate {
@@ -72,7 +72,7 @@ describe('accountStatus', () => {
       label: 'Suspended',
       tone: 'warning',
     });
-    expect(accountStatus({ status: 'deleted', admission: 'revoked' })?.label).toBe('Deleted');
+    expect(accountStatus({ status: 'deleted', admission: 'revoked' })?.label).toBe('Closed');
     expect(accountStatus({ status: 'active', admission: 'revoked' })).toEqual({
       label: 'Access withdrawn',
       tone: 'error',
@@ -194,10 +194,10 @@ describe('rankingFileName', () => {
 });
 
 describe('adminUserHref', () => {
-  it('opens People at the one account', () => {
+  it('opens the account’s own page in People', () => {
     expect(adminUserHref('01JF8Z6Q3V0R5K7N2M4P6T8W9Y')).toBe(
-      '/admin/users?q=01JF8Z6Q3V0R5K7N2M4P6T8W9Y',
+      '/admin/users/01JF8Z6Q3V0R5K7N2M4P6T8W9Y',
     );
-    expect(adminUserHref('a b&c')).toBe('/admin/users?q=a%20b%26c');
+    expect(adminUserHref('a b&c')).toBe('/admin/users/a%20b%26c');
   });
 });

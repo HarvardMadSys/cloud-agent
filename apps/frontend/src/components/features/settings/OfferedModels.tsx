@@ -13,6 +13,7 @@ import {
 } from '@/lib/api/modelConnections';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 interface AddFailure {
   key: TranslationKey;
@@ -204,9 +205,9 @@ export function OfferedModels({
         </p>
       ) : null}
       {failure ? (
-        <p role="alert" className="text-sm text-status-error">
+        <ErrorText role="alert" className="text-sm">
           {t(failure.key, failure.values)}
-        </p>
+        </ErrorText>
       ) : null}
     </div>
   );

@@ -17,7 +17,7 @@ import {
   type RequestCompositionApi,
 } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { formatTokenEstimate, formatTokens } from '@/lib/metricFormat';
+import { formatTokens } from '@/lib/metricFormat';
 import type { OpenPoint, OpenTurn } from './ContextSections';
 import { ForkParentLink } from '../fork/ForkParent';
 import {
@@ -48,7 +48,7 @@ function Bar({ segments, label }: { segments: BarSegment[]; label: string }) {
       {segments.map((segment) => (
         <span
           key={segment.key}
-          title={`${t(categoryLabel(segment.key))} ${formatTokenEstimate(segment.tokens)}`}
+          title={`${t(categoryLabel(segment.key))} ${formatTokens(segment.tokens)}`}
           className={CATEGORY_COLOR[segment.key] ?? CATEGORY_COLOR.other}
           style={{ width: `${segment.share * 100}%` }}
         />
@@ -65,7 +65,7 @@ export function ProviderInput({ request }: { request: ContextPointApi }) {
       <p className="font-medium text-foreground">
         {t('contextRequest.provider')}: {formatTokens(request.prompt_tokens)}
       </p>
-      <p className="tabular-nums text-muted">
+      <p className="tabular-nums text-foreground">
         {t('contextRequest.providerDetail', {
           read: formatTokens(request.cache_read_tokens),
           write: formatTokens(request.cache_write_tokens),
@@ -196,7 +196,7 @@ function NativeEntries({ snapshot }: { snapshot: NativeSnapshotApi }) {
   if (entries.length === 0) return null;
   return (
     <details className="mt-2 text-xs">
-      <summary className="ui-focus-ring cursor-pointer rounded text-accent">
+      <summary className="ui-focus-ring cursor-pointer rounded text-foreground">
         {t('contextRequest.filter.all')} ({entries.length})
       </summary>
       <ul className="mt-1 max-h-80 divide-y divide-border overflow-y-auto rounded-lg border border-border">
@@ -261,16 +261,12 @@ export function EntryControls({
   );
 }
 
+/** Where the items start; the browser's notes say what a compaction can keep. */
 export function BoundaryNote({ rebuilt }: { rebuilt: ReconstructedCompositionApi }) {
   const { t } = useLocale();
   const boundary = rebuilt.boundary;
   if (!boundary) return null;
-  return (
-    <Note>
-      {t('contextRequest.reconstructed.boundary', { turn: boundary.turn_no })}
-      {boundary.may_preserve_recent ? ` ${t('contextRequest.reconstructed.preserve')}` : ''}
-    </Note>
-  );
+  return <Note>{t('contextRequest.reconstructed.boundary', { turn: boundary.turn_no })}</Note>;
 }
 
 function FilterChip({
@@ -339,7 +335,7 @@ export function EntryRow({
             </span>
           ) : null}
         </span>
-        <span className="shrink-0 tabular-nums">{formatTokenEstimate(entry.tokens)}</span>
+        <span className="shrink-0 tabular-nums">{formatTokens(entry.tokens)}</span>
       </div>
       <p className="truncate text-muted">{entry.preview}</p>
       <div className="mt-1 flex flex-wrap gap-2">
@@ -348,7 +344,7 @@ export function EntryRow({
             type="button"
             aria-expanded={open}
             onClick={() => setOpen((value) => !value)}
-            className="ui-focus-ring rounded text-accent hover:underline [@media(pointer:coarse)]:min-h-11"
+            className="ui-focus-ring rounded ui-link [@media(pointer:coarse)]:min-h-11"
           >
             {t(open ? 'contextRequest.entry.hide' : 'contextRequest.entry.show')}
           </button>
@@ -360,7 +356,7 @@ export function EntryRow({
               ? onOpenTurn(entry.job_id, entry.turn_no)
               : onOpenPoint({ jobId: entry.job_id, turnNo: entry.turn_no, eventId: entry.event_id })
           }
-          className="ui-focus-ring rounded text-accent hover:underline [@media(pointer:coarse)]:min-h-11"
+          className="ui-focus-ring rounded ui-link [@media(pointer:coarse)]:min-h-11"
         >
           {t(entry.event_id === null ? 'context.openTurn' : 'context.openStep')}
         </button>
@@ -437,7 +433,7 @@ function EntryContent({ jobId, eventId }: { jobId: string; eventId: number }) {
         <button
           type="button"
           onClick={() => load(next)}
-          className="ui-focus-ring mt-1 rounded text-accent hover:underline"
+          className="ui-focus-ring mt-1 rounded ui-link"
         >
           {t('contextRequest.entry.more')}
         </button>

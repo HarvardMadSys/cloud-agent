@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -81,13 +81,19 @@ const JOB = {
 const STEPS = buildTrajectorySteps(EVENTS);
 
 /** The view with the filter chip held as the page holds it. */
-function Harness() {
+function Harness({
+  events = EVENTS,
+  jobs = [JOB],
+}: {
+  events?: typeof EVENTS;
+  jobs?: AgentJobApi[];
+}) {
   const [filter, setFilter] = useState<StepFilter | null>(null);
   return (
     <TrajectoryView
-      events={EVENTS}
-      steps={STEPS}
-      jobs={[JOB]}
+      events={events}
+      steps={events === EVENTS ? STEPS : buildTrajectorySteps(events)}
+      jobs={jobs}
       query=""
       onQueryChange={vi.fn()}
       filter={filter}
@@ -133,8 +139,34 @@ describe('the execution overview strip', () => {
     expect(tip).toBe(
       'Elapsed: 1m 46s\nUsing tools 16s · Other work 1m 30s\n' +
         'From each run’s start to its end, summed over the runs. ' +
-        'The Trajectory, Context and the line under the composer all show this number.',
+        'The Trajectory, Context and the status line on the composer all show this number.',
     );
+  });
+
+  it('says on hover that the total leaves out an attempt with no recorded time', async () => {
+    const untimed = {
+      ...JOB,
+      id: 'job-2',
+      turn_no: 2,
+      telemetry_attempt_id: null,
+      duration_ms: null,
+      attempt_telemetry: [],
+      resources: null,
+    } as unknown as AgentJobApi;
+    const { rerender } = render(<Harness jobs={[JOB, untimed]} />);
+
+    const elapsed = () => within(strip()).getByText('Elapsed').parentElement!;
+    const lines = () => elapsed().getAttribute('title')!.split('\n');
+    await waitFor(() => expect(lines()[1]).toMatch(/^This total leaves out runs/));
+    expect(elapsed()).toHaveTextContent('1m 46s');
+    expect(lines()[2]).toBe('Using tools 16s · Other work —');
+    expect(lines()[3]).toBe('— means not available: some attempt has no usable time for it.');
+
+    // With no time at all there is no total to leave anything out of.
+    rerender(<Harness jobs={[untimed]} />);
+    await waitFor(() => expect(lines()[0]).toBe('Elapsed: —'));
+    expect(lines()[1]).toBe('Not available: no loaded run has a recorded time.');
+    expect(elapsed().getAttribute('title')).not.toMatch(/leaves out runs/);
   });
 
   it('opens on its button, remembers that, and gives focus to the button that folds it', () => {
@@ -215,13 +247,29 @@ describe('the open overview in Time', () => {
     localStorage.setItem(OVERVIEW_EXPANDED_STORAGE_KEY, '1');
   });
 
+  it('says on a mark that its start is not recorded', () => {
+    const events = [
+      event({ id: 1, event_type: 'thinking', payload: { text: 'plan', usage_id: 'm' } }),
+      event({
+        id: 2,
+        payload: { text: 'done', usage_id: 'm' },
+        created_at: '2026-08-19T10:00:04.000Z',
+      }),
+    ];
+    render(<Harness events={events} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Time' }));
+
+    const reply = screen.getByRole('button', { name: /^Assistant message/ });
+    expect(reply.getAttribute('title')).toMatch(/ · \S+\nIts start or its end is not recorded\.$/);
+  });
+
   it('draws the model request as a bar beside the call, on an axis of elapsed time', () => {
     renderView();
     fireEvent.click(screen.getByRole('button', { name: 'Time' }));
 
     const reply = screen.getByRole('button', { name: 'Assistant message (assistant, step 2)' });
     expect(reply).toHaveAttribute('data-recorded-width', 'true');
-    expect(reply).toHaveAttribute('title', 'Assistant message (assistant) · ≈ 45s');
+    expect(reply).toHaveAttribute('title', 'Assistant message (assistant) · 45s');
     const ticks = [...document.querySelectorAll('[data-axis-tick]')].map((tick) =>
       tick.getAttribute('data-axis-tick'),
     );

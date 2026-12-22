@@ -5,6 +5,7 @@ import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { pollWhileVisible } from '@/lib/visiblePolling';
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
+import { DISCLOSURE_SUMMARY, DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import {
   getEnvironmentActionRun,
   getGlobalEnvironment,
@@ -33,6 +34,7 @@ import {
   TeamBadge,
   usePhaseLabel,
 } from './EnvironmentStatus';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 type Status = 'none' | 'pending' | 'preparing' | 'ready' | 'failed';
 const STATUS: Record<
@@ -288,9 +290,9 @@ export function WorkspaceEnvironment({
     return (
       <section className="p-4" aria-label={t('environment.workspaceTitle')}>
         {shownError ? (
-          <p role="alert" className="text-sm text-status-error">
+          <ErrorText role="alert" className="text-sm">
             {say(t, shownError)}
-          </p>
+          </ErrorText>
         ) : (
           <p role="status" className="text-sm text-muted">
             {t('environment.loading')}
@@ -339,9 +341,9 @@ export function WorkspaceEnvironment({
         <EnvironmentSteps steps={bound.steps} />
         {failed ? (
           <div className="space-y-2 rounded-md bg-status-error/5 p-2">
-            <p className="text-sm font-medium text-status-error">
+            <ErrorText className="text-sm font-medium">
               {t('environment.failedStep', { phase: phase(failed.phase) })}
-            </p>
+            </ErrorText>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
@@ -396,7 +398,7 @@ export function WorkspaceEnvironment({
           </p>
           <Link
             href={`/?repo=${encodeURIComponent(repo)}`}
-            className="inline-block font-medium text-accent hover:underline"
+            className="inline-block font-medium ui-link"
           >
             {t('environment.newWorkspace')}
           </Link>
@@ -493,7 +495,10 @@ export function WorkspaceEnvironment({
       ) : null}
 
       <details className="rounded-lg border border-border">
-        <summary className="cursor-pointer px-3 py-2 text-sm font-medium hover:bg-surface-hover">
+        <summary
+          className={`${DISCLOSURE_SUMMARY} px-3 py-2 text-sm font-medium hover:bg-surface-hover`}
+        >
+          <DisclosureChevron className="text-muted" />
           {t('environment.configuration')}
         </summary>
         <div className="space-y-4 border-t border-border p-3">
@@ -558,9 +563,9 @@ export function WorkspaceEnvironment({
         {t(editLabel)}
       </button>
       {shownError ? (
-        <p role="alert" className="text-sm text-status-error">
+        <ErrorText role="alert" className="text-sm">
           {say(t, shownError)}
-        </p>
+        </ErrorText>
       ) : null}
       {editing ? (
         <EnvironmentDialog

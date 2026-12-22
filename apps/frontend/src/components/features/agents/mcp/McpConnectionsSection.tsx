@@ -15,6 +15,7 @@ import {
 } from '@/lib/api/mcp';
 import { describeMcpAuthorizationFailure } from '@/lib/authorizationOutcome';
 import { failureText } from '@/lib/utils/errors';
+import { ErrorIcon, ErrorText } from '@/components/ui/ErrorText';
 
 interface CapabilityCounts {
   tool_count: number;
@@ -328,7 +329,10 @@ export function McpConnectionsSection({
           role="alert"
           className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400"
         >
-          <span className="min-w-0 break-words">{error}</span>
+          <span className="min-w-0 break-words">
+            <ErrorIcon className="mr-1.5 align-[-0.15em]" />
+            {error}
+          </span>
           <button
             type="button"
             disabled={busy.size > 0}
@@ -465,9 +469,9 @@ export function McpConnectionsSection({
                 </div>
               </div>
               {connection.error_detail && !working ? (
-                <p className="mt-2 break-words text-xs leading-5 text-status-error">
+                <ErrorText className="mt-2 break-words text-xs leading-5">
                   {connection.error_detail}
-                </p>
+                </ErrorText>
               ) : null}
               {clientIdFor?.id === connection.id ? (
                 <form

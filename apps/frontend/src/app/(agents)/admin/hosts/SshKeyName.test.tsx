@@ -53,6 +53,7 @@ describe('a named SSH key', () => {
             actor_account_id: null,
             actor_label: null,
             actor_deleted: false,
+            actor_erased: false,
           },
         })}
       />,
@@ -72,11 +73,30 @@ describe('a named SSH key', () => {
             actor_account_id: '01KQ7GRACE0000000000000000',
             actor_label: 'grace',
             actor_deleted: true,
+            actor_erased: false,
           },
         })}
       />,
     );
-    expect(container).toHaveTextContent('Added 2h ago by grace (01KQ7GRA…), since deleted');
+    // The name it had, the end of its id, and that it is closed; the full id is in its card.
+    expect(container).toHaveTextContent('Added 2h ago by grace …000000 Closed');
+
+    // An erased account keeps the closed state; it reads as erased.
+    rerender(
+      <SshKeyName
+        sshKey={key({
+          added_by: {
+            actor_id: 'admin:01KQ7GRACE0000000000000000',
+            actor_type: 'admin',
+            actor_account_id: '01KQ7GRACE0000000000000000',
+            actor_label: 'grace',
+            actor_deleted: true,
+            actor_erased: true,
+          },
+        })}
+      />,
+    );
+    expect(container).toHaveTextContent('Added 2h ago by grace …000000 Erased');
   });
 
   it('says what is missing instead of a fingerprint, and nothing it does not know', () => {

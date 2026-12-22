@@ -103,7 +103,14 @@ export function NewTaskSkeleton({ suggestions = false }: { suggestions?: boolean
   );
 }
 
-/** The avatar over the heading, and the line under it. */
+/**
+ * The avatar over the heading, and the line under it: on a first visit what a
+ * task becomes, and for a returning reader, who knows, the one short line of
+ * the design. The line is always there, so the box starts where it does on a
+ * first visit whose line fits one row. On a laptop screen the + menu still
+ * fits whole: the column sits lower in the pane than the heading once did, so
+ * the menu has more room above the box, not less.
+ */
 export function NewTaskHeading({
   view,
   temporary,
@@ -121,11 +128,13 @@ export function NewTaskHeading({
         {t('composer.heading')}
       </h1>
       <p className="mt-2.5 max-w-md text-balance text-[15px] leading-[22px] text-muted">
-        {temporary && firstVisit
-          ? t('composer.subheadingTemporary')
-          : firstVisit
-            ? t('composer.subheadingFirstVisit')
-            : t('composer.subheading')}
+        {t(
+          firstVisit
+            ? temporary
+              ? 'composer.subheadingTemporary'
+              : 'composer.subheadingFirstVisit'
+            : 'composer.subheading',
+        )}
       </p>
     </div>
   );

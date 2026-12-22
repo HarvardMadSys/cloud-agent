@@ -338,7 +338,7 @@ export function TrajectoryInspector({
           <button
             type="button"
             onClick={() => onSelectStep(delegationParent.key)}
-            className="text-crimson hover:underline dark:text-crimson-light"
+            className="ui-link"
           >
             {t('stepDetails.toolStep', {
               tool: delegationParent.toolName ?? stepLabel(t, delegationParent),

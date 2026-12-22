@@ -15,6 +15,7 @@ import {
   type McpTemplateApi,
 } from '@/lib/api/mcp';
 import { failureText } from '@/lib/utils/errors';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 export type McpAddMode = 'servers' | 'directory' | 'json';
 
@@ -206,9 +207,9 @@ export function McpAddDialog({
             </p>
           ))}
           {error ? (
-            <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">
+            <ErrorText role="alert" className="mt-3 text-sm">
               {error}
-            </p>
+            </ErrorText>
           ) : null}
           <button
             type="button"

@@ -38,7 +38,9 @@ SELECT l.id, l.action, l.actor_id, l.actor_type, l.actor_label, l.admin_ip,
        CASE WHEN r.outcome IS NULL AND o.state NOT IN ('succeeded', 'failed', 'cancelled')
            THEN o.updated_at END AS progress_at,
        COALESCE(actor.status = 'deleted', FALSE) AS actor_deleted,
-       COALESCE(subject.status = 'deleted', FALSE) AS subject_deleted
+       COALESCE(actor.erased_at IS NOT NULL, FALSE) AS actor_erased,
+       COALESCE(subject.status = 'deleted', FALSE) AS subject_deleted,
+       COALESCE(subject.erased_at IS NOT NULL, FALSE) AS subject_erased
 FROM agent_admin_audit_log l
 LEFT JOIN agent_admin_audit_outcomes r ON r.event_id = l.id
 LEFT JOIN agent_compute_operations o
