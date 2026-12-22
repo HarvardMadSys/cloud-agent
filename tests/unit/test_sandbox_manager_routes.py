@@ -1,12 +1,4 @@
-"""The sandbox manager's route table, frozen from before its routers were split out.
-
-``create_app`` used to declare every route in one closure; the routes now live
-in one module per topic under ``cloud_agent_host.manager_api``. The split was
-meant to change nothing a caller can see, so this pins what the closure served:
-each route's method and path, its handler's name, the response model FastAPI
-derives from it, its body model and query parameters, the token check that runs
-before any of them, and the order of the patterns that can match one URL.
-"""
+"""The sandbox manager's route table, frozen from before its routers were split out."""
 
 from __future__ import annotations
 
@@ -25,8 +17,14 @@ _ANY = "dict[str, typing.Any]"
 #: (method, path, handler, response model, body model, query parameters), in
 #: the order the closure registered them.
 ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
-    # Added on dev by #1110 (sandbox incidents), after this list was frozen.
-    ("POST", "/sandbox-incidents/confirm", "confirm_incidents", "dict[str, int]", "dict", ()),
+    (
+        "POST",
+        "/sandbox-incidents/confirm",
+        "confirm_incidents",
+        "dict[str, bool]",
+        "Body_confirm_incidents_sandbox_incidents_confirm_post",
+        (),
+    ),
     ("POST", "/profiling-policy", "profiling_policy", _ANY, "dict", ()),
     ("POST", "/host-settings", "host_settings", _ANY, "dict", ()),
     (
@@ -331,14 +329,6 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/workspaces/{workspace_id}/terminals/resume",
         "resume_terminals",
-        _ANY,
-        "TerminalCoordinationRequest",
-        (),
-    ),
-    (
-        "POST",
-        "/workspaces/{workspace_id}/terminals/resume-settled",
-        "resume_settled_terminals",
         _ANY,
         "TerminalCoordinationRequest",
         (),

@@ -51,8 +51,7 @@ class _EndpointLifecycleCalls:
             future = loop.run_in_executor(executor, functools.partial(function, *args, **kwargs))
             self._calls.add(future)
             future.add_done_callback(self._call_finished)
-        # Cancellation of an ASGI request must not detach an already-running
-        # lifecycle call from sandbox manager shutdown ownership.
+        # A cancelled request must not detach a running call from shutdown's ownership.
         return await asyncio.shield(future)
 
     def _call_finished(self, future: asyncio.Future[Any]) -> None:
@@ -81,10 +80,8 @@ class _EndpointLifecycleCalls:
 class _EndingStreamingResponse(StreamingResponse):
     """A streaming response that runs ``on_end`` however the response ends.
 
-    Starlette stops pulling a body when its client goes away, a send fails or
-    its task is cancelled, but never closes it. A generator left suspended
-    runs its own cleanup only when a garbage collector reaches it, which a
-    reference cycle can put off indefinitely.
+    Starlette never closes a body whose client went away, and a suspended generator's own
+    cleanup waits for a garbage collector.
     """
 
     def __init__(

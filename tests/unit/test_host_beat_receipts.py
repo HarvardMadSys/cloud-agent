@@ -1,16 +1,4 @@
-"""A beat leaves out the checkpoint receipts the control plane holds; a full beat sends them all.
-
-A stopped group's latest checkpoint receipt is most of its row, and a host
-lists the group on every beat until its chat is deleted. The answer to a beat
-names the receipts it carried that are recorded from this host, and the beats
-after it send those as null until the next full beat: every
-``FULL_BEAT_EVERY`` beats, and the first after a start, after a beat that was
-not answered, and after the control plane restarted. These pin each of those,
-that a receipt no answer held is sent again, and that the control plane is not
-asked about a receipt a beat leaves out. Which receipts an answer holds, read
-from real storage, is pinned in
-``tests/integration/storage/test_host_heartbeat_store.py``.
-"""
+"""A beat leaves out the checkpoint receipts the control plane holds; a full beat sends them all."""
 
 from __future__ import annotations
 

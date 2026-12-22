@@ -1,21 +1,14 @@
-"""The resident claude-code session (HOT, design §7): many turns, one process.
-
-Driven with the real dialect adapter and authentic stream-json shapes, over a
-fake live process — what is under test is the session machinery: lazy spawn
-with the first turn's model, stdin-borne turns, result-bounded event slices,
-settling without waiting for the process to die, and the restart refusal for
-a mid-session model switch.
-"""
+"""The resident claude-code session (HOT, design §7): many turns, one process."""
 
 from __future__ import annotations
 
-import dataclasses
 import json
 import threading
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from tests.support.model_urls import connection_url
 
 from cloud_agent_host.drivers import (
     TURN_COMPLETED,
@@ -90,7 +83,7 @@ class _LiveProcess:
 
 
 def _live(
-    process: _LiveProcess, state_dir
+    process: _LiveProcess, state_dir, runtime_id: str = "claude-code"
 ) -> tuple[LaunchContext, list[tuple[list[str], dict[str, str]]]]:
     spawned: list[tuple[list[str], dict[str, str]]] = []
 
@@ -100,9 +93,8 @@ def _live(
 
     context = LaunchContext(
         workdir="/w",
-        model_base_url="http://gw",
+        model_base_url=connection_url(runtime_id),
         credential="agr",
-        provides_isolation=True,
         mcp_config=EMPTY_RUNTIME_MCP_CONFIG,
         state_dir=str(state_dir),
         spawn_live=spawn_live,
@@ -165,12 +157,7 @@ def test_claude_child_reply_stays_in_the_stream_without_becoming_the_final_answe
 
 
 def test_claude_turn_reports_the_name_its_owner_gave_the_session(tmp_path):
-    """A turn whose prompt is ``/rename <name>`` reports the name among its events.
-
-    The lines are the pinned 2.1.337's (``claude_rename_turn.jsonl``): the
-    name comes first, before the session's ``init``, and the CLI answers the
-    command itself without asking the model.
-    """
+    """A turn whose prompt is ``/rename <name>`` reports the name among its events."""
     process = _LiveProcess()
     session = driver_for(ClaudeCodeRuntime()).launch_live(_live(process, tmp_path)[0])
     process.feed = (_FIXTURES / "claude_rename_turn.jsonl").read_text().splitlines()
@@ -218,11 +205,7 @@ def _read(prompt: str) -> dict:
 def test_claude_turn_ends_once_its_background_agent_is_answered(
     tmp_path, finished_before_the_answer
 ):
-    """As the one-shot CLI holds its result, the turn waits for its background agent.
-
-    The answer to the finished agent comes in a turn Claude opens itself after
-    the prompt's result; read by the next turn, it would be taken as its answer.
-    """
+    """As the one-shot CLI holds its result, the turn waits for its background agent."""
     process = _LiveProcess()
     session = driver_for(ClaudeCodeRuntime()).launch_live(_live(process, tmp_path)[0])
     finished = [_running(), _finished("agent-1")]
@@ -252,11 +235,7 @@ def test_claude_turn_ends_once_its_background_agent_is_answered(
 def test_claude_turn_does_not_wait_for_a_background_shell_or_take_its_answer_as_the_next(
     tmp_path,
 ):
-    """A shell may never end, so the turn does not wait for it.
-
-    It finishing between turns still opens a notification turn. The next turn
-    reads that turn but ends only with the answer to its own prompt.
-    """
+    """A shell may never end, so the turn does not wait for it."""
     process = _LiveProcess()
     session = driver_for(ClaudeCodeRuntime()).launch_live(_live(process, tmp_path)[0])
     process.feed = _turn_lines(_running(("shell-1", "local_bash")), _say("server up"), _RESULT)
@@ -304,10 +283,7 @@ def test_claude_turn_ends_with_a_notification_turn_that_took_its_prompt(tmp_path
 
 @pytest.mark.parametrize("stopped", [True, False])
 def test_claude_cancel_while_waiting_stops_the_background_agents(tmp_path, stopped):
-    """The interrupt stops background agents and opens no turn; its reply ends this one.
-
-    Should an agent still be listed, the process retires so it ends with it.
-    """
+    """The interrupt stops background agents and opens no turn; its reply ends this one."""
     process = _LiveProcess()
     session = driver_for(ClaudeCodeRuntime()).launch_live(_live(process, tmp_path)[0])
     killed = [_running(), _finished("agent-1", "stopped")] if stopped else []
@@ -321,7 +297,7 @@ def test_claude_cancel_while_waiting_stops_the_background_agents(tmp_path, stopp
     turn = session.start_turn(TurnInput(prompt="look into it", model="m"))
     for event in turn.iter_events():
         if event.payload.get("phase") == "result":
-            turn.cancel()
+            turn.interrupt()
 
     assert turn.wait().status == "cancelled"
     assert json.loads(process.sent[-1])["request"]["subtype"] == "interrupt"
@@ -572,7 +548,7 @@ def test_an_effort_switch_mid_session_is_a_restart_not_a_lie(tmp_path):
 
 def _protocol_context(process: _LiveProcess, tmp_path):
     """The same live seam without assumptions about a particular CLI."""
-    return _live(process, tmp_path)
+    return _live(process, tmp_path, "codex")
 
 
 def _json_runtime_turn(runtime_id: str, process: _LiveProcess, tmp_path):
@@ -624,8 +600,8 @@ def test_json_runtime_cancel_between_settlement_and_wait_is_idempotent(tmp_path,
     next(stream)  # turn_started
     next(stream)  # the native settling record, before finish_event calls wait()
 
-    turn.cancel()
-    turn.cancel()
+    turn.interrupt()
+    turn.interrupt()
     remaining = list(stream)
 
     interrupts = [
@@ -651,11 +627,11 @@ def test_json_runtime_late_cancel_cannot_interrupt_a_successor(tmp_path, runtime
     second = session.start_turn(TurnInput(prompt="successor", model="m"))
     writes_before_stale_cancel = len(process.sent)
 
-    first.cancel()
+    first.interrupt()
 
     assert len(process.sent) == writes_before_stale_cancel
     assert session.process_alive()
-    second.cancel()
+    second.interrupt()
     session.close()
 
 
@@ -680,7 +656,7 @@ def test_json_runtime_settlement_racing_an_admitted_interrupt_retires_safely(tmp
 
     def cancel() -> None:
         try:
-            turn.cancel()
+            turn.interrupt()
         except BaseException as exc:
             cancel_errors.append(exc)
 
@@ -776,17 +752,9 @@ def test_codex_app_server_two_turns_and_prompt_free_fork(tmp_path):
     assert all("one" not in json.dumps(line) for line in sent if line is fork)
 
 
-@pytest.mark.parametrize(
-    ("isolated", "sandbox"), [(True, "danger-full-access"), (False, "workspace-write")]
-)
-def test_codex_sandbox_mode_follows_the_backend_boundary(tmp_path, isolated, sandbox):
-    """Only an outer sandbox may replace Codex's own workspace sandbox.
-
-    The owner's model reaches the CLI the same way: with the thread, not on argv.
-    """
+def test_codex_starts_a_thread_with_the_owners_model_and_no_sandbox_of_its_own(tmp_path):
     process = _LiveProcess()
     context, _spawned = _protocol_context(process, tmp_path)
-    context = dataclasses.replace(context, provides_isolation=isolated)
     process.feed = _turn_lines(
         {"id": "initialize-1", "result": {"userAgent": "codex"}},
         {"id": "thread-2", "result": {"thread": {"id": "thread-a"}}},
@@ -796,7 +764,7 @@ def test_codex_sandbox_mode_follows_the_backend_boundary(tmp_path, isolated, san
 
     sent = [json.loads(line) for line in process.sent]
     start = next(line for line in sent if line.get("method") == "thread/start")
-    assert start["params"]["sandbox"] == sandbox
+    assert start["params"]["sandbox"] == "danger-full-access"
     assert start["params"]["model"] == "glm-5.1"
     assert start["params"]["modelProvider"] == "hybridinference"
     # The rollout history the fork, clone and path rewrites read; 0.174.0
@@ -870,11 +838,7 @@ def test_codex_mutable_tool_updates_emit_one_tool_use(tmp_path):
 
 
 def test_codex_subagent_thread_events_belong_to_the_call_that_spawned_it(tmp_path):
-    """The pinned 0.145.0 app-server sends a subagent thread's notifications too.
-
-    The order is the one it produced for one spawn: the spawn completes naming
-    the child thread before the child's own items arrive.
-    """
+    """The pinned 0.145.0 app-server sends a subagent thread's notifications too."""
     process = _LiveProcess()
     context, _spawned = _protocol_context(process, tmp_path)
     process.feed = _turn_lines(
@@ -970,7 +934,7 @@ def test_pi_rpc_two_turns_and_native_abort(tmp_path):
 
     process.feed = _turn_lines()
     interrupted = session.start_turn(TurnInput(prompt="long", model="m"))
-    interrupted.cancel()
+    interrupted.interrupt()
     assert json.loads(process.sent[-1])["type"] == "abort"
     process.feed = _turn_lines({"type": "agent_end", "messages": []})
     assert interrupted.wait().status == "cancelled"
@@ -1029,11 +993,7 @@ def test_codex_reports_the_error_that_fails_its_turn(tmp_path):
 
 
 def test_codex_reports_what_an_mcp_call_returned_as_readable_text(tmp_path):
-    """An MCP call's item carries its result as an object, and its error as one.
-
-    A command's output is text already; the result's blocks and the error's
-    message are what the call returned, not a Python rendering of them.
-    """
+    """An MCP call's item carries its result as an object, and its error as one."""
     process, turn = _codex_turn(tmp_path)
     returned = {
         "content": [{"type": "text", "text": "Issue #7: the build fails"}],
@@ -1134,12 +1094,7 @@ def _pi_turn(tmp_path):
 
 
 def test_pi_rpc_turn_outlasts_a_run_pi_retries(tmp_path):
-    """pi 1.2.0 on two 500s: the turn is the run that answered, not the first.
-
-    Since 0.75.4 a transient failure ends its run with ``willRetry`` before
-    pi runs it again. Settling there failed a turn pi went on to answer, and
-    left that answer to land in whatever turn came next.
-    """
+    """pi 1.2.0 on two 500s: the turn is the run that answered, not the first."""
     process, turn, prompt_id = _pi_turn(tmp_path)
     failed = {"role": "assistant", "stopReason": "error", "errorMessage": "500: transient"}
     process.feed = _turn_lines(
@@ -1195,12 +1150,7 @@ def test_pi_rpc_turn_fails_with_the_run_pi_stops_retrying(tmp_path):
 
 
 def test_pi_records_the_server_an_mcp_call_went_to(tmp_path):
-    """pi's bridge registers a relay tool as ``session__<alias>__<tool>``.
-
-    The relay's tool may be called "task", so the call names the server, as a
-    Codex call does, and the trajectory does not read it as a delegation. A
-    tool of pi's own names none.
-    """
+    """pi's bridge registers a relay tool as ``session__<alias>__<tool>``."""
     process, turn, prompt_id = _pi_turn(tmp_path)
     arguments = {"description": "Review", "prompt": "Review this change."}
 
@@ -1241,11 +1191,7 @@ def test_pi_records_the_server_an_mcp_call_went_to(tmp_path):
 
 @pytest.mark.parametrize("runtime", [OpencodeRuntime])
 def test_http_runtimes_record_the_server_an_mcp_call_went_to(tmp_path, runtime):
-    """OpenCode and Kilo name a relay tool ``session_<alias>__<tool>``.
-
-    Their own ``task`` is a delegation and names no server; the relay's tool of
-    the same name is not, so it names the server it went to.
-    """
+    """OpenCode and Kilo name a relay tool ``session_<alias>__<tool>``."""
     process = _LiveProcess()
     context, _spawned = _protocol_context(process, tmp_path)
     process.feed = _turn_lines({"bridge": "ready", "session_id": "ses-a"})

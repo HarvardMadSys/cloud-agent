@@ -31,15 +31,21 @@ def test_records_leave_the_diagnostic_text_and_are_read_across_chunks():
 
 
 def test_a_repeat_is_the_record_it_repeats_and_an_unknown_one_is_dropped():
-    meter = PrefixMeter(mode="passthrough")
     records = PrefixRecords()
-    records.feed(meter.line("anthropic_messages", _BODY).decode())
-    records.feed(meter.line("anthropic_messages", _BODY).decode())
+
+    def emit(line: bytes) -> bool:
+        records.feed(line.decode())
+        return True
+
+    meter = PrefixMeter(mode="passthrough")
+    meter.report("anthropic_messages", _BODY, emit)
+    meter.report("anthropic_messages", _BODY, emit)
     first, again = records.take()
     assert first == again
     other = PrefixMeter(mode="passthrough")
-    other.line("anthropic_messages", {**_BODY, "system": "x"})
-    records.feed(other.line("anthropic_messages", {**_BODY, "system": "x"}).decode())
+    changed = {**_BODY, "system": "x"}
+    other.report("anthropic_messages", changed, lambda _line: True)
+    other.report("anthropic_messages", changed, emit)
     assert records.take() == [] and records.dropped == 1
 
 

@@ -14,12 +14,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class RuntimeFacet(LaunchFacet):
-    """What the CLI's helpers depend on; the CLI's package decides which it installs.
-
-    No value of its own forces a new process: the runtime and its version are
-    the launch's own identity, and the MCP servers and relay are
-    :class:`~cloud_agent_host.launch.mcp_relay.McpRelayFacet`'s.
-    """
+    """What the CLI's helpers depend on; the CLI's package decides which it installs."""
 
     runtime_id: str
     runtime_version: str | None

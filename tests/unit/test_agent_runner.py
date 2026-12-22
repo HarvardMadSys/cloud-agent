@@ -452,12 +452,7 @@ def test_only_the_runner_creating_a_group_reports_its_fork_helper_version(monkey
 
 @pytest.mark.parametrize("verified", [True, False])
 def test_a_turn_relies_on_the_bridge_proof_its_sandbox_manager_states(monkeypatch, verified):
-    """One bridge check per turn: the sandbox manager's, when its lease says the call made one.
-
-    ``None`` is a sandbox manager from before the field, whose turn checks as it always
-    did. The check before the CLI starts goes through the turn's backend either
-    way, which is what decides whether that proof still stands.
-    """
+    """One bridge check per turn: the sandbox manager's, when its lease says the call made one."""
     built: list[tuple[dict[str, Any], Any]] = []
 
     def configure(_control, supervisor, _finish):
@@ -607,12 +602,7 @@ def test_a_turn_without_mcp_opens_its_process_with_no_mcp_credential(monkeypatch
 
 
 def test_a_stop_during_the_container_start_prepares_nothing_more(monkeypatch):
-    """A Stop seen once the container is up is honoured before the workspace work.
-
-    The heartbeat now keeps renewing after a Stop, so a turn that only looked
-    for it right before admission went through every remaining startup step
-    first, and the owner waited for all of them to see the cancel.
-    """
+    """A Stop seen once the container is up is honoured before the workspace work."""
     heart = SimpleNamespace(cancel_requested=False, lease_lost=False)
 
     def configure(_control, supervisor, _finish):
@@ -663,11 +653,7 @@ def test_a_stop_during_the_resident_start_is_honoured_right_before_admission(mon
 
 
 def test_a_stop_during_environment_preparation_cancels_the_turn(monkeypatch):
-    """Stop kills the running setup script, and the preparation it ends is no failure.
-
-    Nothing has reached the CLI, so the Stop is honoured as anywhere else before
-    admission. The killed script used to fail the turn instead.
-    """
+    """Stop kills the running setup script, and the preparation it ends is no failure."""
     heart = SimpleNamespace(cancel_requested=False, lease_lost=False)
 
     def configure(_control, supervisor, _finish):
@@ -703,12 +689,7 @@ def test_a_stop_during_environment_preparation_cancels_the_turn(monkeypatch):
 
 
 def test_a_follow_up_claimed_while_its_sandbox_is_busy_goes_back_to_the_queue(monkeypatch):
-    """A snapshot capture can outlast the sandbox manager's wait; nothing has run yet.
-
-    The control plane claims a follow-up whatever the group is doing, and the
-    turn used to fail with the capture's busy refusal although the chat was
-    untouched and the next try would have run it.
-    """
+    """A snapshot capture can outlast the sandbox manager's wait; nothing has run yet."""
 
     def configure(_control, supervisor, _finish):
         supervisor.acquire_shared.side_effect = SandboxManagerError(
@@ -786,12 +767,7 @@ def _status_error(status: int) -> httpx.HTTPStatusError:
 def test_a_settled_turn_is_never_reported_failed_because_its_finish_was(
     monkeypatch, caplog, code, frame, state, expected_code, failures
 ):
-    """Settlement decided the outcome; a finish error is retried, never downgraded.
-
-    The closing transition used to be one request: a 503 there fell into the
-    generic handler, which reported the settled, successful turn as failed --
-    with the control plane's URL in the owner's detail.
-    """
+    """Settlement decided the outcome; a finish error is retried, never downgraded."""
     monkeypatch.setattr(time, "sleep", lambda _seconds: None)
     pending = list(failures)
 
@@ -865,12 +841,7 @@ def test_a_settled_turn_whose_finish_is_fenced_on_retry_reports_nothing_more(mon
 def test_a_stopped_turn_is_never_reported_failed_because_its_finish_was(
     monkeypatch, admitted, code, heart, failures
 ):
-    """The owner's Stop decided the outcome; a finish error is retried, never downgraded.
-
-    Both cancel paths finished with one request: a 503 there fell into the
-    generic handler, which reported the cancelled turn as a failure -- with the
-    control plane's URL in the owner's detail.
-    """
+    """The owner's Stop decided the outcome; a finish error is retried, never downgraded."""
     monkeypatch.setattr(time, "sleep", lambda _seconds: None)
     pending = list(failures)
 
@@ -1006,12 +977,7 @@ def test_control_lease_rejection_never_retries_settlement(monkeypatch):
 
 @pytest.mark.parametrize("stage", ["control_settle"])
 def test_a_control_plane_restart_at_the_turn_boundary_does_not_fail_the_turn(monkeypatch, stage):
-    """Admission and settlement wait out the control plane being recreated.
-
-    A deploy refuses connections for longer than the three quick tries these
-    receipts had. A settlement given up on that way failed a turn the sandbox
-    had already settled, and the control plane marked the conversation lost.
-    """
+    """Admission and settlement wait out the control plane being recreated."""
     clock = _virtual_clock(monkeypatch)
     tries: list[float] = []
 
@@ -1044,15 +1010,7 @@ def test_a_control_plane_restart_at_the_turn_boundary_does_not_fail_the_turn(mon
 def test_a_settlement_the_control_plane_never_records_keeps_the_sandboxs_session(
     monkeypatch, lease_runs_out
 ):
-    """Once the sandbox has settled the turn, its session is never torn down as lost.
-
-    The receipt is retried while the lease holds: the control plane marks an
-    admitted turn it never saw settle lost however the attempt ends, so only
-    the receipt landing keeps the conversation. Once the heartbeat has lost the
-    lease, nothing more is sent. A control plane that keeps renewing the lease
-    while it fails the receipt is given up on after one lease, and the failure
-    reported.
-    """
+    """Once the sandbox has settled the turn, its session is never torn down as lost."""
     clock = _virtual_clock(monkeypatch)
     tries: list[float] = []
     ttl = local_settings.DEFAULT_LEASE_TTL_S
@@ -1300,11 +1258,7 @@ def _run_frames(frames):
 
 
 def test_tool_output_cut_inside_a_surrogate_pair_does_not_end_the_turn():
-    """A sandbox manager forwards the half pair its CLI's JSON escaped.
-
-    UTF-8 has no surrogates, so the event could be neither measured nor sent:
-    the error escaped the stream, and the turn failed with its context lost.
-    """
+    """A sandbox manager forwards the half pair its CLI's JSON escaped."""
     control = _Control()
 
     code, *_ = turn_stream._stream_shared_agent_turn(
@@ -1463,11 +1417,7 @@ def test_shared_turn_does_not_report_dispatch_when_prompt_handoff_is_rejected():
 
 
 def _virtual_clock(monkeypatch) -> SimpleNamespace:
-    """Make the runner's waits advance a fake clock instead of real time.
-
-    The ``time`` module is shared, so its control-plane client's event retries
-    wait on the same fake clock.
-    """
+    """Make the runner's waits advance a fake clock instead of real time."""
     clock = SimpleNamespace(now=0.0, sleeps=[])
 
     def sleep(seconds):
@@ -1489,11 +1439,7 @@ def _event_control(endpoint) -> control_plane_client.ControlPlane:
 
 
 def test_a_turn_can_end_with_a_reason_its_sandbox_printed():
-    """The reason quotes the CLI: a NUL, or half the surrogate pair it cut.
-
-    httpx writes JSON as UTF-8, which has no surrogates, so that finish never
-    left the host, and the control plane stores no NUL.
-    """
+    """The reason quotes the CLI: a NUL, or half the surrogate pair it cut."""
     sent: list[dict[str, Any]] = []
 
     def endpoint(request):
@@ -1516,12 +1462,7 @@ def test_a_turn_can_end_with_a_reason_its_sandbox_printed():
 
 
 def test_a_long_reason_still_releases_the_activation():
-    """The control plane holds an abandon's reason to 1000 characters.
-
-    The runner sent its failure as it was, so an unexpected error with a long
-    message had its release refused, and with it the immediate end of the
-    member's residency and grant.
-    """
+    """The control plane holds an abandon's reason to 1000 characters."""
     released: list[dict[str, Any]] = []
 
     def endpoint(request):
@@ -1563,10 +1504,7 @@ def test_run_forever_refuses_to_enroll_a_host_that_cannot_attest(monkeypatch):
 
 
 def _enable_profiling(monkeypatch, sink=None, **overrides):
-    """Turn startup profiling on with a run that selects only this operation.
-
-    ``sink``, when given, is the JSONL file its records are written to.
-    """
+    """Turn startup profiling on with a run that selects only this operation."""
     run = {
         "run_id": "runner-stages-1",
         "operations": [host_service.STARTUP_OPERATION],
@@ -1671,11 +1609,7 @@ def test_startup_measurement_records_every_runner_stage(monkeypatch, caplog, tmp
 def test_startup_path_comes_from_the_actions_the_supervisor_reported(
     monkeypatch, tmp_path, container_action, resident_action, expected
 ):
-    """The four paths differ by what was done, not by how long it took.
-
-    A stop followed by a start and a container that never stopped both end up
-    running, so the container's state after the fact cannot classify them.
-    """
+    """The four paths differ by what was done, not by how long it took."""
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
     _enable_profiling(monkeypatch, sink)
@@ -1709,11 +1643,7 @@ def test_startup_path_comes_from_the_actions_the_supervisor_reported(
 
 
 def test_sandbox_manager_sub_stages_hang_off_the_stage_they_happened_in(monkeypatch, tmp_path):
-    """Durations from the sandbox manager are attached, attributed and not placed.
-
-    The sandbox manager has its own monotonic clock, so its sub-stages carry a duration
-    and a producer but no offset on the runner's timeline.
-    """
+    """Durations from the sandbox manager are attached, attributed and not placed."""
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
     _enable_profiling(monkeypatch, sink)
@@ -1961,12 +1891,7 @@ def test_a_truncated_sandbox_manager_fragment_makes_the_record_partial(monkeypat
 
 
 def test_a_reuse_that_does_no_timed_work_is_a_complete_fragment(monkeypatch, tmp_path):
-    """An answered call with no stages is a skip, not a missing measurement.
-
-    Regression: the supervisor's reuse path legitimately runs no `cli_spawn`
-    and answers with no stages, which the previous rule read as "never heard
-    from the sandbox manager" and marked every normal reuse incomplete.
-    """
+    """An answered call with no stages is a skip, not a missing measurement."""
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
     _enable_profiling(monkeypatch, sink)
@@ -2003,12 +1928,7 @@ def test_a_reuse_that_does_no_timed_work_is_a_complete_fragment(monkeypatch, tmp
 
 
 def test_a_retried_call_is_a_second_fragment_that_must_also_answer(monkeypatch, tmp_path):
-    """Two attempts at the same stage are two fragments, not one.
-
-    Regression: expectations were a set keyed by stage, so a failed resident
-    call was erased by its successful retry and the record claimed completeness
-    while the first call had never been accounted for.
-    """
+    """Two attempts at the same stage are two fragments, not one."""
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
     _enable_profiling(monkeypatch, sink)
@@ -2073,14 +1993,7 @@ def test_a_retried_call_is_a_second_fragment_that_must_also_answer(monkeypatch, 
 def test_a_sandbox_manager_cut_short_by_its_own_deadline_keeps_the_record_incomplete(
     monkeypatch, tmp_path
 ):
-    """A collection that stopped at the sandbox manager's deadline is not complete.
-
-    Regression, end to end: the runner's deadline had ten minutes left while
-    the sandbox manager's had one second, the member-lock wait spent it, and the CLI
-    start was never timed. The answer was `stages: []` with
-    `profiling_recorded: true`, which the runner read as "collected, nothing to
-    time" and reported `collection_complete: true`.
-    """
+    """A collection that stopped at the sandbox manager's deadline is not complete."""
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
     _enable_profiling(monkeypatch, sink)

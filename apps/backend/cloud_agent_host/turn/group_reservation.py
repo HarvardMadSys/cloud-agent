@@ -1,9 +1,4 @@
-"""What a turn asks of its sandbox group, checked and reserved before the attempt starts.
-
-Nothing here touches a container: a turn this host cannot run is refused
-before any work, and the control plane reserves the group's identity and
-limits under the attempt's fence.
-"""
+"""What a turn asks of its sandbox group, checked and reserved before the attempt starts."""
 
 from __future__ import annotations
 
@@ -32,43 +27,33 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.sandbox import SandboxBackend
     from cloud_agent_host.control_plane_client import ControlPlane
 
-# Log records keep the name they had while all of this was runner.py.
 logger = get_logger("cloud_agent_host.runner")
 
 
 def owner_visible_error(exc: Exception) -> str:
-    """Describe a failure for the chat's owner without the control plane's address.
+    """Describe a failure for the chat's owner.
 
-    The owner reads a failed turn's detail, and httpx names the URL it called
-    in every status error, which put this deployment's internal control-plane
-    address in front of them. A status error says what the control plane
-    answered instead; the log line written beside the detail keeps its type
-    and status for an operator. Other failures read as they always have.
+    Httpx names the URL it called in every status error, which is this
+    deployment's internal control-plane address.
     """
     if isinstance(exc, httpx.HTTPStatusError):
         return f"the control plane answered HTTP {exc.response.status_code}"
     return str(exc)
 
 
-#: What the owner reads when their chat uses connected tools and the host that
-#: ran it has no MCP relay. The fault is the deployment's, and only an admin can
-#: fix it, so this says that instead of naming a variable the owner cannot set.
+#: The fault is the deployment's and only an admin can fix it, so this names no
+#: variable the owner cannot set.
 SITE_MISCONFIGURED_MCP = (
     "Site misconfigured: this chat uses connected tools, but the server that ran it "
     "has no MCP relay. Ask an admin to finish setting up the site."
 )
 
 
-#: The execution profile for public, untrusted work. Spelled out here because
-#: the host cannot import the control plane's ``ExecutionProfile``.
+#: Spelled out: the host cannot import the control plane's ``ExecutionProfile``.
 UNTRUSTED_EXECUTION_PROFILE = "untrusted-kata-v1"
 
-
-#: What the runner logs when it starts a new untrusted group without a disk
-#: quota. Recommended, not required: the group's writable layer holds its
-#: workspace and every installed file and survives ``docker stop``, so without
-#: one a single tenant can fill the disk every other group on this host writes
-#: to. The fix is the deployment's, so this names the setting.
+#: Recommended, not required: a group's writable layer survives ``docker stop``,
+#: so without a quota one tenant can fill the disk every other group writes to.
 UNTRUSTED_DISK_QUOTA_RECOMMENDED = (
     "this untrusted sandbox has no container disk quota: set Container disk "
     "(sandbox_disk_mib) above 0 for this server, on Docker overlay2 backed by XFS "
@@ -109,23 +94,19 @@ def plan_group(
     mcp_url = _sandbox_mcp_url()
     if job.mcp_bindings and not mcp_url:
         if any(not alias.startswith(PLATFORM_MCP_SERVER_PREFIX) for alias in job.mcp_bindings):
-            # Before any container work: the runtime would refuse these tools only
-            # at the resident launch, after a checkout the turn could never use.
+            # Before any container work: the runtime would refuse these tools
+            # only at the resident launch, after the checkout.
             raise GroupRefused(SITE_MISCONFIGURED_MCP)
-        # Only the platform's own tools, which every turn carries: without a
-        # relay the turn runs without them rather than every chat failing.
+        # Only the platform's own tools, which every turn carries.
         job = replace(job, mcp_bindings=[])
 
     manager = ChatSandboxManager(backend)
-    # Only the image's facts are read here. The downloaded versions take a
-    # Docker listing of seconds, which the version check below makes only
-    # when it must.
+    # The downloaded versions would take a Docker listing of seconds.
     stamp = backend.version_stamp(downloads="skip")
     existing = job.thread_sandbox or {}
     _refuse_a_changed_group(job, existing, stamp)
 
-    # An existing group keeps the capacity it was created with: its member
-    # slots are built into the container. Only a new group takes the setting.
+    # An existing group's member slots are built into its container.
     capacity = int(
         existing["resident_slot_capacity"]
         if existing
@@ -194,10 +175,7 @@ def _group_limits(
 ) -> tuple[str, str, int]:
     """The group's memory, CPU and disk limits: its own, or this turn's settings for a new one."""
     if existing:
-        # Resource limits belong to the retained group, which records all
-        # three. A settings edit must not change its reservation or a fork's
-        # shared container. A group without a disk quota keeps none, even
-        # when a new default is set.
+        # A settings edit must not change a retained group's reservation.
         return (
             str(existing["memory_limit"]),
             str(existing["cpu_limit"]),
@@ -210,7 +188,6 @@ def _group_limits(
     except ValueError as exc:
         raise GroupRefused(str(exc)) from exc
     if job.execution_profile == UNTRUSTED_EXECUTION_PROFILE and not disk_limit_mib:
-        # A warning, not a refusal: the group starts as configured.
         logger.warning(
             UNTRUSTED_DISK_QUOTA_RECOMMENDED,
             extra={
@@ -247,9 +224,8 @@ def reserve_group(
                 "cpu_limit": seed_spec.cpu_limit,
                 "disk_limit_mib": seed_spec.disk_limit_mib,
                 "stop_timeout_seconds": seed_spec.stop_timeout_s,
-                # What the image a new container is created from declares, so
-                # Fork can ask it of this group after the host moves on to a
-                # newer image. An existing group recorded its own already.
+                # The new container's image's, so Fork can ask it of this group
+                # after the host moves on. An existing group recorded its own.
                 "fork_helper_version": (
                     None
                     if plan.existing
@@ -264,8 +240,6 @@ def reserve_group(
             f"could not reserve shared chat sandbox: {owner_visible_error(exc)}"
         ) from exc
 
-    # The attempt builds its container with the answer's sessions, limits and
-    # stop timeout, so each must be the one requested.
     if (
         reservation.get("resident_slot_capacity") != plan.capacity
         or reservation.get("memory_limit") != seed_spec.memory_limit
@@ -282,13 +256,5 @@ def reserve_group(
 
 
 def _sandbox_mcp_url() -> str:
-    """This host's MCP relay, as its sandboxes reach it; empty when it has none.
-
-    The host compose derives it from the host's own MCP tunnel, as it does the
-    gateway's address, and it is the relay the host rules admit for every
-    group (``egress.network_from_env``). The control plane used to hand one
-    over at claim time from a setting of its own. Nothing kept that copy in
-    step with the host, and left unset it failed every turn whose owner had
-    connected a tool.
-    """
+    """This host's MCP relay, as its sandboxes reach it; empty when it has none."""
     return (os.environ.get("AGENT_SANDBOX_MCP_URL") or "").strip()

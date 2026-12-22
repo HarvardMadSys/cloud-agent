@@ -1,9 +1,4 @@
-"""Sending frozen measurements to the control plane, off the turn's own path.
-
-:mod:`cloud_agent_host.measurement_delivery` says what to retry and what to
-drop; this module applies those bounds, in one place, to the deliveries this
-process has in flight.
-"""
+"""Sending frozen measurements to the control plane, off the turn's own path."""
 
 from __future__ import annotations
 
@@ -28,8 +23,18 @@ from cloud_agent_shared import operation_profiling
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-# Log records keep the name they had while all of this was runner.py.
 logger = get_logger("cloud_agent_host.runner")
+
+_DELIVERY_STATE_LOCK = threading.Lock()
+#: Measurements whose fate is decided; one is never sent twice.
+_DELIVERED_MEASUREMENT_IDS: set[str] = set()
+#: The send in flight for each measurement, so a later caller can wait for it.
+_IN_FLIGHT_DELIVERIES: dict[str, threading.Thread] = {}
+_STARTING_DELIVERIES: set[str] = set()
+_DELIVERY_SIZES: dict[str, int] = {}
+_DELIVERY_PENDING_BYTES = 0
+_DELIVERY_DROPPED_COUNT = 0
+_DELIVERY_DRAIN_TIMEOUTS = 0
 
 
 def _delivery_payload_size(measurement: operation_profiling.Measurement) -> int:
@@ -60,12 +65,8 @@ def _enqueue_delivery(
 ) -> None:
     """Start a frozen measurement's send, or wait for the one already running.
 
-    A record is frozen once, so only the first caller starts a thread. *Every*
-    caller then waits its own bound -- including the one that started it. The
-    first version returned as soon as the thread was running, which meant a
-    turn that failed before dispatch (so the exit's sweep was the first
-    enqueue) got no wait at all, and the process could exit with the send still
-    in flight. That is exactly the case the sweep exists for.
+    A record is frozen once, so only the first caller starts a thread; every
+    caller, the first included, then waits its own ``drain_s``.
     """
     if measurement is None:
         return
@@ -105,8 +106,7 @@ def _enqueue_delivery(
         thread = _deliver_in_background(job=job, base_url=base_url, measurement=measurement)
         with _DELIVERY_STATE_LOCK:
             _STARTING_DELIVERIES.discard(measurement_id)
-            # Recorded only once it is actually running. A thread that could
-            # not start leaves nothing behind, so the next caller retries.
+            # A thread that could not start leaves nothing, so the next caller retries.
             if thread is not None and measurement_id not in _DELIVERED_MEASUREMENT_IDS:
                 _IN_FLIGHT_DELIVERIES[measurement_id] = thread
             elif thread is None:
@@ -114,9 +114,6 @@ def _enqueue_delivery(
                     0,
                     _DELIVERY_PENDING_BYTES - _DELIVERY_SIZES.pop(measurement_id, 0),
                 )
-    # Joined whether it was just started or was already on its way: the bound
-    # belongs to the caller that is waiting, not to whoever happened to be
-    # first.
     if thread is not None and drain_s > 0:
         thread.join(timeout=drain_s)
         if thread.is_alive():
@@ -205,8 +202,6 @@ def _deliver_in_background(
     return thread
 
 
-#: The fields of a record a run manifest is built from. The manifest is
-#: derived from the record rather than re-read from the environment so the two
 def deliver_measurement_record(
     *,
     control: ControlPlane,
@@ -255,39 +250,3 @@ def deliver_measurement_record(
             break
         time.sleep(min(2.0, 0.25 * attempt))
     return counts
-
-
-#: Measurements this process has already decided the fate of. Held in memory
-#: because the sink is append-only and may be shared: rewriting it would race
-#: another process's append, and losing a record that was never delivered is
-#: exactly the failure the delivery counts exist to make visible.
-_DELIVERED_MEASUREMENT_IDS: set[str] = set()
-
-
-#: Measurements this process has already queued for delivery. A record is
-#: frozen once and its fate is decided once, so a second enqueue would be the
-#: same sample sent twice -- and one of the two would be reported as a
-#: duplicate that never happened.
-#: The delivery in flight for each measurement, so a later caller can wait
-#: for the send already happening. A second enqueue cannot start one -- the
-#: record is frozen once -- but "already queued" must not mean "do not wait",
-#: or the handoff's short bound would silently become the only attempt.
-_IN_FLIGHT_DELIVERIES: dict[str, threading.Thread] = {}
-
-
-_STARTING_DELIVERIES: set[str] = set()
-
-
-_DELIVERY_SIZES: dict[str, int] = {}
-
-
-_DELIVERY_STATE_LOCK = threading.Lock()
-
-
-_DELIVERY_DROPPED_COUNT = 0
-
-
-_DELIVERY_DRAIN_TIMEOUTS = 0
-
-
-_DELIVERY_PENDING_BYTES = 0

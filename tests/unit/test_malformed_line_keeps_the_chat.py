@@ -1,11 +1,4 @@
-"""What one malformed line from an Agent CLI costs its turn, and its chat.
-
-The runner's attempt, the sandbox manager's turn frames, its supervisor and the
-runtime's session are the real ones, in one process: only Docker, HTTP and the
-control plane are stood in for. A parser that raised on such a line ended the
-turn's frames with an error, so the attempt gave the chat up as lost, and the
-supervisor refused its every later message.
-"""
+"""What one malformed line from an Agent CLI costs its turn, and its chat."""
 
 from __future__ import annotations
 

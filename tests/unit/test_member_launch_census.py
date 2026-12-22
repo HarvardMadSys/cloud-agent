@@ -1,16 +1,4 @@
-"""A turn's process census includes the meter the CLI's launcher forked.
-
-The launcher (``model-protocol-translator.pyz``) forks the member's request
-meter, waits until it serves, then replaces itself with the CLI. A census
-taken before that leaves the meter out, so the turn's reap killed it as the
-turn's own leftover: the meter became a zombie under the CLI, which never
-waits for it, and the turn failed with "member processes survived cleanup".
-Every new chat's first turn on staging failed this way.
-
-The fix waits, at the resident's spawn, until the receipt's process is no
-longer the launcher. These tests run that wait for real against a launcher
-that forks late, and take the census with the reaper's own read-only scan.
-"""
+"""A turn's process census includes the meter the CLI's launcher forked."""
 
 from __future__ import annotations
 

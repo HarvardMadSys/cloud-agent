@@ -1,15 +1,8 @@
 """What one CLI adds to a member's launch, beyond what every CLI shares.
 
-Each CLI package's ``member`` module defines one :class:`MemberLaunch`, and
-:func:`cloud_agent_host.runtimes.live.member_launch` finds it by runtime id.
-The transport factory (:mod:`cloud_agent_host.resident_transport`) calls these
-hooks at the points it always has and never branches on the runtime itself;
-:class:`~cloud_agent_host.launch.runtime.RuntimeFacet` runs the runtime's
-helpers at their place in the preparation order.
-
-The defaults are a CLI with nothing of its own: no member config, no private
-home, its downloaded release and MCP helpers only, no plugin installer, and
-platform instructions it does not take.
+Each CLI package's ``member`` module defines one :class:`MemberLaunch`. The transport
+factory (:mod:`cloud_agent_host.resident_transport`) calls these hooks and never branches
+on the runtime itself. The defaults are a CLI with nothing of its own.
 """
 
 from __future__ import annotations
@@ -30,11 +23,11 @@ if TYPE_CHECKING:
 class MemberLaunch:
     """One CLI's own steps in a member's launch."""
 
-    #: Whether the slot is reaped before the member's state is prepared even
-    #: when the launch installs no plugins (the member's config is written
-    #: by its own UID, which an earlier process must not race).
+    #: Whether the slot is reaped before the member's state is prepared even when the
+    #: launch installs no plugins: the member's own UID writes its config, which an
+    #: earlier process must not race.
     reaps_before_preparation: ClassVar[bool] = False
-    #: Whether the CLI reaches its MCP helpers on every launch, MCP or not.
+    #: Whether the CLI needs its MCP helpers on every launch, MCP or not.
     always_uses_mcp_helpers: ClassVar[bool] = False
 
     def prepare_member(
@@ -56,11 +49,7 @@ class MemberLaunch:
     def install_helpers(self, context: PrepareContext, runtime: RuntimeFacet) -> None:
         """Install the selected runtime and its trusted adapters.
 
-        A version an admin updated to after the image was built is copied in
-        the first time; one the image has is not. The MCP helpers are
-        refreshed from the host when resuming a retained container, so this
-        host's wrappers replace the ones its image shipped without replacing
-        its session state.
+        The MCP helpers replace the ones a retained container's image shipped.
         """
         if runtime.runtime_version:
             context.manager.ensure_downloaded_runtime(
@@ -88,10 +77,7 @@ class MemberLaunch:
     def with_platform_instructions(
         self, argv: list[str], env: dict[str, str], instructions: str
     ) -> tuple[list[str], dict[str, str]]:
-        """Hand ``instructions`` to the CLI the way it takes extra system instructions.
-
-        No instructions change nothing; :meth:`place_instructions` places the rest.
-        """
+        """Hand ``instructions`` to the CLI the way it takes extra system instructions."""
         if not instructions:
             return argv, env
         return self.place_instructions(argv, env, instructions)
@@ -116,6 +102,3 @@ def append_system_prompt(
 ) -> tuple[list[str], dict[str, str]]:
     """``--append-system-prompt``, appended last so a resident session's slots stay put."""
     return [*argv, "--append-system-prompt", instructions], env
-
-
-__all__ = ["MemberLaunch", "append_system_prompt"]

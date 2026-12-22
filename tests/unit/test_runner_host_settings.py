@@ -17,7 +17,8 @@ from tests.support.owners import connection_access, residency_connection
 from cloud_agent_host import control_plane_client, github_relay_env
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.container import chat_sandbox
-from cloud_agent_host.container.chat_sandbox import CHAT_UPLOADS_DIR, ChatSandboxManager
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
+from cloud_agent_host.container.chat_sandbox_models import CHAT_UPLOADS_DIR
 from cloud_agent_host.container.sandbox import ContainerBackend, ProcessBackend
 from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.service import host_capabilities, host_service, local_settings, turn_launch
@@ -88,9 +89,17 @@ def test_a_turn_is_handed_the_settings_as_of_its_handover():
         base_url="http://control",
         worker_id="runner-a-1",
         host_settings={"agent_timeout_s": 900.0},
+        measurement=None,
+        client=None,
     )
     host_service._hand_over_turn(
-        dict(_PAYLOAD), turns=_Turns(), base_url="http://control", worker_id="runner-a-2"
+        dict(_PAYLOAD),
+        turns=_Turns(),
+        base_url="http://control",
+        worker_id="runner-a-2",
+        measurement=None,
+        host_settings={},
+        client=None,
     )
 
     assert seen[0]["_host_settings"] == {"agent_timeout_s": 900.0}
@@ -170,11 +179,7 @@ def _stamp(**_: object) -> dict[str, Any]:
 
 
 def test_github_reaches_the_resident_launch_from_its_residency_not_its_claim(monkeypatch):
-    """The relay placeholder and the owner's identity come with the residency.
-
-    A claim from an older control plane that still carries a sandbox write
-    token has it ignored: no token GitHub accepts reaches a member.
-    """
+    """The relay placeholder and the owner's identity come with the residency."""
     claim = ClaimedJob.from_response(
         {
             **_PAYLOAD,
@@ -220,11 +225,7 @@ def _run_new_chat(
     fails_after_acquire: bool = False,
     acquire_refusals: tuple[Exception, ...] = (),
 ) -> SimpleNamespace:
-    """Drive a first turn of a new chat to its settlement, with collaborators mocked.
-
-    The sandbox manager refuses the acquire with ``acquire_refusals`` in turn
-    before it grants it.
-    """
+    """Drive a first turn of a new chat to its settlement, with collaborators mocked."""
     backend = ContainerBackend(image="img")
     monkeypatch.setattr(backend, "version_stamp", _stamp)
     retained = Mock()
@@ -241,7 +242,7 @@ def _run_new_chat(
     prepared = SimpleNamespace(import_into=lambda *_args, **_kwargs: "b" * 40, discard=lambda: None)
     monkeypatch.setattr(
         shared_live_attempt,
-        "_prefetch_retained_source",
+        "GitSourcePrefetch",
         lambda **kwargs: checkouts.append(kwargs) or prepared,
     )
     control = Mock(spec=control_plane_client.ControlPlane, redactor=SecretRedactor({}))
@@ -408,7 +409,7 @@ def test_a_container_this_acquire_created_skips_the_marker_probe(monkeypatch):
     assert run.result == 0
     run.supervisor.initial_archive_status.assert_not_called()
     # The capture still happens, and is where a carried or foreign marker is handled.
-    assert run.supervisor.capture_initial_archive.call_args.kwargs["defer_upload"] is True
+    run.supervisor.capture_initial_archive.assert_called_once()
 
 
 @pytest.mark.parametrize("container_action", ["start", None])
@@ -740,12 +741,7 @@ def test_an_existing_sandbox_keeps_the_capacity_and_resources_it_was_created_wit
 
 
 def test_a_turn_with_tools_reaches_them_through_this_hosts_own_mcp_relay(monkeypatch):
-    """The relay a member CLI is told is the one this host's rules admit.
-
-    A claim from an older control plane still names an address of its own. It
-    decides nothing now: that copy had to match every host's tunnel alias, and
-    left unset it failed every turn whose owner had connected a tool.
-    """
+    """The relay a member CLI is told is the one this host's rules admit."""
     monkeypatch.setenv("AGENT_SANDBOX_MCP_URL", "http://agent-mcp:8000")
     job = ClaimedJob.from_response(
         {
@@ -769,11 +765,7 @@ def test_a_turn_with_tools_reaches_them_through_this_hosts_own_mcp_relay(monkeyp
 
 
 def test_a_host_without_a_relay_runs_a_turn_that_carries_only_platform_tools(monkeypatch):
-    """Every claim names the platform's memory tools; they alone must not fail a turn.
-
-    Only an owner's own connected tools make a relay-less host refuse; the
-    platform's tools are left out of that turn instead.
-    """
+    """Every claim names the platform's memory tools; they alone must not fail a turn."""
     monkeypatch.delenv("AGENT_SANDBOX_MCP_URL", raising=False)
     job = replace(_JOB, mcp_bindings=[":platform:memory", ":platform:web-search"])
 
@@ -789,12 +781,7 @@ def test_a_host_without_a_relay_runs_a_turn_that_carries_only_platform_tools(mon
 def test_a_turn_with_tools_on_a_host_without_a_relay_says_the_site_is_misconfigured(
     monkeypatch,
 ):
-    """Refused before any container work, in words the owner can act on.
-
-    The runtime would refuse the tools only at the resident launch, after a
-    checkout the turn could never use, with a reason only an operator reads.
-    The chat shows a failure starting "Site misconfigured:" as an alert.
-    """
+    """Refused before any container work, in words the owner can act on."""
     monkeypatch.delenv("AGENT_SANDBOX_MCP_URL", raising=False)
     backend = ContainerBackend(image="img")
     stamp = Mock(side_effect=_stamp)

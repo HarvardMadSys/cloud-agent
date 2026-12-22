@@ -1,29 +1,11 @@
-"""Every registered runtime accepts the call its live session actually makes.
-
-`KiloRuntime.prepare` once did not take `provides_isolation`, which its caller
-passed unconditionally. Every Kilo job died with a `TypeError` before the
-sandbox started — and nothing caught it, because each runtime's tests call it
-with the arguments that runtime happens to want. A signature can only drift
-from its caller if something checks them against each other.
-
-So this calls `prepare_live` on every id in the registry with the exact keyword
-set its session passes: `JsonResidentSession._prepare_live` for the four JSON
-protocols, `ClaudeCodeLiveSession` for Claude Code, and `AcpSession`, which
-adds the member's own home and login dir, for Grok Build, Muse Code and
-Antigravity. It is a compile-time
-check written as a test, which is what Python leaves you when the sessions
-reach a runtime through a table rather than a type.
-
-The keyword lists are duplicated from the call sites on purpose. Importing
-them, or deriving them by introspection, would make this test agree with the
-sessions by construction — including when both are wrong together.
-"""
+"""Every registered runtime accepts the call its live session actually makes."""
 
 from __future__ import annotations
 
 from typing import Any
 
 import pytest
+from tests.support.model_urls import connection_url
 
 from cloud_agent_host.runtimes import (
     EMPTY_RUNTIME_MCP_CONFIG,
@@ -32,78 +14,44 @@ from cloud_agent_host.runtimes import (
 )
 from cloud_agent_host.runtimes.base import SubscriptionBaseUrl
 
-#: Exactly what `JsonResidentSession._prepare_live` passes. Keep in step with
-#: that call by hand — see the module docstring for why this is not imported.
-_SESSION_KWARGS: dict[str, Any] = {
-    "workdir": "/workspace",
-    "model": "glm-5.1",
-    "model_base_url": "http://gateway:8080",
-    "credential": "agr.fake.fake",
-    "provides_isolation": False,
-    "mcp_config": EMPTY_RUNTIME_MCP_CONFIG,
-    "reasoning_effort": None,
-    "session_state_dir": "/agent-state/chat",
-    "resume_session_id": None,
-    "activation_dir": "/run/agent-activation/runtime",
-}
-
-#: Exactly what `ClaudeCodeLiveSession` passes.
-_CLAUDE_SESSION_KWARGS: dict[str, Any] = {
-    "workdir": "/workspace",
-    "model": "",
-    "model_base_url": "http://gateway:8080",
-    "credential": "agr.fake.fake",
-    "provides_isolation": False,
-    "mcp_config": EMPTY_RUNTIME_MCP_CONFIG,
-    "config_dir": "/agent-state/claude",
-    "resume_session_id": None,
-    "cli_version": "2.1.337",
-}
-
-
-#: Exactly what `AcpSession._prepare_live` passes, on the only source
-#: Grok Build runs on: its owner's own sign-in, with no credential.
-_GROK_SESSION_KWARGS: dict[str, Any] = {
-    **_SESSION_KWARGS,
-    "model": "grok-4.6",
-    "model_base_url": SubscriptionBaseUrl("https://cli-chat-proxy.grok.com"),
-    "credential": "",
-    "config_dir": "/home/agent-member-0/.grok-members/home",
-    "login_dir": "/run/agent-members/0/logins/chat",
-}
-
-
-#: The same for Muse Code, on its owner's own Meta sign-in.
-_MUSE_SESSION_KWARGS: dict[str, Any] = {
-    **_SESSION_KWARGS,
-    "model": "muse-spark-1.3",
-    "model_base_url": SubscriptionBaseUrl("https://api.meta.ai"),
-    "credential": "",
-    "config_dir": "/home/agent-member-0/.muse-members/home",
-    "login_dir": "/run/agent-members/0/logins/chat",
-}
-
-
-#: The same for Antigravity, on its owner's own Google sign-in.
-_ANTIGRAVITY_SESSION_KWARGS: dict[str, Any] = {
-    **_SESSION_KWARGS,
-    "model": "gemini-4-hydrogen-high",
-    "model_base_url": SubscriptionBaseUrl("https://cloudcode-pa.googleapis.com"),
-    "credential": "",
-    "config_dir": "/home/agent-member-0/.antigravity-members/home",
-    "login_dir": "/run/agent-members/0/logins/chat",
+#: Where each ACP CLI's owner signs in: the only source it runs on.
+_ACP_ORIGINS = {
+    "grok": "https://cli-chat-proxy.grok.com",
+    "muse": "https://api.meta.ai",
+    "antigravity": "https://cloudcode-pa.googleapis.com",
 }
 
 
 def _session_call(name: str) -> dict[str, Any]:
-    acp = {
-        "grok": _GROK_SESSION_KWARGS,
-        "muse": _MUSE_SESSION_KWARGS,
-        "antigravity": _ANTIGRAVITY_SESSION_KWARGS,
+    """What ``name``'s session passes; kept in step by hand, so a changed call must be seen here."""
+    call = {
+        "workdir": "/workspace",
+        "model": "glm-5.1",
+        "credential": "agr.fake.fake",
+        "mcp_config": EMPTY_RUNTIME_MCP_CONFIG,
+        "reasoning_effort": None,
+        "resume_session_id": None,
     }
-    if name in acp:
-        return acp[name]
-    return _CLAUDE_SESSION_KWARGS if name == "claude-code" else _SESSION_KWARGS
+    if name == "claude-code":
+        return {
+            **call,
+            "model_base_url": connection_url(name),
+            "config_dir": "/agent-state/claude",
+            "cli_version": "2.1.337",
+        }
+    call |= {
+        "session_state_dir": "/agent-state/chat",
+        "activation_dir": "/run/agent-activation/runtime",
+    }
+    if name not in _ACP_ORIGINS:
+        return {**call, "model_base_url": connection_url(name)}
+    return {
+        **call,
+        "model_base_url": SubscriptionBaseUrl(_ACP_ORIGINS[name]),
+        "credential": "",
+        "config_dir": f"/home/agent-member-0/.{name}-members/home",
+        "login_dir": "/run/agent-members/0/logins/chat",
+    }
 
 
 @pytest.mark.parametrize("name", registered_runtimes())

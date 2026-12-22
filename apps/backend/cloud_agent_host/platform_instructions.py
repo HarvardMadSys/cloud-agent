@@ -1,10 +1,7 @@
 """What the platform tells an agent about the sandbox it works in.
 
-Short on purpose, and only facts the agent cannot discover itself: how its
-git and ``gh`` reach GitHub, who its commits belong to, and what the GitHub
-relay refuses. How the work is done, and how a pull request is opened, is the
-user's and the repository's to say, as it is for the same CLI on the user's own
-machine; the platform adds no policy of its own (decided 2026-11-05).
+Only facts the agent cannot discover itself; how the work is done is the user's and the
+repository's to say.
 """
 
 from __future__ import annotations
@@ -16,8 +13,7 @@ from cloud_agent_host.github_relay_env import relay_configured
 if TYPE_CHECKING:
     from cloud_agent_host.resident_transport import ResidentLaunch
 
-#: The REST equivalents of ``gh`` subcommands that use GraphQL, which the
-#: GitHub relay refuses.
+#: The REST equivalents of ``gh`` subcommands that use GraphQL, which the relay refuses.
 _REST = """\
 - Open a pull request: `gh api repos/{repo}/pulls -f title=... -f head=<branch> -f base=<base> -f body=...` (add `-F draft=true` for a draft)
 - Read a pull request: `gh api repos/{repo}/pulls/<number>`
@@ -26,9 +22,6 @@ _REST = """\
 - Merge it: `gh api -X PUT repos/{repo}/pulls/<number>/merge -f sha=<head sha>`"""
 
 
-# What a shallow checkout already contains. The base branch is a fact the
-# agent cannot discover from the name ``main``: the conversation may have
-# started from another branch, and that name is local only.
 _LOCAL_HISTORY = (
     "The checkout is shallow: it contains the pinned commit and its parent. "
     "When this conversation named a base branch, that name is a local branch "
@@ -49,9 +42,7 @@ def _coauthor_lines(launch: ResidentLaunch, *, coauthor_trailer: bool) -> list[s
 def _instructions_without_relay(launch: ResidentLaunch, *, coauthor_trailer: bool) -> str:
     """What to say when this host does not send GitHub through the relay.
 
-    The residency still holds a placeholder. Presenting it to the public
-    ``github.com`` is rejected, so fetch and ``gh`` cannot authenticate.
-    The review can still run: the parent and the base branch are local.
+    The placeholder credential is then rejected, but the parent and base branch are local.
     """
     repo = launch.github_repo
     lines = [
@@ -75,14 +66,7 @@ def _instructions_without_relay(launch: ResidentLaunch, *, coauthor_trailer: boo
 def platform_instructions(launch: ResidentLaunch, *, coauthor_trailer: bool) -> str:
     """The instructions for one member, or ``""`` when it has no repository to act on.
 
-    ``coauthor_trailer`` asks the agent to end its commits with the co-author
-    line; a CLI that adds the trailer itself (Claude Code's own attribution)
-    is not asked to, or it would write it twice. Each CLI's
-    :class:`~cloud_agent_host.runtimes.member_launch.MemberLaunch` says which,
-    and places the text where the CLI takes it.
-
-    With no GitHub relay on this host, the placeholder credential is not
-    usable: the instructions say so, and point at the local base branch.
+    ``coauthor_trailer`` is false for a CLI that adds the trailer itself.
     """
     if not launch.github_credential or not launch.github_repo:
         return ""

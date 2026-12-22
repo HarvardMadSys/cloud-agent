@@ -16,7 +16,6 @@ import {
   type ReactNode,
 } from 'react';
 import { ComposerCommandMenu } from '../composer/ComposerCommandMenu';
-import { ComposerDialogLoading } from '../composer/ComposerDialogLoading';
 import { ComposerFrame } from '../composer/composerFrame';
 import { ComposerPlusMenu } from '../composer/ComposerPlusMenu';
 import { ComposerMessageActions, ComposerTextarea } from '../composer/ConversationComposer';
@@ -58,6 +57,7 @@ import { ComposerStatusLine, type ComposerTodosControl } from './ComposerStatusL
 import { ComposerMorph } from './ComposerMorph';
 import { composerBox, restingView, useComposerRest } from './composerRest';
 import { FollowUpContextBar } from './FollowUpContextBar';
+import { SkillSelectionLoading } from '../skills/SkillSelectionFrame';
 import { SkillSelectionDialog } from './LazyPanels';
 import { ContinueInNewTask, SandboxAsleepNote } from './TaskContinuity';
 import type { useJobComposerSettings } from './useJobComposerSettings';
@@ -543,8 +543,7 @@ export function JobComposer({
         {skillsOpen ? (
           <Suspense
             fallback={
-              <ComposerDialogLoading
-                title={t('skills.title')}
+              <SkillSelectionLoading
                 onClose={() => setSkillsOpen(false)}
                 returnFocus={followUpBox}
               />

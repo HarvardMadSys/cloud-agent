@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.drivers import (
@@ -42,11 +41,7 @@ if TYPE_CHECKING:
 
 
 def _http_agent_error_text(error: Any) -> str:
-    """Read an OpenCode/Kilo session error the way their own CLI prints it.
-
-    The error is ``{name, data: {message, ...}}`` (OpenCode 1.18.9, and Kilo's
-    fork of it): the message when there is one, otherwise the error's name.
-    """
+    """A session error's message, or its name: ``{name, data: {message, ...}}``."""
     if isinstance(error, dict):
         data = error.get("data")
         message = data.get("message") if isinstance(data, dict) else None
@@ -54,8 +49,8 @@ def _http_agent_error_text(error: Any) -> str:
     return str(error or "session failed")
 
 
-def _bridge_raw_row(value: dict[str, Any], line: str) -> HarnessEvent:
-    """An OpenCode/Kilo bridge record stored as its bounded line."""
+def _raw_row(line: str) -> HarnessEvent:
+    """A bridge record stored as its bounded line."""
     return HarnessEvent(RAW, raw_payload(line), raw_line=line)
 
 
@@ -66,13 +61,12 @@ class HttpAgentLiveTurn(JsonResidentTurn[ResidentLiveRuntime]):
         super().__init__(session, process)
         self.text_parts: dict[str, tuple[str, str]] = {}
         self.message_roles: dict[str, str] = {}
-        #: Each part's kind, from its first update: a ``message.part.delta``
-        #: does not say whether it extends answer text or reasoning.
+        #: Each part's kind, from its first update: a ``message.part.delta`` does not
+        #: say whether it extends answer text or reasoning.
         self.part_types: dict[str, str] = {}
-        #: The call of a tool part that ended without running, reported just
-        #: ahead of the result the same update carries.
+        #: The call of a tool part that ended without running, reported just ahead of
+        #: the result the same update carries.
         self.unopened_call: HarnessEvent | None = None
-        #: What the server injected or pruned this turn (the Context events).
         self.context = ContextRecords()
 
     @property
@@ -86,13 +80,11 @@ def _bridge_failure_event(
 ) -> HarnessEvent:
     """A bridge failure in the bridge's own words, except during a Stop.
 
-    A stopped turn's failure is the Stop's: an abort that timed out, or what
-    followed it (``POST /session/.../abort failed: timed out``). The run's
-    outcome says what the Stop cost, as it does for every runtime, so such a
-    line stays in the raw record rather than reading as the agent's error.
+    A stopped turn's failure is the Stop's (an abort that timed out), whose cost the
+    run's outcome already tells.
     """
     if turn.stopped:
-        return _bridge_raw_row(value, line)
+        return _raw_row(line)
     return HarnessEvent(
         ERROR,
         cut_by_runner({"text": str(value.get("detail") or "")}, text=2000),
@@ -145,9 +137,8 @@ def _text_part(
     """Keep a text part's whole text so far, and preview it if it is the answer's."""
     if not part_id:
         return HarnessEvent(LINE, raw_line=line)
-    # User prompts also emit text parts. Resolve ownership at
-    # settlement so even a part preceding its message metadata
-    # cannot turn the user's input into an assistant reply.
+    # User prompts also emit text parts, perhaps before their message metadata:
+    # settlement resolves whose each one is.
     message_id = str(part.get("messageID") or "")
     turn.text_parts[part_id] = (message_id, str(part.get("text") or ""))
     if (injected := turn.context.text_part(part, part_id, turn)) is not None:
@@ -159,20 +150,19 @@ def _text_part(
 
 def _text_delta(properties: dict[str, Any], line: str, turn: HttpAgentLiveTurn) -> HarnessEvent:
     """Extend a text part by one token and preview it."""
-    # The pinned 1.18.9 (and Kilo) send a text part as an empty
-    # update, then one delta per token, then the complete update.
-    delta_part = str(properties["partID"])
-    owner, text = turn.text_parts.get(delta_part, (str(properties.get("messageID") or ""), ""))
-    turn.text_parts[delta_part] = (owner, text + str(properties.get("delta") or ""))
-    return answer_preview(turn, delta_part, ended=False, line=line)
+    part_id = str(properties["partID"])
+    owner, text = turn.text_parts.get(part_id, (str(properties.get("messageID") or ""), ""))
+    turn.text_parts[part_id] = (owner, text + str(properties.get("delta") or ""))
+    return answer_preview(turn, part_id, ended=False, line=line)
 
 
 def _reasoning_part(part: dict[str, Any], line: str) -> HarnessEvent:
     """A reasoning part's thinking, once it is complete."""
-    text = str(part.get("text") or "")
-    if part.get("time", {}).get("end") if isinstance(part.get("time"), dict) else False:
+    timing = part.get("time")
+    if isinstance(timing, dict) and timing.get("end"):
+        text = str(part.get("text") or "")
         return HarnessEvent(THINKING, cut_by_runner({"text": text}, text=4000), raw_line=line)
-    return HarnessEvent(RAW, raw_payload(line), raw_line=line)
+    return _raw_row(line)
 
 
 class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
@@ -260,11 +250,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
     def stream_delta(
         self, line: str, turn: JsonResidentTurn[ResidentLiveRuntime]
     ) -> StreamDelta | None:
-        """Recognize this turn's per-token delta of a part other than answer text.
-
-        Reasoning arrives one ``message.part.delta`` per token, like the answer;
-        the answer's own deltas only feed its preview and are not stored.
-        """
+        """This turn's per-token delta of a part other than answer text, which is only previewed."""
         assert isinstance(turn, HttpAgentLiveTurn)
         if "message.part.delta" not in line:
             return None
@@ -290,7 +276,11 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         ):
             return None
         return StreamDelta(
-            value, ("event", "properties", "delta"), properties["delta"], line, _bridge_raw_row
+            value,
+            ("event", "properties", "delta"),
+            properties["delta"],
+            line,
+            lambda _merged, merged_line: _raw_row(merged_line),
         )
 
     def line_only_reports(self, value: dict[str, Any]) -> bool:
@@ -318,22 +308,21 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
             return HarnessEvent(LINE, raw_line=line)
         bridge = value.get("bridge")
         turn.settle_question_reply(value)
-        if one_of(bridge, {"event", "settled"}) and value.get("turn_id") != turn.protocol_turn_id:
-            return HarnessEvent(RAW, raw_payload(line), raw_line=line)
+        if (
+            one_of(bridge, {"event", "settled", "context"})
+            and value.get("turn_id") != turn.protocol_turn_id
+        ):
+            return _raw_row(line)
         if bridge == "event":
             return self._native_event(value.get("event"), line, turn)
         if bridge == "settled":
-            # Reported by events_for_protocol_line, one message per part.
+            # events_for_protocol_line reports the answer, one message per part.
             return HarnessEvent(LIFECYCLE, {"phase": "result"}, raw_line=line)
         if bridge == "context":
-            # The bridge's own read of what this turn's first request carries,
-            # sent only while the turn is active; nothing waits for it.
-            if value.get("turn_id") != turn.protocol_turn_id:
-                return HarnessEvent(RAW, raw_payload(line), raw_line=line)
             return HarnessEvent(LIFECYCLE, bridge_report(value, runtime=self.runtime.name))
         if one_of(bridge, {"fatal", "command_error"}):
             return _bridge_failure_event(value, line, turn)
-        return HarnessEvent(RAW, raw_payload(line), raw_line=line)
+        return _raw_row(line)
 
     def _native_event(self, event: Any, line: str, turn: HttpAgentLiveTurn) -> HarnessEvent:
         """Hand one event of the CLI's own server to the handler for its type."""
@@ -365,68 +354,53 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
                 cut_by_runner({"text": _http_agent_error_text(properties.get("error"))}, text=2000),
                 raw_line=line,
             )
-        return HarnessEvent(RAW, raw_payload(line), raw_line=line)
+        return _raw_row(line)
 
     def _question_asked(self, properties: dict[str, Any], turn: HttpAgentLiveTurn) -> None:
         """Keep a native question for the UI to answer, or reject a malformed one."""
         native_id = properties.get("id")
-        questions = question_choices(properties.get("questions"), dialect="http")
         if (
-            isinstance(native_id, str)
-            and native_id
-            and properties.get("sessionID") == self.runtime.session_id
-            and questions
+            not isinstance(native_id, str)
+            or not native_id
+            or properties.get("sessionID") != self.runtime.session_id
         ):
-            question_request_id: str = native_id
+            return
+        questions = question_choices(properties.get("questions"), dialect="http")
 
-            def respond(
-                answers: dict[str, list[str]],
-                reject: bool,
-                admission: Callable[[], bool] | None = None,
-            ) -> None:
-                command_id = self._request_id("question")
-                turn.track_question_reply(command_id, question_request_id)
-                self._write_json(
-                    {
-                        "id": command_id,
-                        "type": "question",
-                        "turn_id": turn.protocol_turn_id,
-                        "request_id": question_request_id,
-                        "reject": reject,
-                        "answers": []
-                        if reject
-                        else [answers[question["id"]] for question in questions],
-                    },
-                    activation=turn,
-                    admission=admission,
-                )
-
-            turn.remember_question(
-                question_request_id,
-                questions,
-                respond,
-                respond_with_admission=lambda answers, reject, admission: respond(
-                    answers, reject, admission
-                ),
-            )
-        elif (
-            isinstance(native_id, str)
-            and native_id
-            and properties.get("sessionID") == self.runtime.session_id
-        ):
-            # A malformed native question must not leave a tool
-            # blocked behind an interaction the UI cannot present.
+        def reply(
+            command_id: str,
+            answers: list[list[str]] | None,
+            admission: Callable[[], bool] | None = None,
+        ) -> None:
             self._write_json(
                 {
-                    "id": self._request_id("question"),
+                    "id": command_id,
                     "type": "question",
                     "turn_id": turn.protocol_turn_id,
                     "request_id": native_id,
-                    "reject": True,
-                    "answers": [],
+                    "reject": answers is None,
+                    "answers": answers or [],
                 },
                 activation=turn,
+                admission=admission,
             )
+
+        if not questions:
+            # Otherwise a tool stays blocked behind a question the UI cannot present.
+            reply(self._request_id("question"), None)
+            return
+
+        def respond(
+            answers: dict[str, list[str]],
+            reject: bool,
+            admission: Callable[[], bool],
+        ) -> None:
+            command_id = self._request_id("question")
+            turn.track_question_reply(command_id, native_id)
+            chosen = None if reject else [answers[question["id"]] for question in questions]
+            reply(command_id, chosen, admission)
+
+        turn.remember_question(native_id, questions, respond)
 
     def _part_updated(self, part: Any, line: str, turn: HttpAgentLiveTurn) -> HarnessEvent:
         """Record a message part's kind and hand the part to that kind's handler."""
@@ -441,7 +415,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
             return _reasoning_part(part, line)
         if part_type == "tool":
             return self._tool_part(part, part_id, line, turn)
-        return HarnessEvent(RAW, raw_payload(line), raw_line=line)
+        return _raw_row(line)
 
     def _tool_part(
         self, part: dict[str, Any], part_id: str, line: str, turn: HttpAgentLiveTurn
@@ -454,23 +428,19 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         pruned = turn.context.tool_part(self.runtime.name, part, call_id, line)
         if pruned is not None:
             return pruned
-        # Both servers open a tool part as pending, with an empty input,
-        # while the model is still writing the call's arguments. The
-        # call is reported from the update that starts it running,
-        # which is the first to carry them.
+        # Both servers open a tool part as pending, with an empty input, while the model
+        # is still writing the call's arguments; the running update first carries them.
         if status == "running" and call_id not in turn.reported_tools:
             turn.reported_tools.add(call_id)
             return tool_call_event(part, state, call_id, line)
         if one_of(status, {"completed", "error"}):
             if call_id not in turn.reported_tools:
-                # It never ran, as when an interrupt stops a pending
-                # call: the update that ends it opens it as well.
+                # An interrupt ended the call before it ran.
                 turn.reported_tools.add(call_id)
                 turn.unopened_call = tool_call_event(part, state, call_id, line)
             content = str(state.get("output") or state.get("error") or "")
-            # A task's result is its subagent's whole answer, so only the
-            # marked event bound applies to it. Other tools keep a short
-            # preview that says it is one.
+            # A task's result is its subagent's whole answer, so only the marked event
+            # bound applies to it.
             clipped = part.get("tool") != "task" and len(content) > 4000
             return HarnessEvent(
                 TOOL_RESULT,
@@ -485,19 +455,16 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
                 ),
                 raw_line=line,
             )
-        return HarnessEvent(RAW, raw_payload(line), raw_line=line)
+        return _raw_row(line)
 
     def events_for_protocol_line(
         self, line: str, turn: JsonResidentTurn[ResidentLiveRuntime]
     ) -> list[HarnessEvent]:
         """At settlement, the assistant's answer: one message per text part.
 
-        Each carries its part's ``preview_id``, so the complete text takes the
-        place of its preview, between the tool calls it was written around.
-        The turn's final output is still every part joined, as before.
-
-        The update ending a call that never ran also stands for its call, which
-        comes first.
+        Each carries its part's ``preview_id``, so it takes its preview's place between
+        the tool calls. The update ending a call that never ran also stands for its
+        call, which comes first.
         """
         assert isinstance(turn, HttpAgentLiveTurn)
         value = self.read_line(line)

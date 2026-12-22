@@ -1,12 +1,4 @@
-"""How a turn's events reach the control plane, and what a turn does when they cannot.
-
-Events go up in batches while the turn runs. An upload that a replay can fix
-is retried within its budget; one that lost the lease ends the turn at once,
-and a turn whose events could not be recorded fails instead of settling. What
-the turn quotes of its output is masked before it is cut, so a cut through a
-value keeps no piece of it. The core module keeps the shared fakes and the
-autouse profiling-cache fixture.
-"""
+"""How a turn's events reach the control plane, and what a turn does when they cannot."""
 
 from __future__ import annotations
 
@@ -106,13 +98,14 @@ def test_question_hint_is_best_effort_but_409_still_loses_the_lease():
         return httpx.Response(409, json={"detail": "lease expired"})
 
     control = control_plane_client.ControlPlane("https://control.test", "token")
+    control.job_id = "ajob_questions"
     control.close()
     control._client = httpx.Client(timeout=30, transport=httpx.MockTransport(endpoint))
     try:
-        control.report_question_change("ajob_questions")
-        control.report_question_change("ajob_questions")
+        control.report_question_change()
+        control.report_question_change()
         with pytest.raises(LeaseLost):
-            control.report_question_change("ajob_questions")
+            control.report_question_change()
     finally:
         control.close()
 
@@ -123,15 +116,15 @@ def test_question_hint_is_best_effort_but_409_still_loses_the_lease():
     )
 
 
-def test_question_change_frame_only_reports_the_claimed_job():
+def test_a_question_change_frame_is_reported():
     class _QuestionControl(_Control):
         def __init__(self):
             super().__init__()
             self.question_hints = []
             self.hinted = threading.Event()
 
-        def report_question_change(self, job_id):
-            self.question_hints.append(job_id)
+        def report_question_change(self):
+            self.question_hints.append(1)
             self.hinted.set()
 
     control = _QuestionControl()
@@ -152,7 +145,7 @@ def test_question_change_frame_only_reports_the_claimed_job():
 
     assert result[0] == 0
     assert control.hinted.wait(2)
-    assert control.question_hints == ["ajob_1"]
+    assert control.question_hints == [1]
     assert control.events == [("lifecycle", {"phase": "turn_started"})]
 
 
@@ -165,8 +158,8 @@ def test_question_hint_thread_start_failure_does_not_fail_the_shared_turn(monkey
             super().__init__()
             self.question_hints = []
 
-        def report_question_change(self, job_id):
-            self.question_hints.append(job_id)
+        def report_question_change(self):
+            self.question_hints.append(1)
             reported.set()
 
     control = _QuestionControl()
@@ -211,7 +204,7 @@ def test_question_hint_thread_start_failure_does_not_fail_the_shared_turn(monkey
     assert result[0] == 0
     assert reported.wait(2)
     assert starts == 2
-    assert control.question_hints == ["ajob_1"]
+    assert control.question_hints == [1]
     assert [
         (getattr(record, "event", None), getattr(record, "error_type", None))
         for record in caplog.records
@@ -238,7 +231,7 @@ def test_a_fenced_question_hint_stops_the_shared_turn(monkeypatch):
     class _FencedRelay:
         lease_lost = True
 
-        def report_question_change(self, _job_id):
+        def report_question_change(self):
             raise AssertionError("a fenced relay never posts another hint")
 
         def close(self):
@@ -247,7 +240,7 @@ def test_a_fenced_question_hint_stops_the_shared_turn(monkeypatch):
     monkeypatch.setattr(
         question_change_signals,
         "QuestionHintRelay",
-        lambda _control, _job_id: _FencedRelay(),
+        lambda _control: _FencedRelay(),
     )
     supervisor = _Supervisor([{"kind": "result", "status": "completed", "exit_code": 0}])
     with pytest.raises(LeaseLost):
@@ -270,12 +263,7 @@ def _uploaded_events(request: httpx.Request) -> list[dict[str, Any]]:
 
 
 def test_a_control_plane_restart_mid_turn_does_not_lose_the_turn(monkeypatch):
-    """Events refused for ten seconds are replayed; the turn still settles.
-
-    A deploy recreates the control-plane container, so connections are refused
-    for a while. That used to escape the stream after one immediate retry, and
-    the turn failed with its native context marked lost.
-    """
+    """Events refused for ten seconds are replayed; the turn still settles."""
     clock = _virtual_clock(monkeypatch)
     delivered: list[dict[str, Any]] = []
     refused: list[int] = []
@@ -328,12 +316,7 @@ def test_a_control_plane_restart_mid_turn_does_not_lose_the_turn(monkeypatch):
 
 
 def test_a_turn_whose_events_cannot_be_recorded_fails_instead_of_settling(monkeypatch):
-    """Uploads run beside the stream now, and the bounded retry still ends the turn.
-
-    The turn is not left running unseen, nor settled as if its reply had been
-    recorded: its outcome waits for its events, and the failure is reported
-    through the same sender before the attempt ends.
-    """
+    """Uploads run beside the stream now, and the bounded retry still ends the turn."""
     clock = _virtual_clock(monkeypatch)
     delivered: list[dict[str, Any]] = []
 
@@ -478,11 +461,7 @@ def _masking_control(posted: list[dict[str, Any]]) -> control_plane_client.Contr
 
 
 def _left_to_runner(event_type: str, field: str, limit: int, **payload: Any) -> tuple[Any, ...]:
-    """A driver's event whose ``field`` it leaves for the runner to cut, as ``_CUTS`` holds it.
-
-    The sandbox manager sends the field whole and names its limit
-    (``cut_by_runner``); what the cut keeps is the field of the event posted.
-    """
+    """A driver's event whose ``field`` it leaves for the runner to cut, as ``_CUTS`` holds it."""
 
     def frames(inside: int) -> list[dict[str, Any]]:
         sent = {**payload, field: _straddling(limit, inside)}
@@ -588,13 +567,7 @@ _CUTS = {
 @pytest.mark.parametrize("inside", _INSIDE)
 @pytest.mark.parametrize("cut", sorted(_CUTS))
 def test_what_a_turn_quotes_is_masked_before_it_is_cut(cut, inside):
-    """A cut inside a value keeps as many characters as before, and none of the value.
-
-    The sandbox manager sends stderr, its reason and each event field a driver
-    leaves to the runner whole (such a field cut with the truncation notice
-    past what the runner keeps), so the runner masks each before it cuts it;
-    nothing it posts or returns holds a piece of the value either.
-    """
+    """A cut inside a value keeps as many characters as before, and none of the value."""
     frames, kept_by, limit = _CUTS[cut]
     posted: list[dict[str, Any]] = []
     control = _masking_control(posted)
@@ -690,7 +663,7 @@ def test_late_fenced_hint_after_last_frame_does_not_block_turn(monkeypatch):
     relay_type = question_change_signals.QuestionHintRelay
 
     class DelayedControl(_Control):
-        def report_question_change(self, _job_id):
+        def report_question_change(self):
             entered.set()
             try:
                 assert release.wait(3)
@@ -698,8 +671,8 @@ def test_late_fenced_hint_after_last_frame_does_not_block_turn(monkeypatch):
             finally:
                 finished.set()
 
-    def make_relay(control, job_id):
-        relay = relay_type(control, job_id)
+    def make_relay(control):
+        relay = relay_type(control)
         relays.append(relay)
         return relay
 
@@ -734,7 +707,7 @@ def test_late_fenced_hint_after_last_frame_does_not_block_turn(monkeypatch):
 
 
 def test_relay_construction_failure_closes_stream(monkeypatch):
-    def fail(_control, _job_id):
+    def fail(_control):
         raise RuntimeError("relay setup failed")
 
     monkeypatch.setattr(question_change_signals, "QuestionHintRelay", fail)
@@ -752,10 +725,7 @@ def test_relay_construction_failure_closes_stream(monkeypatch):
 
 
 def test_a_call_stopped_on_purpose_is_not_counted_as_a_failed_one():
-    """The owner's Stop cancels the running call: only the call that failed counts.
-
-    An edit that had nothing to change is not counted either.
-    """
+    """The owner's Stop cancels the running call: only the call that failed counts."""
     supervisor = _Supervisor(
         [
             {

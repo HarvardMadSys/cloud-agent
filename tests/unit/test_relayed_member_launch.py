@@ -251,14 +251,21 @@ def test_the_launcher_accepts_http_only_for_the_relay(launch) -> None:
 
 def test_a_translated_member_reaches_the_relay_with_its_placeholder() -> None:
     url = ResponsesViaChatUrl("http://agent-models:8000/api/v1")
-    argv, env = compat_launch(["codex"], {}, url, _PLACEHOLDER, model="model-1")
+    argv, env = compat_launch(
+        ["codex"], {}, url, _PLACEHOLDER, model="model-1", reasoning_effort=None
+    )
     assert env[ENV_UPSTREAM_RELAY] == "1" and env[ENV_UPSTREAM_KEY] == _PLACEHOLDER
     binding = Binding.from_launch({**env, "AGENT_COMPAT_TOKEN": "a" * 64}, argv)
     assert (binding.host, binding.port, binding.tls) == ("agent-models", 8000, False)
     assert binding.path == "/api/v1/chat/completions"
     # On an owner's connection nothing changes.
     _argv, direct = compat_launch(
-        ["codex"], {}, ResponsesViaChatUrl("https://p.example/v1"), "sk-key", model="m"
+        ["codex"],
+        {},
+        ResponsesViaChatUrl("https://p.example/v1"),
+        "sk-key",
+        model="m",
+        reasoning_effort=None,
     )
     assert ENV_UPSTREAM_RELAY not in direct
     assert Binding.from_launch({**direct, "AGENT_COMPAT_TOKEN": "a" * 64}, ["codex"]).tls

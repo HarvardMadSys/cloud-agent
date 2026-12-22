@@ -2,22 +2,15 @@
 
 from __future__ import annotations
 
-# Codex stores absolute rollout paths in its private SQLite index. A private
-# fork copies that database and rollout files into a different member home, so
-# its paths must be rebased before the child app-server can resume a thread.
+# Codex stores absolute rollout paths in its private SQLite index, under the CODEX_HOME
+# string it was started with, so a fork copied into another member's home must have them
+# rebased. A Codex upgrade that renames the database or moves ``rollout_path`` makes every
+# Codex fork fail here, by design.
 #
-# This reads Codex's private schema: ``state_5.sqlite`` and its ``threads``
-# table, as written by the pinned Codex release. A Codex upgrade that renames
-# the database or moves ``rollout_path`` makes every Codex fork fail here, by
-# design, until this script follows it.
-#
-# Codex records each path under the CODEX_HOME string it was started with, so
-# the homes are matched as the literal paths the broker passes, never resolved:
-# a resolved prefix would miss those rows, and resolving the source home would
-# need the child UID to reach a home it must not open. Resolution is used only
-# to prove that a rebased path stays inside the child home. The child UID runs
-# this with ``-I``, so neither its environment nor its user site-packages can
-# change the code that checks containment.
+# The homes are matched as the literal paths the broker passes: a resolved prefix would
+# miss those rows, and the child UID must not open the source home. Resolution only proves
+# that a rebased path stays inside the child home. Run with ``-I``, so the child UID's
+# environment cannot change the code that checks containment.
 CODEX_REBASE_ROLLOUT_PATHS = r"""
 import os
 import sqlite3
@@ -41,8 +34,7 @@ try:
         if not (isinstance(rollout_path, str) and rollout_path.startswith(prefix)):
             continue
         relative = rollout_path[len(prefix):]
-        # normpath rewrites any "..", "." or empty component, so a path it
-        # changes is one that is not plainly a file under the source home.
+        # A path normpath changes is not plainly a file under the source home.
         if not relative or os.path.normpath(rollout_path) != rollout_path:
             raise SystemExit("Codex fork rollout path escaped its private home")
         rebased = os.path.join(target, relative)

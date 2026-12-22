@@ -1,16 +1,4 @@
-"""What a turn does with a line whose fields hold values of the wrong type.
-
-Every field of one well-formed line of each kind, for each runtime, is taken
-out and given a value of every JSON type, and the turn runs as the sandbox
-manager reads it. It ends as it would have, with its whole answer, or it fails.
-It never waits for an end that has already come, and never completes with its
-answer changed or cut.
-
-A field that is missing, or holds another value of its own type, is no wrong
-type: an unknown name, another turn's id, other words. The turn does with those
-what it always did, which may be to wait for another line, so only that reading
-them raises nothing is checked.
-"""
+"""What a turn does with a line whose fields hold values of the wrong type."""
 
 from __future__ import annotations
 
@@ -34,7 +22,6 @@ from tests.support.runtime_lines import (
 
 from cloud_agent_host import drivers
 from cloud_agent_host.manager_api import turns
-from cloud_agent_host.resident_transport import ResidentTurn
 from cloud_agent_host.runtimes import RAW
 from cloud_agent_shared.event_payloads import parsed_cli_line
 
@@ -85,18 +72,14 @@ _ALSO_RIGHT = {
 
 
 def _outcome(runtime_id: str, state_dir: str, lines: list[dict[str, Any]]) -> tuple[str, str]:
-    """How a turn whose process prints ``lines`` and then nothing ends, and its answer.
-
-    ``unreadable``: it failed on a line at once. ``failed``: it failed when the
-    CLI ended it. ``waiting``: it was still reading when the lines ran out.
-    """
+    """How a turn whose process prints ``lines`` and then nothing ends, and its answer."""
     process, turn = opened_turn(runtime_id, state_dir)
     process.feed += [json.dumps(line) for line in lines]
     frames = turns._turn_frames(
         _OWNER,  # type: ignore[arg-type]
         "athr_1",
         "lease",
-        ResidentTurn(turn),
+        turn,
         turns._TurnBoundary(),
     )
     *_, last = [json.loads(frame) for frame in frames if frame]

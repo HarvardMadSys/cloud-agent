@@ -1,17 +1,4 @@
-"""A residency's credentials are masked in a turn's output, like the claim's.
-
-The runner's redactor is built from the claim when the turn starts. A
-residency's MCP and GitHub relay credentials (``amr.``, ``agh.``) arrive only
-when the member's process is opened, so the attempt then adds every launch
-facet's ``secrets()`` to it (``launch_secrets``, ``ControlPlane.add_secrets``).
-These tests run that path end to end into the events a control plane stores,
-and walk every launch facet: a field marked
-:data:`~cloud_agent_host.launch.facet.SECRET` must be named by its facet's
-``secrets()``, and every value a facet keeps out of its ``repr`` must reach
-the launch's masked set. The sandbox manager masks a member's launch values in
-the stderr its diagnostics quote before it cuts their end, since the runner,
-which masks whole values only, cannot find a value that cut split.
-"""
+"""A residency's credentials are masked in a turn's output, like the claim's."""
 
 from __future__ import annotations
 
@@ -24,6 +11,7 @@ from typing import Any
 
 import httpx
 import pytest
+from tests.support.model_urls import connection_url
 from tests.support.owners import residency_connection
 from tests.unit.test_agent_runner import _probe_then_replace, _run_shared_boundary_case
 from tests.unit.test_inference_variable_handoff import _bound, _launch_context as _handoff_context
@@ -367,9 +355,8 @@ def test_a_members_stderr_diagnostics_mask_its_launch_values_before_the_cut(tmp_
     # A resident process that ended before its protocol began, as a turn reports it.
     context = LaunchContext(
         workdir="/w",
-        model_base_url="http://gw",
+        model_base_url=connection_url("codex"),
         credential=_OWNER_KEY,
-        provides_isolation=True,
         mcp_config=EMPTY_RUNTIME_MCP_CONFIG,
         state_dir=str(tmp_path),
         spawn_live=lambda _argv, _env: _ExitedProcess(stderr),

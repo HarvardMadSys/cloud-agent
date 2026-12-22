@@ -1,8 +1,6 @@
 """What this host advertises, and the proof it attaches to every claim.
 
-The shared-live capabilities are proved from this process's own facts -- the
-image's labels and pins, the sandbox manager, the slots and the drivers --
-never from a sibling replica's heartbeat.
+Proved from this process's own facts, never from a sibling replica's heartbeat.
 """
 
 from __future__ import annotations
@@ -18,7 +16,6 @@ from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_host.service.host_runtime import default_slots
 from cloud_agent_host.service.local_settings import sandbox_resource_setting
 from cloud_agent_shared.model_connections import MODEL_RELAY_CAPABILITY, MODEL_RELAY_URL_ENV
-from cloud_agent_shared.runtime_catalog import runtime_forks
 from cloud_agent_shared.shared_protocol import (
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
@@ -32,68 +29,35 @@ if TYPE_CHECKING:
 
 
 def _shared_live_ready_file() -> str:
-    """The deployment-readiness marker this runner was started with.
+    """The deployment-readiness marker ``sandbox_host.sh`` writes.
 
-    Written by ``sandbox_host.sh`` — ``pending:<sha>`` while a rollout is still
-    checking the host, the bare ``<sha>`` once it has passed — and mounted
-    read-only into every replica. Read on every beat for the exact-SHA
-    capability, and watched between beats so the control plane's rollout fence
-    hears about that SHA as soon as it is published rather than at the next
-    scheduled heartbeat.
+    ``pending:<sha>`` while a rollout is still checking the host, the bare
+    ``<sha>`` once it has passed.
     """
     return (os.environ.get("AGENT_SHARED_LIVE_READY_FILE") or "").strip()
 
 
-def _steerable_runtime_capabilities() -> list[str] | None:
-    """Mid-turn input capabilities of the registered runtimes.
-
-    None when any registered runtime cannot run as a shared-live resident.
-    A runtime forks at a turn, except one the catalog says has no fork (Grok
-    Build, Muse Code, Antigravity), which must declare none.
-    """
-    steerable: list[str] = []
-    for runtime_id in registered_runtimes():
-        try:
-            runtime_capabilities = driver_for(get_runtime(runtime_id)).capabilities()
-        except KeyError:
-            return None
-        if (
-            runtime_capabilities.resident_transport != "supervisor_live"
-            or runtime_capabilities.fork != ("at_anchor" if runtime_forks(runtime_id) else "none")
-            or not runtime_capabilities.concurrent_shared_workspace
-        ):
-            return None
-        if runtime_capabilities.steering == "mid_turn":
-            steerable.append(mid_turn_input_capability(runtime_id))
-    return steerable
+def _steerable_runtime_capabilities() -> list[str]:
+    """Mid-turn input capabilities of the registered runtimes."""
+    return [
+        mid_turn_input_capability(runtime_id)
+        for runtime_id in registered_runtimes()
+        if driver_for(get_runtime(runtime_id)).mid_turn
+    ]
 
 
 def _shared_live_host_capabilities(
     backend: SandboxBackend,
     stamp: dict[str, Any],
 ) -> list[str]:
-    """The capabilities this replica may advertise, given what it proves.
-
-    Empty means "not a shared-live host at all". Register, beat and claim all
-    read this one list, so a replica that cannot prove the sandbox contract
-    cannot advertise anything that depends on it either.
-    """
+    """The capabilities this replica may advertise; empty means not a shared-live host."""
     if not isinstance(backend, ContainerBackend):
         return []
-    # One child process runs one claimed turn, and the host claims only while
-    # it is under its limit, so slots can never outnumber the processes that
-    # honour them. What can still be wrong is the floor: shared native forks
-    # need a sibling running beside its parent, and a limit of one would
-    # serialize them. The default is validated here because the deployment
-    # check attests through this function before any turn has been claimed.
+    # The deployment check attests through this before any turn has been claimed.
     try:
         default_slots()
     except ValueError:
         return []
-    # Sessions per sandbox is no longer checked here: the local value is only
-    # a bootstrap, an unusable one falls back to the default
-    # (local_settings.local_shared_resident_capacity), and an admin's value is validated
-    # before it is saved and again when it arrives.
     if not (os.environ.get("AGENT_SANDBOX_MANAGER_URL") or "").strip():
         return []
     if not (os.environ.get("AGENT_SANDBOX_MANAGER_TOKEN") or "").strip():
@@ -114,8 +78,6 @@ def _shared_live_host_capabilities(
     ):
         return []
     steerable = _steerable_runtime_capabilities()
-    if steerable is None:
-        return []
     capabilities = [
         # A live resident session is also what makes a turn's final message
         # readable for a goal report: the settle path that ends the turn is
@@ -138,34 +100,19 @@ def _shared_live_host_capabilities(
 
 
 def _environment_host_capabilities(backend: SandboxBackend, stamp: dict[str, Any]) -> list[str]:
-    """What this host advertises, at enrollment, on every heartbeat and in every claim.
-
-    The model relay only beside proven shared-live support.
-    """
+    """What this host advertises, at enrollment, on every heartbeat and in every claim."""
     capabilities = _shared_live_host_capabilities(backend, stamp)
-    if not capabilities:
-        return []
-    return [
-        *capabilities,
-        # Only a host whose sandboxes reach the model relay runs a turn on a
-        # relayed connection: one the deployment provides, or an owner's that
-        # the control plane keeps the key of.
-        *([MODEL_RELAY_CAPABILITY] if (os.environ.get(MODEL_RELAY_URL_ENV) or "").strip() else []),
-    ]
+    # Only a host whose sandboxes reach the model relay runs a relayed connection.
+    if capabilities and (os.environ.get(MODEL_RELAY_URL_ENV) or "").strip():
+        capabilities.append(MODEL_RELAY_CAPABILITY)
+    return capabilities
 
 
 def _shared_live_deployment_ready(
     backend: SandboxBackend,
     stamp: dict[str, Any],
 ) -> bool:
-    """Whether this replica may poll, including against the previous API.
-
-    The target API enforces the exact-SHA capability at claim time, but the
-    previous API in a parallel rollout cannot know that new field yet. A
-    pending runner must therefore refrain from polling locally until the host
-    checks publish its exact marker. It still enrolls and heartbeats with the
-    base protocol capabilities so those checks can inspect the replacement.
-    """
+    """Whether this replica may claim: a pending one waits until its host checks pass."""
     deployment_sha = (os.environ.get("AGENT_DEPLOYMENT_SHA") or "").strip()
     if not deployment_sha:
         return False
@@ -182,18 +129,12 @@ def claim_attestation(
 ) -> dict[str, Any]:
     """Build the exact-replica proof required for every claim.
 
-    ``host_settings`` are the settings a turn claimed now would be handed;
-    absent ones are read from this process's environment, as the turn does.
+    ``host_settings`` are what a turn claimed now would be handed.
     """
     stamp = backend.version_stamp()
-    # ``version_stamp`` proves the immutable image. This separately proves the
-    # polling process has the sandbox manager, slots and driver surfaces
-    # needed to use it; a sibling replica's host heartbeat cannot stand in for
-    # those process-local facts during a rolling deployment.
     stamp["runner_capabilities"] = _environment_host_capabilities(backend, stamp)
-    # The disk quota a group created by this claim would get, so the control
-    # plane can warn about a new untrusted group with none. Zero, or a value
-    # the turn would refuse, is no quota.
+    # So the control plane can warn about a new untrusted group with no quota.
+    # Zero, or a value the turn would refuse, is none.
     try:
         stamp["sandbox_disk_limit_mib"] = sandbox_resource_setting(
             "sandbox_disk_mib", host_settings or {}

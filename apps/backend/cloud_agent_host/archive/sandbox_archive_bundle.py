@@ -1,49 +1,29 @@
 """Build a bounded, deterministic archive of one chat-sandbox lifecycle point.
 
-The inputs are Docker archive streams.  They stay nested tar payloads:
-this module neither extracts them nor treats their member names as paths on the
-host.  That keeps an inner symlink or traversal name inert at this boundary.
+The inputs are Docker archive streams, which stay nested tar payloads: this module neither extracts
+them nor treats their member names as host paths, so an inner symlink or traversal name stays inert.
 Any future restore path must validate an inner archive before extracting it.
-
-The fetch callback is deliberately injected. Lifecycle code can prove either
-the running pre-prompt barrier or the stopped final barrier before supplying
-Docker's stream, without coupling this primitive to Docker or the manager.
-
-Fetching and writing are separate steps. :func:`spool_sandbox_archive` fetches
-the inputs once, and its spool can then be written at more than one gzip
-level, so a caller whose bundle outgrew a limit at one level can try another
-without asking Docker for the same bytes again.
-:func:`build_sandbox_archive_bundle` does both for one level.
 """
 
 from __future__ import annotations
 
-import copy
 import gzip
 import hashlib
 import io
 import json
-import math
 import tarfile
 import tempfile
-from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
-from typing import BinaryIO, Literal, Protocol, cast
+from typing import TYPE_CHECKING, BinaryIO, Literal, Protocol, cast
 
 from cloud_agent_shared.errors import SandboxError
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator, Mapping, Sequence
+
 ArchivePhase = Literal["initial", "final"]
 
-DEFAULT_MAX_ARCHIVE_MEMBER_BYTES = 8 * 1024 * 1024 * 1024
-DEFAULT_MAX_ARCHIVE_TOTAL_BYTES = 16 * 1024 * 1024 * 1024
-# The gzip level :func:`build_sandbox_archive_bundle` writes when its caller
-# names none; the lifecycle service names its own for each phase. On a tar of
-# source, .git and .venv, level 9 compressed 7.2 MB/s and level 6 32.5 MB/s,
-# for an output about 1% larger (#760). Every level is the same ``tar.gz``
-# format, but the bytes differ: a bundle rebuilt to match an earlier digest
-# must be written at the level that earlier bundle used.
-DEFAULT_ARCHIVE_COMPRESSION_LEVEL = 6
 _FORMAT_NAME = "cloud-agent-stopped-sandbox"
 _FORMAT_VERSION = 1
 
@@ -77,8 +57,8 @@ class ArchiveFetcher(Protocol):
         ...
 
 
-# Fixed input and output names are part of the security boundary.  A caller
-# cannot turn a container path into an outer-tar traversal name.
+# Fixed names are part of the security boundary: a caller cannot turn a container path into an
+# outer-tar traversal name.
 _PATH_ARCHIVES = (
     _PathArchive("/workspace", "paths/workspace.tar"),
     _PathArchive("/agent-state", "paths/agent-state.tar"),
@@ -90,16 +70,6 @@ _PATH_ARCHIVES = (
 )
 
 
-def _validate_limit(name: str, value: int) -> None:
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        raise ValueError(f"{name} must be a positive integer")
-
-
-def _validate_compression_level(value: int) -> None:
-    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 9:
-        raise ValueError("compression_level must be an integer from 1 to 9")
-
-
 def _no_check() -> None:
     return None
 
@@ -107,11 +77,9 @@ def _no_check() -> None:
 class BoundedDigestWriter:
     """A write-only sink that hashes every byte and refuses a write past its limits.
 
-    ``limits`` pairs a byte ceiling with the message a write past it is
-    refused with; they are checked in order. ``check`` runs around every
-    call, so an elapsed deadline stops a long copy between writes.
-    ``source`` names what writes to the sink and ``what`` what it spools,
-    for the errors a non-bytes or a short write raises.
+    ``limits`` pairs a byte ceiling with the message a write past it is refused with. ``check`` runs
+    around every call, so an elapsed deadline stops a long copy between writes. ``source`` names
+    what writes to the sink and ``what`` what it spools, for error messages.
     """
 
     def __init__(
@@ -248,70 +216,10 @@ def _tar_info(name: str, size: int, *, mode: int) -> tarfile.TarInfo:
     return member
 
 
-def _copy_json_value(value: object, *, path: str, active: set[int]) -> object:
-    if value is None or isinstance(value, (bool, str, int)):
-        return value
-    if isinstance(value, float):
-        if not math.isfinite(value):
-            raise ValueError(f"sandbox archive metadata {path} is not finite")
-        return value
-    if isinstance(value, Mapping):
-        identity = id(value)
-        if identity in active:
-            raise ValueError(f"sandbox archive metadata {path} contains a cycle")
-        items = list(value.items())
-        for key, _item in items:
-            if not isinstance(key, str):
-                raise TypeError(f"sandbox archive metadata {path} has a non-string key")
-        active.add(identity)
-        try:
-            return {
-                key: _copy_json_value(item, path=f"{path}.{key}", active=active)
-                for key, item in sorted(items)
-            }
-        finally:
-            active.remove(identity)
-    if isinstance(value, list):
-        identity = id(value)
-        if identity in active:
-            raise ValueError(f"sandbox archive metadata {path} contains a cycle")
-        active.add(identity)
-        try:
-            return [
-                _copy_json_value(item, path=f"{path}[{index}]", active=active)
-                for index, item in enumerate(value)
-            ]
-        finally:
-            active.remove(identity)
-    raise TypeError(f"sandbox archive metadata {path} has non-JSON value {type(value).__name__}")
-
-
-def _canonical_metadata(metadata: Mapping[str, object] | None) -> dict[str, object]:
-    if metadata is None:
-        return {}
-    if not isinstance(metadata, Mapping):
-        raise TypeError("sandbox archive metadata must be a mapping")
-    try:
-        copied = _copy_json_value(metadata, path="$", active=set())
-    except RecursionError as exc:
-        raise ValueError("sandbox archive metadata is nested too deeply") from exc
-    assert isinstance(copied, dict)
-    # The round trip is the final contract check and ensures the manifest does
-    # not retain a caller-owned Mapping/list subclass.
-    encoded = json.dumps(
-        copied,
-        allow_nan=False,
-        ensure_ascii=True,
-        separators=(",", ":"),
-        sort_keys=True,
-    )
-    return cast("dict[str, object]", json.loads(encoded))
-
-
 def _manifest(
     phase: ArchivePhase,
     archives: list[_SpooledArchive],
-    metadata: dict[str, object],
+    metadata: Mapping[str, object],
 ) -> dict[str, object]:
     payloads = [
         {
@@ -338,35 +246,26 @@ def _manifest(
 class SpooledSandboxArchive:
     """One lifecycle point's fetched path archives, ready to be written.
 
-    Only :func:`spool_sandbox_archive` makes one, and it is usable only inside
-    that context. Every write at the same level produces the same bytes, the
-    bytes :func:`build_sandbox_archive_bundle` produces for the same inputs.
+    Every write at the same level produces the same bytes.
     """
 
     def __init__(
         self,
         phase: ArchivePhase,
         archives: list[_SpooledArchive],
-        metadata: dict[str, object],
+        metadata: Mapping[str, object],
     ) -> None:
         self._phase = phase
         self._archives = archives
         self._metadata = metadata
-        self._open = True
 
-    def write(self, out: BinaryIO, *, compression_level: int) -> dict[str, object]:
-        """Write the deterministic ``tar.gz`` bundle to ``out`` and return its manifest.
+    def write(self, out: BinaryIO, *, compression_level: int) -> None:
+        """Write the deterministic ``tar.gz`` bundle to ``out``.
 
-        An output failure can leave a partial bundle, which the caller must
-        discard. The spool is unchanged by a write, failed or not, so it can be
+        A failure can leave a partial bundle, which the caller must discard. The spool can be
         written again.
         """
-        _validate_compression_level(compression_level)
-        if not self._open:
-            raise SandboxError("sandbox archive spool is closed")
-        # Each manifest gets its own metadata copy: changing one returned
-        # manifest cannot change a later bundle written from this spool.
-        manifest = _manifest(self._phase, self._archives, copy.deepcopy(self._metadata))
+        manifest = _manifest(self._phase, self._archives, self._metadata)
         manifest_bytes = (
             json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode(
                 "ascii"
@@ -374,8 +273,7 @@ class SpooledSandboxArchive:
             + b"\n"
         )
         try:
-            # GzipFile lets us fix the timestamp; tarfile's ``w:gz`` shorthand
-            # would stamp the bundle with wall-clock time.
+            # tarfile's ``w:gz`` shorthand would stamp the bundle with wall-clock time.
             with (
                 gzip.GzipFile(
                     filename="",
@@ -402,10 +300,6 @@ class SpooledSandboxArchive:
                     )
         except (OSError, tarfile.TarError) as exc:
             raise SandboxError(f"sandbox archive bundle could not be written: {exc}") from exc
-        return manifest
-
-    def _close(self) -> None:
-        self._open = False
 
 
 @contextmanager
@@ -413,25 +307,15 @@ def spool_sandbox_archive(
     *,
     phase: ArchivePhase,
     fetch_archive: ArchiveFetcher,
-    metadata: Mapping[str, object] | None = None,
-    max_member_bytes: int = DEFAULT_MAX_ARCHIVE_MEMBER_BYTES,
-    max_total_bytes: int = DEFAULT_MAX_ARCHIVE_TOTAL_BYTES,
+    metadata: Mapping[str, object],
+    max_member_bytes: int,
+    max_total_bytes: int,
 ) -> Iterator[SpooledSandboxArchive]:
     """Fetch, bound, hash and spool the path archives of one lifecycle point.
 
-    The callback, limit and metadata rules are those of
-    :func:`build_sandbox_archive_bundle`. Nothing is written to any output
-    here, so a fetch or limit failure never reaches one. The temporary files
-    are removed when the context exits.
+    An ``initial`` point is ``/workspace`` alone. The platform path of a ``final`` one may be
+    missing; every other path is required.
     """
-    if phase not in {"initial", "final"}:
-        raise ValueError("sandbox archive phase must be 'initial' or 'final'")
-    _validate_limit("max_member_bytes", max_member_bytes)
-    _validate_limit("max_total_bytes", max_total_bytes)
-    if not callable(fetch_archive):
-        raise TypeError("fetch_archive must be callable")
-    copied_metadata = _canonical_metadata(metadata)
-
     with ExitStack() as stack:
         archives: list[_SpooledArchive] = []
         total = 0
@@ -461,67 +345,4 @@ def spool_sandbox_archive(
                     sha256=sha256,
                 )
             )
-        spooled = SpooledSandboxArchive(phase, archives, copied_metadata)
-        try:
-            yield spooled
-        finally:
-            spooled._close()
-
-
-def build_sandbox_archive_bundle(
-    out: BinaryIO,
-    *,
-    phase: ArchivePhase,
-    fetch_archive: ArchiveFetcher,
-    metadata: Mapping[str, object] | None = None,
-    max_member_bytes: int = DEFAULT_MAX_ARCHIVE_MEMBER_BYTES,
-    max_total_bytes: int = DEFAULT_MAX_ARCHIVE_TOTAL_BYTES,
-    compression_level: int = DEFAULT_ARCHIVE_COMPRESSION_LEVEL,
-) -> dict[str, object]:
-    """Write a deterministic ``tar.gz`` bundle and return its manifest.
-
-    For an ``initial`` bundle, ``fetch_archive`` is called once for
-    ``/workspace``.  A ``final`` bundle additionally fetches ``/agent-state``
-    and ``/home/agent/.freeinference-platform`` in that order.  The callback
-    writes each Docker tar stream to the supplied sink and returns the number
-    of bytes written.  The platform path is omitted from a final bundle when
-    the callback raises :class:`FileNotFoundError` before writing any bytes;
-    the other paths are required.
-
-    ``metadata`` is defensively copied after accepting only JSON objects,
-    arrays and finite scalar values.  Canonical key ordering makes equivalent
-    mappings serialize identically; caller mutation cannot change the returned
-    manifest or bundle.
-
-    Inputs are completely fetched, bounded, hashed and spooled to anonymous
-    temporary files before the first output byte is written.  Therefore a
-    fetch or limit failure leaves ``out`` untouched.  An output failure can
-    leave a partial bundle, which the caller must discard.
-
-    ``compression_level`` is the gzip level, 1 to 9.  Determinism covers the
-    outer member order, JSON encoding, tar metadata, gzip timestamp and gzip
-    level.  Identical callback bytes and arguments produce identical output;
-    the opaque Docker tar headers themselves are intentionally not rewritten.
-    """
-    _validate_compression_level(compression_level)
-    with spool_sandbox_archive(
-        phase=phase,
-        fetch_archive=fetch_archive,
-        metadata=metadata,
-        max_member_bytes=max_member_bytes,
-        max_total_bytes=max_total_bytes,
-    ) as spooled:
-        return spooled.write(out, compression_level=compression_level)
-
-
-__all__ = [
-    "DEFAULT_ARCHIVE_COMPRESSION_LEVEL",
-    "DEFAULT_MAX_ARCHIVE_MEMBER_BYTES",
-    "DEFAULT_MAX_ARCHIVE_TOTAL_BYTES",
-    "ArchiveFetcher",
-    "ArchivePhase",
-    "BoundedDigestWriter",
-    "SpooledSandboxArchive",
-    "build_sandbox_archive_bundle",
-    "spool_sandbox_archive",
-]
+        yield SpooledSandboxArchive(phase, archives, metadata)

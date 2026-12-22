@@ -1,11 +1,4 @@
-"""What every sandbox manager route answers when the call it makes fails.
-
-The routes do not translate the same failures: some answer a refused value or
-a driver failure themselves, and on others the same failure is unexpected and
-reaches the app's last handler. ``ROUTES`` names, for each route that
-translates a supervisor failure, which failures it translates; every other
-failure must reach the app's handlers unchanged.
-"""
+"""What every sandbox manager route answers when the call it makes fails."""
 
 from __future__ import annotations
 
@@ -15,10 +8,11 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import pytest
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
-from tests.support.sandbox_manager_stand_ins import SharedSupervisor
-from tests.unit.test_agent_sandbox_manager import _ArchiveService, _identity, _launch
+from tests.support.sandbox_manager_stand_ins import SharedSupervisor, deliver_archive_policy
+from tests.unit.test_agent_sandbox_manager import _ArchiveController, _identity, _launch
 
-from cloud_agent_host.container.chat_sandbox import RetainedChatLost, SandboxRestoreFailed
+from cloud_agent_host.container.chat_sandbox import RetainedChatLost
+from cloud_agent_host.container.chat_sandbox_models import SandboxRestoreFailed
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.retained_workspace import RetainedWorkspaceError
@@ -32,7 +26,7 @@ from cloud_agent_host.session_lifecycle import (
     SessionInTransition,
     SessionLeaseLost,
 )
-from cloud_agent_host.supervisor.group_archive_policy import ServiceArchivePolicy
+from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -290,21 +284,22 @@ async def _answer(monkeypatch: pytest.MonkeyPatch, route: Route, error: Exceptio
     def fail(*_args: object, **_kwargs: object) -> None:
         raise error
 
-    archive = _ArchiveService([])
-    supervisor = SharedSupervisor(archive_policy=ServiceArchivePolicy(archive))  # type: ignore[arg-type]
+    archive = _ArchiveController([])
+    supervisor = SharedSupervisor(archive_policy=ControllerArchivePolicy(archive))  # type: ignore[arg-type]
     app = create_app(
         backend=ProcessBackend(acknowledged_unsafe=True),
         token="secret",
         shared_session_supervisor=supervisor,  # type: ignore[arg-type]
-        sandbox_archive_service=archive,  # type: ignore[arg-type]
+        sandbox_archive_controller=archive,  # type: ignore[arg-type]
     )
     failing = app.state.sandbox_deletion_archive_service if route.deletion_service else supervisor
-    monkeypatch.setattr(failing, route.fails, fail, raising=False)
     path = route.path.format(thread_id="athr_source", workspace_id="athr_source")
     async with AsyncClient(
         transport=ASGITransport(app=app, raise_app_exceptions=False),
         base_url="http://sandbox_manager",
     ) as client:
+        await deliver_archive_policy(client, "secret")
+        monkeypatch.setattr(failing, route.fails, fail, raising=False)
         return await client.request(
             route.method, path, headers={"X-Agent-Workspace-Token": "secret"}, json=route.body
         )

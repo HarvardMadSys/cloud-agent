@@ -350,7 +350,10 @@ def test_a_changed_table_fails_verification(change, reason) -> None:
     change(nft.table("inet", guard.network.table))
 
     with pytest.raises(NetworkGuardError, match=reason):
-        guard._verify(render_ruleset(guard.network))
+        guard._verify(
+            render_ruleset(guard.network),
+            listings=guard._list_many(guard._verification_reads()),
+        )
 
 
 def test_a_later_overlapping_neighbour_refuses_and_the_earlier_keeps_running() -> None:

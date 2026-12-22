@@ -10,8 +10,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
-#: it. They are a preview: each harness still reports the complete text as the
-#: ``message`` it always did, with the same ``preview_id``, and that replaces it.
+#: The ``protocol`` of a piece of an answer still being written. The complete ``message``
+#: later replaces it under the same ``preview_id``.
 REPLY_PREVIEW = "reply-preview"
 
 
@@ -25,17 +25,15 @@ class _PreviewStream:
 class ReplyPreview:
     """Batch an answer's text into preview pieces while the model writes it.
 
-    The CLIs report text a few tokens at a time, and every piece reported is an
-    HTTP write and a stored row. So pieces are gathered: the first piece of an
-    answer goes out at once, the rest at most once per :attr:`INTERVAL_S`. A
-    piece's payload is ``{protocol, preview_id, delta}``, plus ``reset`` when its
-    delta replaces the text shown so far instead of extending it.
+    The first piece of an answer goes out at once, the rest at most once per
+    :attr:`INTERVAL_S`: every piece is an HTTP write and a stored row. ``reset`` marks a
+    delta that replaces the text shown so far instead of extending it.
     """
 
     INTERVAL_S = 0.2
 
     def __init__(self, clock: Callable[[], float] | None = None) -> None:
-        """``clock`` is for tests; it defaults to ``time.monotonic``."""
+        """``clock`` replaces ``time.monotonic`` in tests."""
         self._clock = clock or time.monotonic
         self._streams: dict[str, _PreviewStream] = {}
 
@@ -56,7 +54,6 @@ class ReplyPreview:
         known = stream.shown + stream.pending
         if text.startswith(known):
             return self.add(preview_id, text[len(known) :])
-        # Rewritten rather than extended: start the preview again from here.
         stream.shown, stream.pending, stream.reported_at = text, "", self._clock()
         return {"protocol": REPLY_PREVIEW, "preview_id": preview_id, "delta": text, "reset": True}
 

@@ -58,6 +58,7 @@ function Composer({
       >
         <RunSetting name="model" lead={<NewModelsJump unseen={newModels.unseen} />}>
           <ModelChoices
+            agent="codex"
             picker={{
               value: 'own-model',
               options: ['own-model'],

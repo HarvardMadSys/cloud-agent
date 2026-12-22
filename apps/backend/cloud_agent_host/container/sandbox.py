@@ -1,19 +1,10 @@
-"""Sandbox primitives used to operate a retained chat container.
+"""The sandbox boundary: the processes, terminals and backends the runner and sandbox manager use.
 
-The runner is deliberately substrate-agnostic: it claims over HTTP, executes,
-and reports over HTTP. *How* the execution is isolated is this module's job,
-selected by configuration, so the same runner code serves dogfooding on CI,
-self-hosted machines, and a multi-tenant fleet.
-
-The production topology is runner outside, retained container per chat group
-(``container`` / ``kata``). Scoped inference/MCP credentials and a short-lived
-repository-scoped GitHub App token cross into the sandbox; control-plane,
-account and service credentials remain outside. The
-``process`` backend exists only as a deterministic test seam and cannot attest
-or claim a retained job.
-
-Backends are intentionally thin: they take an argv the runtime adapter built
-and hand back a line stream. They do not know what an agent is.
+In production a turn runs inside its chat group's retained container
+(:class:`~cloud_agent_host.container.retained_backend.RetainedChatBackend`), and
+:class:`ContainerBackend` configures and attests those containers; :class:`ProcessBackend` is a test
+seam that cannot claim a job. A backend takes an argv and hands back a line stream; it does not know
+what an agent is.
 """
 
 from __future__ import annotations
@@ -22,7 +13,6 @@ import contextlib
 import json
 import os
 import shlex
-import shutil
 import subprocess
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -52,58 +42,34 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-# There is no default image, deliberately. Upstream publishes none, and an
-# unqualified name is not an inert placeholder: `docker run hybridinference/
-# agent-sandbox` resolves through Docker Hub, so anyone who registered that
-# namespace would be supplying the container an untrusted agent runs inside.
-# A runner started with a container backend and no AGENT_SANDBOX_IMAGE refuses
-# instead.
-# containerd's Kata shim. Docker exposes VM-isolated runtimes under the same
-# `--runtime` flag as runc, which is why one backend covers both: they are the
-# same mechanism with a different isolation boundary underneath.
+#: containerd's Kata shim, selected with Docker's ``--runtime`` like any other runtime.
 KATA_RUNTIME = "io.containerd.kata.v2"
 
-#: Docker 28 (API 1.48) gave a network endpoint its gateway priority, which is
-#: what keeps a group bridge from becoming a relay's default route. Both ends
-#: need it: the client to send it, the daemon to honour it.
+#: Docker 28 (API 1.48) gave a network endpoint its gateway priority, which keeps a group bridge
+#: from becoming a relay's default route. The client has to send it and the daemon honour it.
 DOCKER_MIN_CLIENT_MAJOR = 28
 DOCKER_MIN_API = (1, 48)
 
-# Image labels carrying the CLI versions baked into a sandbox image, e.g.
-# ``org.freeinference.runtime.claude-code.version=1.2.3``. The image build
-# writes them; the runner only reads. Unlabeled images report no versions
-# rather than guessing — a stamp that might be wrong is worse than none.
+#: Image labels the image build writes, such as
+#: ``org.freeinference.runtime.claude-code.version=1.2.3`` (the default version) and ``.versions``
+#: (the whole menu). An unlabelled image reports no versions rather than a guess.
 RUNTIME_VERSION_LABEL_PREFIX = "org.freeinference.runtime."
 RUNTIME_VERSION_LABEL_SUFFIX = ".version"
-#: The whole menu, where ``.version`` is only the default. Distinct labels
-#: because they answer different questions: a reader that needs only the
-#: default reads one exact version out of ``.version``.
 RUNTIME_VERSION_MENU_LABEL_SUFFIX = ".versions"
-#: Image-resident helpers which participate in a protocol capability but are
-#: not selectable Agent CLIs.  Keeping this namespace distinct prevents a
-#: helper such as the Claude Agent SDK from appearing in the admin runtime
-#: version menu.
+#: Image-resident helpers, such as the Claude Agent SDK, that take part in a protocol capability but
+#: are not selectable Agent CLIs.
 HELPER_VERSION_LABEL_PREFIX = "org.freeinference.helper."
-HELPER_VERSION_LABEL_SUFFIX = ".version"
-
-#: Where `deploy/sandbox/install-runtimes.sh` puts every version it installs.
-#: Selecting one is a PATH prepend and nothing more: all five CLIs resolve
-#: their binary through PATH, so neither the adapters in ``runtimes/`` nor
-#: the pi/opencode/kilo wrappers have to know a choice was made. Codex's launch
-#: then reads the npm install behind the ``codex`` PATH found, to start that
-#: version's native binary without its Node shim (``runtimes.codex``).
+#: Where ``deploy/sandbox/install-runtimes.sh`` puts every version. Every CLI resolves its binary
+#: through ``PATH``, so selecting a version is a PATH prepend and nothing more.
 RUNTIME_BIN_ROOT = "/opt/runtimes"
 
-#: How a version stamp reads the versions downloaded since the image was built
-#: (``ContainerBackend.version_stamp``): ``"recent"``, the menu this process
-#: last read, without waiting for Docker once it has one; ``"fresh"``, Docker
-#: read now; ``"skip"``, none of them — the image's own menu alone, and no
-#: Docker listing at all.
+#: How a version stamp reads the versions downloaded since the image was built: ``"recent"``, the
+#: menu last read, seldom waiting for Docker; ``"fresh"``, Docker read now; ``"skip"``, only the
+#: image's own menu.
 DownloadsRead = Literal["recent", "fresh", "skip"]
 
-# Must match `useradd --uid` in deploy/sandbox/Dockerfile.agent-sandbox. The
-# retained container creates the workspace for this id, so a drift between the
-# two means the Agent CLI cannot write its own tree.
+# Must match ``useradd --uid`` in deploy/sandbox/Dockerfile.agent-sandbox, or the Agent CLI cannot
+# write its own workspace.
 SANDBOX_UID = 10001
 SANDBOX_GID = 10001
 SANDBOX_HOME = "/home/agent"
@@ -111,62 +77,26 @@ SANDBOX_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 
 def runtime_bin_dir(runtime_id: str, version: str) -> str:
-    """Where this runtime's ``version`` keeps its binaries inside the image.
-
-    Prepending this to the sandbox's ``PATH`` is the whole of version
-    selection — see ``RUNTIME_BIN_ROOT``.
-    """
+    """Where this runtime's ``version`` keeps its binaries inside the image."""
     return f"{RUNTIME_BIN_ROOT}/{runtime_id}/{version}/bin"
 
 
-def _labelled(labels: dict[str, Any], suffix: str) -> dict[str, str]:
-    """Image labels under this project's runtime namespace, keyed by runtime id.
-
-    ``.version`` is not a suffix of ``.versions``, so the two never collide.
-    """
-    found: dict[str, str] = {}
-    for key, value in labels.items():
-        if (
-            isinstance(key, str)
-            and isinstance(value, str)
-            and key.startswith(RUNTIME_VERSION_LABEL_PREFIX)
-            and key.endswith(suffix)
-        ):
-            runtime_id = key[len(RUNTIME_VERSION_LABEL_PREFIX) : -len(suffix)]
-            if runtime_id:
-                found[runtime_id] = value
-    return found
-
-
-def _helper_versions(labels: dict[str, Any]) -> dict[str, str]:
-    """Return exact helper attestations without treating them as runtimes."""
-    found: dict[str, str] = {}
-    for key, value in labels.items():
-        if (
-            isinstance(key, str)
-            and isinstance(value, str)
-            and key.startswith(HELPER_VERSION_LABEL_PREFIX)
-            and key.endswith(HELPER_VERSION_LABEL_SUFFIX)
-        ):
-            helper_id = key[len(HELPER_VERSION_LABEL_PREFIX) : -len(HELPER_VERSION_LABEL_SUFFIX)]
-            if helper_id:
-                found[helper_id] = value
-    return found
+def _labelled(labels: dict[str, Any], prefix: str, suffix: str) -> dict[str, str]:
+    """The labels named ``prefix``, an id, then ``suffix``, keyed by that id."""
+    return {
+        key[len(prefix) : -len(suffix)]: value
+        for key, value in labels.items()
+        if isinstance(value, str)
+        and key.startswith(prefix)
+        and key.endswith(suffix)
+        and len(key) > len(prefix) + len(suffix)
+    }
 
 
 def _split_menu(menu: str, default: str) -> list[str]:
-    """The versions a runtime offers, default first and always present.
-
-    Order is the label's, which is the order they were installed in, which puts
-    the default at the head. Kept rather than sorted: "first" is a meaning here,
-    not an accident, and an operator reading the admin page sees the same order
-    the image declares.
-    """
-    versions = [part.strip() for part in menu.split(",")]
-    offered = [version for version in versions if version]
+    """The versions a runtime offers, in the label's order, with ``default`` always among them."""
+    offered = [version for part in menu.split(",") if (version := part.strip())]
     if default and default not in offered:
-        # A menu that omits its own default cannot be honoured — the default is
-        # what a job with no selection runs, so it is always available.
         offered.insert(0, default)
     return offered
 
@@ -174,12 +104,10 @@ def _split_menu(menu: str, default: str) -> list[str]:
 def _bounded_menu(menu: list[str], own: int, needed: Collection[str]) -> list[str]:
     """``menu`` cut to what a heartbeat or a claim may carry.
 
-    ``menu`` is the image's ``own`` versions, default first, then the ones
-    downloaded since, oldest first. What nothing needs is left off first:
-    downloaded versions, oldest first, then the image's own, from its tail.
-    A version that is ``needed`` (a target, or what a chat runs) goes only
-    when nothing else is left, in the same order. The default, at the head
-    of the image's own, always stays.
+    ``menu`` is the image's ``own`` versions, default first, then the ones downloaded since, oldest
+    first. Left off first: downloaded versions, oldest first, then the image's own from its tail. A
+    ``needed`` version (a target, or what a chat runs) goes only when nothing else is left. The
+    default always stays.
     """
     excess = len(menu) - HOST_VERSION_MENU_MAX_ITEMS
     if excess <= 0:
@@ -194,9 +122,9 @@ class TerminalNotSupportedError(SandboxError):
     """Raised when a backend cannot safely provide persistent terminals."""
 
 
-#: Where a chat's durable harness state lives in its Docker writable layer.
-#: Constant on purpose: Claude Code derives its session-file path from CWD and
-#: config dir, and a path that moved between turns would strand native state.
+#: Where a chat's durable harness state lives in its writable layer. Constant on purpose: Claude
+#: Code derives its session-file path from its config dir, so a path that moved between turns would
+#: strand native state.
 STATE_MOUNT_TARGET = "/agent-state"
 
 
@@ -207,12 +135,9 @@ class SandboxSpec:
     argv: list[str]
     workdir: str
     env: dict[str, str] = field(default_factory=dict)
-    #: Keep stdin open for a resident session (HOT, design §7). Bounded helper
-    #: commands such as setup/Git probes leave this false.
+    #: Keep stdin open for a resident session.
     live_input: bool = False
-    #: A terminal that runs ``argv`` as this member slot: a member's own
-    #: sign-in (``cloud_agent_host.subscription_sign_in``). Only a retained
-    #: chat backend opens one.
+    #: A terminal that runs ``argv`` as this member slot: a member's own sign-in.
     member_slot: int | None = None
 
 
@@ -224,15 +149,11 @@ class SandboxProcess(ABC):
         """Yield the agent's stdout, line by line, as it is produced."""
 
     def chunks(self) -> Iterator[str]:
-        """Yield bounded stdout chunks; line-only test adapters may reuse lines."""
+        """Yield bounded stdout chunks."""
         yield from self.lines()
 
     def byte_chunks(self) -> Iterator[bytes]:
-        """Yield bounded stdout chunks as read, before decoding, so they can be counted.
-
-        A text-only adapter's chunks are encoded again, which gives back the
-        bytes of valid UTF-8; an adapter reading a pipe yields what it read.
-        """
+        """Yield bounded stdout chunks as read, before decoding, so they can be counted."""
         for chunk in self.chunks():
             yield chunk.encode()
 
@@ -253,11 +174,8 @@ class SandboxProcess(ABC):
     def abandon(self) -> None:
         """Stop a process its caller is giving up on because of an error.
 
-        The caller is about to raise that error, so a failure here is logged,
-        not raised. A failed kill is tried once more: a command that had only
-        just been asked for may not have had anything to kill yet. The first
-        failure is logged even if the second succeeds, which it does for a
-        command still without a receipt once the first has ended its client.
+        A failure is logged, not raised. A failed kill is tried once more: a command only just asked
+        for may have had nothing to kill yet.
         """
         for _ in range(2):
             try:
@@ -277,41 +195,18 @@ class SandboxProcess(ABC):
     _prefix_records: PrefixRecords | None = None
 
     def sieve_stderr(self, chunk: str) -> str:
-        """Take the member request meter's records out of one stderr chunk.
-
-        For the adapter draining this process's stderr: what is left is the
-        diagnostic text, and the records wait for :meth:`request_prefixes`.
-        """
+        """Take the member request meter's records out of one stderr chunk, returning the rest."""
         if self._prefix_records is None:
             self._prefix_records = PrefixRecords()
         return self._prefix_records.feed(chunk)
 
     def request_prefixes(self) -> list[dict[str, Any]]:
-        """Request-meter records read from stderr since the last call (``request_prefixes``).
-
-        Empty for a process whose stderr is not sieved, or without a meter.
-        """
+        """The request-meter records read from stderr since the last call."""
         records = self._prefix_records
         return records.take() if records is not None else []
 
-    @property
-    def container(self) -> str | None:
-        """The container this runs in, when it runs in one.
-
-        Only the host-side resource sampler consumes this: measuring a
-        sandbox means resolving its cgroup, and that starts from a name the
-        daemon can be asked about. Backends without a container answer None
-        and are simply not measured.
-        """
-        return None
-
     def write_line(self, text: str) -> None:
-        """Write one line to the agent's stdin (HOT live input, design §7).
-
-        Only meaningful for a process spawned with ``live_input``; the
-        default refuses, because writing into a closed pipe should be a
-        driver bug surfaced loudly, not a silent drop.
-        """
+        """Write one line to the agent's stdin; refused unless spawned with ``live_input``."""
         raise SandboxError("this sandbox process was not spawned with live input")
 
     def close_stdin(self) -> None:
@@ -324,14 +219,7 @@ class SandboxProcess(ABC):
 
 
 class TerminalProcess(ABC):
-    """A byte-oriented interactive terminal living inside one sandbox.
-
-    This is deliberately separate from :class:`SandboxProcess`. Agent event
-    parsing needs line-delimited stdout and a separate stderr stream, while a
-    terminal needs one PTY byte stream plus stdin and window resizing. Trying
-    to make one interface serve both silently breaks control sequences and
-    interactive programs.
-    """
+    """A byte-oriented interactive terminal inside one sandbox: a PTY stream, stdin and resizing."""
 
     #: The shell this terminal runs, as its owner sees it named.
     shell: str = "sh"
@@ -370,32 +258,12 @@ class SandboxBackend(ABC):
 
     name: str = "abstract"
 
-    @property
-    def provides_isolation(self) -> bool:
-        """Whether this backend supplies the agent's execution boundary.
-
-        The process backend runs the CLI directly, so a runtime's own sandbox
-        remains the only command boundary. Container backends isolate the
-        complete CLI already; asking a nested Linux sandbox to create another
-        user namespace is both redundant and incompatible with the outer
-        container's dropped capabilities.
-        """
-        return False
-
     def sandbox_metadata(self) -> dict[str, str]:
         """Return trusted, owner-visible metadata for this execution backend."""
         return {"sandbox_backend": self.name}
 
     def version_stamp(self, *, downloads: DownloadsRead = "recent") -> dict[str, Any]:
-        """What actually runs here, for the host heartbeat to report.
-
-        Empty for backends with nothing to attest. The container backend
-        reports its isolation runtime, image digest and the CLI versions baked
-        into the image, so the control plane can stamp attempts with what
-        executed them (issue #54) instead of trusting documentation.
-        ``downloads`` says how to read the versions downloaded since
-        (:data:`DownloadsRead`); a backend without any ignores it.
-        """
+        """What actually runs here, for the host heartbeat to report."""
         return {}
 
     @abstractmethod
@@ -403,53 +271,22 @@ class SandboxBackend(ABC):
         """Start the agent and return a handle to it."""
 
     def spawn_terminal(self, spec: SandboxSpec, *, rows: int, cols: int) -> TerminalProcess:
-        """Start an interactive terminal and return its byte-stream handle.
-
-        Kept as an optional capability so an existing custom backend that only
-        runs agents does not become un-instantiable when terminals are added.
-        """
+        """Start an interactive terminal and return its byte-stream handle."""
         raise TerminalNotSupportedError(
             "interactive terminals require the container or kata sandbox backend; "
             f"the {self.name!r} backend cannot guarantee whole-session cleanup"
         )
 
     def preflight(self) -> None:
-        """Raise :class:`SandboxError` if this backend cannot run here.
-
-        Called before a job is claimed so a misconfigured host fails loudly
-        instead of taking a job off the queue and burning one of its attempts.
-        Backends with nothing to check inherit this no-op.
-        """
+        """Raise :class:`SandboxError` if this backend cannot run here, before a job is claimed."""
         return
 
     def adopt_rules_verification(self, payload: Mapping[str, Any]) -> None:
-        """Take the host's verification of its network rules from the turn it handed over.
-
-        Called in a turn's child before it accepts the turn. Only a backend
-        that enforces host network rules has one to take; the rest inherit
-        this no-op.
-        """
+        """Take the host's verification of its network rules from the turn it handed over."""
         return
 
-    def has_binary(self, name: str) -> bool:
-        """Whether ``name`` will be runnable inside the sandbox.
-
-        Only the backend can answer this. Checking the *runner's* PATH is the
-        wrong question for every isolated backend: the agent CLIs live in the
-        sandbox image, so a runner that looked for them locally would refuse
-        every job on a correctly configured host.
-        """
-        return True
-
     def base_env(self) -> dict[str, str]:
-        """The environment a process starts with inside this sandbox.
-
-        The runner must not forward its own ``PATH``/``HOME`` into an isolated
-        sandbox: those name paths in the *runner's* filesystem. ``HOME`` is the
-        one that bites — an agent CLI writes its config there, and pointing it
-        at a directory that does not exist (or is not writable by the sandbox
-        user) fails the job for a reason nothing in the logs explains.
-        """
+        """The environment a process starts with inside this sandbox."""
         return {}
 
 
@@ -459,21 +296,14 @@ class SandboxBackend(ABC):
 class _PopenProcess(SandboxProcess):
     """Wraps a plain ``subprocess.Popen``.
 
-    stderr is drained on a background thread from the moment the process
-    starts. Left unread, a chatty agent fills the pipe buffer and blocks
-    forever on its next write — while the runner sits reading a stdout stream
-    that will never produce another line.
+    stderr is drained on a background thread from the start: left unread, a chatty agent fills the
+    pipe and blocks forever.
     """
 
     def __init__(
-        self,
-        process: subprocess.Popen[str],
-        *,
-        container: str | None = None,
-        stderr_thread: ReadyThread | None = None,
+        self, process: subprocess.Popen[str], *, stderr_thread: ReadyThread | None = None
     ) -> None:
         self._process = process
-        self._container = container
         self._stderr_tail = TextTail()
         self._stderr_thread: threading.Thread | None = None
         if process.stderr is not None:
@@ -481,19 +311,12 @@ class _PopenProcess(SandboxProcess):
                 self._drain_stderr
             )
 
-    @property
-    def container(self) -> str | None:
-        """The container name, when this process is a ``docker run`` client."""
-        return self._container
-
     def _drain_stderr(self) -> None:
-        """Read stderr to EOF, keeping a bounded tail."""
         assert self._process.stderr is not None
         for chunk in text_chunks(self._process.stderr):
             self._stderr_tail.append(chunk)
 
     def write_line(self, text: str) -> None:
-        """Write one line to the child's stdin, flushed immediately."""
         stdin = self._process.stdin
         if stdin is None:
             raise SandboxError("this sandbox process was not spawned with live input")
@@ -501,18 +324,15 @@ class _PopenProcess(SandboxProcess):
         stdin.flush()
 
     def close_stdin(self) -> None:
-        """EOF the child's stdin; harmless when there is none."""
         stdin = self._process.stdin
         if stdin is not None:
             with contextlib.suppress(OSError):
                 stdin.close()
 
     def poll(self) -> int | None:
-        """Reap-if-exited without blocking."""
         return self._process.poll()
 
     def lines(self) -> Iterator[str]:
-        """Yield stdout lines from the child process."""
         try:
             yield from protocol_lines(self.chunks())
         except SandboxError:
@@ -527,32 +347,21 @@ class _PopenProcess(SandboxProcess):
         yield from self._pipe_bytes(self._process.stdout)
 
     def kill(self) -> None:
-        """Kill the child process."""
         self._process.kill()
 
     def wait(self) -> int:
-        """Wait for the child and return its exit status."""
-        self._process.wait()
-        return self._process.returncode
+        return self._process.wait()
 
     def stderr_text(self) -> str:
-        """Return the child's stderr tail, collected by the drain thread.
-
-        Only an exited child is waited for: a live one keeps its stderr open,
-        so its drain cannot finish, and the tail so far is the answer.
-        """
+        # Only an exited child is waited for: a live one keeps its stderr open, so its drain cannot
+        # finish.
         if self._stderr_thread is not None and self._process.poll() is not None:
             self._stderr_thread.join(timeout=5)
         return self._stderr_tail.text()
 
 
 class ProcessBackend(SandboxBackend):
-    """Unisolated subprocess backend retained solely as a unit-test seam.
-
-    It cannot advertise the shared-live capability and therefore cannot claim
-    a runnable job. Keeping it makes deterministic protocol tests possible
-    without leaving an executable unisolated deployment topology behind.
-    """
+    """Unisolated subprocess backend, a unit-test seam that cannot claim a runnable job."""
 
     name = "process"
 
@@ -571,12 +380,8 @@ class ProcessBackend(SandboxBackend):
                 "boundary), or use AGENT_SANDBOX_BACKEND=container."
             )
 
-    def has_binary(self, name: str) -> bool:
-        """The agent runs on this host, so this host must have the binary."""
-        return shutil.which(name) is not None
-
     def base_env(self) -> dict[str, str]:
-        """Inherit the host's essentials — the agent runs on this host."""
+        """The host's essentials: the agent runs on this host."""
         return {
             key: os.environ[key]
             for key in ("PATH", "HOME", "LANG", "LC_ALL", "TERM", "TMPDIR")
@@ -590,8 +395,6 @@ class ProcessBackend(SandboxBackend):
                 spec.argv,
                 cwd=spec.workdir,
                 env=spec.env,
-                # Same contract as the container backend: a live spawn keeps
-                # stdin open for follow-up turns; everything else sees EOF.
                 stdin=subprocess.PIPE if spec.live_input else subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -607,19 +410,10 @@ class ProcessBackend(SandboxBackend):
 class ContainerBackend(SandboxBackend):
     """Configure and attest retained chat containers, optionally VM-isolated.
 
-    ``runtime=None`` gives an ordinary (shared-kernel) container, which is a
-    reasonable boundary for repositories you already trust. ``runtime`` set to
-    a VM-backed runtime such as :data:`KATA_RUNTIME` puts a kernel boundary
-    around each job, which is what untrusted multi-tenant code needs — the
-    agent installs dependencies and runs repository scripts, so a shared kernel
-    means one kernel bug reaches every tenant.
-
-    Networking is fixed rather than chosen: every chat group gets its own
-    routable bridge, guarded on the host by one rule set (public IPv4 TCP
-    80/443, the named resolver, the group's MCP relay, and nothing else; see
-    :mod:`cloud_agent_shared.egress`). ``sandbox_network`` carries this
-    deployment's pool, resolver and relays; event reporting stays in the
-    trusted runner.
+    ``runtime=None`` gives a shared-kernel container, reasonable only for repositories you already
+    trust; untrusted multi-tenant code needs a VM-backed runtime such as :data:`KATA_RUNTIME`. Every
+    chat group gets its own bridge, guarded on the host by one rule set
+    (:mod:`cloud_agent_shared.egress`).
     """
 
     name = "container"
@@ -643,63 +437,41 @@ class ContainerBackend(SandboxBackend):
         self.image = image
         self.runtime = runtime
         self.docker_binary = docker_binary
-        # Answers the retained-chat manager's plain inspects from the daemon's
-        # socket (docker_engine). Only build_backend_from_env attaches one, and
-        # only where the CLI reaches that same socket; None runs the CLI.
+        # Answers plain inspects from the daemon's socket, where the CLI reaches that same socket.
         self.engine = engine
         self.extra_args = extra_args or []
-        # None only for a backend that never builds a group network: the
-        # candidate check, and unit tests of unrelated behaviour.
+        # None only for a backend that builds no group network: the candidate check, and tests.
         self.sandbox_network = sandbox_network
-        # The image the host-rule helper runs from. None, which every
-        # deployment uses, means this process's own container image; only a
-        # process that runs outside a container (a benchmark, the external
-        # network test) names one. Deliberately not an environment setting.
+        # The image the host-rule helper runs from; None, which every deployment uses, means this
+        # process's own container image.
         self.network_helper_image = network_helper_image
-        # Whether the guard keeps a long-lived host-rule helper between steps.
-        # Only a process that outlives its steps asks for one: the runner's host
-        # service and the sandbox manager. A turn's own process ends with its
-        # turn, and the runner's first process, which would inherit the
-        # helper's client, reaps nothing.
+        # Whether the guard keeps a long-lived host-rule helper between steps: only for a process
+        # that outlives its steps, the runner's host service and the sandbox manager.
         self.keep_network_helper = keep_network_helper
         self._network_guard: HostNetworkGuard | None = None
-        # Set in a turn's child that holds its host service's verification of
-        # the rules (adopt_rules_verification); everywhere else the network
-        # check installs and reads them back itself.
+        # Whether this turn's child holds its host service's verification of the rules.
         self._rules_handed_over = False
         if not sandbox_namespace or "\x00" in sandbox_namespace or len(sandbox_namespace) > 128:
             raise ValueError("sandbox_namespace must be a non-empty value of at most 128 bytes")
         if sandbox_network is not None and sandbox_network.namespace != sandbox_namespace:
             raise ValueError("sandbox_network belongs to a different sandbox namespace")
-        # A Docker daemon may host sibling staging/production or local checkout
-        # stacks. Their control-plane databases are independent, so lifecycle
-        # discovery must never adopt another stack's retained containers.
+        # A Docker daemon may host sibling stacks with their own control planes; lifecycle discovery
+        # must never adopt another stack's containers.
         self.sandbox_namespace = sandbox_namespace
         self.uid = uid
         self.gid = gid
         self.home = home
-        # Filled by the first version_stamp() call. The image is pinned for
-        # this backend's lifetime, so one inspect answers for every heartbeat.
+        # The image is pinned for this backend's lifetime, so one inspect answers every heartbeat.
         self._version_stamp: dict[str, Any] | None = None
-        # Versions an admin updated to after this image was built. Unlike the
-        # labels these change while the process runs, so they are read again
-        # (cached, and refreshed in the background) rather than frozen into
-        # the stamp.
+        # Versions downloaded since the image was built, which change while the process runs.
         self.downloaded_versions = DownloadedVersions(docker_binary, sandbox_namespace)
         # What the last stamp too long to report left off, per runtime.
         self._left_off: dict[str, list[str]] = {}
-        # Filled by preflight from a real container under the exact runtime
-        # passed to jobs. Kept separate so an early image stamp cannot freeze
-        # out the later kernel observation.
+        # Filled by preflight, and kept out of the cached image stamp.
         self._kernel_probe: dict[str, str | None] = {
             "host_kernel": os.uname().release,
             "guest_kernel": None,
         }
-
-    @property
-    def provides_isolation(self) -> bool:
-        """The retained container, not the Agent CLI process, is the boundary."""
-        return True
 
     def sandbox_metadata(self) -> dict[str, str]:
         """Describe the concrete container image and optional VM runtime."""
@@ -714,24 +486,9 @@ class ContainerBackend(SandboxBackend):
     def version_stamp(self, *, downloads: DownloadsRead = "recent") -> dict[str, Any]:
         """Report runtime, image, CLI versions and the preflight kernel probe.
 
-        ``sandbox_runtime`` is always present and ``""`` is a positive
-        statement — a container backend with no VM runtime is runc on the
-        shared kernel. ``None``/absent would read as "not reported", and the
-        difference between "attested runc" and "silent" is exactly what the
-        control plane needs to stop trusting documentation about isolation.
-
-        Digest and versions degrade to empty on inspect failure rather than
-        failing the heartbeat: liveness reporting must not come to depend on
-        the local image store answering. For the same reason no runtime's menu
-        is ever longer than the control plane accepts (:meth:`_bounded`).
-
-        Everything but the downloaded versions is read once per image. Those
-        are listed from Docker, which takes seconds on a host holding many
-        images, so ``downloads`` says how (:data:`DownloadsRead`): the beat
-        and the claim take the ``"recent"`` menu, which seldom waits for
-        Docker (``DownloadedVersions.versions``); a turn that needs only the
-        image's facts ``"skip"``s it; and a check about to fail a turn for a
-        version missing from what it holds asks for it ``"fresh"``.
+        ``sandbox_runtime`` is always present: ``""`` attests runc on the shared kernel, where
+        absent would read as "not reported". Digest and versions degrade to empty when the inspect
+        fails, so liveness reporting never depends on the local image store.
         """
         if self._version_stamp is None:
             self._version_stamp = self._collect_version_stamp()
@@ -744,9 +501,7 @@ class ContainerBackend(SandboxBackend):
             else self.downloaded_versions.versions(fresh=downloads == "fresh")
         )
         for runtime, versions in downloaded.items():
-            # After the image's own menu, whose head is the default: a
-            # downloaded version is offered, never what a job with no
-            # selection runs.
+            # After the image's own menu, whose head is the default a job with no selection runs.
             menu = menus.setdefault(runtime, [])
             menu.extend(version for version in versions if version not in menu)
         stamp["runtime_versions_available"] = self._bounded(menus, own, report=downloads != "skip")
@@ -757,14 +512,8 @@ class ContainerBackend(SandboxBackend):
     ) -> dict[str, list[str]]:
         """Each runtime's menu, no longer than the control plane accepts.
 
-        It refuses a longer one with the whole beat or claim, which takes this
-        host out of the pool. Downloaded versions nothing needs are removed
-        (``runtime_downloads``), so a menu meets the cap only when chats still
-        run many versions, or when that cleanup cannot run.
-
-        Only a menu that ``report``s what it left off — one with the
-        downloaded versions in it — says so in the log: an image's own menu
-        is not the menu this host offers.
+        It refuses a longer one with the whole beat or claim, which takes this host out of the pool.
+        ``report`` logs what was left off.
         """
         if all(len(menu) <= HOST_VERSION_MENU_MAX_ITEMS for menu in menus.values()):
             if report:
@@ -801,12 +550,7 @@ class ContainerBackend(SandboxBackend):
         return bounded
 
     def image_menu(self) -> dict[str, list[str]]:
-        """The versions the sandbox image itself holds, default first.
-
-        What the image was built with, without the versions downloaded since:
-        the one place that has to tell them apart is the copy into a retained
-        chat, which a version already in the image does not need.
-        """
+        """The versions the image itself holds, default first, without the downloaded ones."""
         if self._version_stamp is None:
             self._version_stamp = self._collect_version_stamp()
         menus = self._version_stamp.get("runtime_versions_available") or {}
@@ -838,9 +582,8 @@ class ContainerBackend(SandboxBackend):
             return stamp
         if not isinstance(info, dict):
             return stamp
-        # RepoDigests names the registry content address — stable across hosts
-        # pulling the same image. A locally built, never-pushed image has none;
-        # its local Id still pins *what* ran, just not where it came from.
+        # RepoDigests is stable across hosts pulling the image; a locally built image has only its
+        # Id.
         digests = info.get("RepoDigests")
         if isinstance(digests, list) and digests and isinstance(digests[0], str):
             stamp["sandbox_image_digest"] = digests[0]
@@ -848,21 +591,20 @@ class ContainerBackend(SandboxBackend):
             stamp["sandbox_image_digest"] = info["Id"]
         labels = (info.get("Config") or {}).get("Labels") or {}
         if isinstance(labels, dict):
-            versions = _labelled(labels, RUNTIME_VERSION_LABEL_SUFFIX)
-            menus = _labelled(labels, RUNTIME_VERSION_MENU_LABEL_SUFFIX)
+            versions = _labelled(labels, RUNTIME_VERSION_LABEL_PREFIX, RUNTIME_VERSION_LABEL_SUFFIX)
+            menus = _labelled(
+                labels, RUNTIME_VERSION_LABEL_PREFIX, RUNTIME_VERSION_MENU_LABEL_SUFFIX
+            )
             stamp["runtime_versions"] = versions
             stamp["runtime_versions_available"] = {
                 runtime_id: _split_menu(menus[runtime_id], default)
                 for runtime_id, default in versions.items()
                 if runtime_id in menus
             }
-            stamp["helper_versions"] = _helper_versions(labels)
+            stamp["helper_versions"] = _labelled(
+                labels, HELPER_VERSION_LABEL_PREFIX, RUNTIME_VERSION_LABEL_SUFFIX
+            )
         return stamp
-
-    @property
-    def is_vm_isolated(self) -> bool:
-        """Whether each job gets its own kernel."""
-        return self.runtime is not None
 
     def require_sandbox_network(self) -> SandboxNetwork:
         """This deployment's network, or a refusal naming what is missing."""
@@ -891,17 +633,10 @@ class ContainerBackend(SandboxBackend):
     def adopt_rules_verification(self, payload: Mapping[str, Any]) -> None:
         """Take the host service's verification of the rules for this turn's child.
 
-        ``payload`` is the turn the host service handed over; it carries the
-        verification under ``network_guard.VERIFICATION_KEY``
-        (``HostQualification.handover``). The host service installed and read
-        back the rules at most ``GUARD_RENEW_S`` before handing the turn over,
-        so the child's network check does not start the two helper containers
-        that takes; it still checks the Docker version and the relay network
-        itself. Raises, and the child declines the turn before accepting it,
-        when the verification is missing, failed or malformed
-        (``HostNetworkGuard.adopt``). One already older than an activation
-        would trust, because the child was slow to start, is not taken: the
-        network check then installs and reads back the rules itself.
+        ``payload`` is the turn handed over, carrying it under ``network_guard.VERIFICATION_KEY``. A
+        missing, failed or malformed one raises, and the child declines the turn. One already older
+        than an activation would trust is not taken, and the network check installs and reads back
+        the rules itself.
         """
         from cloud_agent_host.network.network_guard import VERIFICATION_KEY
 
@@ -910,29 +645,23 @@ class ContainerBackend(SandboxBackend):
     def base_env(self) -> dict[str, str]:
         """The image's own environment, not the runner's.
 
-        ``HOME`` must name a directory that exists in the *image* and is
-        writable by the sandbox user: every agent CLI writes state there, and
-        inheriting the runner's ``HOME=/root`` makes the CLI fail on startup
-        with an error about a path the operator has never heard of.
+        ``HOME`` must exist in the image and be writable by the sandbox user: every agent CLI writes
+        state there.
         """
         return {"HOME": self.home, "PATH": SANDBOX_PATH, "LANG": "C.UTF-8"}
 
     def preflight(self, *, check_network: bool = True) -> None:
         """Verify the container runtime is usable before accepting jobs.
 
-        Retained chat workspaces live in Docker's writable layer, so this
-        preflight deliberately has no host-path or bind-mount probe.
-        ``check_network=False`` validates only the runtime: candidate checks
-        have no deployment network, and host qualification leaves the
-        network, which can change between turns, to the check each child
-        makes before accepting its turn.
+        ``check_network=False`` validates only the runtime: candidate checks have no deployment
+        network, and host qualification leaves the network, which can change between turns, to each
+        child.
         """
         if self.runtime == KATA_RUNTIME:
             from cloud_agent_host.runtime_qualification import check_runtime_state
 
             check_runtime_state()
-        # One Docker process answers both questions preflight asks it: whether
-        # the daemon answers at all, and the versions the network check reads.
+        # One Docker process answers whether the daemon answers and which versions it has.
         try:
             versions = self._docker_versions()
         except (OSError, subprocess.TimeoutExpired) as exc:
@@ -945,17 +674,16 @@ class ContainerBackend(SandboxBackend):
             # Import here: retained operations depend on these base primitives.
             from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 
-            # The observer probe already boots a fresh container with the
-            # production runtime and image. Observe its kernel too, instead
-            # of booting another microVM just to run uname.
+            # The observer probe boots a container with the production runtime and image, so its
+            # kernel is the evidence.
             self._kernel_probe = {"host_kernel": os.uname().release, "guest_kernel": None}
             guest_kernel = ChatSandboxManager(self).probe_guest_observer()
             self._kernel_probe["guest_kernel"] = self.validate_guest_kernel(guest_kernel)
         else:
             self._probe_kernel_boundary()
         if check_network:
-            self._check_sandbox_network(versions)
-        if not self.is_vm_isolated:
+            self.check_network(versions)
+        if self.runtime is None:
             logger.warning(
                 "agent_sandbox_shared_kernel",
                 extra={
@@ -968,10 +696,8 @@ class ContainerBackend(SandboxBackend):
             )
 
     def _probe_kernel_boundary(self) -> None:
-        """Observe the kernel supplied by the configured container runtime."""
         self._kernel_probe = {"host_kernel": os.uname().release, "guest_kernel": None}
-        # Docker's implicit default and explicit runc are the same trusted-only
-        # shared-kernel boundary, not a failed VM probe.
+        # Docker's implicit default and explicit runc are the same shared-kernel boundary.
         if not self.runtime or self.runtime == "runc":
             return
         argv = [
@@ -1012,7 +738,7 @@ class ContainerBackend(SandboxBackend):
         self._kernel_probe["guest_kernel"] = self.validate_guest_kernel(lines[-1])
 
     def validate_guest_kernel(self, guest_kernel: object) -> str | None:
-        """Accept observed kernel evidence, never a missing or shared Kata kernel."""
+        """Return the observed kernel, refusing a missing one or, under Kata, a shared one."""
         if not isinstance(guest_kernel, str) or not guest_kernel.strip():
             raise SandboxError(
                 f"sandbox runtime {self.runtime!r} returned no guest kernel from uname -r"
@@ -1028,29 +754,13 @@ class ContainerBackend(SandboxBackend):
             return None
         return guest_kernel
 
-    def check_network(self) -> None:
-        """Revalidate mutable network state even when runtime evidence is inherited."""
-        self._check_sandbox_network()
-
-    def _check_sandbox_network(
-        self, versions: subprocess.CompletedProcess[str] | None = None
-    ) -> None:
+    def check_network(self, versions: subprocess.CompletedProcess[str] | None = None) -> None:
         """Refuse to accept work until this host enforces the sandbox network.
 
-        Two things are checked. The relay discovery network must be
-        ``internal``: it is where the MCP relay is found, never a route a
-        sandbox could use, and nothing but relays belong on it. Then the
-        guard installs this deployment's rules and reads them back from the
-        kernel, so a host that cannot enforce the boundary never claims.
-
-        A turn's child holding its host service's verification
-        (:meth:`adopt_rules_verification`) uses that instead, while an
-        activation would still trust it; if it lapsed during the checks
-        above, the guard makes a new one here. A child handed one that had
-        already lapsed holds none, and checks as every other caller does.
-
-        ``versions`` is the answer :meth:`preflight` has just had from
-        :meth:`_docker_versions`; without one, Docker is asked here.
+        The relay network must be ``internal``: relays are found there, and it is never a route a
+        sandbox could use. Then the guard installs the rules and reads them back from the kernel; a
+        turn's child holding its host service's verification uses that while an activation would
+        still trust it. ``versions`` is an answer :meth:`_docker_versions` has just given.
         """
         network = self.require_sandbox_network()
         self._require_gateway_priority(versions)
@@ -1084,11 +794,7 @@ class ContainerBackend(SandboxBackend):
             self.network_guard().ensure(max_age_s=0)
 
     def _docker_versions(self) -> subprocess.CompletedProcess[str]:
-        """Ask Docker for its client's version and its daemon's API version.
-
-        A daemon that does not answer fails the process, since the second
-        field is the daemon's, so this also asks whether Docker is usable.
-        """
+        """Ask Docker for its client's version and its daemon's API version."""
         return subprocess.run(
             [
                 self.docker_binary,
@@ -1102,14 +808,8 @@ class ContainerBackend(SandboxBackend):
             check=False,
         )
 
-    def _require_gateway_priority(
-        self, versions: subprocess.CompletedProcess[str] | None = None
-    ) -> None:
-        """Refuse a Docker too old to keep group bridges off the relays' routes.
-
-        ``versions`` is an answer :meth:`_docker_versions` has just given;
-        without one, Docker is asked here.
-        """
+    def _require_gateway_priority(self, versions: subprocess.CompletedProcess[str] | None) -> None:
+        """Refuse a Docker too old to keep group bridges off the relays' routes."""
         probe = versions if versions is not None else self._docker_versions()
         client, _, api = probe.stdout.strip().partition(" ")
         try:
@@ -1130,18 +830,8 @@ class ContainerBackend(SandboxBackend):
             )
 
     def spawn(self, spec: SandboxSpec) -> SandboxProcess:
-        """Reject the removed one-container-per-turn execution topology."""
-        raise SandboxError(
-            "direct container execution was removed; commands must run through "
-            "a RetainedChatBackend inside the chat group's existing container"
-        )
-
-    def spawn_terminal(self, spec: SandboxSpec, *, rows: int, cols: int) -> TerminalProcess:
-        """Reject the removed one-container-per-terminal topology."""
-        raise SandboxError(
-            "direct container terminals were removed; terminals must run through "
-            "a RetainedChatBackend inside the chat group's existing container"
-        )
+        """Refuse: commands run through a ``RetainedChatBackend``, inside the group's container."""
+        raise SandboxError("a container backend runs nothing itself; use a RetainedChatBackend")
 
 
 # ── selection ──────────────────────────────────────────────────────────
@@ -1153,20 +843,11 @@ def build_backend_from_env(
     with_network: bool = True,
     keep_network_helper: bool = False,
 ) -> SandboxBackend:
-    """Construct the configured backend.
+    """Construct the backend the ``AGENT_SANDBOX_*`` settings describe (ENVIRONMENT.md).
 
-    ``AGENT_SANDBOX_BACKEND`` is ``kata`` by default, ``container`` is the
-    explicit trusted-repository shared-kernel downgrade, and ``process`` is a
-    non-claimable test seam. The remaining
-    variables tune the container backends: ``AGENT_SANDBOX_IMAGE``,
-    ``AGENT_SANDBOX_RUNTIME`` (overrides the Kata shim name),
-    ``AGENT_SANDBOX_DOCKER``, ``AGENT_SANDBOX_EXTRA_ARGS`` and
-    ``AGENT_SANDBOX_UID``/``AGENT_SANDBOX_GID``/``AGENT_SANDBOX_HOME`` for a
-    custom sandbox image whose user differs from the one we ship. The network
-    comes from :func:`cloud_agent_shared.egress.network_from_env`; only the
-    candidate check, which runs no group, passes ``with_network=False``. Only
-    a process that outlives its guard steps passes ``keep_network_helper``
-    (``ContainerBackend``).
+    ``AGENT_SANDBOX_BACKEND`` is ``kata`` by default, ``container`` for a shared kernel, or
+    ``process``, a non-claimable test seam. Only the candidate check, which runs no group, passes
+    ``with_network=False``.
     """
     source = env if env is not None else dict(os.environ)
     choice = (source.get("AGENT_SANDBOX_BACKEND") or "kata").strip().lower()
@@ -1195,9 +876,7 @@ def build_backend_from_env(
             docker_binary=docker_binary,
             engine=engine_from_env(source, docker_binary),
             extra_args=shlex.split(source.get("AGENT_SANDBOX_EXTRA_ARGS") or ""),
-            # No fallback: a missing namespace, pool, resolver or relay
-            # network refuses here rather than building a group network, or
-            # naming a host table, nobody specified.
+            # No fallback: a missing namespace, pool, resolver or relay network refuses here.
             sandbox_network=network_from_env(source) if with_network else None,
             sandbox_namespace=namespace,
             keep_network_helper=keep_network_helper,

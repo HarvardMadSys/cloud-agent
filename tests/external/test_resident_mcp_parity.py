@@ -40,6 +40,7 @@ from tests.support.claude_cli import sse
 from tests.support.db import db_config
 from tests.support.mcp_held_calls import hold_confirm_rules
 from tests.support.migrations import apply_migrations
+from tests.support.model_urls import connection_url
 from tests.support.one_shot import one_shot_argv, one_shot_env
 
 from cloud_agent.mcp.protocol import presented_name
@@ -430,13 +431,12 @@ for directory in (".kilo", ".kilocode"):
             text=True,
             bufsize=1,
         )
-        return TracedProcess(process, container=container)
+        return TracedProcess(process)
 
     context = LaunchContext(
         workdir="/workspace",
-        model_base_url=f"http://{host}:{model_port}",
+        model_base_url=connection_url(runtime, f"http://{host}:{model_port}"),
         credential="test-model-key",
-        provides_isolation=True,
         state_dir="/agent-state/mcp-test",
         session_state_dir="/agent-state/mcp-test",
         activation_dir="/home/agent-member-0/activation",
@@ -500,7 +500,6 @@ for directory in (".kilo", ".kilocode"):
                 model="test-model",
                 model_base_url=context.model_base_url,
                 credential=context.credential,
-                provides_isolation=True,
                 mcp_config=replace(context.mcp_config, credential=rotate()),
                 session_state_dir=context.session_state_dir,
                 activation_dir=context.activation_dir,
@@ -701,10 +700,12 @@ async def test_resident_mcp_call_followup_resume_and_fork(
                 run_bytes=ExactContainer.run_bytes,
                 # No container is proven here, so every adapter is probed and
                 # installed, and nothing is remembered as found.
-                proven_container=lambda spec: None,
-                holds_helper=lambda proven, key: False,
-                forget_helpers=lambda proven, prefix: None,
-                note_helper=lambda proven, key: None,
+                proven=SimpleNamespace(
+                    get=lambda spec: None,
+                    holds_helper=lambda proven, key: False,
+                    forget_helpers=lambda proven, prefix: None,
+                    note_helper=lambda proven, key: None,
+                ),
             ),
             backend=SimpleNamespace(
                 docker_binary="docker", image=image, sandbox_namespace="resident-mcp-parity"
