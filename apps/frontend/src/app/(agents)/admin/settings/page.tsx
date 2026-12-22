@@ -59,7 +59,7 @@ import { PAGE_HEAD } from '../console';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
 import type { NamedHost } from '../hosts/HostSettings';
 import { runtimeMenu, serverInventory } from '../hosts/format';
-import { Below } from '../outlines';
+import { Below, GroupOutline, Outlined } from '../outlines';
 import { accessDenied, AdminRequired } from '../shared';
 
 const OTHER_SETTINGS_TABS = [
@@ -539,35 +539,43 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
               hidden={!showApplication}
               tabIndex={applicationCategories.length ? undefined : 0}
             >
-              <ApplicationSettingsFeedback settings={applicationSettings} />
-              {applicationCategories.map((category) => {
-                const id = categoryTabKey(category);
-                return (
-                  <div
-                    key={category}
-                    role="tabpanel"
-                    id={`admin-settings-panel-${id}`}
-                    aria-labelledby={`admin-settings-tab-${id}`}
-                    hidden={selectedTab !== id}
-                    tabIndex={0}
-                  >
-                    {category === GITHUB_APP_CATEGORY && (
-                      <GitHubAppSetupCard snapshot={applicationSettings.snapshot} />
-                    )}
-                    {applicationSettings.snapshot && (
-                      <ApplicationSettingsCategory
-                        settings={applicationSettings}
-                        category={category}
-                        active={selectedTab === id}
-                        showHeading={false}
-                      />
-                    )}
-                  </div>
-                );
-              })}
-              {applicationSettings.snapshot && applicationCategories.length === 0 && (
-                <p className={NOTICE_MUTED}>No application settings are available.</p>
-              )}
+              <Outlined
+                name="admin:settings"
+                loading={isUnread(applicationSettings)}
+                label="Loading application settings…"
+                outline={<GroupOutline rows={4} row="h-20" />}
+                mounted
+              >
+                <ApplicationSettingsFeedback settings={applicationSettings} />
+                {applicationCategories.map((category) => {
+                  const id = categoryTabKey(category);
+                  return (
+                    <div
+                      key={category}
+                      role="tabpanel"
+                      id={`admin-settings-panel-${id}`}
+                      aria-labelledby={`admin-settings-tab-${id}`}
+                      hidden={selectedTab !== id}
+                      tabIndex={0}
+                    >
+                      {category === GITHUB_APP_CATEGORY && (
+                        <GitHubAppSetupCard snapshot={applicationSettings.snapshot} />
+                      )}
+                      {applicationSettings.snapshot && (
+                        <ApplicationSettingsCategory
+                          settings={applicationSettings}
+                          category={category}
+                          active={selectedTab === id}
+                          showHeading={false}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+                {applicationSettings.snapshot && applicationCategories.length === 0 && (
+                  <p className={NOTICE_MUTED}>No application settings are available.</p>
+                )}
+              </Outlined>
             </div>
             <div
               role="tabpanel"

@@ -1,18 +1,5 @@
 import { DETAIL_COLUMN, Stat, StatStrip } from '../console';
-import { Bone, RowsOutline } from '../outlines';
-
-function AreaOutline({ rows }: { rows: number }) {
-  return (
-    <div className="min-w-0">
-      <div className="border-b border-border pb-2">
-        <Bone className="my-1.5 h-3 w-32" />
-      </div>
-      <div className="pt-3">
-        <RowsOutline rows={rows} />
-      </div>
-    </div>
-  );
-}
+import { Bone, GroupOutline } from '../outlines';
 
 const AREAS = 'grid gap-x-12 gap-y-9 sm:grid-cols-2';
 
@@ -20,7 +7,7 @@ const AREAS = 'grid gap-x-12 gap-y-9 sm:grid-cols-2';
 export function OverviewOutline() {
   return (
     <div className={DETAIL_COLUMN}>
-      <AreaOutline rows={1} />
+      <GroupOutline rows={1} />
       <StatStrip>
         {[0, 1, 2, 3, 4, 5].map((figure) => (
           <Stat
@@ -33,11 +20,11 @@ export function OverviewOutline() {
       </StatStrip>
       <div className={AREAS}>
         {[1, 1, 2, 3].map((rows, area) => (
-          <AreaOutline key={area} rows={rows} />
+          <GroupOutline key={area} rows={rows} />
         ))}
       </div>
-      <AreaOutline rows={6} />
-      <AreaOutline rows={3} />
+      <GroupOutline rows={6} />
+      <GroupOutline rows={3} />
     </div>
   );
 }

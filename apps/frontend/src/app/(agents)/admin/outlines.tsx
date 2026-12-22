@@ -65,31 +65,22 @@ export function Outlined({
 }) {
   const { phase, carried } = useSkeleton(loading, name);
   const entrance = phase === 'waiting' ? 'invisible' : carried ? '' : 'ui-enter';
-  const status = loading && (
-    <p role="status" className="sr-only">
-      {label}
-    </p>
-  );
-  if (loading && !mounted) {
-    return (
-      <div className="min-w-0">
-        {status}
-        <div aria-hidden="true" data-outline={name} className={`overflow-hidden ${entrance}`}>
-          {outline}
-        </div>
-      </div>
-    );
-  }
   return (
     <div className="relative min-w-0">
-      {status}
-      <div className={`${className} ${loading ? 'invisible' : ''}`}>{children}</div>
-      {loading && phase !== 'gone' && (
-        <div
-          aria-hidden="true"
-          data-outline={name}
-          className={`pointer-events-none absolute inset-x-0 top-0 z-20 ${entrance}`}
-        >
+      {loading && (
+        <p role="status" className="sr-only">
+          {label}
+        </p>
+      )}
+      {/* Without a height: a page that could scroll with nothing to focus would take the focus from
+          the link that opened it. */}
+      {(mounted || !loading) && (
+        <div className={`${className} ${loading ? 'invisible h-0 overflow-hidden' : ''}`}>
+          {children}
+        </div>
+      )}
+      {loading && (
+        <div aria-hidden="true" data-outline={name} className={`overflow-hidden ${entrance}`}>
           {outline}
         </div>
       )}
@@ -202,6 +193,20 @@ export function RowsOutline({ rows, row = 'h-10' }: { rows: number; row?: string
           <Bone className="h-2.5 w-1/5" />
         </div>
       ))}
+    </div>
+  );
+}
+
+/** The outline of a headed block of such rows. */
+export function GroupOutline({ rows, row }: { rows: number; row?: string }) {
+  return (
+    <div className="min-w-0">
+      <div className="border-b border-border pb-2">
+        <Bone className="my-1.5 h-3 w-32" />
+      </div>
+      <div className="pt-3">
+        <RowsOutline rows={rows} row={row} />
+      </div>
     </div>
   );
 }

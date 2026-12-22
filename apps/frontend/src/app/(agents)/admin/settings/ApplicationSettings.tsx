@@ -310,15 +310,9 @@ function ApplicationSettingsHeader({ settings }: { settings: ApplicationSettings
 }
 
 export function ApplicationSettingsFeedback({ settings }: { settings: ApplicationSettingsState }) {
-  const { loading, loadError, busy, load, notice, snapshot, recoveryToken, revealSetting } =
-    settings;
+  const { loadError, busy, load, notice, snapshot, recoveryToken, revealSetting } = settings;
   return (
     <>
-      {loading && !snapshot && (
-        <p role="status" className={NOTICE_MUTED}>
-          Loading application settings…
-        </p>
-      )}
       {loadError && (
         <div
           role="alert"
@@ -492,6 +486,11 @@ export default function ApplicationSettings(options: ApplicationSettingsOptions)
   return (
     <section className="ui-card mt-6 p-4 sm:p-6" aria-label="Application settings">
       <ApplicationSettingsHeader settings={settings} />
+      {settings.loading && !snapshot && (
+        <p role="status" className={NOTICE_MUTED}>
+          Loading application settings…
+        </p>
+      )}
       <ApplicationSettingsFeedback settings={settings} />
       {groups.size > 0 && (
         <div className="mt-6 grid gap-6 lg:grid-cols-[180px_minmax(0,1fr)]">

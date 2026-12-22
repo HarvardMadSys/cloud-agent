@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import {
   heldAdministrator,
   PAGES,
@@ -11,6 +11,12 @@ import {
   type Size,
 } from './adminPages';
 import { expect, test } from './network-change';
+
+declare global {
+  interface Window {
+    outlineFrames: { name: string; opacity: number }[][];
+  }
+}
 
 const DESKTOP = { width: 1084, height: 685 };
 const PHONE = { width: 400, height: 760 };
@@ -46,7 +52,8 @@ async function openInTurn(
   await page.goto(address);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   // The outline is on screen before anything answers, so what replaces it can move it.
-  if (!address.startsWith('/admin/settings'))
+  // The settings tabs with cards of their own say so in a line instead.
+  if (!address.includes('?tab='))
     await expect(page.locator('[data-outline]').first()).toBeVisible();
   for (const read of order) {
     await step(page, read);
@@ -170,6 +177,101 @@ test('notices known from one page are at the foot of the next as it opens', asyn
   expect(await place()).toEqual(before);
   await step(page, 'end');
   await expectSteady(page);
+});
+
+/** What each page is called in the console's own links. */
+const NAMES = {
+  '/admin': 'Overview',
+  '/admin/users': 'Users',
+  '/admin/hosts': 'Servers',
+  '/admin/sandboxes': 'Sandboxes',
+  '/admin/database': 'Database',
+  '/admin/settings': 'Settings',
+} satisfies Record<AdminPath, string>;
+
+/** Which outlines were drawn, frame by frame, and how opaque each was. */
+async function watchOutlines(page: Page) {
+  await page.evaluate(() => {
+    window.outlineFrames = [];
+    const opacity = (element: Element) => {
+      let total = 1;
+      for (let at: Element | null = element; at; at = at.parentElement)
+        total *= Number(getComputedStyle(at).opacity);
+      return total;
+    };
+    const look = () => {
+      const drawn = [
+        ...document.querySelectorAll('[data-outline], .admin-canvas [role=status] + [aria-hidden]'),
+      ].filter((element) => !element.closest('.invisible'));
+      window.outlineFrames.push(
+        [...new Set(drawn)].map((element) => ({
+          name: element.getAttribute('data-outline') ?? 'opening',
+          opacity: opacity(element),
+        })),
+      );
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+}
+
+test.describe("a page opened from the console's links", () => {
+  test.use({ viewport: DESKTOP });
+
+  for (const path of Object.keys(PAGES) as AdminPath[])
+    test(`${path} goes on from the outline drawn at the click`, async ({ page }) => {
+      const reads = await heldAdministrator(page, 'few');
+      await withoutLongTimers(page);
+      await watchShifts(page);
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route(
+        (url) => url.pathname === path,
+        async (route: Route) => {
+          if (route.request().headers().rsc !== '1') return route.fallback();
+          await released;
+          return route.continue().catch(() => undefined);
+        },
+      );
+      await page.goto(path === '/admin/database' ? '/admin/users' : '/admin/database');
+      await expect(page.locator('[data-outline]')).toBeVisible();
+      await step(page, 'click');
+      await page.evaluate(() => {
+        window.layoutShifts = [];
+      });
+      const link = page
+        .getByRole('navigation', { name: 'Admin sections' })
+        .getByRole('link', { name: NAMES[path], exact: true });
+      await link.click();
+      const heading = page.getByRole('heading', { level: 1, name: NAMES[path], exact: true });
+      await expect(heading).toBeVisible();
+      await expect(page.locator('[data-outline]')).toHaveCount(0);
+      const opening = page.locator('.admin-canvas [role=status] + [aria-hidden]');
+      await expect(opening).toHaveClass(/ui-enter/);
+      await expect(opening).toHaveCSS('opacity', '1');
+
+      await watchOutlines(page);
+      await step(page, 'payload');
+      release();
+      const own = page.locator('[data-outline]');
+      await expect(own).toBeVisible();
+      await expect(opening.and(page.locator(':not([data-outline])'))).toHaveCount(0);
+      await step(page, 'page');
+      const frames = await page.evaluate(() => window.outlineFrames);
+      // One outline in every frame, and as opaque as the last: no gap, no second fade, never both.
+      expect(frames.filter((drawn) => drawn.length !== 1 || drawn[0]!.opacity !== 1)).toEqual([]);
+      expect(new Set(frames.map(([drawn]) => drawn!.name)).size).toBe(2);
+      // The router offers the focus to each page it opens, and a page that can scroll takes it.
+      await expect(link).toBeFocused();
+
+      for (const read of readsOf(path)) await reads.answer(read);
+      await expect(own).toHaveCount(0);
+      await expect(link).toBeFocused();
+      await step(page, 'end');
+      await expectSteady(page);
+    });
 });
 
 test('the bar that reviews an edited setting sticks above the notices', async ({ page }) => {
