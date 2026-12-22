@@ -12,6 +12,9 @@ export const TOOLBAR_SELECT = 'ui-input px-3 transition-colors hover:border-acce
 export const ICON_BUTTON = 'ui-icon-button ui-button-ghost shrink-0';
 export const INPUT = 'ui-input w-full placeholder:text-muted';
 
+/** How the console, which is in English for every administrator, asks with `useConfirm`. */
+export const ADMIN_CONFIRM = { cancelLabel: 'Cancel', lang: 'en' } as const;
+
 export function AdminRequired({
   message = 'This page is visible to admins only.',
 }: {

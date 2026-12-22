@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { getAdminSandbox, type AdminSandboxDetail } from '@/lib/api/adminSandboxes';
+import { useConfirm } from '@/components/ui/useConfirm';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useAccountNames } from '../accountNames';
 import { FILTER_ROW } from '../console';
 import { countOf } from '../hosts/format';
-import { accessDenied, BUTTON, DANGER_BUTTON } from '../shared';
+import { accessDenied, ADMIN_CONFIRM, BUTTON, DANGER_BUTTON } from '../shared';
 import { TypedConfirmation } from '../TypedConfirmation';
 import {
   DESTRUCTIVE,
@@ -17,6 +18,7 @@ import {
   discardPhrase,
   discardSummary,
   sandboxActionButton,
+  sandboxQuestion,
 } from './actionLabels';
 import type { SandboxObservation } from './present';
 import {
@@ -160,7 +162,7 @@ function SandboxName({ title, id }: { title: string | null; id: string }) {
 /**
  * The button that applies a reviewed batch: its verb, how many sandboxes and
  * whose. Deleting without an archive asks for a typed phrase first; the
- * browser's confirmation with the full consequences still follows either way.
+ * confirmation with the full consequences still follows either way.
  */
 function BatchApply({
   kind,
@@ -229,6 +231,7 @@ export function BatchSandboxManagement({
   const [results, setResults] = useState<BatchResult[]>([]);
   const [busy, setBusy] = useState<'review' | 'apply' | null>(null);
   const request = useRef<AbortController | null>(null);
+  const { confirm, confirmation: question } = useConfirm(ADMIN_CONFIRM);
   const selectionKey = JSON.stringify(selected.map(({ sandbox }) => sandbox.id).sort());
 
   useEffect(() => {
@@ -293,7 +296,8 @@ export function BatchSandboxManagement({
       setResults(planned);
       return;
     }
-    if (!window.confirm(confirmation(kind, eligible, planned.length - eligible.length))) return;
+    const text = confirmation(kind, eligible, planned.length - eligible.length);
+    if (!(await confirm(sandboxQuestion(kind, eligible.length, text))) || request.current) return;
     const controller = new AbortController();
     request.current = controller;
     setBusy('apply');
@@ -348,9 +352,10 @@ export function BatchSandboxManagement({
 
   // The row of actions sits under the filter row while rows are selected.
   // What a batch found and did stays under it after its rows leave the selection.
-  if (selected.length === 0 && !review && results.length === 0) return null;
+  if (selected.length === 0 && !review && results.length === 0) return question;
   return (
     <section aria-label="Batch sandbox operations" className="flex flex-col gap-3">
+      {question}
       {selected.length > 0 && (
         <div className={FILTER_ROW}>
           <p className="mr-2 text-sm font-semibold text-foreground">

@@ -6,6 +6,7 @@ import { useId, useState, type ReactNode } from 'react';
 
 import { ModelStatusList } from '@/components/features/settings/ModelStatusList';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
+import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import {
   deleteOperatorModelConnection,
   refreshOperatorModels,
@@ -124,34 +125,21 @@ function ConfirmPanel({
 }) {
   const t = useT();
   return (
-    <div
-      role="group"
-      aria-label={t('connections.confirm')}
-      className="mt-3 space-y-3 rounded-lg border border-border p-3"
-    >
-      <p className="text-sm">
-        {t(
-          kind === 'delete' ? 'adminModels.card.confirmDelete' : 'adminModels.card.confirmDisable',
-          {
-            name,
-          },
-        )}
-      </p>
-      <div className="flex gap-2">
-        {/* Both stop agent processes for every account: the red button names what it does. */}
-        <button
-          type="button"
-          className="ui-button ui-button-danger"
-          disabled={busy}
-          onClick={onConfirm}
-        >
-          {t(kind === 'delete' ? 'adminModels.card.delete' : 'adminModels.card.disable', { name })}
-        </button>
-        <button type="button" className={buttonClass} disabled={busy} onClick={onCancel}>
-          {t('connections.cancel')}
-        </button>
-      </div>
-    </div>
+    // Both stop agent processes for every account: the red button names what it does.
+    <ConfirmInline
+      className="mt-3 border-t border-border/60 pt-3"
+      title={t(
+        kind === 'delete' ? 'adminModels.card.confirmDelete' : 'adminModels.card.confirmDisable',
+        { name },
+      )}
+      confirmLabel={t(kind === 'delete' ? 'adminModels.card.delete' : 'adminModels.card.disable', {
+        name,
+      })}
+      cancelLabel={t('connections.cancel')}
+      busy={busy}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    />
   );
 }
 

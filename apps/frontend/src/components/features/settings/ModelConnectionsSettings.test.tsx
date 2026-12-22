@@ -501,9 +501,7 @@ describe('a saved connection', () => {
     );
     fireEvent.click(within(card).getByRole('button', { name: 'Cancel' }));
     chooseDelete(card);
-    expect(within(card).getByRole('group', { name: 'Confirm' }).className).not.toMatch(
-      /border|ring|shadow|bg-/,
-    );
+    expect(within(card).getByRole('alertdialog').className).not.toMatch(/border|ring|shadow|bg-/);
     expect(within(card).getByRole('button', { name: 'Confirm' })).toHaveClass('ui-button-danger');
     expect(api.deleteModelConnection).not.toHaveBeenCalled();
   });

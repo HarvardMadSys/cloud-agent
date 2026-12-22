@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { ConfirmInline } from '@/components/ui/ConfirmInline';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { RowMenu } from '@/components/ui/RowMenu';
 import {
@@ -28,7 +29,6 @@ import '@/lib/i18n/dictionaries/sshServers';
 
 const COARSE = '[@media(pointer:coarse)]:min-h-11';
 const ACTION = `ui-button ui-button-secondary min-h-8 ${COARSE}`;
-const QUIET = `ui-button ui-button-ghost min-h-8 ${COARSE}`;
 
 function status(server: SshServerApi): { label: TranslationKey; tone: StatusTone } {
   if (server.status === 'ready') return { label: 'ssh.statusReady', tone: 'success' };
@@ -96,7 +96,6 @@ export function SshServersSection() {
   const heading = useRef<HTMLHeadingElement>(null);
   const section = useRef<HTMLDivElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
-  const confirmPrompt = useId();
   const [refocus, setRefocus] = useState<string[] | null>(null);
   useEffect(() => {
     if (!refocus) return;
@@ -271,40 +270,18 @@ export function SshServersSection() {
                     }
                     details={
                       confirming === server.id ? (
-                        // Asked in place: focus comes to Cancel, which the question names.
-                        <div
-                          role="group"
-                          aria-labelledby={confirmPrompt}
-                          className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3"
-                        >
-                          <p
-                            id={confirmPrompt}
-                            className="mr-auto min-w-0 flex-[1_1_16rem] text-[13px] leading-5 text-foreground"
-                          >
-                            {t('ssh.deleteConfirm', { name: server.name })}
-                          </p>
-                          <button
-                            type="button"
-                            data-focus={`cancel:${server.id}`}
-                            aria-disabled={busy === server.id}
-                            onClick={() => {
-                              if (busy === server.id) return;
-                              setConfirming(null);
-                              setRefocus([`manage:${server.id}`]);
-                            }}
-                            className={`${QUIET} ${WAITING}`}
-                          >
-                            {t('ssh.cancel')}
-                          </button>
-                          <button
-                            type="button"
-                            aria-disabled={busy === server.id}
-                            onClick={() => void remove(server)}
-                            className={`${ACTION} text-status-error ${WAITING}`}
-                          >
-                            {t('ssh.delete')}
-                          </button>
-                        </div>
+                        <ConfirmInline
+                          className="border-t border-border/60 pt-3"
+                          title={t('ssh.deleteConfirm', { name: server.name })}
+                          confirmLabel={t('ssh.delete')}
+                          cancelLabel={t('ssh.cancel')}
+                          busy={busy === server.id}
+                          onConfirm={() => void remove(server)}
+                          onCancel={() => {
+                            setConfirming(null);
+                            setRefocus([`manage:${server.id}`]);
+                          }}
+                        />
                       ) : undefined
                     }
                   >
@@ -340,7 +317,6 @@ export function SshServersSection() {
                               destructive: true,
                               onSelect: () => {
                                 setConfirming(server.id);
-                                setRefocus([`cancel:${server.id}`]);
                               },
                             },
                           ]}

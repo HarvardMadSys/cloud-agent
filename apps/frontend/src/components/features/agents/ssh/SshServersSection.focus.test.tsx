@@ -43,7 +43,7 @@ async function show(...servers: SshServerApi[]) {
 function askToDelete(name: string) {
   press(screen.getByRole('button', { name: `Manage ${name}` }));
   press(screen.getByRole('menuitem', { name: 'Delete' }));
-  return screen.getByRole('group', { name: new RegExp(`^Delete ${name}\\?`) });
+  return screen.getByRole('alertdialog', { name: new RegExp(`^Delete ${name}\\?`) });
 }
 
 beforeEach(() => {
@@ -57,7 +57,7 @@ it('asks in place with focus on Cancel, and gives it back to Manage when Cancel 
   const cancel = within(question).getByRole('button', { name: 'Cancel' });
   expect(cancel).toHaveFocus();
   press(cancel);
-  expect(screen.queryByRole('group')).toBeNull();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
   expect(screen.getByRole('button', { name: 'Manage gpu' })).toHaveFocus();
   expect(deleteSshServer).not.toHaveBeenCalled();
 });
@@ -99,7 +99,7 @@ it('gives focus back to Manage when a delete is refused and its question closes'
   press(within(askToDelete('gpu')).getByRole('button', { name: 'Delete' }));
   await deleting.refuse(new Error('The server could not be deleted.'));
   expect(screen.getByRole('alert')).toHaveTextContent('The server could not be deleted.');
-  expect(screen.queryByRole('group')).toBeNull();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
   expect(screen.getByRole('button', { name: 'Manage gpu' })).toHaveFocus();
 });
 

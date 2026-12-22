@@ -14,6 +14,7 @@ import {
   type AdminSandbox,
   type AdminSandboxDetail,
 } from '@/lib/api/adminSandboxes';
+import { answerConfirmations, REFUSALS, sayYesTwice } from '@/test/dialogs';
 
 vi.mock('@/lib/api/adminSandboxes', () => ({
   archiveAdminSandbox: vi.fn(),
@@ -71,7 +72,7 @@ interface Case {
   sandbox: Partial<AdminSandbox>;
   /** The button the administrator presses. */
   button: string;
-  /** The whole text `window.confirm` shows; null when the action asks nothing. */
+  /** The whole text `confirm` shows; null when the action asks nothing. */
   confirmation: string | null;
 }
 
@@ -230,9 +231,11 @@ const CASES: Case[] = [
   },
 ];
 
+let confirm: ReturnType<typeof answerConfirmations>;
+
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.spyOn(window, 'confirm').mockReturnValue(false);
+  confirm = answerConfirmations(false);
 });
 afterEach(() => {
   cleanup();
@@ -256,8 +259,8 @@ describe('what the administrator confirms before each sandbox action', () => {
     fireEvent.click(control);
     if (button === 'Delete without archive') {
       // The files are lost for good: the phrase typed out comes first, and
-      // the red button then asks the browser's confirmation as before.
-      expect(window.confirm).not.toHaveBeenCalled();
+      // the red button then asks the confirmation as before.
+      expect(confirm).not.toHaveBeenCalled();
       fireEvent.change(screen.getByLabelText('Type the phrase below to confirm'), {
         target: { value: 'delete 1 sandbox' },
       });
@@ -266,17 +269,72 @@ describe('what the administrator confirms before each sandbox action', () => {
       );
     }
 
+    await act(async () => {});
     if (confirmation === null) {
       await waitFor(() => expect(restoreAdminSandbox).toHaveBeenCalledOnce());
-      expect(window.confirm).not.toHaveBeenCalled();
+      expect(confirm).not.toHaveBeenCalled();
       return;
     }
-    expect(vi.mocked(window.confirm).mock.calls).toEqual([[confirmation]]);
+    expect(confirm.mock.calls).toEqual([[confirmation]]);
     // A declined confirmation sends nothing.
     expect(stopAdminSandbox).not.toHaveBeenCalled();
     expect(deleteAdminSandbox).not.toHaveBeenCalled();
     expect(archiveAdminSandbox).not.toHaveBeenCalled();
     expect(restoreAdminSandbox).not.toHaveBeenCalled();
+  });
+});
+
+describe('a yes and a no', () => {
+  /** Asks to archive and delete a stopped sandbox, and leaves the question open. */
+  async function ask() {
+    confirm.stop();
+    vi.mocked(getAdminSandbox).mockResolvedValue(detail({ state: 'stopped' }));
+    vi.mocked(deleteAdminSandbox).mockResolvedValue(
+      detail({ state: 'stopped', deletion_state: 'pending', deletion_requested_at: observedAt }),
+    );
+    render(
+      <SandboxManagement
+        sandboxId="sandbox-one"
+        nowMs={performance.now()}
+        onDenied={vi.fn()}
+        onChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive to S3 and delete' }));
+    await screen.findByRole('dialog', { name: 'Archive and delete 1 sandbox' });
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  }
+
+  it.each(REFUSALS)('sends nothing after %s', async (_name, refuse) => {
+    await ask();
+    refuse();
+    await act(async () => {});
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(deleteAdminSandbox).not.toHaveBeenCalled();
+  });
+
+  it('sends one request after a yes', async () => {
+    await ask();
+    expect(deleteAdminSandbox).not.toHaveBeenCalled();
+    sayYesTwice();
+    await act(async () => {});
+    expect(deleteAdminSandbox).toHaveBeenCalledOnce();
+  });
+
+  it('reads nothing while it asks, so the answer is about what was shown', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setInterval', 'clearInterval'] });
+    try {
+      await ask();
+      const reads = vi.mocked(getAdminSandbox).mock.calls.length;
+      await act(async () => vi.advanceTimersByTime(120_000));
+      expect(getAdminSandbox).toHaveBeenCalledTimes(reads);
+      REFUSALS[0][1]();
+      await act(async () => {});
+      await act(async () => vi.advanceTimersByTime(120_000));
+      expect(vi.mocked(getAdminSandbox).mock.calls.length).toBeGreaterThan(reads);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -312,7 +370,7 @@ describe('the phrase typed for Delete without archive', () => {
     expect(deleteAdminSandbox).not.toHaveBeenCalled();
   }
 
-  it('stays typed when the browser confirmation is declined, and closes once sent', async () => {
+  it('stays typed when the confirmation is declined, and closes once sent', async () => {
     vi.mocked(deleteAdminSandbox).mockResolvedValue(
       detail({
         state: 'stopped',
@@ -323,10 +381,10 @@ describe('the phrase typed for Delete without archive', () => {
     );
     const panel = await typePhrase();
     fireEvent.click(within(panel).getByRole('button', remove));
-    expect(window.confirm).toHaveBeenCalledOnce();
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
     await expectPhraseKept();
 
-    vi.mocked(window.confirm).mockReturnValue(true);
+    confirm.mockReturnValue(true);
     fireEvent.click(within(panel).getByRole('button', remove));
     await waitFor(() => expect(deleteAdminSandbox).toHaveBeenCalledOnce());
     await waitFor(() =>
@@ -338,11 +396,12 @@ describe('the phrase typed for Delete without archive', () => {
 
   it('stays typed while details too old to act on are read again', async () => {
     const panel = await typePhrase();
-    vi.mocked(window.confirm).mockImplementation(() => {
+    confirm.mockImplementation(() => {
       vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 90_001);
       return true;
     });
     fireEvent.click(within(panel).getByRole('button', remove));
+    await act(async () => {});
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Refresh details before changing this sandbox.',
     );
