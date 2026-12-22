@@ -74,12 +74,14 @@ def test_listing_them_or_a_directory_above_them_is_a_read(
 def test_the_import_system_listing_the_root_is_not() -> None:
     """In a process of its own, since an audit hook cannot be removed."""
     script = f"""
-import os, sys
+import importlib.metadata, os, sys
 from importlib.machinery import FileFinder
 from tests.support import repository_reads as reads
 sys.addaudithook(reads._audit)
 reads._current[0] = {OWNER!r}
 FileFinder(str(reads.ROOT)).find_spec("absent")
+importlib.metadata.MetadataPathFinder.invalidate_caches()
+list(importlib.metadata.distributions(name="absent", path=[str(reads.ROOT)]))
 assert reads._reads == {{}}, reads._reads
 os.listdir(reads.ROOT)
 assert reads._reads == {{{OWNER!r}: {{"lists": "."}}}}, reads._reads
