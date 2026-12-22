@@ -1,10 +1,7 @@
 """Running a write again when Postgres aborted it to break a lock cycle.
 
-The lock order in :mod:`cloud_agent.storage` is what keeps writers from
-deadlocking, and a cycle is fixed by fixing the order. This is for the few
-writes whose loss costs more than doing them twice, should a cycle turn up that
-the order missed: Postgres aborts one transaction of the cycle and lets the
-other through, so the victim's next try normally finds nothing to wait for.
+A cycle is fixed by fixing the lock order (:mod:`cloud_agent.storage`). This is for the few
+writes whose loss costs more than doing them twice.
 """
 
 from __future__ import annotations
@@ -22,17 +19,15 @@ logger = get_logger(__name__)
 
 _T = TypeVar("_T")
 
-#: How many times such a write is tried in all, the first try included.
+#: Tries in all, the first included.
 DEADLOCK_TRIES = 3
 
 
 async def retry_deadlock_victim(write: str, transaction: Callable[[], Awaitable[_T]]) -> _T:
     """Run ``transaction``, and run it again while Postgres picks it as a deadlock's victim.
 
-    ``transaction`` opens and commits a transaction of its own, so an aborted
-    try leaves nothing behind and the next starts clean. Each retry is logged
-    under ``write``, so a cycle the lock order missed stays visible as one; the
-    last try's error is raised.
+    ``transaction`` opens and commits a transaction of its own, so an aborted try leaves
+    nothing behind. Each retry is logged under ``write``; the last try's error is raised.
     """
     for _ in range(DEADLOCK_TRIES - 1):
         try:

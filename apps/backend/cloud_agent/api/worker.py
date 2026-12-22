@@ -852,8 +852,6 @@ async def worker_establish_shared_sandbox_residency(
         attempt_id=claims["attempt_id"],
         lease_generation=claims["lease_generation"],
         host=str(host["host"]),
-        runtime_id=body.runtime_id,
-        runtime_version=body.runtime_version,
         sandbox_id=body.sandbox_id,
         ttl_seconds=residency_ttl_s(),
     )

@@ -1,19 +1,17 @@
 """A beat's running groups, reconciled in chunks, end exactly as one at a time.
 
-A beat reconciles its running groups a chunk at a time, each chunk in one
-transaction. Two copies of one randomized population of groups, members and
-listings, built from a fixed seed, take the same beat: one copy through the
-path every beat took before, an unlocked read and then each group's own
-fenced transaction, the other through chunks small enough that the listing
-spans several. The answers and every column the reconcile can touch must
-agree, timestamps to within the seconds between the two beats.
+Two copies of one randomized population of groups, members and listings, built
+from a fixed seed, take the same beat: one copy a group at a time, the other
+through chunks small enough that the listing spans several. The answers and
+every column the reconcile can touch must agree, timestamps to within the
+seconds between the two beats.
 
 A chunk's census, samples and usage days are each one statement. One group's
 row that the database or asyncpg refuses makes the chunk write that kind
 again group by group: the other groups' measurements go in once, the refused
-group's is dropped as the single reconcile drops it, and the lifecycle
-commits. A writer holding one group's row makes the chunk give up within
-50 ms and reconcile its groups one at a time, so only that group waits.
+group's is dropped, and the lifecycle commits. A writer holding one group's row
+makes the chunk give up within 50 ms and reconcile its groups one at a time, so
+only that group waits.
 """
 
 from __future__ import annotations
@@ -456,7 +454,7 @@ def _listing(
 async def _one_at_a_time(
     db: Any, store: Storage, observations: list[dict[str, Any]]
 ) -> list[str | None]:
-    """The beat as every beat ran before chunks: one unlocked read, then a group at a time."""
+    """The beat with one unlocked read, then a group at a time."""
     async with db.acquire() as conn:
         groups, members = await observed_groups(conn, [o["sandbox_id"] for o in observations])
     answers: list[str | None] = []
@@ -578,13 +576,7 @@ async def test_chunks_store_what_one_group_at_a_time_stores(ledger_db, ledger_st
 async def test_a_chunk_refuses_and_writes_exactly_what_each_fenced_reconcile_does(
     ledger_db, ledger_store
 ):
-    """Past the unlocked read, which turns most refused observations away first.
-
-    A group's fence can change between that read and the lock, so the chunk
-    checks every fence again on its locked rows. Sent straight to the fence,
-    each running group's first sighting must get the single reconcile's answer
-    and leave its store.
-    """
+    """Past the unlocked read, which turns most refused observations away first."""
     groups, listing = _population(random.Random(SEED))
     base = datetime.now(UTC)
     one = await _materialize(ledger_db, ledger_store, "fenced_one", groups, base)
@@ -629,22 +621,16 @@ async def test_a_running_group_listed_twice_is_written_again_after_its_chunk(
     assert count == 3
 
 
-async def test_a_chunk_takes_one_running_sighting_of_each_group(ledger_db, ledger_store):
-    """A stopped container's group keeps its own transaction, and a chunk lists a group once."""
+async def test_a_chunk_takes_one_sighting_of_each_group(ledger_db, ledger_store):
     job = await seed(ledger_db, ledger_store, "asbx_chunk_rows", host=HOST)
     running = _observed(job, "asbx_chunk_rows", running=True)
 
-    with pytest.raises(ValueError, match="running containers only"):
-        await ledger_store.sandbox._reconcile_running_chunk(
-            host=HOST, observations=[{**running, "running": False}]
-        )
     with pytest.raises(ValueError, match="each group once"):
         await ledger_store.sandbox._reconcile_running_chunk(
             host=HOST, observations=[running, running]
         )
 
 
-#: Where the sandbox repositories log, the chunk and the single reconcile alike.
 _SANDBOX_LOGGER = "cloud_agent.storage.repositories.sandbox"
 
 
@@ -716,12 +702,12 @@ async def _measured(db: Any, group: _Starting) -> dict[str, Any]:
 
 
 def _assert_measured_once(
-    group: _Starting, stored: dict[str, Any], number: int, *, terminal_count: int = 2
+    group: _Starting, stored: dict[str, Any], number: int, *, terminal_count: int | None = 2
 ) -> None:
     """``group`` is running, stamped, and has its new sample's usage, counted once."""
     assert stored["state"] == "running"
     assert stored["terminal_count"] == terminal_count
-    assert stored["terminal_count_observed_at"] is not None
+    assert (stored["terminal_count_observed_at"] is None) is (terminal_count is None)
     assert stored["sample_id"] == f"new-{number}"
     seconds = (stored["resource_sampled_at"] - group.sampled_at).total_seconds()
     assert 0 < seconds < 120
@@ -736,15 +722,14 @@ def _logged(caplog: pytest.LogCaptureFixture, message: str) -> list[logging.LogR
 
 
 @pytest.mark.parametrize("refused_by", ["postgres", "asyncpg"])
-async def test_a_refused_census_batch_stamps_every_group_one_at_a_time(
+async def test_a_refused_census_batch_stamps_every_other_group(
     ledger_db, ledger_store, caplog, monkeypatch, refused_by
 ):
     """No census row can be refused for what a host reports: each is a count of 0 to 4096.
 
     So the batch is made to refuse the third group's row, either in Postgres
     (it divides that count by zero) or in asyncpg (that count reaches it too
-    large for an integer). Every group's census is then stamped by the single
-    reconcile's writer, the third group's real count included.
+    large for an integer).
     """
     groups = await _starting(ledger_db, ledger_store, f"census_{refused_by}")
     refused = groups[2]
@@ -773,13 +758,13 @@ async def test_a_refused_census_batch_stamps_every_group_one_at_a_time(
 
     assert answers == ["running"] * 4
     for number, group in enumerate(groups):
-        count = 7 if group is refused else 2
+        count = None if group is refused else 2
         _assert_measured_once(
             group, await _measured(ledger_db, group), number, terminal_count=count
         )
     [retried] = _logged(caplog, "sandbox_observation_batch_retried")
     assert (vars(retried)["kind"], vars(retried)["rows"]) == ("terminal", 4)
-    assert _logged(caplog, "sandbox_terminal_observation_unavailable") == []
+    assert len(_logged(caplog, "sandbox_terminal_observation_unavailable")) == 1
 
 
 @pytest.mark.parametrize(
@@ -796,7 +781,7 @@ async def test_a_refused_census_batch_stamps_every_group_one_at_a_time(
 async def test_a_refused_sample_batch_stores_every_other_groups_sample_and_usage_once(
     ledger_db, ledger_store, caplog, refusal, sample
 ):
-    """The refused group keeps its last sample, as its single reconcile leaves it."""
+    """The refused group keeps its last sample."""
     groups = await _starting(ledger_db, ledger_store, f"sample_{refusal}")
     refused = groups[1]
     observations = [
@@ -882,12 +867,7 @@ async def _given_up_and_waiting(db: Any, caplog: pytest.LogCaptureFixture, holde
 async def test_a_chunk_that_cannot_take_a_lock_in_time_reconciles_its_groups_one_at_a_time(
     ledger_db, ledger_store, caplog, held
 ):
-    """A writer holding one group's row holds up that group, not the chunk's others.
-
-    The chunk waits 50 ms for the row and rolls back. Its groups are then
-    reconciled one at a time, in order: the first three commit while the row
-    is still held, and the last, whose row it is, once the writer lets go.
-    """
+    """A writer holding one group's row holds up that group, not the chunk's others."""
     groups = await _starting(ledger_db, ledger_store, f"contended_{held}")
     contended = groups[-1]
     lock = {

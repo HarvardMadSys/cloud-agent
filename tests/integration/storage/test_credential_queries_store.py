@@ -1,22 +1,4 @@
-"""Model-credential resolution, against a real database.
-
-The unit tier drives this through fakes, so it pins what the *code* does with
-rows it is handed. What only Postgres can settle is that the whole decision is
-one fenced read rather than several checks in Python:
-
-- **Five predicates have to hold at once** -- the attempt id, its generation,
-  its `running` status, its unexpired lease, and the job's own
-  `current_attempt_id` and state. Any one of them missing is an inference
-  credential handed to a superseded turn, which is the failure this read
-  exists to prevent.
-- **The answer is the owner, the model and the MCP scope together.** Resolving
-  a credential without the scope it was admitted under is how a relay forwards
-  a tool call the job was never granted.
-
-Setup goes through the store: a live claim is AttemptCommands' to create and
-that capability has not moved yet. Every assertion goes through this
-repository.
-"""
+"""Model-credential resolution, against a real database."""
 
 from __future__ import annotations
 
@@ -67,11 +49,7 @@ async def _stale_generation(db, store: Storage, job: dict, fence: dict) -> None:
 
 
 async def _superseded(db, store: Storage, job: dict, fence: dict) -> None:
-    """The job's own fence: a superseded attempt is not the current one.
-
-    The attempt still exists, still carries its generation, is still
-    ``running`` and still holds a live lease: only the job's pointer moves.
-    """
+    """The job's own fence: a superseded attempt is not the current one."""
     async with db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET current_attempt_id = NULL WHERE id = $1", job["id"]
@@ -84,24 +62,13 @@ async def _expired(db, store: Storage, job: dict, fence: dict) -> None:
 
 
 async def _settled_turn(db, store: Storage, job: dict, fence: dict) -> None:
-    """Once the turn is over there is nothing left to authorize.
-
-    A success carries its native ordinal, so the row is prepared before the
-    transition -- the schema refuses a succeeded job without one -- and then
-    the transition itself moves the state the read checks.
-    """
+    """Once the turn is over there is nothing left to authorize."""
     await _settled(db, store, job["id"])
     await store.attempt_commands.transition(**fence, from_states=("running",), to_state="succeeded")
 
 
 async def _stopped(db, store: Storage, job: dict, fence: dict) -> None:
-    """Stop takes effect on the next tool call, not when the lease runs out.
-
-    Cancelling a running turn only raises a flag: the job stays ``running``
-    and the attempt keeps its lease so the worker can settle. The relay's
-    fence reads that flag, so a stopped turn calls no more of the owner's
-    tools -- including one parked waiting for an approval.
-    """
+    """Stop takes effect on the next tool call, not when the lease runs out."""
     assert await store.attempt_commands.request_cancel(job_id=job["id"]) == "running"
 
 
@@ -127,12 +94,7 @@ async def _host_removed(db, store: Storage, job: dict, fence: dict) -> None:
 async def test_each_fence_predicate_alone_refuses_a_read_that_resolved(
     move, credential_db, credential_store: Storage, credentials: PostgresCredentialQueries
 ) -> None:
-    """Moving one predicate of the fence, and only that one, refuses the read.
-
-    The same attempt resolved just before, so the ``None`` can only come from
-    the predicate that moved: each row tests its predicate, not the read as a
-    whole.
-    """
+    """Moving one predicate of the fence, and only that one, refuses the read."""
     job, claim = await _live(credential_store)
     fence = {
         "job_id": job["id"],
@@ -335,12 +297,7 @@ async def _kept_by_its_own_read(
 async def test_one_read_names_each_attempts_live_connections_as_its_own_read_did(
     credential_db, credential_store: Storage, credentials: PostgresCredentialQueries
 ) -> None:
-    """The session reaper's one read agrees, attempt by attempt, with the reads it replaced.
-
-    Each predicate of the fence refuses one attempt, and each binding check
-    drops one connection, while two attempts stay live with bindings of their
-    own: one read for all of them still answers each for itself.
-    """
+    """The session reaper's one read agrees, attempt by attempt, with the reads it replaced."""
     turns = {}
     for name in ("live", "narrowed", "stale", "superseded", "expired", "stopped", "settled"):
         turns[name] = await _live(credential_store)

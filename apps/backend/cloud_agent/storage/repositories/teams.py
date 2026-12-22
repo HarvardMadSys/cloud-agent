@@ -1,16 +1,11 @@
 """Postgres storage for teams, memberships, invitations and join requests.
 
-**One lock order.** Every write locks the team row first (``FOR UPDATE``), then
-the invitation, then the request, then memberships. Claiming starts from a
-link token, so it reads the invitation's team without a lock, locks that team,
-and only then locks the invitation. Ownership transfer, departures, approvals
-and revocations of one team therefore run one at a time, and two of them can
-never wait on each other in opposite orders.
+**One lock order.** Every write locks the team row first (``FOR UPDATE``), then the invitation, the
+request and the memberships. Claiming starts from a link token, so it reads the invitation's team
+without a lock, locks that team, and only then the invitation.
 
-**The caller's membership is read where the write commits.** Each operation
-re-checks that the actor is an active member with the required role
-inside the transaction holding the team lock, so a membership that ended a
-moment earlier cannot authorize anything.
+**The caller's membership is read where the write commits**, inside the transaction holding the team
+lock, so a membership that ended a moment earlier cannot authorize anything.
 """
 
 from __future__ import annotations
@@ -97,29 +92,11 @@ def _team(row: asyncpg.Record, actor: str) -> TeamRecord:
 
 
 def _invitation(row: asyncpg.Record) -> InvitationRecord:
-    return InvitationRecord(
-        id=row["id"],
-        created_by_user_id=row["created_by_user_id"],
-        status=row["status"],
-        expires_at=row["expires_at"],
-        created_at=row["created_at"],
-        claimed_by_user_id=row["claimed_by_user_id"],
-        request_state=row["request_state"],
-    )
+    return InvitationRecord(**row)
 
 
 def _own_request(row: asyncpg.Record) -> OwnJoinRequestRecord:
-    return OwnJoinRequestRecord(
-        id=row["id"],
-        team_id=row["team_id"],
-        team_name=row["team_name"],
-        inviter_user_id=row["inviter_user_id"],
-        inviter_first_name=row["inviter_first_name"],
-        inviter_last_name=row["inviter_last_name"],
-        state=row["state"],
-        created_at=row["created_at"],
-        expires_at=row["expires_at"],
-    )
+    return OwnJoinRequestRecord(**row)
 
 
 def _revision_conflict() -> TeamConflict:
@@ -132,8 +109,6 @@ class PostgresTeamRepository(TeamRepository):
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Reuse the assembled persistence pool."""
         self._pool = pool
-
-    # ── Shared steps ──────────────────────────────────────────────────
 
     async def _lock_team(
         self,
@@ -236,13 +211,11 @@ class PostgresTeamRepository(TeamRepository):
             raise TeamNotFound("No such join request.")
         return applicant_from_row(row)
 
-    # ── Teams ─────────────────────────────────────────────────────────
-
     @override
     async def create_team(self, actor: str, *, name: str, request_key: str) -> TeamRecord:
         async with self._pool.acquire() as conn, conn.transaction():
-            # Serializes one account's creates, so the owned-team limit holds
-            # under concurrency and a replayed key finds the first create.
+            # One account's creates in turn, so the owned-team limit holds and a replayed key
+            # finds the first create.
             await conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended('agent-team-owner:' || $1, 0))",
                 actor,
@@ -321,8 +294,6 @@ class PostgresTeamRepository(TeamRepository):
                 team_id,
             )
             await self._audit(conn, team_id, actor, "team_deleted")
-
-    # ── Members ───────────────────────────────────────────────────────
 
     @override
     async def list_members(self, actor: str, team_id: str) -> list[MemberRecord]:
@@ -478,13 +449,10 @@ class PostgresTeamRepository(TeamRepository):
                 team_id,
                 user_id,
             )
-            # Links and requests the previous owner issued are theirs to vouch
-            # for; the new owner starts from a clean slate.
+            # The previous owner's links and requests are not the new owner's to vouch for.
             await self._close_pending(conn, team_id, actor)
             await self._audit(conn, team_id, actor, "ownership_transferred", target_user_id=user_id)
             return await self._team_view(conn, actor, team_id)
-
-    # ── Invitations ───────────────────────────────────────────────────
 
     @override
     async def create_invitation(
@@ -617,10 +585,8 @@ class PostgresTeamRepository(TeamRepository):
                 )
                 if own is None:
                     raise InvitationUnavailable("This invitation link is no longer valid.")
-                # Claiming again returns the same request, so a double click or
-                # a reload shows where it stands. An approval stands only while
-                # the membership it made does: after leaving or removal, the
-                # spent link cannot bring the claimant back.
+                # Claiming again returns the same request. An approval stands only while its
+                # membership does: a spent link cannot bring back someone who left.
                 if own["state"] == "approved" and not member:
                     raise TeamConflict(
                         "You are no longer a member of this team. "
@@ -632,8 +598,7 @@ class PostgresTeamRepository(TeamRepository):
                 raise InvitationUnavailable("This invitation link is no longer valid.")
             if member:
                 raise TeamConflict("You are already a member of this team.", code="already_member")
-            # A request whose link has expired can no longer be approved; close
-            # it so it does not hold the one pending slot this account has here.
+            # A request whose link expired can no longer be approved: free its pending slot.
             await conn.execute(
                 """
                 UPDATE agent_team_join_requests AS r SET state = 'expired', decided_at = NOW()
@@ -667,8 +632,6 @@ class PostgresTeamRepository(TeamRepository):
             await self._audit(conn, team_id, actor, "join_requested", target_id=request_id)
             row = await conn.fetchrow(_OWN_REQUEST_VIEW + " WHERE r.id = $1", request_id)
             return _own_request(row)
-
-    # ── Join requests ─────────────────────────────────────────────────
 
     @override
     async def list_own_join_requests(self, actor: str) -> list[OwnJoinRequestRecord]:
@@ -738,8 +701,8 @@ class PostgresTeamRepository(TeamRepository):
                     raise TeamConflict(
                         f"A team can have at most {MAX_TEAM_MEMBERS} members.", code="team_full"
                     )
-                # A returning member keeps the row and moves to a new access
-                # generation, so nothing fenced to the old one comes back.
+                # A returning member moves to a new access generation, so nothing fenced to the
+                # old one comes back.
                 await conn.execute(
                     """
                     INSERT INTO agent_team_members (team_id, user_id) VALUES ($1, $2)
@@ -769,8 +732,6 @@ class PostgresTeamRepository(TeamRepository):
             )
             return await self._applicant_view(conn, team_id, request_id)
 
-    # ── Audit ─────────────────────────────────────────────────────────
-
     @override
     async def list_audit_events(
         self, actor: str, team_id: str, *, before: int | None, limit: int
@@ -786,14 +747,4 @@ class PostgresTeamRepository(TeamRepository):
                 before,
                 limit,
             )
-        return [
-            AuditRecord(
-                id=row["id"],
-                actor_user_id=row["actor_user_id"],
-                action=row["action"],
-                target_user_id=row["target_user_id"],
-                target_id=row["target_id"],
-                created_at=row["created_at"],
-            )
-            for row in rows
-        ]
+        return [AuditRecord(**row) for row in rows]

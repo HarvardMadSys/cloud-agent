@@ -55,8 +55,7 @@ class CheckpointMixin(SandboxRepositoryBase, SandboxRepository):
         if isinstance(start_seq, bool) or not isinstance(start_seq, int) or start_seq < 0:
             start_seq = None
         async with self._pool.acquire() as conn, conn.transaction():
-            # The fence a move-out hold changes under, taken before the group
-            # row as every compute-aware path takes it.
+            # The fence a move-out hold changes under, before the group row.
             await lock_compute_entry(conn)
             group = await conn.fetchrow(
                 """

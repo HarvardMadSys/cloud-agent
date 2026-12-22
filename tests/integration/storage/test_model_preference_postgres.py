@@ -10,12 +10,7 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
 async def _last_job_model(store, user_id: str, model: str, connection_id: str | None) -> None:
-    """Give an owner one turn through the real write path.
-
-    Through ``create_job`` and not a hand-written INSERT: the repository reads
-    the newest ``agent_jobs`` row, and a row assembled to fit this test would
-    not prove the columns a created turn actually carries.
-    """
+    """Give an owner one turn through the real write path."""
     await store.conversation_commands.create_job(
         user_id=user_id,
         repo="example-org/example-repo",

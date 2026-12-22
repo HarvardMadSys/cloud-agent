@@ -1,17 +1,10 @@
 """PostgreSQL implementation of the sandbox incident port.
 
-Incidents are ``incident.<kind>`` rows of ``agent_sandbox_events``, stored with
-``source = 'host'``. The unique index ``uq_agent_sandbox_events_incident``, on
-``(sandbox_id, details->>'incident_id')``, makes a row a host sends again a
-no-op.
-
-A row and the notices it puts in running turns commit together. A notice that
-cannot be written rolls its rows back, so the heartbeat is not confirmed and
-the host sends them again, and the retry stores and notifies them afresh; a
-row that committed was notified, so its replay notifies nobody twice. The
-transaction inserts its rows first and then locks the running attempts in id
-order: no runner append, which locks an attempt and writes job events, waits
-on anything this holds.
+Incidents are ``incident.<kind>`` rows of ``agent_sandbox_events``. The unique index
+``uq_agent_sandbox_events_incident`` makes a row a host sends again a no-op. A row and the notices
+it puts in running turns commit together, so a committed row was notified and its replay notifies
+nobody twice. Rows are inserted before the running attempts are locked, in id order, so no runner
+append waits on anything this holds.
 """
 
 from __future__ import annotations
@@ -21,6 +14,7 @@ from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.ports.sandbox_incidents import SandboxIncidentRepository
 from cloud_agent.storage._sql.event_batches import append_attempt_events
+from cloud_agent.storage._sql.rows import load_json
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -88,11 +82,6 @@ ON CONFLICT (attempt_id) DO UPDATE SET through_id = EXCLUDED.through_id
 """
 
 
-def _details(raw: Any) -> dict[str, Any]:
-    value = json.loads(raw) if isinstance(raw, str) else raw
-    return dict(value) if isinstance(value, dict) else {}
-
-
 class PostgresSandboxIncidentRepository(SandboxIncidentRepository):
     """Incidents, the turns they are shown in, and each chat's told-through cursor."""
 
@@ -146,9 +135,8 @@ class PostgresSandboxIncidentRepository(SandboxIncidentRepository):
             if cursor is None:
                 return None  # in no sandbox
             if cursor["told_through"] is None:
-                # The membership's trigger starts every cursor; one it did not
-                # start begins after everything already recorded, explicitly,
-                # so the next incident is the first it is told.
+                # The membership's trigger starts every cursor; one it missed begins after
+                # everything already recorded.
                 await conn.execute(_START_SQL, thread_id, int(cursor["newest"] or 0))
                 return None
             if cursor["newest"] is None:
@@ -167,7 +155,7 @@ class PostgresSandboxIncidentRepository(SandboxIncidentRepository):
                 {
                     "id": int(row["id"]),
                     "event_type": row["event_type"],
-                    "details": _details(row["details"]),
+                    "details": load_json(row["details"]),
                 }
                 for row in rows
             ],
@@ -185,11 +173,7 @@ class PostgresSandboxIncidentRepository(SandboxIncidentRepository):
 async def _notify_running_turns(
     conn: Any, sandbox_id: str, notices: Sequence[Mapping[str, Any]]
 ) -> list[str]:
-    """Append each notice to the running turns it concerns, one locked append per turn.
-
-    Returns the jobs of the turns that were told. A notice is a ``lifecycle``
-    event and never carries a model call's usage, so no owner's usage moves.
-    """
+    """Append each notice to the running turns it concerns; the jobs of the turns told."""
     told: list[str] = []
     for turn in await conn.fetch(_RUNNING_TURNS_SQL, sandbox_id):
         events = tuple(
@@ -209,6 +193,3 @@ async def _notify_running_turns(
         ):
             told.append(str(turn["job_id"]))
     return told
-
-
-__all__ = ["PostgresSandboxIncidentRepository"]

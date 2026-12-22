@@ -1,8 +1,4 @@
-"""Real Postgres reads the admin Usage page makes beside a selection.
-
-The states of the accounts a user breakdown ranks, as People shows them, and
-the model relay's record of what provided models cost over whole UTC days.
-"""
+"""Real Postgres reads the admin Usage page makes beside a selection."""
 
 from __future__ import annotations
 

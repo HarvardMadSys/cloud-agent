@@ -1,11 +1,4 @@
-"""PostgreSQL storage for the models owners' own vendor sign-ins offer.
-
-One row per owner and agent in ``agent_subscription_models``: what the
-owner's signed-in CLI listed when a process of it last started. A host's
-report is heard only from the attempt holding its job's live lease, for a job
-that runs on that agent's subscription
-(:meth:`PostgresSubscriptionModelRepository.record_listed_models`).
-"""
+"""PostgreSQL storage for the models owners' own vendor sign-ins offer, one row per owner and agent."""
 
 from __future__ import annotations
 
@@ -71,6 +64,3 @@ class PostgresSubscriptionModelRepository(SubscriptionModelRepository):
                 user_id,
             )
         return {row["runtime"]: tuple(row["models"]) for row in rows}
-
-
-__all__ = ["PostgresSubscriptionModelRepository"]

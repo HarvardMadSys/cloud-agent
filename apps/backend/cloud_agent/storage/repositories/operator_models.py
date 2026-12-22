@@ -1,4 +1,4 @@
-"""Postgres persistence for the models a deployment provides, and what the relay records of their use."""
+"""Postgres persistence for the models a deployment provides, and the relay's record of their use."""
 
 from __future__ import annotations
 
@@ -30,11 +30,10 @@ _COLUMNS = (
 )
 #: A model's prices, as its provider's listing gave them.
 _PRICES = "input_price, output_price, cache_read_price, cache_write_price"
-#: What an edit may change without a verification: none of these makes the
-#: connection reach a new endpoint or list a model it has no facts for.
+#: What an edit may change without a verification: none of these makes the connection reach a new
+#: endpoint or list a model it has no facts for.
 _UNVERIFIED = frozenset({"name", "models", "enabled"})
-#: What a verified edit may change. Enabling is not among them: it is applied
-#: after a verified part committed (``update_connection``).
+#: What a verified edit may change. Enabling is applied after its commit.
 _VERIFIED = frozenset({"name", "models", "base_url", "api_key_ciphertext"})
 _ARRAY_COLUMNS = frozenset({"models"})
 #: Today, as the usage table counts it.
@@ -76,9 +75,7 @@ async def _read_owner_connection(
 ) -> dict[str, Any] | None:
     """An owner's own connection as the model relay reads it, tombstones included.
 
-    Scoped to ``user_id``, the owner of the turn asking: a connection of
-    anybody else's reads as missing. With each model's verification, which
-    decides the models the relay forwards a request for.
+    Scoped to ``user_id``, the owner of the turn asking: anybody else's reads as missing.
     """
     row = await conn.fetchrow(
         """
@@ -113,10 +110,8 @@ async def bind_operator_residency(
 ) -> bool:
     """Stamp a residency with the provided connection revision its process starts on.
 
-    Within the caller's transaction. Read under the connection's row lock, as
-    an owner connection's binding is: a change that commits first refuses
-    this, and one that commits after finds and closes the residency. Nothing
-    else is recorded, since no key enters the sandbox.
+    In the caller's transaction, under the connection's row lock: a change that commits first
+    refuses this, and one that commits after finds and closes the residency.
     """
     current = await conn.fetchval(
         """
@@ -169,8 +164,6 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
-
-    # -- connections -----------------------------------------------------------
 
     @override
     async def list_operator_connections(self) -> list[dict[str, Any]]:
@@ -366,8 +359,6 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
             )
         return int(count or 0)
 
-    # -- prices and use --------------------------------------------------------
-
     @override
     async def operator_prices(
         self, *, connection_ids: list[str]
@@ -486,8 +477,6 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
             )
         return [_connection(row) for row in rows]
 
-    # -- residencies -----------------------------------------------------------
-
     @override
     async def release_stale_operator_residencies(
         self, *, connection_id: str
@@ -495,8 +484,6 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(RELEASE_STALE_OPERATOR_RESIDENCIES_MEMBERS_SQL, connection_id)
         return [dict(row) for row in rows]
-
-    # -- the model relay -------------------------------------------------------
 
     @override
     async def resolve_model_relay_caller(
@@ -586,8 +573,7 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
                     day,
                 )
             except (asyncpg.PostgresConnectionError, asyncpg.OperatorInterventionError) as exc:
-                # The connection broke, or the server stopped it, with the
-                # statement sent: it may have been counted.
+                # The connection broke with the statement sent: it may have been counted.
                 raise ChargeOutcomeUnknown(str(exc)) from exc
             except asyncpg.PostgresError:
                 # The server refused the statement: nothing was written.
@@ -629,10 +615,3 @@ async def _forget_removed_models(conn: Any, connection_id: str, models: list[str
         connection_id,
         models,
     )
-
-
-__all__ = [
-    "PostgresOperatorModelRepository",
-    "bind_operator_residency",
-    "read_operator_connection",
-]

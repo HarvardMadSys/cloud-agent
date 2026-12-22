@@ -1,10 +1,4 @@
-"""Real PostgreSQL behaviour of a conversation named after its agent's name for it.
-
-The name replaces the title taken from the prompt (``fallback``) or an earlier
-agent name, is heard from the attempt holding the live lease of any of the
-conversation's turns, and is stored as ``generated``. An owner's rename and a
-fork's inherited title are kept.
-"""
+"""Real PostgreSQL behaviour of a conversation named after its agent's name for it."""
 
 from __future__ import annotations
 

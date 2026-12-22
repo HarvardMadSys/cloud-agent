@@ -1,17 +1,4 @@
-"""Host capacity against a real Postgres: the guard, the epoch, and the minute.
-
-The interesting parts of this feature are all statements about concurrent
-writers, and none of them can be tested against a fake without testing the
-fake:
-
-* a capacity block is accepted only if the row still holds the credential the
-  request authenticated with — which is a predicate that has to lose a race
-  against a re-enrollment, not a check the caller performs;
-* an out-of-order replica must not overwrite a younger observation, which is a
-  comparison inside the UPDATE;
-* and one minute keeps exactly one observation per host, which is a primary
-  key and an ``ON CONFLICT DO NOTHING``.
-"""
+"""Host capacity against a real Postgres: the guard, the epoch, and the minute."""
 
 from __future__ import annotations
 
@@ -151,9 +138,6 @@ async def _beat(
     )
 
 
-# ── Writing the latest observation ────────────────────────────────────
-
-
 async def test_an_accepted_block_round_trips_into_the_row_and_the_history(
     store, capacity: PostgresHostCapacityRepository
 ):
@@ -190,11 +174,7 @@ async def test_an_accepted_block_round_trips_into_the_row_and_the_history(
 async def test_a_replayed_sample_is_not_a_new_observation_in_either_place(
     store, capacity: PostgresHostCapacityRepository
 ):
-    """A retried heartbeat refreshes no timestamp and adds no second point.
-
-    The replay would derive a newer instant and so a later minute, which is
-    exactly the point: both follow what the write *accepted*, not what arrived.
-    """
+    """A retried heartbeat refreshes no timestamp and adds no second point."""
     digest = await _enrol(store)
     await _beat(store, "runner-a", digest, block=capacity_block(), age_ms=_ENDED_MINUTE_AGE_MS)
     (first,) = await store.host_pool.list_runner_hosts()
@@ -230,15 +210,7 @@ async def test_an_older_observation_cannot_overwrite_a_younger_one(store):
 
 
 async def test_a_late_write_from_a_replaced_credential_is_refused(store):
-    """The race the credential predicate exists for.
-
-    Credential A authenticates, an operator re-enrolls the name under
-    credential B, and A's request arrives afterwards. Checking "is this still
-    the right credential" outside the write would let exactly that request
-    repopulate the row with the previous machine's numbers. Its liveness half
-    is refused too: the beat speaks for the machine that was replaced, and
-    counting it would mark the new one online before it has said a word.
-    """
+    """The race the credential predicate exists for."""
     stale_digest = await _enrol(store, "runner-a")
     fresh_digest = await _enrol(store, "runner-a", credential="cred-runner-a-rebuilt")
     assert stale_digest != fresh_digest
@@ -271,21 +243,10 @@ async def test_re_enrollment_clears_the_observation_and_rotates_the_epoch(store)
     assert after["capacity_epoch"] != before["capacity_epoch"]
 
 
-# ── Keeping the history from the heartbeat ────────────────────────────
-
-
 async def test_every_reported_sample_lands_even_across_a_minute(
     db, store, capacity: PostgresHostCapacityRepository
 ):
-    """The regression this write path exists for.
-
-    Two observations a minute apart, reported by two heartbeats, and both have
-    to be in the table. The task this replaced read the host row on a clock of
-    its own, so it could only ever see whichever sample was in the row when it
-    fired — the other had already been overwritten, and the minute it measured
-    stayed empty for good, because nothing backfills. On staging that lost 43
-    of a day's 1439 minutes and drew every one of them as an outage.
-    """
+    """The regression this write path exists for."""
     digest = await _enrol(store)
     await _beat(
         store,
@@ -333,12 +294,7 @@ async def test_an_observation_too_old_for_a_curve_is_still_the_current_reading(
 async def test_a_history_row_the_database_refuses_cannot_cost_the_live_reading(
     store, capacity: PostgresHostCapacityRepository, monkeypatch
 ):
-    """The same savepoint argument as the heartbeat's, one level further in.
-
-    The reading an operator sees in the table was already accepted when the
-    point is written. A constraint added tomorrow refusing that point must cost
-    a minute of one curve — not the current number for a live machine.
-    """
+    """The same savepoint argument as the heartbeat's, one level further in."""
 
     async def refuse(conn, **_kwargs) -> bool:
         await conn.execute("SELECT 1 FROM a_table_that_does_not_exist")
@@ -355,9 +311,6 @@ async def test_a_history_row_the_database_refuses_cannot_cost_the_live_reading(
     history = await capacity.host_capacity_history(host="runner-a", range_seconds=3600)
     assert history is not None
     assert history["rows"] == []
-
-
-# ── The bounded history ───────────────────────────────────────────────
 
 
 async def _record_point(
@@ -430,11 +383,7 @@ async def test_one_minute_keeps_the_first_observation_selected(
 async def test_a_cpu_gap_still_stores_its_memory_half(
     store, capacity: PostgresHostCapacityRepository
 ):
-    """A CPU that is warming up must not hide a perfectly good memory reading.
-
-    Which is the first minute after a runner restarts: the percentage needs two
-    samples to subtract and the first one has nothing to subtract from.
-    """
+    """A CPU that is warming up must not hide a perfectly good memory reading."""
     digest = await _enrol(store)
     await _beat(
         store,
@@ -538,14 +487,7 @@ async def test_forgetting_a_host_takes_its_history_with_it(
 
 
 async def test_a_block_the_database_refuses_cannot_roll_back_the_heartbeat(store):
-    """The liveness half of a heartbeat is not hostage to the monitoring half.
-
-    The schema already refuses the namespace this uses, so the store is handed
-    the block directly: the guarantee has to hold for whatever a future
-    constraint rejects, not only for the one input known today. Without the
-    savepoint the two writes share a transaction, a raised statement finishes
-    it, and the host that just reported in is recorded as never having done so.
-    """
+    """The liveness half of a heartbeat is not hostage to the monitoring half."""
     digest = await _enrol(store)
     poisoned = {
         "sample_id": "00000000-0000-4000-8000-000000000001",
@@ -570,13 +512,7 @@ async def test_a_block_the_database_refuses_cannot_roll_back_the_heartbeat(store
 
 
 async def test_the_history_endpoint_maps_real_database_rows(db, store):
-    """The route's own mapping, over the types a real database hands back.
-
-    asyncpg returns a UUID column as a ``UUID`` object, and the response model
-    wants a string. Every unit fixture used strings, so nothing caught this
-    until a window with rows in it was built end to end — which is what this
-    does: real insert, real read, the endpoint function itself.
-    """
+    """The route's own mapping, over the types a real database hands back."""
     from cloud_agent.api import admin_hosts
 
     await _enrol(store)

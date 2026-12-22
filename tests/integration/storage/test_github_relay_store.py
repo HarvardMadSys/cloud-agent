@@ -1,10 +1,4 @@
-"""The GitHub relay's fence and pull request record, against a real database.
-
-The relay exchanges a residency's placeholder for the owner's GitHub token only
-while that residency serves a running, leased, unstopped turn on an enrolled
-host. Only Postgres can show that this is one fenced read: each predicate
-missing is the owner's token handed to a turn that is no longer theirs to run.
-"""
+"""The GitHub relay's fence and pull request record, against a real database."""
 
 from __future__ import annotations
 

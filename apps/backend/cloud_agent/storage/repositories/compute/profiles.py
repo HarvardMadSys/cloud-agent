@@ -137,8 +137,7 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 deployment_sha,
                 operation_id,
             )
-            # A reserved route deploys its next pool member from this snapshot.
-            # It names the stored bundle, so it moves only with that profile.
+            # A reserved route's next member deploys from this snapshot, which names the bundle.
             await conn.execute(
                 """UPDATE agent_cloudlab_autoscaling_profile_reservations AS reservation
                 SET profile_snapshot=reservation.profile_snapshot

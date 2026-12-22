@@ -11,14 +11,15 @@ import {
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { ArchiveIcon } from './ArchiveControls';
 
+/** The pin of a row's Pin action, at the size and stroke of `ArchiveIcon`; filled while pinned. */
 export function PinIcon({ filled }: { filled: boolean }) {
   return (
     <svg
-      className="h-3.5 w-3.5"
+      className="h-4 w-4"
       viewBox="0 0 24 24"
       fill={filled ? 'currentColor' : 'none'}
       stroke="currentColor"
-      strokeWidth={1.8}
+      strokeWidth={1.65}
       aria-hidden="true"
     >
       <path

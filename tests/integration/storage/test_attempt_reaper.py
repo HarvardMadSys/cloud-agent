@@ -1,13 +1,4 @@
-"""What the attempt reaper does to a turn, for the ends other modules do not reach.
-
-An expired attempt leaves its turn queued, failed or cancelled, depending on
-its chat's membership, its group's restore, a pending cancel and the attempts
-already spent. ``test_agent_job_store.py``, ``test_goal_store.py``,
-``test_lock_order.py`` and ``test_sandbox_restore_store.py`` cover the turns
-that fail or go back to the queue. This module covers the cancelled ones, a
-group whose restores ran out, an attempt its turn has moved on from, and one
-another writer holds.
-"""
+"""What the attempt reaper does to a turn, for the ends other modules do not reach."""
 
 from __future__ import annotations
 

@@ -122,7 +122,10 @@ function PickerOption({
         {/* The spaces here and below keep each part its own phrase in the row's text. */}
         {note ? ' ' : null}
         {note ? (
-          <span id={`${rowId}-note`} className="block text-[12px] leading-4 text-secondary">
+          <span
+            id={`${rowId}-note`}
+            className="block text-[12px] font-normal leading-4 text-secondary"
+          >
             {note}
           </span>
         ) : null}

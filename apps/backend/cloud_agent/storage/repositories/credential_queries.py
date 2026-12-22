@@ -1,8 +1,4 @@
-"""Postgres implementation of the MCP relay's credential lookups.
-
-Their fence predicates are composed from :mod:`cloud_agent.storage._sql.fences`,
-which the GitHub relay's caller fence reads too.
-"""
+"""Postgres implementation of the MCP relay's credential lookups."""
 
 from __future__ import annotations
 
@@ -136,8 +132,7 @@ class PostgresCredentialQueries(CredentialQueries):
             "user_id": row["user_id"],
             "job_id": row["job_id"],
             "thread_id": row["thread_id"],
-            # Read under the same fence as the owner metadata, and never
-            # returned to the sandbox: the relay is the only reader.
+            # Read under the same fence, and never returned to the sandbox.
             "mcp_bindings": [mcp_binding_row(binding) for binding in bindings],
             "model": row["model"],
         }

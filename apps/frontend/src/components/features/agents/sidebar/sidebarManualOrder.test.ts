@@ -17,6 +17,7 @@ function row(
     repo = 'owner/repo',
     pinnedAt = null as string | null,
     lastActivityAt = '2026-09-01T10:00:00Z',
+    from = null as string | null,
   } = {},
 ) {
   return conversationRow({
@@ -32,6 +33,7 @@ function row(
     title: id,
     archived: false,
     last_activity_at: lastActivityAt,
+    forked_from_thread_id: from,
   });
 }
 
@@ -167,6 +169,18 @@ describe('withViewOption', () => {
         'repo:owner/one': ['also', 'old'],
       },
     });
+  });
+
+  it('keeps a family where the list showed it when the first manual order starts', () => {
+    const rows = [
+      row('task', { lastActivityAt: '2026-09-01T10:00:00Z' }),
+      row('other', { lastActivityAt: '2026-09-02T10:00:00Z' }),
+      row('fork', { lastActivityAt: '2026-09-03T10:00:00Z', from: 'task' }),
+    ];
+    const known = new Map(rows.map((item) => [item.key, item]));
+    const { tasks } = withViewOption(DEFAULT_PREFERENCES, 'order', 'manual', known, []);
+    expect(tasks.flat).toEqual(['task', 'fork', 'other']);
+    expect(tasks['repo:owner/repo']).toEqual(['task', 'fork', 'other']);
   });
 
   it('keeps the saved manual order when manual order is chosen again', () => {

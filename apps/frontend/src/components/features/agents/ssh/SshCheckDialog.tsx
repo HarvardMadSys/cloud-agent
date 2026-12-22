@@ -97,7 +97,7 @@ export function SshCheckDialog({
           <div className="mt-5 flex justify-end">
             {/* The step pressed went with the check it passed. Close takes focus, not the x in the
                 corner. */}
-            <button type="button" autoFocus onClick={onClose} className={PRIMARY}>
+            <button type="button" autoFocus onClick={onClose} className={BUTTON}>
               {t('ssh.close')}
             </button>
           </div>

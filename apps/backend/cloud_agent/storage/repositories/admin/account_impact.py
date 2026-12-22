@@ -1,20 +1,9 @@
 """What an administrator's action on an account would reach, counted before it is taken.
 
-Withdrawing access, suspending and closing an account (the stored ``delete``)
-end its work through :func:`cloud_agent.application.owner_termination.terminate_owner_access`;
-each count of :meth:`PostgresAdminAccountImpactQueries.account_impact` is a
-row that pass changes: a turn it cancels or stops, a waiting message or goal
-it pauses, an environment run it cancels, a sandbox group whose terminals it
-kills, a session suspending or closing revokes. Erasing counts what its
-pre-checks refuse on and what it settles, read with the statements erasure
-itself runs (:mod:`cloud_agent.storage._sql.local_erasure`). Everything is
-read in one read-only, repeatable-read transaction, so the counts are one view
-of the account; nothing is locked or changed.
-
-:meth:`~PostgresAdminAccountImpactQueries.provider_links` counts the accounts
-linked to the sign-in provider at one issuer: a link is stored as the issuer
-and the subject together, so changing the issuer setting leaves those links
-matching nothing.
+Ending an account's work is
+:func:`cloud_agent.application.owner_termination.terminate_owner_access`; each count is a
+row that pass changes. Erasure's counts are read with the statements erasure itself runs
+(:mod:`cloud_agent.storage._sql.local_erasure`).
 """
 
 from __future__ import annotations
@@ -63,8 +52,7 @@ _COUNTS = {
         "SELECT count(*) FROM agent_environment_runs "
         "WHERE user_id = $1 AND state IN ('queued', 'running')"
     ),
-    # Erasure's host check (``require_hosts_clean``) refuses on these as on
-    # ``unsettled_environment_runs``, so the Erase panel lists them too.
+    # Erasure's host check refuses on these as on ``unsettled_environment_runs``.
     "environment_actions": _count(LIVE_ACTION_RUNS_SQL),
     "sessions": (
         "SELECT count(*) FROM agent_local_sessions "
@@ -73,8 +61,7 @@ _COUNTS = {
     "sandboxes": _count(UNDELETED_SANDBOXES_SQL),
     "unsettled_environment_runs": _count(HOST_UNSETTLED_RUNS_SQL),
     "retained_archives": _count(RETAINED_ARCHIVES_SQL),
-    # What erasure hands to each team (``settle_teams``): an environment the
-    # account made in a team still active.
+    # Environments the account made in a team still active, which erasure hands over.
     "team_environments": (
         "SELECT count(*) FROM agent_environments e JOIN agent_teams t ON t.id = e.team_id "
         "WHERE e.user_id = $1 AND t.state = 'active'"
@@ -140,6 +127,3 @@ class PostgresAdminAccountImpactQueries(AdminAccountImpactQueries):
             "provider_only": int(row["provider_only"]),
             "includes_you": bool(row["includes_you"]),
         }
-
-
-__all__ = ["PostgresAdminAccountImpactQueries"]

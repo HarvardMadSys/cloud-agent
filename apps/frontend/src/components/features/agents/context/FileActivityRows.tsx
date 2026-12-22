@@ -1,6 +1,7 @@
 'use client';
 
 import { useLocale } from '@/components/providers';
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import type { Translator } from '@/lib/i18n/translate';
 import {
   getAgentFileOperations,
@@ -68,14 +69,7 @@ export function FileRow({
         aria-label={t(open ? 'files.collapse' : 'files.expand', { name: row.name })}
         className="ui-focus-ring flex w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-left hover:bg-surface-hover [@media(max-width:380px)]:flex-wrap"
       >
-        <span
-          aria-hidden="true"
-          className={`w-3 shrink-0 text-[10px] text-muted transition-transform ${
-            open ? 'rotate-90' : ''
-          }`}
-        >
-          ›
-        </span>
+        <DisclosureChevron open={open} className="text-muted" />
         <span
           aria-hidden="true"
           className={`inline-flex h-4 min-w-6 shrink-0 items-center justify-center rounded px-1 text-[12px] font-bold leading-none ${

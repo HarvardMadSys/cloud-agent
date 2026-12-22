@@ -50,14 +50,13 @@ async def test_concurrent_setup_retries_resume_one_pending_connection(mcp_store)
         user_id=_OWNER,
         expected_config_revision=1,
         auth_kind="oauth",
-        auth_config={"client_id": "registered-client"},
-        reset_status=True,
     )
     assert await mcp_store.mcp.set_mcp_credential(
         connection_id=first["id"],
         expected_authorization_epoch=updated["authorization_epoch"],
         access_token_ciphertext=None,
         client_secret_ciphertext="registered-client-secret",
+        auth_config_patch={"client_id": "registered-client"},
     )
     assert await mcp_store.mcp.set_mcp_connection_status(
         connection_id=first["id"], status="error", error_kind="needs_authorization"
@@ -189,9 +188,6 @@ async def test_setup_reuse_does_not_replace_an_account_or_revive_a_disconnect(mc
     assert await mcp_store.mcp.get_mcp_connection(connection_id=first["id"]) == before
 
 
-# -- owner scope -------------------------------------------------------
-
-
 async def test_a_connection_is_only_ever_read_or_written_by_its_owner(
     mcp_store: Storage,
 ) -> None:
@@ -230,9 +226,6 @@ async def test_a_connection_is_only_ever_read_or_written_by_its_owner(
     ] is None
 
 
-# -- credentials and disconnects ---------------------------------------
-
-
 async def test_disconnecting_clears_the_secret_and_bumps_the_epoch(
     mcp_store: Storage,
 ) -> None:
@@ -263,7 +256,6 @@ async def test_disconnecting_clears_the_secret_and_bumps_the_epoch(
     assert gone["oauth_generation"] == row["oauth_generation"] + 1
 
     assert await mcp_store.mcp.list_mcp_connections(user_id=_OWNER) == []
-    assert len(await mcp_store.mcp.list_mcp_connections(user_id=_OWNER, include_deleted=True)) == 1
     # Disconnecting twice reports the second as a no-op, so a retry cannot bump
     # the epoch again and invalidate bindings that were re-approved meanwhile.
     assert (
@@ -334,9 +326,6 @@ async def test_a_manual_replacement_moves_the_epoch_and_fences_the_old_one(
     assert (await mcp_store.mcp.get_mcp_connection(connection_id=row["id"]))[
         "access_token_ciphertext"
     ] == "ciphertext-new"
-
-
-# -- one winner --------------------------------------------------------
 
 
 async def test_consuming_an_oauth_flow_has_exactly_one_winner(mcp_store: Storage) -> None:
@@ -654,9 +643,6 @@ async def test_dispatch_rechecks_attempt_expiry_after_waiting_on_connection_auth
     assert stored is not None and stored["status"] == "approved"
 
 
-# -- bindings and snapshots --------------------------------------------
-
-
 async def test_replacing_a_threads_bindings_is_wholesale(mcp_store: Storage) -> None:
     """A selection is a decision about the *set*, not about one row."""
     job = await _create_job(mcp_store)
@@ -865,9 +851,6 @@ async def test_saving_capabilities_moves_the_revision_it_is_fenced_against(
     replaced = await mcp_store.mcp.get_mcp_capabilities(connection_id=row["id"])
     assert replaced is not None
     assert [tool["name"] for tool in replaced["tools"]] == ["list_issues"]
-
-
-# -- fences, refreshes, held calls and permissions ---------------------
 
 
 @pytest.mark.parametrize("changed", ["config_revision", "credential_version"])
@@ -1104,21 +1087,6 @@ async def test_an_edit_that_keeps_the_target_keeps_its_credential(mcp_store, edi
         "oauth_generation",
     ):
         assert edited[column] == before[column], column
-
-
-async def test_settings_written_with_a_new_kind_are_kept(mcp_store):
-    """Clearing the old kind's settings never discards the ones the edit supplies."""
-    before = await _authorized(mcp_store, "static")
-    edited = await mcp_store.mcp.update_mcp_connection(
-        connection_id=before["id"],
-        user_id=_OWNER,
-        expected_config_revision=before["config_revision"],
-        auth_kind="oauth",
-        auth_config={"client_id": "new-kind-client"},
-    )
-    assert edited is not None
-    assert edited["auth_config"] == {"client_id": "new-kind-client"}
-    assert edited["access_token_ciphertext"] is None
 
 
 async def test_concurrent_diagnostics_publish_one_consistent_catalogue(mcp_store):

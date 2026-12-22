@@ -1,10 +1,7 @@
 """The platform administrator's read-only view of every team.
 
-Separate from :mod:`cloud_agent.storage.repositories.teams`, whose every read
-and write is fenced by the acting account's membership. Nothing here is: the
-route in front of it requires an Agent administrator, and nothing here changes
-a team. Keeping the two apart means no member-facing path can reach an
-unfenced read.
+Apart from :mod:`cloud_agent.storage.repositories.teams`, whose every read is fenced by the acting
+account's membership, so no member-facing path can reach an unfenced read.
 """
 
 from __future__ import annotations
@@ -48,19 +45,7 @@ _ADMIN_TEAM_VIEW = """
 
 
 def _admin_team(row: asyncpg.Record) -> AdminTeamRecord:
-    return AdminTeamRecord(
-        id=row["id"],
-        name=row["name"],
-        state=row["state"],
-        owner_user_id=row["owner_user_id"],
-        owner_first_name=row["owner_first_name"],
-        owner_last_name=row["owner_last_name"],
-        member_count=row["member_count"],
-        admin_count=row["admin_count"],
-        pending_request_count=row["pending_request_count"],
-        created_at=row["created_at"],
-        deleted_at=row["deleted_at"],
-    )
+    return AdminTeamRecord(**row)
 
 
 def _like_pattern(text: str) -> str:
@@ -162,18 +147,13 @@ class PostgresTeamAdminQueries(TeamAdminQueries):
             team=team,
             members=[
                 AdminMemberRecord(
-                    user_id=member["user_id"],
-                    first_name=member["first_name"],
-                    last_name=member["last_name"],
-                    # The owner is whoever the team names, while still a member.
-                    role=(
-                        "owner"
+                    **{
+                        **member,
+                        # The owner is whoever the team names, while still a member.
+                        "role": "owner"
                         if member["user_id"] == team.owner_user_id and member["state"] == "active"
-                        else member["role"]
-                    ),
-                    state=member["state"],
-                    joined_at=member["joined_at"],
-                    departed_at=member["departed_at"],
+                        else member["role"],
+                    }
                 )
                 for member in members
             ],
@@ -208,18 +188,4 @@ class PostgresTeamAdminQueries(TeamAdminQueries):
                 before,
                 limit,
             )
-        return [
-            AdminAuditRecord(
-                id=row["id"],
-                actor_user_id=row["actor_user_id"],
-                actor_first_name=row["actor_first_name"],
-                actor_last_name=row["actor_last_name"],
-                action=row["action"],
-                target_user_id=row["target_user_id"],
-                target_first_name=row["target_first_name"],
-                target_last_name=row["target_last_name"],
-                target_id=row["target_id"],
-                created_at=row["created_at"],
-            )
-            for row in rows
-        ]
+        return [AdminAuditRecord(**row) for row in rows]

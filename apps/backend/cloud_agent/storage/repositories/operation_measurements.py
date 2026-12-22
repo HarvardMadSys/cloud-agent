@@ -1,11 +1,4 @@
-"""Postgres implementation of the operation measurement ports.
-
-One table holds the records and one holds the experiments they belong to. The
-statements are the whole implementation; there is no cache and no second copy
-of a measurement's meaning, because the summary columns exist to be *filtered*
-and every question about what a record actually says is answered from the
-frozen JSONB beside them.
-"""
+"""Postgres implementation of the operation measurement ports."""
 
 from __future__ import annotations
 
@@ -23,17 +16,16 @@ if TYPE_CHECKING:
     from cloud_agent.ports.operation_measurements import MeasurementWriteResult
 
 
-#: The columns a filter may name. A caller passes a field name, never a
-#: fragment of SQL, so a filter cannot become an injection point.
-_FILTERS: dict[str, str] = {
-    "run_id": "profiling_run_id",
-    "outcome": "outcome",
-    "collection_complete": "collection_complete",
-    "job_id": "job_id",
-    "thread_id": "thread_id",
-    "attempt_id": "attempt_id",
-    "interaction_id": "interaction_id",
-}
+#: A measurement's columns but the frozen record they were read from.
+_SUMMARY_COLUMNS = """
+    measurement_id, interaction_id, profiling_run_id, schema_version,
+    owner_id, job_id, thread_id, sandbox_id, host_id, attempt_id, lease_generation,
+    operation, request_kind, boundary_version, coverage_scope,
+    producer, producer_instance_id,
+    duration_us, outcome, collection_complete, end_to_end_complete,
+    startup_path, runtime_id, runtime_version, execution_profile,
+    observed_at, received_at
+"""
 
 
 class PostgresOperationMeasurementRepository(OperationMeasurements):
@@ -43,17 +35,13 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
-    # -- write -------------------------------------------------------------
-
     @override
     async def record_operation_measurement(
         self, *, measurement: Mapping[str, Any], run: Mapping[str, Any] | None = None
     ) -> MeasurementWriteResult:
         async with self._pool.acquire() as conn, conn.transaction():
             measurement_id = str(measurement["measurement_id"])
-            # A row lock cannot protect an id that does not exist yet. The
-            # transaction-scoped advisory lock serializes first writers for
-            # this immutable id before either can create a run manifest.
+            # No row exists to lock yet: serializes the first writers of this immutable id.
             await conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
                 measurement_id,
@@ -63,16 +51,11 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
                 measurement_id,
             )
             if existing_hash is not None and existing_hash != str(measurement["payload_hash"]):
-                # Refuse before touching the run catalogue: otherwise a
-                # colliding id under a fresh run commits a phantom run row.
+                # Before the run catalogue, or a colliding id would leave a phantom run row.
                 return "conflict"
             if run is not None:
-                # The row is created first and read second, in that order. Two
-                # writers reporting one run for the first time would otherwise
-                # both read nothing and then race the primary key -- one of them
-                # surfacing a UniqueViolation instead of the outcome this port
-                # promises. DO NOTHING makes the loser of that race wait for the
-                # winner to commit and then continue to the read.
+                # Created first and read second, so two first reporters of one run cannot race
+                # the primary key.
                 await conn.execute(
                     """
                     INSERT INTO agent_operation_profiling_runs (
@@ -89,11 +72,9 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
                     int(run.get("config_version") or 1),
                     json.dumps(list(run.get("admission_instances") or [])),
                 )
-                # Read without a lock. Every sample of a run passes here, and a
-                # lock on the run's one catalogue row would queue all of them
-                # behind each other until commit. Nothing compared below changes
-                # once the row is written, and an admission instance, once
-                # listed, is never altered or removed.
+                # Read without a lock, or every sample of a run would queue on its one row.
+                # Nothing compared below changes once written, and a listed admission instance
+                # is never altered or removed.
                 existing = await conn.fetchrow(
                     """
                     SELECT operations, target, expires_at, config_version,
@@ -103,22 +84,13 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
                     """,
                     str(run["run_id"]),
                 )
-                if existing is None:  # pragma: no cover - the insert above made it
-                    return "conflict"
-                # Compared even when this call is the one that inserted the
-                # row: an insert that lost the race is not an acceptance, and
-                # neither is one that won it against a different manifest.
-                conflict = _run_configuration_conflict(existing, run)
-                if conflict is not None:
+                if not _same_experiment(existing, run):
                     return "run_conflict"
                 merged = _merge_admissions(existing["admission_instances"], run)
                 if merged is None:
                     return "run_conflict"
                 if merged != json.loads(existing["admission_instances"]):
-                    # Only a writer with an instance to add rewrites the list,
-                    # and that read-modify-write needs the row lock -- taken
-                    # now, with a fresh read, because another writer may have
-                    # appended since the read above.
+                    # Read again under the row lock: another writer may have appended since.
                     locked = await conn.fetchval(
                         """
                         SELECT admission_instances
@@ -128,8 +100,6 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
                         """,
                         str(run["run_id"]),
                     )
-                    if locked is None:  # pragma: no cover - run rows are never deleted
-                        return "conflict"
                     merged = _merge_admissions(locked, run)
                     if merged is None:
                         return "run_conflict"
@@ -197,12 +167,8 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
                 str(measurement["payload_hash"]),
             )
             if inserted is not None:
-                # Catalogue recency means the latest newly stored sample, not
-                # merely the first row that happened to create the manifest --
-                # to the second. Bumped at most once a second, because each
-                # bump locks the run's one row until commit and leaves a dead
-                # version of it (and of the index entries that order by it), and
-                # a run's samples would otherwise all pay that in turn.
+                # To the second only: each bump locks the run's one row until commit, and a
+                # run's samples would otherwise queue on it.
                 await conn.execute(
                     """
                     UPDATE agent_operation_profiling_runs
@@ -213,18 +179,7 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
                     str(measurement["profiling_run_id"]),
                 )
                 return "stored"
-            stored = await conn.fetchval(
-                "SELECT payload_hash FROM agent_operation_measurements WHERE measurement_id = $1",
-                measurement_id,
-            )
-            if stored == str(measurement["payload_hash"]):
-                return "duplicate"
-            # The row is left exactly as it is. A retry that disagrees with the
-            # sample it names is a schema or identity problem, and replacing
-            # the first record with the second would hide it.
-            return "conflict"
-
-    # -- read --------------------------------------------------------------
+            return "duplicate"
 
     @override
     async def list_profiling_runs(
@@ -243,7 +198,14 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
                 since,
                 limit,
             )
-        return [_run_row(row) for row in rows]
+        return [
+            {
+                **dict(row),
+                "target": json.loads(row["target"]),
+                "admission_instances": json.loads(row["admission_instances"]),
+            }
+            for row in rows
+        ]
 
     @override
     async def list_operation_measurements(
@@ -269,8 +231,8 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
             params.append(value)
             return f"${len(params)}"
 
-        for field, value in (
-            ("run_id", run_id),
+        for column, value in (
+            ("profiling_run_id", run_id),
             ("outcome", outcome),
             ("collection_complete", collection_complete),
             ("job_id", job_id),
@@ -278,17 +240,15 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
             ("attempt_id", attempt_id),
             ("interaction_id", interaction_id),
         ):
-            if value is None:
-                continue
-            conditions.append(f"{_FILTERS[field]} = {bind(value)}")
+            if value is not None:
+                conditions.append(f"{column} = {bind(value)}")
         for column, values in (
             ("operation", operations),
             ("request_kind", request_kinds),
             ("coverage_scope", coverage_scopes),
         ):
-            if not values:
-                continue
-            conditions.append(f"{column} = ANY({bind(list(values))}::text[])")
+            if values:
+                conditions.append(f"{column} = ANY({bind(list(values))}::text[])")
         if after is not None:
             received_at, measurement_id = after
             conditions.append(
@@ -298,14 +258,7 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""
-                SELECT measurement_id, interaction_id, profiling_run_id, schema_version,
-                       owner_id, job_id, thread_id, sandbox_id, host_id,
-                       attempt_id, lease_generation,
-                       operation, request_kind, boundary_version, coverage_scope,
-                       producer, producer_instance_id,
-                       duration_us, outcome, collection_complete, end_to_end_complete,
-                       startup_path, runtime_id, runtime_version, execution_profile,
-                       observed_at, received_at
+                SELECT {_SUMMARY_COLUMNS}
                 FROM agent_operation_measurements
                 {where}
                 ORDER BY received_at DESC, measurement_id DESC
@@ -313,21 +266,14 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
                 """,
                 *params,
             )
-        return [_summary_row(row) for row in rows]
+        return [dict(row) for row in rows]
 
     @override
     async def get_operation_measurement(self, measurement_id: str) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
-                """
-                SELECT measurement_id, interaction_id, profiling_run_id, schema_version,
-                       owner_id, job_id, thread_id, sandbox_id, host_id,
-                       attempt_id, lease_generation,
-                       operation, request_kind, boundary_version, coverage_scope,
-                       producer, producer_instance_id,
-                       duration_us, outcome, collection_complete, end_to_end_complete,
-                       startup_path, runtime_id, runtime_version, execution_profile,
-                       observed_at, received_at, record, payload_hash
+                f"""
+                SELECT {_SUMMARY_COLUMNS}, record, payload_hash
                 FROM agent_operation_measurements
                 WHERE measurement_id = $1
                 """,
@@ -335,37 +281,21 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
             )
         if row is None:
             return None
-        detail = _summary_row(row)
-        detail["record"] = json.loads(row["record"])
-        detail["payload_hash"] = row["payload_hash"]
-        return detail
+        return {**dict(row), "record": json.loads(row["record"])}
 
     @override
     async def summarize_operation_measurements(
         self, *, run_id: str, group_by: Sequence[str] | None = None
     ) -> list[dict[str, Any]]:
-        unknown = sorted(name for name in (group_by or ()) if name not in _GROUPS)
-        if unknown:
-            # Silently dropping a dimension is how a caller ends up reading a
-            # distribution of things they never asked to mix.
-            raise ValueError(f"unknown grouping dimension(s): {', '.join(unknown)}")
-        # The dimensions that decide whether two samples are comparable at all
-        # cannot be grouped away. A caller may add to them, never remove them:
-        # a p95 over two boundary versions is not a p95 of either.
         requested = list(group_by or ())
+        unknown = sorted(set(requested) - {*_REQUIRED_GROUPS, *_STARTUP_GROUPS})
+        if unknown:
+            raise ValueError(f"unknown grouping dimension(s): {', '.join(unknown)}")
         dimensions = [name for name in _REQUIRED_GROUPS if name not in requested] + requested
-        for name in _STARTUP_GROUPS:
-            # Startup paths differ by precisely the work they skipped, so they
-            # are separated whenever the samples are startups at all. Folding
-            # them together produces an average of two different operations.
-            if name not in dimensions:
-                dimensions.append(name)
-        selected = ", ".join(_GROUPS[name] for name in dimensions)
-        # Percentiles use the samples the design calls eligible -- a completed
-        # operation whose collection closed every boundary -- while the counts
-        # report everything that was stored. Keeping failures out of the
-        # distribution is not the same as hiding them, and only the second
-        # would be a problem.
+        dimensions += [name for name in _STARTUP_GROUPS if name not in dimensions]
+        selected = ", ".join(dimensions)
+        # Percentiles read completed operations whose collection closed every boundary; the
+        # counts report everything stored.
         eligible = "FILTER (WHERE collection_complete AND outcome IN ('completed', 'dispatched'))"
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
@@ -393,20 +323,8 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
         return [{**dict(row), "group": {name: row[name] for name in dimensions}} for row in rows]
 
 
-#: The dimensions a distribution may be folded by, and the column each is.
-#: A caller names a dimension, never a SQL fragment.
-_GROUPS: dict[str, str] = {
-    "operation": "operation",
-    "request_kind": "request_kind",
-    "boundary_version": "boundary_version",
-    "coverage_scope": "coverage_scope",
-    "startup_path": "startup_path",
-    "runtime_id": "runtime_id",
-    "runtime_version": "runtime_version",
-    "execution_profile": "execution_profile",
-}
-
-#: Dimensions a caller may not group away.
+#: The columns that decide whether two samples are comparable at all, so no caller may group
+#: them away.
 _REQUIRED_GROUPS = (
     "operation",
     "request_kind",
@@ -417,52 +335,29 @@ _REQUIRED_GROUPS = (
     "execution_profile",
 )
 
-#: Added whenever the samples are startups, because they separate the four
-#: startup paths the runner classifies.
+#: Startup paths differ by the work they skipped, so they are always kept apart too.
 _STARTUP_GROUPS = ("startup_path",)
 
 
-def _run_configuration_conflict(existing: Any, run: Mapping[str, Any]) -> str | None:
-    """Return why an incoming manifest is not the experiment already stored.
+def _same_experiment(existing: Any, run: Mapping[str, Any]) -> bool:
+    """Whether an incoming manifest describes the experiment already stored.
 
-    Compared are the parts that say *what an experiment is*: which operations
-    it selects, which targets it scoped itself to, and which configuration
-    version it was written for. A writer that disagrees on any of those is
-    describing a different experiment, and its samples would be filed against
-    a catalogue entry that says something else.
-
-    ``expires_at`` is the *configured* absolute expiry, not the deadline a
-    producer has left. The two are different values and only the first is
-    identity: the configured instant is the same in every process reading one
-    deployment setting, while the remaining time is re-derived per request and
-    can be shortened by a producer. A writer that states a different moment is
-    describing a different experiment -- one that ends tomorrow rather than in
-    fifteen minutes -- and its samples would extend a catalogue entry that says
-    otherwise.
-
-    The stored value is a ``timestamptz`` and the incoming one is normalized to
-    UTC, so two spellings of one instant compare equal and an unmodified retry
-    passes.
+    ``expires_at`` is the configured absolute expiry, the same in every process, not the time
+    a producer has left.
     """
-    if sorted(existing["operations"]) != sorted(str(item) for item in run["operations"]):
-        return "operations"
-    if json.loads(existing["target"]) != dict(run.get("target") or {}):
-        return "target"
-    if existing["expires_at"] != run["expires_at"]:
-        return "expires_at"
-    if int(existing["config_version"]) != int(run.get("config_version") or 1):
-        return "config_version"
-    return None
+    return (
+        sorted(existing["operations"]) == sorted(str(item) for item in run["operations"])
+        and json.loads(existing["target"]) == dict(run.get("target") or {})
+        and existing["expires_at"] == run["expires_at"]
+        and int(existing["config_version"]) == int(run.get("config_version") or 1)
+    )
 
 
 def _merge_admissions(existing: Any, run: Mapping[str, Any]) -> list[Any] | None:
     """Add this writer's admission instance to the manifest, idempotently.
 
-    An experiment run by two control-plane replicas is two instances of one
-    manifest, and each is allowed to report its own budget. A second report for
-    an instance already listed has to agree with the first: a budget that
-    changed mid-run is a different experiment, and keeping whichever arrived
-    first would leave the page stating a limit nobody enforced.
+    Each control-plane replica is one instance and reports its own budget. None when a listed
+    instance is reported again with another budget.
     """
     merged = list(json.loads(existing))
     by_name = {
@@ -481,55 +376,3 @@ def _merge_admissions(existing: Any, run: Mapping[str, Any]) -> list[Any] | None
         merged.append(item)
         by_name[name] = item
     return merged
-
-
-def _summary_row(row: Any) -> dict[str, Any]:
-    """Return one measurement's summary columns as plain data."""
-    return {
-        "measurement_id": row["measurement_id"],
-        "interaction_id": row["interaction_id"],
-        "profiling_run_id": row["profiling_run_id"],
-        "schema_version": row["schema_version"],
-        "owner_id": row["owner_id"],
-        "job_id": row["job_id"],
-        "thread_id": row["thread_id"],
-        "sandbox_id": row["sandbox_id"],
-        "host_id": row["host_id"],
-        "attempt_id": row["attempt_id"],
-        "lease_generation": row["lease_generation"],
-        "operation": row["operation"],
-        "request_kind": row["request_kind"],
-        "boundary_version": row["boundary_version"],
-        "coverage_scope": row["coverage_scope"],
-        "producer": row["producer"],
-        "producer_instance_id": row["producer_instance_id"],
-        "duration_us": row["duration_us"],
-        "outcome": row["outcome"],
-        "collection_complete": row["collection_complete"],
-        "end_to_end_complete": row["end_to_end_complete"],
-        "startup_path": row["startup_path"],
-        "runtime_id": row["runtime_id"],
-        "runtime_version": row["runtime_version"],
-        "execution_profile": row["execution_profile"],
-        "observed_at": row["observed_at"],
-        "received_at": row["received_at"],
-    }
-
-
-def _run_row(row: Any) -> dict[str, Any]:
-    """Return one experiment catalogue entry as plain data."""
-    return {
-        "run_id": row["run_id"],
-        "operations": list(row["operations"]),
-        "target": json.loads(row["target"]),
-        "expires_at": row["expires_at"],
-        "config_version": row["config_version"],
-        "admission_instances": json.loads(row["admission_instances"]),
-        "created_at": row["created_at"],
-        "received_at": row["received_at"],
-    }
-
-
-__all__ = [
-    "PostgresOperationMeasurementRepository",
-]

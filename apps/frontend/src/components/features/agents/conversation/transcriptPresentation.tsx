@@ -11,6 +11,7 @@ import {
   MENU_ROW_SELECTED_START,
   MENU_ROW_START,
 } from '@/components/ui/menuStyles';
+import { Check } from '@/components/ui/menuParts';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 
 export type TranscriptPresentation = 'compact' | 'standard' | 'detailed';
@@ -285,8 +286,8 @@ export function TranscriptPresentationControl({
                 }}
                 className={value.mode === mode ? MENU_ROW_SELECTED_START : MENU_ROW_START}
               >
-                <span aria-hidden="true" className="w-4 shrink-0 text-sm">
-                  {value.mode === mode ? '✓' : ''}
+                <span aria-hidden="true" className="mt-0.5 w-4 shrink-0">
+                  {value.mode === mode ? <Check /> : null}
                 </span>
                 <span className="min-w-0">
                   <span id={`${id}-${mode}-label`} className="block text-sm">
@@ -294,7 +295,7 @@ export function TranscriptPresentationControl({
                   </span>
                   <span
                     id={`${id}-${mode}-description`}
-                    className="mt-0.5 block text-xs text-secondary"
+                    className="mt-0.5 block text-xs font-normal text-secondary"
                   >
                     {t(`transcript.${mode}Description`)}
                   </span>

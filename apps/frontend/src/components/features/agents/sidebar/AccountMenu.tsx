@@ -231,7 +231,12 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
     top = Math.max(EDGE, Math.min(top, window.innerHeight - height - EDGE));
     // The panel grows from the trigger's centre (`ui-pop`).
     const originX = Math.max(0, Math.min(anchor.left + anchor.width / 2 - left, width));
-    setMenuPosition({ left, top, transformOrigin: `${originX}px ${above ? '100%' : '0'}` });
+    // Whole pixels, so the panel's hairlines are sharp.
+    setMenuPosition({
+      left: Math.round(left),
+      top: Math.round(top),
+      transformOrigin: `${originX}px ${above ? '100%' : '0'}`,
+    });
     // Pointer opening gives the panel keyboard control without highlighting a row the pointer has
     // never visited.
     if (focusFirstOnOpen.current) {
@@ -263,7 +268,11 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
       Math.min((left > panel.left ? panel.right : panel.left) - left, width),
     );
     const originY = Math.max(0, Math.min(item.top + item.height / 2 - top, height));
-    setSubmenuPosition({ left, top, transformOrigin: `${originX}px ${originY}px` });
+    setSubmenuPosition({
+      left: Math.round(left),
+      top: Math.round(top),
+      transformOrigin: `${originX}px ${originY}px`,
+    });
     if (focusSubmenu.current) {
       focusSubmenu.current = false;
       focusIntoSubmenu();

@@ -94,11 +94,9 @@ class EnrollmentMixin(HostPoolBase, HostPoolRepository):
                 enrollment_token_hash,
                 host,
             ):
-                # Removal may have invalidated this token after consumption but
-                # before registration acquired the topology fence.
+                # A removal may have invalidated the consumed token since.
                 raise StorageConflict(ConflictCode.ENROLLMENT_TOKEN_REMOVED)
-            # What a replaced machine holds, in the order every writer that
-            # ends an attempt takes it, the host row last.
+            # In the order every writer that ends an attempt takes them, the host row last.
             await lock_hosts_for_revocation(conn, [host])
             existing = await conn.fetchrow(
                 "SELECT drain_fence_active FROM agent_runner_hosts WHERE host = $1 FOR UPDATE",

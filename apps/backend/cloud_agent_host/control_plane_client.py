@@ -474,21 +474,11 @@ class ControlPlane:
         except LeaseLost as exc:
             lost.append(exc)
 
-    def establish_shared_residency(
-        self,
-        *,
-        sandbox_id: str,
-        runtime_id: str,
-        runtime_version: str | None,
-    ) -> dict[str, Any]:
+    def establish_shared_residency(self, *, sandbox_id: str) -> dict[str, Any]:
         """Obtain the member-scoped renewable credential owned by the sandbox manager."""
         return self._post(
             "sandbox/residency",
-            {
-                "sandbox_id": sandbox_id,
-                "runtime_id": runtime_id,
-                "runtime_version": runtime_version,
-            },
+            {"sandbox_id": sandbox_id},
         )
 
     def admit_chat_turn(

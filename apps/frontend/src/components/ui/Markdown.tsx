@@ -232,7 +232,10 @@ export function Markdown({ text }: { text: string }) {
     return outline.current.blocks;
   }, [text]);
   return (
-    <div className="break-words text-sm leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+    <div
+      data-markdown=""
+      className="break-words text-sm leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
+    >
       {blocks.map((block, index) => (
         // The line break react-markdown puts between top-level elements.
         <Fragment key={block.key}>

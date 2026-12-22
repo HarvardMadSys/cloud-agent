@@ -2,17 +2,15 @@
 
 import { useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { ExitGhost } from '@/lib/exitGhost';
 
-export const FIELD =
-  'mt-1 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm text-gray-900 focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus disabled:opacity-60 dark:border-white/10 dark:text-gray-100';
-export const BUTTON =
-  'rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-white/10 dark:text-gray-200 dark:hover:bg-white/5';
-export const PRIMARY =
-  'rounded-lg bg-crimson px-4 py-2 text-sm font-semibold text-white hover:bg-crimson-dark disabled:cursor-not-allowed disabled:opacity-50';
+export const FIELD = 'ui-input mt-1 w-full';
+export const BUTTON = 'ui-button ui-button-secondary';
+export const PRIMARY = 'ui-button ui-button-primary';
 // For a button aria-disabled while what it started runs: a disabled one would lose focus.
-export const WAITING = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+export const WAITING = 'ui-button-held';
 
 export function SshDialogFrame({
   title,
@@ -41,7 +39,7 @@ export function SshDialogFrame({
         aria-label={closeLabel}
         disabled={busy}
         onClick={onClose}
-        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50"
+        className="ui-scrim absolute inset-0 cursor-default"
       />
       <div
         ref={panel}
@@ -56,15 +54,7 @@ export function SshDialogFrame({
           <h2 id={`${id}-title`} className="text-lg font-semibold text-gray-900 dark:text-gray-100">
             {title}
           </h2>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-            aria-label={closeLabel}
-            className="rounded-md px-2 py-1 text-sm text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/5"
-          >
-            ×
-          </button>
+          <DialogCloseButton label={closeLabel} disabled={busy} onClick={onClose} />
         </div>
         {children}
       </div>

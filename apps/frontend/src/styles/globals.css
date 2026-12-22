@@ -244,6 +244,18 @@
     color: rgb(var(--ui-muted));
   }
 
+  /* Copy keeps its last word from standing alone on a line. A menu's and a
+     dialog's text inherits it. What is typed or streamed is left out: its last
+     lines would break anew with each word. Only the style is set, so text that
+     must not wrap still does not. */
+  :where(p, [role='menu'], [role='dialog']) {
+    text-wrap-style: pretty;
+  }
+
+  :where(textarea, .whitespace-pre-wrap, [data-markdown], [data-markdown] p) {
+    text-wrap-style: auto;
+  }
+
   /* A fallback for controls without a shared UI class. */
   :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
     outline: 2px solid rgb(var(--ui-focus));
@@ -638,7 +650,10 @@
       ui-pop-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
   }
 
+  /* Every modal's scrim. A dialog states no backdrop colour of its own, except the
+     screenshot viewer, which is darker around its image. */
   .ui-scrim {
+    @apply bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50;
     animation: ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards;
   }
 

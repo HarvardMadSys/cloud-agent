@@ -112,10 +112,7 @@ def days(start, count):
 async def sampled_at(db, sample_id, at):
     """Record the sample ``sample_id`` as taken ``at``.
 
-    The database dates a sample by its own clock, which a test cannot move, so
-    the days a sample counts on would depend on when the test runs: one taken
-    just after midnight counts partly on the day before. A trigger dates this
-    one instead.
+    A trigger dates it, since the database dates a sample by its own clock.
     """
     await execute(
         db,
@@ -308,8 +305,7 @@ async def test_running_time_per_utc_day_comes_from_recorded_transitions(ledger_d
 async def test_a_day_nothing_ran_counts_no_running_time(ledger_db, ledger_store):
     """An idle day joins to no span; it is zero, not the whole day.
 
-    Postgres's LEAST and GREATEST skip NULLs, so an unfiltered sum over the
-    empty join counted every idle bucket as running from start to end.
+    Postgres's LEAST and GREATEST skip NULLs.
     """
     job = await _create_job(ledger_store)
     await container(ledger_db, job, "asbx_idle", created_at=DAY - timedelta(days=2))
@@ -468,11 +464,7 @@ async def test_each_new_sample_adds_the_time_since_the_previous_one(ledger_db, l
 
 
 async def test_a_sample_across_utc_midnight_counts_on_both_days(ledger_db, ledger_store):
-    """The time a sample stands for is split at UTC midnight.
-
-    It all went to the day the sample was taken on, so up to 120 seconds a
-    container used before midnight counted on the next day.
-    """
+    """The time a sample stands for is split at UTC midnight."""
     job = await seed(ledger_db, ledger_store, "asbx_resources")
     # Two samples thirty seconds apart, twenty of them before midnight.
     before = {**sample(sample_id="before", cpu_cores=2.0), "memory_bytes": GIB}
@@ -503,11 +495,8 @@ async def test_a_sample_across_utc_midnight_counts_on_both_days(ledger_db, ledge
 async def test_containers_are_planned_for_their_owner_on_every_read(ledger_db):
     """A connection that has served the read five times still plans it for its owner.
 
-    The generic plans went through all of the owner's conversations for each
-    of their containers: with 10,000 conversations a page took 1 s instead of
-    0.18 s. Seven reads on one connection: the counts, the current use and the
-    page are planned for the owner every time, and nothing the read sets stays
-    on the connection.
+    A generic plan goes through all of the owner's conversations for each of
+    their containers.
     """
     async with ledger_db.acquire() as conn:
         await _seed_one_heavy_owner(conn)

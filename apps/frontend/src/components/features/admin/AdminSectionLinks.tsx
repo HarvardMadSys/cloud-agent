@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useId } from 'react';
+import { sidebarNavItem } from '@/components/features/agents/sidebar/sidebarNavItem';
 import { ADMIN_SECTION_GROUPS, type AdminSectionKey } from './adminSections';
 
 /**
@@ -34,7 +35,7 @@ export function AdminSectionLinks({
             aria-labelledby={group.name ? nameId : undefined}
           >
             {group.name && (
-              <p id={nameId} className="px-3 pb-1 pt-1 text-[12px] font-medium text-secondary">
+              <p id={nameId} className="px-2 pb-1 pt-1 text-[12px] font-medium text-secondary">
                 {group.name}
               </p>
             )}
@@ -46,11 +47,7 @@ export function AdminSectionLinks({
                     key={item.key}
                     href={item.href}
                     aria-current={active ? 'page' : undefined}
-                    className={`ui-focus-ring flex min-h-9 items-center rounded-lg px-3 py-1.5 text-sm transition-colors [@media(pointer:coarse)]:min-h-11 ${
-                      active
-                        ? 'bg-surface-raised font-medium text-foreground shadow-xs ring-1 ring-inset ring-border/80'
-                        : 'text-foreground hover:bg-surface-hover'
-                    }`}
+                    className={sidebarNavItem(active)}
                   >
                     {item.label}
                   </Link>

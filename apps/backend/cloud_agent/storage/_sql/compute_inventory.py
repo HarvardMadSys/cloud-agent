@@ -102,9 +102,8 @@ async def load_scheduling_operations(
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]]]:
     """Retain both recent-200 windows and all unresolved work per allocation.
 
-    Filtering a global recent-200 list, or filtering only each allocation's
-    recent-200 list for renewals, can lose an old rotation behind inspections.
-    Keep the general and lifecycle windows independently, in one query.
+    The windows are independent: an old rotation must not be lost behind recent
+    inspections.
     """
     rows = await conn.fetch(
         """

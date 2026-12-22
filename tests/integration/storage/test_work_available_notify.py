@@ -1,11 +1,9 @@
 """The triggers that tell waiting hosts there may be work, against Postgres.
 
-A notification that is missing costs a host the rest of its wait; one that is
-extra costs every idle host a claim. So both directions are asserted: queueing,
-requeueing and ending a job notify, and a claim or a statement that changes no
-state does not. Negative answers are made exact with a sentinel: Postgres
-delivers notifications in commit order, so if the sentinel sent afterwards is
-the next one heard, nothing was sent before it.
+Queueing, requeueing and ending a job notify; a claim or a statement that
+changes no state does not. Negative answers are exact: Postgres delivers
+notifications in commit order, so if a sentinel sent afterwards is the next one
+heard, nothing was sent before it.
 """
 
 from __future__ import annotations

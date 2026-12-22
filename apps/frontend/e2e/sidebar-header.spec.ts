@@ -51,3 +51,48 @@ test('the sidebar’s icon buttons are one size, and Search shows its shortcut i
     Math.abs(viewBox.y + viewBox.height / 2 - (field.y + field.height / 2)),
   ).toBeLessThanOrEqual(1);
 });
+
+test('the sidebar’s rows share their edges and marks, and a row stays tinted under its buttons', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/agent/conversations?*', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const row of body.conversations) if (row.job.id === 'other') row.job.state = 'cancelled';
+    await route.fulfill({ response, json: body });
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const sidebar = page.locator('#agents-sidebar');
+  const row = sidebar.getByRole('link', { name: /^Other conversation/ });
+  await expect(row).toBeVisible();
+
+  // The stopped ring is 6px and the check 10px; their centers are in one column.
+  const center = async (name: RegExp) => {
+    const box = (await sidebar.getByRole('img', { name }).locator('svg').boundingBox())!;
+    return box.x + box.width / 2;
+  };
+  expect(await center(/^Stopped/)).toBe(await center(/^Done/));
+
+  const wrapper = row.locator('..');
+  await row.hover({ position: { x: 40, y: 10 } });
+  const tint = await wrapper.evaluate((element) => getComputedStyle(element).backgroundColor);
+  expect(tint).not.toBe('rgba(0, 0, 0, 0)');
+  const pin = wrapper.getByRole('button', { name: 'Pin task', exact: true });
+  await pin.hover();
+  await expect(wrapper).toHaveCSS('background-color', tint);
+  // The button's own hover still shows on the tinted row.
+  await expect(pin).not.toHaveCSS('background-color', tint);
+
+  // The search row is as wide as New task above it.
+  await sidebar.getByRole('button', { name: 'Search and filter tasks', exact: true }).click();
+  const field = sidebar.getByRole('textbox', { name: 'Search tasks' }).locator('..');
+  const newTask = (await sidebar
+    .getByRole('link', { name: 'New task', exact: true })
+    .boundingBox())!;
+  const view = (await sidebar
+    .getByRole('button', { name: 'View options', exact: true })
+    .boundingBox())!;
+  expect((await field.boundingBox())!.x).toBe(newTask.x);
+  expect(view.x + view.width).toBe(newTask.x + newTask.width);
+});

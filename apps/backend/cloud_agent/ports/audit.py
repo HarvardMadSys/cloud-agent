@@ -24,7 +24,6 @@ class AuditRepository(Protocol):
         target_user_id: str | None = None,
         details: dict[str, Any] | None = None,
         success: bool = True,
-        reason: str | None = None,
     ) -> int | None:
         """Append one row to this service's admin audit trail.
 
@@ -39,7 +38,6 @@ class AuditRepository(Protocol):
             target_user_id: The user acted upon, where there is one.
             details: Structured context. Never a credential.
             success: Whether the action succeeded.
-            reason: Why, in the administrator's words, when they gave one.
 
         Returns:
             The new row's id, or ``None`` when it could not be written.

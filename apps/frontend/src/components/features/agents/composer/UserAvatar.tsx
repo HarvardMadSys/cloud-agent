@@ -13,7 +13,8 @@ export function UserAvatar({ view }: { view: WorkInsights | null }) {
   const companionDataUrl = loading ? undefined : view?.avatar?.data_url;
 
   return (
-    <div className="h-12 w-12 shrink-0 overflow-hidden rounded-[14px] bg-surface-hover">
+    // A companion is a light disc, so its tile is light in the dark theme too.
+    <div className="h-12 w-12 shrink-0 overflow-hidden rounded-[14px] bg-surface-hover dark:bg-gray-100">
       <AvatarImage imageDataUrl={imageDataUrl} companionDataUrl={companionDataUrl} />
     </div>
   );

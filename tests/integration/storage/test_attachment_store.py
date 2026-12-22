@@ -63,12 +63,7 @@ async def test_the_staging_quota_counts_bytes_not_only_files(job_store, monkeypa
 
 
 async def test_attached_uploads_still_count_toward_what_an_owner_may_keep(job_store, monkeypatch):
-    """Staging, then attaching, then staging again must not grow storage without end.
-
-    The staging quota only sees unclaimed rows, and attached bytes stay until
-    the conversation is deleted, so a loop of upload-and-submit (cancelling
-    each task straight away costs nothing) was otherwise unbounded.
-    """
+    """Staging, then attaching, then staging again must not grow storage without end."""
     monkeypatch.setattr(attachment_repository, "attachment_max_user_bytes", lambda: 10)
     kept = await stage(job_store, "first.bin", content=b"x" * 6)
     await _create_job(job_store, attachments=await manifest(job_store, kept))
@@ -150,12 +145,7 @@ async def attach(pool, store, job, *uploads):
 
 
 async def test_a_file_attached_again_replaces_the_earlier_one_in_the_sandbox(job_pool, job_store):
-    """An edited ``report.csv`` sent again: the host gets one file, the newer one.
-
-    The host rebuilds ``/uploads`` from exactly the worker listing and refuses
-    an archive that names a path twice, so listing both failed that turn's
-    import, and every later turn on a fresh container failed the same way.
-    """
+    """An edited ``report.csv`` sent again: the host gets one file, the newer one."""
     first = await stage(job_store, "report.csv", content=b"v1")
     job = await _create_job(job_store, attachments=await manifest(job_store, first))
     second = await stage(job_store, "report.csv", content=b"v2")
@@ -194,11 +184,7 @@ async def test_the_turn_that_attached_a_file_last_wins_not_the_newest_upload(job
 async def test_a_later_turn_cannot_turn_a_file_into_a_folder_or_back(
     job_store, job_pool, earlier, later
 ):
-    """A retained sandbox cannot swap one for the other, so the turn is refused.
-
-    Refused by the claim, inside the transaction that would create the turn:
-    no turn is written, and the upload stays staged for the owner to rename.
-    """
+    """A retained sandbox cannot swap one for the other, so the turn is refused."""
     first = await stage(job_store, earlier)
     job = await _create_job(job_store, attachments=await manifest(job_store, first))
     second = await stage(job_store, later)
@@ -219,12 +205,7 @@ async def test_a_later_turn_cannot_turn_a_file_into_a_folder_or_back(
 async def test_a_conversation_cannot_attach_more_than_the_host_will_import(
     job_store, job_pool, monkeypatch
 ):
-    """Each turn fits its own limit; the conversation's sum is bounded as well.
-
-    The host imports every turn's files as one archive and refuses one over
-    its limit, which failed that turn and every later one on a fresh
-    container. A file attached again counts once, as it is imported once.
-    """
+    """Each turn fits its own limit; the conversation's sum is bounded as well."""
     monkeypatch.setattr(models, "MAX_THREAD_ATTACHMENT_BYTES", 10)
     first = await stage(job_store, "a.bin", content=b"x" * 6)
     job = await _create_job(job_store, attachments=await manifest(job_store, first))
@@ -262,13 +243,7 @@ async def test_a_conversation_holds_a_bounded_number_of_files(job_pool, job_stor
 
 
 async def test_deleting_the_conversation_takes_its_uploads_with_it(job_store, job_pool):
-    """The owner delete is a *soft* one, so the cascade alone is not enough.
-
-    ``delete_sessions`` deliberately keeps the job, residency and sandbox
-    ledgers, which means the foreign key's cascade never fires. Without an
-    explicit delete the bytes would outlive the conversation forever, so that
-    is what this asserts.
-    """
+    """The owner delete is a *soft* one, so the cascade alone is not enough."""
     staged = await stage(job_store)
     job = await _create_job(
         job_store,
@@ -416,11 +391,7 @@ async def test_a_current_runner_without_uploads_gets_an_empty_manifest(job_store
 
 
 async def test_a_finished_runner_cannot_read_later_conversation_uploads(job_store, job_pool):
-    """A former turn's signed token must not expose uploads to later turns.
-
-    The first turn succeeds in its sandbox on ``runner-a``, and the same host
-    runs the follow-up that attaches ``later.txt``: only the token is old.
-    """
+    """A former turn's signed token must not expose uploads to later turns."""
     job, _group = await settled_stopped_group(job_pool, job_store)
     async with job_pool.acquire() as conn:
         first = await conn.fetchrow(

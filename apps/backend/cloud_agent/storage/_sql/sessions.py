@@ -1,9 +1,4 @@
-"""Session paging, and the cursors that address it.
-
-Lifted verbatim from the single storage class this package replaced. The
-text is what it was; only the module that owns it changed, so a statement
-that reads these can import them without importing everything else.
-"""
+"""Session paging, and the cursors that address it."""
 
 from __future__ import annotations
 

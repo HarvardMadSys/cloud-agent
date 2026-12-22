@@ -82,20 +82,14 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
         goal_envelope: GoalReportEnvelope | None = None,
     ) -> bool:
         async with self._pool.acquire() as conn, conn.transaction():
-            # Lock the attempt before its job, matching release_claim and the
-            # reaper. Without an explicit first lock, the job UPDATE below and
-            # a concurrent abort can each hold the row the other needs.
+            # Attempt, conversation, jobs: the terminal sweep below can pause this
+            # conversation's goal. Without the explicit first lock, a concurrent abort and the
+            # job UPDATE can each hold the row the other needs.
             if not await self._lock_live_attempt(conn, attempt_id, lease_generation):
                 return False
-            # Then the conversation, before any job row: the terminal sweep below
-            # can pause this conversation's goal, and that write has to be taken
-            # on the way *down* the order rather than reached for at the end.
             await lock_conversation_by_job(conn, job_id=job_id)
-            # A success carries its native turn ordinal. The runner settles the
-            # shared workspace before it reports success and settlement assigns
-            # the ordinal; the schema refuses a succeeded row without one, and
-            # nothing here guesses it on the caller's behalf — a success that
-            # skipped settlement is a protocol violation and fails loudly.
+            # A success without the native turn ordinal settlement assigns is a protocol
+            # violation: the schema refuses it, and it fails loudly.
             try:
                 updated = await self._transition_job(
                     conn,
@@ -116,9 +110,7 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
             if updated is None:
                 return False
             if goal_envelope is not None:
-                # The report and the outcome are one commit. Written here rather
-                # than after the transition because a terminal turn whose report
-                # landed later would be a turn the decision judged blind.
+                # One commit, or the goal decision would judge the turn without its report.
                 await conn.execute(
                     """
                     UPDATE agent_jobs
@@ -133,94 +125,61 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
                     goal_envelope.outcome,
                     goal_envelope.reason,
                     goal_envelope.detail,
-                    # Serialized here rather than handed over as a list: this
-                    # pool has no JSONB codec registered, so the driver wants
-                    # the text a JSON column is written from.
+                    # No JSONB codec is registered on this pool.
                     json.dumps(goal_envelope.evidence)
                     if goal_envelope.evidence is not None
                     else None,
                     goal_envelope.source_digest,
                 )
             if to_state in TERMINAL_STATES:
-                # A turn that ends while its attempt was still recreating the
-                # group admitted nothing. Hand the group back to its checkpoint
-                # first, so the backstop below does not read the missing
-                # container as lost context. A turn failed before its host
-                # reserved the group -- the hand-over refused it, or the host
-                # could not start it -- read no checkpoint and spends none of
-                # the group's attempts.
-                if (
-                    await release_restore(
-                        conn, attempt_id, detail or "turn ended during sandbox restore"
-                    )
-                    == "lost"
-                    and updated["thread_id"] is not None
-                ):
+                # A turn that ends while its attempt was recreating the group admitted
+                # nothing: hand the group back to its checkpoint first, so the backstop below
+                # does not read the missing container as lost context.
+                thread_id = updated["thread_id"]
+                restored = await release_restore(
+                    conn, attempt_id, detail or "turn ended during sandbox restore"
+                )
+                if restored == "lost":
                     await fail_unrunnable_follow_ups(
                         conn,
-                        thread_id=updated["thread_id"],
+                        thread_id=thread_id,
                         detail="not run because the sandbox could not be restored",
                     )
-                sandbox_transition = None
-                # Close any retained-sandbox turn boundary in the same
-                # transaction as the job outcome.  A successful turn has
-                # already persisted ``last_settled_job_id`` and only clears
-                # its admission receipt.  Finishing before that boundary is
-                # either an admitted/ambiguous turn (LOST) or a pre-admission
-                # failure (STOPPING, safe to contain without replaying stdin).
-                #
-                # This is also the crash backstop for the runner's finally:
-                # a terminal job must never leave ``active_attempt_id`` stuck
-                # on an attempt the reaper will no longer visit.
-                if updated["thread_id"] is not None:
-                    sandbox_transition = await conn.fetchrow(
-                        TRANSITION_MEMBERS_SQL,
-                        job_id,
-                        attempt_id,
-                        updated["thread_id"],
-                        detail,
+                # Close the retained-sandbox turn boundary in the job outcome's transaction.
+                # Finishing before settlement is either an admitted, ambiguous turn (LOST) or
+                # a pre-admission failure (STOPPING). Also the crash backstop: the reaper no
+                # longer visits a terminal job's ``active_attempt_id``.
+                member = await conn.fetchrow(
+                    TRANSITION_MEMBERS_SQL, job_id, attempt_id, thread_id, detail
+                )
+                context_lost = member is not None and member["context_status"] == "lost"
+                if member is not None:
+                    await conn.execute(
+                        TRANSITION_GROUP_SQL,
+                        member["sandbox_id"],
+                        bool(member["settled"]),
+                        context_lost,
+                        thread_id,
                     )
-                    if sandbox_transition is not None:
-                        await conn.execute(
-                            TRANSITION_GROUP_SQL,
-                            sandbox_transition["sandbox_id"],
-                            bool(sandbox_transition["settled"]),
-                            sandbox_transition["context_status"] == "lost",
-                            updated["thread_id"],
-                        )
-                    if (
-                        sandbox_transition is not None
-                        and sandbox_transition["context_status"] == "lost"
-                    ):
-                        await conn.execute(
-                            "UPDATE agent_attempts SET context_status = 'lost' WHERE id = $1",
-                            attempt_id,
-                        )
-                        await fail_unrunnable_follow_ups(
-                            conn,
-                            thread_id=updated["thread_id"],
-                        )
+                if context_lost:
+                    await conn.execute(
+                        "UPDATE agent_attempts SET context_status = 'lost' WHERE id = $1",
+                        attempt_id,
+                    )
+                    await fail_unrunnable_follow_ups(conn, thread_id=thread_id)
                 finished = await conn.fetchrow(
                     "UPDATE agent_attempts SET status = 'finished', finished_at = NOW() "
                     "WHERE id = $1 AND status = 'running' RETURNING host_id",
                     attempt_id,
                 )
-                # Only when this call is the one that closed the attempt. The
-                # job-level fence above already makes a second terminal
-                # transition impossible, but the slot must not depend on that
-                # being true two layers away.
+                # Only the call that closed the attempt gives its slot back.
                 if finished is not None:
                     await release_host_slot(conn, finished["host_id"])
                 await conn.execute(
                     "UPDATE agent_jobs SET terminal_resume_pending = FALSE WHERE id = $1",
                     job_id,
                 )
-                # Native-session continuity is ready at settlement, so the
-                # next message in this shared workspace need not wait.
-                if not (
-                    sandbox_transition is not None
-                    and sandbox_transition["context_status"] == "lost"
-                ):
+                if not context_lost:
                     await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
                 await arm_finish_wakeup(conn, updated, job_id=job_id)
         return True
@@ -267,9 +226,8 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
     @override
     async def request_cancel(self, *, job_id: str, user_id: str | None = None) -> str | None:
         async with self._pool.acquire() as conn, conn.transaction():
-            # Conversation first: cancelling a queued automatic round pauses its
-            # goal, and that write lands on ``agent_threads`` — which the pause
-            # and follow-up paths hold while reaching for this very job row.
+            # Conversation first: cancelling a queued automatic round pauses its goal, which
+            # writes ``agent_threads``.
             await lock_conversation_by_job(conn, job_id=job_id)
             row = await conn.fetchrow(
                 "SELECT state, thread_id FROM agent_jobs WHERE id = $1 "
@@ -281,11 +239,8 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
                 return None
             state = row["state"]
             if state in (QUEUED, RUNNING):
-                # Stop means the owner's waiting messages wait too: the turn
-                # after this one is theirs to start, not the queue's. Written in
-                # this transaction, under the conversation's lock taken above,
-                # so no settlement can slip the next message in between the
-                # cancel and the pause.
+                # The owner's waiting messages wait too: the turn after this one is theirs to
+                # start, not the queue's.
                 await conn.execute(PAUSE_QUEUE_SQL, [row["thread_id"]], QUEUE_PAUSED_STOPPED)
             if state == QUEUED:
                 await conn.execute(
@@ -293,11 +248,7 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
                     "terminal_resume_pending = TRUE, updated_at = NOW() WHERE id = $1",
                     job_id,
                 )
-                # A queued automatic round that has just been cancelled is a
-                # goal that can no longer continue itself. Cancel the round and
-                # the goal stops in the same transaction: there is no window in
-                # which a cancelled round leaves an active goal with nothing to
-                # run it.
+                # An automatic round's goal stops in the same transaction.
                 await goal_after_terminal(
                     conn,
                     job_id=job_id,
@@ -308,11 +259,7 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
                 await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
                 return CANCELLED
             if state == RUNNING:
-                # Deliberately no goal write here: this only asks the running
-                # turn to stop, and it stops by reaching a terminal state
-                # through ``transition``, which is where every other outcome is
-                # decided. Pausing now would race the decision that is about to
-                # be made about this same turn.
+                # No goal write: ``transition`` decides when the turn reaches a terminal state.
                 await conn.execute(
                     "UPDATE agent_jobs SET cancel_requested = TRUE, updated_at = NOW() "
                     "WHERE id = $1",

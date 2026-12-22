@@ -8,6 +8,8 @@ export interface SidebarPreferences {
   addedProjects: string[];
   tasks: Record<string, string[]>;
   expanded: Record<string, boolean>;
+  /** The tasks whose forks are folded away; every other task's show. */
+  foldedForks: string[];
 }
 export const DEFAULT_PREFERENCES: SidebarPreferences = {
   group: 'project',
@@ -17,6 +19,7 @@ export const DEFAULT_PREFERENCES: SidebarPreferences = {
   addedProjects: [],
   tasks: {},
   expanded: {},
+  foldedForks: [],
 };
 export const sidebarPreferencesKey = (userId: string) =>
   `agents.sidebar.navigation.${encodeURIComponent(userId)}`;
@@ -39,6 +42,7 @@ export function readSidebarPreferences(userId: string): SidebarPreferences {
       expanded: Object.fromEntries(
         Object.entries(value.expanded ?? {}).filter(([, v]) => typeof v === 'boolean'),
       ) as Record<string, boolean>,
+      foldedForks: strings(value.foldedForks),
     };
   } catch {
     return DEFAULT_PREFERENCES;

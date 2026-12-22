@@ -95,6 +95,36 @@ deployment has a status page, and marks the area the page is in. An item's
 `aria-current` is `page` on the page it opens and `true` elsewhere in that area
 (`AccountMenu.tsx`).
 
+### Forks in the list
+
+A Fork or an Edit & rewind stands under the conversation it was copied from,
+one step further in for each level, while both are in the same list: a
+project's, or the one flat list. Pinned conversations, search results and the
+**Archived** page stay flat. A copy whose source is not in the list (archived,
+deleted, pinned or not loaded yet) is a row of its own with the Fork mark
+before its title, and moves under its source when that loads. A nested row has
+no mark; its accessible name says which conversation it is a fork of
+(`sidebarTree.ts`).
+
+Siblings keep the list's order. A family stands where its newest activity puts
+it, so work in a fork lifts the whole family. In manual order it stands where
+its parent was put, moves as one, and a fork moves only among its siblings. A
+drop on any row of a family goes beside that family.
+
+A row with forks has a chevron after its title that folds them. Families are
+open until folded, and the choice is kept with the rest of the sidebar's
+layout. Opening a conversation unfolds the families it is in, once: folded
+again while it stays open, they stay so. While folded, the
+row's status mark shows a hidden fork that waits for an answer, runs or is
+queued, and its unread dot also stands for a hidden fork with a result to read,
+one that failed or waits for a sign-in among them. The label says both and adds
+the row's own state. A project's first 15
+rows, and each 15 that **Show more** adds, are the rows drawn: a nested fork
+counts as one and a folded one as none. The chevron keeps one place, clear of
+the buttons that show on hover. In a list narrower than 240px a row with forks
+shows only More on hover and leaves its time to the status's label
+(`ForkChevron.tsx`).
+
 ### Deleting a conversation
 
 A row's actions are Pin (or Unpin), Archive and More, whose menu holds the
@@ -102,7 +132,8 @@ same two and permanent deletion. With a mouse, the three buttons appear on
 hover or focus over the row's time and unread dot, which keep their places
 hidden, so the title keeps its width and fades out where it runs under them.
 Pin and Archive are for the pointer only and are not tab stops: the keyboard
-reaches both through More, so a row stays two tab stops. On a touch screen and
+reaches both through More, so a row stays two tab stops, or three with a
+chevron for its forks. On a touch screen and
 in the narrow drawer (below 768px) there is room for one button: More always
 shows, touch-sized, beside the title, and a long press on the row opens its
 menu. Permanent deletion is never a
@@ -171,10 +202,12 @@ browser; the settings page brings them back.
 ### Conversations API
 
 `GET /v1/agent/conversations` returns `conversations` and `next_cursor`. Each
-row carries the latest `job`, the canonical `title`, `archived` and
-`last_activity_at`. The `job`'s `title_source` is `inherited` while the title is
-the one a Fork copied, with `(fork)` added; the sidebar then marks the row Fork
-before its title, which a narrow row cuts short.
+row carries the latest `job`, the canonical `title`, `archived`,
+`last_activity_at` and `forked_from_thread_id`, the conversation it was copied
+from while the owner still has that one, archived or not. The `job`'s
+`title_source` is `inherited` while the title is the one a Fork copied, with
+`(fork)` added. A row with either is a copy, so a renamed one stays marked
+until its source is deleted.
 
 A side chat is not listed. It is the Fork a workspace's **Side chat** or
 **Review** tab makes, with `{"side_chat": true}` as the body of

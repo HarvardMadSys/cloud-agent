@@ -1,12 +1,4 @@
-"""Account parity against real Postgres: identities, deletion, browsers, codes, policy.
-
-Each case here is one only a real database settles: the migration carrying
-existing accounts over and refusing a lossy downgrade, the shared access view
-failing closed when a row is missing, identifier uniqueness under a race, a
-browser's account limit and membership under its row lock, a phone code's
-single use and attempt count, a deletion that opens the termination record and
-leaves no session behind, and first-run setup succeeding exactly once.
-"""
+"""Account parity against real Postgres: identities, deletion, browsers, codes, policy."""
 
 from __future__ import annotations
 
@@ -74,9 +66,6 @@ async def _hash(storage: Storage, account_id: str) -> str:
     return stored
 
 
-# ── One access rule, fail closed ─────────────────────────────────────────
-
-
 async def test_an_account_missing_its_rows_has_no_access_in_every_gate(storage, pool):
     account_id = await make_account(storage, "gate@example.edu", admission="approved")
     gate = local_access_ended("$1")
@@ -127,9 +116,6 @@ async def test_a_phone_account_opens_sessions_only_with_its_own_number(storage):
     assert (await _session(storage, _ULID_A, phone="+8613800138001"))[2] is None
     assert (await _session(storage, _ULID_A, password_hash="$argon2id$guess"))[2] is None
     assert (await _session(storage, _ULID_A, phone="+8613800138000"))[2] is not None
-
-
-# ── Binding identifiers ──────────────────────────────────────────────────
 
 
 async def test_two_accounts_racing_for_one_number_bind_it_once(storage):
@@ -255,7 +241,7 @@ async def test_a_binding_link_replaces_the_email_once_and_spends_old_reset_links
         )
         is None
     )
-    assert await storage.local_accounts.password_login("old@example.edu") is None
+    assert await storage.local_accounts.find_login("email", "old@example.edu") is None
 
 
 async def test_a_binding_link_for_a_taken_address_changes_nothing_and_stays_usable(storage):
@@ -272,9 +258,6 @@ async def test_a_binding_link_for_a_taken_address_changes_nothing_and_stays_usab
         account_id=other, actor_id="admin-token", actor_account_id=None, admin_ip="test"
     )
     assert await storage.local_accounts.bind_email(token_hash=token_hash) is not None
-
-
-# ── Changing the password ────────────────────────────────────────────────
 
 
 async def test_a_password_change_keeps_this_session_and_ends_every_other(storage, pool):
@@ -343,9 +326,6 @@ async def test_a_losing_rehash_reports_that_it_lost(storage):
     )
     assert sorted(outcomes) == [False, True]
     assert await _hash(storage, account_id) == (first if outcomes[0] else second)
-
-
-# ── Deletion, resumption and erasure ─────────────────────────────────────
 
 
 async def test_deleting_ends_sessions_browsers_and_links_and_opens_the_termination(storage, pool):
@@ -450,9 +430,6 @@ async def test_erasing_waits_while_a_turn_of_the_account_is_still_queued(storage
     assert busy.value.code == "erase_blocked"
 
 
-# ── Browsers ─────────────────────────────────────────────────────────────
-
-
 async def _browser_with(storage: Storage, count: int) -> tuple[str, list[str]]:
     token = tokens.new_browser_token()
     await storage.local_accounts.create_browser(
@@ -539,9 +516,6 @@ async def test_signing_a_browser_out_of_everything_ends_every_session(storage, p
     assert (len(browser.accounts), live) == (len(members), 0)
 
 
-# ── Phone codes ──────────────────────────────────────────────────────────
-
-
 async def _reserve(storage: Storage, *, purpose="login", account=None, code="123456", cool=60):
     phone = "+8613800138000"
     challenge = tokens.new_session_id()
@@ -610,9 +584,6 @@ async def test_a_new_code_replaces_the_open_one(storage):
     await storage.local_accounts.activate_phone_code(new)
     assert not await _consume(storage, "111111")
     assert await _consume(storage, "222222")
-
-
-# ── Sign-in events, domains and setup ────────────────────────────────────
 
 
 async def test_sign_in_events_are_recorded_and_purged_by_account_or_age(storage, pool):
@@ -923,9 +894,6 @@ async def test_the_database_refuses_an_identity_no_flow_may_write(storage, pool,
             )
 
 
-# ── Erasing the account's Agent data ─────────────────────────────────────
-
-
 async def _finished_owner(storage: Storage, pool, email: str) -> tuple[str, str]:
     """An approved account with one finished turn in a temporary chat."""
     account_id = await make_account(storage, email, admission="approved")
@@ -1071,9 +1039,6 @@ async def test_erasing_never_touches_another_owners_row(storage, pool):
         assert await conn.fetchval("SELECT count(*) FROM agent_jobs WHERE user_id = $1", owner)
 
 
-# ── Administrator addresses, language, sorting ───────────────────────────
-
-
 async def test_a_listed_address_is_approved_and_made_an_administrator_once(storage, pool):
     account_id = await make_account(storage, "lead@example.edu")
     unverified = await make_account(storage, "unproven@example.edu", verified=False)
@@ -1132,9 +1097,6 @@ async def test_accounts_sort_by_their_last_sign_in(storage):
         admission_status=None, limit=10, offset=0, sort="last_login"
     )
     assert [record.id for record in records] == [first, second, never]
-
-
-# ── Administrator mail ───────────────────────────────────────────────────
 
 
 class _Mailer:

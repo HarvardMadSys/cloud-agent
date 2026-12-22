@@ -1,13 +1,11 @@
-"""Explicit Postgres projections for cross-user admin observation reads.
+"""Postgres projections for cross-user admin observation reads.
 
-The default paths never fetch prompts, arbitrary event payloads or raw errors.
-Content access is deliberately a separate, single-event operation. All SQL
-identifiers are source constants; user selectors are bound parameters.
+No default path fetches a prompt, an arbitrary event payload or a raw error; content access
+is a separate, single-event operation.
 """
 
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.domain.cursors import cursor_scope, encode_cursor
@@ -18,10 +16,10 @@ from cloud_agent.schemas import AttemptResources, ProcessObservation, ToolCallRe
 from cloud_agent.schemas.admin_observability import AdminRun, AdminRunList, RunCursor, RunFilters
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.server_names import server_name_sql
+from cloud_agent.storage.repositories.admin._common import filter_values, read_view
 from cloud_agent_shared.turn_resources import summarize_run_resources
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
     from datetime import datetime
 
     import asyncpg
@@ -56,17 +54,12 @@ _RUN_COLUMNS = f"""
      WHERE a.job_id = j.id) AS resource_summary_attempts
 """
 
-# The derived, non-scalar keys of ``AttemptResources``. ``turn_summary`` is a
-# real JSONB column but not a scalar one: emitting it from the generated list
-# would hand the model a JSON document where it expects the reducer's derived
-# projection (state rewritten to ``interrupted``, per-metric envelope). The
-# child collections are fetched separately anyway, because one row per call or
-# process does not belong in a single flat SELECT.
+# ``AttemptResources`` keys no plain column supplies: child rows, and the reducer's
+# projection of ``turn_summary``.
 _RESOURCE_DERIVED_FIELDS = frozenset({"tool_calls", "processes", "turn_summary"})
 
-# Share exactly the spellings understood by the accounting implementation.
-# Values must also be numbers, so an arbitrary object hidden under a familiar
-# usage key cannot reach the application on a default metadata request.
+# Exactly the spellings the accounting understands, and numbers only, so an arbitrary object
+# under a familiar usage key cannot reach the application.
 _USAGE_KEYS_SQL = ", ".join(f"'{key}'" for group in TOKEN_KEY_GROUPS for key in group)
 _RESOURCE_FIELDS = tuple(
     key for key in AttemptResources.model_fields if key not in _RESOURCE_DERIVED_FIELDS
@@ -79,10 +72,7 @@ _RESOURCE_COLUMNS = ", ".join(
             else f"r.{key}"
             for key in _RESOURCE_FIELDS
         ),
-        # Explicit, not generated: the stored snapshot is projected as JSONB
-        # and handed to the shared reducer, which is the only thing allowed to
-        # decide what a reader sees. Selecting it as a plain column would leak
-        # the stored ``collecting`` state into a terminal attempt's response.
+        # The stored snapshot, which only the shared reducer may turn into a response.
         "r.turn_summary AS turn_summary",
     ]
 )
@@ -99,25 +89,15 @@ _MAX_PROCESSES = 2048
 
 
 def _fold_run_resource_summary(row: dict[str, Any]) -> dict[str, Any]:
-    """Turn one run row's per-attempt snapshots into its compact summary.
+    """Fold one run row's per-attempt snapshots through the shared reducer.
 
-    The list query returns the raw snapshots of the current page's attempts;
-    the fold itself belongs to the shared reducer, so the list and the detail
-    view cannot disagree about what a run's CPU or memory peak is. A run with
-    no measured attempt keeps ``None`` — "not measured here" is not zero.
+    A run with no measured attempt keeps ``None``: "not measured here" is not zero.
     """
     attempts = load_json(row.pop("resource_summary_attempts", None)) or []
-    summaries = [
-        item.get("summary") if isinstance(item, dict) else None
-        for item in attempts
-        if isinstance(item, dict)
-    ]
-    terminal = [bool(item.get("terminal")) if isinstance(item, dict) else True for item in attempts]
-    received = [item.get("received_at") if isinstance(item, dict) else None for item in attempts]
     row["resource_summary"] = summarize_run_resources(
-        summaries,
-        terminal_by_attempt=terminal or None,
-        received_at_by_attempt=received or None,
+        [item["summary"] for item in attempts],
+        terminal_by_attempt=[bool(item["terminal"]) for item in attempts] or None,
+        received_at_by_attempt=[item["received_at"] for item in attempts] or None,
     )
     return row
 
@@ -129,15 +109,6 @@ class PostgresAdminRunQueries(AdminRunQueries):
         """Use the Agent database's existing connection pool."""
         self._pool = pool
 
-    @asynccontextmanager
-    async def _read(self) -> AsyncIterator[asyncpg.Connection]:
-        async with (
-            self._pool.acquire() as conn,
-            conn.transaction(isolation="repeatable_read", readonly=True),
-        ):
-            await conn.execute("SET LOCAL statement_timeout = '5s'")
-            yield conn
-
     @override
     async def list_runs(
         self,
@@ -148,8 +119,7 @@ class PostgresAdminRunQueries(AdminRunQueries):
         cursor: RunCursor | None,
         limit: int,
     ) -> AdminRunList:
-        # Read a page of turns across owners, with a creation-time tie breaker.
-        async with self._read() as conn:
+        async with read_view(self._pool) as conn:
             rows = await conn.fetch(
                 f"""
                 SELECT {_RUN_COLUMNS}
@@ -169,12 +139,7 @@ class PostgresAdminRunQueries(AdminRunQueries):
                 """,
                 since,
                 until,
-                filters.user_id,
-                filters.repo,
-                filters.state,
-                filters.runtime,
-                filters.model,
-                filters.host,
+                *filter_values(filters),
                 cursor.created_at if cursor else None,
                 cursor.job_id if cursor else None,
                 limit + 1,
@@ -199,7 +164,7 @@ class PostgresAdminRunQueries(AdminRunQueries):
     @override
     async def get_run(self, job_id: str) -> dict[str, Any] | None:
         reasons, patterns = zip(*FAILURE_PATTERNS, strict=True)
-        async with self._read() as conn:
+        async with read_view(self._pool) as conn:
             row = await conn.fetchrow(
                 f"""SELECT {_RUN_COLUMNS},
                     (SELECT m.sandbox_id FROM agent_thread_sandbox_memberships m
@@ -228,7 +193,7 @@ class PostgresAdminRunQueries(AdminRunQueries):
 
     @override
     async def attempts(self, job_id: str) -> list[dict[str, Any]]:
-        async with self._read() as conn:
+        async with read_view(self._pool) as conn:
             rows = await conn.fetch(
                 f"""
                 SELECT a.id AS attempt_id, a.attempt_no, LEFT(a.host_id, 256) AS host,
@@ -244,7 +209,7 @@ class PostgresAdminRunQueries(AdminRunQueries):
 
     @override
     async def usage_inputs(self, job_id: str) -> dict[str, Any]:
-        async with self._read() as conn:
+        async with read_view(self._pool) as conn:
             attempts = await conn.fetch(
                 "SELECT id AS attempt_id, job_id, started_at FROM agent_attempts WHERE job_id = $1",
                 job_id,
@@ -297,7 +262,7 @@ class PostgresAdminRunQueries(AdminRunQueries):
 
     @override
     async def resources(self, job_id: str, attempt_id: int) -> dict[str, Any] | None:
-        async with self._read() as conn:
+        async with read_view(self._pool) as conn:
             row = await conn.fetchrow(
                 f"""
                 SELECT a.id AS attempt_id, a.attempt_no, a.started_at, a.finished_at,

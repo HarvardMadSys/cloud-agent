@@ -1,9 +1,4 @@
-"""Postgres implementation of the admin audit trail port.
-
-The row itself is written by
-:func:`cloud_agent.storage._sql.admin_audit.insert_audit_row`, the same
-statement the repositories that record inside their own transactions use.
-"""
+"""Postgres implementation of the admin audit trail port."""
 
 from __future__ import annotations
 
@@ -35,7 +30,6 @@ class PostgresAuditRepository(AuditRepository):
         target_user_id: str | None = None,
         details: dict[str, Any] | None = None,
         success: bool = True,
-        reason: str | None = None,
     ) -> int | None:
         async with self._pool.acquire() as conn:
             return await insert_audit_row(
@@ -46,5 +40,4 @@ class PostgresAuditRepository(AuditRepository):
                 target_user_id=target_user_id,
                 details=details,
                 success=success,
-                reason=reason,
             )

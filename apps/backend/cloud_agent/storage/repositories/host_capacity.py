@@ -1,9 +1,4 @@
-"""Postgres implementation of the Host capacity observations and their history port.
-
-Lifted verbatim from the single storage class this package replaced. The
-statements, their bound parameters and their transaction ownership are what
-they were; only the class holding them changed.
-"""
+"""Postgres implementation of the Host capacity observations and their history port."""
 
 from __future__ import annotations
 
@@ -27,33 +22,11 @@ async def insert_capacity_history_point(
     capacity_epoch: Any,
     point: CapacityHistoryPointWrite,
 ) -> bool:
-    """Keep one observation for a host, epoch and minute, on a caller's connection.
+    """Keep one observation for a host, epoch and minute; whether it was inserted.
 
-    A function rather than a method because the only writer that matters runs
-    inside somebody else's transaction: the heartbeat that accepted the sample
-    holds a connection and a row lock on the host, and a write that went and
-    took a second connection from the same pool would be one more way for a
-    busy pool to deadlock with itself.
-
-    ``ON CONFLICT DO NOTHING`` against both the primary key and the sample
-    uniqueness constraint, and that is the whole correctness argument: the
-    first observation to reach a minute is the one that is kept. Later ones in
-    the same minute are not averaged, not summed and not allowed to replace it
-    — replicas report independently, and a chart built from whichever of them
-    wrote last would move for reasons that have nothing to do with the machine.
-    The same clause is what makes the write idempotent, so a retried heartbeat
-    and two control planes racing on one host cost nothing but a no-op.
-
-    Args:
-        conn: The connection to write on, inside whatever transaction it holds.
-        host: The host the observation belongs to.
-        capacity_epoch: The generation it was observed under. Passed through
-            from the write that accepted it, never re-derived, so a delayed
-            write cannot stamp an old sample with a new epoch.
-        point: The scalar observation.
-
-    Returns:
-        ``True`` when this call inserted the minute's point.
+    On the caller's connection: the heartbeat that accepted the sample holds the host's row,
+    and ``capacity_epoch`` is the one it wrote. The first observation of a minute stays, so
+    replicas and retries cannot move it.
     """
     inserted = await conn.fetchval(
         """
@@ -93,11 +66,7 @@ class PostgresHostCapacityRepository(HostCapacityRepository):
     @override
     async def prune_capacity_history(self, *, older_than_seconds: float, limit: int = 2000) -> int:
         async with self._pool.acquire() as conn:
-            # The delete is a data-modifying CTE and the count comes from the
-            # outer SELECT. Returning the deleted rows and calling ``fetchval``
-            # would yield the first row — that is, ``1`` for every batch — and
-            # a retention pass that always reports one row looks like it is
-            # keeping up while the table grows without bound.
+            # Counted in the outer SELECT: ``fetchval`` of a RETURNING answers its first row.
             removed = await conn.fetchval(
                 """
                 WITH expired AS (

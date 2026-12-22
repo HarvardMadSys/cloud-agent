@@ -227,7 +227,6 @@ class FakeHostPoolStore(AllCapabilities):
         settings_applied: dict[str, Any] | None = None,
         settings_local: dict[str, Any] | None = None,
         sandbox_archive_settings_applied_revision: int | None = None,
-        sandbox_archive_settings_revision_reported: bool = False,
         runtime_downloads: list[dict[str, Any]] | None = None,
         config_reports: dict[str, str] | None = None,
     ) -> dict[str, Any] | None:
@@ -264,10 +263,7 @@ class FakeHostPoolStore(AllCapabilities):
             row["labels"]["physical_host"] = physical_host
         if capabilities is not None:
             row["capabilities"] = normalize_capabilities(capabilities)
-        if sandbox_archive_settings_revision_reported:
-            row["sandbox_archive_settings_applied_revision"] = (
-                sandbox_archive_settings_applied_revision
-            )
+        row["sandbox_archive_settings_applied_revision"] = sandbox_archive_settings_applied_revision
         if capacity is not None and capacity_sample_age_ms is not None:
             self._apply_capacity(
                 row,
@@ -552,8 +548,6 @@ class FakeHostPoolStore(AllCapabilities):
         attempt_id: int,
         lease_generation: int,
         host: str,
-        runtime_id: str,
-        runtime_version: str | None,
         ttl_seconds: float,
         sandbox_id: str | None = None,
     ) -> dict[str, Any] | None:

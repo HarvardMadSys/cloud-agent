@@ -1,11 +1,8 @@
 """Local sessions, and browsers that hold several signed-in accounts.
 
-Each signed-in account has its own session row, which a password change,
-suspension or deletion revokes exactly as before. A *browser* (HybridInference
-``auth/browser_sessions.py``) is what the cookie names now: the accounts signed
-in on it, each through its own session, and which one is active. Membership
-changes lock the browser row, so a sign-in in one tab and a sign-out in another
-cannot leave the browser's account count or its active account wrong.
+Each signed-in account has its own session row. The cookie names a *browser*: the accounts
+signed in on it, each through its own session, and which one is active. Membership changes
+lock the browser row, so concurrent tabs cannot leave its count or active account wrong.
 """
 
 from __future__ import annotations
@@ -96,8 +93,8 @@ class SessionsMixin(LocalAccountRepository):
                 "SELECT id FROM agent_local_sessions "
                 "WHERE expires_at < NOW() - INTERVAL '1 day' LIMIT 100)"
             )
-        # Outside the share-locked transaction: two sign-ins updating the row
-        # under their share locks would deadlock each other.
+        # Outside the transaction: two sign-ins updating the row under their share locks
+        # would deadlock.
         async with self._pool.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_local_accounts SET last_login_at = NOW() WHERE id = $1", account_id
@@ -113,8 +110,6 @@ class SessionsMixin(LocalAccountRepository):
                 token_hash,
                 reason,
             )
-
-    # ── Browsers ─────────────────────────────────────────────────────────
 
     @override
     async def browser_state(self, token_hash: bytes) -> BrowserState | None:
@@ -176,8 +171,7 @@ class SessionsMixin(LocalAccountRepository):
         ttl_s: float,
     ) -> bool:
         async with self._pool.acquire() as conn, conn.transaction():
-            # The account first, then the browser, then sessions: the order a
-            # deletion takes, so the two cannot deadlock.
+            # The account, the browser, then sessions: the order a deletion takes.
             if not await lock_account_row(conn, account_id, mode="SHARE"):
                 return False
             if not await _lock_browser(conn, browser_id):
@@ -208,8 +202,7 @@ class SessionsMixin(LocalAccountRepository):
                 account_id,
                 session_id,
             )
-            # What the browser can act as just changed, so its cookie does too;
-            # a value planted before this sign-in no longer names it.
+            # A new cookie value, so one planted before this sign-in no longer names it.
             await conn.execute(
                 "UPDATE agent_local_browser_sessions SET active_account_id = $2, token_hash = $3, "
                 "expires_at = GREATEST(expires_at, NOW() + make_interval(secs => $4)) "
@@ -236,9 +229,7 @@ class SessionsMixin(LocalAccountRepository):
             return bool(changed)
 
     @override
-    async def detach_browser_account(
-        self, *, browser_id: str, account_id: str, reason: str = "signed_out"
-    ) -> int | None:
+    async def detach_browser_account(self, *, browser_id: str, account_id: str) -> int | None:
         async with self._pool.acquire() as conn, conn.transaction():
             if not await _lock_browser(conn, browser_id):
                 return None
@@ -251,10 +242,9 @@ class SessionsMixin(LocalAccountRepository):
             if session_id is None:
                 return None
             await conn.execute(
-                "UPDATE agent_local_sessions SET revoked_at = NOW(), revoke_reason = $2 "
+                "UPDATE agent_local_sessions SET revoked_at = NOW(), revoke_reason = 'signed_out' "
                 "WHERE id = $1 AND revoked_at IS NULL",
                 session_id,
-                reason,
             )
             remaining = int(
                 await conn.fetchval(
@@ -293,6 +283,3 @@ class SessionsMixin(LocalAccountRepository):
                 "active_account_id = NULL WHERE id = $1 AND revoked_at IS NULL",
                 browser_id,
             )
-
-
-__all__ = ["SessionsMixin"]

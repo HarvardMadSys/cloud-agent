@@ -14,11 +14,9 @@ async def merge_read_receipts(
 ) -> list[dict[str, Any]]:
     """Merge a bounded import, deriving thread and turn identities from owned jobs.
 
-    Missing, deleted, foreign and unfinished completions are ignored so one
-    obsolete browser receipt cannot prevent migration of the remaining history.
-    The conflict condition is evaluated under the row lock: an old device or
-    a retried request cannot move a newer receipt backwards. No thread or job
-    is updated, so reading never reorders the sidebar or produces activity.
+    Missing, deleted, foreign and unfinished completions are ignored. The
+    conflict condition is evaluated under the row lock, so an old device or a
+    retried request cannot move a newer receipt backwards.
     """
     rows = await conn.fetch(
         """

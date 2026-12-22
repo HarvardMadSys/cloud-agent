@@ -1,13 +1,4 @@
-"""A claim reads the retained sandbox of the turn it hands out, and no other.
-
-Every idle host claims again whenever a turn is queued, requeued or ends, and
-each claim walks the queued turns oldest first until one is runnable here. The
-sandbox a claim returns -- its pull request, its members, whether its host
-can fork it -- takes a dozen correlated reads, and was built for every queued
-turn the walk passed: a backlog of follow-ups held for other hosts made each
-claim, on every host, pay for all of them. The plan check runs the statement
-the claim actually sends, captured on the wire.
-"""
+"""A claim reads the retained sandbox of the turn it hands out, and no other."""
 
 from __future__ import annotations
 

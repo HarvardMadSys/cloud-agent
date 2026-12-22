@@ -299,7 +299,7 @@ def _explicit_file(payload: Mapping[str, Any]) -> str | None:
     always a file.
     """
     fields = _fields(payload)
-    for key in ("file_path", "filePath", "file_path_alt", "notebook_path"):
+    for key in ("file_path", "filePath", "notebook_path"):
         raw = _usable_path(fields.get(key))
         if raw is not None:
             return raw

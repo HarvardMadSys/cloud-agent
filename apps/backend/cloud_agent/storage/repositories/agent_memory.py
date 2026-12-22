@@ -83,11 +83,7 @@ async def _enabled(conn: Any, user_id: str, repo: str | None) -> bool:
 
 
 async def _imports_notes(conn: Any, user_id: str, repo: str | None) -> bool:
-    """Whether the repository takes its sandboxes' notes: on until its owner turns it off.
-
-    No row, or a row whose ``native_import`` is ``NULL``, is a scope whose
-    owner has not chosen. The user scope never takes notes.
-    """
+    """Whether the repository takes its sandboxes' notes: on until its owner turns it off."""
     if repo is None:
         return False
     native_import = await conn.fetchval(
@@ -119,16 +115,14 @@ async def _pending(conn: Any, user_id: str, repo: str) -> list[asyncpg.Record]:
     )
 
 
-async def _make_room(conn: Any, user_id: str, repo: str | None, active: int) -> bool:
-    """Archive one automatic memory when the scope is full: an imported one first.
+async def _make_room(conn: Any, user_id: str, repo: str | None, active: list[Any]) -> None:
+    """Archive one automatic memory when the scope is full, or refuse with ``AgentMemoryFull``.
 
-    Memories the owner wrote or edited are never archived to make room. Of
-    the others, one imported from a sandbox's notes (and approved) goes
-    before any an agent saved, the least recently used first. Imports never
-    make room: they wait for approval, outside the limit.
+    An imported one goes before any an agent saved, the least recently used first; one the
+    owner wrote or edited never does.
     """
-    if active < ACTIVE_LIMIT:
-        return True
+    if len(active) < ACTIVE_LIMIT:
+        return
     archived = await conn.fetchval(
         """
         UPDATE agent_memories
@@ -146,7 +140,8 @@ async def _make_room(conn: Any, user_id: str, repo: str | None, active: int) -> 
         user_id,
         repo,
     )
-    return archived is not None
+    if archived is None:
+        raise AgentMemoryFull("This scope already holds its limit of saved memories.")
 
 
 async def _insert(
@@ -178,12 +173,10 @@ async def _insert(
 
 
 async def _live_task_repo(conn: Any, task: MemoryTask) -> str | None:
-    """The repository of a task whose attempt is still the running one.
+    """The repository, or ``None``, of a task whose attempt is still the running one.
 
-    Checked inside the write's transaction, with the job and attempt rows
-    share-locked, so a task stopped or superseded after its token was accepted
-    cannot write: a stop that commits first is seen here, and one that comes
-    later waits for this write. ``None`` is a chat without a repository.
+    The job and attempt rows are share-locked in the write's own transaction, so a task
+    stopped or superseded after its token was accepted cannot write.
     """
     row = await conn.fetchrow(
         f"""
@@ -247,10 +240,9 @@ async def _archive(conn: Any, memory_id: str, *, superseded_by: str | None) -> a
 async def _leased_job(
     conn: Any, user_id: str, job_id: str, attempt_id: int, lease_generation: int
 ) -> asyncpg.Record | None:
-    """The job's repository, agent and whether it was stopped, while the attempt holds its live lease.
+    """The job's repository, agent and whether it was stopped, while its attempt's lease lives.
 
-    The attempt and the job share-locked, as :func:`_live_task_repo` does: a
-    supersession, finish or stop waits for the import or is seen here.
+    Share-locked, as :func:`_live_task_repo` does.
     """
     return await conn.fetchrow(
         f"""
@@ -279,9 +271,8 @@ async def _import_records(
 ) -> dict[str, str | None]:
     """Which of these texts the repository imported before, each with the memory it became.
 
-    Marks each as sent now. Trimming keeps the records the repository's
-    sandboxes sent most recently, so what the owner did to such a memory
-    stands however long a chat keeps sending its note.
+    Marks each as sent now, so trimming keeps what the owner decided about a note a chat
+    still sends.
     """
     rows = await conn.fetch(
         """
@@ -319,10 +310,7 @@ async def _previous_native(
 
 
 async def _approved_earlier_version(conn: Any, user_id: str, memory_id: str) -> str | None:
-    """The active imported memory an earlier import of the same note became, if any.
-
-    Approving a note's new version archives the version the owner approved before.
-    """
+    """The active imported memory an earlier import of the same note became, if any."""
     return await conn.fetchval(
         """
         SELECT m.id
@@ -384,13 +372,9 @@ async def _import_native(
 ) -> dict[str, int]:
     """Hold each memory not imported before for its owner's approval; the counts by outcome.
 
-    An imported memory waits, ``pending``, until the repository's owner
-    approves it, and no task sees it before then: anything that runs as the
-    member can write a note. A text that is already an active or pending
-    memory gains this turn as a source instead. A note's new version takes
-    the place of its earlier import while that still waits, unless another of
-    this turn's notes still stands for it; an approved earlier version stays
-    until the owner approves the new one. Past ``PENDING_LIMIT`` waiting
+    No task sees an imported memory before then: anything that runs as the member can write
+    a note. A text that is already a memory gains this turn as a source. A note's new version
+    replaces its earlier import while that still waits. Past ``PENDING_LIMIT`` waiting
     memories, a note waits, unrecorded, for a later turn.
     """
     counts = dict.fromkeys(("imported", "replaced", "linked", "known", "full"), 0)
@@ -398,16 +382,15 @@ async def _import_native(
     known = await _import_records(conn, user_id, repo, digests)
     # The memories this turn's notes stand for: none gives way to another.
     keep = {memory_id for memory_id in known.values() if memory_id is not None}
-    pending = await _pending(conn, user_id, repo)
-    scope = [*await _active(conn, user_id, repo), *pending]
     for memory, digest in zip(memories, digests, strict=True):
         if digest in known:
             counts["known"] += 1
             continue
+        pending = await _pending(conn, user_id, repo)
+        scope = [*await _active(conn, user_id, repo), *pending]
         key = memory_key(memory.content)
         previous = await _previous_native(conn, user_id, repo, memory)
-        # Only a waiting earlier import gives way, and only when no other note
-        # still has the text it was made from.
+        # Only a waiting import gives way, and only when no other note still has its text.
         replaced = (
             previous["id"]
             if previous is not None
@@ -433,15 +416,12 @@ async def _import_native(
             )
             memory_id, outcome = row["id"], "imported" if replaced is None else "replaced"
         if replaced is not None and replaced != memory_id:
-            # Never approved, so nothing is lost: its import record keeps its
-            # text from being proposed again.
+            # Its import record keeps its text from being proposed again.
             await conn.execute("DELETE FROM agent_memories WHERE id = $1", replaced)
         await _record_import(conn, user_id, repo, digest, memory, memory_id)
         known[digest] = memory_id
         keep.add(memory_id)
         counts[outcome] += 1
-        pending = await _pending(conn, user_id, repo)
-        scope = [*await _active(conn, user_id, repo), *pending]
     if counts["imported"] + counts["replaced"] + counts["linked"]:
         await _trim_imports(conn, user_id, repo)
     return counts
@@ -520,19 +500,30 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
                             row["id"],
                         )
                     return _view(row)
-            if not await _make_room(conn, user_id, repo, len(active)):
-                raise AgentMemoryFull("This scope already holds its limit of saved memories.")
+            await _make_room(conn, user_id, repo, active)
             row = await _insert(conn, user_id, repo, content, origin="manual", source_job_ids=[])
         return _view(row)
 
-    async def _owned_memory(self, conn: Any, user_id: str, memory_id: str) -> asyncpg.Record:
+    async def _owned_memory(
+        self,
+        conn: Any,
+        user_id: str,
+        memory_id: str,
+        *,
+        status: str | None = None,
+        version: int | None = None,
+        action: str = "",
+    ) -> asyncpg.Record:
+        """The owner's memory, locked, in ``status`` and at ``version`` where given."""
         row = await conn.fetchrow(
             f"SELECT {_COLUMNS} FROM agent_memories WHERE id = $1 AND user_id = $2 FOR UPDATE",
             memory_id,
             user_id,
         )
-        if row is None:
+        if row is None or (status is not None and row["status"] != status):
             raise AgentMemoryNotFound("Memory not found.")
+        if version is not None and row["version"] != version:
+            raise AgentMemoryConflict(f"Memory changed. Refresh before {action}.")
         return row
 
     @override
@@ -548,15 +539,16 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
         content = normalize_memory(content)
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock(conn, user_id)
-            row = await self._owned_memory(conn, user_id, memory_id)
-            if row["status"] != "active":
-                raise AgentMemoryNotFound("Memory not found.")
-            if row["version"] != expected_version:
-                raise AgentMemoryConflict("Memory changed. Refresh before saving.")
+            row = await self._owned_memory(
+                conn,
+                user_id,
+                memory_id,
+                status="active",
+                version=expected_version,
+                action="saving",
+            )
             if repo != row["repo"]:
-                active = await _active(conn, user_id, repo)
-                if not await _make_room(conn, user_id, repo, len(active)):
-                    raise AgentMemoryFull("This scope already holds its limit of saved memories.")
+                await _make_room(conn, user_id, repo, await _active(conn, user_id, repo))
             row = await conn.fetchrow(
                 f"""
                 UPDATE agent_memories
@@ -576,9 +568,9 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
     async def delete_memory(self, user_id: str, memory_id: str, *, expected_version: int) -> None:
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock(conn, user_id)
-            row = await self._owned_memory(conn, user_id, memory_id)
-            if row["version"] != expected_version:
-                raise AgentMemoryConflict("Memory changed. Refresh before removing it.")
+            await self._owned_memory(
+                conn, user_id, memory_id, version=expected_version, action="removing it"
+            )
             await conn.execute("DELETE FROM agent_memories WHERE id = $1", memory_id)
 
     @override
@@ -587,14 +579,16 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
     ) -> dict[str, Any]:
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock(conn, user_id)
-            row = await self._owned_memory(conn, user_id, memory_id)
-            if row["status"] != "archived":
-                raise AgentMemoryNotFound("Memory not found.")
-            if row["version"] != expected_version:
-                raise AgentMemoryConflict("Memory changed. Refresh before restoring it.")
-            active = await _active(conn, user_id, row["repo"])
-            if not await _make_room(conn, user_id, row["repo"], len(active)):
-                raise AgentMemoryFull("This scope already holds its limit of saved memories.")
+            row = await self._owned_memory(
+                conn,
+                user_id,
+                memory_id,
+                status="archived",
+                version=expected_version,
+                action="restoring it",
+            )
+            repo = row["repo"]
+            await _make_room(conn, user_id, repo, await _active(conn, user_id, repo))
             row = await conn.fetchrow(
                 f"""
                 UPDATE agent_memories
@@ -613,17 +607,19 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
     ) -> dict[str, Any]:
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock(conn, user_id)
-            row = await self._owned_memory(conn, user_id, memory_id)
-            if row["status"] != "pending":
-                raise AgentMemoryNotFound("Memory not found.")
-            if row["version"] != expected_version:
-                raise AgentMemoryConflict("Memory changed. Refresh before approving it.")
+            row = await self._owned_memory(
+                conn,
+                user_id,
+                memory_id,
+                status="pending",
+                version=expected_version,
+                action="approving it",
+            )
+            repo = row["repo"]
             earlier = await _approved_earlier_version(conn, user_id, memory_id)
             if earlier is not None:
                 await _archive(conn, earlier, superseded_by=memory_id)
-            active = await _active(conn, user_id, row["repo"])
-            if not await _make_room(conn, user_id, row["repo"], len(active)):
-                raise AgentMemoryFull("This scope already holds its limit of saved memories.")
+            await _make_room(conn, user_id, repo, await _active(conn, user_id, repo))
             row = await conn.fetchrow(
                 f"""
                 UPDATE agent_memories
@@ -682,8 +678,7 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
                 user_id,
                 repo,
             )
-        # No row, or no choice in it, is memory and importing on, as `_enabled`
-        # and `_imports_notes` read it.
+        # As `_enabled` and `_imports_notes` read it.
         return row is None or (row["enabled"] is not False and row["native_import"] is not False)
 
     @override
@@ -763,8 +758,7 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
             if match is not None:
                 row = await _add_source(conn, match["id"], job_id)
             else:
-                if not await _make_room(conn, user_id, repo, len(active)):
-                    raise AgentMemoryFull("This scope already holds its limit of saved memories.")
+                await _make_room(conn, user_id, repo, active)
                 row = await _insert(
                     conn, user_id, repo, content, origin="agent", source_job_ids=[job_id]
                 )
@@ -811,8 +805,8 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
         """An active memory of the task's repository or the user, in a scope that is on."""
         user_id = task.user_id
         task_repo = await _live_task_repo(conn, task)
-        row = await self._owned_memory(conn, user_id, memory_id)
-        if row["status"] != "active" or row["repo"] not in (None, task_repo):
+        row = await self._owned_memory(conn, user_id, memory_id, status="active")
+        if row["repo"] not in (None, task_repo):
             raise AgentMemoryNotFound("Memory not found.")
         if not await _enabled(conn, user_id, row["repo"]):
             raise AgentMemoryDisabled("Memory is turned off for this scope.")

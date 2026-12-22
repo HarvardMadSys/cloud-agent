@@ -1,31 +1,4 @@
-"""The admin audit trail, against a real database.
-
-The unit tier drives this through fakes, so it pins what the *code* does with
-the rows it is handed. Three things only Postgres can settle:
-
-- **The row is append-only and lands as written.** `details` travels as JSONB,
-  and the interesting case is the one a fake cannot have: ``None`` must store
-  as SQL NULL, not as the JSON literal ``null``, because a reader that
-  distinguishes "no detail" from "detail that is null" would otherwise get the
-  wrong answer for every row either way.
-- **`success=False` is recorded rather than skipped.** A trail that only keeps
-  the actions that worked is not a trail.
-- **The actor and the target are different columns.** An audit row that blurs
-  who acted with whom they acted on cannot answer the question it exists for.
-- **The Audit log reads it back newest first, filtered in SQL**, by action,
-  by kind of actor, by affected user and by target, by text in who acted, what
-  was acted on or anywhere in the row, and by time, and paging by ``id`` must
-  neither repeat nor skip a row, filtered or not.
-- **The kind of actor is derived by the database**, so a row a previous
-  release writes is classified like one this release writes.
-- **Recording never fails the action**: a row that cannot be written is
-  counted instead, and the caller's transaction carries on.
-- **A ``requested`` row reads with its final result**, reported by a worker
-  or read from the compute operation it names, and while that operation runs,
-  with the time it last changed.
-- **The first row of an action on each target** answers who added a compute
-  account or SSH key, whose own row does not record it.
-"""
+"""The admin audit trail, against a real database."""
 
 from __future__ import annotations
 
@@ -34,6 +7,7 @@ import pytest_asyncio
 from tests.support.db import db_config
 from tests.support.migrations import apply_migrations
 
+from cloud_agent.storage._sql.admin_audit import insert_audit_row
 from cloud_agent.storage.repositories.audit import PostgresAuditRepository
 from cloud_agent.storage.repositories.audit_log import PostgresAuditLogRepository
 
@@ -277,7 +251,7 @@ async def test_the_oldest_row_of_an_action_says_who_added_each_target(
 
 
 async def test_a_row_stores_what_it_acted_on_and_its_outcome(
-    store: PostgresAuditRepository, log: PostgresAuditLogRepository
+    store: PostgresAuditRepository, log: PostgresAuditLogRepository, pool
 ) -> None:
     await _record(
         store,
@@ -288,9 +262,15 @@ async def test_a_row_stores_what_it_acted_on_and_its_outcome(
     await _record(
         store, action="agent.profiling.start", details={"outcome": "refused"}, success=False
     )
-    await _record(
-        store, action="agent.local_account.reject", target_user_id="new-1", reason="not a member"
-    )
+    async with pool.acquire() as conn:
+        await insert_audit_row(
+            conn,
+            action="agent.local_account.reject",
+            actor_id=_ACTOR,
+            admin_ip="203.0.113.9",
+            target_user_id="new-1",
+            reason="not a member",
+        )
 
     # Three rows: a failed action is recorded rather than skipped.
     reject, start, delete = await log.list_admin_actions(limit=10)
@@ -466,14 +446,16 @@ async def test_text_filters_match_who_what_and_anything(
     await _record(
         store, action="agent.runner_host.drain", actor_id="admin:u-1", target_user_id=None
     )
-    await _record(
-        store,
-        action="agent.local_account.approve",
-        actor_id="admin-token",
-        target_user_id="acct-7",
-        reason="Lab member, 100%",
-        details={},
-    )
+    async with pool.acquire() as conn:
+        await insert_audit_row(
+            conn,
+            action="agent.local_account.approve",
+            actor_id="admin-token",
+            admin_ip="203.0.113.9",
+            target_user_id="acct-7",
+            reason="Lab member, 100%",
+            details={},
+        )
     await _record(
         store,
         action="agent.sandbox.archive",

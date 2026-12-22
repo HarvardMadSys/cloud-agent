@@ -8,6 +8,8 @@
 
 import { useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { ChevronIcon } from '@/components/features/settings/icons';
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import type { CompositionEntryApi, ContextPointApi, RequestCompositionApi } from '@/lib/api/agents';
 import { formatTokens } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
@@ -253,7 +255,7 @@ function BrowserNav({
         onClick={() => onStep(-1)}
         className={button}
       >
-        ‹
+        <ChevronIcon className="h-3.5 w-3.5 rotate-180" />
       </button>
       <button
         type="button"
@@ -262,7 +264,7 @@ function BrowserNav({
         onClick={() => onStep(1)}
         className={button}
       >
-        ›
+        <ChevronIcon className="h-3.5 w-3.5" />
       </button>
     </div>
   );
@@ -339,9 +341,7 @@ function CategoryRow({
         className="ui-focus-ring flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left [@media(pointer:coarse)]:min-h-11"
       >
         <span className="flex min-w-0 items-center gap-1.5">
-          <span aria-hidden="true" className="text-muted">
-            {expanded ? '▾' : '▸'}
-          </span>
+          <DisclosureChevron open={expanded} className="text-muted" />
           <span
             aria-hidden="true"
             className={`h-2 w-2 shrink-0 rounded-full ${swatchOf(category.key).bg}`}

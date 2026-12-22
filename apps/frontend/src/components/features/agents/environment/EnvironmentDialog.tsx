@@ -278,7 +278,7 @@ export function EnvironmentDialog({
         tabIndex={-1}
         aria-label={t('environment.close')}
         onClick={requestClose}
-        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50"
+        className="ui-scrim absolute inset-0 cursor-default"
       />
       <div
         ref={panel}

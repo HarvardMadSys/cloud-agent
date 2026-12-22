@@ -54,10 +54,8 @@ _UNVERIFIED = frozenset({"name", "models", "enabled"})
 async def _lock_admitted_local_owner(conn: asyncpg.Connection, user_id: str) -> None:
     """Fence a save against local account edits, within the caller's transaction.
 
-    Lock the account alone before reading its joined admission and login:
-    a locking JOIN can return their old statement snapshot after waiting on
-    a revocation. The separate statement sees the committed change; this
-    SHARE lock then keeps approval stable until the connection write commits.
+    The account alone is locked before its joined admission is read: a locking JOIN can return
+    the old statement snapshot after waiting on a revocation.
     """
     local = await conn.fetchval(
         "SELECT 1 FROM agent_local_accounts WHERE id = $1 FOR SHARE", user_id
@@ -76,11 +74,9 @@ async def _lock_admitted_local_owner(conn: asyncpg.Connection, user_id: str) -> 
 def _update_sql(changes: dict[str, Any], args: list[Any]) -> tuple[list[str], list[str]]:
     """The ``SET`` list and extra ``WHERE`` terms for an edit that needs no verification.
 
-    Judged inside the ``UPDATE`` against the row it updates, so a value sent
-    unchanged changes nothing: a rename leaves the credential, the running
-    processes and every verification as they were. Disabling raises the
-    credential revision. A model list may only shrink or reorder here, and a
-    model no longer listed takes its verification along.
+    Judged against the row it updates, so a value sent unchanged changes nothing. Disabling
+    raises the credential revision. A model list may only shrink or reorder here, and a model
+    no longer listed takes its verification along.
     """
     placeholders: dict[str, str] = {}
     assignments: list[str] = []
@@ -413,8 +409,6 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
                 user_id,
             )
         return [dict(row) for row in rows]
-
-    # -- connections the deployment provides, as a turn reads them ---------------
 
     @override
     async def operator_connection(self, *, connection_id: str) -> dict[str, Any] | None:

@@ -156,19 +156,14 @@ const underLeastSize = (classes: string[]) =>
  */
 const SMALL = [
   {
-    path: 'components/features/agents/sidebar/SidebarRows.tsx',
+    path: 'components/features/agents/sidebar/ConversationStatusIcon.tsx',
     classes: 'h-3.5 w-3.5 rounded-full text-[10px] font-bold text-status-warning',
     mark: "a sidebar row's review mark, a ! in a 14px circle, hidden from assistive technology",
   },
   {
     path: 'components/features/agents/conversation/ToolActivityDetails.tsx',
     classes: 'h-4 w-4 shrink-0 rounded-full border text-[10px]',
-    mark: "a to-do item's status, a check or a dot in a 16px circle, hidden from assistive technology",
-  },
-  {
-    path: 'components/features/agents/context/FileActivityRows.tsx',
-    classes: 'w-3 shrink-0 text-[10px] text-muted transition-transform',
-    mark: "a file row's disclosure chevron, hidden from assistive technology",
+    mark: "a to-do item's status, a drawn check or a dot in a 16px circle, hidden from assistive technology",
   },
   {
     path: 'components/features/agents/context/FileActivityRows.tsx',

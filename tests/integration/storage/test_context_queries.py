@@ -1,16 +1,4 @@
-"""Context profiles and owner usage ranges, against a real database.
-
-What only Postgres can settle:
-
-- **Ownership is in the query.** A conversation that is not the caller's, or
-  is deleted, reads as absent; the insights list only the caller's runs.
-- **The projection reads what the reducer needs from real JSONB**, including
-  Codex notifications and the character counts of large tool results, and the
-  derived profile is cached and invalidated by the ledger's sequence.
-- **All is all.** An owner with more runs than one bounded selection may hold
-  is summed in batches, every run counted, and both halves of the page and the
-  insights share one interval.
-"""
+"""Context profiles and owner usage ranges, against a real database."""
 
 from __future__ import annotations
 
@@ -138,11 +126,7 @@ async def test_thread_context_is_the_owners_and_reads_real_payloads(
 async def test_dna_and_compositions_are_built_off_the_event_loop(
     ledger_db, ledger_store, monkeypatch
 ):
-    """Locating requests, banding a window and composing a request: not on the loop.
-
-    Each walks the whole conversation or every row its read returned; the
-    routes then serve what was built there.
-    """
+    """Locating requests, banding a window and composing a request: not on the loop."""
     [first, second] = await _thread(ledger_db, ledger_store, "athr_threads", turns=2)
     await _events(
         ledger_db,

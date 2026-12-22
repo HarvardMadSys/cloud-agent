@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import TYPE_CHECKING, Any, override
 
@@ -59,11 +60,8 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
     ) -> None:
         """Make a personal environment's first save its repository's default, if it has none.
 
-        A new environment and a copy are first saves; an edit only fills a
-        repository that has no default row at all. A cleared default (its
-        environment removed) is none: its row stays, holding NULL and the
-        revision that a change of default is compared against. Only personal
-        environments come here: a team's never changes its members' choices.
+        An edit only fills a repository that has no default row at all. A cleared default keeps
+        its row, holding NULL and the revision a change of default is compared against.
         """
         await conn.execute(
             "INSERT INTO agent_repository_environment_defaults AS d"
@@ -90,8 +88,7 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
         if len(candidate) > MAX_VARIABLES:
             raise EnvironmentInputError("An environment accepts at most 100 variables")
         if team:
-            # Each member's globals join it only when a task binds it, so the
-            # combined limits are checked there, for that member.
+            # The combined limits are checked per member, when a task binds it.
             merge_variables(candidate)
         elif repo is None:
             merge_variables(candidate)
@@ -114,11 +111,7 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
                         f"Combined limits exceeded for environment {row['name']}"
                     ) from None
         else:
-            global_id = await conn.fetchval(
-                "SELECT v.id FROM agent_environments e JOIN agent_environment_versions v "
-                "ON v.environment_id=e.id AND v.revision=e.revision WHERE e.user_id=$1 AND e.repo IS NULL",
-                user_id,
-            )
+            global_id = await self._global_version_id(conn, user_id)
             merge_variables(
                 self._environment_decode(await self._environment_stored_variables(conn, global_id)),
                 candidate,
@@ -160,7 +153,15 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
             )
 
     async def _create_environment_row(
-        self, conn: Any, user_id: str, *, repo: str | None, name: str, team_id: str | None
+        self,
+        conn: Any,
+        user_id: str,
+        *,
+        repo: str | None,
+        name: str,
+        team_id: str | None,
+        copy_key: str | None = None,
+        copy_fingerprint: str | None = None,
     ) -> dict[str, Any]:
         """Insert an environment at revision 0, for the account or a team it may add to."""
         team: dict[str, Any] = {"team_role": None, "team_access_generation": None}
@@ -185,14 +186,17 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
             **dict(
                 await conn.fetchrow(
                     "INSERT INTO agent_environments"
-                    "(id,user_id,repo,name,normalized_name,team_id) "
-                    "VALUES($1,$2,$3,$4,$5,$6) RETURNING *",
+                    "(id,user_id,repo,name,normalized_name,team_id,"
+                    "copy_request_key,copy_request_fingerprint) "
+                    "VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *",
                     _id(),
                     user_id,
                     repo,
                     name,
                     name.casefold(),
                     team_id,
+                    copy_key,
+                    copy_fingerprint,
                 )
             ),
             **team,
@@ -209,11 +213,7 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
         revision: int,
         team_id: str | None,
     ) -> tuple[dict[str, Any], bool]:
-        """The environment a save changes, at ``revision``, and whether the save created it.
-
-        Without an id, a save of the global scope changes the account's one
-        global environment if it exists.
-        """
+        """The environment a save changes, at ``revision``, and whether the save created it."""
         if environment_id is None and repo is None:
             existing = await conn.fetchrow(
                 "SELECT * FROM agent_environments WHERE user_id=$1 AND repo IS NULL",
@@ -331,9 +331,6 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
                     "environment_created" if created else "environment_updated",
                     revision=revision + 1,
                 )
-                # A personal environment's first save becomes its repository's
-                # default when the repository has none; a team's never changes
-                # its members' own choices.
                 if repo is not None and row["team_id"] is None:
                     await self._default_first_save(conn, user_id, repo, row["id"], created=created)
                 return await self._environment_publish(
@@ -355,7 +352,6 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
                 "UPDATE agent_environments SET archived_at=NOW(),updated_at=NOW() WHERE id=$1",
                 environment_id,
             )
-            # A team's removal never picks one of its members' own instead.
             successor = None
             if row["team_id"] is None:
                 successor = await conn.fetchval(
@@ -379,7 +375,6 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
         async with self._pool.acquire() as conn, conn.transaction():
             await self._environment_lock(conn, user_id)
             if environment_id is not None:
-                # Any environment the account may use, its teams' included.
                 env = await self._environment_row(conn, user_id, environment_id)
                 if env["repo"] != repo:
                     raise EnvironmentNotFound("Environment not found for this repository")
@@ -421,17 +416,13 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
             name = name.strip()
             if not 1 <= len(name) <= 80:
                 raise EnvironmentInputError("Environment name must have 1-80 characters")
-            fingerprint = (
-                __import__("hashlib")
-                .sha256(
-                    json.dumps(
-                        [environment_id, revision, repo, name]
-                        + ([team_id] if team_id is not None else []),
-                        separators=(",", ":"),
-                    ).encode()
-                )
-                .hexdigest()
-            )
+            fingerprint = hashlib.sha256(
+                json.dumps(
+                    [environment_id, revision, repo, name]
+                    + ([team_id] if team_id is not None else []),
+                    separators=(",", ":"),
+                ).encode()
+            ).hexdigest()
             if idempotency_key:
                 existing = await conn.fetchrow(
                     "SELECT * FROM agent_environments WHERE user_id=$1 AND copy_request_key=$2",
@@ -447,22 +438,6 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
                         conn, await self._environment_row(conn, user_id, existing["id"])
                     )
             source = await self._environment_row(conn, user_id, environment_id)
-            target: dict[str, Any] = {"team_role": None, "team_access_generation": None}
-            if team_id is not None:
-                access = await self._team_access(conn, user_id, team_id)
-                if access is None:
-                    raise EnvironmentNotFound("Team not found")
-                if access[0] not in _TEAM_EDITORS:
-                    raise EnvironmentForbidden(
-                        "Only the team's owner and admins can add its environments"
-                    )
-                target = {
-                    "team_role": access[0],
-                    "team_access_generation": access[1],
-                    "team_name": await conn.fetchval(
-                        "SELECT name FROM agent_teams WHERE id=$1", team_id
-                    ),
-                }
             if source["revision"] != revision:
                 raise EnvironmentConflict(
                     "Source environment changed", current_revision=source["revision"]
@@ -470,22 +445,15 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
             version = await self._environment_version(conn, environment_id, revision)
             assert version is not None
             values = await self._environment_stored_variables(conn, version["id"])
-            row = {
-                **dict(
-                    await conn.fetchrow(
-                        "INSERT INTO agent_environments(id,user_id,repo,name,normalized_name,copy_request_key,copy_request_fingerprint,team_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *",
-                        _id(),
-                        user_id,
-                        repo,
-                        name,
-                        name.casefold(),
-                        idempotency_key,
-                        fingerprint if idempotency_key else None,
-                        team_id,
-                    )
-                ),
-                **target,
-            }
+            row = await self._create_environment_row(
+                conn,
+                user_id,
+                repo=repo,
+                name=name,
+                team_id=team_id,
+                copy_key=idempotency_key,
+                copy_fingerprint=fingerprint if idempotency_key else None,
+            )
             await self._environment_check_merged(
                 conn,
                 user_id,
@@ -497,8 +465,6 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
             await self._team_environment_audit(
                 conn, row, user_id, "environment_created", copied_from=environment_id
             )
-            # A personal copy is a first save like any other: it becomes the
-            # repository's default when the repository has none.
             if team_id is None:
                 await self._default_first_save(conn, user_id, repo, row["id"], created=True)
             return await self._environment_publish(

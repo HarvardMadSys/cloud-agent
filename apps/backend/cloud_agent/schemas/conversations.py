@@ -130,6 +130,9 @@ class AgentConversation(BaseModel):
     title: str
     archived: bool
     last_activity_at: str | None = None
+    #: The conversation a Fork or an Edit & rewind was copied from, while its
+    #: owner still has it; null for a conversation that is not a copy.
+    forked_from_thread_id: str | None = None
 
 
 class AgentConversationListResponse(BaseModel):

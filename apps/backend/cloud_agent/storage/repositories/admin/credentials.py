@@ -1,13 +1,8 @@
 """What one account has connected that holds a credential, for its admin page.
 
-Each statement names its columns: no secret column (a ciphertext, a token, a
-private key, a login file or its digest) is ever selected, so none can reach
-the route. Every kind is read in one repeatable-read transaction, so the list
-is one view of the account. Deleted model connections, deleted MCP
-connections, archived SSH servers and forgotten kept sign-ins are left out:
-nothing can use them again. A row that stores no credential is left out too:
-a GitHub connection whose tokens were cleared, and an MCP connection that
-stores no token, client secret or program key.
+No statement selects a secret column (a ciphertext, a token, a private key, a login file or
+its digest), so none can reach the route. Rows that are deleted or store no credential are
+left out.
 """
 
 from __future__ import annotations
@@ -33,8 +28,7 @@ _KINDS = {
         WHERE user_id = $1 AND login_ciphertext IS NOT NULL
         ORDER BY runtime
     """,
-    # A row whose tokens GitHub refused (``clear_github_tokens``) stays, empty;
-    # the owner's page reads it as not connected.
+    # A row whose tokens GitHub refused (``clear_github_tokens``) stays, empty.
     "github": """
         SELECT github_user_id, login, connected_at
         FROM agent_github_accounts
@@ -45,10 +39,7 @@ _KINDS = {
         FROM agent_gitlab_connections
         WHERE user_id = $1
     """,
-    # Only a connection that stores a secret: the ones a disconnect clears (a
-    # static key or OAuth token, a refresh token, an OAuth client secret) or a
-    # program's sealed keys. One with no authentication, or an OAuth sign-in
-    # never completed, stores none, whatever its status.
+    # Only a connection that stores a secret, or a program's sealed keys.
     "mcp": """
         SELECT id, label, url, auth_kind, account_label, auth_config->>'hint' AS hint,
                enabled, status, created_at
@@ -69,10 +60,8 @@ _KINDS = {
     """,
 }
 
-#: The newest turn the account started on each source: a model connection's
-#: id, or an agent's subscription. A Fork's copies of its source's turns ran on
-#: nothing, so they are left out. One pass over the account's turns
-#: (``idx_agent_jobs_user``).
+#: The newest turn the account started on each source: a model connection's id, or an
+#: agent's subscription. A Fork's copied turns ran on nothing.
 _LAST_TURNS_SQL = """
     SELECT model_connection_id AS source, max(created_at) AS at
     FROM agent_jobs
@@ -102,6 +91,3 @@ class PostgresAdminCredentialQueries(AdminCredentialQueries):
                 dict(row) for row in await conn.fetch(_LAST_TURNS_SQL, account_id)
             ]
         return found
-
-
-__all__ = ["PostgresAdminCredentialQueries"]

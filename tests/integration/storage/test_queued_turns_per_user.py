@@ -95,17 +95,22 @@ async def _goal_round(pool, store: Storage, *, limit: int) -> Coroutine[Any, Any
         thread_id=job["thread_id"], user_id=job["user_id"], goal=GoalInput(objective="ship it")
     )
     assert goal is not None
-    return store.conversation_commands.create_goal_round(
-        thread_id=job["thread_id"],
-        goal_id=goal["goal_id"],
-        revision=goal["revision"],
-        kind="work",
-        round_number=1,
-        prompt='<goal_round kind="work" round="1">',
-        client_request_id=f"goal-round:{job['id']}",
-        client_request_fingerprint="goal-round:work:1",
-        max_queued_turns_per_user=limit,
-    )
+
+    async def create() -> Any:
+        async with store.goal_wakeups.transaction() as conn:
+            return await store.conversation_commands.create_goal_round(
+                conn=conn,
+                thread_id=job["thread_id"],
+                goal_id=goal["goal_id"],
+                revision=goal["revision"],
+                round_number=1,
+                prompt='<goal_round kind="work" round="1">',
+                client_request_id=f"goal-round:{job['id']}",
+                client_request_fingerprint="goal-round:work:1",
+                max_queued_turns_per_user=limit,
+            )
+
+    return create()
 
 
 async def test_the_limit_counts_only_the_owners_queued_turns(job_pool, job_store: Storage):

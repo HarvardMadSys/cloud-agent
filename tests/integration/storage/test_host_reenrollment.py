@@ -1,12 +1,4 @@
-"""Re-enrolling a host's name ends what the machine it replaced was holding.
-
-Registration upserts: enrolling a name again replaces its credential. The
-turns the old machine held ran on worker tokens and residency credentials
-that name no machine, and the name stayed enrolled, so the old machine went on
-renewing their leases, and minting fresh credentials for them, until each was
-cancelled. Now the replacement ends those leases in its own transaction, as a
-revocation does, and the reaper finishes the work.
-"""
+"""Re-enrolling a host's name ends what the machine it replaced was holding."""
 
 from __future__ import annotations
 
@@ -50,8 +42,6 @@ async def _held_chat(
         thread_id=job["thread_id"],
         **fence,
         host=host,
-        runtime_id="claude-code",
-        runtime_version=None,
         ttl_seconds=600,
     )
     assert residency is not None
@@ -81,8 +71,6 @@ async def test_a_replaced_machine_keeps_nothing_it_was_holding(
             thread_id=job["thread_id"],
             **fence,
             host="runner-a",
-            runtime_id="claude-code",
-            runtime_version=None,
             ttl_seconds=600,
         )
         is None

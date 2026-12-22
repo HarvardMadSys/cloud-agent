@@ -1,9 +1,4 @@
-"""Job row projections, and the statements built from them.
-
-Lifted verbatim from the single storage class this package replaced. The
-text is what it was; only the module that owns it changed, so a statement
-that reads these can import them without importing everything else.
-"""
+"""Job row projections, and the statements built from them."""
 
 from __future__ import annotations
 
@@ -17,10 +12,9 @@ from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
 if TYPE_CHECKING:
     from typing import Any
 
-# A job's own columns. What a job shares with every other turn of its
-# conversation — repo, setup script, execution profile, tool servers — lives on
-# the thread, so every read of a job joins ``agent_threads t`` and reports the
-# thread's values under the job's keys.
+# What a job shares with every other turn of its conversation lives on the
+# thread, so every read of a job joins ``agent_threads t`` and reports the
+# thread's values (``THREAD_CONFIG_COLUMNS``) under the job's keys.
 JOB_OWN_COLUMNS = (
     "id, thread_id, parent_job_id, turn_no, native_turn_no, user_id, base_sha, task_prompt, "
     "runtime, model, model_connection_id, reasoning_effort, state, "
@@ -33,37 +27,23 @@ JOB_OWN_COLUMNS = (
     "input_seq_at_create, created_at, updated_at, revision"
 )
 
-# What a conversation shares with every one of its turns: where it runs, and —
-# since the goal is conversation-level and single-valued — what it is working
-# toward. The counters travel with the objective because a response that showed
-# one without the other would report progress that is not the goal's.
-#
-# The thread's ``goal_revision`` is aliased. ``agent_jobs`` has one too — the
-# revision *this turn* was created for — and a row carrying two columns of the
-# same name keeps only the later one, which would quietly make every job read
-# report the conversation's revision as its own snapshot.
+# The thread's ``goal_revision`` and ``revision`` are aliased: ``agent_jobs`` has
+# its own, and a row carrying two columns of one name keeps only the later.
 THREAD_CONFIG_COLUMNS = (
     "t.repo, t.setup_script, t.execution_profile, t.plugins, t.environment_binding_id, "
     "t.goal_id, t.goal_objective, t.goal_state, t.goal_pause_reason, "
     "t.goal_pause_detail, t.goal_revision AS thread_goal_revision, "
     "t.goal_max_rounds, t.goal_completion_basis, t.goal_completed_by_job_id, "
     "t.goal_created_at, t.goal_updated_at, "
-    # The conversation's input counter, carried on every turn so that "has the
-    # owner spoken since this turn was created?" is answerable from one read.
     "t.user_input_seq AS thread_user_input_seq, "
-    # Aliased for the same reason as the goal revision: the job has its own.
-    # Owners' tabs order pushed titles against the thread's counter.
     "t.revision AS thread_revision"
 )
 
 # Probe the unfinished-turn index before the latest-turn index: a cancelled
 # queued follow-up must not hide work that is still running earlier in the chat.
 #
-# By the conversation alone. Every turn carries its conversation's owner
-# (``fk_agent_jobs_thread_owner``), so the owner adds no condition, but
-# Postgres does not know that: given the owner too, it combined each probe
-# with the owner's own index and so read the ids of all the owner's turns for
-# every conversation it reported (50,000 for a heavy owner), whatever the plan.
+# By the conversation alone: given the redundant owner too, Postgres combines
+# each probe with the owner's index and reads the ids of all their turns.
 CONVERSATION_STATE_SQL = """
 COALESCE(
     (SELECT active.state FROM agent_jobs active
@@ -104,7 +84,6 @@ JOB_SELECT = (
 
 
 # Owner polling reads need identities, not up to 128 KiB of instructions per turn.
-# Execution, inheritance and fork keep JOB_SELECT's complete immutable snapshot.
 SKILL_SUMMARY_SQL = """CASE WHEN j.skills IS NULL THEN NULL ELSE COALESCE(
     (SELECT jsonb_agg(item - 'instructions' ORDER BY ordinal)
      FROM jsonb_array_elements(j.skills) WITH ORDINALITY AS entries(item, ordinal)),
@@ -129,11 +108,8 @@ async def read_job(conn: Any, job_id: str) -> dict[str, Any] | None:
     return job_row_to_dict(row) if row else None
 
 
-# Permanent deletion hides a chat from its owner whether or not it is archived
-# or working: the delete itself cancels its turns and revokes its residency.
-# Only a Fork in flight still refuses, because it is a short
-# shared-workspace transition another chat may depend on. The retained
-# rows keep lineage and billing attributable.
+# Only a Fork in flight refuses a permanent deletion: it is a short
+# shared-workspace transition another chat may depend on.
 SESSION_DELETE_BLOCK_SQL = """
 CASE
     WHEN EXISTS (
@@ -166,17 +142,12 @@ def first_unfinished_turn(job: str) -> str:
 def runnable_queued_turn(job: str, *, including_backoff: bool = False) -> str:
     """SQL: whether queued turn ``job`` may be handed to a Host, whichever asks, in parentheses.
 
-    It is not cancelled, is out of claim backoff, and is the oldest unfinished
-    turn of its conversation (:func:`first_unfinished_turn`). An automatic
-    goal round must also still be for the goal its conversation is working
-    toward: a round queued for an objective the owner has since replaced,
-    paused or cleared must never run, since it would work toward a withdrawn
-    objective and pay for it. The sweep in ``sweep_goal_scheduling`` cancels
-    what this skips, so nothing waits forever. Each caller adds what it needs
-    of the Host and of the turn's group.
-
-    ``including_backoff`` also admits a turn in claim backoff. No claim hands
-    it out until the backoff ends, but it is still waiting for a Host.
+    An automatic goal round must still be for the goal its conversation is
+    working toward: one queued for an objective the owner has since replaced,
+    paused or cleared must never run. ``sweep_goal_scheduling`` cancels what
+    this skips. Each caller adds what it needs of the Host and of the turn's
+    group. ``including_backoff`` also admits a turn in claim backoff, which no
+    claim hands out yet but which is still waiting for a Host.
     """
     backoff = (
         ""
@@ -205,13 +176,10 @@ async def fail_unrunnable_follow_ups(
     thread_id: str,
     detail: str = "not run because an earlier turn lost the retained sandbox context",
 ) -> None:
-    """Give queued descendants a terminal answer when continuity is LOST.
+    """Fail a chat's queued turns once its context is LOST: no claim ever takes them.
 
-    A retained chat cannot be claimed again after its context becomes
-    indeterminate. Leaving already-submitted turns in ``queued`` would
-    therefore create a permanent queue entry rather than
-    a recoverable retry. Every LOST transition calls this helper in the
-    same transaction that fences the sandbox row.
+    Every LOST transition calls this in the transaction that fences the
+    sandbox row.
     """
     await conn.execute(
         """
@@ -224,24 +192,10 @@ async def fail_unrunnable_follow_ups(
     )
 
 
-#: Take the conversation's row before any of its jobs'.
-#:
-#: Every terminal path that can pause a goal writes ``agent_threads`` while it
-#: already holds ``agent_jobs`` rows, and the writers on the other side --
-#: ``pause_goal``, ``clear_goal``, ``set_goal`` and ``insert_follow_up`` --
-#: take the conversation first and then reach those same job rows. Two orders
-#: over the same two rows is a cycle, and it is not theoretical: cancelling a
-#: queued automatic round while its goal is being paused reproduces
-#: ``deadlock detected`` (40P01) against Postgres.
-#:
-#: The order is **attempt -> conversation -> job**, and the attempt comes first
-#: because ``append_event`` was already taking it before the conversation --
-#: every assistant message bumps ``agent_threads.updated_at`` under the attempt
-#: lock that serializes ``seq``. Putting the conversation ahead of the attempt
-#: instead trades one cycle for another, between a turn's events and the
-#: transition that ends it; that was tried, reproduced, and is why this reads
-#: the way it does. The rest of the order, from the policy row down to the
-#: host, is in :mod:`cloud_agent.storage`.
+#: Take the conversation's row before any of its jobs'. The order is **attempt
+#: -> conversation -> job** (:mod:`cloud_agent.storage` has the rest): the goal
+#: writers take the conversation before its jobs, and an event append takes the
+#: attempt before the conversation. Any other order deadlocks with one of them.
 _LOCK_CONVERSATION_BY_JOB = """
 SELECT t.id FROM agent_threads t
 JOIN agent_jobs j ON j.thread_id = t.id
@@ -253,8 +207,7 @@ FOR UPDATE OF t
 async def lock_conversation_by_job(conn: Any, *, job_id: str) -> str | None:
     """Lock the conversation this job belongs to, or ``None`` if it has none.
 
-    Called first in a transaction that may end a turn. ``None`` means the job
-    is gone, which the caller's own read reports in its own words.
+    Called first in a transaction that may end a turn.
     """
     return await conn.fetchval(_LOCK_CONVERSATION_BY_JOB, job_id)
 
@@ -284,13 +237,9 @@ async def fail_discontinuous_follow_ups(
 ) -> None:
     """Fail queued descendants that cannot preserve native continuity.
 
-    A chat whose sandbox is lost -- its own context, or the group it shares,
-    as when the group's restores run out -- is never claimed again, whatever
-    the turn before it did. Terminal writers scope this cleanup to the parent
-    they just changed; the periodic sweep handles the rest, such as the turns
-    a Fork sibling had queued when a writer for another chat lost their
-    group. Scheduling itself only checks eligibility and never needs to
-    promote a queued turn.
+    A chat whose own context or whose group is lost is never claimed again.
+    Terminal writers scope this to the parent they just changed; the periodic
+    sweep handles the rest, such as a Fork sibling's queued turns.
 
     Failing a turn writes its conversation's activity time, so the
     conversations are taken first, in id order and ``SKIP LOCKED``: a terminal
@@ -323,10 +272,6 @@ async def fail_discontinuous_follow_ups(
         parent_job_id,
         [row["id"] for row in held],
     )
-    # An automatic round that will now never run is the goal's answer about
-    # this conversation's context, not the person's: the goal stops with it.
-    # Scoped to the threads this statement just emptied, so an unrelated
-    # failure elsewhere cannot pause a goal that is still moving.
     failed_threads = sorted({str(row["thread_id"]) for row in invalid})
     if failed_threads:
         await conn.execute(

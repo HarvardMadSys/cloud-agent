@@ -1,12 +1,8 @@
 """Row revisions and the triggers that push owners' changes, against Postgres.
 
-A missing notification leaves a tab showing an old state, title or link until
-its fallback read; an extra one costs it a read. A revision that does not rise
-on a change lets an older value replace a newer one; one that rises without a
-change makes every tab read for nothing. So both directions are asserted, and
-negative answers are made exact with a sentinel: Postgres delivers
-notifications in commit order, so if the sentinel sent afterwards is the next
-one heard, nothing was sent before it.
+Both a missing and an extra notification are asserted. Negative answers are
+exact: Postgres delivers notifications in commit order, so if a sentinel sent
+afterwards is the next one heard, nothing was sent before it.
 """
 
 from __future__ import annotations
@@ -190,11 +186,8 @@ async def _running_turn(store) -> tuple[str, str, Callable[[], Awaitable[None]]]
 async def test_a_goal_write_is_pushed_as_more_than_a_stored_answer(job_store, job_pool):
     """A tab reads nothing for a push that moved only the activity time.
 
-    That is what each stored answer pushes, and a tab skips its reads for it.
-    Every goal write moves ``updated_at`` too, so its push must show something
-    an answer's does not. Otherwise a goal set, paused, resumed or cleared in
-    one tab never reaches another tab holding the conversation: the first goal
-    set on a running conversation stayed out of view until a reload.
+    That is what each stored answer pushes. Every goal write moves
+    ``updated_at`` too, so its push must show something an answer's does not.
     """
     user, thread, answer = await _running_turn(job_store)
 
@@ -263,11 +256,8 @@ async def test_a_goal_write_is_pushed_as_more_than_a_stored_answer(job_store, jo
 async def test_the_queue_resumed_while_a_turn_runs_shows_only_in_the_revision(job_store, job_pool):
     """Resuming the queue while a turn runs writes only the conversation's pause.
 
-    The push leaves the pause out, and no queue row is written, so no hint is
-    sent: the push is the revision moving while the activity time stays, which
-    a tab reads its queue for. An answer stored before the stream reads the
-    row goes out in the same push, which then differs from an answer's only in
-    being two revisions on, and a tab reads for that as well.
+    No hint is sent: a tab reads its queue for a push whose revision moved
+    while the activity time stayed.
     """
     user, thread, answer = await _running_turn(job_store)
     async with job_pool.acquire() as conn:

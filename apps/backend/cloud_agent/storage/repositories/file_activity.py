@@ -1,19 +1,8 @@
 """Owner-scoped reads behind a conversation's File Activity.
 
-One conversation is read by the job the client names — the same key the Context
-view uses — and every statement names the owner: a conversation that is not
-the caller's, or is deleted, reads as absent rather than as empty.
-
-The scan follows the conversation's whole event ledger in pages of
-:data:`EVENT_PAGE` rows, with three bounds that are reported rather than
-hidden: :data:`MAX_SCAN_EVENTS` stored rows in total, the projection's own text
-bound per record, and :data:`READ_DEADLINE_S` of wall time for the whole read.
-A capped read says so on its coverage, so a caller can never label what it
-holds the conversation's whole history, and a read that runs out of time
-reports the events it did scan.
-
-Nothing here writes, and nothing is derived at send, settlement, cancellation
-or fork time: the read happens when a page asks for it.
+Every statement names the owner: a conversation that is not the caller's, or is deleted, reads
+as absent. The scan of the event ledger is bounded in rows, text and wall time, and a capped
+read says so on its coverage.
 """
 
 from __future__ import annotations
@@ -48,25 +37,15 @@ from cloud_agent.storage._sql.rows import load_json
 if TYPE_CHECKING:
     import asyncpg
 
-#: Wall time one whole File Activity read may take: acquiring a connection,
-#: resolving the conversation's owner, every page of the scan and the coverage
-#: statement. A per-statement timeout alone is not enough — a scan can issue
-#: many pages while holding one pooled connection, and a final page could begin
-#: just inside the deadline and run its full timeout past it. Each statement's
-#: timeout is therefore clipped to the time left, and the whole read is wrapped
-#: in one cancellation scope.
+#: Wall time one whole read may take, acquiring a connection included. Each statement's timeout
+#: is clipped to the time left.
 READ_DEADLINE_S = 8.0
 STATEMENT_TIMEOUT_MS = 5_000
 
 
 def _decoded(row: Any) -> dict[str, Any]:
-    """One scan row with its JSONB payload decoded and its time a datetime."""
     payload = load_json(row["payload"])
-    return {
-        **dict(row),
-        "payload": payload if isinstance(payload, dict) else {},
-        "created_at": row["created_at"],
-    }
+    return {**dict(row), "payload": payload if isinstance(payload, dict) else {}}
 
 
 class PostgresFileActivityQueries(FileActivityQueries):
@@ -76,24 +55,19 @@ class PostgresFileActivityQueries(FileActivityQueries):
         """Share the existing pool."""
         self._pool = pool
 
-    async def _thread_id(self, conn: Any, job_id: str, user_id: str) -> str | None:
-        """The caller's conversation holding ``job_id``, or None."""
-        return await conn.fetchval(
-            """
-            SELECT j.thread_id
-            FROM agent_jobs j
-            JOIN agent_threads t ON t.id = j.thread_id
-            WHERE j.id = $1 AND j.user_id = $2 AND t.deleted_at IS NULL
-            """,
-            job_id,
-            user_id,
-        )
-
     async def _owned_thread(self, job_id: str, user_id: str, deadline: float) -> str | None:
-        """The caller's conversation, resolved under the read's own deadline."""
-        async with asyncio.timeout_at(deadline):
-            async with self._pool.acquire() as conn:
-                return await self._thread_id(conn, job_id, user_id)
+        """The caller's conversation holding ``job_id``, resolved under the read's deadline."""
+        async with asyncio.timeout_at(deadline), self._pool.acquire() as conn:
+            return await conn.fetchval(
+                """
+                SELECT j.thread_id
+                FROM agent_jobs j
+                JOIN agent_threads t ON t.id = j.thread_id
+                WHERE j.id = $1 AND j.user_id = $2 AND t.deleted_at IS NULL
+                """,
+                job_id,
+                user_id,
+            )
 
     async def _scan(
         self,
@@ -106,22 +80,13 @@ class PostgresFileActivityQueries(FileActivityQueries):
     ) -> ScanResult:
         """Every recorded file operation of the conversation, within the bounds.
 
-        ``deadline`` is a :func:`time.monotonic` instant. The loop checks it
-        before each page, so a ledger long enough to exhaust it stops with the
-        rows already read, exactly like the row cap: the view then reports that
-        it holds a bounded window rather than pretending to be complete.
+        A scan that reaches ``deadline`` keeps the rows already read and is capped.
         """
         rows: list[dict[str, Any]] = []
-        # The window is the newest operations: pages descend from the newest
-        # stored event, so a conversation longer than the bound keeps its
-        # recent activity (and Latest sorting stays meaningful). The rows are
-        # reversed into ledger order before reducing, so identity and ordering
-        # are the reducer's usual ones.
+        # Pages descend from the newest event, so a capped read keeps the recent activity.
         before: int | None = None
         capped = False
         while time.monotonic() < deadline:
-            # Never ask for more than the bound allows, so a single page can
-            # not overshoot it.
             want = min(EVENT_PAGE, MAX_SCAN_EVENTS - len(rows))
             if want <= 0:
                 capped = True
@@ -144,7 +109,6 @@ class PostgresFileActivityQueries(FileActivityQueries):
                 capped = True
                 break
         else:
-            # The deadline passed between pages: the scan is incomplete.
             capped = True
         rows.reverse()
         scanned = len(rows)
@@ -170,42 +134,24 @@ class PostgresFileActivityQueries(FileActivityQueries):
         result.capped = capped
         if time.monotonic() < deadline:
             coverage = await conn.fetchrow(FILE_ACTIVITY_COVERAGE_SQL, thread_id, user_id)
-            if coverage is not None:
-                result.turns = int(coverage["turns"])
-                result.attempts = int(coverage["attempts"])
+            result.turns = int(coverage["turns"])
+            result.attempts = int(coverage["attempts"])
         if not result.turns:
             result.turns = len({str(row["job_id"]) for row in rows if row.get("job_id")})
         if not result.attempts:
             result.attempts = len({int(row["attempt_id"]) for row in rows})
         return result
 
-    async def _read_file_activity(
-        self, conn: Any, *, thread_id: str, user_id: str, preview_chars: int, deadline: float
-    ) -> ScanResult:
-        """One scan with the read's own statement timeout and the shared deadline."""
-        left_ms = max(1, int((deadline - time.monotonic()) * 1000))
-        await conn.execute(f"SET LOCAL statement_timeout = {min(STATEMENT_TIMEOUT_MS, left_ms)}")
-        return await self._scan(
-            conn,
-            thread_id=thread_id,
-            user_id=user_id,
-            preview_chars=preview_chars,
-            deadline=deadline,
-        )
-
     async def _read_scoped(
         self, *, thread_id: str, user_id: str, preview_chars: int, deadline: float
     ) -> ScanResult:
-        """The read with its own pooled connection, deadline and cancellation.
-
-        The deadline starts before the connection is acquired, so a busy pool
-        counts against it; the read runs inside one cancellation scope, so a
-        client disconnect or a timeout releases the connection instead of
-        letting the scan finish in the background.
-        """
+        """The scan on its own connection, which a timeout or a disconnect gives back."""
         async with asyncio.timeout_at(deadline):
             async with self._pool.acquire() as conn, conn.transaction():
-                return await self._read_file_activity(
+                left_ms = max(1, int((deadline - time.monotonic()) * 1000))
+                timeout_ms = min(STATEMENT_TIMEOUT_MS, left_ms)
+                await conn.execute(f"SET LOCAL statement_timeout = {timeout_ms}")
+                return await self._scan(
                     conn,
                     thread_id=thread_id,
                     user_id=user_id,

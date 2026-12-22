@@ -1,13 +1,7 @@
 """PostgreSQL storage for owners' own vendor sign-ins kept across their chats.
 
-One row per owner and agent in ``agent_subscription_logins``: the login file
-encrypted by the caller, its SHA-256, or neither for a sign-in its owner
-forgot, and the SHA-256s of the copies it held before. A host's copy is
-heard only from the attempt holding its job's live lease, and replaces the
-kept one only from the base it names
-(:meth:`PostgresSubscriptionLoginRepository.keep_login`). A sign-in the owner
-just made in a chat's Terminal is heard for the owner's own job
-(:meth:`PostgresSubscriptionLoginRepository.keep_owner_login`).
+One row per owner and agent: the login file encrypted by the caller and its SHA-256, neither for a
+sign-in its owner forgot, and the SHA-256s of the copies it held before.
 """
 
 from __future__ import annotations
@@ -61,14 +55,12 @@ async def _keep_copy(
     current = row["login_digest"]
     if digest != current:
         if digest in row["previous_digests"]:
-            # Held before, and since replaced or forgotten: a chat whose
-            # marker was not written gives it again. It changes nothing; the
-            # chat marks it, and its next start restores or drops it.
+            # Held before, and since replaced or forgotten: a chat gives it again. It changes
+            # nothing; the chat marks it, and its next start restores or drops it.
             return "kept"
         if base_digest is not None and base_digest != current:
             return "conflict"
-    # A new sign-in, a refresh of the kept one, or the kept one again, which
-    # is stored again (under the current key, where it changed).
+    # A new sign-in, a refresh, or the kept one again under a key that may have changed.
     await conn.execute(
         """
         UPDATE agent_subscription_logins
@@ -120,8 +112,7 @@ class PostgresSubscriptionLoginRepository(SubscriptionLoginRepository):
         base_digest: str | None,
     ) -> KeepOutcome:
         async with self._pool.acquire() as conn, conn.transaction():
-            # The attempt share-locked: a supersession or finish, which
-            # updates its row, waits for the write below or is seen here.
+            # Share-locked: a supersession or finish waits for the write below or is seen here.
             job = await conn.fetchrow(
                 f"""
                 SELECT t.user_id, j.model_connection_id
@@ -141,9 +132,8 @@ class PostgresSubscriptionLoginRepository(SubscriptionLoginRepository):
                 return "lease_lost"
             if job["model_connection_id"] != subscription_source_id(runtime):
                 return "not_subscription"
-            # A chat with no base holds no kept sign-in, so what it sends is
-            # its own new one; any other replaces only the one it is based on.
-            # A forgotten row's digest is NULL, which no base equals.
+            # A chat with no base sends its own new sign-in; any other replaces only the one it
+            # is based on. A forgotten row's digest is NULL, which no base equals.
             return await _keep_copy(
                 conn,
                 user_id=job["user_id"],
@@ -200,8 +190,7 @@ class PostgresSubscriptionLoginRepository(SubscriptionLoginRepository):
     @override
     async def forget_login(self, *, user_id: str, runtime: str) -> bool:
         async with self._pool.acquire() as conn:
-            # The copy goes; its SHA-256 is remembered, so the same file
-            # given again by a chat changes nothing.
+            # Its SHA-256 is remembered, so the same file given again changes nothing.
             forgotten = await conn.fetchval(
                 f"UPDATE agent_subscription_logins {forget_sql('$3')} "
                 "WHERE user_id = $1 AND runtime = $2 AND login_ciphertext IS NOT NULL "
@@ -211,6 +200,3 @@ class PostgresSubscriptionLoginRepository(SubscriptionLoginRepository):
                 REMEMBERED_COPIES,
             )
         return bool(forgotten)
-
-
-__all__ = ["PostgresSubscriptionLoginRepository"]

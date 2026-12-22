@@ -31,11 +31,8 @@ class McpRepositoryBase:
         "created_at, updated_at, deleted_at"
     )
 
-    #: Every way a held call expires, in one assignment. Its arguments were kept
-    #: only so the owner could see what they were deciding; once nothing can be
-    #: decided, the ciphertext is dropped rather than left in a shared table
-    #: until the job is deleted. Settled calls keep theirs as the record of what
-    #: was sent or refused.
+    #: Every way a held call expires, in one assignment. The arguments were kept only for the
+    #: owner's decision, so they go with it; a settled call keeps its own as the record.
     _EXPIRED = "status = 'expired', arguments_ciphertext = NULL"
 
     @staticmethod

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, override
 
 from cloud_agent.domain.cursors import cursor_scope, encode_cursor
@@ -18,10 +17,10 @@ from cloud_agent.schemas.admin_conversations import (
     turns_scope,
 )
 from cloud_agent.storage._sql.jobs import CONVERSATION_STATE_SQL
+from cloud_agent.storage.repositories.admin._common import filter_values, read_view
 from cloud_agent.storage.repositories.admin.runs import _RUN_COLUMNS, _fold_run_resource_summary
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
     from datetime import datetime
 
     import asyncpg
@@ -29,8 +28,8 @@ if TYPE_CHECKING:
     from cloud_agent.schemas.admin_observability import RunFilters
 
 
-# Match the same turn cohort as Usage; the window is NOT thread creation time.
-# EXISTS keeps multiple attempts on one host from duplicating a turn.
+# The same turns as Usage counts; EXISTS keeps several attempts on one host from
+# duplicating a turn.
 _MATCH = """
     ($1::timestamptz IS NULL OR j.created_at >= $1)
     AND ($2::timestamptz IS NULL OR j.created_at < $2)
@@ -74,15 +73,6 @@ class PostgresAdminConversationQueries(AdminConversationQueries):
         """Use the shared Agent database pool."""
         self._pool = pool
 
-    @asynccontextmanager
-    async def _read(self) -> AsyncIterator[asyncpg.Connection]:
-        async with (
-            self._pool.acquire() as conn,
-            conn.transaction(isolation="repeatable_read", readonly=True),
-        ):
-            await conn.execute("SET LOCAL statement_timeout = '5s'")
-            yield conn
-
     @override
     async def list_conversations(
         self,
@@ -93,8 +83,7 @@ class PostgresAdminConversationQueries(AdminConversationQueries):
         cursor: ConversationCursor | None,
         limit: int,
     ) -> AdminConversationList:
-        # Group before paginating so each conversation appears exactly once.
-        async with self._read() as conn:
+        async with read_view(self._pool) as conn:
             rows = await conn.fetch(
                 f"""
                 WITH matching AS (
@@ -116,12 +105,7 @@ class PostgresAdminConversationQueries(AdminConversationQueries):
                 """,
                 since,
                 until,
-                filters.user_id,
-                filters.repo,
-                filters.state,
-                filters.runtime,
-                filters.model,
-                filters.host,
+                *filter_values(filters),
                 cursor.created_at if cursor else None,
                 cursor.thread_id if cursor else None,
                 limit + 1,
@@ -157,7 +141,7 @@ class PostgresAdminConversationQueries(AdminConversationQueries):
         cursor: ConversationTurnsCursor | None,
         limit: int,
     ) -> AdminConversationDetail | None:
-        async with self._read() as conn:
+        async with read_view(self._pool) as conn:
             header = await conn.fetchrow(
                 f"SELECT {_COLUMNS} {_FROM} WHERE t.id = $1",
                 thread_id,
@@ -174,12 +158,7 @@ class PostgresAdminConversationQueries(AdminConversationQueries):
                 """,
                 since,
                 until,
-                filters.user_id,
-                filters.repo,
-                filters.state,
-                filters.runtime,
-                filters.model,
-                filters.host,
+                *filter_values(filters),
                 thread_id,
                 cursor.before_turn_no if cursor else None,
                 limit + 1,

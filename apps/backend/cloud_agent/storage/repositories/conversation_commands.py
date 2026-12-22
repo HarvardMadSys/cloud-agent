@@ -1,9 +1,4 @@
-"""Postgres implementation of the conversation write port.
-
-Lifted verbatim from the single storage class this package replaced: the
-statements, their bound parameters and their transaction ownership are what
-they were, and only the class holding them changed.
-"""
+"""Postgres implementation of the conversation write port."""
 
 from __future__ import annotations
 
@@ -63,26 +58,14 @@ async def _lock_with_side_chats(
 ) -> list[str] | None:
     """Lock the owner's selected conversations and their side chats, in id order.
 
-    Returns the selection followed by the side chats it did not name, or
-    ``None`` when a selected conversation is not the owner's or is deleted. A
-    side chat (``agent_threads.side_chat_of``) is in no list the owner sees, so
-    what is done to its conversation is done to it as well.
+    Returns the selection followed by the side chats it did not name, or ``None`` when a
+    selected conversation is not the owner's or is deleted.
 
-    A Fork that makes a side chat holds its source (the conversation or one of
-    its side chats) while it inserts the child. A locking statement that waits
-    for that source resumes once the Fork commits, but it returns only rows its
-    own snapshot had, so the new side chat is not among them. So the side
-    chats are read again once the locks are held, by a new statement that sees
-    the Fork's commit. Every Fork that starts later waits for these locks and
-    then finds its source archived or deleted. When the second read finds a
-    side chat that is not locked, the locks are given back to a savepoint and
-    taken again, the new side chat with them, in one statement in id order, so
-    the storage lock order holds however its id sorts.
-
-    The rows are taken ``FOR NO KEY UPDATE``, the lock an archive or a delete
-    needs for what it writes. The Fork the statement waits for inserts its
-    child with a foreign key to the main conversation, which may already be
-    held here, and that key-share lock must not wait for this one.
+    A Fork holds its source while it inserts a side chat, and the statement that waited for
+    that source returns only rows its own snapshot had. So the side chats are read again under
+    the locks, and when one is missing everything is given back to a savepoint and locked again
+    in one statement, which keeps id order. ``FOR NO KEY UPDATE``, because the Fork's foreign
+    key check must not wait for a main conversation held here.
     """
     while True:
         savepoint = conn.transaction()
@@ -113,6 +96,37 @@ async def _lock_with_side_chats(
         await savepoint.rollback()
 
 
+async def _set_archived(
+    conn: asyncpg.Connection, thread_ids: list[str], user_id: str, *, archived: bool
+) -> dict[str, dict[str, Any]]:
+    """Archive or restore locked conversations; each one's new state by id.
+
+    Automatic rounds do not belong in an archived conversation: its goal is paused for the
+    owner to resume. Waiting messages stay waiting, and stay stopped after a restore.
+    """
+    updated = await conn.fetch(
+        """
+        UPDATE agent_threads
+        SET archived_at = CASE WHEN $3 THEN COALESCE(archived_at, NOW()) ELSE NULL END
+        WHERE id = ANY($1::text[]) AND user_id = $2
+        RETURNING id AS thread_id, archived_at
+        """,
+        thread_ids,
+        user_id,
+        archived,
+    )
+    if archived:
+        await conn.execute(
+            PAUSE_GOALS_SQL,
+            thread_ids,
+            "archived",
+            "the conversation was archived; resume the goal to continue it",
+        )
+        await conn.execute(CANCEL_QUEUED_GOAL_ROUNDS_SQL, thread_ids)
+        await conn.execute(PAUSE_QUEUE_SQL, thread_ids, QUEUE_PAUSED_ARCHIVED)
+    return {str(row["thread_id"]): dict(row) for row in updated}
+
+
 class PostgresConversationCommands(ConversationCommands):
     """Submissions, follow-ups, and the thread metadata a person edits."""
 
@@ -129,9 +143,8 @@ class PostgresConversationCommands(ConversationCommands):
                 f"At most {READ_RECEIPT_BATCH_SIZE} read receipts may be merged at once"
             )
         async with self._pool.acquire() as conn, conn.transaction():
-            # Allocate revisions only after acquiring the owner's transaction lock.
-            # A sequence alone can commit out of order and lose a late commit when
-            # a polling client has already advanced past its revision.
+            # Revisions are allocated under the owner's lock: a sequence alone can commit out
+            # of order, and a client that polled past the late one would lose it.
             await conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtext('agent_read_receipts'), hashtext($1))",
                 user_id,
@@ -176,19 +189,14 @@ class PostgresConversationCommands(ConversationCommands):
                 return replayed
         job_id = new_job_id()
         thread_id = new_thread_id()
-        # How many person-authored messages this conversation has accepted. The
-        # first one is the task itself, so a conversation created with a goal
-        # starts at one and one created with a plain task starts at zero; the
-        # first turn stamps whatever this is, and the goal's completion check
-        # compares against it.
+        # Person-authored messages so far: a goal is one, a plain task is not. The first turn
+        # stamps it, and the goal's completion check compares against it.
         user_input_seq = 1 if goal is not None else 0
         try:
             async with self._pool.acquire() as conn, conn.transaction():
                 binding_id, setup_script = await bind_environment(
                     conn, user_id, repo, environment_selection
                 )
-                # What every turn of this conversation shares is written once,
-                # here, on the thread; the turns below carry only their own.
                 await conn.execute(
                     """
                     INSERT INTO agent_threads
@@ -204,10 +212,7 @@ class PostgresConversationCommands(ConversationCommands):
                             CASE WHEN $7::text IS NULL THEN 0 ELSE 1 END,
                             CASE WHEN $7::text IS NULL THEN NULL ELSE NOW() END,
                             CASE WHEN $7::text IS NULL THEN NULL ELSE NOW() END,
-                            -- The same counter the first turn below stamps
-                            -- itself with: a thread that says one while its own
-                            -- first turn says zero makes that turn look older
-                            -- than the message that created it.
+                            -- As the first turn below stamps itself.
                             $10, $11::jsonb, $12)
                     """,
                     thread_id,
@@ -250,15 +255,9 @@ class PostgresConversationCommands(ConversationCommands):
                     json.dumps(metadata) if metadata is not None else None,
                     client_request_id,
                     client_request_fingerprint,
-                    # No earlier skill instructions exist in a new conversation.
-                    # An empty selection needs no clearing context in its prompt.
+                    # An empty selection has no earlier instructions to clear.
                     json.dumps(skills) if skills else None,
                     json.dumps(attachments) if attachments else None,
-                    # The conversation's counter as this first turn saw it. Zero
-                    # here while the thread says one would make the very first
-                    # turn look older than its own message: a completion it
-                    # reported would be refused as "the owner has spoken since",
-                    # and no goal on a fresh conversation could ever complete.
                     user_input_seq,
                     model_connection_id,
                 )
@@ -280,21 +279,15 @@ class PostgresConversationCommands(ConversationCommands):
                     task_prompt,
                 )
                 if goal is not None:
-                    # A conversation created with a goal already owes a
-                    # decision, and it is recorded in the transaction that
-                    # created it: the first turn does the work, and this
-                    # obligation is what queues the round after it. Without it
-                    # the goal would wait for a finish that owes it nothing,
-                    # and the only repair would be the recovery sweep.
+                    # The first turn does the work; this obligation queues the round after it.
                     await arm_goal_wakeup(
                         conn,
                         thread_id=thread_id,
                         trigger="owner",
                         trigger_ref="set:1",
                     )
-        except QueuedTurnLimitReached:
-            # The first send of this key may have taken the last place while
-            # this one waited for it: a resend still finds its turn.
+        except (QueuedTurnLimitReached, asyncpg.UniqueViolationError):
+            # Another send of the same submission may have won: this one reads its turn.
             if client_request_id is None:
                 raise
             replayed = await self.replayed_submission(
@@ -304,19 +297,6 @@ class PostgresConversationCommands(ConversationCommands):
             )
             if replayed is None:
                 raise
-            return replayed
-        except asyncpg.UniqueViolationError as exc:
-            # Two sends of one submission racing: the loser reads the winner.
-            if exc.constraint_name != "uq_agent_jobs_client_request":
-                raise
-            # The violated constraint is on client_request_id, so the winner has one.
-            assert client_request_id is not None
-            replayed = await self.replayed_submission(
-                user_id=user_id,
-                client_request_id=client_request_id,
-                fingerprint=client_request_fingerprint,
-            )
-            assert replayed is not None
             return replayed
         result = job_row_to_dict(row)
         result["title"] = fallback_title(task_prompt)
@@ -334,49 +314,22 @@ class PostgresConversationCommands(ConversationCommands):
                 user_id,
                 client_request_id,
             )
-        if row is None:
-            return None
-        if row["client_request_fingerprint"] != fingerprint:
-            raise ClientRequestConflict
-        async with self._pool.acquire() as conn:
+            if row is None:
+                return None
+            if row["client_request_fingerprint"] != fingerprint:
+                raise ClientRequestConflict
             return await read_job(conn, str(row["id"]))
 
     @override
     async def set_sessions_archived(
         self, *, thread_ids: list[str], user_id: str, archived: bool
     ) -> dict[str, Any]:
-        selection = set(thread_ids)
         async with self._pool.acquire() as conn, conn.transaction():
             locked = await _lock_with_side_chats(conn, thread_ids, user_id)
             if locked is None:
                 raise SelectedSessionsNotFound
-            thread_ids = locked
-            updated = await conn.fetch(
-                """
-                UPDATE agent_threads
-                SET archived_at = CASE WHEN $3 THEN COALESCE(archived_at, NOW()) ELSE NULL END
-                WHERE id = ANY($1::text[]) AND user_id = $2
-                RETURNING id AS thread_id, archived_at
-                """,
-                thread_ids,
-                user_id,
-                archived,
-            )
-            if archived:
-                # The same statement the reaper uses for the same reason: an
-                # archived conversation is not one automatic rounds belong in,
-                # and the owner keeps the goal to resume when it comes back.
-                await conn.execute(
-                    PAUSE_GOALS_SQL,
-                    thread_ids,
-                    "archived",
-                    "the conversation was archived; resume the goal to continue it",
-                )
-                await conn.execute(CANCEL_QUEUED_GOAL_ROUNDS_SQL, thread_ids)
-                # Messages the owner left waiting stay waiting, and stay
-                # stopped after a restore: continuing is their call.
-                await conn.execute(PAUSE_QUEUE_SQL, thread_ids, QUEUE_PAUSED_ARCHIVED)
-        return {"sessions": [dict(row) for row in updated if row["thread_id"] in selection]}
+            updated = await _set_archived(conn, locked, user_id, archived=archived)
+        return {"sessions": [updated[thread_id] for thread_id in dict.fromkeys(thread_ids)]}
 
     @override
     async def delete_sessions(self, *, thread_ids: list[str], user_id: str) -> dict[str, Any]:
@@ -408,11 +361,8 @@ class PostgresConversationCommands(ConversationCommands):
                 thread_ids,
                 user_id,
             )
-            # Claims read the thread tombstone only for an automatic round, so
-            # any other turn left queued would still run. Cancel it the way a
-            # cancelled goal round is cancelled; a running turn is asked to stop
-            # and reaches its terminal state through the worker's fenced
-            # transition.
+            # Claims read the tombstone only for an automatic round, so any other queued turn
+            # is cancelled here. A running one stops through its worker's fenced transition.
             await conn.execute(
                 "UPDATE agent_jobs SET state = 'cancelled', cancel_requested = TRUE, "
                 "terminal_resume_pending = TRUE, updated_at = NOW() "
@@ -427,32 +377,22 @@ class PostgresConversationCommands(ConversationCommands):
             await conn.execute(
                 PAUSE_GOALS_SQL, thread_ids, "cancelled", "the conversation was deleted"
             )
-            # Thread -> membership, the order Fork preparation also takes. A
-            # released generation opens nothing more: no heartbeat extends it
-            # and no credential is renewed for it. The memberships are locked
-            # in thread order first, as a heartbeat extending several takes
-            # them: the update's plan picks its own order.
+            # Memberships in thread order first, as a heartbeat extending several takes them:
+            # the update's plan picks its own order.
             await lock_memberships(conn, thread_ids)
             released = await conn.fetch(
                 RELEASE_THREADS_RESIDENCIES_SQL,
                 thread_ids,
             )
-            # Uploaded bytes are removed outright, not soft-deleted with the
-            # rest. A soft delete keeps the ledger — jobs, residency, sandbox
-            # history — because those are audit rows. A file the owner attached
-            # is their content, not an audit row, and the foreign key's cascade
-            # never fires here because the job rows above deliberately survive.
-            # Without this the bytes would outlive the conversation forever.
+            # The owner's content, not an audit row like the job rows the soft delete keeps,
+            # and the foreign key's cascade never fires while those survive.
             await conn.execute(
                 "DELETE FROM agent_job_attachments WHERE thread_id = ANY($1::text[]) "
                 "AND user_id = $2",
                 thread_ids,
                 user_id,
             )
-            # Messages that were never sent are the owner's content for the
-            # same reason, and so are the uploads they hold — which are still
-            # staged, with no thread of their own, so the delete above cannot
-            # see them.
+            # So are messages never sent, and the uploads they hold, staged without a thread.
             await conn.execute(
                 """
                 DELETE FROM agent_job_attachments
@@ -487,38 +427,8 @@ class PostgresConversationCommands(ConversationCommands):
             thread_ids = await _lock_with_side_chats(conn, [thread_id], user_id)
             if thread_ids is None:
                 return None
-            rows = await conn.fetch(
-                """
-                UPDATE agent_threads t
-                SET archived_at = CASE
-                    WHEN $3 THEN COALESCE(t.archived_at, NOW())
-                    ELSE NULL
-                END
-                WHERE t.id = ANY($1::text[]) AND t.user_id = $2
-                RETURNING t.id AS thread_id, t.archived_at
-                """,
-                thread_ids,
-                user_id,
-                archived,
-            )
-            row = next(row for row in rows if row["thread_id"] == thread_id)
-            if archived:
-                # An archived conversation is not one automatic rounds belong
-                # in. Pausing here, rather than refusing the archive, keeps the
-                # owner's action authoritative and leaves the goal resumable
-                # afterwards — and it shares the transaction, so "archived" and
-                # "still running itself" are never both true.
-                await conn.execute(
-                    PAUSE_GOALS_SQL,
-                    thread_ids,
-                    "archived",
-                    "the conversation was archived; resume the goal to continue it",
-                )
-                await conn.execute(CANCEL_QUEUED_GOAL_ROUNDS_SQL, thread_ids)
-                # The same for the owner's waiting messages: archived, they do
-                # not send themselves, and restoring does not start them.
-                await conn.execute(PAUSE_QUEUE_SQL, thread_ids, QUEUE_PAUSED_ARCHIVED)
-            return {"thread_id": row["thread_id"], "archived_at": row["archived_at"]}
+            updated = await _set_archived(conn, thread_ids, user_id, archived=archived)
+            return updated[thread_id]
 
     @override
     async def set_thread_title(
@@ -602,11 +512,10 @@ class PostgresConversationCommands(ConversationCommands):
     async def create_goal_round(
         self,
         *,
-        conn: Any | None = None,
+        conn: Any,
         thread_id: str,
         goal_id: str,
         revision: int,
-        kind: str,
         round_number: int,
         prompt: str,
         client_request_id: str,
@@ -614,60 +523,6 @@ class PostgresConversationCommands(ConversationCommands):
         wakeup_id: str | None = None,
         max_queued_turns_per_user: int = 0,
     ) -> dict[str, Any] | None:
-        if conn is not None:
-            return await self._create_goal_round_on(
-                conn,
-                thread_id=thread_id,
-                goal_id=goal_id,
-                revision=revision,
-                kind=kind,
-                round_number=round_number,
-                prompt=prompt,
-                client_request_id=client_request_id,
-                client_request_fingerprint=client_request_fingerprint,
-                wakeup_id=wakeup_id,
-                max_queued_turns_per_user=max_queued_turns_per_user,
-            )
-        async with self._pool.acquire() as acquired, acquired.transaction():
-            # The conversation's lock, which a controller's transaction already
-            # holds when it passes one: the round's insert writes the
-            # conversation's activity time, and the conversation comes before
-            # the turns this reads. ``NO KEY``, as for any writer that changes
-            # no key of it: still exclusive of every other writer of the
-            # conversation, and a foreign-key check never waits for it.
-            await acquired.execute(
-                "SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE", thread_id
-            )
-            return await self._create_goal_round_on(
-                acquired,
-                thread_id=thread_id,
-                goal_id=goal_id,
-                revision=revision,
-                kind=kind,
-                round_number=round_number,
-                prompt=prompt,
-                client_request_id=client_request_id,
-                client_request_fingerprint=client_request_fingerprint,
-                wakeup_id=wakeup_id,
-                max_queued_turns_per_user=max_queued_turns_per_user,
-            )
-
-    async def _create_goal_round_on(
-        self,
-        conn: Any,
-        *,
-        thread_id: str,
-        goal_id: str,
-        revision: int,
-        kind: str,
-        round_number: int,
-        prompt: str,
-        client_request_id: str,
-        client_request_fingerprint: str,
-        wakeup_id: str | None,
-        max_queued_turns_per_user: int,
-    ) -> dict[str, Any] | None:
-        """The one-transaction body of :meth:`create_goal_round`."""
         existing = await conn.fetchval(
             """
             SELECT j.id FROM agent_jobs j
@@ -685,13 +540,12 @@ class PostgresConversationCommands(ConversationCommands):
                     "WHERE id = $1",
                     wakeup_id,
                 )
+            # A replayed wakeup finds the round it already produced.
             return None
         parent = await conn.fetchrow(
             f"{JOB_SELECT} WHERE j.thread_id = $1 ORDER BY j.turn_no DESC LIMIT 1 FOR UPDATE OF j",
             thread_id,
         )
-        if parent is None:  # Defensive: every thread is created with turn one.
-            return None
         job_id = new_job_id()
         await require_queue_room(conn, user_id=parent["user_id"], limit=max_queued_turns_per_user)
         await conn.execute(
@@ -703,16 +557,8 @@ class PostgresConversationCommands(ConversationCommands):
                  turn_source, goal_round, goal_round_kind, goal_revision, goal_id,
                  model_connection_id, input_seq_at_create)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb,
-                    $13, $14, $15::jsonb, 'goal', $16, $17, $18, $19,
-                    -- A round runs where the turn before it ran: the same
-                    -- model from the same source, never the Gateway's
-                    -- namesake. Its claim re-checks the connection.
-                    $20,
-                    -- The input counter as this round was created, so that a
-                    -- completion it reports can be checked against whether the
-                    -- owner has spoken since. Zero here would make every round
-                    -- look older than the first person's message, and rule 7
-                    -- would refuse every completion the platform ever read.
+                    $13, $14, $15::jsonb, 'goal', $16, 'work', $17, $18, $19,
+                    -- As this round was created: zero would refuse every completion.
                     (SELECT user_input_seq FROM agent_threads WHERE id = $2))
             """,
             job_id,
@@ -726,15 +572,11 @@ class PostgresConversationCommands(ConversationCommands):
             parent["model"],
             parent["reasoning_effort"],
             QUEUED,
-            # The parent's, as a person's follow-up copies it. Every shared-live
-            # host reports a turn's final message whole, so a round needs no
-            # host of its own to read its report from.
             json.dumps(load_json(parent["metadata"]) or {}),
             client_request_id,
             client_request_fingerprint,
             parent["skills"],
             round_number,
-            kind,
             revision,
             goal_id,
             parent["model_connection_id"],
@@ -750,8 +592,7 @@ class PostgresConversationCommands(ConversationCommands):
         )
         await conn.execute("UPDATE agent_threads SET updated_at = NOW() WHERE id = $1", thread_id)
         if wakeup_id is not None:
-            # The obligation and the turn it produced, one commit. A crash
-            # before this cannot leave a round nobody accounted for.
+            # The obligation and the turn it produced, one commit.
             await conn.execute(
                 "UPDATE agent_goal_wakeups SET state = 'processed', lease_owner = NULL, "
                 "lease_expires_at = NULL, updated_at = NOW() WHERE id = $1",
@@ -779,49 +620,20 @@ async def insert_follow_up(
     pending_message_id: str | None = None,
     max_queued_turns_per_user: int = 0,
 ) -> dict[str, Any] | None:
-    """Append a user turn inside the caller's transaction.
+    """Append a person's follow-up inside the caller's transaction.
 
-    How a person's turn after the first is written: on a connection the caller
-    already holds, so that it commits with whatever decided to append it — the
-    queue's settlement sending a waiting message, or an idle-only message. An
-    automatic goal round has its own insert,
-    :meth:`PostgresConversationCommands.create_goal_round`. The caller owns the
-    transaction, so what it wrote before a refusal commits only if it catches
-    the refusal inside that transaction.
+    Follow-ups are ``queued`` until all earlier turns have finished. The thread row is locked
+    before the latest turn is selected, so concurrent submissions form one linear chain, and a
+    request made from an old turn appends to the current tip.
 
-    Every follow-up is ``queued`` until all earlier turns have finished. The
-    thread row is locked before selecting the latest turn, so concurrent
-    submissions form one linear chain instead of siblings that could later
-    mutate the same branch at once. A request made from an old turn also
-    appends to the current tip, matching chat semantics.
+    ``yield_to_queued`` raises ``TurnAlreadyWaiting`` while another turn is queued or running.
+    Omitting ``model`` inherits the parent's model *and* its connection; omitting
+    ``reasoning_effort`` keeps the parent's, and ``reset_reasoning_effort`` clears it to Auto.
+    The caller checks for a replay of ``client_request_id`` first. ``pending_message_id`` names
+    the waiting message this turn is sent from, whose pinned uploads it may claim.
 
-    ``yield_to_queued`` refuses to append while another turn of this
-    conversation is already queued or running, raising
-    ``TurnAlreadyWaiting``. It is asked under this transaction's thread lock,
-    which is the only place the answer cannot go stale.
-
-    ``model`` is named together with its source: with ``model`` set,
-    ``model_connection_id`` is the connection it runs on, ``None`` being the
-    Gateway. Omitting ``model`` inherits the parent's model *and* its source,
-    so a turn never moves between sources without being told to.
-
-    ``reasoning_effort`` overrides the inherited depth; omitting it keeps the
-    parent's, as an omitted model does. ``reset_reasoning_effort`` clears it
-    back to Auto — the one thing a null override cannot express, since null is
-    what "inherit" already sends.
-
-    ``client_request_id`` and ``client_request_fingerprint`` are stored on the
-    turn, whose unique index resolves two sends of one key racing; the caller
-    checks for a replay first.
-
-    ``pending_message_id`` names the waiting message this turn is sent from,
-    whose pinned uploads it may claim; every other turn claims only uploads no
-    message holds.
-
-    Answers ``None`` for a conversation the owner does not have. Raises, having
-    written nothing, ``SessionArchived``, ``SandboxContextLost``, or
-    ``QueuedTurnLimitReached`` when the owner already has
-    ``max_queued_turns_per_user`` queued turns (0: no limit).
+    ``None`` for a conversation the owner does not have. Raises, having written nothing,
+    ``SessionArchived``, ``SandboxContextLost`` or ``QueuedTurnLimitReached``.
     """
     job_id = new_job_id()
     requested = await conn.fetchrow(
@@ -843,9 +655,7 @@ async def insert_follow_up(
         raise SessionArchived
     thread_id = thread["id"]
     if yield_to_queued:
-        # Under the lock this transaction already holds, so a message
-        # that arrives after this point either saw this round or waits
-        # behind it — there is no moment where both are queued.
+        # Under the conversation's lock, the only place the answer cannot go stale.
         waiting = await conn.fetchval(
             """
             SELECT EXISTS (
@@ -862,18 +672,9 @@ async def insert_follow_up(
         f"{JOB_SELECT} WHERE j.thread_id = $1 ORDER BY j.turn_no DESC LIMIT 1 FOR UPDATE OF j",
         thread_id,
     )
-    if parent is None:  # Defensive: every thread is created with turn one.
-        return None
-    # The owner-facing route checks this before doing entitlement and
-    # MCP work, but that check is necessarily advisory: an activation
-    # can become indeterminate while those awaits run. Locking the
-    # durable sandbox here closes that TOCTOU. If this transaction
-    # wins the row first, the concurrent LOST writer subsequently
-    # fails the inserted turn in its own transaction; if LOST wins,
-    # no turn is inserted at all.
-    # Every lifecycle writer takes membership before sandbox. Locking
-    # the two joined rows in planner order would make that order
-    # implicit and could invert against host reconciliation.
+    # The route's own check is advisory: an activation can become indeterminate while its
+    # awaits run. Locked here, a LOST writer either sees this turn and fails it, or is seen.
+    # Membership before sandbox, as every lifecycle writer takes them.
     await conn.fetchval(
         """
         SELECT thread_id
@@ -896,23 +697,16 @@ async def insert_follow_up(
     if sandbox is not None and (sandbox["context_status"] == "lost" or sandbox["state"] == "lost"):
         raise SandboxContextLost
     if sandbox is None and parent["state"] == SUCCEEDED:
-        # A successful native turn settles inside its group, so a succeeded
-        # parent without one has no context to continue from, and the new
-        # turn is refused rather than given a fabricated continuity.
+        # A successful turn settles inside its group, so without one there is no context left.
         raise SandboxContextLost
     turn_no = parent["turn_no"] + 1
     connection_id = model_connection_id if model else parent["model_connection_id"]
-    # Inherited like the model; the caller checked the resulting level against
-    # the connection's declared levels (``require_usable``).
+    # The caller checked the level against the connection's declared ones (``require_usable``).
     effort = None if reset_reasoning_effort else (reasoning_effort or parent["reasoning_effort"])
     previous_skills = load_json(parent["skills"]) if parent["skills"] is not None else None
     selected_skills = previous_skills if skills is None else skills
     if selected_skills == [] and previous_skills is None:
         selected_skills = None
-    # Repo, setup script, execution profile and tool servers are the
-    # thread's, not copied per turn: the next turn of a conversation
-    # runs with the surface the thread has been running with, and a
-    # follow-up cannot quietly gain a server the owner never chose.
     await require_queue_room(conn, user_id=user_id, limit=max_queued_turns_per_user)
     await conn.execute(
         """
@@ -939,15 +733,10 @@ async def insert_follow_up(
         client_request_id,
         client_request_fingerprint,
         json.dumps(selected_skills) if selected_skills is not None else None,
-        # Not inherited. Earlier turns' files are already under /uploads
-        # and are re-imported whenever the sandbox is rebuilt, so this
-        # column records only what this turn added.
+        # Not inherited: only what this turn added.
         json.dumps(attachments) if attachments else None,
         thread["goal_id"],
-        # A person's turn is what "the owner has moved on" is measured
-        # against: the sequence it lands on is stamped below, after the
-        # thread's counter has moved. An automatic round carries zero
-        # and never advances it.
+        # Stamped below, once the thread's counter has moved.
         0,
         connection_id,
     )
@@ -969,10 +758,8 @@ async def insert_follow_up(
         job_id,
         prompt,
     )
-    # The bump and the turn are one commit. A completion claim is honored only
-    # while the thread's counter still equals the one its turn was created at,
-    # so the message that would make an in-flight claim stale is stamped by the
-    # same transaction that accepts it.
+    # In the turn's own commit: a completion claim is honored only while this counter still
+    # equals the one its turn was created at.
     stamped = await conn.fetchval(
         """
         UPDATE agent_threads
@@ -987,11 +774,7 @@ async def insert_follow_up(
         job_id,
         stamped,
     )
-    # The same commit records that this conversation's active goal has to be
-    # looked at again. Without it, a goal whose one obligation was consumed
-    # before the message arrived — which is exactly what a message racing a
-    # decision looks like — would wait for a finish that no longer owes it
-    # anything.
+    # An active goal has to be looked at again; its one obligation may already be consumed.
     await arm_goal_wakeup(
         conn,
         thread_id=thread_id,

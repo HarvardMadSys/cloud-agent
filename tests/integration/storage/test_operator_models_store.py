@@ -85,9 +85,6 @@ async def _record(
     )
 
 
-# -- connections -------------------------------------------------------------------
-
-
 async def test_a_connection_is_created_disabled_with_its_facts_at_revision_one(models) -> None:
     row = await _create(models)
     assert row["enabled"] is False
@@ -293,9 +290,6 @@ async def test_deleting_erases_the_key_and_keeps_a_tombstone(models) -> None:
     await _create(models, connection_id="oconn_" + "b" * 32)
 
 
-# -- what the relay recorded --------------------------------------------------------
-
-
 async def test_use_is_recorded_per_day_account_and_model(models) -> None:
     await _enabled(models)
     await _record(models, model="m1", cost=1_200)
@@ -371,9 +365,6 @@ async def test_owners_are_offered_every_enabled_connection_oldest_first(models) 
     assert [row["id"] for row in await models.enabled_operator_connections()] == [_ID, later]
     await models.delete_operator_connection(connection_id=_ID)
     assert await models.enabled_operator_connections() == [enabled]
-
-
-# -- residencies and the relay's fence ---------------------------------------------
 
 
 async def _turn_on_provided(db, store, models) -> tuple[dict, dict, dict]:

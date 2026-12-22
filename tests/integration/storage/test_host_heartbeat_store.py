@@ -1,15 +1,4 @@
-"""Real Postgres checks for one host heartbeat over its whole retained census.
-
-A host lists every retained group it holds on every beat, stopped ones until
-their chats are deleted. These pin what the beat may now leave unwritten -- an
-observation that would change nothing, a checkpoint receipt already recorded, a
-residency already released -- which receipts its answer may name held, and
-what it must still do: reconcile a change the database made on its own,
-refresh a running container's terminal census, take a running container out of
-the archive, leave an unlisted group alone, and take memberships before their
-group. They also pin the residency writes the beat makes together: thread
-order, and a database failure raised rather than answered as a lost residency.
-"""
+"""Real Postgres checks for one host heartbeat over its whole retained census."""
 
 from __future__ import annotations
 
@@ -42,11 +31,11 @@ from cloud_agent.api import hosts
 from cloud_agent.domain.host_pool import HEARTBEAT_INTERVAL_S
 from cloud_agent.schemas import HostHeartbeatRequest
 from cloud_agent.storage._sql.sandbox_observations import (
-    _IDLE_DEADLINE,
-    _REPORTED_DEADLINE,
     IDLE_DEADLINE_DRIFT_S,
     IDLE_DEADLINE_EXACT_S,
+    idle_deadline_sql,
 )
+from cloud_agent.storage.repositories.sandbox import observation_chunks
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -96,9 +85,6 @@ def _no_fenced_path(monkeypatch, store) -> None:
     monkeypatch.setattr(store.sandbox, "reconcile_thread_sandbox_observation", fenced)
 
 
-# -- observations that change nothing ------------------------------------------
-
-
 async def test_a_stopped_group_already_recorded_takes_no_lock_and_writes_nothing(
     ledger_db, ledger_store, monkeypatch
 ):
@@ -143,9 +129,6 @@ async def test_an_observation_its_fence_refuses_takes_no_lock(
         host=changes.get("host", HOST), observations=[observed]
     ) == [None]
     assert await _versions(ledger_db, "asbx_fenced") == before
-
-
-# -- what the database changed on its own --------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -224,20 +207,25 @@ async def test_a_member_the_beat_changes_is_reconciled(
 
 
 @pytest.mark.parametrize(
-    ("method", "invalid_update", "kept"),
+    ("statement", "invalid_update", "kept"),
     [
-        ("_record_terminal_observation", "terminal_count = -1", "terminal_count"),
-        ("_record_resource_observation", "resource_snapshot = '[]'::jsonb", "resource_snapshot"),
+        (
+            "RECORD_TERMINAL_COUNTS_SQL",
+            "UPDATE agent_sandboxes SET terminal_count = -1 "
+            "WHERE id = ANY($1::text[]) AND $2::integer[] IS NOT NULL",
+            "terminal_count",
+        ),
+        (
+            "CLEAR_RESOURCE_SAMPLE_SQL",
+            "UPDATE agent_sandboxes SET resource_snapshot = '[]'::jsonb WHERE id = ANY($1::text[])",
+            "resource_snapshot",
+        ),
     ],
 )
 async def test_a_measurement_the_database_refuses_to_clear_does_not_undo_the_stop(
-    ledger_db, ledger_store, monkeypatch, method, invalid_update, kept
+    ledger_db, ledger_store, monkeypatch, statement, invalid_update, kept
 ):
-    """Clearing a stopped container's measurements still runs in its own savepoint.
-
-    Clearing what is already clear takes none, so the measurements here are
-    left over from when it ran, and each write is made to fail in turn.
-    """
+    """Clearing each of a stopped container's measurements runs in its own savepoint."""
     job = await seed(ledger_db, ledger_store, "asbx_measured")
     async with ledger_db.acquire() as conn:
         await conn.execute(
@@ -246,10 +234,7 @@ async def test_a_measurement_the_database_refuses_to_clear_does_not_undo_the_sto
             "resource_received_at = NOW() WHERE id = 'asbx_measured'"
         )
 
-    async def unavailable(conn: Any, *, sandbox_id: str, **_kwargs: Any) -> None:
-        await conn.execute(f"UPDATE agent_sandboxes SET {invalid_update} WHERE id = $1", sandbox_id)
-
-    monkeypatch.setattr(ledger_store.sandbox, method, unavailable)
+    monkeypatch.setattr(observation_chunks, statement, invalid_update)
 
     assert await ledger_store.sandbox.reconcile_thread_sandbox_observations(
         host=HOST, observations=[_observed(job, "asbx_measured", running=False)]
@@ -286,15 +271,8 @@ async def test_a_group_listed_twice_is_read_again_after_its_first_write(ledger_d
     assert group["terminal_count"] is None and group["terminal_count_observed_at"] is None
 
 
-# -- running containers -----------------------------------------------------
-
-
 async def test_every_running_observation_refreshes_the_terminal_census(ledger_db, ledger_store):
-    """An administrator's stop needs a census newer than 90 seconds, on every beat.
-
-    Nothing else about the group changes, so nothing else is written: not its
-    ``updated_at``, not its member.
-    """
+    """An administrator's stop needs a census newer than 90 seconds, on every beat."""
     job = await seed(ledger_db, ledger_store, "asbx_busy")
     await _member(ledger_db, "asbx_busy", job, **_hot())
     observed = _observed(job, "asbx_busy", running=True, terminal_count=0)
@@ -327,12 +305,6 @@ async def test_every_running_observation_refreshes_the_terminal_census(ledger_db
         )
         == "accepted"
     )
-
-
-# -- an idle container's deadline -----------------------------------------------
-#
-# An idle beat reports its deadline as the host's remaining idle time counted
-# from the write, so it moves from beat to beat only with the beat's latency.
 
 
 async def _updates(db) -> dict[str, tuple[int, int]]:
@@ -444,12 +416,7 @@ async def test_an_idle_beat_writes_the_deadline_it_reports_where_that_moves_it(
 async def test_an_idle_beat_that_keeps_its_deadline_writes_the_group_in_place(
     ledger_db, ledger_store
 ):
-    """The census and the sample are the beat's writes to the group, both HOT.
-
-    The deadline is indexed (``idx_agent_sandboxes_idle``): a beat that wrote it
-    added an entry to every index on the table. The census and the sample change
-    no indexed column, and the group is marked changed once for the two.
-    """
+    """The census and the sample are the beat's writes to the group, both HOT."""
     job = await _idle_group(ledger_db, ledger_store, "asbx_hot", due_in=900)
     before = await _updates(ledger_db)
 
@@ -470,11 +437,7 @@ async def test_an_idle_beat_that_keeps_its_deadline_writes_the_group_in_place(
 async def test_a_beat_that_reports_its_deadline_passed_gets_the_stop_as_before(
     ledger_db, ledger_store
 ):
-    """Near due, a beat writes the deadline it reports, so the stop comes on that beat.
-
-    That deadline is under two seconds earlier than the stored one, which a
-    beat would leave if the stored one were far from due.
-    """
+    """Near due, a beat writes the deadline it reports, so the stop comes on that beat."""
     await _enrolled(ledger_store)
     job = await _idle_group(ledger_db, ledger_store, "asbx_due", due_in=1.5)
 
@@ -489,15 +452,7 @@ async def test_a_beat_that_reports_its_deadline_passed_gets_the_stop_as_before(
 
 
 async def test_a_kept_deadline_decides_every_idle_stop_as_the_reported_one_would(ledger_db):
-    """Around every edge of the rule, a stop is due when it was.
-
-    Every idle beat used to store the deadline it reported. What decides on it
-    happens at beats: whether this beat's answer carries an idle stop, and
-    whether a later beat accepts a stopped container's report. Up to the exact
-    window less the drift after this beat, both decide as the reported deadline
-    would; a beat later than that may decide at most the drift later, never
-    earlier.
-    """
+    """Around every edge of the rule, a stop is due when it was."""
     now = datetime(2026, 11, 29, 12, tzinfo=UTC)
     drift, exact = IDLE_DEADLINE_DRIFT_S, IDLE_DEADLINE_EXACT_S
     kept = 0
@@ -507,7 +462,8 @@ async def test_a_kept_deadline_decides_every_idle_stop_as_the_reported_one_would
                 if due_in + moved < 0:
                     continue  # a host reports no less than nothing left
                 reported, left = await conn.fetchrow(
-                    f"SELECT {_REPORTED_DEADLINE}, {_IDLE_DEADLINE} "
+                    "SELECT beat.now + make_interval(secs => $2), "
+                    f"{idle_deadline_sql('idle_deadline', '$2')} "
                     "FROM (SELECT $1::timestamptz AS idle_deadline) AS g, "
                     "(SELECT $3::timestamptz AS now) AS beat",
                     now + timedelta(seconds=due_in),
@@ -668,9 +624,6 @@ async def test_a_changed_observation_still_takes_members_before_their_group(
     assert group["stop_requested_at"] is None
 
 
-# -- residencies ------------------------------------------------------------
-
-
 async def test_live_residencies_are_extended_together(ledger_db, ledger_store):
     origin = await seed(ledger_db, ledger_store, "asbx_live")
     sibling, expired, rotated = [await _create_job(ledger_store) for _ in range(3)]
@@ -763,9 +716,6 @@ async def test_only_a_residency_still_open_is_offered_for_release(ledger_db, led
     assert await ledger_store.residency.open_shared_residencies(residencies=[]) == set()
 
 
-# -- the heartbeat ----------------------------------------------------------
-
-
 async def test_a_repeated_beat_rewrites_only_the_running_group(ledger_db, ledger_store):
     await _enrolled(ledger_store)
     quiet = await _stopped_group(ledger_db, ledger_store, "asbx_quiet")
@@ -812,11 +762,7 @@ async def test_a_repeated_beat_rewrites_only_the_running_group(ledger_db, ledger
 async def test_a_policy_that_does_not_decode_fails_only_the_answer(
     ledger_db, ledger_store, column: str, stored: str, error: type[Exception]
 ):
-    """The beat reads the policy in its own write, and that read must not fail it.
-
-    A stored policy that does not decode fails the answer, as it always has,
-    once the beat is recorded and its observations are reconciled.
-    """
+    """The beat reads the policy in its own write, and that read must not fail it."""
     await _enrolled(ledger_store)
     job = await _stopped_group(ledger_db, ledger_store, "asbx_policy")
     async with ledger_db.acquire() as conn:
@@ -838,13 +784,7 @@ async def test_a_policy_that_does_not_decode_fails_only_the_answer(
 async def test_an_archive_policy_that_does_not_decode_still_lets_the_beat_switch_an_update(
     ledger_db, ledger_store
 ):
-    """The agent update a beat completes switches before the archive policy fails the answer.
-
-    Until the beat read the policy itself, the switch came before the answer
-    read the archive policy, and one that did not decode failed only the
-    answer. Reading it again first kept every update waiting for as long as
-    the archive policy stayed broken.
-    """
+    """The agent update a beat completes switches before the archive policy fails the answer."""
     await _enrolled(ledger_store)
     update = {
         "version": "2.1.300",
@@ -881,12 +821,7 @@ async def _stored_receipts(db) -> list[dict[str, Any]]:
 async def test_an_answer_holds_only_the_receipts_recorded_from_its_own_host(
     ledger_db, ledger_store, monkeypatch
 ):
-    """A beat's answer names each receipt it carried that is recorded from that host.
-
-    A receipt already recorded is not recorded again. Another host carrying the
-    same receipt is not told it is held and changes no receipt, and a beat that
-    leaves a held receipt out changes nothing.
-    """
+    """A beat's answer names each receipt it carried that is recorded from that host."""
     await _enrolled(ledger_store)
     await ledger_store.host_pool.register_host(
         host="runner-two", credential_hash="runner-two-hash", capabilities=[], slots_total=4

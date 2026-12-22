@@ -382,13 +382,7 @@ async def _snapshot_and_builds(pool, snapshot_id) -> tuple[str, int, int]:
 async def test_only_the_attempt_holding_the_lease_reports_on_a_snapshot(
     job_store, job_pool, monkeypatch
 ):
-    """A worker token is a signature over its attempt's fence: no host, no expiry.
-
-    Without asking whether that attempt still holds the task's lease, any
-    token ever minted for the task could delete a snapshot every workspace of
-    its environment starts from, or queue a build at a commit of its choosing,
-    at any later time.
-    """
+    """A worker token is a signature over its attempt's fence: no host, no expiry."""
     snapshot_id, binding, _run = await _ready_snapshot(job_store, job_pool, monkeypatch)
     job_id, old = await _running(job_store, job_pool, binding)
 
@@ -665,14 +659,7 @@ async def test_a_prebuild_whose_snapshot_ended_is_never_claimed(job_store, job_p
 async def test_a_prebuild_maintenance_gave_up_on_does_not_stay_queued(
     job_store, job_pool, monkeypatch
 ):
-    """A build no host took within a day is given up on, and so is the run that would build it.
-
-    Maintenance fails the snapshot, and a claim never takes a prebuild whose
-    snapshot is no longer pending. Its run stayed queued for good: only an
-    owner deleting the environment's snapshots cancelled it. The autoscaler
-    counts every queued environment run as waiting work, so the pool never
-    read as idle again and its nodes were never released.
-    """
+    """A build no host took within a day is given up on, and so is the run that would build it."""
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
     await _enable_archives(job_store)
     await _host(job_store)
@@ -845,15 +832,7 @@ async def _change(store, env, change) -> None:
 async def test_changing_what_an_installation_installs_with_retires_its_snapshot(
     job_store, job_pool, monkeypatch, change
 ):
-    """A snapshot of an installation its owner has changed is retired, then deleted.
-
-    New tasks are bound to the new fingerprint and never start from it, but it
-    still holds what the old installation wrote: a rotated or removed setup
-    Secret in an ``.npmrc``, say. It stayed stored, and on the hosts that had
-    loaded it, until it went 7 days unused or for up to 25 days. It is no
-    longer handed out, even to a task bound before the change, and is deleted
-    after the grace a snapshot replaced by a newer build gets.
-    """
+    """A snapshot of an installation its owner has changed is retired, then deleted."""
     env = await _configured(job_store, monkeypatch)
     snapshot_id, binding, _run = await _ready_snapshot(job_store, job_pool, monkeypatch, env=env)
     snapshots = job_store.environment_snapshots
@@ -891,11 +870,7 @@ async def test_changing_what_an_installation_installs_with_retires_its_snapshot(
 async def test_a_change_that_installs_the_same_keeps_the_snapshot(
     job_store, job_pool, monkeypatch, change
 ):
-    """Neither the publish nor maintenance retires a snapshot whose fingerprint still matches.
-
-    A change that installs the same thing leaves the fingerprint current, and
-    so does an environment nobody changed.
-    """
+    """Neither the publish nor maintenance retires a snapshot whose fingerprint still matches."""
     env = await _configured(job_store, monkeypatch)
     first, _binding_id, _run = await _ready_snapshot(job_store, job_pool, monkeypatch, env=env)
     other = await _save(job_store, repo="org/other", name="Other", script="pip install -r reqs.txt")
@@ -945,12 +920,7 @@ async def test_a_global_change_retires_the_changed_installations_of_its_owner_al
 async def test_a_build_of_an_installation_changed_while_it_ran_is_retired_on_receipt(
     job_store, job_pool, monkeypatch
 ):
-    """A prebuild that installed with the old values never becomes a usable snapshot.
-
-    It was queued before the change, or for a task or test bound before it,
-    so its receipt arrives after the change was published. The object is
-    recorded, so the usual cleanup deletes it, but it is retired at once.
-    """
+    """A prebuild that installed with the old values never becomes a usable snapshot."""
     snapshot_id, run, env, binding = await _building(job_store, job_pool, monkeypatch)
     await _save(
         job_store, environment_id=env["id"], revision=env["revision"], script="npm ci --force"
@@ -979,12 +949,7 @@ async def test_a_build_of_an_installation_changed_while_it_ran_is_retired_on_rec
 async def test_a_snapshot_of_a_tasks_own_install_script_follows_that_script(
     job_store, job_pool, monkeypatch
 ):
-    """A task may replace its environment's install script, and its snapshot installs that.
-
-    Such a snapshot never carries its environment's fingerprint, so it is
-    checked against the task's own script with the current values: a new
-    environment script leaves it, a rotated setup Secret retires it.
-    """
+    """A task may replace its environment's install script, and its snapshot installs that."""
     env = await _configured(job_store, monkeypatch)
     await _enable_archives(job_store)
     await _host(job_store)
@@ -1060,16 +1025,7 @@ async def _stale_snapshot(pool, owner: str, environment_id: str) -> str:
 async def test_maintenance_retires_a_snapshot_whose_change_no_publish_retired(
     job_store, job_pool, monkeypatch, change
 ):
-    """A snapshot an earlier release left stale is retired by maintenance, then deleted.
-
-    Publishing a configuration and recording a build retire the snapshot of an
-    installation that changed. Releases before them did not, and neither looks
-    again at an environment that is never published again. Its snapshot stayed
-    ready, still handed out to tasks bound before the change and holding the
-    rotated or removed setup Secret, until it expired up to 25 days later. One
-    maintenance pass retires it, and the grace every retired snapshot gets ends
-    in its deletion.
-    """
+    """A snapshot an earlier release left stale is retired by maintenance, then deleted."""
     env = await _configured(job_store, monkeypatch)
     snapshot_id, binding, _run = await _ready_snapshot(job_store, job_pool, monkeypatch, env=env)
     snapshots = job_store.environment_snapshots
@@ -1106,11 +1062,7 @@ async def test_maintenance_retires_a_snapshot_whose_change_no_publish_retired(
 async def test_maintenance_checks_a_bounded_batch_of_owners_and_comes_back_around(
     job_store, job_pool, monkeypatch
 ):
-    """Each pass checks the next few owners, so it stays short however many there are.
-
-    The next pass goes on after the last owner checked, and the pass after the
-    last owner starts again from the first.
-    """
+    """Each pass checks the next few owners, so it stays short however many there are."""
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
     monkeypatch.setattr(snapshots_module, "OWNERS_CHECKED_PER_PASS", 2)
     environments = {}
