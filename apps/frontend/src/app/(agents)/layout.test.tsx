@@ -118,7 +118,7 @@ vi.mock('@/components/providers/AuthProvider', async () => {
 
 vi.mock('@/components/providers/SiteConfigProvider', () => ({
   useSiteConfig: () => ({
-    branding: { appName: 'FreeInference', orgName: '', orgUrl: '', statusUrl },
+    branding: { appName: APP_NAME, orgName: '', orgUrl: '', statusUrl },
   }),
 }));
 
@@ -174,6 +174,9 @@ vi.mock('@/components/features/agents/sidebar/AgentsSidebar', () => ({
 import AgentsLayout from './layout';
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from './sidebarStorage';
 
+// The fixture's app name, written once: the brand link is found by it.
+const APP_NAME = 'FreeInference';
+
 function toggle(): HTMLElement {
   return screen.getByRole('button', { name: /(Collapse|Expand) task list/ });
 }
@@ -182,7 +185,7 @@ describe('AgentsLayout sidebar collapse', () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => cleanup());
 
-  it('keeps the collapse control in the task list and the expand control and account menu in the header', () => {
+  it('has no header beside the open task list, and a slim one with the expand control, the name and the account menu while it is folded', () => {
     render(
       <AgentsLayout>
         <p>job</p>
@@ -190,6 +193,8 @@ describe('AgentsLayout sidebar collapse', () => {
     );
 
     expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
+    // The open list holds the name, the toggle and the account row itself.
+    expect(screen.queryByRole('banner')).not.toBeInTheDocument();
     expect(screen.queryByTestId('account-menu-header')).not.toBeInTheDocument();
     expect(toggle()).toHaveAccessibleName('Collapse task list');
     expect(toggle()).toHaveAttribute('aria-expanded', 'true');
@@ -204,21 +209,49 @@ describe('AgentsLayout sidebar collapse', () => {
     expect(toggle()).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByRole('banner')).toContainElement(toggle());
     expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe('1');
-    const account = screen.getByTestId('account-menu-header');
-    expect(screen.getByRole('banner')).toContainElement(account);
-    expect(screen.getByRole('navigation', { name: 'Product navigation' })).not.toContainElement(
-      account,
-    );
+    const header = within(screen.getByRole('banner'));
+    expect(header.getByTestId('account-menu-header')).toBeInTheDocument();
+    expect(header.getByRole('link', { name: APP_NAME })).toHaveAttribute('href', '/');
+    // Nothing else: the areas and Status are in the account menu.
+    expect(header.getAllByRole('link')).toHaveLength(1);
+    expect(header.getAllByRole('button')).toHaveLength(2);
+    // The header is the page's own, beside the list's frame, not over it.
+    expect(screen.getByRole('banner').nextElementSibling).toBe(screen.getByRole('main'));
 
     fireEvent.click(toggle());
 
     expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
     expect(screen.getByTestId('sidebar-stub')).toContainElement(toggle());
     expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe('0');
+    expect(screen.queryByRole('banner')).not.toBeInTheDocument();
     expect(screen.queryByTestId('account-menu-header')).not.toBeInTheDocument();
   });
 
-  it('moves the task list and the header controls together where the browser animates', () => {
+  it('keeps a reader who pressed the toggle on it, in the header and back in the list', async () => {
+    render(
+      <AgentsLayout>
+        <p>job</p>
+      </AgentsLayout>,
+    );
+    const pressed = toggle();
+    pressed.focus();
+    fireEvent.click(pressed);
+    expect(pressed).not.toBeInTheDocument();
+    await waitFor(() => expect(toggle()).toHaveFocus());
+    expect(screen.getByRole('banner')).toContainElement(toggle());
+
+    fireEvent.click(toggle());
+    await waitFor(() => expect(toggle()).toHaveFocus());
+    expect(screen.getByTestId('sidebar-stub')).toContainElement(toggle());
+
+    // The shortcut, pressed anywhere else, moves no focus.
+    screen.getByRole('main').focus();
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
+    await new Promise((resolve) => window.requestAnimationFrame(resolve));
+    expect(toggle()).not.toHaveFocus();
+  });
+
+  it('moves the task list and the header together where the browser animates', () => {
     const animations: { keyframes: Keyframe[]; onfinish: (() => void) | null }[] = [];
     vi.stubGlobal(
       'matchMedia',
@@ -251,19 +284,32 @@ describe('AgentsLayout sidebar collapse', () => {
       // The reader's choice is made at once: the header offers the way back...
       expect(toggle()).toHaveAccessibleName('Expand task list');
       expect(screen.getByRole('banner')).toContainElement(toggle());
-      expect(toggle().parentElement).toHaveClass('w-8', 'transition-[width,margin]');
-      // The list leaves at the exit's pace, and the header keeps it.
-      expect(toggle().parentElement).toHaveClass('duration-exit');
-      // ...while the list, out of reach, shrinks away beside the page.
+      // ...while the list, out of reach, shrinks away beside the page. It
+      // keeps a picture of its toggle, so its top row does not jump; the one
+      // toggle with the name and the id is the header's.
       expect(screen.getByTestId('sidebar-stub')).toBe(sidebar);
       expect(sidebar.parentElement).toHaveAttribute('inert');
+      expect(sidebar.querySelector('[aria-hidden="true"] svg')).not.toBeNull();
+      expect(document.querySelectorAll('#agents-sidebar-toggle')).toHaveLength(1);
       expect(animations.map((animation) => animation.keyframes)).toEqual([
         [{ width: '260px' }, { width: '0px' }],
       ]);
 
       act(() => animations[0].onfinish?.());
       expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
-      expect(toggle().parentElement).not.toHaveClass('transition-[width,margin]');
+
+      // Opening: the list has the live toggle at once, and the header stays
+      // drawn, hidden from assistive technology, until the list is open.
+      fireEvent.click(toggle());
+      expect(toggle()).toHaveAccessibleName('Collapse task list');
+      expect(screen.getByTestId('sidebar-stub')).toContainElement(toggle());
+      expect(document.querySelectorAll('#agents-sidebar-toggle')).toHaveLength(1);
+      expect(document.querySelector('header')).toHaveAttribute('aria-hidden', 'true');
+      expect(screen.queryByRole('banner')).not.toBeInTheDocument();
+      expect(animations[1].keyframes).toEqual([{ width: '0px' }, { width: '260px' }]);
+
+      act(() => animations[1].onfinish?.());
+      expect(document.querySelector('header')).toBeNull();
     } finally {
       delete frames.animate;
       measure.mockRestore();
@@ -307,6 +353,7 @@ describe('AgentsLayout sidebar collapse', () => {
         const list = document.getElementById('agents-sidebar');
         if (folded === '0') {
           expect(list).toContainElement(listToggle());
+          expect(screen.queryByRole('banner')).not.toBeInTheDocument();
           expect(screen.queryByTestId('account-menu-header')).not.toBeInTheDocument();
         } else {
           expect(list).toBeNull();
@@ -314,6 +361,10 @@ describe('AgentsLayout sidebar collapse', () => {
           expect(screen.getByRole('banner')).toContainElement(
             screen.getByTestId('account-menu-header'),
           );
+          // The way back to the tasks from every area.
+          expect(
+            within(screen.getByRole('banner')).getByRole('link', { name: APP_NAME }),
+          ).toHaveAttribute('href', '/');
         }
       }
 
@@ -653,9 +704,16 @@ describe('AgentsLayout mobile task list', () => {
     expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBeNull();
     expect(screen.getByRole('banner')).toContainElement(screen.getByTestId('account-menu-header'));
 
-    // Open, the list carries its own account row at the bottom.
+    // Open, the list carries its own account row at the bottom. The header
+    // stays over the drawer, with the name and the toggle that closes it.
     fireEvent.click(screen.getByRole('button', { name: 'Expand task list' }));
     expect(screen.queryByTestId('account-menu-header')).not.toBeInTheDocument();
+    expect(screen.getByRole('banner')).toContainElement(toggle());
+    expect(screen.getByRole('banner')).not.toContainElement(screen.getByTestId('sidebar-stub'));
+    expect(
+      screen.getByRole('banner').compareDocumentPosition(screen.getByTestId('sidebar-stub')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it.each(['1'])(
@@ -886,17 +944,13 @@ describe('AgentsLayout mobile task list', () => {
   );
 });
 
-describe('AgentsLayout product navigation', () => {
+describe('AgentsLayout areas', () => {
   beforeEach(() => {
     localStorage.clear();
     pathname = '/';
     statusUrl = '/status';
   });
   afterEach(() => cleanup());
-
-  function nav(): HTMLElement {
-    return screen.getByRole('navigation', { name: 'Product navigation' });
-  }
 
   function renderLayout() {
     render(
@@ -906,19 +960,26 @@ describe('AgentsLayout product navigation', () => {
     );
   }
 
-  it('links Status at the configured status page and keeps Dashboard, Log out and the website preferences out of the header', () => {
-    statusUrl = 'https://status.example.test/';
+  // Admin, My settings and Status are items of the account menu (its own
+  // tests), so the shell has no switch between the areas and no row of links.
+  it.each(['/', '/job-1', '/admin/users', '/settings/plugins'])(
+    'keeps the areas, Status, Dashboard, Log out and the website preferences out of the shell on %s',
+    (route) => {
+      pathname = route;
+      statusUrl = 'https://status.example.test/';
 
-    renderLayout();
+      renderLayout();
+      fireEvent.click(
+        screen.getByRole('button', { name: /^Collapse (task list|settings navigation)$/ }),
+      );
 
-    expect(screen.getByRole('link', { name: 'Status' })).toHaveAttribute(
-      'href',
-      'https://status.example.test/',
-    );
-    expect(screen.queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Log out' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-  });
+      expect(screen.queryByRole('navigation', { name: 'Product navigation' })).toBeNull();
+      for (const name of ['Status', 'Tasks', 'Admin', 'My settings', 'Dashboard'])
+        expect(screen.queryByRole('link', { name })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Log out' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    },
+  );
 
   // The credits, Terms and build details are under About in the account menu
   // (its own tests); a strip of them under every page took the
@@ -932,49 +993,6 @@ describe('AgentsLayout product navigation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Collapse task list' }));
     expect(screen.getByTestId('account-menu-header')).toBeInTheDocument();
     expect(document.querySelector('footer')).toBeNull();
-  });
-
-  it('omits Status when no status page is configured', () => {
-    // An empty `href` resolves to the current document, so rendering the link
-    // anyway gave `target="_blank"` a second tab of the page you were on.
-    statusUrl = '';
-
-    renderLayout();
-
-    expect(screen.queryByRole('link', { name: 'Status' })).not.toBeInTheDocument();
-    expect(nav().querySelector('a[href=""]')).toBeNull();
-  });
-
-  // Every page lights exactly one area: `page` on the page its item links to,
-  // `true` anywhere else in the area. Settings, reached from the account
-  // menu, is an area of its own rather than none.
-  it.each([
-    ['/', 'Tasks', 'page'],
-    ['/job-1', 'Tasks', 'true'],
-    ['/archived', 'Tasks', 'true'],
-    ['/admin', 'Admin', 'page'],
-    ['/admin/users', 'Admin', 'true'],
-    ['/admin/runs/job-1', 'Admin', 'true'],
-    ['/settings/my-settings', 'My settings', 'page'],
-    ['/settings/plugins', 'My settings', 'true'],
-  ])('lights one area on %s: %s, as aria-current %s', (route, area, current) => {
-    pathname = route;
-
-    renderLayout();
-
-    const items = ['Tasks', 'Admin', 'My settings'].map((name) =>
-      within(nav()).getByRole('link', { name }),
-    );
-    expect(items.map((item) => item.getAttribute('href'))).toEqual([
-      '/',
-      '/admin',
-      '/settings/my-settings',
-    ]);
-    for (const item of items) {
-      const lit = item.textContent === area;
-      expect(item.getAttribute('aria-current')).toBe(lit ? current : null);
-      expect(item.classList.contains('bg-surface-raised')).toBe(lit);
-    }
   });
 
   it.each(['/archived'])(
@@ -1000,11 +1018,6 @@ describe('AgentsLayout product navigation', () => {
       renderLayout();
       expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
       expect(screen.getByTestId('settings-sidebar-stub')).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Tasks' })).not.toHaveAttribute('aria-current');
-      expect(screen.getByRole('link', { name: 'My settings' })).toHaveAttribute(
-        'aria-current',
-        'page',
-      );
       fireEvent.click(screen.getByRole('button', { name: 'Collapse settings navigation' }));
       expect(screen.queryByTestId('settings-sidebar-stub')).not.toBeInTheDocument();
       fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
@@ -1083,10 +1096,6 @@ describe('AgentsLayout permissions', () => {
     );
     expect(screen.getByText('private workspace')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument();
-    // The switch still says where the account is, between the two areas it has.
-    const areas = within(screen.getByRole('navigation', { name: 'Product navigation' }));
-    expect(areas.getByRole('link', { name: 'Tasks' })).toHaveAttribute('aria-current', 'page');
-    expect(areas.getByRole('link', { name: 'My settings' })).not.toHaveAttribute('aria-current');
   });
 
   it.each([undefined, { allowed: false, permissions: [] }] as const)(
@@ -1116,7 +1125,7 @@ describe('AgentsLayout without tool approvals', () => {
         <p>job</p>
       </AgentsLayout>,
     );
-    expect(await screen.findByRole('link', { name: 'Tasks' })).toBeInTheDocument();
+    expect(await screen.findByTestId('sidebar-stub')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Approvals/ })).not.toBeInTheDocument();
     expect(listMcpInvocations).not.toHaveBeenCalled();
   });
@@ -1136,6 +1145,11 @@ describe('AgentsLayout sign-out', () => {
     );
     expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
     expect(screen.getByRole('banner')).toContainElement(screen.getByTestId('account-menu-header'));
+    // There is no list to open, so no toggle for one.
+    expect(screen.queryByRole('button', { name: /task list/ })).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole('banner')).getByRole('link', { name: APP_NAME }),
+    ).toHaveAttribute('href', '/');
   });
 });
 

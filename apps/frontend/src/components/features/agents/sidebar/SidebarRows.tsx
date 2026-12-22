@@ -3,7 +3,7 @@ import { useEffect, useId, useState, type HTMLAttributes } from 'react';
 import { useT } from '@/components/providers';
 import { isActiveConversationState } from '../conversationJob';
 import { projectLabel, projectTitle } from './conversations';
-import { ConversationStatusIcon } from './ConversationStatusIcon';
+import { ConversationStatusIcon, useRowStatus } from './ConversationStatusIcon';
 import { activityLabel } from './relativeTime';
 import type { ConversationReader } from './sidebarReadQueue';
 import { useConversationList, type SidebarConversation } from './useConversationList';
@@ -56,7 +56,7 @@ function DropIndicator({ position }: { position?: 'before' | 'after' }) {
  * bare `disabled:opacity-60` outranks `opacity-0`, and drew a hidden button
  * over the row's title and time.
  */
-const ROW_MORE = `${SIDEBAR_ICON_BUTTON} absolute right-0.5 top-1/2 -translate-y-1/2 opacity-0 focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 disabled:cursor-wait group-hover:disabled:opacity-60 group-focus-within:disabled:opacity-60 max-md:h-11 max-md:w-11 max-md:opacity-100 max-md:disabled:opacity-60 [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:disabled:opacity-60`;
+const ROW_MORE = `${SIDEBAR_ICON_BUTTON} absolute right-0 top-1/2 -translate-y-1/2 opacity-0 focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 disabled:cursor-wait group-hover:disabled:opacity-60 group-focus-within:disabled:opacity-60 max-md:h-11 max-md:w-11 max-md:opacity-100 max-md:disabled:opacity-60 [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:disabled:opacity-60`;
 /**
  * Where More shows only on hover or focus, the row's content fades to nothing
  * under it: clear for the 24 px More covers past the row's padding, then
@@ -83,22 +83,45 @@ function rowTitle(row: SidebarConversation, t: ReturnType<typeof useT>): string 
 }
 
 /**
- * A copied conversation's mark, before its title, where truncation cannot hide
- * it. Screen readers take the row's name from the link's `aria-label`, which
- * `rowTitle` gives "(Fork)" when the title lost its suffix; the mark is hidden
- * from them when the title already ends in "(fork)".
+ * A copied conversation's mark, a fork glyph before its title, where
+ * truncation cannot hide it. Screen readers take the row's name from the
+ * link's `aria-label`, which `rowTitle` gives "(Fork)" when the title lost its
+ * suffix; the mark is hidden from them when the title already ends in
+ * "(fork)".
  */
 function ForkMark({ forked, title }: { forked?: boolean; title: string }) {
   const t = useT();
   if (!forked) return null;
   return (
-    <span
+    <svg
+      role="img"
+      aria-label={t('sidebar.fork')}
       aria-hidden={titleSaysFork(title) ? 'true' : undefined}
-      className="mr-1 rounded border border-border px-1 text-xs font-normal text-muted"
+      className="h-3 w-3 shrink-0 text-muted"
+      viewBox="0 0 12 12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.2}
+      strokeLinecap="round"
     >
-      {t('sidebar.fork')}
-    </span>
+      <circle cx="3" cy="2.5" r="1.25" />
+      <circle cx="9" cy="2.5" r="1.25" />
+      <circle cx="6" cy="9.5" r="1.25" />
+      <path d="M3 3.75c0 2.5 3 2 3 4.5M9 3.75c0 2.5-3 2-3 4.5" />
+    </svg>
   );
+}
+
+/**
+ * Where a row's text starts. A task under a project starts under the project's
+ * name, past its chevron; a row of a flat list starts at the list's edge.
+ */
+const ROW_INDENT = { flat: 'pl-2', project: 'pl-[26px]' } as const;
+
+/** The ink of a row: the current one is filled, a stopped one steps back. */
+function rowTone(isActive: boolean, stopped: boolean): string {
+  if (isActive) return 'bg-surface-hover font-medium text-foreground';
+  return `${stopped ? 'text-muted' : 'text-foreground'} hover:bg-surface-hover`;
 }
 
 export interface RowActions {
@@ -141,6 +164,7 @@ export function TaskRow({
   const { conversationState } = job;
   const inProgress = isActiveConversationState(conversationState);
   const review = useSessionReview(job);
+  const status = useRowStatus(job);
   const statusId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuDisabled = archiving === key || pinning === key;
@@ -186,29 +210,13 @@ export function TaskRow({
         aria-describedby={review ? undefined : statusId}
         data-search-result={search ? 'true' : undefined}
         title={`${projectTitle(job.repo, t)} · ${job.title}`}
-        className={`ui-focus-ring flex min-h-8 w-full items-center rounded-lg py-1 pl-2 pr-2 text-left text-[13px] transition-colors max-md:min-h-12 max-md:pr-12 [@media(pointer:coarse)]:min-h-12 [@media(pointer:coarse)]:select-none [@media(pointer:coarse)]:pr-12 [@media(pointer:coarse)]:[-webkit-touch-callout:none] ${
-          isActive
-            ? 'bg-surface-raised font-medium text-foreground shadow-xs ring-1 ring-inset ring-border/80'
-            : 'text-muted hover:bg-surface-hover hover:text-foreground'
-        }`}
+        className={`ui-focus-ring flex min-h-[34px] w-full items-center rounded-md py-1 pr-2 text-left text-[13.5px] leading-5 transition-colors max-md:min-h-12 max-md:pr-12 [@media(pointer:coarse)]:min-h-12 [@media(pointer:coarse)]:select-none [@media(pointer:coarse)]:pr-12 [@media(pointer:coarse)]:[-webkit-touch-callout:none] ${ROW_INDENT[flat ? 'flat' : 'project']} ${rowTone(isActive, status === 'stopped')}`}
       >
         <span
           className={`flex min-w-0 flex-1 items-center gap-2 group-aria-busy:ui-pulse ${FADE_UNDER_MORE}`}
         >
-          <span className="flex h-3 w-3 shrink-0 items-center justify-center">
-            {review ? (
-              <span
-                aria-hidden="true"
-                className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-status-warning/10 text-[10px] font-bold text-status-warning"
-              >
-                !
-              </span>
-            ) : (
-              <ConversationStatusIcon job={job} since={row.lastActivityAt} id={statusId} />
-            )}
-          </span>
+          <ForkMark forked={row.forked} title={job.title} />
           <span className="min-w-0 flex-1 truncate">
-            <ForkMark forked={row.forked} title={job.title} />
             <Highlight text={job.title} query={query} />
             <SessionReviewBadge review={review} className="block truncate text-[12px]" />
             {flat && (
@@ -218,6 +226,18 @@ export function TaskRow({
               </span>
             )}
           </span>
+          {/* What is not ordinary about the row sits at its end, before the
+              time: a finished task carries no mark at all. */}
+          {review ? (
+            <span
+              aria-hidden="true"
+              className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-status-warning/10 text-[10px] font-bold text-status-warning"
+            >
+              !
+            </span>
+          ) : (
+            <ConversationStatusIcon job={job} since={row.lastActivityAt} id={statusId} />
+          )}
           {!inProgress && !isActive && isUnread(row) ? (
             <span
               aria-label={t('sidebar.unread')}
@@ -228,7 +248,9 @@ export function TaskRow({
           {activity && (
             <span
               aria-hidden="true"
-              className={`shrink-0 whitespace-nowrap text-[12px] tabular-nums text-muted ${GIVES_WAY_TO_MORE} max-md:hidden [@media(pointer:coarse)]:hidden`}
+              // One column for every row's time, so the times line up; a date
+              // or a longer word widens its own row only.
+              className={`min-w-7 shrink-0 whitespace-nowrap text-right text-[12px] font-normal tabular-nums text-muted ${GIVES_WAY_TO_MORE} max-md:hidden [@media(pointer:coarse)]:hidden`}
             >
               {activity}
             </span>
@@ -262,6 +284,7 @@ export function ListStatus({
   onMore,
   onRetry,
   search = false,
+  inset = false,
 }: {
   loading: boolean;
   error: string | null;
@@ -270,17 +293,20 @@ export function ListStatus({
   onMore: () => void;
   onRetry: () => void;
   search?: boolean;
+  /** Under a project: its lines start where the project's rows do. */
+  inset?: boolean;
 }) {
   const t = useT();
+  const indent = `${ROW_INDENT[inset ? 'project' : 'flat']} pr-2`;
   return (
     <>
       {loading && (
-        <p role="status" className="px-2 py-2 text-[12px] text-muted">
+        <p role="status" className={`${indent} py-2 text-[12px] text-muted`}>
           {t('common.loading')}
         </p>
       )}
       {error && (
-        <ErrorText role="alert" className="px-2 py-2 text-[12px]">
+        <ErrorText role="alert" className={`${indent} py-2 text-[12px]`}>
           {error}{' '}
           <button onClick={onRetry} className="underline">
             {t('sidebar.retry')}
@@ -288,7 +314,7 @@ export function ListStatus({
         </ErrorText>
       )}
       {!loading && !error && empty && (
-        <p className="px-2 py-2 text-[12px] text-muted">
+        <p className={`${indent} py-2 text-[12px] text-muted`}>
           {t(search ? 'sidebar.noMatches' : 'sidebar.noJobs')}
         </p>
       )}
@@ -296,7 +322,7 @@ export function ListStatus({
         <button
           disabled={loading}
           onClick={onMore}
-          className="ui-focus-ring min-h-8 w-full rounded-lg px-2 py-1.5 text-left text-[12px] text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          className={`ui-focus-ring min-h-8 w-full rounded-lg ${indent} py-1.5 text-left text-[12px] text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50 [@media(pointer:coarse)]:min-h-11`}
         >
           {t('sidebar.loadMore')}
         </button>
@@ -413,13 +439,13 @@ export function ProjectFolder({
   const visible = rows.slice(0, Math.max(shown, selectedIndex + 1));
   const listId = `project-${encodeURIComponent(repo)}`;
   return (
-    <div className="mt-1.5">
-      {/* A folder is a heading for the rows under it, not a destination, so it
-          is never painted as selected: the selected row is inside it. The one
-          it contains is told apart by weight and an accent folder icon, which
-          still reads when the folder is collapsed. */}
+    <div>
+      {/* A project is a heading for the rows under it, not a destination, so
+          it is never painted as selected: the selected row is inside it. The
+          one that holds the current page has its chevron in the foreground
+          ink, which still reads when the project is collapsed. */}
       <div
-        className="group relative flex items-center gap-0.5 rounded-lg transition-colors hover:bg-surface-hover"
+        className="group relative flex items-center gap-0.5 rounded-md transition-colors hover:bg-surface-hover"
         {...reorderProps}
       >
         <DropIndicator position={reorderProps['data-drop-position']} />
@@ -432,27 +458,19 @@ export function ProjectFolder({
           aria-current={active ? 'true' : undefined}
           title={projectTitle(repo, t)}
           onClick={onToggle}
-          className={`ui-focus-ring flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-lg py-1 pl-2 pr-1 text-left text-[13px] font-medium max-md:min-h-12 [@media(pointer:coarse)]:min-h-12 ${active ? 'text-foreground' : 'text-muted hover:text-foreground'}`}
+          className="ui-focus-ring flex min-h-[34px] min-w-0 flex-1 items-center gap-2 rounded-md py-1 pl-2 pr-1 text-left text-[13.5px] font-medium leading-5 text-foreground max-md:min-h-12 [@media(pointer:coarse)]:min-h-12"
         >
           <svg
-            className={`h-3 w-3 shrink-0 text-muted transition-transform ${expanded ? 'rotate-90' : ''}`}
-            viewBox="0 0 24 24"
+            className={`h-2.5 w-2.5 shrink-0 transition-transform ${active ? 'text-foreground' : 'text-muted'} ${expanded ? '' : '-rotate-90'}`}
+            viewBox="0 0 10 10"
             fill="none"
             stroke="currentColor"
-            strokeWidth="2"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
             aria-hidden="true"
           >
-            <path d="m9 6 6 6-6 6" />
-          </svg>
-          <svg
-            className={`h-4 w-4 shrink-0 ${active ? 'text-accent' : 'text-muted'}`}
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            aria-hidden="true"
-          >
-            <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2.5h7A1.5 1.5 0 0 1 19 10v7a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 3 17V7.5Z" />
+            <path d="m2.5 3.75 2.5 2.5 2.5-2.5" />
           </svg>
           <span className="min-w-0 flex-1 truncate">{projectLabel(repo, t)}</span>
           {!expanded && activeCount > 0 && (
@@ -468,23 +486,23 @@ export function ProjectFolder({
           data-row-action
           aria-label={t('sidebar.newTaskIn', { project: projectLabel(repo, t) })}
           title={t('sidebar.newTaskIn', { project: projectLabel(repo, t) })}
-          className={`${SIDEBAR_ICON_BUTTON} mr-0.5 opacity-0 focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 max-md:h-11 max-md:w-11 max-md:opacity-100 [@media(pointer:coarse)]:opacity-100`}
+          className={`${SIDEBAR_ICON_BUTTON} opacity-0 focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 max-md:h-11 max-md:w-11 max-md:opacity-100 [@media(pointer:coarse)]:opacity-100`}
         >
           <svg
-            className="h-3.5 w-3.5"
-            viewBox="0 0 24 24"
+            className="h-[15px] w-[15px]"
+            viewBox="0 0 16 16"
             fill="none"
             stroke="currentColor"
-            strokeWidth={2}
+            strokeWidth={1.4}
             strokeLinecap="round"
             aria-hidden="true"
           >
-            <path d="M12 5v14M5 12h14" />
+            <path d="M8 3.5v9M3.5 8h9" />
           </svg>
         </Link>
       </div>
       {expanded && (
-        <div id={listId} className="ml-[15px] mt-1 space-y-1 border-l border-border/80 pl-2">
+        <div id={listId} className="space-y-px">
           {visible.map((row) => (
             <TaskRow key={row.key} row={row} {...actions} reorderProps={taskReorder(rows, row)} />
           ))}
@@ -492,6 +510,7 @@ export function ProjectFolder({
             loading={list.showLoading}
             error={list.error}
             empty={!rows.length}
+            inset
             more={rows.length > visible.length || Boolean(list.cursor)}
             onMore={() => {
               setShown((v) => v + 15);

@@ -5,6 +5,10 @@ import { usePathname } from 'next/navigation';
 import { useT } from '@/components/providers';
 import { AccountMenu } from '@/components/features/agents/sidebar/AccountMenu';
 import { PaneResizer } from '@/components/features/agents/PaneResizer';
+import {
+  SidebarBrand,
+  SIDEBAR_SECTION_LABEL,
+} from '@/components/features/agents/sidebar/SidebarBrand';
 import type { ResizablePane } from '@/components/features/agents/useResizablePane';
 import { HelpIcon } from './icons';
 import { SETTINGS_PATHS } from './navigation';
@@ -82,7 +86,7 @@ export function SettingsSidebar({
   const pathname = usePathname();
   if (collapsed) return null;
   const itemClass = (current: boolean) =>
-    `ui-focus-ring flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors [@media(pointer:coarse)]:min-h-11 ${current ? 'bg-surface-raised font-medium text-foreground shadow-xs ring-1 ring-inset ring-border/80 [&>svg]:text-foreground' : 'text-muted hover:bg-surface-hover hover:text-foreground'}`;
+    `ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 py-1 text-[13.5px] leading-5 transition-colors [@media(pointer:coarse)]:min-h-11 ${current ? 'bg-surface-raised font-medium text-foreground shadow-xs ring-1 ring-inset ring-border [&>svg]:text-foreground' : 'text-muted hover:bg-surface-hover hover:text-foreground'}`;
   return (
     <>
       <aside
@@ -91,41 +95,44 @@ export function SettingsSidebar({
         style={{ width: pane.width }}
         className="flex min-h-0 shrink-0 flex-col bg-surface-muted"
       >
-        {/* Spaced as the task list's first row, so the toggle stays in the
-            same place when Settings replaces the list. */}
-        <div className="flex items-center gap-1.5 px-2 pb-3 pt-2">
+        {/* The task list's own top row, so the app's name and the toggle stay
+            in the same place when Settings replaces the list. A phone's header
+            holds them instead. */}
+        <SidebarBrand action={headerAction} />
+        <div className={`px-2 pb-px ${headerAction ? '' : 'pt-2'}`}>
           <Link
             href={backHref}
-            className="ui-focus-ring flex min-h-[2.125rem] min-w-0 flex-1 items-center gap-2 rounded-lg px-3 text-sm text-muted hover:bg-surface-hover hover:text-foreground"
+            className="ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 text-muted transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11"
           >
             <svg
               aria-hidden="true"
-              className="h-4 w-4 shrink-0"
+              className="h-[15px] w-[15px] shrink-0"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth={1.8}
+              strokeWidth={2.1}
             >
               <path d="m14 6-6 6 6 6" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
             <span className="truncate">{t('settings.backToChats')}</span>
           </Link>
-          {headerAction}
         </div>
         {/* A guide rather than a setting: outside the list, above it. */}
-        <div className="shrink-0 px-3 pb-1">
+        <div className="shrink-0 px-2">
           <Link
             href={SETTINGS_PATHS.help}
             aria-current={pathname === SETTINGS_PATHS.help ? 'page' : undefined}
             className={itemClass(pathname === SETTINGS_PATHS.help)}
           >
-            <HelpIcon className="h-[18px] w-[18px] shrink-0" />
+            <HelpIcon className="h-[15px] w-[15px] shrink-0" />
             {t('gettingStarted.title')}
           </Link>
         </div>
-        <nav aria-label={t('settings.navigation')} className="min-h-0 flex-1 overflow-y-auto px-3">
-          <p className="ui-section-label px-3 pb-2.5 pt-2">{t('settings.navigation')}</p>
-          <div className="space-y-1">
+        <nav aria-label={t('settings.navigation')} className="min-h-0 flex-1 overflow-y-auto px-2">
+          <p className={`${SIDEBAR_SECTION_LABEL} mt-5 flex min-h-8 items-center px-2`}>
+            {t('settings.navigation')}
+          </p>
+          <div className="space-y-px pb-2">
             {ITEMS.map(({ href, label, icon }) => (
               <Link
                 key={href}
@@ -135,11 +142,11 @@ export function SettingsSidebar({
               >
                 <svg
                   aria-hidden="true"
-                  className="h-[18px] w-[18px] shrink-0"
+                  className="h-[15px] w-[15px] shrink-0"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
-                  strokeWidth={1.6}
+                  strokeWidth={2.1}
                 >
                   <path d={icon} strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
@@ -148,7 +155,8 @@ export function SettingsSidebar({
             ))}
           </div>
         </nav>
-        <div className="shrink-0 border-t border-border/70 px-2 py-2">
+        <div className="shrink-0 px-2 pb-2">
+          <div aria-hidden="true" className="mx-2 mb-2 h-px bg-border" />
           <AccountMenu variant="sidebar" />
         </div>
       </aside>

@@ -36,16 +36,17 @@ export function SidebarSearchButton({
         onClick={onClick}
       >
         <svg
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
+          width="15"
+          height="15"
+          viewBox="0 0 16 16"
           fill="none"
           stroke="currentColor"
-          strokeWidth="1.8"
+          strokeWidth="1.4"
+          strokeLinecap="round"
           aria-hidden="true"
         >
-          <circle cx="10" cy="10" r="6.5" />
-          <path d="m15 15 5 5" />
+          <circle cx="7" cy="7" r="4.25" />
+          <path d="m10.2 10.2 3 3" />
         </svg>
       </button>
     </Tooltip>

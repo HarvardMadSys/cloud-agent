@@ -7,6 +7,7 @@ import { useKeyboardShortcuts } from '@/components/features/settings/keyboardSho
 import { SettingsSidebar } from '@/components/features/settings/SettingsSidebar';
 import { useSidebarScroll } from './useSidebarScroll';
 import { AccountMenu } from './AccountMenu';
+import { SidebarBrand, SIDEBAR_SECTION_LABEL } from './SidebarBrand';
 import { SidebarSearchButton } from './SidebarSearchButton';
 import { say } from '@/lib/i18n/translate';
 import { useAgentReads } from '../AgentReadProvider';
@@ -374,42 +375,42 @@ export function AgentsSidebar({
         style={{ width: pane.width }}
         className={`${active ? 'ui-enter flex' : 'hidden'} min-h-0 shrink-0 flex-col bg-surface-muted ${stale}`}
       >
-        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
-          <div className="flex items-center gap-1.5">
-            <Link
-              href="/"
-              aria-current={pathname === '/' ? 'page' : undefined}
-              className={`ui-focus-ring flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[13px] font-semibold transition-colors [@media(pointer:coarse)]:min-h-11 ${
-                pathname === '/'
-                  ? 'border-border-control bg-surface-raised text-foreground shadow-sm'
-                  : 'border-border bg-surface-raised text-foreground shadow-xs hover:border-border-control hover:shadow-sm'
-              }`}
+        <SidebarBrand action={active && headerAction} />
+        {/* Under a phone's header the list has no top row of its own, so it
+            keeps a margin above its first row. */}
+        <div
+          ref={scrollRef}
+          className={`min-h-0 flex-1 overflow-y-auto px-2 pb-2 ${headerAction ? '' : 'pt-2'}`}
+        >
+          <Link
+            href="/"
+            aria-current={pathname === '/' ? 'page' : undefined}
+            className="ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md bg-surface-raised px-2 text-[13.5px] font-medium leading-5 text-foreground shadow-xs ring-1 ring-inset ring-border transition-shadow hover:ring-border-control [@media(pointer:coarse)]:min-h-11"
+          >
+            <svg
+              aria-hidden="true"
+              className="h-[15px] w-[15px] shrink-0 text-accent"
+              fill="none"
+              viewBox="0 0 16 16"
+              stroke="currentColor"
+              strokeWidth={1.4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
             >
-              <svg
-                aria-hidden="true"
-                className="ui-brand-tile h-5 w-5 shrink-0 rounded-md p-[3px]"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M16.86 4.49a1.5 1.5 0 0 1 2.12 0l.53.53a1.5 1.5 0 0 1 0 2.12L8.53 18.12 4 19.5l1.38-4.53L16.86 4.49Z"
-                />
-              </svg>
-              {t('sidebar.newTask')}
-            </Link>
-            {active && headerAction}
-          </div>
+              <path d="M11 2.5 13.5 5 5.5 13H3v-2.5l8-8Z" />
+            </svg>
+            {t('sidebar.newTask')}
+          </Link>
 
           {!searching && (pinnedRows.length > 0 || pinnedList.error) && (
-            <section aria-labelledby="sidebar-pinned-heading" className="mt-4">
-              <h2 id="sidebar-pinned-heading" className="ui-section-label mb-1 px-2">
+            <section aria-labelledby="sidebar-pinned-heading" className="mt-5">
+              <h2
+                id="sidebar-pinned-heading"
+                className={`${SIDEBAR_SECTION_LABEL} flex min-h-8 items-center px-2`}
+              >
                 {t('sidebar.pinned')}
               </h2>
-              <div className="space-y-1">
+              <div className="space-y-px">
                 {(active ? visiblePinned : []).map((row) => (
                   <TaskRow
                     key={row.key}
@@ -434,9 +435,19 @@ export function AgentsSidebar({
             </section>
           )}
 
-          <div className="mb-1 mt-4 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 pl-2 pr-0.5">
-            <span className="ui-section-label">{t('sidebar.projects')}</span>
-            <div className="ml-auto flex items-center gap-0.5">
+          <div className="group/head mt-5 flex min-h-8 flex-wrap items-center justify-between gap-x-2 pl-2">
+            <span className={SIDEBAR_SECTION_LABEL}>{t('sidebar.projects')}</span>
+            <div className="ml-auto flex items-center">
+              {/* First, so the place it leaves while out of sight is not a gap
+                  between the other two. */}
+              <SidebarViewMenu
+                value={preferences}
+                onChange={(field, value) =>
+                  updatePreferences((old) =>
+                    withViewOption(old, field, value, knownRows, baseFolders),
+                  )
+                }
+              />
               <SidebarSearchButton
                 buttonRef={searchButton}
                 open={searchOpen}
@@ -448,14 +459,6 @@ export function AgentsSidebar({
                     requestAnimationFrame(() => searchInput.current?.focus());
                   }
                 }}
-              />
-              <SidebarViewMenu
-                value={preferences}
-                onChange={(field, value) =>
-                  updatePreferences((old) =>
-                    withViewOption(old, field, value, knownRows, baseFolders),
-                  )
-                }
               />
               <AddWorkspace
                 userId={userId}
@@ -549,7 +552,7 @@ export function AgentsSidebar({
               />
             </div>
           ) : preferences.group === 'flat' ? (
-            <div className="space-y-1">
+            <div className="space-y-px">
               {(active ? flatRows : []).map((row) => (
                 <TaskRow
                   key={row.key}
@@ -569,7 +572,7 @@ export function AgentsSidebar({
               />
             </div>
           ) : (
-            <>
+            <div className="space-y-px">
               {folders.map((folder) => (
                 <ProjectFolder
                   key={folder.repo}
@@ -615,7 +618,7 @@ export function AgentsSidebar({
                   onRetry={list.reload}
                 />
               )}
-            </>
+            </div>
           )}
           <span role="status" className="sr-only">
             {announcement}
@@ -624,39 +627,36 @@ export function AgentsSidebar({
 
         {active && <GettingStarted />}
 
-        <div className="shrink-0 space-y-0.5 border-t border-border/70 px-2 py-2">
+        <div className="shrink-0 px-2 pb-2">
           <Link
             href="/archived"
             // No prefetch, as for the conversation rows (`SidebarRows.tsx` says
             // why): it would fetch only the route tree.
             prefetch={false}
             aria-current={pathname === '/archived' ? 'page' : undefined}
-            className={`ui-focus-ring flex min-h-8 items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors [@media(pointer:coarse)]:min-h-11 ${
+            className={`ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 transition-colors [@media(pointer:coarse)]:min-h-11 ${
               pathname === '/archived'
-                ? 'bg-surface-hover text-foreground'
+                ? 'bg-surface-hover font-medium text-foreground'
                 : 'text-muted hover:bg-surface-hover hover:text-foreground'
             }`}
           >
             <svg
-              className="h-4 w-4"
-              viewBox="0 0 24 24"
+              className="h-[15px] w-[15px] shrink-0"
+              viewBox="0 0 16 16"
               fill="none"
               stroke="currentColor"
-              strokeWidth={1.8}
+              strokeWidth={1.3}
+              strokeLinecap="round"
+              strokeLinejoin="round"
               aria-hidden="true"
             >
-              <path
-                d="M4 7.5h16m-14 0V20h12V7.5M5 4h14l1 3.5H4L5 4Zm5 7h4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
+              <rect x="2" y="3" width="12" height="3" rx="1" />
+              <path d="M3 6v5.5A1.5 1.5 0 0 0 4.5 13h7a1.5 1.5 0 0 0 1.5-1.5V6M6.5 9h3" />
             </svg>
             {t('sidebar.archived')}
           </Link>
-
-          <div className="mt-1 border-t border-border/70 pt-1.5">
-            {active && <AccountMenu variant="sidebar" />}
-          </div>
+          <div aria-hidden="true" className="mx-2 my-2 h-px bg-border" />
+          {active && <AccountMenu variant="sidebar" />}
         </div>
       </aside>
       {active && <PaneResizer pane={pane} label={t('sidebar.resize')} controls="agents-sidebar" />}

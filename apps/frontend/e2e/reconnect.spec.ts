@@ -98,11 +98,11 @@ test('an outage shows one notice over the page, dims the task list in place, and
   await expect.poll(() => seen(source)).toBe(0.6);
   // The page is still loading the task: it shows nothing stale to dim.
   expect(await seen(workspace)).toBe(1);
-  // Over the page, just under the header.
-  const header = (await page.getByRole('banner').boundingBox())!;
+  // Over the page, at the window's top: beside the open list there is no header.
+  await expect(page.getByRole('banner')).toHaveCount(0);
   const shown = (await notice.boundingBox())!;
-  expect(shown.y).toBeGreaterThanOrEqual(header.y + header.height);
-  expect(shown.y + shown.height).toBeLessThan(header.y + header.height + 48);
+  expect(shown.y).toBeGreaterThanOrEqual(0);
+  expect(shown.y + shown.height).toBeLessThan(48);
 
   await edge.end();
   await expect(notice).toHaveCount(0, { timeout: 30_000 });

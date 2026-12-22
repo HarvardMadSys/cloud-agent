@@ -65,7 +65,7 @@ export function useSidebarMotion(collapsed: boolean, enabled: boolean): SidebarM
     if (!motion) return;
     // Only the change it was started for moves. Anything else, such as the
     // window becoming a phone's, lands at once.
-    if (!frame || (motion.direction === 'close') !== collapsed) {
+    if (!frame || !enabled || (motion.direction === 'close') !== collapsed) {
       interruptedAt.current = null;
       setMotion(null);
       return;
@@ -99,7 +99,7 @@ export function useSidebarMotion(collapsed: boolean, enabled: boolean): SidebarM
       frame.style.overflow = '';
       frame.removeAttribute('inert');
     };
-  }, [motion, collapsed]);
+  }, [motion, collapsed, enabled]);
 
   return {
     frameRef,
@@ -108,4 +108,55 @@ export function useSidebarMotion(collapsed: boolean, enabled: boolean): SidebarM
     direction: motion?.direction ?? null,
     start,
   };
+}
+
+/**
+ * The slim header's height, moved in step with the list: it grows from nothing
+ * as the list closes (`entering`) and shrinks to nothing as the list opens
+ * (`leaving`), over the list's own time in each direction and its easing. The phases
+ * come from `useSidebarMotion`, so they are only ever set where motion is
+ * wanted. A motion cut short hands its height to the next one, as the list's
+ * width does. A leaving header is out of reach while it shrinks, as a closing
+ * list is.
+ */
+export function useHeaderMotion(phase: 'steady' | 'entering' | 'leaving'): RefObject<HTMLElement> {
+  const headerRef = useRef<HTMLElement>(null);
+  const interruptedAt = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const header = headerRef.current;
+    if (phase === 'steady' || !header || !motionAllowed(header)) {
+      interruptedAt.current = null;
+      return;
+    }
+    const natural = header.getBoundingClientRect().height;
+    const from = interruptedAt.current ?? (phase === 'entering' ? 0 : natural);
+    const to = phase === 'entering' ? natural : 0;
+    interruptedAt.current = null;
+    if (from === to || natural === 0) return;
+    header.style.overflow = 'hidden';
+    if (phase === 'leaving') header.setAttribute('inert', '');
+    const animation = header.animate(
+      [
+        { height: `${from}px`, opacity: from / natural },
+        { height: `${to}px`, opacity: to / natural },
+      ],
+      // The header arrives while the list leaves, and leaves while it arrives.
+      {
+        duration: SIDEBAR_MOTION_MS[phase === 'entering' ? 'close' : 'open'],
+        easing: UI_EASE,
+        fill: 'forwards',
+      },
+    );
+    let finished = false;
+    animation.onfinish = () => {
+      finished = true;
+    };
+    return () => {
+      if (!finished) interruptedAt.current = header.getBoundingClientRect().height;
+      animation.cancel();
+      header.style.overflow = '';
+      header.removeAttribute('inert');
+    };
+  }, [phase]);
+  return headerRef;
 }

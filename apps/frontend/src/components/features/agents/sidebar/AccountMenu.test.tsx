@@ -24,7 +24,11 @@ beforeAll(async () => {
 const router = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
 const logout = vi.hoisted(() => vi.fn());
 const auth = vi.hoisted(() => ({
-  user: { id: 'ada' } as { id: string; identity?: { label: string; user_name?: string | null } },
+  user: { id: 'ada' } as {
+    id: string;
+    identity?: { label: string; user_name?: string | null };
+    agent_access?: { allowed: boolean; permissions: string[] };
+  },
 }));
 let pathname = '/';
 
@@ -448,6 +452,82 @@ describe('account menu sign-out', () => {
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/'));
     expect(toast.error).not.toHaveBeenCalled();
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  // The areas the shell's header once listed. Admin is for an administrator,
+  // as its pages and endpoints are.
+  describe('areas and status', () => {
+    const admin = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
+    const item = (menu: HTMLElement, name: string) =>
+      within(menu).queryByRole('menuitem', { name });
+
+    it('offers Admin to an administrator, after My settings', async () => {
+      auth.user = { id: 'ada', agent_access: admin };
+      renderMenu();
+      const menu = await openMenu();
+      const items = within(menu)
+        .getAllByRole('menuitem')
+        .map((entry) => entry.textContent);
+      expect(items.slice(0, 2)).toEqual(['My settings', 'Admin']);
+      expect(item(menu, 'Admin')).toHaveAttribute('href', '/admin');
+      expect(item(menu, 'Admin')).not.toHaveAttribute('aria-current');
+      expect(item(menu, 'Admin')).not.toHaveAttribute('target');
+
+      fireEvent.click(item(menu, 'Admin')!);
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['no decision', undefined],
+      ['use only', { allowed: true, permissions: ['agent.use'] }],
+      ['a refusal that lists it', { allowed: false, permissions: ['agent.admin'] }],
+    ])('leaves Admin out for an account with %s', async (_case, access) => {
+      auth.user = { id: 'ada', agent_access: access };
+      pathname = '/admin/users';
+      renderMenu();
+      expect(item(await openMenu(), 'Admin')).not.toBeInTheDocument();
+    });
+
+    // `page` on the page an item opens, `true` elsewhere in its area, and
+    // nothing in the other areas: one area is marked, or none on the tasks.
+    it.each([
+      ['/', null, null],
+      ['/job-1', null, null],
+      ['/admin', 'page', null],
+      ['/admin/runs/job-1', 'true', null],
+      ['/admin/users', 'true', null],
+      ['/administrator', null, null],
+      ['/settings/my-settings', null, 'page'],
+      ['/settings/plugins', null, 'page'],
+    ])(
+      'marks the current area on %s: Admin %s, My settings %s',
+      async (route, onAdmin, onSettings) => {
+        auth.user = { id: 'ada', agent_access: admin };
+        pathname = route;
+        renderMenu();
+        const menu = await openMenu();
+        expect(item(menu, 'Admin')?.getAttribute('aria-current') ?? null).toBe(onAdmin);
+        expect(item(menu, 'My settings')?.getAttribute('aria-current') ?? null).toBe(onSettings);
+        expect(item(menu, 'Admin')?.classList.contains('font-medium')).toBe(onAdmin !== null);
+      },
+    );
+
+    it('links Status at the configured status page, in a new tab', async () => {
+      renderMenu({ statusUrl: 'https://status.example.test/' });
+      const status = item(await openMenu(), 'Status');
+      expect(status).toHaveAttribute('href', 'https://status.example.test/');
+      expect(status).toHaveAttribute('target', '_blank');
+      expect(status).toHaveAttribute('rel', 'noopener noreferrer');
+    });
+
+    it('omits Status when no status page is configured', async () => {
+      // An empty `href` resolves to the current document, so rendering the
+      // link anyway gave `target="_blank"` a second tab of the page you were on.
+      renderMenu({ statusUrl: '' });
+      const menu = await openMenu();
+      expect(item(menu, 'Status')).not.toBeInTheDocument();
+      expect(menu.querySelector('a[href=""]')).toBeNull();
+    });
   });
 
   // The server kept the session, so this browser is still signed in. Leaving

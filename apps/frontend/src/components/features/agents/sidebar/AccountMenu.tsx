@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
 import { useOpenAbout } from '@/components/AboutDialog';
 import { useAuth } from '@/components/providers';
+import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { useTheme } from '@/components/providers/ThemeProvider';
@@ -31,6 +32,8 @@ import {
   MonitorIcon,
   MoonIcon,
   MoreIcon,
+  PulseIcon,
+  ShieldIcon,
   SunIcon,
 } from '@/components/features/settings/icons';
 import { isSettingsPath, SETTINGS_PATHS } from '@/components/features/settings/navigation';
@@ -64,10 +67,70 @@ const SUBMENU_WIDTH = 216;
 // "<organization> Docs", up to this width; past it the label is cut.
 const SUBMENU_MAX_WIDTH = 360;
 const EDGE = 8;
+/** Where Admin opens: its Overview. */
+const ADMIN_HREF = '/admin';
 
 const PANEL = `${MENU_ACTIONS} fixed z-[70] max-h-[calc(100dvh-1rem)]`;
 const ITEM = MENU_ROW;
 const SEPARATOR = MENU_DIVIDER;
+
+/** What an ordinary item takes from the menu: see `plain` there. */
+type ItemProps = { onChoose: () => void; tabIndex: -1; onPointerEnter: () => void };
+
+/**
+ * Admin, for an administrator only, matching the endpoints it calls. The guard
+ * on the page is the one that counts; hiding the item only keeps it out of the
+ * way of everyone else. `aria-current` is `page` on the page the item opens
+ * and `true` elsewhere in Admin.
+ */
+function AdminItem({ pathname, onChoose, ...plain }: ItemProps & { pathname: string | null }) {
+  const { t } = useLocale();
+  const { state } = useAuth();
+  if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) return null;
+  const path = pathname ?? '';
+  const current = path === '/admin' || path.startsWith('/admin/');
+  return (
+    <Link
+      role="menuitem"
+      href={ADMIN_HREF}
+      aria-current={current ? (path === ADMIN_HREF ? 'page' : 'true') : undefined}
+      className={`${ITEM} ${current ? 'font-medium' : ''}`}
+      onClick={onChoose}
+      {...plain}
+    >
+      <ShieldIcon className="h-4 w-4 shrink-0 text-muted" />
+      <span className="min-w-0 flex-1 truncate">{t('nav.admin')}</span>
+    </Link>
+  );
+}
+
+/**
+ * The deployment's status page. Guarded like every other external link here,
+ * and for a sharper reason than tidiness: an anchor with an empty `href`
+ * resolves to the current document, so with `target="_blank"` an unconfigured
+ * status URL opened a second tab showing the page you were already on. A
+ * deployment with no status page has no Status item.
+ */
+function StatusItem({ onChoose, ...plain }: ItemProps) {
+  const { t } = useLocale();
+  const { branding } = useSiteConfig();
+  if (!branding.statusUrl) return null;
+  return (
+    <a
+      role="menuitem"
+      href={branding.statusUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={ITEM}
+      onClick={onChoose}
+      {...plain}
+    >
+      <PulseIcon className="h-4 w-4 shrink-0 text-muted" />
+      <span className="min-w-0 flex-1 truncate">{t('nav.status')}</span>
+      <ExternalIcon className="h-3.5 w-3.5 shrink-0 text-muted" />
+    </a>
+  );
+}
 
 /**
  * How the menu names the signed-in account once its profile has answered:
@@ -86,6 +149,11 @@ function accountNames(profile: UserProfile | null, identity: AccountIdentity | u
  * own preferences, help, About (the deployment's release, Terms and credits),
  * and signing out. One place for them instead of a row of header links, the
  * way most chat apps keep them in the sidebar's corner.
+ *
+ * It is also how the reader changes area: My settings, and Admin for an
+ * administrator, each marked while the reader is in it. The app's name and
+ * "New task" lead back to the tasks. The deployment's status page, when it has
+ * one, is here too.
  *
  * `sidebar` is the full row at the bottom of the task list; `header` is the
  * avatar alone, for when the task list is hidden and the row with it.
@@ -124,6 +192,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
       ? t('nav.docsNamed', { name: branding.orgName || branding.appName })
       : t('nav.docs');
   const hasHelp = Boolean(branding.docsUrl || branding.contactUrl);
+  const onSettings = isSettingsPath(pathname ?? '');
 
   const close = (returnFocus = true) => {
     setOpen(false);
@@ -276,7 +345,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
   const avatar = (size: string) => (
     <span
       aria-hidden="true"
-      className={`${size} flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-surface text-[12px] font-semibold text-muted`}
+      className={`${size} flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-border text-[12px] font-semibold text-foreground/80`}
     >
       {/* The uploaded photo, else the account's fixed companion, both from
           the profile read; an initial until it answers. */}
@@ -343,15 +412,15 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
         }}
         className={
           variant === 'sidebar'
-            ? `ui-focus-ring flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13px] font-medium text-foreground transition-colors hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11 ${open ? 'bg-surface-hover' : ''}`
+            ? `ui-focus-ring flex min-h-11 w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[13.5px] font-medium leading-5 text-foreground transition-colors hover:bg-surface-hover ${open ? 'bg-surface-hover' : ''}`
             : 'ui-focus-ring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11'
         }
       >
-        {avatar('h-7 w-7')}
+        {avatar(variant === 'sidebar' ? 'h-6 w-6' : 'h-7 w-7')}
         {variant === 'sidebar' ? (
           <>
             <span className="min-w-0 flex-1 truncate">{label}</span>
-            <MoreIcon className="h-4 w-4 shrink-0 text-muted" />
+            <MoreIcon className="h-3.5 w-3.5 shrink-0 text-muted" />
           </>
         ) : null}
       </button>
@@ -388,14 +457,15 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
               <Link
                 role="menuitem"
                 href={SETTINGS_PATHS.profile}
-                aria-current={isSettingsPath(pathname ?? '') ? 'page' : undefined}
-                className={`${ITEM} ${isSettingsPath(pathname ?? '') ? 'font-medium' : ''}`}
+                aria-current={onSettings ? 'page' : undefined}
+                className={`${ITEM} ${onSettings ? 'font-medium' : ''}`}
                 onClick={() => close(false)}
                 {...plain}
               >
                 <GearIcon className="h-4 w-4 shrink-0 text-muted" />
                 <span className="min-w-0 flex-1 truncate">{t('settings.title')}</span>
               </Link>
+              <AdminItem pathname={pathname} onChoose={() => close(false)} {...plain} />
               <div role="separator" className={SEPARATOR} />
               {parentItem(
                 'appearance',
@@ -410,6 +480,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
               {hasHelp
                 ? parentItem('help', <HelpIcon className="h-4 w-4 shrink-0" />, t('nav.help'))
                 : null}
+              <StatusItem onChoose={() => close(false)} {...plain} />
               <button type="button" role="menuitem" className={ITEM} onClick={openAbout} {...plain}>
                 <InfoIcon className="h-4 w-4 shrink-0 text-muted" />
                 <span className="min-w-0 flex-1 truncate">{t('about.menuItem')}</span>

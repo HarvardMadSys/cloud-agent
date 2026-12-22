@@ -59,6 +59,27 @@ function AboutPanel({
           <FooterCredit linkClassName={LINK} />
         </p>
         <dl className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
+          {/* Who runs this deployment, as Admin names it (`site.org_name`): the
+              credit above is for the code, whoever runs it. */}
+          {branding.orgName ? (
+            <>
+              <dt className="text-muted">{t('about.operatedBy')}</dt>
+              <dd className="min-w-0 break-words text-foreground">
+                {branding.orgUrl ? (
+                  <a
+                    href={branding.orgUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={LINK}
+                  >
+                    {branding.orgName}
+                  </a>
+                ) : (
+                  branding.orgName
+                )}
+              </dd>
+            </>
+          ) : null}
           <dt className="text-muted">{t('deployment.version')}</dt>
           <dd className="text-foreground">
             <DeploymentVersion />

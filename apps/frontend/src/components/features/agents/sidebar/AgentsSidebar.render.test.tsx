@@ -149,6 +149,61 @@ describe('AgentsSidebar layout', () => {
     expect(localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)).toBe('360');
   });
 
+  // Beside the page the list is the window's top-left corner: it has the
+  // app's name and the toggle, since the shell has no header then.
+  it('opens with the app name and the toggle the shell hands it, then New task', async () => {
+    render(<AgentsSidebar headerAction={<button type="button">Fold</button>} />);
+    const sidebar = within(document.getElementById('agents-sidebar')!);
+
+    const [brand, newTask] = sidebar.getAllByRole('link');
+    expect(brand).toHaveAccessibleName('Cloud Agent');
+    expect(brand).toHaveAttribute('href', '/');
+    expect(brand.parentElement).toHaveClass('h-[52px]');
+    expect(brand.parentElement).toContainElement(sidebar.getByRole('button', { name: 'Fold' }));
+    expect(newTask).toHaveAccessibleName('New task');
+    expect(newTask).toHaveAttribute('href', '/');
+    expect(newTask).toHaveAttribute('aria-current', 'page');
+    expect(newTask).toHaveClass('bg-surface-raised', 'ring-1', 'font-medium');
+    expect(newTask.querySelector('svg')).toHaveClass('text-accent');
+  });
+
+  it('has no top row of its own under a phone header, which hands it no toggle', async () => {
+    render(<AgentsSidebar />);
+    const sidebar = within(document.getElementById('agents-sidebar')!);
+    expect(sidebar.queryByRole('link', { name: 'Cloud Agent' })).not.toBeInTheDocument();
+    expect(sidebar.getAllByRole('link')[0]).toHaveAccessibleName('New task');
+  });
+
+  it('labels its sections in sentence case and keeps the view menu out of sight until it is wanted', async () => {
+    const view = render(<AgentsSidebar />);
+    const label = screen.getByText('Projects');
+    expect(label).toHaveClass('text-[12px]', 'font-medium', 'text-muted');
+    expect(label).not.toHaveClass('uppercase', 'ui-section-label');
+
+    // Out of sight at rest; shown on the header's hover or focus, on a touch
+    // screen, and while its menu is open.
+    const options = () => screen.getByRole('button', { name: 'View options' });
+    expect(label.parentElement).toHaveClass('group/head');
+    expect(label.parentElement).toContainElement(options());
+    expect(options()).toHaveClass(
+      'opacity-0',
+      'group-hover/head:opacity-100',
+      'group-focus-within/head:opacity-100',
+      'aria-expanded:opacity-100',
+      '[@media(pointer:coarse)]:opacity-100',
+    );
+    for (const name of ['View options', 'Search tasks', 'New project'])
+      expect(screen.getByRole('button', { name })).toHaveClass('h-8', 'w-8');
+
+    // A view that is not the default one keeps the button in sight.
+    fireEvent.click(options());
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'In one list' }));
+    expect(options()).not.toHaveClass('opacity-0');
+    view.unmount();
+    render(<AgentsSidebar />);
+    expect(options()).not.toHaveClass('opacity-0');
+  });
+
   it('says the projects did not load, with a space before Retry, when the server refused', async () => {
     mocks.listAgentProjects
       .mockRejectedValueOnce(new APIError('SERVER_ERROR', 'HTTP 500', 500))
