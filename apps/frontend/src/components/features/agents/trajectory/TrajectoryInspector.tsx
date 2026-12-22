@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
 
 import { useT } from '@/components/providers';
 import { getAgentAttemptTelemetry, type AgentJobApi } from '@/lib/api/agents';
+import type { Translator } from '@/lib/i18n/translate';
 
 import { AssistantStepDetails } from './AssistantStepDetails';
 import { HarnessDetails } from './HarnessDetails';
@@ -23,6 +24,7 @@ import {
   recordedAt,
 } from './StepDetailParts';
 import { RunDetails, turnAttemptNumbers } from './RunDetails';
+import { isSetupStep, SetupStepDetails } from './SetupStepDetails';
 import { StepLinkButton } from './StepLinkButton';
 import { ToolStepDetails } from './ToolStepDetails';
 import type { ToolCallTelemetry } from './ToolTimingTab';
@@ -37,6 +39,7 @@ import {
   type StepTab,
   type ToolTab,
 } from './trajectoryInspectorTabs';
+import { runStart } from './sandboxSetup';
 import type { StoredEvent, TrajectoryStep } from './trajectorySteps';
 import { stepLabel } from './trajectoryStepText';
 import type { StepFilter } from './trajectoryNavigation';
@@ -102,6 +105,14 @@ function stepAttemptNo(
   return turnAttemptNumbers(record, loaded).get(step.attemptId);
 }
 
+/** What the step is and where: a record listed without a number says only its run. */
+function stepHeading(t: Translator, step: TrajectoryStep): string {
+  const place = { kind: t(`stepDetails.kind.${step.kind}`), turn: step.turnNo };
+  return step.diagnostic
+    ? t('stepDetails.headingUnnumbered', place)
+    : t('stepDetails.heading', { ...place, step: step.stepNo });
+}
+
 /** A session start whose runtime reported no harness, as pi's never does. */
 function reportsNoHarness(step: TrajectoryStep): boolean {
   const event = step.sourceEvents[0];
@@ -117,12 +128,15 @@ function EventStepDetails({
   tab,
   idPrefix,
   attemptNo,
+  startedAt,
 }: {
   step: TrajectoryStep;
   tab: EventTab;
   idPrefix: string;
   /** Without one, the attempt is called by its id. */
   attemptNo?: number;
+  /** When the turn's newest run started. */
+  startedAt?: string | null;
 }) {
   const t = useT();
   const payload = step.sourceEvents[0]?.payload ?? {};
@@ -150,6 +164,9 @@ function EventStepDetails({
         </div>
       </TabPanel>
     );
+  }
+  if (isSetupStep(step)) {
+    return <SetupStepDetails {...{ step, idPrefix, attemptNo, startedAt }} />;
   }
   return (
     <TabPanel idPrefix={idPrefix} tab="summary">
@@ -302,15 +319,12 @@ export function TrajectoryInspector({
   const delegatedSteps = (step.delegatedKeys ?? [])
     .map((key) => byKey.get(key))
     .filter((item): item is TrajectoryStep => Boolean(item));
-  const kindLabel = t(`stepDetails.kind.${step.kind}`);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex items-start gap-2 border-b border-gray-200 px-4 py-3 dark:border-white/10">
         <div className="min-w-0 flex-1">
-          <p className="text-[12px] font-medium text-muted">
-            {t('stepDetails.heading', { kind: kindLabel, turn: step.turnNo, step: step.stepNo })}
-          </p>
+          <p className="text-[12px] font-medium text-muted">{stepHeading(t, step)}</p>
           <h2 className="truncate text-[13px] font-semibold text-gray-900 dark:text-gray-50">
             {stepLabel(t, step)}
           </h2>
@@ -373,6 +387,7 @@ export function TrajectoryInspector({
           tab={activeTab as EventTab}
           idPrefix={idPrefix}
           attemptNo={stepAttemptNo(step, jobs, currentJob)}
+          startedAt={runStart(step.jobId, jobs, currentJob)}
         />
       )}
     </div>

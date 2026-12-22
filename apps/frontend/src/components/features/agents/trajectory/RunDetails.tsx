@@ -22,6 +22,7 @@ import { untilNamed } from '../taskOpening';
 import type { AgentJob } from '../types';
 import { isOlderUsage, onAgentRecordsChanged } from '../agentPush';
 import { runFacts } from './runFacts';
+import { RunMeasurementsTab } from './RunMeasurementsTab';
 import { RunOverviewTab } from './RunOverviewTab';
 import { RunRawTab } from './RunRawTab';
 import { RunUsageTab } from './RunUsageTab';
@@ -222,6 +223,19 @@ export function RunDetails({
     return (
       <TabPanel idPrefix={idPrefix} tab="usage">
         <RunUsageTab turnNo={turnNo} usage={usage} loaded={loaded} error={error} />
+      </TabPanel>
+    );
+  }
+
+  if (tab === 'measurements') {
+    return (
+      <TabPanel idPrefix={idPrefix} tab="measurements">
+        <RunMeasurementsTab
+          // Another run's figures are another read.
+          key={jobId}
+          state={job?.state ?? loadedTurn?.state}
+          {...{ turnNo, jobId, job, attempts, attemptNumbers }}
+        />
       </TabPanel>
     );
   }

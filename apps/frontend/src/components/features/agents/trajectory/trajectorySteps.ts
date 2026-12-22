@@ -8,6 +8,8 @@ import type { TrajectoryLane, TrajectoryRow } from './trajectory';
 import { createConversationStepsReader, type ConversationStepsReader } from './conversationSteps';
 import type { StepLabel } from './trajectoryStepText';
 import type { RunOutcome, StepOutcome } from './runOutcome';
+import { withPlatformRecords } from './platformRecords';
+import type { SandboxSetup } from './sandboxSetup';
 import { projectProtocolEvents } from './trajectoryProtocol';
 import { asRecord } from '@/lib/record';
 import { addEvent, createStepBuild, pushUser } from './trajectoryStepHandlers';
@@ -149,8 +151,15 @@ export interface TrajectoryStep {
   ambiguity?: 'duplicate_call' | 'duplicate_result';
   /** Event steps: what the runtime reported about the harness it started. */
   harness?: HarnessInventory;
-  /** Runtime bookkeeping: excluded from execution counts, the timeline and the step list. */
+  /**
+   * Runtime bookkeeping: without a number, excluded from execution counts and the timeline, and
+   * from the step list unless it is `listed`.
+   */
   diagnostic?: boolean;
+  /** A `diagnostic` step the list shows all the same (`platformRecords.ts`). */
+  listed?: boolean;
+  /** Event steps: the stages of the sandbox's setup, on the step that gathers them. */
+  setup?: SandboxSetup;
   /** Event steps: the host's count of an attempt's failed calls, shown as how the run ended. */
   runOutcome?: StepOutcome;
 }
@@ -219,5 +228,5 @@ export function buildTrajectoryStepsWhole(
   settleSteps(steps, originals, context);
   numberSteps(steps);
 
-  return steps;
+  return withPlatformRecords(steps, context);
 }

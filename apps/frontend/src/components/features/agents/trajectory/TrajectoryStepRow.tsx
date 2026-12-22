@@ -6,6 +6,7 @@ import type { Translator } from '@/lib/i18n/translate';
 import { ToolCallRowText } from '../conversation/ToolCallReadingView';
 import { ActivityTimer } from '../conversation/LiveAgentStatus';
 import { InlineCode } from './inlineCode';
+import { SetupDuration } from './SetupStepDetails';
 import { SteerBadge } from './SteerBadge';
 import { taskStepText } from './taskStepText';
 import { rowResultText, rowShowsResult, stepReading } from './toolStepReading';
@@ -36,7 +37,8 @@ function stateNote(step: TrajectoryStep, t: Translator) {
   if (step.status === 'skipped') {
     return <span className="shrink-0 text-[12px] text-muted">{t('trajectory.skipped')}</span>;
   }
-  if (step.status !== 'waiting') return null;
+  // A setup's own line says how far it is.
+  if (step.status !== 'waiting' || step.setup) return null;
   return (
     <span className="shrink-0 text-[12px] text-amber-600 dark:text-amber-400">
       {t(step.kind === 'assistant' ? 'trajectory.generating' : 'trajectory.waiting')}
@@ -49,6 +51,26 @@ function durationTone(inspectorOpen: boolean): string {
   return `shrink-0 tabular-nums text-muted ${
     inspectorOpen ? 'hidden [@container(min-width:36rem)]:inline' : ''
   }`;
+}
+
+function StepDuration({
+  step,
+  startedAt,
+  inspectorOpen,
+}: {
+  step: TrajectoryStep;
+  startedAt?: string | null;
+  inspectorOpen: boolean;
+}) {
+  const t = useT();
+  const className = durationTone(inspectorOpen);
+  if (step.setup) return <SetupDuration {...{ step, startedAt, className }} />;
+  if (step.timing.durationMs === null) return null;
+  return (
+    <span data-step-duration title={t('stepDetails.callToResult')} className={className}>
+      {formatDuration(step.timing.durationMs)}
+    </span>
+  );
 }
 
 /**
@@ -213,6 +235,7 @@ export function TrajectoryStepRow({
   running,
   wrap = false,
   grouped = false,
+  runStartedAt,
   onSelect,
 }: {
   row: TrajectoryRow;
@@ -227,6 +250,8 @@ export function TrajectoryStepRow({
   wrap?: boolean;
   /** One of an open group of repeated calls, under the group's line. */
   grouped?: boolean;
+  /** A setup step: when the turn's newest run started. */
+  runStartedAt?: string | null;
   onSelect: (key: string) => void;
 }) {
   const t = useT();
@@ -282,15 +307,7 @@ export function TrajectoryStepRow({
               <ActivityTimer key={running.startedAt} startedAt={running.startedAt} />
             </span>
           ) : null}
-          {step.timing.durationMs !== null ? (
-            <span
-              data-step-duration
-              title={t('stepDetails.callToResult')}
-              className={durationTone(inspectorOpen)}
-            >
-              {formatDuration(step.timing.durationMs)}
-            </span>
-          ) : null}
+          <StepDuration step={step} startedAt={runStartedAt} inspectorOpen={inspectorOpen} />
         </span>
       </button>
     </div>

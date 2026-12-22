@@ -1,0 +1,134 @@
+// The platform's own records the step list shows without a number: a sandbox's setup, as one step
+// with its stages, and the milestones an agent reports about itself. They stay out of every count
+// of steps, so listing them moves no step's number.
+
+import { translate } from '@/lib/i18n/translate';
+import { asRecord } from '@/lib/record';
+
+import { AGENT_START, READY_PHASES } from '../conversation/transcriptStatus';
+import { asText } from './payload';
+import {
+  isStagePhase,
+  setupDetail,
+  stageOf,
+  type SandboxSetup,
+  type SetupStage,
+  type SetupState,
+} from './sandboxSetup';
+import type { StepStatus, TrajectoryStep, TurnContext } from './trajectorySteps';
+import { stepName, type StepLabel } from './trajectoryStepText';
+
+/** Milestones listed on their own, by phase. */
+const MILESTONES = new Map<string, StepLabel>([
+  ['result', 'agentFinished'],
+  ['shared_tool_errors_observed', 'toolErrorsObserved'],
+]);
+
+const STATUS: Record<SetupState, StepStatus> = {
+  running: 'waiting',
+  ready: 'completed',
+  failed: 'failed',
+  stopped: 'cancelled',
+  unfinished: 'unknown',
+};
+
+/** The phase of a main agent's lifecycle record, or null for any other step. */
+function phaseOf(step: TrajectoryStep): string | null {
+  const event = step.sourceEvents[0];
+  if (step.kind !== 'event' || event?.event_type !== 'lifecycle') return null;
+  const payload = asRecord(event.payload);
+  if (asText(payload.parent_tool_use_id) || asText(payload.agent_thread_id)) return null;
+  return asText(payload.phase);
+}
+
+interface SetupRecords {
+  records: TrajectoryStep[];
+  stages: SetupStage[];
+  /** The agent took a step after them. */
+  acted: boolean;
+}
+
+function setupState({ records, stages, acted }: SetupRecords, context: TurnContext): SetupState {
+  if (acted || stages.some((stage) => READY_PHASES.has(stage.phase))) return 'ready';
+  const { jobId, attemptId } = records[0];
+  if (context.isAttemptActive(jobId, attemptId)) return 'running';
+  const outcome = context.attemptOutcome?.(jobId, attemptId) ?? null;
+  if (outcome === 'completed') return 'ready';
+  if (outcome === 'failed' || stages.some((stage) => stage.failed)) return 'failed';
+  return outcome === 'stopped' || outcome === 'cancelled' ? 'stopped' : 'unfinished';
+}
+
+function setupStep(setup: SetupRecords, context: TurnContext): TrajectoryStep {
+  const { records, stages } = setup;
+  // What the agent reported of itself stays with its own record.
+  const { harness: _harness, ...first } = records[0];
+  const state = setupState(setup, context);
+  const read: SandboxSetup = { stages, state };
+  return {
+    ...first,
+    key: `setup:${first.jobId}:${first.attemptId}`,
+    sourceEvents: records.flatMap((record) => record.sourceEvents),
+    actor: 'workspace',
+    ...stepName('sandboxSetup'),
+    detail: setupDetail((name, vars) => translate('en', name, vars), read),
+    isError: state === 'failed',
+    status: STATUS[state],
+    truncated: records.some((record) => record.truncated),
+    diagnostic: true,
+    listed: true,
+    setup: read,
+  };
+}
+
+function list(step: TrajectoryStep, label: StepLabel): void {
+  // A record of a failure is a numbered step already.
+  if (step.diagnostic) Object.assign(step, stepName(label), { listed: true });
+}
+
+/**
+ * Each attempt's setup records, from its first until the agent's first step. The records that are
+ * no part of a setup and belong in the list are listed here.
+ */
+function readSetups(steps: TrajectoryStep[]): SetupRecords[] {
+  const setups = new Map<string, SetupRecords>();
+  for (const step of steps) {
+    const scope = JSON.stringify([step.jobId, step.attemptId]);
+    const setup = setups.get(scope);
+    const phase = phaseOf(step);
+    if (phase === null) {
+      const agents = step.kind === 'assistant' || step.kind === 'tool';
+      if (setup && agents && !step.diagnostic) setup.acted = true;
+    } else if (isStagePhase(phase) && !setup?.acted) {
+      const group = setup ?? { records: [], stages: [], acted: false };
+      group.records.push(step);
+      group.stages.push(stageOf(step, phase));
+      setups.set(scope, group);
+    } else {
+      const label = AGENT_START.has(phase) ? 'agentReady' : MILESTONES.get(phase);
+      if (label) list(step, label);
+    }
+  }
+  return [...setups.values()];
+}
+
+/**
+ * The steps with each attempt's setup stages gathered in one step, put before the first of them,
+ * and its milestones listed. A stage's own record keeps its step, which the list leaves out.
+ */
+export function withPlatformRecords(
+  steps: TrajectoryStep[],
+  context: TurnContext,
+): TrajectoryStep[] {
+  const before = new Map<TrajectoryStep, TrajectoryStep>();
+  for (const setup of readSetups(steps)) {
+    // An agent announcing itself is no sandbox being set up.
+    if (setup.stages.every((stage) => AGENT_START.has(stage.phase))) {
+      for (const record of setup.records) list(record, 'agentReady');
+    } else before.set(setup.records[0], setupStep(setup, context));
+  }
+  if (before.size === 0) return steps;
+  return steps.flatMap((step) => {
+    const setup = before.get(step);
+    return setup ? [setup, step] : [step];
+  });
+}

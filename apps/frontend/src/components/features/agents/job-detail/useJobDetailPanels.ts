@@ -394,7 +394,10 @@ export function useJobDetailPanels({
   const openContextPoint = useCallback(
     ({ jobId, turnNo, eventId }: { jobId: string; turnNo: number; eventId: number | null }) => {
       const holds = (candidate: TrajectoryStep) =>
-        candidate.jobId === jobId && candidate.sourceEvents.some((event) => event.id === eventId);
+        candidate.jobId === jobId &&
+        // The setup step gathers records that each have a step of their own.
+        !candidate.setup &&
+        candidate.sourceEvents.some((event) => event.id === eventId);
       const step = eventId === null ? undefined : getTrajectorySteps().find(holds);
       if (!step) {
         openRun(jobId, turnNo);
