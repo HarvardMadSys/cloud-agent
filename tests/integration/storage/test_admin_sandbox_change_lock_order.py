@@ -1,13 +1,4 @@
-"""The admin inventory's change marker, taken after its group as every writer takes it.
-
-The schema's triggers mark a changed group in ``agent_admin_sandbox_changes``.
-A write to the group holds the group's row when its trigger marks it. A
-membership write marked the group straight after the membership, before the
-group, and settling a turn writes its membership and only then its group. So a
-settlement held the marker while it waited for the group, and a writer holding
-the group waited for the marker: Postgres aborted one of them. The membership
-trigger now takes the group first.
-"""
+"""The admin inventory's change marker, taken after its group as every writer takes it."""
 
 from __future__ import annotations
 
@@ -75,15 +66,7 @@ def _settlement(store: Storage, job: dict, fence: dict) -> asyncio.Task:
 async def test_settling_a_turn_does_not_deadlock_with_the_admin_terminal_check(
     job_pool, job_store: Storage
 ):
-    """The terminal check and a settlement both reach the marker through the group.
-
-    The check writes the group in one statement, whose trigger then marks it.
-    A check that reached the group between the settlement's membership write
-    and its group write waited for the marker the settlement held. A workspace
-    start holding the group fixes the order they arrive in: the check queues
-    on the group first, and the settlement writes its membership and then
-    queues behind the check.
-    """
+    """The terminal check and a settlement both reach the marker through the group."""
     job, fence, sandbox = await _admitted_turn(job_store)
     check = settle = None
     async with job_pool.acquire() as start:
@@ -115,12 +98,7 @@ async def test_settling_a_turn_does_not_deadlock_with_the_admin_terminal_check(
 async def test_settling_a_turn_does_not_deadlock_with_a_workspace_start(
     job_pool, job_store: Storage
 ):
-    """A settlement waits for a workspace start holding its group before it marks the group.
-
-    The start locks the group and then writes its start fence. A settlement
-    that wrote its membership in between held the group's marker while it
-    waited for the group, and the start's write then waited for that marker.
-    """
+    """A settlement waits for a workspace start holding its group before it marks the group."""
     job, fence, sandbox = await _admitted_turn(job_store)
     settle = None
     async with job_pool.acquire() as start:

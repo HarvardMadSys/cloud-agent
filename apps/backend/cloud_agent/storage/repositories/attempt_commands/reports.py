@@ -9,7 +9,7 @@ from cloud_agent.ports.attempt_commands import AppendedEvents, AttemptCommands
 from cloud_agent.ports.change_wakes import OwnerChange
 from cloud_agent.storage._sql.event_batches import append_attempt_events
 from cloud_agent.storage._sql.events import mirrors_answer
-from cloud_agent.storage._sql.fences import leased_attempt_sql
+from cloud_agent.storage._sql.fences import leased_attempt_sql, lock_live_attempt
 from cloud_agent.storage._sql.ledger import carries_model_usage
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.deadlocks import retry_deadlock_victim
@@ -21,10 +21,7 @@ if TYPE_CHECKING:
     from cloud_agent.ports.attempt_commands import TurnSummaryWrite
 
 
-#: What the ordering rules decide, before the caller writes anything.
-#: ``accept`` is this function's own answer and never leaves the repository:
-#: the write either succeeds (``stored``) or the row moved under it
-#: (``conflict``), and the caller only ever sees the port's four outcomes.
+#: What the ordering rules decide before anything is written.
 TurnSummaryDecision = Literal["accept", "duplicate", "conflict"]
 
 
@@ -75,13 +72,8 @@ class ReportsMixin(AttemptCommandsBase, AttemptCommands):
     ) -> AppendedEvents | None:
         """Append events in one transaction of their own, and read whether to stop.
 
-        The job's flag is read in that transaction, once the fence holds the
-        attempt and its events are written: one more statement, a plain read
-        by primary key of the attempt and its job. It needs no other connection
-        or transaction and takes no lock, so it adds nothing to the order the
-        append locks in. The same read names the job, its conversation and its
-        owner (``fk_agent_jobs_thread_owner`` makes the job's owner the
-        conversation's), whom the wake-up after the commit is for.
+        The job's flag is a plain read in that transaction, so it adds nothing to the lock
+        order. It also names the owner and conversation the wake-up after the commit is for.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             event_ids = await append_attempt_events(
@@ -89,7 +81,6 @@ class ReportsMixin(AttemptCommandsBase, AttemptCommands):
                 attempt_id=attempt_id,
                 lease_generation=lease_generation,
                 events=events,
-                owner_wake_after_commit=True,
             )
             if event_ids is None:
                 return None
@@ -99,21 +90,13 @@ class ReportsMixin(AttemptCommandsBase, AttemptCommands):
                 attempt_id,
             )
             if job is None:
-                # Cannot happen: the fence above locked this attempt, and its
-                # foreign key keeps its job. Should it, refuse the upload whole
-                # rather than commit events whose streams are never woken.
+                # Before the commit: events whose streams are never woken must not be stored.
                 raise RuntimeError(f"attempt {attempt_id} has no job after its fenced append")
-        # Committed: the job's streams read again, and its owner's tabs read
-        # its usage when a model call's usage arrived, and its conversation
-        # when an answer moved it. Told here rather than from inside the
-        # transaction, so the upload commits without taking Postgres's notify
-        # lock.
+        # Told after the commit, so the upload never holds Postgres's notify lock.
         owner_changes = []
         if any(carries_model_usage(event_type, payload) for event_type, payload, _ in events):
             owner_changes.append(OwnerChange(job["user_id"], "usage", job["id"]))
-        if job["thread_id"] is not None and any(
-            mirrors_answer(event_type, payload) for event_type, payload, _ in events
-        ):
+        if any(mirrors_answer(event_type, payload) for event_type, payload, _ in events):
             owner_changes.append(OwnerChange(job["user_id"], "thread", job["thread_id"]))
         await self._wakes.committed(job_events=(job["id"],), owner_changes=owner_changes)
         return AppendedEvents(event_ids=event_ids, cancel_requested=bool(job["cancel_requested"]))
@@ -320,16 +303,9 @@ class ReportsMixin(AttemptCommandsBase, AttemptCommands):
         summary: dict[str, Any],
     ) -> TurnSummaryWrite:
         async with self._pool.acquire() as conn, conn.transaction():
-            # Lock the attempt before reading its resource row. The lock is
-            # what makes the read-decide-write below atomic: two concurrent
-            # checkpoints of the same attempt serialize here, so the second
-            # one sees what the first wrote instead of racing it.
-            if not await self._lock_live_attempt(conn, attempt_id, lease_generation):
-                return "lease_lost"
-            fenced = await conn.fetchrow(
-                "SELECT job_id FROM agent_attempts WHERE id = $1", attempt_id
-            )
-            if fenced is None:
+            # The lock makes the read-decide-write below atomic between two checkpoints.
+            job_id = await lock_live_attempt(conn, attempt_id, lease_generation)
+            if job_id is None:
                 return "lease_lost"
             inserted = await conn.fetchval(
                 """
@@ -342,7 +318,7 @@ class ReportsMixin(AttemptCommandsBase, AttemptCommands):
                 RETURNING attempt_id
                 """,
                 attempt_id,
-                fenced["job_id"],
+                job_id,
                 json.dumps(summary),
                 report_seq,
             )
@@ -356,18 +332,9 @@ class ReportsMixin(AttemptCommandsBase, AttemptCommands):
                 """,
                 attempt_id,
             )
-            if stored is None:
-                # The row must exist after the INSERT above found a conflict.
-                # Reaching here means it was deleted between the two
-                # statements, and the safe answer is that nothing was written.
-                return "conflict"
-            stored_summary = load_json(stored["turn_summary"])
-            stored_object = stored_summary if isinstance(stored_summary, dict) else {}
             decision = self._turn_summary_decision(
                 stored_seq=stored["turn_summary_seq"],
-                stored_summary=stored_summary,
-                stored_measurement=stored_object.get("measurement_id"),
-                stored_state=stored_object.get("state"),
+                stored=load_json(stored["turn_summary"]) or {},
                 measurement_id=measurement_id,
                 report_seq=report_seq,
                 state=state,
@@ -375,59 +342,69 @@ class ReportsMixin(AttemptCommandsBase, AttemptCommands):
             )
             if decision != "accept":
                 return decision
-            updated = await conn.fetchval(
+            await conn.execute(
                 """
                 UPDATE agent_attempt_resources
                 SET turn_summary = $2::jsonb,
                     turn_summary_seq = $3,
                     turn_summary_received_at = NOW()
                 WHERE attempt_id = $1
-                RETURNING attempt_id
                 """,
                 attempt_id,
                 json.dumps(summary),
                 report_seq,
             )
-            if updated is None:
-                return "conflict"
             return "stored"
 
     @staticmethod
     def _turn_summary_decision(
         *,
         stored_seq: int | None,
-        stored_summary: Any,
-        stored_measurement: Any,
-        stored_state: Any,
+        stored: dict[str, Any],
         measurement_id: str,
         report_seq: int,
         state: str,
         summary: dict[str, Any],
     ) -> TurnSummaryDecision:
-        """Whether an incoming snapshot may replace the stored one, and how.
-
-        Separated from the statement so the ordering rules read as rules
-        rather than as one long SQL condition, and so each refusal is a named
-        decision: the caller gets ``conflict`` for every one of them, because
-        none of them is a transient failure worth retrying.
-        """
+        """Whether an incoming snapshot may replace the stored one."""
         if stored_seq is None:
-            # The row holds only the sampler's accounting so far. The first
-            # snapshot may take it over, and nothing can conflict with a
-            # sequence that was never recorded.
+            # The row holds only the sampler's accounting so far.
             return "accept"
         if report_seq < stored_seq:
             return "conflict"
         if report_seq == stored_seq:
-            # Same sequence means the same snapshot. A different payload at
-            # the same sequence is two states claiming one position, and
-            # last-write-wins would let whichever arrived second decide.
-            # An identical payload is the retry this whole path exists for.
-            return "duplicate" if stored_summary == summary else "conflict"
-        # From here the incoming snapshot is newer, which still does not make
-        # it authoritative: these two rules outrank recency.
-        if stored_state == "final" and state == "collecting":
+            # An identical payload is a retry; a different one claims the same position.
+            return "duplicate" if stored == summary else "conflict"
+        # These two outrank recency.
+        if stored.get("state") == "final" and state == "collecting":
             return "conflict"
-        if stored_measurement is not None and stored_measurement != measurement_id:
+        if stored.get("measurement_id") not in (None, measurement_id):
             return "conflict"
         return "accept"
+
+    @override
+    async def notify_question_change(
+        self, *, job_id: str, attempt_id: int, lease_generation: int
+    ) -> bool:
+        async with self._pool.acquire() as conn, conn.transaction():
+            if await lock_live_attempt(conn, attempt_id, lease_generation) != job_id:
+                return False
+            row = await conn.fetchrow(
+                """
+                SELECT j.user_id, j.current_attempt_id, j.state, j.thread_id, t.deleted_at
+                FROM agent_jobs j JOIN agent_threads t ON t.id = j.thread_id
+                WHERE j.id = $1
+                """,
+                job_id,
+            )
+            # A no-op for a deleted conversation, so it cannot abort the worker's finish.
+            if row["deleted_at"] is not None:
+                return True
+            if row["current_attempt_id"] != attempt_id or row["state"] != "running":
+                return False
+            change = OwnerChange(row["user_id"], "question", row["thread_id"])
+            await conn.execute(
+                "SELECT pg_notify('agent_owner_changes', $1)",
+                change.payload(),
+            )
+        return True

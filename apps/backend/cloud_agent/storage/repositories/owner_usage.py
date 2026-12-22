@@ -38,10 +38,8 @@ if TYPE_CHECKING:
 
     import asyncpg
 
-#: Containers the owner can still reach: not removed by a completed deletion,
-#: and holding at least one chat they have not deleted. A chat belongs to the
-#: container its membership names; an origin chat without a membership row
-#: belongs to the container it started.
+#: Containers the owner can still reach: not deleted, and holding at least one chat they have not
+#: deleted. An origin chat without a membership row belongs to the container it started.
 _VISIBLE = f"""
     g.user_id = $1
     AND g.deletion_state <> {DeletionState.DELETED.sql}
@@ -143,16 +141,11 @@ _PAGE_SQL = f"""
     ORDER BY p.rank, p.last_activity_at DESC, p.id DESC
 """
 
-#: Seconds each day bucket spent in a running state, summed over every
-#: container the owner ever had, deleted ones included: the use happened.
-#: Each container's state at the window start is its last recorded transition
-#: before it; every transition inside the window then starts a new span, and
-#: the last span runs to the window's end. The lifecycle trigger records these
-#: transitions, starting with the state a container was created in. A
-#: container's transitions follow one another in the order of their ids, as
-#: its row lock serializes them. Each is stamped with its transaction's start,
-#: so one that began before the transition it follows is stamped earlier; its
-#: span starts where that transition's did, and never runs backwards.
+#: Seconds each day bucket spent in a running state, summed over every container the owner ever
+#: had, deleted ones included. Each transition starts a span, and the last one runs to the
+#: window's end. Ordered by id, as the container's row lock serializes them; each is stamped with
+#: its transaction's start, which may be earlier than its predecessor's, so a span never starts
+#: before the one it follows.
 _RUNNING_TIME_SQL = """
     WITH owned AS (
         SELECT id FROM agent_sandboxes WHERE user_id = $1
@@ -199,8 +192,7 @@ _RUNNING_TIME_SQL = """
     ORDER BY b.n
 """
 
-#: Measured use per bucket: each bucket is the UTC days ``[first, after)``,
-#: one day for a daily history and a week or a month for a longer one.
+#: Measured use per bucket: each bucket is the UTC days ``[first, after)``.
 _MEASURED_SQL = """
     SELECT b.n,
            COALESCE(SUM(d.measured_seconds), 0) AS measured_seconds,

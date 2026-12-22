@@ -14,16 +14,14 @@ from cloud_agent.environments.environments import (
 )
 from cloud_agent.ports.environments import EnvironmentBindingRepository
 from cloud_agent.storage.repositories.environments._common import (
+    EnvironmentCipher,
     EnvironmentRepositoryBase,
-    _cipher,
     _json,
 )
-from cloud_agent.storage.repositories.environments.installations import runtime_only
 from cloud_agent_shared.environment import (
     BoundEnvironment,
     EnvironmentInputError,
     EnvironmentScripts,
-    merge_variables,
 )
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
@@ -96,16 +94,12 @@ class BindingsMixin(EnvironmentRepositoryBase, EnvironmentBindingRepository):
                 if row["global_version_id"]
                 else None
             )
-            personal = self._environment_decode(
-                await self._environment_stored_variables(conn, row["global_version_id"]),
+            values = await self._environment_merged(
+                conn,
+                row["global_version_id"],
+                row["environment_version_id"],
+                team=row["team_id"] is not None,
                 include_secrets=include_secrets,
-            )
-            values = merge_variables(
-                runtime_only(personal) if row["team_id"] else personal,
-                self._environment_decode(
-                    await self._environment_stored_variables(conn, row["environment_version_id"]),
-                    include_secrets=include_secrets,
-                ),
             )
             document = _json(version["document"]) if version else EnvironmentScripts().model_dump()
             if row["has_setup_override"]:
@@ -174,23 +168,15 @@ class BindingsMixin(EnvironmentRepositoryBase, EnvironmentBindingRepository):
                 if global_row
                 else None
             )
-            personal = self._environment_decode(
-                await self._environment_stored_variables(
-                    conn, globals_latest["id"] if globals_latest else None
-                )
-            )
-            merged = merge_variables(
-                runtime_only(personal) if binding["team_id"] else personal,
-                self._environment_decode(
-                    await self._environment_stored_variables(conn, latest["id"] if latest else None)
-                ),
+            merged = await self._environment_merged(
+                conn,
+                globals_latest["id"] if globals_latest else None,
+                latest["id"] if latest else None,
+                team=binding["team_id"] is not None,
             )
             runtime = [v for v in merged if v.phase in ("runtime", "both")]
-            # Original installation secrets remain in the base snapshot. Retain prior
-            # runtime values as scan material for files produced by earlier turns:
-            # each value once, and none still current, which the new runtime
-            # variables carry. Otherwise every refresh re-adds the unchanged
-            # Secrets, and a few refreshes exhaust the history limit.
+            # Prior runtime Secrets stay as scan material for files earlier turns produced:
+            # each value once, and none still current, or refreshes exhaust the history limit.
             prior = _json(binding["runtime_secret_history"])
             old = [
                 v
@@ -202,7 +188,7 @@ class BindingsMixin(EnvironmentRepositoryBase, EnvironmentBindingRepository):
                 if v["secret"]
             ]
             if old:
-                cipher = _cipher()
+                cipher = EnvironmentCipher()
                 kept = {cipher.decrypt(v["value_ciphertext"]) for v in prior}
                 kept.update(v.value for v in runtime if v.secret)
                 for v in old:
@@ -334,10 +320,7 @@ class BindingsMixin(EnvironmentRepositoryBase, EnvironmentBindingRepository):
         view = bound.model_dump(
             mode="json", exclude={"variables", "runtime_variables", "previous_secrets"}
         )
-        # Each saved command's latest run, so a panel opened again shows what
-        # is still running and offers Stop rather than a second Run. Without
-        # output: the panel reads that from the run itself, and this view is
-        # polled.
+        # Each saved command's latest run, without output: this view is polled.
         async with self._pool.acquire() as conn:
             action_runs = await conn.fetch(
                 "SELECT DISTINCT ON (action_id) id,action_id,state,terminal_id,exit_code "
@@ -349,8 +332,7 @@ class BindingsMixin(EnvironmentRepositoryBase, EnvironmentBindingRepository):
             )
         current = None
         if bound.environment_id:
-            # Read by the binding, which is the owner's: a team environment
-            # stays named here after its owner leaves the team.
+            # Read by the binding: a team environment stays named after its owner leaves.
             async with self._pool.acquire() as conn:
                 found = await conn.fetchrow(
                     "SELECT e.*, t.name AS team_name FROM agent_environments e "

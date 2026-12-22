@@ -1,17 +1,4 @@
-"""The whole chain against a real database, with every join exercised.
-
-The earlier chain test called the validator and a store double by hand, which
-is precisely how it missed an attempt query that could not run, a record
-missing the field its manifest is built from, and a control plane that never
-stored what it rooted. This one runs the real collector, hands the record to
-the real delivery runtime, sends it over real HTTP through the real ingest
-route into a real Postgres repository, and reads it back through the real Admin
-route.
-
-Only the job and attempt rows are supplied by a fake, because building a whole
-scheduled attempt in SQL is not what this is testing. Everything downstream of
-"a producer has a record and a credential" is the production path.
-"""
+"""The whole chain against a real database, with every join exercised."""
 
 from __future__ import annotations
 
@@ -166,10 +153,8 @@ async def chain(monkeypatch, tmp_path, expires_at):
     app = create_app()
     app.dependency_overrides[get_storage] = lambda: _ChainStorage(Storage(pool))
     app.dependency_overrides[get_agent_app_credentials] = lambda: None
-    # A real listener, on *this* event loop. The producer under test uses a
-    # synchronous client, so it needs a socket rather than an ASGI transport --
-    # and the server has to share the loop the pool was built on, because an
-    # asyncpg connection cannot be used from another one.
+    # A real listener, as the producer uses a synchronous client, on *this* event loop, as an asyncpg
+    # connection cannot be used from another one.
     server, task, url = await _serve(app)
     try:
         yield pool, url, sink
@@ -286,10 +271,7 @@ async def test_a_real_record_travels_from_the_collector_to_the_admin_page(chain,
     frozen = [json.loads(line) for line in sink.read_text().splitlines() if line.strip()]
     assert len(frozen) == 1
 
-    # 2. The delivery runtime sends it, over real HTTP, to the real endpoint.
-    # Off the event loop, because this test's server runs on it: the producer
-    # under test uses a synchronous client, exactly as the runner does, and a
-    # blocking call here would deadlock the listener answering it.
+    # 2. The delivery runtime sends it over real HTTP, off the event loop this test's server runs on.
     counts = await asyncio.to_thread(_deliver_once, base_url, measurement)
     assert counts == {"delivered": 1, "duplicate": 0, "dropped": 0, "retried": 0}
     # The endpoint is idempotent for a retry, and says so: the same bytes again
@@ -327,12 +309,7 @@ async def test_a_real_record_travels_from_the_collector_to_the_admin_page(chain,
     assert row["coverage_scope"] == "host_startup"
     assert row["collection_complete"] is True
     assert row["end_to_end_complete"] is False
-    # The frozen record round-tripped through JSONB unchanged, and the fields a
-    # distribution is grouped by survived the ingest mapping.
-    # The stored document round-tripped, and the field a manifest is rebuilt
-    # from survived the ingest mapping. Read through the Admin route below
-    # rather than off the column, because that is the path a reader uses --
-    # asyncpg hands the raw JSONB back as text.
+    # The frozen record round-tripped, and the field a manifest is rebuilt from survived the mapping.
     stored = json.loads(row["record"]) if isinstance(row["record"], str) else row["record"]
     assert stored["measurement_id"] == measurement.measurement_id
     assert stored["run_expires_at"] == expires_at.isoformat()
@@ -451,14 +428,7 @@ async def test_a_token_that_names_no_attempt_is_refused_before_any_write(chain, 
 
 
 async def test_the_attempt_lookup_decodes_its_sandbox_and_is_bounded_to_its_job(job_pool):
-    """The real query hands back a mapping, which is what the ingest reads.
-
-    The chain tests above supply the attempt from a fake, so they cannot see
-    how the column arrives from Postgres: a ``to_jsonb`` projection comes back
-    as text unless it is decoded, and text fails at ``.get()`` with an
-    ``AttributeError`` -- a 500 on the write path, produced only by a real
-    database. One job's credential cannot read another job's attempt.
-    """
+    """The real query hands back a mapping, which is what the ingest reads."""
     pool = job_pool
     async with pool.acquire() as conn:
         await conn.execute(
@@ -494,10 +464,7 @@ async def test_the_attempt_lookup_decodes_its_sandbox_and_is_bounded_to_its_job(
             THREAD_ID,
         )
 
-        # A real sandbox for this thread, so the column is a populated JSONB
-        # object. Allowing None would let the un-decoded implementation pass:
-        # text and null are different failures, and only the object proves the
-        # mapping a caller reads is what arrives.
+        # A real sandbox, so the column is an object: None would let an un-decoded read pass.
         await conn.execute(
             """
             INSERT INTO agent_sandboxes (id, user_id, origin_thread_id, generation, host,

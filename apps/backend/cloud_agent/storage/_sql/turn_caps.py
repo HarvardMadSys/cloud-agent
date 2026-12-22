@@ -55,19 +55,14 @@ def last_at_running_cap(owner: str, default: str, *, since: str, until: str) -> 
     """SQL: when ``owner`` last stopped being at their cap, or ``NULL`` for never.
 
     That is the last end of a turn, after ``since`` and up to ``until``, before
-    which as many of the owner's turns ran as the cap allows. Until then the
-    cap kept their queued turns waiting, and only from then on a Host could.
+    which as many of the owner's turns ran as the cap that applies now allows.
+    Only from then on could a Host start their queued turns. Always ``NULL`` for
+    an owner without a limit.
 
-    A turn runs exactly while one of its attempts does, and attempts keep both
-    times, so who ran when is known. An ``aborted`` attempt is left out: it was
-    handed back before the agent had the prompt, and may be handed back again
-    without limit, so counting it could hide for as long that nothing starts.
-    A ``superseded`` one may not have got further either, but it held the
-    owner's place until its lease ended, and the retry budget bounds how often.
-
-    Which cap applied then is not recorded: the one that applies now is used
-    for the whole time. Always ``NULL`` for an owner without a limit. It reads
-    the owner's attempts, so ask it once for each owner, not for each turn.
+    A turn runs exactly while one of its attempts does. An ``aborted`` attempt
+    is left out: it may be handed back without limit, so counting it could hide
+    that nothing starts. It reads the owner's attempts, so ask it once for each
+    owner, not for each turn.
 
     Args:
         owner: A trusted SQL expression naming the owner's id.
@@ -149,14 +144,3 @@ async def running_places(
         row["user_id"]: None if row["cap"] is None else max(0, row["cap"] - row["running"])
         for row in rows
     }
-
-
-__all__ = [
-    "OWNER_HAS_RUNNING_PLACE_SQL",
-    "effective_running_cap",
-    "last_at_running_cap",
-    "owner_at_running_cap",
-    "owner_has_running_place",
-    "owners_at_running_cap",
-    "running_places",
-]

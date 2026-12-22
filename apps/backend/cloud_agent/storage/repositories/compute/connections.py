@@ -143,38 +143,19 @@ class ConnectionsMixin(ComputeRepositoryBase, ComputeResourceRepository):
 
     @override
     async def reject_connection(self, *, connection_id: str, revision: int) -> bool:
-        async with self._pool.acquire() as conn:
-            # A refusal of a credential already rejected changes nothing, so
-            # a plain read settles it without waiting for the compute fence.
-            if not await conn.fetchval(
-                """SELECT status<>'rejected' FROM agent_compute_connections
-                   WHERE id=$1 AND revision=$2""",
-                connection_id,
-                revision,
-            ):
-                return False
-            async with conn.transaction():
-                await lock_compute_entry(conn, exclusive=True)
-                return bool(
-                    await conn.fetchval(
-                        """UPDATE agent_compute_connections
-                           SET status='rejected', observed_at=NOW()
-                           WHERE id=$1 AND revision=$2 AND status<>'rejected'
-                           RETURNING TRUE""",
-                        connection_id,
-                        revision,
-                    )
-                )
+        return await self._mark(connection_id, revision, rejected=True)
 
     @override
     async def accept_connection(self, *, connection_id: str, revision: int) -> bool:
+        return await self._mark(connection_id, revision, rejected=False)
+
+    async def _mark(self, connection_id: str, revision: int, *, rejected: bool) -> bool:
+        changeable = "status<>'rejected'" if rejected else "status='rejected'"
         async with self._pool.acquire() as conn:
-            # Every answered read of a working account comes here, so a plain
-            # read settles those without waiting for the compute fence, which
-            # host admission also waits for.
+            # Every read of a working account comes here, so a plain read settles the ones that
+            # change nothing without waiting for the compute fence.
             if not await conn.fetchval(
-                """SELECT status='rejected' FROM agent_compute_connections
-                   WHERE id=$1 AND revision=$2""",
+                f"SELECT {changeable} FROM agent_compute_connections WHERE id=$1 AND revision=$2",
                 connection_id,
                 revision,
             ):
@@ -183,11 +164,12 @@ class ConnectionsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 await lock_compute_entry(conn, exclusive=True)
                 return bool(
                     await conn.fetchval(
-                        """UPDATE agent_compute_connections
-                           SET status='verified', observed_at=NOW()
-                           WHERE id=$1 AND revision=$2 AND status='rejected'
-                           RETURNING TRUE""",
+                        f"""UPDATE agent_compute_connections
+                            SET status=$3, observed_at=NOW()
+                            WHERE id=$1 AND revision=$2 AND {changeable}
+                            RETURNING TRUE""",
                         connection_id,
                         revision,
+                        "rejected" if rejected else "verified",
                     )
                 )

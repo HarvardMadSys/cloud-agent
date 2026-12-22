@@ -1,13 +1,4 @@
-"""What an action on an account would reach, counted against real Postgres before it is taken.
-
-The confirmation step of Withdraw access, Suspend, Close (the stored
-``delete``) and Erase shows these counts. Each count of the work ending access
-stops is a row the termination pass changes, so after the pass the counts it
-settles read zero; erasure's counts come from the statements its own
-pre-checks run, so a count above zero is a refusal the administrator can see
-coming. The issuer read counts the accounts whose sign-in provider link a
-change of the Issuer setting leaves matching nothing.
-"""
+"""What an action on an account would reach, counted against real Postgres before it is taken."""
 
 from __future__ import annotations
 

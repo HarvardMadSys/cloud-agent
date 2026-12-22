@@ -1,10 +1,4 @@
-"""Admin archive and deletion of a sandbox group.
-
-The archive flag, the deletion request, the worker's claim on a due
-deletion and its attempt telemetry, and the archive, completion, discard and
-failure that settle a deletion. A ``cold`` group whose host is gone is
-discarded at once, by the request itself.
-"""
+"""Admin archive and deletion of a sandbox group."""
 
 from __future__ import annotations
 
@@ -32,12 +26,10 @@ from cloud_agent.storage._sql.hosts import GONE_HOST_SQL, RECLAIMED_HOST_SQL
 from cloud_agent.storage._sql.jobs import fail_unrunnable_follow_ups
 from cloud_agent.storage._sql.sandbox_transitions import (
     CLAIM_DUE_DELETION_SQL,
-    COMPLETE_ADMIN_SANDBOX_DELETION_GROUP_SQL,
-    COMPLETE_ADMIN_SANDBOX_DELETION_MEMBERS_SQL,
-    COMPLETE_ADMIN_SANDBOX_DISCARD_GROUP_SQL,
-    COMPLETE_ADMIN_SANDBOX_DISCARD_MEMBERS_SQL,
+    COMPLETE_ADMIN_DELETION_SQL,
     EXHAUST_SPENT_DELETIONS_SQL,
     FAIL_ADMIN_SANDBOX_DELETION_GROUP_SQL,
+    LOSE_GROUP_MEMBERS_SQL,
     MEMBERS_CONFIRMED_STOPPED_SQL,
     RECORD_ADMIN_SANDBOX_ARCHIVE_GROUP_SQL,
     RENEW_ADMIN_SANDBOX_DELETION_CLAIM_GROUP_SQL,
@@ -56,33 +48,87 @@ if TYPE_CHECKING:
 
     from cloud_agent.domain.audit import FinalOutcome
 
-#: The rows a deletion's final result is reported against: the request, and
-#: each administrator's resumption of it. The newest one gets the result, so a
-#: resumed request keeps the failure that stopped it and the resumption gets
-#: its own result.
+#: The rows a deletion's final result is reported against, the newest one: a resumed request keeps
+#: the failure that stopped it, and the resumption gets its own result.
 _DELETION_REQUESTS = ("agent.sandbox.delete.requested", "agent.sandbox.delete.retry_resumed")
 _DELETION_WORKER = "sandbox-deletion-worker"
 _DELETION_ATTEMPT_TELEMETRY_TIMEOUT_SECONDS = 0.25
 _DELETION_RETRY_EXHAUSTION_BATCH = 50
 
-#: The queued turns of a group's chats, taken without waiting. A restore claim
-#: holds the queued turn it hands out while it waits for the group's row, so a
-#: deletion holding that row must not wait for the turn: it gives way to the
-#: claim instead. A ``NOWAIT`` lock may come after the group (``cloud_agent.storage``).
+#: The queued turns of a group's chats, taken without waiting: a restore claim holds the queued
+#: turn it hands out while it waits for the group's row.
 _LOCK_QUEUED_TURNS_NOWAIT_SQL = """
     SELECT id FROM agent_jobs
     WHERE thread_id = ANY($1::text[]) AND state = 'queued'
     ORDER BY id FOR UPDATE NOWAIT
 """
 
-#: Retire a deleted group's checkpoint receipts: none of them backs a group
-#: any more. The objects they name stay in S3, under the bucket's lifecycle
-#: rules, as archives do; the control plane does not delete them.
+#: Retire a deleted group's checkpoint receipts. Their objects stay in S3, under the bucket's
+#: lifecycle rules.
 _RETIRE_CHECKPOINTS_SQL = """
     UPDATE agent_sandbox_checkpoints SET state = 'superseded'
     WHERE sandbox_id = $1 AND state IN ('reported', 'verified')
     RETURNING id
 """
+
+
+async def _lock_members(conn: Any, sandbox_id: str) -> list[Any]:
+    """Lock a group's memberships, which every writer takes before the group."""
+    return await conn.fetch(
+        "SELECT thread_id FROM agent_thread_sandbox_memberships "
+        "WHERE sandbox_id = $1 ORDER BY thread_id FOR UPDATE",
+        sandbox_id,
+    )
+
+
+async def _lock_threads_and_members(conn: Any, sandbox_id: str) -> list[Any]:
+    """Lock a group's conversations, then its memberships.
+
+    Failing the queued turns writes a conversation's jobs, which a submitter holds between the two.
+    """
+    await conn.fetch(
+        "SELECT t.id FROM agent_threads t "
+        "JOIN agent_thread_sandbox_memberships m ON m.thread_id = t.id "
+        "WHERE m.sandbox_id = $1 ORDER BY t.id FOR UPDATE OF t",
+        sandbox_id,
+    )
+    return await _lock_members(conn, sandbox_id)
+
+
+async def _write_attempt_result(
+    conn: Any,
+    *,
+    correlation_id: str,
+    outcome: str,
+    failure_code: str | None = None,
+    sandbox_manager_status: int | None = None,
+    retry_class: str | None = None,
+    retry_scheduled: bool | None = None,
+    cleanup_outcome: str = "not_required",
+) -> bool:
+    """Settle one running deletion attempt's telemetry; whether it was still running."""
+    if outcome == "retrying":
+        retry_scheduled = True
+    elif outcome in {"succeeded", "failed"}:
+        retry_scheduled = False
+    result = await conn.execute(
+        """
+        UPDATE agent_sandbox_deletion_attempts
+        SET outcome=$2, failure_code=$3,
+            sandbox_manager_status=COALESCE($4, sandbox_manager_status),
+            retry_class=$5, retry_scheduled=$6, cleanup_outcome=$7,
+            finished_at=NOW(), updated_at=NOW()
+        WHERE correlation_id=$1 AND outcome='running'
+        """,
+        correlation_id,
+        outcome,
+        failure_code,
+        sandbox_manager_status,
+        retry_class,
+        retry_scheduled,
+        cleanup_outcome,
+    )
+    return result.endswith(" 1")
 
 
 class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
@@ -103,13 +149,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
     ) -> str:
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute("SET LOCAL statement_timeout = '5s'")
-            # Admission, Fork and reconciliation lock memberships before the
-            # group. Keep that order so hiding cannot race an admitted turn.
-            await conn.fetch(
-                "SELECT thread_id FROM agent_thread_sandbox_memberships "
-                "WHERE sandbox_id = $1 ORDER BY thread_id FOR UPDATE",
-                sandbox_id,
-            )
+            await _lock_members(conn, sandbox_id)
             group = await conn.fetchrow(
                 "SELECT id, user_id, host, generation, container_id, last_activity_at, "
                 "state, archived_at, deletion_state, active_operation_count "
@@ -131,10 +171,8 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             stale_host_removal = archived and allow_stale_host
             if archived:
                 if stale_host_removal:
-                    # This is a reversible visibility change, so do not add
-                    # host row locks to the lifecycle lock order. A matching
-                    # running observation restores visibility if the host
-                    # returns while or just after this transaction commits.
+                    # Without a host row lock: the change is reversible, and a running
+                    # observation restores visibility if the host returns.
                     host_online = await conn.fetchval(
                         """
                         SELECT EXISTS (
@@ -170,8 +208,6 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 sandbox_id,
                 archived,
             )
-            # Visibility and its audit receipt commit together. Never delete
-            # the container, native membership or immutable execution ledger.
             await insert_audit_row(
                 conn,
                 action="agent.sandbox.archive" if archived else "agent.sandbox.restore",
@@ -204,8 +240,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         source: str = "admin",
     ) -> str:
         async with self._pool.acquire() as conn:
-            # Read without a lock only to choose the path: each path checks the
-            # group again under its own locks.
+            # Without a lock, only to choose the path: each checks again under its own.
             cold = await conn.fetchval(
                 f"SELECT state = {GroupState.COLD.sql} FROM agent_sandboxes WHERE id = $1",
                 sandbox_id,
@@ -226,11 +261,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             return "no_container"
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute("SET LOCAL statement_timeout = '5s'")
-            await conn.fetch(
-                "SELECT thread_id FROM agent_thread_sandbox_memberships "
-                "WHERE sandbox_id = $1 ORDER BY thread_id FOR UPDATE",
-                sandbox_id,
-            )
+            await _lock_members(conn, sandbox_id)
             group = await conn.fetchrow(
                 "SELECT * FROM agent_sandboxes WHERE id = $1 FOR UPDATE", sandbox_id
             )
@@ -240,8 +271,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 group["generation"] != generation
                 or group["container_id"] != container_id
                 or group["last_activity_at"] != last_activity_at
-                # Handed over to its checkpoint since the read above: the
-                # administrator reviews it again, as a cold sandbox.
+                # Handed over to its checkpoint since: reviewed again, as a cold sandbox.
                 or group["state"] == GroupState.COLD
             ):
                 return "stale"
@@ -343,44 +373,26 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
     ) -> str:
         """Delete a ``cold`` group whose host is gone, at once and without that host.
 
-        Only its checkpoint holds the group. The host it still names was
-        removed, forgotten or long silent (``GONE_HOST_SQL``), so no host can
-        be asked to remove anything, and none has to be. The request and its
-        completion commit together, as the deletion worker completes a discard
-        on a machine its provider reclaimed: the group becomes ``lost`` and
-        ``deleted``, its chats lose their native context and their queued turns
-        fail, and its checkpoint receipts are retired. The checkpoint objects
-        stay in S3 under the bucket's lifecycle rules.
+        Only its checkpoint holds the group, so no host has to remove anything, and the request
+        and its completion commit together. Its checkpoint objects stay in S3.
 
-        The one writer that can take a cold group is a restore claim, and it
-        locks the queued turn it hands out before the group. Under the group's
-        row lock this checks the group is still the reviewed cold one: a claim
-        that committed first advanced its generation (``stale``). The queued
-        turns are then taken without waiting. A claim holding one while it
-        waits for this group wins, and this changes nothing (``claimed``); a
-        claim that comes later skips the turns held here, and once this commits
-        its own check under the group's lock finds the group deleted.
+        A restore claim is the one writer that can take a cold group, and it locks the queued
+        turn it hands out before the group. One that committed first advanced the generation
+        (``stale``), one still waiting for this group holds its turn and wins (``claimed``), and
+        a later one finds the group deleted.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute("SET LOCAL statement_timeout = '5s'")
-            # Conversations, then memberships, then the group: the order every
-            # writer of these rows keeps, deletion's completion included. The
-            # conversations are taken ``NO KEY``: that still waits for every
-            # writer that locks them, but not for a foreign-key check. A claim
-            # restoring the group writes the group twice, and Postgres checks
-            # the group's key to its origin conversation again on the second
-            # write, after the group; waiting on that would close a cycle.
+            # Conversations, then memberships, then the group, as every writer of these rows.
+            # ``NO KEY`` does not wait for a foreign-key check: a claim restoring the group
+            # checks its origin conversation again after the group, which would close a cycle.
             await conn.fetch(
                 "SELECT t.id FROM agent_threads t "
                 "JOIN agent_thread_sandbox_memberships m ON m.thread_id = t.id "
                 "WHERE m.sandbox_id = $1 ORDER BY t.id FOR NO KEY UPDATE OF t",
                 sandbox_id,
             )
-            members = await conn.fetch(
-                "SELECT thread_id FROM agent_thread_sandbox_memberships "
-                "WHERE sandbox_id = $1 ORDER BY thread_id FOR UPDATE",
-                sandbox_id,
-            )
+            members = await _lock_members(conn, sandbox_id)
             group = await conn.fetchrow(
                 "SELECT * FROM agent_sandboxes WHERE id = $1 FOR UPDATE", sandbox_id
             )
@@ -508,8 +520,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             attempt_number: int | None = None
             try:
                 async with asyncio.timeout(_DELETION_ATTEMPT_TELEMETRY_TIMEOUT_SECONDS):
-                    # A savepoint keeps optional diagnostics from rolling back the
-                    # already-fenced business claim when the ledger is unavailable.
+                    # In a savepoint: a failed diagnostic must not undo the claim.
                     async with conn.transaction():
                         correlation_id = str(uuid4())
                         attempt_number = int(
@@ -634,30 +645,18 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             sandbox_manager_status = None
         if cleanup_outcome not in {"not_required", "pending", "acknowledged", "unconfirmed"}:
             cleanup_outcome = "unconfirmed"
-        if outcome == "retrying":
-            retry_scheduled = True
-        elif outcome in {"succeeded", "failed"}:
-            retry_scheduled = False
         try:
             async with self._pool.acquire() as conn, conn.transaction():
-                result = await conn.execute(
-                    """
-                    UPDATE agent_sandbox_deletion_attempts
-                    SET outcome=$2, failure_code=$3,
-                        sandbox_manager_status=COALESCE($4, sandbox_manager_status),
-                        retry_class=$5, retry_scheduled=$6, cleanup_outcome=$7,
-                        finished_at=NOW(), updated_at=NOW()
-                    WHERE correlation_id=$1 AND outcome='running'
-                    """,
-                    correlation_id,
-                    outcome,
-                    failure_code,
-                    sandbox_manager_status,
-                    retry_class,
-                    retry_scheduled,
-                    cleanup_outcome,
+                return await _write_attempt_result(
+                    conn,
+                    correlation_id=correlation_id,
+                    outcome=outcome,
+                    failure_code=failure_code,
+                    sandbox_manager_status=sandbox_manager_status,
+                    retry_class=retry_class,
+                    retry_scheduled=retry_scheduled,
+                    cleanup_outcome=cleanup_outcome,
                 )
-            return result.endswith(" 1")
         except Exception:
             logger.warning(
                 "Sandbox deletion attempt result could not be recorded",
@@ -768,44 +767,18 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
 
     @staticmethod
     async def _finish_deletion_attempt_in_transaction(
-        conn: asyncpg.Connection,
-        *,
-        correlation_id: str,
-        outcome: str,
-        failure_code: str | None = None,
-        sandbox_manager_status: int | None = None,
-        retry_class: str | None = None,
-        retry_scheduled: bool | None = None,
-        cleanup_outcome: str = "not_required",
+        conn: asyncpg.Connection, *, correlation_id: str, **result: Any
     ) -> None:
-        """Commit a worker's terminal outcome with its fenced state transition."""
-        if outcome == "retrying":
-            retry_scheduled = True
-        elif outcome in {"succeeded", "failed"}:
-            retry_scheduled = False
+        """Record a worker's terminal outcome with its fenced state transition.
+
+        In a savepoint: a failed diagnostic must not undo the transition.
+        """
         try:
-            # Attempt telemetry is ancillary. A failed ledger write must not
-            # undo a deletion receipt or the fenced lifecycle transition.
             async with asyncio.timeout(_DELETION_ATTEMPT_TELEMETRY_TIMEOUT_SECONDS):
                 async with conn.transaction():
-                    result = await conn.execute(
-                        """
-                        UPDATE agent_sandbox_deletion_attempts
-                        SET outcome=$2, failure_code=$3,
-                            sandbox_manager_status=COALESCE($4, sandbox_manager_status),
-                            retry_class=$5, retry_scheduled=$6, cleanup_outcome=$7,
-                            finished_at=NOW(), updated_at=NOW()
-                        WHERE correlation_id=$1 AND outcome='running'
-                        """,
-                        correlation_id,
-                        outcome,
-                        failure_code,
-                        sandbox_manager_status,
-                        retry_class,
-                        retry_scheduled,
-                        cleanup_outcome,
-                    )
-                    if not result.endswith(" 1"):
+                    if not await _write_attempt_result(
+                        conn, correlation_id=correlation_id, **result
+                    ):
                         raise RuntimeError(
                             "sandbox deletion attempt outcome lost its transaction fence"
                         )
@@ -827,20 +800,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         attempt_correlation_id: str | None = None,
     ) -> bool:
         async with self._pool.acquire() as conn, conn.transaction():
-            # Follow-up creation takes thread -> latest job -> membership.
-            # Take the thread fence first before failing queued member jobs,
-            # so a submitter cannot hold a job while waiting for our members.
-            await conn.fetch(
-                "SELECT t.id FROM agent_threads t "
-                "JOIN agent_thread_sandbox_memberships m ON m.thread_id = t.id "
-                "WHERE m.sandbox_id = $1 ORDER BY t.id FOR UPDATE OF t",
-                sandbox_id,
-            )
-            members = await conn.fetch(
-                "SELECT thread_id FROM agent_thread_sandbox_memberships "
-                "WHERE sandbox_id = $1 ORDER BY thread_id FOR UPDATE",
-                sandbox_id,
-            )
+            members = await _lock_threads_and_members(conn, sandbox_id)
             group = await self._locked_admin_deletion(
                 conn, sandbox_id, request_id, claim_token, generation, container_id
             )
@@ -867,7 +827,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 },
             )
             await conn.execute(
-                COMPLETE_ADMIN_SANDBOX_DELETION_GROUP_SQL,
+                COMPLETE_ADMIN_DELETION_SQL,
                 sandbox_id,
             )
             if attempt_correlation_id is not None:
@@ -877,7 +837,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                     outcome="succeeded",
                 )
             await conn.execute(
-                COMPLETE_ADMIN_SANDBOX_DELETION_MEMBERS_SQL,
+                LOSE_GROUP_MEMBERS_SQL,
                 sandbox_id,
             )
             for member in members:
@@ -903,17 +863,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         reclaimed_quiet_seconds: float | None = None,
     ) -> bool:
         async with self._pool.acquire() as conn, conn.transaction():
-            await conn.fetch(
-                "SELECT t.id FROM agent_threads t "
-                "JOIN agent_thread_sandbox_memberships m ON m.thread_id = t.id "
-                "WHERE m.sandbox_id = $1 ORDER BY t.id FOR UPDATE OF t",
-                sandbox_id,
-            )
-            members = await conn.fetch(
-                "SELECT thread_id FROM agent_thread_sandbox_memberships "
-                "WHERE sandbox_id = $1 ORDER BY thread_id FOR UPDATE",
-                sandbox_id,
-            )
+            members = await _lock_threads_and_members(conn, sandbox_id)
             group = await self._locked_admin_deletion(
                 conn, sandbox_id, request_id, claim_token, generation, container_id
             )
@@ -965,17 +915,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 return False
 
             sandbox_id = str(candidate["id"])
-            await conn.fetch(
-                "SELECT t.id FROM agent_threads t "
-                "JOIN agent_thread_sandbox_memberships m ON m.thread_id = t.id "
-                "WHERE m.sandbox_id = $1 ORDER BY t.id FOR UPDATE OF t",
-                sandbox_id,
-            )
-            members = await conn.fetch(
-                "SELECT thread_id FROM agent_thread_sandbox_memberships "
-                "WHERE sandbox_id = $1 ORDER BY thread_id FOR UPDATE",
-                sandbox_id,
-            )
+            members = await _lock_threads_and_members(conn, sandbox_id)
             group = await conn.fetchrow(
                 f"""
                 SELECT * FROM agent_sandboxes
@@ -1061,7 +1001,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             details={"request_id": request_id, "discard": True} | without_host,
         )
         await conn.execute(
-            COMPLETE_ADMIN_SANDBOX_DISCARD_GROUP_SQL,
+            COMPLETE_ADMIN_DELETION_SQL,
             sandbox_id,
         )
         if attempt_correlation_id is not None:
@@ -1071,7 +1011,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 outcome="succeeded",
             )
         await conn.execute(
-            COMPLETE_ADMIN_SANDBOX_DISCARD_MEMBERS_SQL,
+            LOSE_GROUP_MEMBERS_SQL,
             sandbox_id,
         )
         for member in members:
@@ -1169,8 +1109,6 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                     cleanup_outcome=cleanup_outcome,
                 )
             if not decision.retry_scheduled:
-                # Stopped, exhausted or not retained: nothing runs again unless
-                # an administrator resumes it.
                 await self._report_deletion_result(conn, request_id=request_id, outcome="failed")
             if updated is None:
                 raise RuntimeError("sandbox deletion failure transition lost its row")

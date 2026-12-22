@@ -12,7 +12,8 @@ from cloud_agent.environments.environments import (
     EnvironmentNotFound,
 )
 from cloud_agent.storage._sql import environment_catalogue
-from cloud_agent_shared.environment import EnvironmentVariable
+from cloud_agent.storage.repositories.environments.installations import runtime_only
+from cloud_agent_shared.environment import EnvironmentVariable, merge_variables
 
 if TYPE_CHECKING:
     import builtins
@@ -27,10 +28,6 @@ def _json(value: Any) -> Any:
 
 def _id() -> str:
     return str(uuid.uuid4())
-
-
-def _cipher() -> EnvironmentCipher:
-    return EnvironmentCipher()
 
 
 #: Who may change a team's environments; every other active member may use them.
@@ -76,10 +73,9 @@ class EnvironmentRepositoryBase:
     ) -> dict[str, Any]:
         """An environment the account may use, or with ``edit`` may change.
 
-        A personal environment is its owner's alone. A team's is used by every
-        active member and changed only by the team's owner and admins; anyone
-        else is told it does not exist. An edit locks the row, so two admins
-        saving at once take turns rather than both claiming one revision.
+        A team's is used by every active member and changed only by its owner and admins;
+        anyone else is told it does not exist. An edit locks the row, so two admins saving at
+        once cannot both claim one revision.
         """
         row = await conn.fetchrow(
             "SELECT e.*, t.name AS team_name FROM agent_environments e "
@@ -139,7 +135,11 @@ class EnvironmentRepositoryBase:
     ) -> builtins.list[EnvironmentVariable]:
         if not variables:
             return []
-        cipher = _cipher() if any(include_secrets or not v["secret"] for v in variables) else None
+        cipher = (
+            EnvironmentCipher()
+            if any(include_secrets or not v["secret"] for v in variables)
+            else None
+        )
         return [
             EnvironmentVariable(
                 name=v["name"],
@@ -153,12 +153,41 @@ class EnvironmentRepositoryBase:
         ]
 
     @staticmethod
+    async def _global_version_id(conn: Any, user_id: str) -> str | None:
+        """The current version of the account's global variables, if it has any."""
+        return await conn.fetchval(
+            "SELECT v.id FROM agent_environments e JOIN agent_environment_versions v "
+            "ON v.environment_id=e.id AND v.revision=e.revision WHERE e.user_id=$1 AND e.repo IS NULL",
+            user_id,
+        )
+
+    @classmethod
+    async def _environment_merged(
+        cls,
+        conn: Any,
+        global_version_id: str | None,
+        version_id: str | None,
+        *,
+        team: bool,
+        include_secrets: bool = True,
+    ) -> builtins.list[EnvironmentVariable]:
+        """A version's values over the globals; a team's takes globals at run time only."""
+        personal, own = [
+            cls._environment_decode(
+                await cls._environment_stored_variables(conn, stored),
+                include_secrets=include_secrets,
+            )
+            for stored in (global_version_id, version_id)
+        ]
+        return merge_variables(runtime_only(personal) if team else personal, own)
+
+    @staticmethod
     def _environment_encode(
         variables: builtins.list[EnvironmentVariable],
     ) -> builtins.list[dict[str, Any]]:
         if not variables:
             return []
-        cipher = _cipher()
+        cipher = EnvironmentCipher()
         return [
             {
                 "name": v.name,
@@ -177,7 +206,7 @@ class EnvironmentRepositoryBase:
         variables = await self._environment_stored_variables(
             conn, version["id"] if version else None
         )
-        return environment_catalogue.public_environment(row, version, variables, _cipher)
+        return environment_catalogue.public_environment(row, version, variables, EnvironmentCipher)
 
     @staticmethod
     def _environment_run_view(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -188,8 +217,7 @@ class EnvironmentRepositoryBase:
         }
 
     if TYPE_CHECKING:
-        # Defined on PostgresEnvironmentRepository itself, beside the
-        # ``retire_changed_snapshots`` it calls; declared here for the edits.
+        # Defined on PostgresEnvironmentRepository, beside ``retire_changed_snapshots``.
         async def _environment_publish(
             self,
             conn: Any,

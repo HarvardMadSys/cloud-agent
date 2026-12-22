@@ -18,43 +18,37 @@ if TYPE_CHECKING:
     import asyncpg
 
 
-def _waiting_since(job: str, *, own_attempts: bool) -> str:
-    """SQL: when turn ``job`` began to wait for a Host.
+def _waiting_since(*, own_attempts: bool) -> str:
+    """SQL: when turn ``j`` began to wait for a Host.
 
-    When it was sent, or, if later, when the conversation's last attempt
-    before it ended: a follow-up sent while an earlier turn runs waits for
-    that turn, not for a Host. With ``own_attempts``, a turn that is queued
-    again waits from the end of its own last attempt.
+    When it was sent, or, if later, when the conversation's last attempt before it ended. With
+    ``own_attempts``, a turn that is queued again waits from the end of its own last attempt.
     """
     turns = "<=" if own_attempts else "<"
-    return f"""GREATEST({job}.created_at, (
+    return f"""GREATEST(j.created_at, (
         SELECT MAX(before.finished_at)
         FROM agent_attempts before
         JOIN agent_jobs earlier ON earlier.id = before.job_id
-        WHERE before.thread_id = {job}.thread_id AND earlier.turn_no {turns} {job}.turn_no
+        WHERE before.thread_id = j.thread_id AND earlier.turn_no {turns} j.turn_no
     ))"""
 
 
-#: The turns that wait for a Host: the one WHERE clause that decides both the
-#: count and the age. A rule that keeps a turn queued on purpose, whatever the
-#: Hosts have free, must leave it out here, or the queue alert fires for it.
-#: While running turns are capped, :data:`_QUEUE_UNDER_CAP_SQL` is read instead.
+#: The turns that wait for a Host, their count and age. A rule that keeps a turn queued on
+#: purpose, whatever the Hosts have free, must leave it out here, or the queue alert fires.
 _QUEUE_SQL = f"""
     SELECT COUNT(*) AS queued,
            COALESCE(EXTRACT(EPOCH FROM NOW() - MIN(since)), 0)::float8 AS oldest_wait_s
     FROM (
-        SELECT {_waiting_since("j", own_attempts=True)} AS since
+        SELECT {_waiting_since(own_attempts=True)} AS since
         FROM agent_jobs j
         WHERE {runnable_queued_turn("j", including_backoff=True)}
     ) waiting
 """
 
-#: The same while running turns are capped, by the deployment (``$1``, ``0`` for
-#: no limit) or for one account. An owner's queued turns count only up to the
-#: places their cap leaves them, since the others wait for the owner's own
-#: turns. The places go to the oldest turns, those in claim backoff last, as
-#: claims and the autoscaler give them out. A turn waits for a Host only from
-#: when its owner was last at the cap.
+#: The same while running turns are capped, by the deployment (``$1``, ``0`` for no limit) or for
+#: one account. An owner's queued turns count only up to the places their cap leaves them, which
+#: go to the oldest turns, those in claim backoff last, as claims give them out. A turn waits for
+#: a Host only from when its owner was last at the cap.
 _QUEUE_UNDER_CAP_SQL = f"""
     WITH queued AS (
         SELECT j.user_id, j.thread_id, j.turn_no, j.created_at,
@@ -73,7 +67,7 @@ _QUEUE_UNDER_CAP_SQL = f"""
         FROM (SELECT DISTINCT user_id FROM queued) o
     ), first_waiting AS (
         SELECT j.user_id, o.cap, COUNT(*) AS turns,
-               MIN({_waiting_since("j", own_attempts=True)}) AS since
+               MIN({_waiting_since(own_attempts=True)}) AS since
         FROM queued j
         JOIN owners o ON o.user_id = j.user_id
         WHERE o.cap IS NULL OR j.place <= o.cap - o.running
@@ -88,10 +82,8 @@ _QUEUE_UNDER_CAP_SQL = f"""
 """
 
 
-#: Every unfinished turn, the turns the caller still follows, and the turns
-#: created since its last read, which may have ended already. A Fork's copies
-#: of finished turns never ran, so they are left out. An hour bounds the read
-#: after a long time without a scrape.
+#: Every unfinished turn, the turns the caller still follows, and those created since its last
+#: read, at most an hour back. A Fork's copies of finished turns never ran, so they are left out.
 def _turns_sql(began_to_wait: str) -> str:
     return f"""
     WITH followed AS (
@@ -113,12 +105,12 @@ def _turns_sql(began_to_wait: str) -> str:
 """
 
 
-_TURNS_SQL = _turns_sql(_waiting_since("j", own_attempts=False))
+_TURNS_SQL = _turns_sql(_waiting_since(own_attempts=False))
 
 #: The same while running turns are capped, by the deployment (``$3``) or for
 #: one account: a turn did not wait for a Host before its owner left the cap.
 _TURNS_UNDER_CAP_SQL = _turns_sql(
-    f"""GREATEST({_waiting_since("j", own_attempts=False)},
+    f"""GREATEST({_waiting_since(own_attempts=False)},
         {last_at_running_cap("j.user_id", "$3", since="j.created_at", until="first.started_at")})"""
 )
 

@@ -30824,24 +30824,6 @@
       "WorkerSandboxResidencyRequest": {
         "description": "Establish or rotate the residency of a supervisor-owned member process.",
         "properties": {
-          "runtime_id": {
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Runtime Id",
-            "type": "string"
-          },
-          "runtime_version": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Runtime Version"
-          },
           "sandbox_id": {
             "maxLength": 256,
             "minLength": 1,
@@ -30850,8 +30832,7 @@
           }
         },
         "required": [
-          "sandbox_id",
-          "runtime_id"
+          "sandbox_id"
         ],
         "title": "WorkerSandboxResidencyRequest",
         "type": "object"

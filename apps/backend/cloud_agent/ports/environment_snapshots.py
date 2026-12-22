@@ -136,7 +136,7 @@ class EnvironmentSnapshotRepository(Protocol):
         """
         ...
 
-    async def deletions(self, host: str, limit: int = 20) -> builtins.list[dict[str, Any]]:
+    async def deletions(self, host: str) -> builtins.list[dict[str, Any]]:
         """Stored objects ``host`` should delete, those waiting longest first.
 
         Handing one out counts as an attempt and moves it to the back, so

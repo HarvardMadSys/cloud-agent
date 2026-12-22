@@ -306,12 +306,7 @@ async def _marker(conn):
 
 
 async def test_writes_in_one_transaction_mark_their_group_once(host_pool_db):
-    """A heartbeat writes a running group two or three times in one transaction.
-
-    The marker names the transaction, which is all a reader takes from it, so
-    only the transaction's first write rewrites it; the next transaction's does
-    again, and readers see the last write.
-    """
+    """A heartbeat writes a running group two or three times in one transaction."""
     await seed(host_pool_db, 1)
     _, cursor = await complete(host_pool_db)
     async with host_pool_db.acquire() as conn:

@@ -28,9 +28,9 @@ def mcp_binding_row(row: Any) -> dict[str, Any]:
 async def ensure_mcp_bindings(conn: Any, *, thread_id: str) -> None:
     """Make the owner's servers available, preserving every conversation override.
 
-    Call inside a transaction. The thread lock also serializes explicit edits;
-    missing rows are defaults, whereas disabled rows are durable opt-outs.
-    Calls still require approval: automatic discovery never grants execution.
+    Call inside a transaction; the thread lock also serializes explicit edits.
+    A missing row is a default, a disabled one a durable opt-out. Calls still
+    require approval.
     """
     owner = await conn.fetchval(
         "SELECT user_id FROM agent_threads WHERE id = $1 FOR UPDATE", thread_id

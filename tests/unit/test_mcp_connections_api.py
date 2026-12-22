@@ -64,13 +64,11 @@ class FakeStore(AllCapabilities):
     def _row(self, connection_id: int) -> dict[str, Any]:
         return dict(self.connections[connection_id])
 
-    async def list_mcp_connections(
-        self, *, user_id: str, include_deleted: bool = False
-    ) -> list[dict[str, Any]]:
+    async def list_mcp_connections(self, *, user_id: str) -> list[dict[str, Any]]:
         return [
             self._row(cid)
             for cid, row in sorted(self.connections.items())
-            if row["user_id"] == user_id and (include_deleted or row["deleted_at"] is None)
+            if row["user_id"] == user_id and row["deleted_at"] is None
         ]
 
     async def get_mcp_connection(
@@ -169,8 +167,6 @@ class FakeStore(AllCapabilities):
             return None
         for key in (
             "label",
-            "transport",
-            "location",
             "url",
             "auth_kind",
             "account_label",
@@ -180,10 +176,7 @@ class FakeStore(AllCapabilities):
                 row[key] = kwargs[key]
         if kwargs.get("launch_spec") is not None:
             row["launch_spec"] = kwargs["launch_spec"]
-        if any(
-            kwargs.get(key) is not None
-            for key in ("transport", "location", "url", "launch_spec", "auth_kind", "auth_config")
-        ):
+        if any(kwargs.get(key) is not None for key in ("url", "launch_spec", "auth_kind")):
             row["config_revision"] += 1
             row["authorization_epoch"] += 1
             row.update(status="draft", error_kind="none", error_detail=None)

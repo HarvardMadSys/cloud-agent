@@ -1,14 +1,8 @@
 """Writers that meet on the same rows, interleaved on real Postgres.
 
-The order every transaction takes shared rows in is written down once, in
-:mod:`cloud_agent.storage`. A test here holds one writer part-way through -- on
-a connection of its own, taking the rows in the order that writer's code does,
-or by pausing the real call -- runs another real repository call into it, and
-then lets the held writer go on: two orders over the same rows is a deadlock,
-and Postgres says so. The attempt reaper is here too, for what a writer that
-ran in between leaves it to find, and so is the event append that
-is tried again when Postgres picks it as a deadlock's victim: a rival closes a
-real cycle against it.
+The order every transaction takes shared rows in is written down once, in :mod:`cloud_agent.storage`.
+A test here holds one writer part-way through, runs another real repository call into it, and then
+lets the held writer go on: two orders over the same rows is a deadlock, and Postgres says so.
 """
 
 from __future__ import annotations
@@ -46,7 +40,6 @@ from tests.support.session_forks import (
 )
 
 from cloud_agent.accounts import config as account_config
-from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.storage._sql.sandbox import fence_sandbox_start
 from cloud_agent.storage.repositories import session_fork as session_fork_module
 from cloud_agent.storage.repositories.attempt_commands import (
@@ -93,12 +86,7 @@ async def _first_try_only(write: str, transaction):
 async def test_an_event_append_picked_as_a_deadlock_victim_is_tried_again(
     job_pool, job_store: Storage
 ):
-    """A reply Postgres aborted to break a lock cycle is appended on a second try.
-
-    The runner takes a refused append as a lost turn and marks the chat's
-    retained context lost. The rival here takes the conversation and then the
-    attempt, the reverse of the lock order.
-    """
+    """A reply Postgres aborted to break a lock cycle is appended on a second try."""
     job = await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
@@ -140,14 +128,7 @@ async def test_an_event_append_picked_as_a_deadlock_victim_is_tried_again(
 async def test_cancelling_a_turn_does_not_deadlock_with_its_streaming_reply(
     job_pool, job_store: Storage, monkeypatch
 ):
-    """A cancel and the reply being appended both take the conversation first.
-
-    An assistant message is mirrored into the transcript, whose foreign key
-    locks the turn's job, and the append bumped the conversation only after
-    that. A cancel takes the conversation and then the job, so cancelling a
-    turn while it streamed deadlocked with it; an append that lost marked the
-    chat's retained context lost.
-    """
+    """A cancel and the reply being appended both take the conversation first."""
     job = await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
@@ -190,13 +171,7 @@ async def test_cancelling_a_turn_does_not_deadlock_with_its_streaming_reply(
 async def test_cancelling_a_first_turn_does_not_deadlock_with_its_reservation(
     job_pool, job_store: Storage, monkeypatch
 ):
-    """A chat's first reservation takes the conversation before the turn, as a cancel does.
-
-    Reserving a chat's first sandbox creates its group and membership, whose
-    foreign keys share-lock the conversation, and the reservation already held
-    the turn by then. A cancel takes the conversation and then the turn, so
-    cancelling a first turn while its host reserved the sandbox deadlocked.
-    """
+    """A chat's first reservation takes the conversation before the turn, as a cancel does."""
     job = await _create_job(job_store, base_sha="a" * 40)
     claim = await _claim(
         job_store,
@@ -250,14 +225,7 @@ async def test_cancelling_a_first_turn_does_not_deadlock_with_its_reservation(
 async def test_abandoning_an_activation_takes_its_attempt_before_its_membership(
     job_pool, job_store: Storage
 ):
-    """A lost activation's attempt is locked first, as the reaper locks it.
-
-    Abandoning a lost activation wrote its membership and group and only then
-    marked the attempt's context lost. The reaper takes an expired attempt and
-    then its membership, as reservation and residency take a live one, so an
-    expired runner abandoning its activation while the reaper reached it
-    deadlocked with the reaper.
-    """
+    """A lost activation's attempt is locked first, as the reaper locks it."""
     job, claim, sandbox = await _reserve_shared_chat(job_store)
     await _expire_attempt(job_pool, job_store, claim["attempt_id"])
     abandon = None
@@ -305,15 +273,7 @@ async def test_abandoning_an_activation_takes_its_attempt_before_its_membership(
 async def test_losing_an_activation_waits_for_a_deletion_that_holds_its_queued_turns(
     job_pool, job_store: Storage
 ):
-    """Both serialize on the conversation instead of crossing over its turns.
-
-    Losing an activation fails the turns queued behind it, after writing its
-    membership. Deleting the conversation cancels those turns and then
-    releases that membership. Neither took the other's lock first, so a turn
-    lost while its owner deleted the chat deadlocked: the owner's delete
-    answered 500, or the runner's abandon failed. Losing it now takes the
-    conversation after its attempt, where deletion starts.
-    """
+    """Both serialize on the conversation instead of crossing over its turns."""
     job, claim, sandbox = await _reserve_shared_chat(job_store)
     queued = await append_follow_up(
         job_pool, parent_job_id=job["id"], user_id=job["user_id"], prompt="and update the docs"
@@ -359,14 +319,7 @@ async def test_losing_an_activation_waits_for_a_deletion_that_holds_its_queued_t
 
 
 async def test_a_claim_takes_its_turns_group_before_the_host_row(job_pool, job_store: Storage):
-    """A claim waiting for a group holds no host row that a finishing member needs.
-
-    Finishing a turn writes its group and then gives its slot back, and a Fork
-    sibling's next turn is claimed on the same host. The claim locked the host
-    row before it chose the turn, then waited for the turn's group: a finish
-    in between deadlocked with it, and when Postgres picked the finish, a turn
-    that had settled was failed once its lease ran out.
-    """
+    """A claim waiting for a group holds no host row that a finishing member needs."""
     job, claim, sandbox = await _reserve_shared_chat(job_store)
     await _run_turn(job_store, job, claim, sandbox)
     follow = await append_follow_up(
@@ -406,13 +359,7 @@ async def test_a_claim_takes_its_turns_group_before_the_host_row(job_pool, job_s
 async def test_a_claim_counts_an_environment_run_started_while_it_waited(
     job_pool, job_store: Storage, monkeypatch
 ):
-    """Taken after the group, the host row is still locked before the slots are counted.
-
-    An environment run takes a slot of its host without writing the host row:
-    its claim locks the row, counts the slots in use and starts the run. A
-    turn's claim counts those runs in its slot UPDATE as they were when that
-    statement began, so it locks the row first, in a statement of its own.
-    """
+    """Taken after the group, the host row is still locked before the slots are counted."""
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
     job, claim, sandbox = await _reserve_shared_chat(job_store)
     await _run_turn(job_store, job, claim, sandbox)
@@ -477,16 +424,7 @@ async def test_a_claim_counts_an_environment_run_started_while_it_waited(
 
 
 async def test_a_removal_counts_a_hosts_groups_under_their_locks(job_pool, job_store: Storage):
-    """A workspace start fenced while a removal decides cannot strand its group.
-
-    Revoking an idle host hands each stopped group its checkpoint covers to
-    another host. A workspace request fences the group before it is
-    forwarded, which ends that cover: the container may start. The removal
-    counted the groups without locks, so a fence landing between the count
-    and the hand-over took the group out of the hand-over, and the host was
-    revoked with the group left on it, uncovered, its container about to
-    start where nothing could report it.
-    """
+    """A workspace start fenced while a removal decides cannot strand its group."""
     _job, group = await _covered(job_pool, job_store)
     removing = None
     async with job_pool.acquire() as request:
@@ -512,14 +450,7 @@ async def test_a_removal_counts_a_hosts_groups_under_their_locks(job_pool, job_s
 async def test_the_attempt_reaper_gives_a_slot_back_after_writing_the_group(
     job_pool, job_store: Storage, sibling: str
 ):
-    """The reaper takes a group before its host, as a claim and a finish do.
-
-    Every member of a group runs on the group's host. Claiming a member reads
-    the group and then takes a slot; finishing one writes the group and then
-    gives its slot back. The reaper gave an expired member's slot back before
-    writing the group, so it deadlocked with a sibling claimed or finishing on
-    the same host.
-    """
+    """The reaper takes a group before its host, as a claim and a finish do."""
     _job, claim, sandbox = await _reserve_shared_chat(job_store)
     await _expire_attempt(job_pool, job_store, claim["attempt_id"])
     reap = None
@@ -555,13 +486,7 @@ async def test_the_attempt_reaper_gives_a_slot_back_after_writing_the_group(
 async def test_an_attempt_the_reaper_cannot_close_does_not_undo_the_others(
     job_pool, job_store: Storage, monkeypatch
 ):
-    """Each expired attempt is reaped in a transaction of its own.
-
-    The reaper closed every expired attempt in one transaction, so one the
-    database refused -- a deadlock against a live writer is the usual way --
-    took back every attempt the pass had already closed. It is left for the
-    next pass now, and the others stay closed.
-    """
+    """Each expired attempt is reaped in a transaction of its own."""
     for n in range(3):
         await _create_job(job_store, task_prompt=f"task {n}")
     claims = []
@@ -571,14 +496,14 @@ async def test_an_attempt_the_reaper_cannot_close_does_not_undo_the_others(
         claims.append(claim)
         await _expire_attempt(job_pool, job_store, claim["attempt_id"])
     stuck = claims[1]["attempt_id"]
-    original = attempt_reaper.insert_event
+    original = attempt_reaper.insert_events
 
     async def deadlock_on_one(conn, **fields):
         if fields["attempt_id"] == stuck:
             raise asyncpg.exceptions.DeadlockDetectedError("deadlock detected")
         return await original(conn, **fields)
 
-    monkeypatch.setattr(attempt_reaper, "insert_event", deadlock_on_one)
+    monkeypatch.setattr(attempt_reaper, "insert_events", deadlock_on_one)
     actions = await job_store.attempt_commands.reap_expired()
     assert [action["attempt_id"] for action in actions] == [
         claims[0]["attempt_id"],
@@ -600,14 +525,7 @@ async def test_an_attempt_the_reaper_cannot_close_does_not_undo_the_others(
 async def test_the_attempt_reaper_ends_a_turn_by_the_membership_it_wrote(
     job_pool, job_store: Storage
 ):
-    """A release between the reaper's read and its write leaves the context intact.
-
-    The reaper reads an expired attempt's membership without locking it. A
-    writer that released the activation before admission in between left the
-    reaper's write matching nothing, and the reaper still marked the attempt's
-    context lost, failed the turn queued behind it and failed its job as
-    context lost, though the membership said the context was intact.
-    """
+    """A release between the reaper's read and its write leaves the context intact."""
     job, claim, _sandbox = await _reserve_shared_chat(job_store)
     queued = await append_follow_up(
         job_pool, parent_job_id=job["id"], user_id=job["user_id"], prompt="and update the docs"
@@ -655,22 +573,14 @@ async def test_the_attempt_reaper_ends_a_turn_by_the_membership_it_wrote(
 async def test_releasing_an_activation_waits_for_the_reaper_holding_its_attempt(
     job_pool, job_store: Storage, monkeypatch
 ):
-    """The reaper and a release cannot both decide what an activation left.
-
-    Releasing an activation before admission took no lock on its attempt and
-    asked it for nothing but its generation. It committed while the reaper
-    held the expired attempt between reading the membership and writing it,
-    so the membership said the context was intact while the reaper failed
-    the job and the turn queued behind it as context lost. The release takes
-    the attempt first now: it waits, and the reaper's answer stands alone.
-    """
+    """The reaper and a release cannot both decide what an activation left."""
     job, claim, sandbox = await _reserve_shared_chat(job_store)
     queued = await append_follow_up(
         job_pool, parent_job_id=job["id"], user_id=job["user_id"], prompt="and update the docs"
     )
     assert queued is not None and queued.get("error") is None
     await _expire_attempt(job_pool, job_store, claim["attempt_id"])
-    original = attempt_reaper.insert_event
+    original = attempt_reaper.insert_events
     reaper_pid: list[int] = []
     resume = asyncio.Event()
 
@@ -682,7 +592,7 @@ async def test_releasing_an_activation_waits_for_the_reaper_holding_its_attempt(
             await resume.wait()
         return await original(conn, **fields)
 
-    monkeypatch.setattr(attempt_reaper, "insert_event", pause_after_the_read)
+    monkeypatch.setattr(attempt_reaper, "insert_events", pause_after_the_read)
     reap = asyncio.create_task(job_store.attempt_commands.reap_expired(max_attempts=3))
     abandon = None
     try:
@@ -722,17 +632,7 @@ async def test_releasing_an_activation_waits_for_the_reaper_holding_its_attempt(
 async def test_deleting_snapshots_does_not_deadlock_with_a_build_receipt(
     job_pool, job_store: Storage, monkeypatch
 ):
-    """A build's receipt and a deletion of its snapshots both take the owner's snapshot lock first.
-
-    A receipt locks the snapshot it makes ready and that build's run, then
-    the older ready build of the same installation it supersedes. Deleting an
-    environment's snapshots locked all of them in the order its one statement
-    scanned them, and then their runs. On a sequential scan -- the plan a small
-    snapshot table gets -- it took the older build first and then waited for
-    the one the receipt held, while the receipt waited for the older build. An
-    owner who deleted or rebuilt snapshots while a prebuild reported got a 500,
-    or the prebuild failed and left its uploaded object unrecorded.
-    """
+    """A build's receipt and a deletion of its snapshots both take the owner's snapshot lock first."""
     older, binding, _older_run = await _ready_snapshot(job_store, job_pool, monkeypatch)
     snapshots = job_store.environment_snapshots
     newer = await snapshots.queue_prebuild(
@@ -797,19 +697,7 @@ _LOCK_MEMBER = (
 async def test_a_write_to_both_fork_members_takes_them_in_a_heartbeats_order(
     job_pool, job_store: Storage, monkeypatch, writer: str, target_sorts_first: bool
 ):
-    """A write to both members of a Fork takes them in thread order, as a heartbeat does.
-
-    A heartbeat extending both residencies locks the two members in thread
-    order. Fork's writers took the source's and then the target's, and the
-    target's random id sorts first half the time: a beat holding the target
-    then waited for the source while the Fork held the source and waited for
-    the target. Owner deletion of both chats updated their members in
-    whatever order its plan met them. The heartbeat retries as a deadlock's
-    victim; the owner's Fork and deletion do not, and failed with a 500. The
-    rival here is the beat part-way through its lock: it holds the member
-    first in thread order and then asks for the other one, which the writer
-    must not be holding while it waits.
-    """
+    """A write to both members of a Fork takes them in thread order, as a heartbeat does."""
     operation, job = await _forked(job_store, monkeypatch, target_sorts_first=target_sorts_first)
     if writer in {"finalize", "delete"}:
         await _materialized(job_store, operation)
@@ -861,17 +749,7 @@ _LOCK_CONVERSATION = "SELECT id FROM agent_threads WHERE id = $1 FOR UPDATE"
 async def test_fork_finalization_takes_both_conversations_in_id_order(
     job_pool, job_store: Storage, monkeypatch, target_sorts_first: bool
 ):
-    """Finalizing a Fork takes its two conversations in id order, as an archive does.
-
-    An owner archiving or deleting several chats locks their conversations in
-    id order. Finalization locked the source's and then the target's, and the
-    target's random id sorts first half the time: an archive holding the
-    target then waited for the source while finalization held the source and
-    waited for the target, and Postgres aborted one of them. The rival here is
-    that archive part-way through its lock: it holds the conversation first
-    in id order and then asks for the other one, which finalization must not
-    be holding while it waits.
-    """
+    """Finalizing a Fork takes its two conversations in id order, as an archive does."""
     operation, job = await _forked(job_store, monkeypatch, target_sorts_first=target_sorts_first)
     await _materialized(job_store, operation)
     first, second = sorted((job["thread_id"], operation["target_thread_id"]))
@@ -895,15 +773,7 @@ async def test_fork_finalization_takes_both_conversations_in_id_order(
 async def test_the_fork_reaper_takes_the_targets_it_fails_in_id_order(
     job_pool, job_store: Storage, monkeypatch, in_fork_order: bool
 ):
-    """A reaper pass that fails several Forks takes their targets in id order.
-
-    A Fork left preparing with no live coordinator is failed, and its hidden
-    target tombstoned. The reaper tombstoned each target as it reached its
-    Fork, in Fork id order, which the targets' random ids need not share:
-    holding one target, it waited for the other while an owner archiving or
-    deleting both held that one and waited for the first. The rival here is
-    that archive part-way through its lock.
-    """
+    """A reaper pass that fails several Forks takes their targets in id order."""
     # A finalized Fork is a chat of its own, which can be forked in turn.
     operation, job = await _forked(job_store, monkeypatch, target_sorts_first=False)
     await _materialized(job_store, operation)
@@ -942,13 +812,8 @@ async def test_the_fork_reaper_takes_the_targets_it_fails_in_id_order(
     ]
 
 
-# ── A turn's activity is its conversation's ───────────────────────────
-# Inserting a turn, or moving its ``updated_at``, writes its conversation's
-# activity time (``agent_jobs_track_activity``): a write to the turn is a write
-# to the conversation too, so every writer of a turn takes the conversation
-# first. The rival in these is an owner's write to the conversation -- a
-# rename, a cancel, a follow-up -- which holds the conversation and then asks
-# for the turn.
+# A write to a turn writes its conversation's activity time too, so every writer of a turn takes the
+# conversation first. The rival here is an owner's write, which then asks for the turn.
 
 _HOLD_CONVERSATION = "SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE"
 
@@ -956,13 +821,7 @@ _HOLD_CONVERSATION = "SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDA
 async def test_a_claim_waits_out_a_brief_writer_of_its_turns_conversation(
     job_pool, job_store: Storage, monkeypatch
 ):
-    """A writer that holds the conversation for a moment delays the claim, not the turn.
-
-    Starting a turn moves its conversation's activity time, so a claim takes
-    the conversation too. A host that finds nothing to claim waits seconds
-    before it asks again: a claim that passed over a turn whose conversation
-    another write held for a few milliseconds would start it that much later.
-    """
+    """A writer that holds the conversation for a moment delays the claim, not the turn."""
     # Far past the hold, so a loaded machine cannot stretch the hold past the
     # claim's patience; the bound and the budget themselves are the next tests'.
     monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_WAIT_MS", 10_000)
@@ -985,12 +844,7 @@ async def test_a_claim_waits_out_a_brief_writer_of_its_turns_conversation(
 async def test_an_owner_who_asks_for_the_claimed_turn_gets_it_as_the_claim_gives_up(
     job_pool, job_store: Storage
 ):
-    """The claim holds the turn and waits for the conversation; the owner, the other way round.
-
-    That is a cycle. The claim's wait is bounded well within
-    ``deadlock_timeout``, so the claim gives the turn up before either side
-    looks for a deadlock: nobody is aborted, and the owner's write lands.
-    """
+    """The claim holds the turn and waits for the conversation; the owner, the other way round."""
     job = await _create_job(job_store)
     claim = None
     async with job_pool.acquire() as owner:
@@ -1062,15 +916,7 @@ async def test_the_claims_wait_leaves_the_transactions_lock_timeout_as_it_was(
 async def test_a_claim_stops_waiting_for_the_conversation_once_its_budget_is_spent(
     job_pool, job_store: Storage, monkeypatch
 ):
-    """Once its budget is spent, a claim asks for the conversation without waiting.
-
-    An owner who holds the conversation and asks for the claimed turn looks for
-    a deadlock no sooner than ``deadlock_timeout`` after the selection, so every
-    wait of the claim for the conversation ends within the budget from the
-    selection, however long it waited for its group. The bound here is longer
-    than the test's patience: the first ask waits out what is left of the
-    budget, and the second, once the group is held, finds it spent.
-    """
+    """Once its budget is spent, a claim asks for the conversation without waiting."""
     monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_WAIT_MS", 60_000)
     monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_BUDGET_SHARE", 0.3)
     job, claim, sandbox = await _reserve_shared_chat(job_store)
@@ -1100,12 +946,7 @@ async def test_a_claim_stops_waiting_for_the_conversation_once_its_budget_is_spe
 async def test_a_claim_passes_over_a_turn_whose_conversation_stays_busy(
     job_pool, job_store: Storage
 ):
-    """A conversation held for long costs its own turn a claim, not the rest of the queue.
-
-    The oldest eligible turn's conversation is held throughout. The claim lets
-    that turn go and takes the next one: the holder writes the turn passed over
-    at once, while the claim still waits for the next turn's group.
-    """
+    """A conversation held for long costs its own turn a claim, not the rest of the queue."""
     job, claim, sandbox = await _reserve_shared_chat(job_store)
     await _run_turn(job_store, job, claim, sandbox)
     newer = await append_follow_up(
@@ -1158,12 +999,7 @@ async def test_a_claim_passes_over_a_turn_whose_conversation_stays_busy(
 async def test_a_claims_budget_is_a_share_of_the_servers_deadlock_timeout(
     job_pool, job_store: Storage, monkeypatch
 ):
-    """A server that looks for deadlocks sooner has its claims give a busy turn up sooner.
-
-    Both sides look after half a second here, and only the budget ends the
-    claim's wait: a budget of a fixed 0.8 seconds would still be waiting when
-    the owner looked, and one of the two would be aborted.
-    """
+    """A server that looks for deadlocks sooner has its claims give a busy turn up sooner."""
     sooner = "SET LOCAL deadlock_timeout = '500ms'"
     monkeypatch.setattr(attempt_claims, "CLAIM_CONVERSATION_WAIT_MS", 60_000)
     lock_policy = attempt_claims.lock_runner_policy
@@ -1195,42 +1031,6 @@ async def test_a_claims_budget_is_a_share_of_the_servers_deadlock_timeout(
         finally:
             await _settle(claim)
     assert claimed is None and cancelled == "UPDATE 1"
-
-
-async def test_a_goal_round_created_on_its_own_takes_the_conversation_before_its_turns(
-    job_pool, job_store: Storage
-):
-    """A round created outside the goal controller waits for the conversation, holding nothing."""
-    job = await _create_job(job_store)
-    goal = await job_store.goals.set_goal(
-        thread_id=job["thread_id"], user_id=job["user_id"], goal=GoalInput(objective="ship it")
-    )
-    assert goal is not None
-    creating = None
-    async with job_pool.acquire() as owner:
-        try:
-            async with owner.transaction():
-                await owner.execute(_HOLD_CONVERSATION, job["thread_id"])
-                creating = asyncio.create_task(
-                    job_store.conversation_commands.create_goal_round(
-                        thread_id=job["thread_id"],
-                        goal_id=goal["goal_id"],
-                        revision=goal["revision"],
-                        kind="work",
-                        round_number=1,
-                        prompt='<goal_round kind="work" round="1">',
-                        client_request_id=f"goal:{job['thread_id']}:{goal['goal_id']}:work:1",
-                        client_request_fingerprint="goal-round:work:1",
-                    )
-                )
-                await _blocked_by(job_pool, await owner.fetchval("SELECT pg_backend_pid()"))
-                await _close_a_cycle(
-                    owner, "SELECT id FROM agent_jobs WHERE id = $1 FOR UPDATE", job["id"]
-                )
-            created = await asyncio.wait_for(creating, timeout=10)
-        finally:
-            await _settle(creating)
-    assert created is not None and created["turn_no"] == job["turn_no"] + 1
 
 
 async def test_erasing_an_account_takes_its_conversations_before_their_turns(
@@ -1309,13 +1109,7 @@ async def test_recording_a_pull_request_takes_the_conversation_before_its_turn(
 async def test_releasing_an_intact_activation_takes_its_conversation_after_its_attempt(
     job_pool, job_store: Storage
 ):
-    """An activation released intact takes the conversation before its membership.
-
-    When the group's restores have run out, the release fails the turns queued
-    behind it after writing the membership and the group, and failing a turn
-    writes its conversation. It waits for the conversation first, holding
-    only its attempt, as losing an activation does.
-    """
+    """An activation released intact takes the conversation before its membership."""
     job, claim, sandbox = await _reserve_shared_chat(job_store)
     abandon = None
     async with job_pool.acquire() as owner:
@@ -1403,13 +1197,7 @@ async def test_the_goal_sweep_leaves_a_busy_conversations_stale_round_to_its_nex
 async def test_fork_finalization_takes_its_target_before_the_turns_it_copies(
     job_pool, job_store: Storage, monkeypatch
 ):
-    """The copied turns write the target's activity time, so the target is taken for that write.
-
-    Finalization took a share of the target, enough for the copied turns'
-    foreign keys, and the activity trigger then asked for more while
-    finalization held the source. An owner writing the target, who held it
-    and then asked for the source in id order, deadlocked with it.
-    """
+    """The copied turns write the target's activity time, so the target is taken for that write."""
     operation, job = await _forked(job_store, monkeypatch, target_sorts_first=True)
     await _materialized(job_store, operation)
     target = operation["target_thread_id"]

@@ -23,12 +23,7 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 async def test_a_released_drain_receipt_survives_a_missed_heartbeat_between_rollouts(
     host_pool_db, host_pool_store, hosts: PostgresHostPoolRepository
 ):
-    """The next rollout must still find the token its predecessor released.
-
-    This failed on staging: the reaper erased the receipt along with marking
-    the host offline, so after a four-minute network blip every later rollout
-    saw a host with no receipt and refused to take ownership.
-    """
+    """The next rollout must still find the token its predecessor released."""
     await _enrol(host_pool_store, "runner-a", hosts=hosts)
     first = uuid4()
     acquired = await hosts.acquire_host_drain_fence(

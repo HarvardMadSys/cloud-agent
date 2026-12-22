@@ -1,9 +1,4 @@
-"""The retained-sandbox repository, composed of one mixin per aggregate.
-
-Lifted verbatim from the single storage class this package replaced: the
-statements, their bound parameters and their transaction ownership are what
-they were, and only the class holding them changed.
-"""
+"""The retained-sandbox repository, composed of one mixin per aggregate."""
 
 from __future__ import annotations
 

@@ -1,11 +1,7 @@
 """Usage, queue and approval hints, and the MCP relay's wake-up, on Postgres.
 
-Owners' tabs are told, by job or conversation, when usage, the message queue
-or a tool approval changed. The publication hints and the wake-ups of the
-snapshot, publish and ledger workers went with those workers. Negative
-answers are made exact with a
-sentinel: Postgres delivers notifications in commit order, so if the sentinel
-sent afterwards is the next one heard, nothing was sent before it.
+Negative answers are exact: Postgres delivers notifications in commit order, so
+if a sentinel sent afterwards is the next one heard, nothing was sent before it.
 """
 
 from __future__ import annotations
@@ -156,10 +152,7 @@ async def test_the_queue_and_tool_approvals_tell_their_owner(job_store, job_pool
 
 
 async def test_a_held_call_leaving_pending_wakes_the_relay_holding_it(job_store, job_pool):
-    """Approved, denied or expired, the relay's request for that call is told.
-
-    What follows an approval is the relay's own doing, and is not announced.
-    """
+    """Approved, denied or expired, the relay's request for that call is told."""
     job = await _create_job(job_store)
     connection = await _connect(job_store, job["user_id"])
     approved = await _invocation(job_store, job, connection)

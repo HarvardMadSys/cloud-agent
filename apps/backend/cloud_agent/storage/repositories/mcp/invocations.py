@@ -48,67 +48,14 @@ def _remembered_rule_matches(intent: Any, snapshot: Any) -> bool:
     return False
 
 
-def fence_params(
-    *,
-    config_revision: int | None = None,
-    authorization_epoch: int | None = None,
-    capability_revision: int | None = None,
-    policy_revision: int | None = None,
-    attempt_id: int | None = None,
-    lease_generation: int | None = None,
-) -> list[Any]:
-    """The values :func:`_invocation_fence_sql` numbered, in its order.
+def _invocation_fence(first_index: int, **fence: int | None) -> tuple[str, list[int]]:
+    """The ``AND`` clauses binding an approval to the state it was given for, and their values.
 
-    Kept as one pair so the clauses and their arguments cannot drift apart: a
-    fence whose ``$n`` refers to the wrong value silently matches the wrong
-    rows, which is worse than not checking at all because it looks like it does.
+    One clause per column of ``fence`` that has a value, numbered from ``first_index``.
     """
-    values: list[Any] = []
-    for value in (config_revision, authorization_epoch, capability_revision, policy_revision):
-        if value is not None:
-            values.append(int(value))
-    if attempt_id is not None:
-        values.append(attempt_id)
-    if lease_generation is not None:
-        values.append(lease_generation)
-    return values
-
-
-def _invocation_fence_sql(
-    *,
-    first_index: int,
-    config_revision: int | None = None,
-    authorization_epoch: int | None = None,
-    capability_revision: int | None = None,
-    policy_revision: int | None = None,
-    attempt_id: int | None = None,
-    lease_generation: int | None = None,
-) -> str:
-    """The ``AND`` clauses binding an approval to the state it was given for.
-
-    Every clause is optional so a caller that has nothing to compare against --
-    a migration, a repair script -- can still address the row. The API never
-    omits them.
-    """
-    clauses: list[str] = []
-    index = first_index
-    for column, value in (
-        ("config_revision", config_revision),
-        ("authorization_epoch", authorization_epoch),
-        ("capability_revision", capability_revision),
-        ("policy_revision", policy_revision),
-    ):
-        if value is not None:
-            clauses.append(f" AND {column} = ${index}")
-            index += 1
-    if attempt_id is not None:
-        # A job may have no attempt recorded, and ``= NULL`` is never true.
-        clauses.append(f" AND attempt_id IS NOT DISTINCT FROM ${index}")
-        index += 1
-    if lease_generation is not None:
-        clauses.append(f" AND lease_generation = ${index}")
-        index += 1
-    return "".join(clauses)
+    given = {column: value for column, value in fence.items() if value is not None}
+    clauses = (f" AND {column} = ${index}" for index, column in enumerate(given, first_index))
+    return "".join(clauses), list(given.values())
 
 
 class InvocationsMixin(McpRepositoryBase, McpConnectionRepository):
@@ -288,17 +235,17 @@ class InvocationsMixin(McpRepositoryBase, McpConnectionRepository):
         lease_generation: int | None = None,
         residency_generation: int | None = None,
     ) -> dict[str, Any] | None:
-        fence = _invocation_fence_sql(
+        fence, fence_values = _invocation_fence(
+            2,
             config_revision=config_revision,
             authorization_epoch=authorization_epoch,
             capability_revision=capability_revision,
             policy_revision=policy_revision,
             attempt_id=attempt_id,
             lease_generation=lease_generation,
-            first_index=2,
         )
-        # A waiting approval is valid only while the live database still
-        # describes the target, policy and attempt the owner approved.
+        # A waiting approval is valid only while the live database still describes the target,
+        # policy and attempt the owner approved.
         live_fence = (
             ""
             if attempt_id is None
@@ -342,9 +289,8 @@ class InvocationsMixin(McpRepositoryBase, McpConnectionRepository):
                     and int(target["lease_generation"]) != lease_generation
                 ):
                     return None
-                # Follow the execution lock order and hold every row whose live
-                # state authorizes dispatch.  The UPDATE below then observes a
-                # fresh wall clock and a stable set of revisions after any wait.
+                # In the execution lock order, every row whose live state authorizes dispatch,
+                # so the UPDATE below sees a fresh clock and stable revisions after any wait.
                 if not await conn.fetchval(
                     "SELECT id FROM agent_attempts WHERE id = $1 FOR SHARE",
                     target["attempt_id"],
@@ -407,14 +353,7 @@ class InvocationsMixin(McpRepositoryBase, McpConnectionRepository):
                 RETURNING *
                 """,
                 invocation_id,
-                *fence_params(
-                    config_revision=config_revision,
-                    authorization_epoch=authorization_epoch,
-                    capability_revision=capability_revision,
-                    policy_revision=policy_revision,
-                    attempt_id=attempt_id,
-                    lease_generation=lease_generation,
-                ),
+                *fence_values,
             )
         if row is not None:
             try:
@@ -473,8 +412,7 @@ class InvocationsMixin(McpRepositoryBase, McpConnectionRepository):
                 "SELECT * FROM agent_threads WHERE id = $1 FOR UPDATE SKIP LOCKED", thread_id
             )
             if thread is None:
-                # Permission edits and other workers may own the conversation.
-                # Leave its durable intents for a later pass and service others.
+                # Someone else holds the conversation; its intents stay for a later pass.
                 return 0
             connection = await conn.fetchrow(
                 "SELECT * FROM agent_mcp_connections WHERE id = $1 FOR SHARE", connection_id
@@ -605,14 +543,14 @@ class InvocationsMixin(McpRepositoryBase, McpConnectionRepository):
         lease_generation: int | None = None,
         residency_generation: int | None = None,
     ) -> dict[str, Any] | None:
-        fence = _invocation_fence_sql(
+        fence, fence_values = _invocation_fence(
+            7,
             config_revision=config_revision,
             authorization_epoch=authorization_epoch,
             capability_revision=capability_revision,
             policy_revision=policy_revision,
             attempt_id=attempt_id,
             lease_generation=lease_generation,
-            first_index=7,
         )
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
@@ -631,14 +569,7 @@ class InvocationsMixin(McpRepositoryBase, McpConnectionRepository):
                 arguments_digest,
                 capability_kind,
                 residency_generation,
-                *fence_params(
-                    config_revision=config_revision,
-                    authorization_epoch=authorization_epoch,
-                    capability_revision=capability_revision,
-                    policy_revision=policy_revision,
-                    attempt_id=attempt_id,
-                    lease_generation=lease_generation,
-                ),
+                *fence_values,
             )
         return dict(row) if row is not None else None
 

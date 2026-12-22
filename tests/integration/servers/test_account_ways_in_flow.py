@@ -1,14 +1,9 @@
 """A phone number and the provider link are ways into an account: only its owner adds or removes one.
 
 Over HTTP and real Postgres, with texts in memory and the identity provider
-played as in ``test_provider_sign_in_flow``. A session proves a session, not
-a person: one lifted from a shared computer could otherwise bind its holder's
-own number, a sign-in that outlives any change of the password, then unlink
-the provider of an account that has no other way in. So binding a number,
-removing it and unlinking the provider are each confirmed as every other
-change of how the account signs in: with the password, or for an account
-without one a code sent to its own number, or for an account that signs in
-only with the provider a recent sign-in with it.
+played as in ``test_provider_sign_in_flow``. A session proves a session, not a
+person, so each change is confirmed: with the password, a code sent to the
+account's own number, or a recent sign-in with the provider.
 """
 
 from __future__ import annotations

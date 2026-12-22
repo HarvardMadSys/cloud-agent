@@ -17,9 +17,7 @@ if TYPE_CHECKING:
     import asyncpg
 
 
-# These deployment-wide limits are intentionally fixed. They protect the
-# built-in Web Search surface across configured providers and control-plane
-# replicas; they are not user-configurable spend budgets.
+# Deployment-wide limits, fixed on purpose.
 WEB_SEARCH_CONCURRENCY = 4
 WEB_SEARCH_GLOBAL_REQUESTS = 60
 WEB_SEARCH_USER_REQUESTS = 10
@@ -56,9 +54,7 @@ class PostgresWebSearchRepository(WebSearchRepository):
                 _ADMISSION_LOCK,
             )
 
-            # A receipt is needed for the complete rate window even after a
-            # provider call returns. Older rows carry no admission state and
-            # are deleted before each serialized decision.
+            # A receipt counts for the whole rate window, after its call returned too.
             await conn.execute(
                 """
                 DELETE FROM agent_web_search_admissions

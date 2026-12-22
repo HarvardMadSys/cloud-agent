@@ -37,7 +37,7 @@ class _Store(AllCapabilities):
         return None
 
     async def claim_wakeups(
-        self, *, limit: int, thread_id: str | None = None, max_queued_turns_per_user: int = 0
+        self, *, thread_id: str | None = None, max_queued_turns_per_user: int = 0
     ) -> list[object]:
         return []
 

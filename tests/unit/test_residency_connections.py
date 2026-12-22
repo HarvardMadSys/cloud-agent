@@ -77,7 +77,6 @@ def _establish(connection_id: str | None) -> Any:
             "runtime": "claude-code",
             "model_connection_id": connection_id,
             "generation": generation,
-            "establishing_attempt_id": "aatt_1",
         }
 
     return establish
@@ -86,7 +85,7 @@ def _establish(connection_id: str | None) -> Any:
 async def test_a_replaced_process_binds_its_own_generation_to_the_connection(monkeypatch):
     _worker_claims(monkeypatch)
     store = _store(establish=_establish(CONNECTION_ID))
-    body = WorkerSandboxResidencyRequest(sandbox_id="asbx_1", runtime_id="claude-code")
+    body = WorkerSandboxResidencyRequest(sandbox_id="asbx_1")
 
     first = await worker.worker_establish_shared_sandbox_residency(
         "ajob_1", body, authorization="worker-token", store=store
@@ -104,7 +103,7 @@ async def test_a_replaced_process_binds_its_own_generation_to_the_connection(mon
 async def test_a_residency_with_no_connection_is_released_before_anything_holds_a_key(monkeypatch):
     _worker_claims(monkeypatch)
     store = _store(establish=_establish(None))
-    body = WorkerSandboxResidencyRequest(sandbox_id="asbx_1", runtime_id="claude-code")
+    body = WorkerSandboxResidencyRequest(sandbox_id="asbx_1")
 
     with raises_http() as refused:
         await worker.worker_establish_shared_sandbox_residency(
@@ -124,7 +123,7 @@ async def test_a_residency_the_connection_will_not_bind_gets_no_key(monkeypatch)
     _worker_claims(monkeypatch)
     store = _store(establish=_establish(CONNECTION_ID))
     store.model_connections.bind_residency = AsyncMock(return_value=False)
-    body = WorkerSandboxResidencyRequest(sandbox_id="asbx_1", runtime_id="claude-code")
+    body = WorkerSandboxResidencyRequest(sandbox_id="asbx_1")
 
     with raises_http():
         await worker.worker_establish_shared_sandbox_residency(
@@ -177,7 +176,6 @@ def _fork_store() -> SimpleNamespace:
                 "user_id": "owner",
                 "model": "model-1",
                 "generation": generation,
-                "establishing_attempt_id": f"fork-{role}:asfork_1",
             }
             for role in ("source", "target")
         }

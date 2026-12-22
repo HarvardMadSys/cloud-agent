@@ -1,18 +1,10 @@
 """Administrator mail to accounts: the snapshot, the claim and each recipient's outcome.
 
-A broadcast's recipients are fixed in the transaction that creates it, from
-accounts whose state and application state the administrator chose and that
-have a verified email. One process at a time sends it: a claim moves it to
-``sending`` with ``FOR UPDATE SKIP LOCKED``, and a claim older than
-:data:`STALE_CLAIM` (a process that died mid-send) can be taken over, which
-resumes with the recipients still pending. Each claim carries a fresh
-token: the sender holds it before every message and records each
-recipient's outcome right after handing that message over, both only while
-the token is still the broadcast's (each also refreshes the claim). A
-sender that stalled past the stale bound and resumes finds its claim taken
-and stops, so nobody is mailed twice except at most the one message in
-flight when the claim changed hands. A recipient whose
-account was deleted, or whose address changed, before the send is skipped.
+Recipients are fixed in the transaction that creates the broadcast. One process at a time
+sends it: a claim older than :data:`STALE_CLAIM` can be taken over, and resumes with the
+recipients still pending. The sender holds the claim's token before every message and
+records each outcome only while the token is still the broadcast's, so at most the one
+message in flight when a claim changes hands is mailed twice.
 """
 
 from __future__ import annotations
@@ -39,7 +31,6 @@ WHERE a.status = ANY($1::text[]) AND a.status <> 'deleted' AND m.status = ANY($2
   AND a.erased_at IS NULL
 """
 
-#: Refresh a claim that is still the given sender's.
 _HOLD_SQL = """
 UPDATE agent_local_broadcasts SET claimed_at = NOW()
 WHERE id = $1 AND claim_token = $2 AND status = 'sending'
@@ -271,6 +262,3 @@ class BroadcastsMixin(AccountBroadcasts):
                 claim_token,
             )
         return None if status is None else str(status)
-
-
-__all__ = ["STALE_CLAIM", "BroadcastsMixin"]

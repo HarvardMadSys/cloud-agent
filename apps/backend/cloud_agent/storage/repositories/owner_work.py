@@ -1,19 +1,9 @@
 """Stopping every piece of one owner's work, as deleting a conversation stops its own.
 
-The writes are the ones conversation deletion makes, applied to all of the
-owner's conversations and kept: nothing is deleted, hidden or archived. Queued
-turns are cancelled, running ones are asked to stop and reach their terminal
-state through the worker's fenced transition at its next heartbeat, waiting
-messages and active goals pause, and every residency is released, so no
-heartbeat extends it and its host closes the member process. Environment tests
-and prebuilds are cancelled the way their owner's Cancel does (a late result is
-fenced, the host's orphan cleanup ends the process), and environment actions
-are marked stopped so a late start ends its own terminal.
-
-Terminals are a sandbox group's, not a conversation's, so the caller ends them
-through each group's sandbox manager. Only groups every one of whose members
-is this owner's are returned for that: another owner's member is never
-touched.
+Nothing is deleted, hidden or archived. Running turns reach their terminal state at their worker's
+next heartbeat, a released residency's host closes its member process, and a late result of an
+environment run is fenced. The caller ends the terminals, which belong to a sandbox group, through
+the group's sandbox manager.
 """
 
 from __future__ import annotations
@@ -37,10 +27,9 @@ if TYPE_CHECKING:
 ACCESS_ENDED_DETAIL = "Agent access ended for this account; resume the goal once it is restored"
 
 
-#: The owner's groups that may still hold processes, and only those whose every
-#: member is the owner's: the groups whose terminals ending its access kills,
-#: which an account's impact read counts. ``workspace_id`` is the member chat the sandbox
-#: manager addresses the group by.
+#: The owner's groups that may still hold processes, and only those whose every member is the
+#: owner's: another owner's member is never touched. ``workspace_id`` is the member chat the
+#: sandbox manager addresses the group by.
 OWNED_LIVE_GROUPS_SQL = f"""
 SELECT g.id AS sandbox_id, g.host, min(m.thread_id) AS workspace_id
 FROM agent_sandboxes g
@@ -117,6 +106,3 @@ class PostgresOwnerWorkRepository(OwnerWorkTermination):
             "released_residencies": [dict(row) for row in released],
             "groups": [dict(row) for row in groups],
         }
-
-
-__all__ = ["ACCESS_ENDED_DETAIL", "OWNED_LIVE_GROUPS_SQL", "PostgresOwnerWorkRepository"]

@@ -424,8 +424,6 @@ async def test_a_residency_binds_only_to_its_owners_current_connection(job_pool,
         lease_generation=claim["lease_generation"],
         host="shared-runner",
         sandbox_id=sandbox["sandbox_id"],
-        runtime_id="claude-code",
-        runtime_version=sandbox["runtime_version"],
         ttl_seconds=1800,
     )
     member = await _membership(job_pool, job["thread_id"])
@@ -577,8 +575,6 @@ async def _second_shared_chat(store, sandbox_id: str) -> tuple[dict, dict, dict]
         lease_generation=claim["lease_generation"],
         host="shared-runner",
         sandbox_id=sandbox_id,
-        runtime_id="claude-code",
-        runtime_version=sandbox["runtime_version"],
         ttl_seconds=1800,
     )
     assert residency is not None
@@ -663,8 +659,6 @@ async def test_a_key_a_group_used_stays_in_its_scan_after_rotation_or_deletion(
         lease_generation=claim["lease_generation"],
         host="shared-runner",
         sandbox_id=group["sandbox_id"],
-        runtime_id="claude-code",
-        runtime_version=group["runtime_version"],
         ttl_seconds=1800,
     )
     assert await _bind(job_store, row, job, renewed["generation"])

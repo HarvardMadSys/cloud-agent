@@ -1,34 +1,18 @@
-"""Reconciling a chunk of a beat's running groups in one fenced transaction.
+"""Reconciling a chunk of groups a beat observes in one fenced transaction.
 
-A host lists every group it holds on every beat, and a running one changes
-something every time: its terminal census is stamped and its resource sample
-stored. Reconciled one at a time, each took about fifteen round trips and a
-pool connection, so the beat of a host running a few thousand groups outlasted
-the host's request timeout. A chunk takes the same locks and makes the same
-decisions with a fixed number of statements:
+Reconciled one at a time, each group took about fifteen round trips, so the
+beat of a host running a few thousand groups outlasted the host's request
+timeout. A chunk of any size, one included, takes a fixed number of statements:
 
 1. every member of the chunk's groups, locked in thread order, then the groups
    that still are what the host reported, locked in id order: the storage
    lock order for several memberships and their groups;
-2. each group's decisions, made on those locked rows as the single
-   observation makes them, with the same helpers
-   (:mod:`cloud_agent.storage._sql.sandbox_observations`);
-3. each kind of write as one statement over the groups that make it, kinds in
-   the order a single observation writes them.
+2. each group's decisions, made on those locked rows;
+3. each kind of write as one statement over the groups that make it.
 
-The terminal census and the resource samples each keep a savepoint of their
-own, so neither undoes the other or the lifecycle. A batch refused for what
-one of its rows holds (:data:`_ROW_REFUSALS`) is written again group by group,
-each group in its own savepoint, so one group's bad row costs only that
-group's measurement, as it did before. Any other error, such as a lost
-connection or a cancelled statement, is no row's fault: it is raised, and the
-chunk's transaction with it. The rare lifecycle branches, an orphaned
-provisioning group and a group of only lost members, send their single
-statements.
-
-The chunk waits at most 50 ms for any one lock (:data:`_BOUND_LOCK_WAITS_SQL`).
-One it cannot take in time raises :class:`asyncpg.exceptions.LockNotAvailableError`,
-and the caller reconciles the chunk's groups one at a time instead.
+The terminal census, the resource samples and the usage days each keep a
+savepoint of their own, so none undoes another or the lifecycle
+(:func:`_write_batch`).
 """
 
 from __future__ import annotations
@@ -48,16 +32,17 @@ from cloud_agent.storage._sql.sandbox_observations import (
     RECORD_RESOURCE_SAMPLES_SQL,
     RECORD_RUNNING_CONTAINERS_SQL,
     RECORD_TERMINAL_COUNTS_SQL,
-    RECORD_USAGE_DAY_SQL,
     RECORD_USAGE_DAYS_SQL,
     REPORTED_CHUNK_MEMBERS_SQL,
     members_move,
     only_lost_members,
+    record_stopped_container,
     reported_members,
     running_deadline,
     stored_terminal_count,
 )
 from cloud_agent.storage._sql.sandbox_transitions import (
+    CLEAR_RESOURCE_SAMPLE_SQL,
     STOP_LOST_ONLY_GROUP_SQL,
     STOP_ORPHANED_PROVISIONING_GROUP_SQL,
 )
@@ -70,33 +55,29 @@ if TYPE_CHECKING:
 
     from cloud_agent_shared.sandbox_resources import SandboxResourceSample
 
-    #: One group's terminal or resource write: ``(conn, *, sandbox_id, running, ...)``.
-    MeasurementWrite = Callable[..., Awaitable[None]]
-
 #: How many running groups one transaction reconciles. Enough that a beat's
 #: round trips barely grow with its groups, few enough that a chunk holds its
-#: locks for milliseconds, as one group's reconcile did.
+#: locks for milliseconds.
 RECONCILE_CHUNK_GROUPS = 128
-
-#: The longest the chunk waits for any one lock, for the rest of its
-#: transaction. A chunk holds up to 128 groups' rows, so a writer holding one
-#: of them must not hold up the rest for longer. In a lock cycle, the chunk
-#: gives up first: Postgres looks for one only once a transaction has waited
-#: a second (``deadlock_timeout``), and a chunk runs for tens of milliseconds.
-_BOUND_LOCK_WAITS_SQL = "SET LOCAL lock_timeout = '50ms'"
 
 #: What a batch fails with when one of its rows holds a value the database
 #: refuses: a data exception (class 22, also what asyncpg raises for an
-#: argument it cannot encode, before it sends the statement), a constraint
-#: violation (class 23), or a group's usage share too large for a float.
-#: Written again group by group, only that group's write fails again. Any
-#: other error (a lost connection, a cancelled statement, a lock not taken in
-#: time, a deadlock) is no row's fault: it is raised, and fails the chunk.
+#: argument it cannot encode), a constraint violation (class 23), or a group's
+#: usage share too large for a float. Any other error (a lost connection, a
+#: cancelled statement, a lock not taken in time, a deadlock) is no row's
+#: fault: it is raised, and fails the chunk.
 _ROW_REFUSALS = (
     asyncpg.DataError,
     asyncpg.IntegrityConstraintViolationError,
     ArithmeticError,
 )
+
+#: The event one group's refused write is logged as, by kind.
+_UNAVAILABLE = {
+    "terminal": "sandbox_terminal_observation_unavailable",
+    "resource": "sandbox_resource_snapshot_unavailable",
+    "usage_day": "sandbox_usage_day_unavailable",
+}
 
 
 @dataclass(frozen=True)
@@ -110,41 +91,28 @@ class _Fenced:
     index: int
     observation: Mapping[str, Any]
     group: Mapping[str, Any]
-    locked: Sequence[Mapping[str, Any]]
+    #: Every membership of the group, by thread.
+    members: Mapping[str, Mapping[str, Any]]
     sandbox_id: str
     running: bool
 
 
-async def reconcile_running_chunk(
-    conn: asyncpg.Connection,
-    host: str,
-    observations: Sequence[Mapping[str, Any]],
-    *,
-    terminals: MeasurementWrite,
-    resources: MeasurementWrite,
+async def reconcile_chunk(
+    conn: asyncpg.Connection, host: str, observations: Sequence[Mapping[str, Any]]
 ) -> list[str | None]:
-    """Reconcile running ``observations`` of ``host``, each of its own group, in one transaction.
+    """Reconcile ``observations`` of ``host``, each of its own group; each one's answer, in order.
 
-    The caller holds ``conn`` in a transaction. Each observation carries the
-    arguments of a single observation's reconcile but the host, and its answer
-    is that reconcile's, in order. ``terminals`` and ``resources`` write one
-    group's terminal census and resource sample; they run, each in its own
-    savepoint, for the groups of a batch refused for one of its rows. A lock
-    not taken within 50 ms raises
-    :class:`asyncpg.exceptions.LockNotAvailableError`, which leaves the
-    caller's transaction to roll back.
+    The caller holds ``conn`` in a transaction. An observation is answered with
+    its group's state after it, or ``None`` when it changed no lifecycle.
     """
-    if not all(observation["running"] for observation in observations):
-        raise ValueError("a chunk reconciles running containers only")
     sandbox_ids = [str(observation["sandbox_id"]) for observation in observations]
     if len(set(sandbox_ids)) != len(sandbox_ids):
         # One statement writes each kind for the whole chunk: a group listed
         # twice would have one of its rows applied, which one undefined.
         raise ValueError("a chunk lists each group once")
-    await conn.execute(_BOUND_LOCK_WAITS_SQL)
-    locked: dict[str, list[Any]] = {}
+    locked: dict[str, dict[str, Any]] = {}
     for member in await conn.fetch(LOCK_CHUNK_MEMBERS_SQL, sandbox_ids):
-        locked.setdefault(str(member["sandbox_id"]), []).append(member)
+        locked.setdefault(str(member["sandbox_id"]), {})[member["thread_id"]] = member
     groups = {
         str(group["id"]): group
         for group in await conn.fetch(
@@ -161,7 +129,7 @@ async def reconcile_running_chunk(
             index,
             observation,
             group,
-            locked.get(sandbox_id, []),
+            locked.get(sandbox_id, {}),
             sandbox_id,
             bool(observation["running"]),
         )
@@ -172,18 +140,19 @@ async def reconcile_running_chunk(
     ]
     if fenced:
         await _adopt_containers(conn, fenced)
-        await _record_terminal_counts(conn, fenced, terminals)
-        await _record_resource_samples(conn, fenced, resources)
+        await _record_terminal_counts(conn, fenced)
+        await _record_resource_samples(conn, fenced)
         await _write_reported_members(conn, fenced)
         await _record_lifecycles(conn, fenced, answers)
     return answers
 
 
 def _admitted(observation: Mapping[str, Any], group: Mapping[str, Any]) -> bool:
-    """Whether the locked group takes the observation, as the single reconcile decides.
+    """Whether the locked group takes the observation.
 
     A different container, a group being deleted, and one only a checkpoint
-    holds until its restore confirms are each turned away.
+    holds until its restore confirms are each turned away: a host's sample
+    predates this transaction, and cannot resurrect what it fenced.
     """
     return (
         group["container_id"] in {None, observation["container_id"]}
@@ -209,98 +178,122 @@ async def _adopt_containers(conn: asyncpg.Connection, fenced: Sequence[_Fenced])
         )
 
 
-async def _record_terminal_counts(
-    conn: asyncpg.Connection, fenced: Sequence[_Fenced], terminals: MeasurementWrite
+async def _write_batch[T](
+    conn: asyncpg.Connection,
+    kind: str,
+    items: Sequence[T],
+    write: Callable[[Sequence[T]], Awaitable[None]],
 ) -> None:
-    """Stamp each group's terminal census, in a savepoint, where a single reconcile would."""
-    writing = [
-        (item, count)
-        for item in fenced
-        if (count := stored_terminal_count(item.running, item.observation.get("terminal_count")))
-        is not None
-        or item.group["terminal_count"] is not None
-        or item.group["terminal_count_observed_at"] is not None
-    ]
-    if not writing:
-        return
-    try:
-        async with conn.transaction():
-            await conn.execute(
-                RECORD_TERMINAL_COUNTS_SQL,
-                [item.sandbox_id for item, _ in writing],
-                [count for _, count in writing],
-            )
-        return
-    except _ROW_REFUSALS:
-        _batch_retried("terminal", len(writing))
-    for item, _ in writing:
+    """``write`` every group's item in one savepoint; refused for a row, each in its own.
+
+    One group's bad row then costs only that group's measurement.
+    """
+    if len(items) > 1:
         try:
             async with conn.transaction():
-                await terminals(
-                    conn,
-                    sandbox_id=item.sandbox_id,
-                    running=item.running,
-                    terminal_count=item.observation.get("terminal_count"),
-                )
+                await write(items)
+            return
+        except _ROW_REFUSALS:
+            logger.warning(
+                "sandbox_observation_batch_retried",
+                exc_info=True,
+                extra={
+                    "event": "sandbox_observation_batch_retried",
+                    "kind": kind,
+                    "rows": len(items),
+                },
+            )
+    for item in items:
+        try:
+            async with conn.transaction():
+                await write([item])
         except Exception:
-            logger.warning("sandbox_terminal_observation_unavailable", exc_info=True)
+            logger.warning(_UNAVAILABLE[kind], exc_info=True)
 
 
-async def _record_resource_samples(
-    conn: asyncpg.Connection, fenced: Sequence[_Fenced], resources: MeasurementWrite
-) -> None:
-    """Store each running container's new resource sample, and its owner's usage, in a savepoint.
+async def _record_terminal_counts(conn: asyncpg.Connection, fenced: Sequence[_Fenced]) -> None:
+    """Stamp each group's terminal census: an administrator's stop needs it fresh."""
+
+    async def write(counts: Sequence[tuple[str, int | None]]) -> None:
+        await conn.execute(
+            RECORD_TERMINAL_COUNTS_SQL, *(list(column) for column in zip(*counts, strict=True))
+        )
+
+    await _write_batch(
+        conn,
+        "terminal",
+        [
+            (item.sandbox_id, count)
+            for item in fenced
+            if (
+                count := stored_terminal_count(item.running, item.observation.get("terminal_count"))
+            )
+            is not None
+            or item.group["terminal_count"] is not None
+            or item.group["terminal_count_observed_at"] is not None
+        ],
+        write,
+    )
+
+
+async def _record_resource_samples(conn: asyncpg.Connection, fenced: Sequence[_Fenced]) -> None:
+    """Store each running container's new sample and its owner's usage; clear a stopped one's.
 
     A running container's sample the host could not take keeps the last one.
     """
-    samples = [
-        (item, sample)
-        for item in fenced
-        if item.running
-        and (sample := parse_sandbox_resource_sample(item.observation.get("resource_usage")))
-        is not None
-    ]
-    if not samples:
-        return
-    try:
-        async with conn.transaction():
-            accepted = await conn.fetch(
-                RECORD_RESOURCE_SAMPLES_SQL,
-                [item.sandbox_id for item, _ in samples],
-                [json.dumps(sample.model_dump(mode="json")) for _, sample in samples],
-                [sample.sample_age_ms / 1000.0 for _, sample in samples],
-                [sample.sample_id for _, sample in samples],
+
+    async def store(samples: Sequence[tuple[str, SandboxResourceSample]]) -> None:
+        accepted = await conn.fetch(
+            RECORD_RESOURCE_SAMPLES_SQL,
+            [sandbox_id for sandbox_id, _ in samples],
+            [json.dumps(sample.model_dump(mode="json")) for _, sample in samples],
+            [sample.sample_age_ms / 1000.0 for _, sample in samples],
+            [sample.sample_id for _, sample in samples],
+        )
+        by_group = dict(samples)
+        await _record_usage_days(
+            conn, [_usage_day_rows(row, by_group[str(row["id"])]) for row in accepted]
+        )
+
+    async def clear(sandbox_ids: Sequence[str]) -> None:
+        await conn.execute(CLEAR_RESOURCE_SAMPLE_SQL, list(sandbox_ids))
+
+    await _write_batch(
+        conn,
+        "resource",
+        [
+            (item.sandbox_id, sample)
+            for item in fenced
+            if item.running
+            and (sample := parse_sandbox_resource_sample(item.observation.get("resource_usage")))
+            is not None
+        ],
+        store,
+    )
+    await _write_batch(
+        conn,
+        "resource",
+        [
+            item.sandbox_id
+            for item in fenced
+            if not item.running
+            and any(
+                item.group[column] is not None
+                for column in ("resource_snapshot", "resource_sampled_at", "resource_received_at")
             )
-            by_group = {item.sandbox_id: sample for item, sample in samples}
-            await _record_usage_days(
-                conn, [usage_day_rows(row, by_group[str(row["id"])]) for row in accepted]
-            )
-        return
-    except _ROW_REFUSALS:
-        _batch_retried("resource", len(samples))
-    for item, _ in samples:
-        try:
-            async with conn.transaction():
-                await resources(
-                    conn,
-                    sandbox_id=item.sandbox_id,
-                    running=item.running,
-                    resource_usage=item.observation.get("resource_usage"),
-                )
-        except Exception:
-            logger.warning("sandbox_resource_snapshot_unavailable", exc_info=True)
+        ],
+        clear,
+    )
 
 
-def usage_day_rows(
+def _usage_day_rows(
     accepted: Mapping[str, Any], sample: SandboxResourceSample
 ) -> list[tuple[Any, ...]]:
     """What one stored sample adds to its owner's usage history, a row per UTC day.
 
     ``accepted`` is the stored sample's group (``id``), owner, time and the
-    time of the sample it replaced. The time a sample stands for can begin
-    before midnight, so each UTC day it covers gets its own share, earliest
-    day first. A sample without CPU or memory, or that covers no time, adds
-    nothing.
+    time of the sample it replaced. A sample without CPU or memory, or that
+    covers no time, adds nothing.
     """
     if sample.cpu_cores is None or sample.memory_bytes is None:
         return []
@@ -327,41 +320,27 @@ def usage_day_rows(
 async def _record_usage_days(
     conn: asyncpg.Connection, per_group: Sequence[Sequence[tuple[Any, ...]]]
 ) -> None:
-    """Add each group's usage-day rows, in a savepoint of their own.
+    """Add each group's usage-day rows; losing a day's must not lose the sample."""
 
-    The owner's history is optional: losing a day's addition must not lose
-    the sample the admin inventory shows.
-    """
-    rows = [row for group_rows in per_group for row in group_rows]
-    if not rows:
-        return
-    try:
-        async with conn.transaction():
-            await conn.execute(
-                RECORD_USAGE_DAYS_SQL, *(list(column) for column in zip(*rows, strict=True))
-            )
-        return
-    except _ROW_REFUSALS:
-        _batch_retried("usage_day", len(rows))
-    for group_rows in per_group:
-        if not group_rows:
-            continue
-        try:
-            async with conn.transaction():
-                for row in group_rows:
-                    await conn.execute(RECORD_USAGE_DAY_SQL, *row)
-        except Exception:
-            logger.warning("sandbox_usage_day_unavailable", exc_info=True)
+    async def write(groups: Sequence[Sequence[tuple[Any, ...]]]) -> None:
+        rows = [row for group_rows in groups for row in group_rows]
+        await conn.execute(
+            RECORD_USAGE_DAYS_SQL, *(list(column) for column in zip(*rows, strict=True))
+        )
+
+    await _write_batch(conn, "usage_day", [rows for rows in per_group if rows], write)
 
 
 async def _write_reported_members(conn: asyncpg.Connection, fenced: Sequence[_Fenced]) -> None:
-    """Apply what the host reports of the members, in one statement, where it moves them."""
+    """Apply what the host reports of the members, where it moves them."""
     rows: list[tuple[Any, ...]] = []
     for item in fenced:
         members = item.observation.get("members") or []
-        reported = reported_members(members)
-        if reported and members_move(item.locked, members):
-            rows.extend((item.sandbox_id, thread, *values) for thread, values in reported.items())
+        if members_move(item.members, members):
+            rows.extend(
+                (item.sandbox_id, thread, *values)
+                for thread, values in reported_members(members).items()
+            )
     if rows:
         await conn.execute(
             REPORTED_CHUNK_MEMBERS_SQL, *(list(column) for column in zip(*rows, strict=True))
@@ -375,12 +354,11 @@ async def _record_lifecycles(
     running: list[tuple[str, str, float | None]] = []
     for item in fenced:
         group = item.group
-        # A member turn, an operation or a capture the database holds open:
-        # no host sample taken before this transaction re-arms a deadline under it.
-        durable_activity = (
-            any(member["turn_running"] for member in item.locked)
-            or int(group["active_operation_count"]) > 0
-        )
+        members = list(item.members.values())
+        # A member turn or an operation the database holds open: no host sample
+        # taken before this transaction re-arms a deadline under it.
+        turn_running = any(member["turn_running"] for member in members)
+        durable_activity = turn_running or int(group["active_operation_count"]) > 0
         if group["state"] == "provisioning" and not durable_activity:
             # Docker reports the exact container of an abandoned provisioning:
             # an orphan to stop, not a fresh group to adopt.
@@ -391,8 +369,12 @@ async def _record_lifecycles(
                 await conn.execute(MEMBERS_STOPPED_SQL, item.sandbox_id)
             answers[item.index] = None if recovered is None else str(recovered)
             continue
-        if item.running and not durable_activity and only_lost_members(item.locked):
-            # Every member lost: a stale sandbox-manager lease keeps nothing running.
+        if not item.running:
+            if not turn_running:
+                answers[item.index] = await record_stopped_container(conn, group)
+            continue
+        if not durable_activity and only_lost_members(members):
+            # A stale sandbox-manager lease keeps nothing running.
             row = await conn.fetchrow(STOP_LOST_ONLY_GROUP_SQL, item.sandbox_id)
             answers[item.index] = str(group["state"] if row is None else row["state"])
             continue
@@ -409,20 +391,5 @@ async def _record_lifecycles(
         answers[item.index] = "running"
     if running:
         await conn.execute(
-            RECORD_RUNNING_CONTAINERS_SQL,
-            [sandbox_id for sandbox_id, _, _ in running],
-            [deadline for _, deadline, _ in running],
-            [remaining for _, _, remaining in running],
+            RECORD_RUNNING_CONTAINERS_SQL, *(list(column) for column in zip(*running, strict=True))
         )
-
-
-def _batch_retried(kind: str, rows: int) -> None:
-    """Log a batch refused for one of its rows, which is now written again group by group."""
-    logger.warning(
-        "sandbox_observation_batch_retried",
-        exc_info=True,
-        extra={"event": "sandbox_observation_batch_retried", "kind": kind, "rows": rows},
-    )
-
-
-__all__ = ["RECONCILE_CHUNK_GROUPS", "reconcile_running_chunk", "usage_day_rows"]

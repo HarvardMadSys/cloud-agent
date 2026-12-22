@@ -294,7 +294,6 @@ async def test_a_goal_round_its_last_restore_failed_under_pauses_its_goal(
             thread_id=job["thread_id"],
             goal_id=goal["goal_id"],
             revision=goal["revision"],
-            kind="work",
             round_number=1,
             prompt='<goal_round kind="work" round="1">',
             client_request_id=f"goal:{job['thread_id']}:{goal['goal_id']}:work:1",
@@ -780,8 +779,6 @@ async def test_expired_attempt_cannot_settle_or_finish_after_its_final_frame(
         lease_generation=claim["lease_generation"],
         host="runner-a",
         sandbox_id=sandbox["sandbox_id"],
-        runtime_id="claude-code",
-        runtime_version=sandbox["runtime_version"],
         ttl_seconds=1800,
     )
     assert residency is not None

@@ -1,16 +1,8 @@
 """Postgres implementation of the durable goal-scheduling queue.
 
-A wakeup says "this goal needs to be looked at", and nothing more. It is not an
-authorization to run: it names the goal identity and revision it was created
-for, and a consumer that finds either has moved discards it. That is what makes
-the queue safe to replay after a crash, and what stops a wakeup that outlived
-its goal from resurrecting it.
-
-Immutability is the other half. A row is inserted once, by the same transaction
-that created the obligation — an owner's write, or a turn's terminal
-transition — and it is only ever updated to be *taken* or to be *finished*.
-Consumption is idempotent not because the consumer remembers anything but
-because each decision writes its own outcome in the same commit.
+A wakeup says "this goal needs to be looked at". It names the goal identity and revision it was
+created for, and a consumer that finds either has moved discards it, which makes the queue safe
+to replay after a crash.
 """
 
 from __future__ import annotations
@@ -22,16 +14,20 @@ from typing import TYPE_CHECKING, Any, override
 from cloud_agent.ports.goal_wakeups import GoalWakeupRepository
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     import asyncpg
 
 
-#: The columns a consumer needs to decide, plus the lease it holds while it does.
 _WAKEUP_COLUMNS = (
     "id, thread_id, goal_id, revision, trigger, trigger_ref, state, "
     "waiting_job_id, attempts, detail, lease_owner, lease_expires_at, "
     "not_before, created_at, updated_at"
 )
 
+
+#: How many wakeups one claim takes.
+_CLAIM_BATCH = 8
 
 _CLAIM_SQL = f"""
 UPDATE agent_goal_wakeups
@@ -51,12 +47,10 @@ WHERE id IN (
 RETURNING {_WAKEUP_COLUMNS}
 """
 
-# The deployment's claim while queued turns per user are limited. An owner's due
-# wakeups are numbered, and only as many as they have room for are candidates:
-# taken and put back, the others would fill every pass. The order is by when a
-# wakeup is due, not made, so that one a failure put back does not keep its
-# owner's only place either. The conditions are asked again of the locked row,
-# which another claim may have taken since the numbering.
+# While queued turns per user are limited: only as many of an owner's due wakeups as they have
+# room for are candidates, or the others would fill every pass. Ordered by when each is due, so
+# one a failure put back does not keep its owner's only place. The conditions are asked again of
+# the locked row.
 _CLAIM_WITHIN_LIMIT_SQL = f"""
 WITH due AS (
     SELECT w.id, t.user_id,
@@ -91,6 +85,16 @@ RETURNING {_WAKEUP_COLUMNS}
 """
 
 
+@asynccontextmanager
+async def caller_transaction(pool: asyncpg.Pool, conn: Any | None) -> AsyncIterator[Any]:
+    """The caller's connection, or one with a transaction of its own."""
+    if conn is not None:
+        yield conn
+        return
+    async with pool.acquire() as own, own.transaction():
+        yield own
+
+
 async def _lock_live_wakeup(conn: Any, wakeup_id: str, lease_owner: str) -> bool:
     """Lock first so expiry is evaluated after any row-lock wait."""
     locked = await conn.fetchval(
@@ -118,7 +122,7 @@ class PostgresGoalWakeupRepository(GoalWakeupRepository):
 
     @override
     @asynccontextmanager
-    async def transaction(self) -> Any:
+    async def transaction(self) -> AsyncIterator[Any]:
         async with self._pool.acquire() as conn, conn.transaction():
             yield conn
 
@@ -126,11 +130,10 @@ class PostgresGoalWakeupRepository(GoalWakeupRepository):
     async def claim_wakeups(
         self,
         *,
-        limit: int = 1,
         thread_id: str | None = None,
         max_queued_turns_per_user: int = 0,
     ) -> list[dict[str, Any]]:
-        lease = (uuid.uuid4().hex, 120.0, limit)
+        lease = (uuid.uuid4().hex, 120.0, _CLAIM_BATCH)
         async with self._pool.acquire() as conn:
             if max_queued_turns_per_user > 0 and thread_id is None:
                 rows = await conn.fetch(_CLAIM_WITHIN_LIMIT_SQL, *lease, max_queued_turns_per_user)
@@ -150,26 +153,30 @@ class PostgresGoalWakeupRepository(GoalWakeupRepository):
         lease_owner: str | None = None,
         restore_attempt: bool = False,
     ) -> None:
-        if conn is not None:
-            await _release_on(
-                conn,
-                wakeup_id=wakeup_id,
-                waiting_job_id=waiting_job_id,
-                retry_in_seconds=retry_in_seconds,
-                detail=detail,
-                lease_owner=lease_owner,
-                restore_attempt=restore_attempt,
-            )
-            return
-        async with self._pool.acquire() as acquired, acquired.transaction():
-            await _release_on(
-                acquired,
-                wakeup_id=wakeup_id,
-                waiting_job_id=waiting_job_id,
-                retry_in_seconds=retry_in_seconds,
-                detail=detail,
-                lease_owner=lease_owner,
-                restore_attempt=restore_attempt,
+        # ``attempts`` counts failures: every release that is not a backoff gives one back.
+        restore = restore_attempt or retry_in_seconds is None
+        async with caller_transaction(self._pool, conn) as own:
+            if lease_owner is not None and not await _lock_live_wakeup(own, wakeup_id, lease_owner):
+                return
+            await own.execute(
+                """
+                UPDATE agent_goal_wakeups
+                SET lease_owner = NULL, lease_expires_at = NULL,
+                    waiting_job_id = COALESCE($2, waiting_job_id),
+                    detail = COALESCE($3, detail),
+                    not_before = CASE WHEN $4::double precision IS NULL THEN not_before
+                                      ELSE clock_timestamp() + make_interval(secs => $4) END,
+                    attempts = GREATEST(attempts - CASE WHEN $6 THEN 1 ELSE 0 END, 0),
+                    updated_at = NOW()
+                WHERE id = $1 AND state = 'pending'
+                  AND ($5::text IS NULL OR (lease_owner = $5 AND lease_expires_at > clock_timestamp()))
+                """,
+                wakeup_id,
+                waiting_job_id,
+                detail,
+                retry_in_seconds,
+                lease_owner,
+                restore,
             )
 
     @override
@@ -177,80 +184,24 @@ class PostgresGoalWakeupRepository(GoalWakeupRepository):
         self,
         *,
         wakeup_id: str,
-        processed: bool = True,
         detail: str | None = None,
         conn: Any | None = None,
         lease_owner: str | None = None,
     ) -> None:
-        sql = """
-            UPDATE agent_goal_wakeups
-            SET state = CASE WHEN $2 THEN 'processed' ELSE 'pending' END,
-                lease_owner = NULL, lease_expires_at = NULL,
-                detail = COALESCE($3, detail),
-                updated_at = NOW()
-            WHERE id = $1
-              AND ($4::text IS NULL OR (
-                  state = 'pending' AND lease_owner = $4 AND lease_expires_at > clock_timestamp()
-              ))
-            """
-        if conn is not None:
-            if lease_owner is not None and not await _lock_live_wakeup(
-                conn, wakeup_id, lease_owner
-            ):
+        async with caller_transaction(self._pool, conn) as own:
+            if lease_owner is not None and not await _lock_live_wakeup(own, wakeup_id, lease_owner):
                 return
-            await conn.execute(sql, wakeup_id, processed, detail, lease_owner)
-            return
-        async with self._pool.acquire() as acquired, acquired.transaction():
-            if lease_owner is not None and not await _lock_live_wakeup(
-                acquired, wakeup_id, lease_owner
-            ):
-                return
-            await acquired.execute(sql, wakeup_id, processed, detail, lease_owner)
+            await own.execute(
+                """
+                UPDATE agent_goal_wakeups
+                SET state = 'processed', lease_owner = NULL, lease_expires_at = NULL,
+                    detail = COALESCE($2, detail), updated_at = NOW()
+                WHERE id = $1
+                """,
+                wakeup_id,
+                detail,
+            )
 
     @override
     async def lock_wakeup(self, *, wakeup_id: str, lease_owner: str, conn: Any) -> bool:
         return await _lock_live_wakeup(conn, wakeup_id, lease_owner)
-
-
-async def _release_on(
-    conn: Any,
-    *,
-    wakeup_id: str,
-    waiting_job_id: str | None,
-    retry_in_seconds: float | None,
-    detail: str | None,
-    lease_owner: str | None,
-    restore_attempt: bool,
-) -> None:
-    """Release, back off and optionally restore the claim attempt in one fenced write."""
-    # ``attempts`` is what ``is_exhausted`` reads, and it counts failures: a
-    # claim spends one, and every release that is not a backoff — a park
-    # behind a turn, a yield, or a hand-back to be judged again — gives it back.
-    restore = restore_attempt or retry_in_seconds is None
-    if lease_owner is not None and not await _lock_live_wakeup(conn, wakeup_id, lease_owner):
-        return
-    await conn.execute(
-        """
-        UPDATE agent_goal_wakeups
-        SET lease_owner = NULL, lease_expires_at = NULL,
-            waiting_job_id = COALESCE($2, waiting_job_id),
-            detail = COALESCE($3, detail),
-            not_before = CASE WHEN $4::double precision IS NULL THEN not_before
-                              ELSE clock_timestamp() + make_interval(secs => $4) END,
-            attempts = GREATEST(attempts - CASE WHEN $6 THEN 1 ELSE 0 END, 0),
-            updated_at = NOW()
-        WHERE id = $1 AND state = 'pending'
-          AND ($5::text IS NULL OR (lease_owner = $5 AND lease_expires_at > clock_timestamp()))
-        """,
-        wakeup_id,
-        waiting_job_id,
-        detail,
-        retry_in_seconds,
-        lease_owner,
-        restore,
-    )
-
-
-__all__ = [
-    "PostgresGoalWakeupRepository",
-]

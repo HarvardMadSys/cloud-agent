@@ -1,14 +1,4 @@
-"""An environment run is announced to the idle hosts once what queued it has committed.
-
-Two writers queue one: an owner's test (``create_environment_run``) and a
-prebuild (``queue_prebuild``). Each tells its process's change wakes after its
-transaction commits, and that wakes an idle host that claims environment runs
-and names the run in every other host's next wait answer. Idle hosts no longer
-ask every five seconds, so a run the writers do not announce waits for the
-hosts' minute. What these pin is that each writer announces exactly the run it
-queued, only once another connection can claim it, and nothing when it queued
-none, and that the announcement reaches a waiting host through the listener.
-"""
+"""An environment run is announced to the idle hosts once what queued it has committed."""
 
 from __future__ import annotations
 

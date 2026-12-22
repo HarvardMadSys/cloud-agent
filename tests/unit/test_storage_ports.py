@@ -159,7 +159,7 @@ def test_every_admin_read_model_is_described_by_its_port() -> None:
         and any(isinstance(base, ast.Name) and base.id == "Protocol" for base in node.bases)
     }
     implemented: set[str] = set()
-    modules = sorted(p for p in ADMIN_REPOSITORIES_DIR.glob("*.py") if p.name != "__init__.py")
+    modules = sorted(ADMIN_REPOSITORIES_DIR.glob("[!_]*.py"))
     assert modules, f"no admin read models found under {ADMIN_REPOSITORIES_DIR}"
     for path in modules:
         classes = [n for n in ast.parse(path.read_text()).body if isinstance(n, ast.ClassDef)]

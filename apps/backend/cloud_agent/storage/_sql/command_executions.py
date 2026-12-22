@@ -1,10 +1,7 @@
 """The bounded projection the Command Executions read needs.
 
-Command text and result text are bounded in Postgres, so one long recorded
-command or a tool result that carried a whole file moves as its preview and
-its length rather than its content. Nothing here derives a value the records
-do not carry: an exit code stays null when none was recorded, and a cwd is
-only what the call's input named.
+Command and result text are cut in Postgres, so a whole file never moves.
+Nothing here derives a value the records do not carry.
 """
 
 from __future__ import annotations
@@ -15,17 +12,14 @@ from cloud_agent.context.command_executions import (
     runtime_command_tools,
 )
 
-#: The exact (runtime, tool name) pairs this build knows as commands. The query
-#: filters by these pairs rather than by tool name alone, so one runtime's name
-#: cannot admit another runtime's call and the database count agrees with what
-#: the assembler accepts.
+#: The exact (runtime, tool name) pairs this build knows as commands: matched as
+#: pairs, so one runtime's name cannot admit another runtime's call.
 _RUNTIME_TOOLS = "VALUES " + ", ".join(
     f"('{runtime}', '{tool}')"
     for runtime in ("claude-code", "codex", "pi", "opencode", "kilo")
     for tool in sorted(runtime_command_tools(runtime) or ())
 )
 
-#: One runtime's own tool name, matched as a pair so a name cannot leak across.
 _RUNTIME_FILTER = f"""(
     j.runtime, LOWER(COALESCE(e.payload->>'name', ''))
 ) IN (SELECT runtime, tool FROM ({_RUNTIME_TOOLS}) AS known(runtime, tool))"""
@@ -33,8 +27,7 @@ _RUNTIME_FILTER = f"""(
 #: The command text a recorded call carried, in the three shapes the adapters
 #: write: Claude's ``input.command``, Codex's top-level ``command``/``input``
 #: string, and OpenCode/Kilo/pi's ``input.command``.
-COMMAND_TEXT_SQL = f"""
-    left(COALESCE(
+_COMMAND = """COALESCE(
         CASE WHEN jsonb_typeof(e.payload->'input') = 'object'
                   AND e.payload->'input'->>'command' IS NOT NULL
              THEN e.payload->'input'->>'command'
@@ -45,8 +38,7 @@ COMMAND_TEXT_SQL = f"""
              THEN e.payload->>'input'
              WHEN e.payload->>'command' IS NOT NULL
              THEN e.payload->>'command'
-        END, ''), {MAX_COMMAND_CHARS})
-"""
+        END, '')"""
 
 CWD_SQL = """
     COALESCE(
@@ -56,8 +48,7 @@ CWD_SQL = """
 """
 
 #: The command session a call or poll continues. Claude names it ``bash_id``
-#: on a poll and ``shellId`` on the result that opened it; a runtime that
-#: spells it ``session_id`` is read too. Nothing is derived.
+#: on a poll and ``shellId`` on the result that opened it.
 SESSION_SQL = """
     COALESCE(
         CASE WHEN jsonb_typeof(e.payload->'input') = 'object'
@@ -80,34 +71,26 @@ BACKGROUND_SQL = """
      OR e.payload->>'status' IN ('background', 'detached'))
 """
 
-#: The attempts and calls this read covers, newest first. One row per call
-#: event; a repeated event of the same identity is merged by the assembler.
-CALLS_SQL = f"""
-    /* command_executions_calls */
-    WITH owned AS MATERIALIZED (
+#: The conversation of job ``$1``, while it is owner ``$2``'s and not deleted.
+_OWNED = """WITH owned AS MATERIALIZED (
         SELECT j.thread_id
         FROM agent_jobs j
         JOIN agent_threads t ON t.id = j.thread_id
         WHERE j.id = $1 AND j.user_id = $2 AND t.deleted_at IS NULL
-    )
+    )"""
+
+#: The attempts and calls this read covers, newest first. One row per call
+#: event; a repeated event of the same identity is merged by the assembler.
+CALLS_SQL = f"""
+    /* command_executions_calls */
+    {_OWNED}
     SELECT e.id AS event_id, e.job_id, e.attempt_id, e.event_type,
            e.seq, e.created_at AS at,
            j.turn_no, j.state AS job_state, j.runtime,
            (j.fork_source_job_id IS NOT NULL) AS copied,
            a.attempt_no, a.status AS attempt_status,
-           {COMMAND_TEXT_SQL.strip()} AS command_text,
-           length(COALESCE(
-               CASE WHEN jsonb_typeof(e.payload->'input') = 'object'
-                         AND e.payload->'input'->>'command' IS NOT NULL
-                    THEN e.payload->'input'->>'command'
-                    WHEN jsonb_typeof(e.payload->'input') = 'object'
-                         AND e.payload->'input'->>'cmd' IS NOT NULL
-                    THEN e.payload->'input'->>'cmd'
-                    WHEN jsonb_typeof(e.payload->'input') = 'string'
-                    THEN e.payload->>'input'
-                    WHEN e.payload->>'command' IS NOT NULL
-                    THEN e.payload->>'command'
-               END, '')) AS command_chars,
+           left({_COMMAND}, {MAX_COMMAND_CHARS}) AS command_text,
+           length({_COMMAND}) AS command_chars,
            e.payload->>'name' AS tool_name,
            e.payload->>'id' AS call_id,
            {CWD_SQL.strip()} AS cwd,
@@ -124,40 +107,32 @@ CALLS_SQL = f"""
            ON r.attempt_id = a.id AND r.tool_use_id = e.payload->>'id'
     WHERE j.fork_source_job_id IS NULL
       AND {_RUNTIME_FILTER}
-      AND ({COMMAND_TEXT_SQL.strip()}) <> ''
+      AND {_COMMAND} <> ''
     ORDER BY e.id DESC
     LIMIT $3
 """
 
 #: Claude Code records a native tool's structured outcome outside the content
-#: block (``runtimes/claude/adapter.py::_from_user``): a background launch names its
-#: shell id, an exit, or an interrupted run. Only these small scalars are
-#: projected — never the whole object, whose stdout/stderr can be megabytes and
-#: whose truncation would produce invalid JSON and lose the exit status.
-STRUCTURED_SQL = """
-    jsonb_strip_nulls(jsonb_build_object(
-        'shellId', CASE WHEN jsonb_typeof(e.payload->'structured_output'->'shellId') = 'string'
-                        THEN e.payload->'structured_output'->'shellId' END,
-        'bash_id', CASE WHEN jsonb_typeof(e.payload->'structured_output'->'bash_id') = 'string'
-                        THEN e.payload->'structured_output'->'bash_id' END,
-        'exitCode', CASE WHEN jsonb_typeof(e.payload->'structured_output'->'exitCode') = 'number'
-                         THEN e.payload->'structured_output'->'exitCode' END,
-        'exit_code', CASE WHEN jsonb_typeof(e.payload->'structured_output'->'exit_code') = 'number'
-                          THEN e.payload->'structured_output'->'exit_code' END,
-        'interrupted', CASE WHEN jsonb_typeof(e.payload->'structured_output'->'interrupted') = 'boolean'
-                            THEN e.payload->'structured_output'->'interrupted' END,
-        'timedOut', CASE WHEN jsonb_typeof(e.payload->'structured_output'->'timedOut') = 'boolean'
-                         THEN e.payload->'structured_output'->'timedOut' END,
-        'background', CASE WHEN jsonb_typeof(e.payload->'structured_output'->'background') = 'boolean'
-                           THEN e.payload->'structured_output'->'background' END
-    ))
-"""
+#: block. Only these small scalars are projected, never the whole object, whose
+#: stdout/stderr can be megabytes and would be invalid JSON once cut.
+STRUCTURED_SQL = "jsonb_strip_nulls(jsonb_build_object({}))".format(
+    ", ".join(
+        f"'{key}', CASE WHEN jsonb_typeof(e.payload->'structured_output'->'{key}') = '{kind}' "
+        f"THEN e.payload->'structured_output'->'{key}' END"
+        for key, kind in (
+            ("shellId", "string"),
+            ("bash_id", "string"),
+            ("exitCode", "number"),
+            ("exit_code", "number"),
+            ("interrupted", "boolean"),
+            ("timedOut", "boolean"),
+            ("background", "boolean"),
+        )
+    )
+)
 
-#: The results that answer one bounded batch of covered call identities.
-#: Matching is by the call identity (a call's own result, or a poll's result by
-#: the poll's id) or by a session a covered call/poll named — never by command
-#: text. Only rows that name one of the batch's identities come back, so an
-#: unrelated result in a long attempt cannot crowd a command's out.
+#: The results that answer one bounded batch of calls, matched by the call or
+#: poll id, or by a session one of them named; never by command text.
 RESULTS_SQL = f"""
     /* command_executions_results */
     SELECT e.id AS event_id, e.job_id, e.attempt_id, e.event_type,
@@ -173,7 +148,7 @@ RESULTS_SQL = f"""
            e.payload->>'status' AS status,
            {SESSION_SQL.strip()} AS session_id,
            {BACKGROUND_SQL.strip()} AS background,
-           {STRUCTURED_SQL.strip()} AS structured_output
+           {STRUCTURED_SQL} AS structured_output
     FROM agent_job_events e
     JOIN agent_jobs j ON j.id = e.job_id
     JOIN agent_threads t ON t.id = j.thread_id
@@ -219,12 +194,7 @@ POLLS_SQL = f"""
 #: Command calls the conversation records in total, for honest coverage.
 TOTAL_SQL = f"""
     /* command_executions_total */
-    WITH owned AS MATERIALIZED (
-        SELECT j.thread_id
-        FROM agent_jobs j
-        JOIN agent_threads t ON t.id = j.thread_id
-        WHERE j.id = $1 AND j.user_id = $2 AND t.deleted_at IS NULL
-    )
+    {_OWNED}
     SELECT COUNT(DISTINCT (e.attempt_id,
                            COALESCE(e.payload->>'id', 'seq' || e.seq::text)))::bigint
     FROM owned
@@ -233,29 +203,16 @@ TOTAL_SQL = f"""
     JOIN agent_job_events e ON e.attempt_id = a.id AND e.event_type = 'tool_use'
     WHERE j.fork_source_job_id IS NULL
       AND {_RUNTIME_FILTER}
-      AND ({COMMAND_TEXT_SQL.strip()}) <> ''
+      AND {_COMMAND} <> ''
 """
 
 #: Every turn of the conversation, for counts and copied-turn reporting.
-TURNS_SQL = """
+TURNS_SQL = f"""
     /* command_executions_turns */
-    WITH owned AS MATERIALIZED (
-        SELECT j.thread_id
-        FROM agent_jobs j
-        JOIN agent_threads t ON t.id = j.thread_id
-        WHERE j.id = $1 AND j.user_id = $2 AND t.deleted_at IS NULL
-    )
+    {_OWNED}
     SELECT j.thread_id, j.id AS job_id, j.turn_no, j.state, j.runtime,
            (j.fork_source_job_id IS NOT NULL) AS copied
     FROM owned
     JOIN agent_jobs j ON j.thread_id = owned.thread_id AND j.user_id = $2
     ORDER BY j.turn_no
 """
-
-__all__ = [
-    "CALLS_SQL",
-    "POLLS_SQL",
-    "RESULTS_SQL",
-    "TOTAL_SQL",
-    "TURNS_SQL",
-]

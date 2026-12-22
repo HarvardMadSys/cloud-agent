@@ -33,15 +33,10 @@ def sandbox_row_to_dict(row: Any) -> dict[str, Any]:
 def thread_goal(row: Any) -> dict[str, Any] | None:
     """The conversation's live goal, or ``None`` when it has none.
 
-    Returned under one key rather than spread across the job's own, so that a
-    reader can never confuse the conversation's current objective with the
-    snapshot a particular turn was run against. Reads that do not join
-    ``agent_threads`` have no goal columns at all; they report ``None``.
-
-    The revision is read under whichever name the projection gave it:
-    ``JOB_SELECT`` aliases the thread's column because the job has one of the
-    same name, while a goal-only read of ``agent_threads`` has no collision to
-    avoid and selects the plain name.
+    Its own key, so the conversation's current objective is never confused with
+    the snapshot a turn ran against. ``JOB_SELECT`` aliases the thread's
+    revision because the job has one of the same name; a goal-only read selects
+    the plain name.
     """
     if row.get("goal_objective") is None:
         return None
@@ -56,13 +51,8 @@ def thread_goal(row: Any) -> dict[str, Any] | None:
         "pause_detail": row.get("goal_pause_detail"),
         "revision": revision or 0,
         "max_rounds": row.get("goal_max_rounds"),
-        # Derived, so only a read that asked for it has it. A list read returns
-        # the objective and the state from the thread row but no count — a page
-        # of conversations has no business counting attempts for each of them —
-        # and zero there means "not fetched", which is what ``None`` says
-        # elsewhere in this module.
+        # Counted only by a goal read; zero in a list read means "not fetched".
         "rounds_used": row.get("goal_rounds_used") or 0,
-        "repairs_used": row.get("goal_repairs_used") or 0,
         "completion_basis": row.get("goal_completion_basis"),
         "completed_by_job_id": row.get("goal_completed_by_job_id"),
         "created_at": row.get("goal_created_at"),
@@ -88,7 +78,6 @@ def job_row_to_dict(row: Any) -> dict[str, Any]:
         "environment_binding_id": row.get("environment_binding_id"),
         "runtime": row["runtime"],
         "model": row["model"],
-        # NULL is the Gateway; otherwise the owner connection this turn runs on.
         "model_connection_id": row.get("model_connection_id"),
         "execution_profile": row["execution_profile"],
         "reasoning_effort": row["reasoning_effort"],
@@ -99,8 +88,6 @@ def job_row_to_dict(row: Any) -> dict[str, Any]:
         "current_attempt_id": row["current_attempt_id"],
         "published_pr_url": row["published_pr_url"],
         "detail": row["detail"],
-        # Every change raises them; a read that does not select them
-        # reports the counter at its start.
         "revision": row.get("revision") or 0,
         "thread_revision": row.get("thread_revision") or 0,
         "metadata": load_json(row["metadata"]),
@@ -108,10 +95,7 @@ def job_row_to_dict(row: Any) -> dict[str, Any]:
         "attachments": load_json(row.get("attachments")),
         "plugins": load_json(row.get("plugins")) or [],
         "fork_source_job_id": row["fork_source_job_id"],
-        # This turn's immutable goal snapshot: the objective it was created for,
-        # what kind of round it was, and how its final message read. Distinct
-        # from the conversation's live goal below — this one never changes when
-        # the objective is edited.
+        # This turn's immutable goal snapshot, unlike the live ``goal`` below.
         "turn_source": row.get("turn_source") or "human",
         "goal_round": row.get("goal_round"),
         "goal_round_kind": row.get("goal_round_kind"),
@@ -124,11 +108,6 @@ def job_row_to_dict(row: Any) -> dict[str, Any]:
         "goal_repair_round": row.get("goal_repair_round"),
         "input_seq_at_create": row.get("input_seq_at_create") or 0,
         "thread_user_input_seq": row.get("thread_user_input_seq") or 0,
-        # The immediately preceding turn's report, when the read provided it.
-        "parent_goal_report_parse": row.get("parent_goal_report_parse"),
-        "parent_goal_report_outcome": row.get("parent_goal_report_outcome"),
-        # The conversation's live goal, under the job's keys as every other
-        # thread-level value is. Present only on reads that join the thread.
         "goal": thread_goal(row),
         "mcp_bindings": load_json(row.get("mcp_bindings")) or [],
         "created_at": row["created_at"],

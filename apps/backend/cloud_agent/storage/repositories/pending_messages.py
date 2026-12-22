@@ -1,18 +1,14 @@
 """Postgres implementation of the pending-message port.
 
-Writes without an attempt fence take the thread's row lock first — the same lock
-appending a turn, forking, cancelling and archiving take first — so the queue,
-the turns it becomes and the thread's pause reason can only be changed in one
-order. Send-now acknowledgements first lock the attempt whose authority they
-carry, then resume the thread-first order. That is also what makes settling safe
-to run from anywhere at once: a second settlement waits for the first, then sees
-the turn it created and does nothing.
+A write takes the thread's row lock first, as appending a turn, forking, cancelling and archiving
+do, so the queue, the turns it becomes and the thread's pause reason change in one order. A
+second settlement therefore waits for the first, then sees the turn it created and does nothing.
+A send-now answer locks the attempt it speaks for before the thread.
 """
 
 from __future__ import annotations
 
 import json
-import math
 from typing import Any, override
 
 import asyncpg
@@ -71,8 +67,7 @@ _SEND_NOW_TARGET_ENDED = (
 )
 
 
-#: Of a thread ``t``: its owner has fewer than ``$3`` queued turns. The owners who
-#: have not are worked out once for the statement.
+#: Of a thread ``t``: its owner has fewer than ``$3`` queued turns.
 _OWNER_HAS_ROOM_SQL = """
 AND t.user_id NOT IN (
     SELECT user_id FROM agent_jobs WHERE state = 'queued'
@@ -99,13 +94,10 @@ async def _current_message(conn: Any, message_id: str) -> dict[str, Any]:
 
 
 async def _continue_if_idle(conn: Any, *, thread_id: str) -> bool:
-    """Record the owner continuing a conversation nothing is running in.
+    """Record the owner continuing a conversation; whether nothing is running in it.
 
-    Clearing the pause is the obvious half. The other half is naming the newest
-    turn as seen: its ending — cancelled or failed — is what the owner is
-    continuing past, and a settlement that looked at it afresh would pause the
-    queue straight back. Returns whether the conversation was idle; with a turn
-    still running there is no ending yet to have seen, and nothing is recorded.
+    Clears the pause and marks the newest turn's ending as seen, or a settlement looking at it
+    afresh would pause the queue straight back. With a turn still running, nothing is recorded.
     """
     live = await conn.fetchval(
         f"SELECT EXISTS (SELECT 1 FROM agent_jobs WHERE thread_id = $1 AND {LIVE_TURN_SQL})",
@@ -131,10 +123,8 @@ async def _require_room_for_next_turn(
 ) -> None:
     """Refuse a message that would be the next turn now while its owner is at the limit.
 
-    With no turn live and nothing waiting before it, the settlement after this
-    message makes it a turn at once, so its sender is told no while they are
-    looking at it. A message with something in front of it waits either way. A
-    limit reached between this and that settlement leaves the message waiting.
+    Only when no turn is live and nothing waits before it, since the settlement after it then
+    makes it a turn at once. A limit reached in between leaves the message waiting.
     """
     if limit <= 0:
         return
@@ -152,10 +142,8 @@ async def _replayed_on(
 ) -> dict[str, Any] | None:
     """What an owner's key already made: a turn first, then a waiting message.
 
-    The turn is asked first because a message that was sent carried its key onto
-    the turn it became and was deleted here. Between the two reads that turn can
-    only move from the second place to the first, never out of both, when the
-    caller holds the thread's lock that promotion takes.
+    A sent message carried its key onto its turn and was deleted here, so in this order, under
+    the thread's lock that promotion takes, the key is never missed between the two reads.
     """
     job = await conn.fetchrow(
         "SELECT id, client_request_fingerprint FROM agent_jobs "
@@ -186,9 +174,8 @@ async def _pin_attachments(
 ) -> None:
     """Pin the named uploads to this message, and release any it no longer names.
 
-    Only a staged upload of the same owner that no other message holds can be
-    pinned; anything else rolls the write back. A pinned upload is left alone by
-    the staged-upload sweeper and cannot be deleted from the composer.
+    Only a staged upload of the same owner that no other message holds can be pinned; anything
+    else rolls the write back.
     """
     ids = sorted({int(value) for value in attachment_ids or []})
     await conn.execute(
@@ -225,10 +212,8 @@ def _json_or_null(value: list[int] | None) -> str | None:
 def _steerable_into(message: Any, live: Any) -> bool:
     """Whether ``message`` may go into ``live``'s running turn.
 
-    A message with no model inherits the turn it follows, so it fits any live
-    turn. One that names a model fits only a turn on that model *from that
-    source*: the same id on the Gateway and on a connection, or on two
-    connections, are different choices billed to different accounts.
+    One that names no model fits any turn. Another fits only a turn on that model from the same
+    source: two connections offering one id are billed to different accounts.
     """
     if not message["model"]:
         return True
@@ -259,19 +244,16 @@ async def _submit_idle_only(
     The caller holds the owner's thread lock. A refusal is raised, so the
     transaction rolls back.
     """
-    # The thread lock freezes the newest turn. Its job is not
-    # locked until the group shows nothing in flight, and then
-    # under the group (see the lock order in storage).
+    # The thread lock freezes the newest turn. Its job is locked only under the group, once
+    # that shows nothing in flight (see the lock order in storage).
     latest_job_id = await conn.fetchval(
         "SELECT id FROM agent_jobs WHERE thread_id = $1 ORDER BY turn_no DESC LIMIT 1",
         thread_id,
     )
     if expected_latest_job_id is None or latest_job_id != expected_latest_job_id:
         raise ConversationChanged
-    # Match member reservation, follow-up creation and Fork:
-    # own membership before group. Never lock sibling members
-    # after the group; they may already hold their member row
-    # while waiting for this shared admission boundary.
+    # Own membership before group, as member reservation, follow-ups and Fork do. Never lock
+    # sibling members after the group: they may hold their row while waiting for it.
     membership = await conn.fetchrow(
         "SELECT sandbox_id FROM agent_thread_sandbox_memberships WHERE thread_id = $1 FOR UPDATE",
         thread_id,
@@ -311,8 +293,6 @@ async def _submit_idle_only(
         or group["active_operation_count"] != 0
     ):
         raise ConversationChanged
-    # Every group member is idle and this thread is fenced, so
-    # the helper can lock the parent under the group.
     job = await insert_follow_up(
         conn,
         parent_job_id=expected_latest_job_id,
@@ -349,9 +329,7 @@ async def _pause_for_new_ending(
 ) -> bool:
     """Act once on the newest turn's ending; True when that paused the queue."""
     if latest["id"] != thread["queue_settled_job_id"]:
-        # Each ending is acted on once. Continuing moves this marker
-        # forward, which is why continuing past a cancelled turn is not
-        # undone by looking at that turn again.
+        # Once per ending: continuing past a turn also moves this marker.
         await conn.execute(
             "UPDATE agent_threads SET queue_settled_job_id = $2 WHERE id = $1",
             thread_id,
@@ -378,8 +356,7 @@ async def _head_to_check(
 ) -> SettleOutcome:
     """Ask the caller to check the first message, unless its owner is at the limit.
 
-    The limit is read first because the check can ask GitHub, and at the limit
-    its answer would not be used.
+    The limit comes first because the check can ask GitHub.
     """
     if await queued_turn_limit_reached(
         conn, user_id=str(head["user_id"]), limit=max_queued_turns_per_user
@@ -398,12 +375,69 @@ async def _key_for_turn(
         head["user_id"],
         client_request_id,
     ):
-        # The key was spent on another turn after this message took it
-        # — a client reusing keys across endpoints. The message is still
-        # sent exactly once, because it is deleted in this commit; only
-        # its key does not travel with it.
+        # The key was spent on another turn since. The message is still sent exactly once, as
+        # this commit deletes it.
         return None, None
     return client_request_id, head["client_request_fingerprint"]
+
+
+#: Of a message ``p``: chosen to go into a running turn and not taken by it yet.
+_HANDOFF_WAITING_SQL = f"""p.state = '{PENDING_SENDING}'
+    AND p.send_now_requested_at IS NOT NULL AND NOT p.send_now_handed_off"""
+
+#: Of a message's target turn ``j`` and its current attempt ``a``, either of which may be absent:
+#: it can no longer take the message.
+_TARGET_ENDED_SQL = """(
+    j.id IS NULL OR j.state IN ('succeeded', 'failed', 'cancelled') OR j.cancel_requested
+    OR (j.state = 'running' AND (
+        a.id IS NULL OR a.status <> 'running' OR a.lease_expires_at <= clock_timestamp()
+    ))
+)"""
+
+
+def _unleased_sql(seconds: str) -> str:
+    """Of a message ``p``: no process claimed its handoff in the last ``seconds``.
+
+    ``begin_send_now`` writes both times alike, and a claim moves ``updated_at`` past the other.
+    """
+    return f"""(p.updated_at <= p.send_now_requested_at
+        OR p.updated_at < clock_timestamp() - make_interval(secs => {seconds}::double precision))"""
+
+
+async def _lock_sent_message(
+    conn: Any, *, message_id: str, attempt_id: int | None
+) -> tuple[Any, bool]:
+    """Lock a message, after the attempt it was sent to and its thread.
+
+    Answers its locked row, ``None`` when it is gone, and whether ``attempt_id`` is the live
+    attempt of the turn it was sent into.
+    """
+    thread_id = await conn.fetchval(
+        "SELECT thread_id FROM agent_pending_messages WHERE id = $1", message_id
+    )
+    if attempt_id is not None:
+        await conn.execute("SELECT 1 FROM agent_attempts WHERE id = $1 FOR SHARE", attempt_id)
+    await conn.execute("SELECT 1 FROM agent_threads WHERE id = $1 FOR UPDATE", thread_id)
+    message = await conn.fetchrow(
+        "SELECT send_now_job_id FROM agent_pending_messages WHERE id = $1 FOR UPDATE", message_id
+    )
+    if message is None or attempt_id is None:
+        return message, False
+    await conn.execute(
+        "SELECT 1 FROM agent_jobs WHERE id = $1 FOR SHARE", message["send_now_job_id"]
+    )
+    live = await conn.fetchval(
+        """
+        SELECT j.state = 'running' AND NOT j.cancel_requested
+           AND a.status = 'running' AND a.lease_expires_at > clock_timestamp()
+        FROM agent_jobs j JOIN agent_attempts a ON a.id = j.current_attempt_id
+        WHERE j.id = $1 AND j.thread_id = $2 AND a.id = $3
+        """,
+        message["send_now_job_id"],
+        thread_id,
+        attempt_id,
+    )
+    return message, bool(live)
 
 
 class PostgresPendingMessageRepository(PendingMessageRepository):
@@ -442,9 +476,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                 if thread is None:
                     raise ConversationNotFound(thread_id)
                 if client_request_id is not None:
-                    # Under the thread's lock, which promotion also holds: a
-                    # resend cannot miss a message that became a turn between
-                    # two reads.
+                    # Under the thread's lock, which promotion also holds.
                     replayed = await _replayed_on(
                         conn,
                         user_id=user_id,
@@ -475,11 +507,9 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                 await _require_room_for_next_turn(
                     conn, thread_id=thread_id, user_id=user_id, limit=max_queued_turns_per_user
                 )
-                # Queue insertion shares the idle-only admission fence too:
-                # a sibling cannot insert waiting work after its empty-queue
-                # check but before the guarded turn commits. A chat whose
-                # first turn has not reached a host has no membership yet,
-                # and no group to lock.
+                # The idle-only admission fence: a sibling cannot insert waiting work between
+                # its empty-queue check and the guarded turn's commit. A chat whose first turn
+                # has not reached a host has no group to lock.
                 membership = await conn.fetchrow(
                     "SELECT sandbox_id FROM agent_thread_sandbox_memberships "
                     "WHERE thread_id = $1 FOR UPDATE",
@@ -518,12 +548,9 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                 )
                 message = await read_pending_message(conn, message_id)
         except AttachmentError as exc:
-            # The idle-only turn's own claim, which says why: a file was taken,
-            # or the conversation's /uploads cannot hold it.
             raise AttachmentsUnavailable(str(exc)) from exc
         except asyncpg.UniqueViolationError as exc:
-            # The same key sent to two conversations at once: the loser reads
-            # back whatever the winner made.
+            # The same key sent to two conversations at once: the loser reads the winner's.
             if exc.constraint_name not in {
                 _CLIENT_REQUEST_CONSTRAINT,
                 "uq_agent_jobs_client_request",
@@ -661,9 +688,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
             if thread["archived_at"] is not None:
                 raise SessionArchived
             if not await _continue_if_idle(conn, thread_id=thread_id):
-                # A turn is still running: its ending has not happened, so only
-                # the pause is cleared and that ending will be judged when it
-                # comes.
+                # A turn is still running; its ending will be judged when it comes.
                 await conn.execute(
                     "UPDATE agent_threads SET queue_paused_reason = NULL WHERE id = $1",
                     thread_id,
@@ -699,16 +724,13 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                 thread_id,
             )
             if live is None:
-                # "Now" with nothing running is simply "next": the owner asked
-                # for it to go, so a pause they would otherwise lift goes too.
+                # "Now" with nothing running is simply "next", so a pause goes too.
                 await _continue_if_idle(conn, thread_id=thread_id)
                 return {"idle": True}
             if live["cancel_requested"]:
                 raise SendNowNotRunning
             if not _steerable_into(locked, live):
-                # The live turn answers on its own model and source, so a
-                # message that chose another would be billed where its owner
-                # did not choose. It waits for its own turn instead.
+                # Billed where its owner did not choose, so it waits for its own turn.
                 raise SendNowModelMismatch
             await conn.execute(
                 """
@@ -733,141 +755,56 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
     async def claim_send_now_handoff(
         self, *, message_id: str, revision: int, lease_seconds: float
     ) -> dict[str, Any] | None:
-        # The message revision is the ownership token. An unclaimed row has the
-        # identical request/update timestamp written by begin_send_now; a claim
-        # moves updated_at forward and can be reclaimed only after the lease.
-        if not math.isfinite(lease_seconds) or lease_seconds <= 0:
-            raise ValueError("lease_seconds must be finite and positive")
         async with self._pool.acquire() as conn, conn.transaction():
-            candidate = await conn.fetchrow(
-                """
-                SELECT p.thread_id, p.send_now_job_id, j.current_attempt_id
-                FROM agent_pending_messages p
-                LEFT JOIN agent_jobs j ON j.id = p.send_now_job_id
-                WHERE p.id = $1
-                """,
+            attempt_id = await conn.fetchval(
+                "SELECT j.current_attempt_id FROM agent_pending_messages p "
+                "JOIN agent_jobs j ON j.id = p.send_now_job_id WHERE p.id = $1",
                 message_id,
             )
-            if (
-                candidate is None
-                or candidate["send_now_job_id"] is None
-                or candidate["current_attempt_id"] is None
-            ):
+            if attempt_id is None:
                 return None
-            attempt_id = int(candidate["current_attempt_id"])
-            if not await conn.fetchval(
-                "SELECT id FROM agent_attempts WHERE id = $1 FOR SHARE",
-                attempt_id,
-            ):
+            _, live = await _lock_sent_message(conn, message_id=message_id, attempt_id=attempt_id)
+            if not live:
                 return None
-            thread_id = str(candidate["thread_id"])
-            if not await conn.fetchval(
-                "SELECT id FROM agent_threads WHERE id = $1 FOR UPDATE",
-                thread_id,
-            ):
-                return None
-            message = await conn.fetchrow(
+            job_id = await conn.fetchval(
                 f"""
-                SELECT {PENDING_MESSAGE_COLUMNS}
-                FROM agent_pending_messages
-                WHERE id = $1 AND state = $2 AND revision = $3
-                  AND send_now_requested_at IS NOT NULL
-                  AND send_now_handed_off = FALSE
-                FOR UPDATE
-                """,
-                message_id,
-                PENDING_SENDING,
-                revision,
-            )
-            if (
-                message is None
-                or message["thread_id"] != candidate["thread_id"]
-                or message["send_now_job_id"] != candidate["send_now_job_id"]
-            ):
-                return None
-            target = await conn.fetchrow(
-                """
-                SELECT j.state, j.cancel_requested, j.current_attempt_id
-                FROM agent_jobs j WHERE j.id = $1 AND j.thread_id = $2
-                FOR UPDATE
-                """,
-                message["send_now_job_id"],
-                thread_id,
-            )
-            if (
-                target is None
-                or target["state"] != RUNNING
-                or target["cancel_requested"]
-                or target["current_attempt_id"] != attempt_id
-                or not await conn.fetchval(
-                    """
-                    SELECT (
-                            p.updated_at <= p.send_now_requested_at
-                            OR p.updated_at < clock_timestamp()
-                                - make_interval(secs => $3::double precision)
-                        )
-                        AND a.status = 'running'
-                        AND a.lease_expires_at > clock_timestamp()
-                    FROM agent_pending_messages p, agent_attempts a
-                    WHERE p.id = $1 AND a.id = $2
-                    """,
-                    message_id,
-                    attempt_id,
-                    lease_seconds,
-                )
-            ):
-                return None
-            await conn.execute(
-                """
-                UPDATE agent_pending_messages
+                UPDATE agent_pending_messages p
                 SET revision = revision + 1,
                     updated_at = GREATEST(
                         clock_timestamp(), send_now_requested_at + INTERVAL '1 microsecond'
                     )
-                WHERE id = $1 AND revision = $2
+                WHERE id = $1 AND revision = $2 AND {_HANDOFF_WAITING_SQL}
+                  AND {_unleased_sql("$3")}
+                RETURNING send_now_job_id
                 """,
                 message_id,
                 revision,
+                lease_seconds,
             )
-            claimed = await read_pending_message(conn, message_id)
-            if claimed is None:  # The thread lock makes this defensive only.
+            if job_id is None:
                 return None
             return {
-                "message": claimed,
-                "job_id": str(message["send_now_job_id"]),
-                "attempt_id": attempt_id,
+                "message": await read_pending_message(conn, message_id),
+                "job_id": str(job_id),
+                "attempt_id": int(attempt_id),
             }
 
     @override
     async def recoverable_send_now_handoffs(
         self, *, lease_seconds: float, limit: int = 50
     ) -> list[dict[str, Any]]:
-        if not math.isfinite(lease_seconds) or lease_seconds <= 0:
-            raise ValueError("lease_seconds must be finite and positive")
-        if limit <= 0:
-            return []
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                """
+                f"""
                 SELECT p.id, p.revision
                 FROM agent_pending_messages p
                 JOIN agent_jobs j ON j.id = p.send_now_job_id
                 JOIN agent_attempts a ON a.id = j.current_attempt_id
-                WHERE p.state = $1 AND p.send_now_requested_at IS NOT NULL
-                  AND p.send_now_handed_off = FALSE
-                  AND j.state = $2 AND NOT j.cancel_requested
-                  AND a.status = 'running'
-                  AND a.lease_expires_at > clock_timestamp()
-                  AND (
-                      p.updated_at <= p.send_now_requested_at
-                      OR p.updated_at < clock_timestamp()
-                          - make_interval(secs => $3::double precision)
-                  )
+                WHERE {_HANDOFF_WAITING_SQL} AND NOT ({_TARGET_ENDED_SQL})
+                  AND j.state = 'running' AND {_unleased_sql("$1")}
                 ORDER BY p.send_now_requested_at, p.id
-                LIMIT $4
+                LIMIT $2
                 """,
-                PENDING_SENDING,
-                RUNNING,
                 lease_seconds,
                 limit,
             )
@@ -878,70 +815,17 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
         self, *, message_id: str, revision: int, attempt_id: int
     ) -> bool:
         async with self._pool.acquire() as conn, conn.transaction():
-            candidate = await conn.fetchrow(
-                "SELECT thread_id, send_now_job_id FROM agent_pending_messages WHERE id = $1",
-                message_id,
-            )
-            if candidate is None or candidate["send_now_job_id"] is None:
-                return False
-            if not await conn.fetchval(
-                "SELECT id FROM agent_attempts WHERE id = $1 FOR SHARE",
-                attempt_id,
-            ):
-                return False
-            thread_id = str(candidate["thread_id"])
-            if not await conn.fetchval(
-                "SELECT id FROM agent_threads WHERE id = $1 FOR UPDATE",
-                thread_id,
-            ):
-                return False
-            message = await conn.fetchrow(
-                """
-                SELECT thread_id, send_now_job_id FROM agent_pending_messages
-                WHERE id = $1 AND state = $2 AND revision = $3
-                  AND send_now_requested_at IS NOT NULL
-                FOR UPDATE
-                """,
-                message_id,
-                PENDING_SENDING,
-                revision,
-            )
-            if (
-                message is None
-                or message["thread_id"] != candidate["thread_id"]
-                or message["send_now_job_id"] != candidate["send_now_job_id"]
-            ):
-                return False
-            if not await conn.fetchval(
-                "SELECT id FROM agent_jobs WHERE id = $1 AND thread_id = $2 FOR SHARE",
-                message["send_now_job_id"],
-                thread_id,
-            ):
-                return False
-            authorized = await conn.fetchval(
-                """
-                SELECT j.state = 'running' AND NOT j.cancel_requested
-                   AND j.current_attempt_id = a.id AND a.status = 'running'
-                   AND a.lease_expires_at > clock_timestamp()
-                FROM agent_jobs j, agent_attempts a
-                WHERE j.id = $1 AND a.id = $2
-                """,
-                message["send_now_job_id"],
-                attempt_id,
-            )
-            if not authorized:
+            _, live = await _lock_sent_message(conn, message_id=message_id, attempt_id=attempt_id)
+            if not live:
                 return False
             changed = await conn.fetchval(
-                """
-                UPDATE agent_pending_messages
+                f"""
+                UPDATE agent_pending_messages p
                 SET send_now_handed_off = TRUE, updated_at = clock_timestamp()
-                WHERE id = $1 AND state = $2 AND revision = $3
-                  AND send_now_requested_at IS NOT NULL
-                  AND send_now_handed_off = FALSE
+                WHERE id = $1 AND revision = $2 AND {_HANDOFF_WAITING_SQL}
                 RETURNING TRUE
                 """,
                 message_id,
-                PENDING_SENDING,
                 revision,
             )
             return bool(changed)
@@ -950,62 +834,27 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
     async def expired_send_now_handoffs(
         self, *, wait_seconds: float, lease_seconds: float, limit: int = 50
     ) -> list[dict[str, Any]]:
-        if not math.isfinite(wait_seconds) or wait_seconds <= 0:
-            raise ValueError("wait_seconds must be finite and positive")
-        if not math.isfinite(lease_seconds) or lease_seconds <= 0:
-            raise ValueError("lease_seconds must be finite and positive")
-        if limit <= 0:
-            return []
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                """
+                f"""
                 SELECT p.id, p.revision,
-                       CASE
-                           WHEN j.id IS NULL
-                             OR j.state IN ('succeeded', 'failed', 'cancelled')
-                             OR j.cancel_requested
-                             OR (
-                                 j.state = $2
-                                 AND (
-                                     a.id IS NULL OR a.status <> 'running'
-                                     OR a.lease_expires_at <= clock_timestamp()
-                                 )
-                             )
-                           THEN 'target_ended'
-                           ELSE 'claim_timeout'
-                       END AS reason
+                       CASE WHEN {_TARGET_ENDED_SQL} THEN 'target_ended'
+                            ELSE 'claim_timeout' END AS reason
                 FROM agent_pending_messages p
                 LEFT JOIN agent_jobs j ON j.id = p.send_now_job_id
                 LEFT JOIN agent_attempts a ON a.id = j.current_attempt_id
-                WHERE p.state = $1 AND p.send_now_requested_at IS NOT NULL
-                  AND p.send_now_handed_off = FALSE
+                WHERE {_HANDOFF_WAITING_SQL} AND {_unleased_sql("$2")}
                   AND (
-                      p.updated_at <= p.send_now_requested_at
-                      OR p.updated_at < clock_timestamp()
-                          - make_interval(secs => $4::double precision)
-                  )
-                  AND (
-                      j.id IS NULL
-                      OR j.state IN ('succeeded', 'failed', 'cancelled')
-                      OR j.cancel_requested
+                      {_TARGET_ENDED_SQL}
                       OR (
-                          j.state = $2
-                          AND (
-                              a.id IS NULL OR a.status <> 'running'
-                              OR a.lease_expires_at <= clock_timestamp()
-                          )
-                      )
-                      OR (
-                          j.state <> $2
+                          j.state <> 'running'
                           AND p.send_now_requested_at < clock_timestamp()
-                              - make_interval(secs => $3::double precision)
+                              - make_interval(secs => $1::double precision)
                       )
                   )
                 ORDER BY p.send_now_requested_at, p.id
-                LIMIT $5
+                LIMIT $3
                 """,
-                PENDING_SENDING,
-                RUNNING,
                 wait_seconds,
                 lease_seconds,
                 limit,
@@ -1029,60 +878,12 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
         attempt_id: int | None = None,
     ) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn, conn.transaction():
-            candidate = await conn.fetchrow(
-                "SELECT thread_id, send_now_job_id FROM agent_pending_messages WHERE id = $1",
-                message_id,
-            )
-            if candidate is None:
-                return None
-            attempt_locked = attempt_id is None or bool(
-                await conn.fetchval(
-                    "SELECT id FROM agent_attempts WHERE id = $1 FOR SHARE",
-                    attempt_id,
-                )
-            )
-            thread_id = str(candidate["thread_id"])
-            if not await conn.fetchval(
-                "SELECT id FROM agent_threads WHERE id = $1 FOR UPDATE",
-                thread_id,
-            ):
-                return None
-            message = await conn.fetchrow(
-                """
-                SELECT thread_id, send_now_job_id FROM agent_pending_messages
-                WHERE id = $1 FOR UPDATE
-                """,
-                message_id,
+            message, live = await _lock_sent_message(
+                conn, message_id=message_id, attempt_id=attempt_id
             )
             if message is None:
                 return None
-            authorized = attempt_id is None
-            if (
-                attempt_id is not None
-                and attempt_locked
-                and message["thread_id"] == candidate["thread_id"]
-                and message["send_now_job_id"] == candidate["send_now_job_id"]
-                and message["send_now_job_id"] is not None
-                and await conn.fetchval(
-                    "SELECT id FROM agent_jobs WHERE id = $1 AND thread_id = $2 FOR SHARE",
-                    message["send_now_job_id"],
-                    thread_id,
-                )
-            ):
-                authorized = bool(
-                    await conn.fetchval(
-                        """
-                        SELECT j.state = 'running' AND NOT j.cancel_requested
-                           AND j.current_attempt_id = a.id AND a.status = 'running'
-                           AND a.lease_expires_at > clock_timestamp()
-                        FROM agent_jobs j, agent_attempts a
-                        WHERE j.id = $1 AND a.id = $2
-                        """,
-                        message["send_now_job_id"],
-                        attempt_id,
-                    )
-                )
-            if authorized:
+            if attempt_id is None or live:
                 await conn.execute(
                     """
                     UPDATE agent_pending_messages
@@ -1110,8 +911,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
         max_queued_turns_per_user: int = 0,
     ) -> SettleOutcome:
         async with self._pool.acquire() as conn, conn.transaction():
-            # The thread before any of its jobs, the order every writer of both
-            # takes.
+            # The thread before any of its jobs, as every writer of both takes them.
             thread = await conn.fetchrow(
                 "SELECT id, archived_at, queue_paused_reason, queue_settled_job_id "
                 "FROM agent_threads WHERE id = $1 AND deleted_at IS NULL FOR UPDATE",
@@ -1130,12 +930,8 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                 "ORDER BY turn_no DESC LIMIT 1 FOR UPDATE",
                 thread_id,
             )
-            if latest is None:  # Defensive: every thread is created with turn one.
-                return SettleOutcome()
-            # Nothing is live, so a message chosen to go into a turn was not
-            # taken by it: the turn's stream says where it took one, and the
-            # runner stores every event before it ends the turn. It goes back
-            # in line, to be sent as the next turn.
+            # Nothing is live, so a message chosen to go into a turn was not taken by it: the
+            # runner stores every event before it ends the turn. It goes back in line.
             await conn.execute(
                 """
                 UPDATE agent_pending_messages
@@ -1157,8 +953,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                 "WHERE thread_id = $1 ORDER BY position LIMIT 1 FOR UPDATE",
                 thread_id,
             )
-            # A held message stops the line where it stands: nothing behind it
-            # overtakes a message its owner is still rewriting.
+            # A held message stops the line where it stands.
             if head is None or head["state"] != PENDING_QUEUED:
                 return SettleOutcome()
             if prepared is None or (
@@ -1177,8 +972,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                 return SettleOutcome()
             client_request_id, fingerprint = await _key_for_turn(conn, head)
             try:
-                # A savepoint: a refused upload claim undoes the turn, and the
-                # message is held instead of being lost with it.
+                # A savepoint: a refused upload claim undoes the turn, and the message is held.
                 async with conn.transaction():
                     job = await insert_follow_up(
                         conn,
@@ -1267,12 +1061,8 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
     ) -> Any:
         """Lock a message the owner is changing, or say why it cannot be changed.
 
-        Answers the locked row. Raises ``PendingMessageNotFound`` when the thread
-        or the message is not there (a sent message is gone),
-        ``PendingMessageChanged`` when somebody changed it since the caller read
-        it, and ``PendingMessageHandedOver`` while it is being handed to a
-        running turn. The last two carry the message as it is now, so the caller
-        can show what won.
+        ``PendingMessageChanged`` and ``PendingMessageHandedOver`` carry the message as it is
+        now, so the caller can show what won.
         """
         thread = await _lock_owned_thread(conn, thread_id=thread_id, user_id=user_id)
         if thread is None:

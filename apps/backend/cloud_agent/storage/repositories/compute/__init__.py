@@ -1,11 +1,7 @@
-"""Postgres compute inventory and recoverable operations.
+"""Postgres compute inventory and recoverable operations, one mixin per aggregate.
 
-All provider/SSH calls belong to the application layer. Every external result
-may be fenced against its worker lease, and every destructive decision is
-rechecked in the same transaction as its irreversible commit point.
-
-The repository is one class composed of one mixin per aggregate, each in its
-own module; ``_common`` holds the pool and the steps they share.
+Every external result may be fenced against its worker lease, and every destructive decision
+is rechecked in the transaction of its irreversible commit point.
 """
 
 from __future__ import annotations

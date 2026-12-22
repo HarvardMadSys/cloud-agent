@@ -1,9 +1,8 @@
 """Consistent initial pages and indexed, commit-safe inventory delta reads.
 
-Only a snapshot's xmax and in-progress top-level XIDs are needed to find
-transactions that can become visible later. BIGSERIAL alone loses a delayed
-commit; using xmin alone repeatedly scans unrelated changes behind one slow
-transaction. Per-entity markers coalesce updates without a fleet-wide lock.
+A snapshot's xmax and in-progress XIDs find the transactions that can still become visible:
+a BIGSERIAL alone loses a delayed commit, and xmin alone rescans everything behind one slow
+transaction.
 """
 
 from __future__ import annotations
@@ -146,8 +145,7 @@ async def _changes(
     )
     if metadata["expired"]:
         return AdminSandboxInventoryPage(observed_at=metadata["observed_at"], reset_required=True)
-    # Keep the target fixed while paging. A change behind the current page is
-    # still newer than/in-progress in this target and is caught next round.
+    # Fixed while paging: a change behind the current page is caught next round.
     target = cursor.target_snapshot or metadata["snapshot"]
     changes = await conn.fetch(
         """WITH changed AS MATERIALIZED (
@@ -179,25 +177,29 @@ async def _changes(
     )
     hosts = await _hosts(conn, host_ids)
     present = {row.id for row in sandboxes}
-    continuation = cursor.model_copy(
-        update={
-            "target_snapshot": target,
-            "after_kind": selected[-1]["kind"] if selected else None,
-            "after_id": selected[-1]["entity_id"] if selected else None,
-        }
-    )
+    next_cursor = change_cursor = None
+    if len(changes) > limit:
+        next_cursor = encode_cursor(
+            cursor.model_copy(
+                update={
+                    "target_snapshot": target,
+                    "after_kind": selected[-1]["kind"],
+                    "after_id": selected[-1]["entity_id"],
+                }
+            )
+        )
+    else:
+        change_cursor = encode_cursor(
+            SandboxInventoryCursor(scope=cursor.scope, database_snapshot=target)
+        )
     return AdminSandboxInventoryPage(
         mode="delta",
         sandboxes=sandboxes,
         deleted_ids=[identity for identity in ids if identity not in present],
         hosts=hosts,
         observed_at=metadata["observed_at"],
-        next_cursor=encode_cursor(continuation) if len(changes) > limit else None,
-        change_cursor=encode_cursor(
-            SandboxInventoryCursor(scope=cursor.scope, database_snapshot=target)
-        )
-        if len(changes) <= limit
-        else None,
+        next_cursor=next_cursor,
+        change_cursor=change_cursor,
     )
 
 
@@ -213,10 +215,9 @@ async def _hosts(conn: Any, ids: list[str]) -> list[AdminSandboxHostObservation]
 
 
 async def _prune(conn: Any) -> None:
-    """Bound cleanup work; old cursors explicitly resync after marker retention."""
-    # Maintenance is separate from the immutable capture. READ COMMITTED plus
-    # SKIP LOCKED prevents two resyncs from failing on concurrent deletes, and
-    # avoids waiting on a live writer before rechecking a marker's retention age.
+    """Bound cleanup work; an old cursor resyncs once its markers are gone."""
+    # READ COMMITTED with SKIP LOCKED: two resyncs neither fail on each other's deletes nor
+    # wait on a live writer.
     async with conn.transaction(isolation="read_committed"):
         await conn.execute("SET LOCAL statement_timeout = '5s'")
         await conn.execute(

@@ -1,15 +1,4 @@
-"""Event rows, written inside the caller's transaction.
-
-Lifted verbatim from the single storage class this package replaced. Two
-capabilities write events -- an attempt reporting its progress, and a snapshot
-publish recording its outcome -- so the statement belongs to neither and lives
-here, taking the caller's connection as its first argument exactly as it did
-as a method.
-
-A runner's batch is stored in one statement (:func:`insert_events`), which
-numbers and answers each event as :func:`insert_event` would have one after
-another, and leaves each landed event's transcript mirror to its caller.
-"""
+"""Event rows, and what a landed event writes to the conversation, in the caller's transaction."""
 
 from __future__ import annotations
 
@@ -25,11 +14,10 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from typing import Any
 
-#: The payload is parsed once, and its usage projection is stored with it, so
-#: the reads that add a turn's usage up never open the payload again. The
-#: parameters are cast because an ``INSERT … SELECT`` does not type them from
-#: the target columns the way ``VALUES`` does. A ``client_seq`` the attempt
-#: already stored inserts nothing and returns no id.
+#: Stores the usage projection beside the payload, so usage reads never open the
+#: payload again. The parameters are cast because an ``INSERT … SELECT`` does not
+#: type them from the target columns. A ``client_seq`` the attempt already
+#: stored inserts nothing and returns no id.
 _INSERT_EVENT_SQL = f"""
     INSERT INTO agent_job_events
         (job_id, attempt_id, seq, event_type, payload, client_seq, usage_summary)
@@ -41,24 +29,14 @@ _INSERT_EVENT_SQL = f"""
     RETURNING id
 """
 
-#: Two or more events ``$3``/``$4``/``$5`` (types, payloads, numbers, in
-#: order, each number at most once) in one statement, each stored as the
-#: single insert above would store it in turn.
-#:
-#: * ``stored``: the numbers the attempt already holds, which answer with
-#:   their rows' ids and insert nothing. The array lookup keeps both columns
-#:   in the index condition whatever the planner estimates.
-#: * The rest are ranked in order after that filter, so each takes the next
-#:   ``seq`` past the attempt's newest, as one insert after another did.
-#:   ``ORDER BY`` draws their ids in that order too, as PostgreSQL does in
-#:   practice without promising it, so nothing relies on it: rows are matched
-#:   back to their events by ``seq``.
-#:
-#: The rows come back with ``seq``, those already stored with none. There is no
-#: conflict clause: the caller holds the attempt's row lock, which every writer
-#: of its events takes first, so ``stored`` is all there is, and a conflict
-#: would fail the batch (which the runner sends again whole) rather than leave
-#: an event without an id.
+#: Two or more events ``$3``/``$4``/``$5`` (types, payloads, numbers, in order,
+#: each number at most once) in one statement. ``stored`` are the numbers the
+#: attempt already holds, which insert nothing and come back without a ``seq``;
+#: the rest take the next ``seq`` past the attempt's newest, and are matched
+#: back to their events by it, since PostgreSQL does not promise the order ids
+#: are drawn in. There is no conflict clause: the caller holds the attempt's row
+#: lock, so ``stored`` is all there is, and a conflict fails the batch (which
+#: the runner sends again whole) rather than leave an event without an id.
 _INSERT_EVENTS_SQL = f"""
     WITH stored AS (
         SELECT id, client_seq FROM agent_job_events
@@ -98,40 +76,6 @@ def payload_json(payload: dict[str, Any] | None) -> str | None:
     return json.dumps(payload)
 
 
-async def insert_event(
-    conn: Any,
-    *,
-    job_id: str,
-    attempt_id: int,
-    event_type: str,
-    payload: dict[str, Any] | None,
-    client_seq: int | None = None,
-) -> int:
-    """Insert one event row inside the caller's transaction.
-
-    A ``client_seq`` the attempt has already stored is a retry of a
-    response that never arrived: answer with the stored row's id and do
-    not run the thread-message mirror again — it ran when the row landed.
-    The insert finds that out itself, so a first delivery costs one
-    statement and only a retry pays for reading the stored id.
-
-    The caller holds the attempt's row lock, as every writer of an attempt's
-    events must: :func:`insert_events` numbers a batch on it, with no conflict
-    clause to fall back on.
-    """
-    event_id, landed = await _insert_row(
-        conn,
-        job_id=job_id,
-        attempt_id=attempt_id,
-        event=(event_type, payload, client_seq),
-    )
-    if landed:
-        await mirror_landed_event(
-            conn, job_id=job_id, event_id=event_id, event_type=event_type, payload=payload
-        )
-    return event_id
-
-
 async def insert_events(
     conn: Any,
     *,
@@ -141,12 +85,11 @@ async def insert_events(
 ) -> list[tuple[int, bool]]:
     """Insert ``(event_type, payload, client_seq)`` rows in one statement, in order.
 
-    Returns each event's id and whether it landed now, in the order given.
-    Every event is numbered and answered as :func:`insert_event` would have
-    numbered and answered it, one after another: a number the attempt holds
-    answers with its row, and one the batch repeats lands with its first event,
-    the others answering with that row. The caller runs
-    :func:`mirror_landed_event` for each event that landed.
+    Returns each event's id and whether it landed now, in the order given: a
+    ``client_seq`` the attempt already holds answers with its row, and one the
+    batch repeats lands with its first event, the others answering with that
+    row. The caller holds the attempt's row lock, as every writer of its events
+    must, and runs :func:`mirror_landed_event` for each event that landed.
 
     One event takes the single insert, which costs less than the batch
     statement for one row; most uploads of a streaming answer carry one.
@@ -174,8 +117,7 @@ async def insert_events(
     held = {row["client_seq"]: int(row["id"]) for row in rows if row["seq"] is None}
     inserted = sorted((row for row in rows if row["seq"] is not None), key=itemgetter("seq"))
     if len(inserted) != len(sent) - len(held):
-        # Each number sent is either held or inserted, under the attempt's
-        # lock. Say so if that ever breaks, rather than run out of rows below.
+        # Cannot happen under the attempt's lock; say so rather than run out of rows below.
         raise RuntimeError(
             f"a batch of {len(sent)} events inserted {len(inserted)} rows"
             f" and found {len(held)} stored"
@@ -225,10 +167,10 @@ async def _insert_row(
 #: set with ``is_local``, so it ends with the transaction.
 OWNER_WAKE_AFTER_COMMIT = "cloud_agent.owner_wake_after_commit"
 
-#: Bumps the conversation of job ``$1`` as the plain statement does, having
-#: first named it in :data:`OWNER_WAKE_AFTER_COMMIT`. ``MATERIALIZED``: the
-#: setting is made before the update, and so before the update's triggers run.
-_BUMP_CONVERSATION_WAKE_AFTER_COMMIT_SQL = f"""
+#: Bumps the conversation of job ``$1``, having first named it in
+#: :data:`OWNER_WAKE_AFTER_COMMIT`. ``MATERIALIZED``: the setting is made before
+#: the update, and so before the update's triggers run.
+_BUMP_CONVERSATION_SQL = f"""
     WITH conversation AS MATERIALIZED (
         SELECT thread_id,
                set_config('{OWNER_WAKE_AFTER_COMMIT}', 'thread:' || thread_id, true)
@@ -245,10 +187,8 @@ _BUMP_CONVERSATION_WAKE_AFTER_COMMIT_SQL = f"""
 def mirrors_answer(event_type: str, payload: dict[str, Any] | None) -> bool:
     """Whether an event that lands becomes an assistant message in the transcript.
 
-    The main agent's answer does, when it has text. A child agent's reply
-    stays in the recorded trajectory: mirroring it into the assistant
-    transcript would expose it as the main answer in fallback reads and let
-    goal reporting consume the child's response.
+    The main agent's answer does, when it has text. A child agent's reply does
+    not: goal reporting and fallback reads would take it for the main answer.
     """
     text = (payload or {}).get("text")
     return (
@@ -266,42 +206,23 @@ async def mirror_landed_event(
     event_id: int,
     event_type: str,
     payload: dict[str, Any] | None,
-    owner_wake_after_commit: bool = False,
 ) -> None:
     """Copy an event that just landed into the conversation's transcript, if it belongs there.
 
     The main agent's answer becomes an assistant message, and a message the
-    owner sent into the turn moves from the queue to the transcript. A replayed
-    event never comes here: it was copied when its row landed.
+    owner sent into the turn moves from the queue to the transcript.
 
-    An answer moves its conversation's ``updated_at``, which tells the owner's
-    tabs. With ``owner_wake_after_commit`` the caller tells them itself, once
-    its transaction has committed, and the conversation's trigger sends nothing
-    from inside it: a transaction that notifies takes Postgres's notify lock at
-    commit.
+    An answer moves its conversation's ``updated_at``. The caller wakes the
+    owner's tabs for it once its transaction has committed, and the
+    conversation's trigger sends nothing from inside: a transaction that
+    notifies takes Postgres's notify lock at commit.
     """
     text = (payload or {}).get("text")
     if mirrors_answer(event_type, payload):
-        # ``truncated`` travels with the text because it is a fact about the
-        # text: the runtime clipped this message, so it is not the model's whole
-        # answer and the part that was cut off may be the part that matters. A
-        # reader that needs the *final* message — the goal report is one — has
-        # to be able to tell that from a message that simply ended.
-        #
         # The conversation is bumped first: the message row's foreign key locks
-        # its job, and the conversation comes before its jobs. Holding that job
-        # while waiting for the conversation deadlocked with a cancel.
-        await conn.execute(
-            _BUMP_CONVERSATION_WAKE_AFTER_COMMIT_SQL
-            if owner_wake_after_commit
-            else """
-                UPDATE agent_threads t
-                SET updated_at = NOW()
-                FROM agent_jobs j
-                WHERE j.id = $1 AND t.id = j.thread_id
-                """,
-            job_id,
-        )
+        # its job, and holding a job while waiting for its conversation
+        # deadlocks with a cancel.
+        await conn.execute(_BUMP_CONVERSATION_SQL, job_id)
         await conn.execute(
             """
                 INSERT INTO agent_thread_messages
@@ -325,11 +246,10 @@ async def _take_message_sent_into_turn(
 ) -> None:
     """Move a message the owner sent into this turn from the queue to the transcript.
 
-    The turn's host reports the point where the turn took the message; this is
-    where the queue lets go of it, whatever state it is in, because the model
-    has it now and sending it again would repeat it. The text is the queue's
-    own copy while it still has the message. The thread is locked before the
-    queue row, the order a settlement takes them in.
+    The queue lets go of it whatever state it is in: the model has it now, and
+    sending it again would repeat it. The text is the queue's own copy while it
+    still has the message. The thread is locked before the queue row, the order
+    a settlement takes them in.
     """
     thread_id = await conn.fetchval("SELECT thread_id FROM agent_jobs WHERE id = $1", job_id)
     if thread_id is None:

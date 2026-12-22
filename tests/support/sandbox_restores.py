@@ -65,7 +65,6 @@ async def enrol_host(store: Storage, host: str, capabilities: list[str]) -> None
         capabilities=capabilities,
         sandbox_image_digest=BASE,
         sandbox_archive_settings_applied_revision=1,
-        sandbox_archive_settings_revision_reported=True,
     )
 
 
@@ -129,8 +128,6 @@ async def settled_stopped_group(
         lease_generation=claim["lease_generation"],
         host="runner-a",
         sandbox_id=sandbox["sandbox_id"],
-        runtime_id="claude-code",
-        runtime_version=sandbox["runtime_version"],
         ttl_seconds=1800,
     )
     assert residency is not None

@@ -19,11 +19,7 @@ def _columns(run: str) -> str:
 
 
 def env_run_live(run: str = "") -> str:
-    """SQL: whether environment run ``run`` has a current lease and is not too old, in parentheses.
-
-    ``run`` is the alias its columns are qualified with; by default they are
-    not qualified.
-    """
+    """SQL: whether environment run ``run`` (an alias, or bare columns) is live, in parentheses."""
     c = _columns(run)
     return f"({c}lease_expires_at>NOW() AND {c}started_at>NOW()-{ENV_RUN_MAX_AGE})"
 

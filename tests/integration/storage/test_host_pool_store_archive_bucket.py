@@ -94,11 +94,7 @@ async def _checkpointed(db, store, sandbox_id: str) -> None:
 async def test_the_bucket_stays_once_a_live_sandbox_has_a_checkpoint(
     host_pool_db, host_pool_store, hosts
 ):
-    """Restores read the bucket in force now, and a checkpoint row names none.
-
-    So a change would leave the group to fail its restores and be lost. Other
-    edits still save, and a group that can no longer be restored holds nothing.
-    """
+    """Restores read the bucket in force now, and a checkpoint row names none."""
     assert await _save(hosts, 0) is not None
     await _checkpointed(host_pool_db, host_pool_store, "kept")
 
@@ -188,12 +184,7 @@ _DELETION_RECEIPT = {
 async def test_a_checkpoint_holds_the_bucket_until_its_groups_deletion_completes(
     host_pool_db, host_pool_store, hosts, deletion: str, held: bool
 ):
-    """A deletion that has not completed can still leave its group in service.
-
-    A ``pending`` or ``archived`` deletion that fails returns the group to
-    service, as a ``failed`` one has, and the group is restored from its
-    checkpoint like any other. Only a completed deletion lets the bucket go.
-    """
+    """A deletion that has not completed can still leave its group in service."""
     assert await _save(hosts, 0) is not None
     await _checkpointed(host_pool_db, host_pool_store, "kept")
     async with host_pool_db.acquire() as conn:

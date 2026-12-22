@@ -1,28 +1,4 @@
-"""Account parity review findings N1-N8 against real Postgres.
-
-Each case started as one of the independent reviewer's repro scripts
-(``repro_v2.py`` [A]-[C], ``repro_v2_env_cleanup.py`` [F]) and pins what the
-repair changed:
-
-- N1: an address accepted while email verification is off is not proven, so
-  neither the administrator address list nor the signup domain list trusts
-  it until a link sent to it is followed; every identity records how it was
-  verified.
-- N2: an account is not erased while a host still has to clean up one of
-  its environment runs (the host learns what to clean only from that row).
-- N3: a team the account owns alone goes with it; one other members use
-  stops the erasure until an administrator hands it to one of them, and a
-  team environment the account made stays with the team.
-- N4: a password reset tells the administrators of an application only when
-  the reset is what verified the identity.
-- N5: a sender that dies mid-batch leaves at most the message in flight
-  unrecorded, so a takeover resends nothing already handed over.
-- N6: signing a browser out everywhere locks the browser before its sessions,
-  the order a deletion takes.
-- N7: a deleted account is never counted in an audience.
-- N8: a message Tencent SES would refuse for its size is recorded with that
-  reason.
-"""
+"""Account parity review findings N1-N8 against real Postgres."""
 
 from __future__ import annotations
 
@@ -109,9 +85,6 @@ async def _verified_by(pool, account_id: str) -> dict[str, str | None]:
             account_id,
         )
     return {row["kind"]: row["verified_by"] for row in rows}
-
-
-# ── N1: proof of the mailbox ─────────────────────────────────────────────
 
 
 async def test_with_verification_off_a_listed_address_waits_for_proof_of_its_mailbox(
@@ -272,16 +245,7 @@ async def _keep_sign_in(pool, account_id: str, runtime: str, digest: str) -> Non
 async def test_reclaiming_an_address_drops_what_its_claimant_wrote_or_added(
     storage, pool, monkeypatch
 ):
-    """The holder's reset takes an unproven address back without the claimant's details.
-
-    Review R3: what the claimant wrote goes. Finding 3: so do the phone and the
-    provider link, either of which would sign the claimant in again to a now
-    proven address. Kept vendor sign-ins would start the holder's chats signed
-    in to the claimant's vendor accounts: each is forgotten as Forget does,
-    leaving the tombstone that stops a chat still holding the copy from keeping
-    it again. Another account's stay; once the address is proven, a reset takes
-    nothing, and the ways in the holder adds stay.
-    """
+    """The holder's reset takes an unproven address back without the claimant's details."""
     monkeypatch.setenv("AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION", "false")
     recorder = _Flows(storage)
     outcome = await recorder.flows.sign_up(
@@ -389,12 +353,7 @@ async def test_reclaiming_an_address_drops_what_its_claimant_wrote_or_added(
 
 
 async def test_signing_up_with_an_unproven_address_ends_the_links_that_would_prove_it(storage):
-    """Finding 3, with verification on: the first sign-up chose the password its link proves.
-
-    Whoever signs up with the address again is mailed a reset link, which sets
-    their own password; the verification link sent for the first sign-up no
-    longer works, so they cannot follow it for the account's other password.
-    """
+    """Finding 3, with verification on: the first sign-up chose the password its link proves."""
     recorder = _Flows(storage)
     flows = recorder.flows
     await flows.sign_up("wanted@lab.edu", PASSWORD)
@@ -406,7 +365,7 @@ async def test_signing_up_with_an_unproven_address_ends_the_links_that_would_pro
     assert [mail.kind for mail in recorder.mail] == ["verify_email", "account_exists"]
     with pytest.raises(InvalidToken):
         await flows.redeem_email_link(_link_token(first_link))
-    login = await storage.local_accounts.password_login("wanted@lab.edu")
+    login = await storage.local_accounts.find_login("email", "wanted@lab.edu")
     assert login is not None and not login.account.email_verified
     # The reset link the second sign-up was sent still opens the account.
     await flows.reset_password(_link_token(recorder.mail[-1]), "Holder1Pass")
@@ -446,9 +405,6 @@ async def test_the_store_refuses_withdrawing_what_the_admin_list_grants_back(sto
     monkeypatch.setenv("AGENT_LOCAL_ADMIN_EMAILS", "")
     withdrawn = await act(storage, lead, "revoke_admin")
     assert not withdrawn.account.is_admin
-
-
-# ── N2: hosts finish their cleanup first ─────────────────────────────────
 
 
 async def test_erasing_waits_until_the_host_has_cleaned_up_the_environment_runs(storage, pool):
@@ -513,9 +469,6 @@ async def test_deleting_an_account_forgets_its_phone_codes(storage, pool):
         assert not await conn.fetchval(
             "SELECT count(*) FROM agent_local_phone_codes WHERE account_key = $1", account_id
         )
-
-
-# ── N3: teams ────────────────────────────────────────────────────────────
 
 
 async def _team(pool, team_id: str, owner: str, *members: str) -> None:
@@ -712,9 +665,6 @@ async def test_the_audit_log_tells_an_account_closed_since_from_one_erased_since
     assert (drained["actor_deleted"], drained["actor_erased"]) == (True, True)
 
 
-# ── N4: one notice per application ───────────────────────────────────────
-
-
 @pytest.mark.parametrize("verification", ["true", "false"])
 async def test_a_password_reset_tells_the_administrators_only_when_it_verifies(
     storage, monkeypatch, verification
@@ -730,9 +680,6 @@ async def test_a_password_reset_tells_the_administrators_only_when_it_verifies(
     for attempt in range(2):
         await _reset(storage, recorder.flows, account_id, f"Another1Horse{attempt}")
     assert recorder.notices == [account_id]
-
-
-# ── N5: a crashed sender ─────────────────────────────────────────────────
 
 
 class _CrashingMailer:
@@ -852,9 +799,6 @@ async def test_a_message_tencent_ses_cannot_take_is_recorded_with_why(storage, m
     assert recipient["status"] == "failed" and "800 bytes" in recipient["error"]
 
 
-# ── N6: lock order when signing out everywhere ───────────────────────────
-
-
 async def test_signing_out_everywhere_locks_the_browser_before_any_session(storage, pool):
     account_id = await make_account(storage, "everywhere@example.edu")
     token = tokens.new_browser_token()
@@ -953,9 +897,6 @@ async def test_signing_out_everywhere_racing_a_deletion_never_deadlocks(storage)
             return_exceptions=True,
         )
         assert not any(isinstance(o, Exception) for o in outcomes), outcomes
-
-
-# ── N7: audiences ────────────────────────────────────────────────────────
 
 
 async def test_a_deleted_account_is_never_counted_in_an_audience(storage):

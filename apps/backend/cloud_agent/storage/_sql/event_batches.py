@@ -1,18 +1,7 @@
 """An attempt's events, appended in order inside the caller's transaction.
 
-What a single append and a runner's batch both run, a single event being a
-batch of one. One lock on the live attempt fences the whole batch, and one
-statement stores its rows (:func:`~cloud_agent.storage._sql.events.insert_events`),
-numbered and answered as one insert after another would have. Each event then
-has the side effects of its own append, in order: the terminal readiness its
-lifecycle phase sets, then the transcript mirror of a row that landed. Nothing
-here notifies anyone: the caller wakes the job's readers, and its owner's when
-a model call's usage arrived, once the transaction has committed
-(``cloud_agent.ports.change_wakes``).
-
-The rows go in ahead of the side effects. Nothing a side effect does reads
-them, and a row takes no lock another transaction could wait on: its foreign
-key names the attempt, already locked, and the row is new.
+Nothing here notifies anyone: the caller wakes the job's readers and its owner
+once the transaction has committed (``cloud_agent.ports.change_wakes``).
 """
 
 from __future__ import annotations
@@ -33,15 +22,13 @@ async def append_attempt_events(
     attempt_id: int,
     lease_generation: int,
     events: Sequence[tuple[str, dict[str, Any] | None, int | None]],
-    owner_wake_after_commit: bool = False,
 ) -> list[int] | None:
     """Append ``(event_type, payload, event_seq)`` events in order, fenced by the live lease.
 
     Returns their ids in the order given, or ``None`` when the attempt no
     longer holds its lease, and then writes nothing. A number the attempt
-    already stored answers with that row's id, its side effects run again as a
-    replayed single append's do. With ``owner_wake_after_commit`` the caller
-    wakes the owner of a conversation an answer moved, after its commit
+    already stored answers with that row's id, and its phase is set again. The
+    caller wakes the owner of a conversation an answer moved, after its commit
     (:func:`~cloud_agent.storage._sql.events.mirror_landed_event`).
     """
     job_id = await lock_live_attempt(conn, attempt_id, lease_generation)
@@ -58,7 +45,6 @@ async def append_attempt_events(
                 event_id=event_id,
                 event_type=event_type,
                 payload=payload,
-                owner_wake_after_commit=owner_wake_after_commit,
             )
     return event_ids
 

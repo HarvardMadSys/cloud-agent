@@ -349,12 +349,7 @@ async def confirm_again(db, repo, claimed, *, step):
 async def test_extension_unconfirmed_when_the_lease_ended_does_not_keep_the_server(
     host_pool_db, host_pool_store, hosts
 ):
-    """The renewal timed out and the lease ran out while it was being confirmed.
-
-    The check that found the machine gone stopped the extension blocked, with
-    the flag of the call it had been confirming. Retrying it only finds the
-    machine gone again, and a machine its provider ended offers no release.
-    """
+    """The renewal timed out and the lease ran out while it was being confirmed."""
     repo = host_pool_store.compute_resources
     allocation_id, _, _ = await resource(host_pool_store, hosts, name="expired")
     extend = await operation(repo, allocation_id, kind="extend")
@@ -387,12 +382,7 @@ async def test_extension_unconfirmed_when_the_lease_ended_does_not_keep_the_serv
 async def test_acquisition_its_release_cancelled_does_not_keep_the_server(
     host_pool_db, host_pool_store
 ):
-    """The release cancels an acquisition stopped for attention, keeping its result.
-
-    It had been waiting for CloudLab to make the experiment ready, and stopped
-    once the experiment could no longer be seen. The administrator released
-    the server after its lease ran out, and the experiment was confirmed gone.
-    """
+    """The release cancels an acquisition stopped for attention, keeping its result."""
     repo = host_pool_store.compute_resources
     allocation_id, acquisition = await pending_allocation(host_pool_store)
     claimed = await repo.claim_operation(worker_id="worker")
@@ -542,15 +532,7 @@ async def test_a_retirement_takes_over_a_waiting_acquisition_with_nothing_in_fli
 async def test_operation_keeping_a_server_stays_listed_behind_newer_inspections(
     host_pool_db, host_pool_store, state
 ):
-    """The Servers page reaches an operation only through this listing.
-
-    Each live server is inspected every two minutes by default, so a few of
-    them put 200 newer operations ahead of an acquisition within hours. One
-    whose outcome is unknown then left the page, and with it the adopt and
-    retry controls that alone settle it, while it still refused removal. So
-    did one that failed or blocked past its first step, which only a retry or
-    "Nothing was created" settles.
-    """
+    """The Servers page reaches an operation only through this listing."""
     repo = host_pool_store.compute_resources
     _, _, settled = await resource(host_pool_store, name="busy")
     allocation_id, acquisition = await pending_allocation(host_pool_store)
@@ -787,11 +769,7 @@ async def lost_acquisition_with_open_registration(store, token_hash):
 async def test_a_registration_in_flight_keeps_an_acquisition_from_closing_as_never_created(
     host_pool_db, host_pool_store
 ):
-    """A node's first boot registers under its registration row alone.
-
-    The statement waits for that registration to commit, then sees the
-    machine it proves, instead of reading past it and closing the request.
-    """
+    """A node's first boot registers under its registration row alone."""
     repo = host_pool_store.compute_resources
     allocation_id, operation = await lost_acquisition_with_open_registration(
         host_pool_store, "in-flight"

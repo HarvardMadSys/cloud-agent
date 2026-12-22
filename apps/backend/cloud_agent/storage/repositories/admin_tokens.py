@@ -1,15 +1,8 @@
 """Postgres implementation of the named admin tokens port.
 
-A token is stored by the keyed hash of its secret, never the secret, with the
-fingerprint of the key that hash was made with. Creating and revoking one
-write their audit rows in the same transaction as the change, through
-:func:`cloud_agent.storage._sql.admin_audit.insert_audit_row`, so the change
-and its record commit together. These are security actions: unlike most
-writers, they fail when their row cannot be written
-(:class:`~cloud_agent.ports.admin_tokens.AdminTokenAuditFailed`), and the
-change rolls back. A use of the shared ``ADMIN_TOKEN`` is recorded at most
-once per client per window: the check and the write hold a
-transaction-scoped advisory lock on that client.
+A token is stored by the keyed hash of its secret, never the secret. Creating or revoking
+one fails, and rolls back, when its audit row cannot be written
+(:class:`~cloud_agent.ports.admin_tokens.AdminTokenAuditFailed`).
 """
 
 from __future__ import annotations
@@ -31,8 +24,7 @@ if TYPE_CHECKING:
 
     from cloud_agent.ports.admin_tokens import SharedUseRecord
 
-#: Every column a reader is given, with the owner's name as the Audit log gives
-#: one (``storage._sql.admin_audit.NAMES_SQL``) and the database's clock.
+#: Every column a reader is given, with the owner's name and the database's clock.
 _SELECT = """
 SELECT t.id, t.name, t.purpose, t.scope, t.owner_account_id, t.key_fingerprint,
        t.created_at, t.created_by, t.expires_at, t.revoked_at, t.revoked_by,
@@ -75,8 +67,7 @@ WHERE id = $1
   AND (last_used_at IS NULL OR last_used_at < $3 OR last_used_ip IS DISTINCT FROM $2)
 """
 
-#: A row for the same client inside the window already records the use: the
-#: same address and, where the address is no one client's own, the same
+#: The same address inside the window and, where the address is no one client's own, the same
 #: User-Agent hash.
 _RECENT_SHARED_USE_SQL = """
 SELECT EXISTS (
@@ -87,8 +78,7 @@ SELECT EXISTS (
 )
 """
 
-#: The lock one client's check and write hold, so two control planes never
-#: both write its row.
+#: One client's check and write, serialized across control planes.
 _SHARED_USE_LOCK_SQL = """
 SELECT pg_advisory_xact_lock(
     hashtextextended('admin-token-use:' || $1::text || ' ' || coalesce($2::text, ''), 0)
@@ -151,7 +141,6 @@ class PostgresAdminTokenRepository(AdminTokenRepository):
                 },
             )
             if recorded is None:
-                # Raised inside the transaction: the token goes with its row.
                 raise AdminTokenAuditFailed("agent.admin_token.create")
         return dict(row)
 
@@ -182,7 +171,6 @@ class PostgresAdminTokenRepository(AdminTokenRepository):
                     details={"token_id": token_id, "name": row["name"]},
                 )
                 if recorded is None:
-                    # Raised inside the transaction: the revocation goes with its row.
                     raise AdminTokenAuditFailed("agent.admin_token.revoke")
         return dict(row)
 

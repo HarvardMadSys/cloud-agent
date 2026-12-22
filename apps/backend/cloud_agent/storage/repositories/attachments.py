@@ -20,18 +20,14 @@ from cloud_agent.storage._sql.fences import leased_attempt_sql
 if TYPE_CHECKING:
     import asyncpg
 
-#: Columns that describe an upload without carrying its bytes. Reads that only
-#: need the manifest must never pull `content` — a listing of fifty files would
-#: otherwise move 20 MB to answer a question about names and sizes.
+#: Everything but ``content``: a listing of fifty files must not move 20 MB.
 _META = (
     "id, user_id, job_id, thread_id, path, content_type, "
     "octet_length(content) AS size_bytes, created_at"
 )
 
-# A LEFT JOIN below retains one authorization sentinel for a live attempt
-# whose conversation has no uploads (or does not contain the requested id).
-# Keeping the fence and the bytes in one statement prevents a stale worker
-# from racing a separate authorization lookup and reading a later snapshot.
+# With a LEFT JOIN to the uploads, a live attempt always yields a row, so authorization and
+# bytes come from one statement and a stale worker cannot race between two.
 _WORKER_FENCE = """
     FROM agent_jobs j
     JOIN agent_attempts a ON a.id = j.current_attempt_id AND a.job_id = j.id
@@ -76,11 +72,8 @@ class PostgresAttachmentRepository(AttachmentRepository):
             )
         async with self._pool.acquire() as conn, conn.transaction():
             await self._lock_uploads(conn, user_id)
-            # The staging quota counts what is staged, not what is attached: a
-            # claimed upload belongs to a turn that already exists and is
-            # bounded by that turn's own selection check. What the owner keeps
-            # altogether is bounded too, because attached bytes stay until the
-            # conversation is deleted — every row starts here, under this lock.
+            # The staging quota counts what is staged; what the owner keeps altogether is
+            # bounded too, because attached bytes stay until the conversation is deleted.
             stored = await conn.fetchrow(
                 "SELECT count(*) FILTER (WHERE job_id IS NULL) AS files, "
                 "COALESCE(sum(octet_length(content)) FILTER (WHERE job_id IS NULL), 0) "

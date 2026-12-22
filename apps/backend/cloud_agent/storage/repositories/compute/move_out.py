@@ -14,15 +14,16 @@ from cloud_agent.storage._sql.move_out import (
     move_out_blocker,
 )
 from cloud_agent.storage._sql.sandbox_transitions import (
-    LOSE_RECLAIMED_GROUP_MEMBERS_SQL,
+    LOSE_GROUP_MEMBERS_SQL,
     LOSE_RECLAIMED_GROUP_SQL,
 )
-from cloud_agent.storage.repositories.compute._common import ComputeRepositoryBase
+from cloud_agent.storage.repositories.compute._common import (
+    ComputeRepositoryBase,
+    _allocation_hosts,
+)
 
-#: A group whose only Docker copy went with a machine its provider reclaimed:
-#: still bound to that machine's Host, not handed over through a checkpoint,
-#: and with no turn, claim or Fork in flight. ``g`` is the group and ``h`` its
-#: Host; ``$2`` is how long the Host must have been silent.
+#: A group ``g`` whose only copy went with the reclaimed machine of its Host ``h``, silent for
+#: ``$2`` seconds: not handed over, and with no turn, claim or Fork in flight.
 _RECLAIMED_GROUP_SQL = f"""(
     {UNMOVED_GROUP_SQL}
     AND (h.last_heartbeat_at IS NULL
@@ -118,15 +119,7 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
     @override
     async def move_out_report(self, *, allocation_id: str) -> dict[str, Any]:
         async with self._pool.acquire() as conn:
-            hosts = [
-                row["host"]
-                for row in await conn.fetch(
-                    """SELECT h.host FROM agent_compute_nodes n
-                       JOIN agent_runner_hosts h ON h.compute_node_id=n.id
-                       WHERE n.allocation_id=$1 ORDER BY h.host""",
-                    allocation_id,
-                )
-            ]
+            hosts = await _allocation_hosts(conn, allocation_id)
             moving = bool(
                 await conn.fetchval(
                     "SELECT 1 FROM agent_host_admission_holds "
@@ -178,8 +171,7 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
     async def _lose_reclaimed_group(
         self, *, sandbox_id: str, allocation_id: str, quiet_seconds: int
     ) -> bool:
-        # Conversations, then memberships, then the group: the order every
-        # writer of these rows keeps.
+        # Conversations, memberships, then the group: the lock order.
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute(
                 "SELECT t.id FROM agent_threads t "
@@ -211,7 +203,7 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 sandbox_id,
             )
             await conn.execute(
-                LOSE_RECLAIMED_GROUP_MEMBERS_SQL,
+                LOSE_GROUP_MEMBERS_SQL,
                 sandbox_id,
             )
             await conn.execute(

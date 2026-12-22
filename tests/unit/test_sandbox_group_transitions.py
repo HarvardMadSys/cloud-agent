@@ -79,14 +79,6 @@ STATE_SITES = (
     # cold and restoring groups, and for a stop the database requested.
     _site(
         "_sql/sandbox_observations.py",
-        "record_running_container",
-        "state",
-        _m({S, R, STOPPING, STOPPED, LOST}, {R}),
-    ),
-    # The same write over a chunk of a beat's running groups, each decided on
-    # its locked rows as the single observation decides it.
-    _site(
-        "_sql/sandbox_observations.py",
         "RECORD_RUNNING_CONTAINERS_SQL",
         "state",
         _m({S, R, STOPPING, STOPPED, LOST}, {R}),
@@ -101,10 +93,9 @@ STATE_SITES = (
     ),
     # A stale running row the host proved stopped is repaired to stopped.
     _site(TRANSITIONS, "REQUEST_ADMIN_DELETION_SQL", "state", _m({R}, {STOPPED})),
-    # ``_locked_admin_deletion`` requires a stopped group.
-    _site(TRANSITIONS, "COMPLETE_ADMIN_SANDBOX_DELETION_GROUP_SQL", "state", _m({STOPPED}, {LOST})),
-    # The reclaimed-host recovery reads no state, only the deletion request.
-    _site(TRANSITIONS, "COMPLETE_ADMIN_SANDBOX_DISCARD_GROUP_SQL", "state", _m(ANY, {LOST})),
+    # An archived deletion requires a stopped group; the reclaimed-host discard
+    # reads no state, only the deletion request.
+    _site(TRANSITIONS, "COMPLETE_ADMIN_DELETION_SQL", "state", _m(ANY, {LOST})),
     # Admin, deleted-chat and move-out stops each require ``running``.
     _site(TRANSITIONS, "REQUEST_GROUP_STOP_SQL", "state", _m({R}, {STOPPING})),
     # A confirmed container start, fenced by generation and attempt, not state.
@@ -154,15 +145,9 @@ DELETION_SITES = (
     ),
     _site(
         TRANSITIONS,
-        "COMPLETE_ADMIN_SANDBOX_DELETION_GROUP_SQL",
+        "COMPLETE_ADMIN_DELETION_SQL",
         "deletion_state",
-        _m({ARCHIVED}, {DELETED}),
-    ),
-    _site(
-        TRANSITIONS,
-        "COMPLETE_ADMIN_SANDBOX_DISCARD_GROUP_SQL",
-        "deletion_state",
-        _m({PENDING}, {DELETED}),
+        _m({ARCHIVED, PENDING}, {DELETED}),
     ),
     # A retry or a stopped retry keeps the state; anything else fails it.
     _site(

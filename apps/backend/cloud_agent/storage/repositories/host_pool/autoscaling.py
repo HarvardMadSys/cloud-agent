@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import deque
 from typing import TYPE_CHECKING, override
 
 from cloud_agent.domain.execution_profiles import KATA_RUNTIME
@@ -33,124 +32,26 @@ if TYPE_CHECKING:
     from typing import Any
 
 
-#: A waiting turn's execution profile.
-_JobDemand = str
+#: A host's sandbox runtime, as it reported it, and its free slots.
+_HostCapacity = tuple[str | None, int]
 
 
-#: A host's sandbox runtime, as it reported it.
-_HostShape = str | None
-
-
-_HostCapacity = tuple[_HostShape, int]
-
-
-def _job_matches_host(execution_profile: _JobDemand, sandbox_runtime: _HostShape) -> bool:
+def _job_matches_host(execution_profile: str, sandbox_runtime: str | None) -> bool:
     """Mirror the execution-profile half of a new-group claim."""
     return execution_profile == "trusted-v1" or (
         execution_profile == "untrusted-kata-v1" and sandbox_runtime == KATA_RUNTIME
     )
 
 
-#: Edges by start node. Each is ``[end, capacity left, index of its reverse edge]``.
-_FlowGraph = list[list[list[int]]]
+def _maximum_compatible_jobs(jobs: Sequence[str], hosts: Sequence[_HostCapacity]) -> int:
+    """How many of ``jobs`` the hosts' free slots hold at once.
 
-
-#: The node every waiting turn flows from. The sink is the graph's last node.
-_SOURCE = 0
-
-
-def _matching_graph(
-    job_counts: dict[_JobDemand, int], host_counts: dict[_HostShape, int]
-) -> _FlowGraph:
-    """Link the source to each kind of job, on to the host shapes it fits, and those to the sink."""
-    job_types = list(job_counts)
-    host_types = list(host_counts)
-    job_offset = _SOURCE + 1
-    host_offset = job_offset + len(job_types)
-    sink = host_offset + len(host_types)
-    graph: _FlowGraph = [[] for _ in range(sink + 1)]
-
-    def add_edge(start: int, end: int, capacity: int) -> None:
-        graph[start].append([end, capacity, len(graph[end])])
-        graph[end].append([start, 0, len(graph[start]) - 1])
-
-    for index, job in enumerate(job_types):
-        count = job_counts[job]
-        add_edge(_SOURCE, job_offset + index, count)
-        for host_index, host in enumerate(host_types):
-            if _job_matches_host(job, host):
-                add_edge(job_offset + index, host_offset + host_index, count)
-    for index, host in enumerate(host_types):
-        add_edge(host_offset + index, sink, host_counts[host])
-    return graph
-
-
-def _levels_from_source(graph: _FlowGraph) -> list[int]:
-    """Each node's distance from the source over edges with capacity left, -1 if unreachable."""
-    level = [-1] * len(graph)
-    level[_SOURCE] = 0
-    pending = deque([_SOURCE])
-    while pending:
-        node = pending.popleft()
-        for target, capacity, _reverse in graph[node]:
-            if capacity > 0 and level[target] < 0:
-                level[target] = level[node] + 1
-                pending.append(target)
-    return level
-
-
-def _push_along_levels(graph: _FlowGraph, level: list[int], available: int) -> int:
-    """Push flow from the source to the sink, one level at a time, until no path is left."""
-    sink = len(graph) - 1
-    next_edge = [0] * len(graph)
-
-    def send(node: int, available: int) -> int:
-        if node == sink:
-            return available
-        while next_edge[node] < len(graph[node]):
-            edge = graph[node][next_edge[node]]
-            target, capacity, reverse = edge
-            if capacity > 0 and level[target] == level[node] + 1:
-                pushed = send(target, min(available, capacity))
-                if pushed:
-                    edge[1] -= pushed
-                    graph[target][reverse][1] += pushed
-                    return pushed
-            next_edge[node] += 1
-        return 0
-
-    total = 0
-    while pushed := send(_SOURCE, available):
-        total += pushed
-    return total
-
-
-def _maximum_compatible_jobs(jobs: Sequence[_JobDemand], hosts: Sequence[_HostCapacity]) -> int:
-    """Return the exact maximum cardinality of the job/host-capacity matching.
-
-    Equal jobs and equal host shapes are aggregated before a small Dinic flow.
-    That keeps the graph bounded by compatibility shapes rather than queue
-    depth, while retaining the same answer as expanding every free slot into a
-    separate host vertex. In particular it handles the constrained/generic
-    trap where a greedy pass can waste the only flexible slot.
+    Kata turns take the Kata slots first; trusted turns fit whatever is left on any host.
     """
-    job_counts: dict[_JobDemand, int] = {}
-    for job in jobs:
-        job_counts[job] = job_counts.get(job, 0) + 1
-    host_counts: dict[_HostShape, int] = {}
-    for shape, capacity in hosts:
-        if capacity > 0:
-            host_counts[shape] = host_counts.get(shape, 0) + capacity
-    if not job_counts or not host_counts:
-        return 0
-
-    graph = _matching_graph(job_counts, host_counts)
-    total = 0
-    while True:
-        level = _levels_from_source(graph)
-        if level[-1] < 0:
-            return total
-        total += _push_along_levels(graph, level, sum(job_counts.values()))
+    kata_slots = sum(max(0, free) for runtime, free in hosts if runtime == KATA_RUNTIME)
+    slots = sum(max(0, free) for _runtime, free in hosts)
+    kata = min(sum(job == "untrusted-kata-v1" for job in jobs), kata_slots)
+    return kata + min(sum(job == "trusted-v1" for job in jobs), slots - kata)
 
 
 #: The runnable queued turns, of these owners, of chats that already have a
@@ -209,22 +110,14 @@ async def _within_running_turns_cap(
 ) -> list[Any]:
     """Those of the waiting ``turns`` that their owner's cap on running turns lets start.
 
-    An owner's free places go to their waiting turns oldest first, as a claim
-    hands them out. A turn whose chat already has a sandbox takes its place
-    too, although no new Host is for it, but only when a free slot waits for it
-    on one of ``ready_hosts``, the Hosts this observation counts as capacity.
-    Turns in claim backoff come after all of those. ``default`` is the
-    deployment's cap, which an account's own replaces; with neither, every one
-    of ``turns`` is kept. The follow-ups of an owner without a limit use up
-    free slots too, as they would when claimed.
+    An owner's free places go to their waiting turns oldest first, as a claim hands them out,
+    turns in claim backoff last. A turn whose chat already has a sandbox takes its place too,
+    but only when one of ``ready_hosts`` has a free slot for it. ``default`` is the
+    deployment's cap, which an account's own replaces; with neither, every turn is kept.
 
-    ``ready_hosts`` passed every condition of a claim of a new group, which are
-    those of a claim of a retained turn and more, so this errs one way: a Host
-    that takes only retained turns (new groups held off it, another Host
-    pinned, the deployment before this one) still starts some that took no
-    place here. Then an owner has, until such a claim, as many turns too many
-    in the demand, and at worst a server is added that they do not need. The
-    other error would leave a new chat waiting for a server nobody adds.
+    ``ready_hosts`` passed every condition of a claim of a new group, more than a retained
+    turn needs, so this errs toward adding a server nobody needs, never toward leaving a new
+    chat waiting for one nobody adds.
     """
     if not (default or exceptions) or not turns:
         return list(turns)
@@ -310,7 +203,7 @@ class AutoscalingMixin(HostPoolBase, HostPoolRepository):
             hosts: list[dict[str, Any]] = []
             #: The Hosts a claim could put a new group on now, with their free slots.
             ready_hosts: dict[str, _HostCapacity] = {}
-            templates: list[tuple[str, _HostShape]] = []
+            templates: list[tuple[str, str | None]] = []
             free_slots = 0
             active_tests = {
                 row["host"]: int(row["count"])
@@ -370,11 +263,7 @@ class AutoscalingMixin(HostPoolBase, HostPoolRepository):
                 allows_new_groups, _ = await host_compute_admission(conn, host["host"])
                 if not allows_new_groups:
                     continue
-                shape = (
-                    host.get("sandbox_runtime")
-                    if isinstance(host.get("sandbox_runtime"), str)
-                    else None
-                )
+                shape = host["sandbox_runtime"]
                 if raw["autoscaler_owned"]:
                     templates.append((str(host["host"]), shape))
                 total = host.get("slots_total")
@@ -405,9 +294,7 @@ class AutoscalingMixin(HostPoolBase, HostPoolRepository):
                     "SELECT execution_profile, TRUE AS claimable FROM agent_environment_runs WHERE state='queued'",
                 )
             )
-            jobs: list[_JobDemand] = [
-                str(row["execution_profile"]) for row in job_rows if row["claimable"]
-            ]
+            jobs = [str(row["execution_profile"]) for row in job_rows if row["claimable"]]
             matchable_jobs = jobs
             if templates:
                 matchable_jobs = [

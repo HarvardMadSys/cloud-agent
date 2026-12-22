@@ -1,11 +1,9 @@
 """Phone codes, sign-in events, the signup domain allowlist and first-run setup.
 
-Phone codes follow HybridInference ``storage/phone_auth.py``: one open code per
-(number, purpose, account), reserved inactive before the message is sent and
-activated only once the provider accepted it, consumed once, and every check
-counted against the code's attempts in the same transaction as the check. The
-number and the code are stored only as keyed hashes; the send and verify
-quotas are counted in ``agent_local_auth_rate_limits`` by the caller.
+One open phone code per (number, purpose, account): reserved inactive before the message is
+sent, activated once the provider accepted it, consumed once, and every check counted
+against its attempts in the check's own transaction. Numbers and codes are stored only as
+keyed hashes.
 """
 
 from __future__ import annotations
@@ -21,8 +19,7 @@ from cloud_agent.storage._sql.local_accounts import read_account, write_audit
 if TYPE_CHECKING:
     import asyncpg
 
-#: The purposes a code may be spent on that belong to a signed-in account,
-#: which must still be active when the code is sent and when it is spent.
+#: Purposes only a signed-in account may spend a code on, which must still be active then.
 ACCOUNT_PURPOSES = frozenset(
     {
         "bind",
@@ -52,8 +49,6 @@ class PolicyMixin(LocalAccountRepository):
 
     _pool: asyncpg.Pool
 
-    # ── Phone codes ──────────────────────────────────────────────────────
-
     @override
     async def reserve_phone_code(
         self,
@@ -69,8 +64,7 @@ class PolicyMixin(LocalAccountRepository):
         async with self._pool.acquire() as conn, conn.transaction():
             if not await _owner_eligible(conn, account_id, purpose):
                 return None
-            # One number's sends serialize, whatever the purpose, so two
-            # concurrent requests cannot both pass the cooldown.
+            # One number's sends serialize, so two requests cannot both pass the cooldown.
             await conn.execute(
                 f"SELECT pg_advisory_xact_lock({LOCK_KEY_SQL})",
                 "cloud-agent:phone-code:" + phone_hash.hex(),
@@ -164,8 +158,6 @@ class PolicyMixin(LocalAccountRepository):
             )
             return valid
 
-    # ── Audit and recipients ─────────────────────────────────────────────
-
     @override
     async def record_account_audit(
         self,
@@ -196,8 +188,6 @@ class PolicyMixin(LocalAccountRepository):
                 "WHERE a.is_admin AND a.status = 'active' ORDER BY a.created_at"
             )
         return [row["value"] for row in rows]
-
-    # ── Sign-in events ───────────────────────────────────────────────────
 
     @override
     async def record_login_event(
@@ -256,8 +246,6 @@ class PolicyMixin(LocalAccountRepository):
                     "DELETE FROM agent_local_login_events WHERE account_id = $1", account_id
                 )
         return int(status.split()[-1])
-
-    # ── Signup domain allowlist ──────────────────────────────────────────
 
     @override
     async def list_signup_domains(self) -> list[SignupDomain]:
@@ -329,8 +317,6 @@ class PolicyMixin(LocalAccountRepository):
             )
         return bool(row["empty"]), bool(row["allowed"])
 
-    # ── First-run setup ──────────────────────────────────────────────────
-
     @override
     async def setup_code(self, candidate: str) -> str | None:
         async with self._pool.acquire() as conn, conn.transaction():
@@ -346,8 +332,7 @@ class PolicyMixin(LocalAccountRepository):
             if row is not None and (row["setup_code"] is None or not has_admin):
                 return row["setup_code"]
             if has_admin:
-                # An administrator made some other way (the command line, the
-                # deployment's token) closes setup as well.
+                # An administrator made some other way closes setup as well.
                 await conn.execute(
                     "INSERT INTO agent_local_setup (completed_at) VALUES (NOW()) "
                     "ON CONFLICT (singleton) DO UPDATE SET setup_code = NULL, completed_at = NOW()"
@@ -429,6 +414,3 @@ class PolicyMixin(LocalAccountRepository):
                 details={"to": {"status": "active", "admission": "approved", "is_admin": True}},
             )
             return await read_account(conn, account_id)
-
-
-__all__ = ["ACCOUNT_PURPOSES", "PolicyMixin"]

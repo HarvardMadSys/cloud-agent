@@ -242,10 +242,6 @@ class _FakeControl:
         """Return one run."""
         return self.runs.get(run_id)
 
-    async def list_runs(self, *, deployment: str, limit: int = 20) -> list[dict[str, Any]]:
-        """Return the deployment's runs."""
-        return list(self.runs.values())[:limit]
-
 
 def _service(fake: _FakeControl) -> control.ProfilingControlService:
     """The service under test, over the fake capability."""

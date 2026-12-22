@@ -5,8 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.environments.environments import EnvironmentEncryptionError
-from cloud_agent.storage.repositories.environments._common import _cipher
+from cloud_agent.environments.environments import EnvironmentCipher, EnvironmentEncryptionError
 
 if TYPE_CHECKING:
     from cloud_agent_shared.environment import EnvironmentVariable
@@ -28,7 +27,7 @@ def setup_fingerprint(setup_script: str | None, variables: list[EnvironmentVaria
         separators=(",", ":"),
         ensure_ascii=False,
     ).encode("utf-8")
-    return _cipher().mac(material)
+    return EnvironmentCipher().mac(material)
 
 
 def runtime_only(variables: list[EnvironmentVariable]) -> list[EnvironmentVariable]:

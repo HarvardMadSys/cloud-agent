@@ -601,12 +601,7 @@ async def test_expired_reservation_releases_capacity_but_fences_returning_host(
 async def test_the_reaper_fails_a_run_at_the_instant_its_lease_ends(
     job_store, job_pool, monkeypatch
 ):
-    """At the instant its lease ends a run holds no slot, and the reaper fails it.
-
-    One transaction keeps NOW() at that instant. A reaper that failed only the
-    leases that ended before it left the run running there, though it no longer
-    held a slot.
-    """
+    """At the instant its lease ends a run holds no slot, and the reaper fails it."""
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
     env = await _save(job_store)
     run = await job_store.environments.create_environment_run(

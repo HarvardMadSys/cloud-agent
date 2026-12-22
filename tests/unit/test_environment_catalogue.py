@@ -85,7 +85,7 @@ async def test_catalogue_and_fingerprints_have_constant_query_counts(monkeypatch
     for module in (common_module, catalogue_module):
         monkeypatch.setattr(
             module,
-            "_cipher",
+            "EnvironmentCipher",
             lambda: type("Cipher", (), {"decrypt": staticmethod(lambda value: value)})(),
         )
     monkeypatch.setattr(
@@ -123,7 +123,7 @@ async def test_globals_are_decoded_once_and_never_join_team_setup(monkeypatch):
     for module in (common_module, catalogue_module):
         monkeypatch.setattr(
             module,
-            "_cipher",
+            "EnvironmentCipher",
             lambda: type("Cipher", (), {"decrypt": staticmethod(lambda value: value)})(),
         )
     monkeypatch.setattr(
@@ -151,7 +151,7 @@ async def test_unreadable_globals_fail_closed_without_poisoning_team_fingerprint
     for module in (common_module, catalogue_module):
         monkeypatch.setattr(
             module,
-            "_cipher",
+            "EnvironmentCipher",
             lambda: type("Cipher", (), {"decrypt": staticmethod(decrypt)})(),
         )
     monkeypatch.setattr(

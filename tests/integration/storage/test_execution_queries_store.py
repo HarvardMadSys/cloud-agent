@@ -1,23 +1,4 @@
-"""Execution reads, against a real database.
-
-The unit tier drives these through fakes, so it pins what the *code* does with
-rows it is handed. What only Postgres can settle:
-
-- **The scoping is in the query.** `list_thread_events_after` and
-  `thread_stats` answer ``None`` for a job that is not the caller's --
-  the same answer they give for a job that does not exist, which is what stops
-  the difference between the two from being observable.
-- **The aggregate reads are scoped too.** `thread_stats` joins the thread
-  through the same owner check as the event read, so a stranger's summary is
-  as unavailable as their transcript. It refreshes only stale attempt rollups.
-- **Payloads survive the round trip.** `list_thread_events_after` keeps them,
-  because reconstructing what an earlier turn did needs the tool inputs, and
-  JSONB comes back as text from a bare fetch -- the read decodes it.
-
-Setup goes through the store: a job and its claim are ConversationCommands' and
-AttemptCommands' to create, and neither has moved. The assertions go through
-this repository.
-"""
+"""Execution reads, against a real database."""
 
 from __future__ import annotations
 
@@ -79,9 +60,6 @@ async def _running_job(store: Storage, **overrides):
             payload={"text": text, "seq": seq},
         )
     return job, claim
-
-
-# ── Thread and job event reads ────────────────────────────────────────
 
 
 async def test_a_stream_page_is_current_and_scoped_to_the_owner(
@@ -148,11 +126,7 @@ async def test_the_thread_read_answers_nothing_for_a_stranger(
 async def test_the_thread_read_returns_decoded_payloads_in_order(
     store: Storage, queries: PostgresExecutionQueries
 ) -> None:
-    """A payload is JSONB, and reconstructing a turn needs it decoded.
-
-    ``after_id`` is the caller's cursor into a long thread, and the per-job
-    read beside it returns the same turn.
-    """
+    """A payload is JSONB, and reconstructing a turn needs it decoded."""
     job, _ = await _running_job(store)
 
     events = await queries.list_thread_events_after(job_id=job["id"], user_id=_OWNER)
@@ -174,13 +148,7 @@ async def test_the_thread_read_returns_decoded_payloads_in_order(
 async def test_the_thread_read_pages_identically_when_other_threads_interleave(
     db, store: Storage, queries: PostgresExecutionQueries
 ) -> None:
-    """Every page is the same rows in the same order as one unpaged read.
-
-    A stranger's thread is created between this thread's turns, so its events
-    interleave in the id range, and the thread's own events span turns
-    (jobs) -- exactly the shape the page-ids-first statement must not distort
-    (issue #810).
-    """
+    """Every page is the same rows in the same order as one unpaged read."""
     parent, parent_claim = await _running_job(store)
     stranger_job, stranger_claim = await _running_job(store)
     assert stranger_claim is not None and stranger_job["id"] == stranger_claim["id"]
@@ -265,15 +233,7 @@ async def test_the_thread_read_pages_identically_when_other_threads_interleave(
 async def test_any_cursor_pages_the_thread_like_one_ordered_read(
     db, store: Storage, queries: PostgresExecutionQueries
 ) -> None:
-    """Every page is its slice of the whole thread read in id order.
-
-    The page's ids are picked per turn, under a cap taken from the cursor's
-    turn onwards, and then merged. So the turns here write in shuffled id
-    order, earlier turns after later ones, with a stranger's events between
-    theirs. One turn has no events, and the others are longer and shorter
-    than the pages. Cursors land on the thread's ids, beside them, on the
-    stranger's and past both ends.
-    """
+    """Every page is its slice of the whole thread read in id order."""
     rng = random.Random(1225)
     root = await _create_job(store, user_id=_OWNER)
     stranger = await _create_job(store, user_id=_OTHER)
@@ -351,9 +311,6 @@ async def test_any_cursor_pages_the_thread_like_one_ordered_read(
     assert walked == everything
 
 
-# ── Aggregates ────────────────────────────────────────────────────────
-
-
 async def test_the_stats_inputs_answer_nothing_for_a_stranger(
     store: Storage, queries: PostgresExecutionQueries
 ) -> None:
@@ -419,12 +376,7 @@ async def test_the_stats_read_persists_and_reuses_attempt_rollups(
 
 
 async def test_hundred_thousand_event_stats_reads_use_bounded_pages(db, store: Storage) -> None:
-    """Cold and stale reductions stay bounded while preserving a fixed target.
-
-    A stale read resumes from the state the last reduction stored and reads only
-    the events after it; one without a usable state starts at the first event,
-    in the same bounded pages.
-    """
+    """Cold and stale reductions stay bounded while preserving a fixed target."""
     job = await _create_job(store, user_id=_OWNER)
     claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None

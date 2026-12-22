@@ -22,9 +22,25 @@ from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.compute._common import (
     ComputeRepositoryBase,
     _json,
+    _lock_dispatch,
     _optional_row,
     _row,
 )
+
+#: How long a worker's lease on an operation lasts, in seconds.
+_LEASE_SECONDS = 120.0
+
+
+async def _lock_operation(conn: Any, operation_id: str) -> Any:
+    """Lock one operation against its removal, its claim and its worker."""
+    await lock_compute_entry(conn, exclusive=True)
+    await _lock_dispatch(conn)
+    row = await conn.fetchrow(
+        "SELECT * FROM agent_compute_operations WHERE id=$1 FOR UPDATE", operation_id
+    )
+    if row is None:
+        raise StorageConflict(ConflictCode.OPERATION_NOT_FOUND)
+    return row
 
 
 class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
@@ -131,15 +147,9 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             ]
 
     @override
-    async def claim_operation(
-        self, *, worker_id: str, lease_seconds: float = 120
-    ) -> dict[str, Any] | None:
+    async def claim_operation(self, *, worker_id: str) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn, conn.transaction():
-            # Serialize the short dispatcher decision. Provider calls are outside
-            # this transaction; a blocked retirement relinquishes its lease.
-            await conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended('compute-dispatch',0))"
-            )
+            await _lock_dispatch(conn)
             row = await conn.fetchrow("""SELECT o.* FROM agent_compute_operations o
                 LEFT JOIN agent_compute_allocations a ON a.id=o.allocation_id
                 WHERE ((o.state IN ('pending','waiting') AND o.next_attempt_at<=clock_timestamp())
@@ -163,13 +173,13 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 WHERE id=$1 RETURNING *""",
                     row["id"],
                     worker_id,
-                    lease_seconds,
+                    _LEASE_SECONDS,
                 )
             )
 
     @override
     async def renew_operation_lease(
-        self, *, operation_id: str, generation: int, worker_id: str, lease_seconds: float = 120
+        self, *, operation_id: str, generation: int, worker_id: str
     ) -> bool:
         async with self._pool.acquire() as conn, conn.transaction():
             try:
@@ -185,7 +195,7 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     operation_id,
                     generation,
                     worker_id,
-                    lease_seconds,
+                    _LEASE_SECONDS,
                 )
             )
 
@@ -281,13 +291,7 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
 
     async def _lock_for_cancellation(self, conn: Any, operation_id: str) -> tuple[Any, Any]:
         """Lock the operation and its allocation, refusing work in flight or a committed release."""
-        await lock_compute_entry(conn, exclusive=True)
-        await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended('compute-dispatch',0))")
-        row = await conn.fetchrow(
-            "SELECT * FROM agent_compute_operations WHERE id=$1 FOR UPDATE", operation_id
-        )
-        if row is None:
-            raise StorageConflict(ConflictCode.OPERATION_NOT_FOUND)
+        row = await _lock_operation(conn, operation_id)
         if row["state"] == "running":
             raise StorageConflict(ConflictCode.OPERATION_IN_FLIGHT)
         allocation = await conn.fetchrow(
@@ -419,8 +423,7 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         if row["state"] not in ("pending", "waiting", "blocked"):
             raise StorageConflict(ConflictCode.OPERATION_NOT_CANCELLABLE)
         if result.get("source_stopping") or result.get("source_stopped") or result.get("rebound"):
-            # The old node is stopped or the name has moved: only the worker's
-            # own rollback can bring the Host back.
+            # Only the worker's own rollback can bring the Host back.
             raise StorageConflict(ConflictCode.ROTATION_SWITCHING)
         candidate = (result.get("candidate") or {}).get("id")
         if candidate and await conn.fetchval(
@@ -467,15 +470,7 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
     @override
     async def resolve_acquisition(self, *, operation_id: str, external_id: str) -> dict[str, Any]:
         async with self._pool.acquire() as conn, conn.transaction():
-            await lock_compute_entry(conn, exclusive=True)
-            await conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended('compute-dispatch',0))"
-            )
-            operation = await conn.fetchrow(
-                "SELECT * FROM agent_compute_operations WHERE id=$1 FOR UPDATE", operation_id
-            )
-            if operation is None:
-                raise StorageConflict(ConflictCode.OPERATION_NOT_FOUND)
+            operation = await _lock_operation(conn, operation_id)
             if operation["kind"] != "acquire" or operation["state"] != "unknown":
                 raise StorageConflict(ConflictCode.OPERATION_NOT_RESOLVABLE)
             if (load_json(operation["result"]) or {}).get("resource_ref"):
@@ -515,15 +510,7 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
     @override
     async def confirm_acquisition_absent(self, *, operation_id: str) -> dict[str, Any]:
         async with self._pool.acquire() as conn, conn.transaction():
-            await lock_compute_entry(conn, exclusive=True)
-            await conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended('compute-dispatch',0))"
-            )
-            operation = await conn.fetchrow(
-                "SELECT * FROM agent_compute_operations WHERE id=$1 FOR UPDATE", operation_id
-            )
-            if operation is None:
-                raise StorageConflict(ConflictCode.OPERATION_NOT_FOUND)
+            operation = await _lock_operation(conn, operation_id)
             await conn.execute(
                 "SELECT 1 FROM agent_compute_allocations WHERE id=$1 FOR UPDATE",
                 operation["allocation_id"],
@@ -532,10 +519,8 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             if not acquisition_absence_confirmable(_row(operation), allocation):
                 raise StorageConflict(ConflictCode.ABSENCE_NOT_CONFIRMABLE)
             assert allocation is not None
-            # A node's first boot registers under its registration row alone,
-            # without the compute fence. Taking the open rows waits for one
-            # still in flight, which the check below then sees, and leaves a
-            # node that boots later no token to register with.
+            # A node's first boot registers without the compute fence. Taking the open rows
+            # waits for one in flight, and leaves a later one no token to register with.
             await conn.execute(
                 "DELETE FROM agent_compute_node_registrations "
                 "WHERE allocation_id=$1 AND registered_at IS NULL",
@@ -570,15 +555,7 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
     @override
     async def retry_operation(self, operation_id: str) -> dict[str, Any]:
         async with self._pool.acquire() as conn, conn.transaction():
-            await lock_compute_entry(conn, exclusive=True)
-            await conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended('compute-dispatch',0))"
-            )
-            row = await conn.fetchrow(
-                "SELECT * FROM agent_compute_operations WHERE id=$1 FOR UPDATE", operation_id
-            )
-            if row is None:
-                raise StorageConflict(ConflictCode.OPERATION_NOT_FOUND)
+            row = await _lock_operation(conn, operation_id)
             if row["state"] not in ("failed", "blocked", "unknown"):
                 raise StorageConflict(ConflictCode.OPERATION_NOT_RETRYABLE)
             if row["allocation_id"] is not None and row["kind"] not in {
@@ -610,8 +587,6 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     }
                     if autoscaling_operation_is_terminal(_row(row), allocation_view):
                         raise StorageConflict(ConflictCode.OPERATION_NOT_RETRYABLE)
-            # Unknown retains the exact step and parameters. Worker must query
-            # recover_acquire/release/extend rather than repeat the side effect.
             return _row(
                 await conn.fetchrow(
                     """UPDATE agent_compute_operations

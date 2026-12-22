@@ -1,9 +1,8 @@
 """Compute admission fences shared by claim, Fork, binding, and retirement.
 
-Lock order is policy, shared/exclusive topology fence, then domain rows. Shared
-readers remain concurrent; rare binding/retirement changes take the exclusive
-fence. A global fence deliberately avoids racing a Host's allocation lookup
-against rebinding and does not hold any lock over a provider or SSH call.
+Lock order is policy, shared/exclusive topology fence, then domain rows. The
+fence is global so that a Host's allocation lookup cannot race its rebinding;
+none is held over a provider or SSH call.
 """
 
 from __future__ import annotations

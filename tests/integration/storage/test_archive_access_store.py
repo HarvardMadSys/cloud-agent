@@ -1,12 +1,4 @@
-"""Real Postgres checks for what a host may reach in the archive bucket.
-
-Each answer is read from the live rows when a host asks for a signed request,
-so these follow a group, a restore, a snapshot build and a snapshot deletion
-through the changes that end a host's entitlement: another host claiming the
-group, the restoring attempt's lease running out, the restore finishing, a
-build's lease running out or the build being cancelled, a deletion lease
-passing to another host.
-"""
+"""Real Postgres checks for what a host may reach in the archive bucket."""
 
 from __future__ import annotations
 
@@ -173,12 +165,7 @@ async def test_a_checkpoint_is_read_only_by_its_restoring_host_under_a_live_leas
 async def test_the_sql_checkpoint_key_is_the_one_the_hosts_builder_makes(
     job_pool, job_store: Storage
 ):
-    """The key the SQL rebuilds from ``g.id`` matches ``checkpoint_object_key``, non-ASCII too.
-
-    A sandbox id is any text of 1 to 256 characters (the reservation's
-    schema and a ``TEXT`` column), and both sides hash its UTF-8 bytes: a
-    mismatch would refuse every restore of such a group.
-    """
+    """The key the SQL rebuilds from ``g.id`` matches ``checkpoint_object_key``, non-ASCII too."""
     sandbox_id = "asbx_rëstore_沙盒_🧪"
     job, group = await covered(job_pool, job_store, sandbox_id)
     assert group["sandbox_id"] == sandbox_id

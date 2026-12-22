@@ -1,9 +1,4 @@
-"""Postgres implementation of the Source-control authorization port.
-
-Lifted verbatim from the single storage class this package replaced. The
-statements, their bound parameters and their transaction ownership are what
-they were; only the class holding them changed.
-"""
+"""Postgres implementation of the Source-control authorization port."""
 
 from __future__ import annotations
 
@@ -41,10 +36,6 @@ class PostgresSourceControlRepository(SourceControlRepository):
         async with self._pool.acquire() as conn:
             yield conn
 
-    @classmethod
-    async def _finish_lock_cleanup(cls, conn: asyncpg.Connection, lock_key: str) -> None:
-        await finish_lock_cleanup(conn, lock_key)
-
     @asynccontextmanager
     async def _serialize_account(
         self, *, provider: str, user_id: str
@@ -58,7 +49,7 @@ class PostgresSourceControlRepository(SourceControlRepository):
                 )
                 yield PostgresSourceControlRepository(self._pool, _bound_connection=conn)
             finally:
-                await self._finish_lock_cleanup(conn, lock_key)
+                await finish_lock_cleanup(conn, lock_key)
 
     @asynccontextmanager
     async def _try_serialize_account(
@@ -77,9 +68,8 @@ class PostgresSourceControlRepository(SourceControlRepository):
                     return
             finally:
                 if not known_free:
-                    await self._finish_lock_cleanup(conn, lock_key)
-        # Held elsewhere. The connection is back in the pool before the caller
-        # hears so, so a caller that waits for the holder waits without one.
+                    await finish_lock_cleanup(conn, lock_key)
+        # The connection is back in the pool first, so a caller waiting for the holder holds none.
         yield None
 
     @override
@@ -151,20 +141,15 @@ class PostgresSourceControlRepository(SourceControlRepository):
         refresh_token_ciphertext: str | None = None,
         refresh_expires_at: Any = None,
     ) -> None:
-        # One transaction, because the two are one answer: GitHub said who this
-        # is and what they can reach *now*. Grants were only ever added, so an
-        # installation the user had lost — removed from the organization, the
-        # App uninstalled — stayed granted until someone disconnected it by
-        # hand. Replacing them is what makes a reconnect mean what GitHub says
-        # today, including when the user reconnects as another GitHub account.
-        grants_by_id: dict[int, str | None] = {}
-        for item in installations:
-            grants_by_id[int(item["installation_id"])] = item.get("account_login")
+        # One transaction: GitHub said who this is and what they can reach now, so a reconnect
+        # drops the grants of an installation the user has lost.
+        grants_by_id = {
+            int(item["installation_id"]): item.get("account_login") for item in installations
+        }
         installation_ids = list(grants_by_id)
         account_logins = list(grants_by_id.values())
         async with self._acquire() as conn, conn.transaction():
-            # A new token pair replaces the old outright, and any refresh in
-            # flight for the old one loses its lease: the generation moves.
+            # The generation moves, so a refresh in flight for the old pair loses its lease.
             await conn.execute(
                 """
                 INSERT INTO agent_github_accounts
@@ -229,9 +214,7 @@ class PostgresSourceControlRepository(SourceControlRepository):
     async def claim_github_token_refresh(
         self, *, user_id: str, lease_seconds: int, margin_seconds: int
     ) -> dict[str, Any] | None:
-        # Only a token that still needs it, and only while nobody else holds a
-        # live lease: a caller that lost the race reads the row again and finds
-        # either the new token or one still valid for a few more minutes.
+        # A caller that lost the race reads the row again: the new token, or one still valid.
         async with self._acquire() as conn, conn.transaction():
             locked = await conn.fetchval(
                 "SELECT 1 FROM agent_github_accounts WHERE user_id = $1 FOR UPDATE", user_id
@@ -298,8 +281,7 @@ class PostgresSourceControlRepository(SourceControlRepository):
 
     @override
     async def clear_github_tokens(self, *, user_id: str, access_token_ciphertext: str) -> bool:
-        # Matched on the ciphertext that failed: a reconnect or a refresh that
-        # landed in between wrote a different one, which must survive this.
+        # Matched on the ciphertext that failed: a newer one must survive this.
         async with self._acquire() as conn, conn.transaction():
             cleared = await conn.fetchval(
                 """
@@ -429,8 +411,7 @@ class PostgresSourceControlRepository(SourceControlRepository):
         refresh_token_ciphertext: str,
         expires_at: Any,
     ) -> int:
-        # Reconnecting replaces the account, and a refresh in flight for the
-        # previous one loses its lease: the generation moves.
+        # The generation moves, so a refresh in flight for the previous account loses its lease.
         async with self._acquire() as conn, conn.transaction():
             connection_id = await conn.fetchval(
                 """

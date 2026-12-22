@@ -13,10 +13,9 @@ def terminal_proof_stands(current: Any, observation: dict[str, Any]) -> bool:
     """Whether an allocation's recorded terminal state outranks a new observation.
 
     A provider that ended an immutable identity cannot bring it back, so any
-    later read of it, pending, ready, unknown or terminal again, is stale and
-    leaves the first proof, its source and its time as they are. Absence
-    without an identity is only the local record that nothing was created: an
-    observation that names a resource is new evidence and is saved.
+    later read of it is stale. Absence without an identity is only the local
+    record that nothing was created: an observation that names a resource is
+    new evidence.
     """
     return current["observed_state"] in TERMINAL_STATES and (
         current["external_id"] is not None or observation.get("external_id") is None
@@ -26,12 +25,9 @@ def terminal_proof_stands(current: Any, observation: dict[str, Any]) -> bool:
 async def resume_blocked_retirement(conn: Any, allocation_id: str) -> None:
     """Queue again a release that stopped for attention once its machine is gone.
 
-    A release blocked by what the Host still held waits for an
-    administrator, but the provider ending the machine settles it: the
-    next run finds the resource terminal and commits the release
-    (``ComputeRetirement.settle_terminal_retirement``). Without this the operation stayed
-    blocked, and the allocation unreleased, after the machine was gone.
-    A pool member's terminal release settles through its reservation.
+    The next run finds the resource terminal and commits the release
+    (``ComputeRetirement.settle_terminal_retirement``). A pool member's
+    terminal release settles through its reservation.
     """
     await conn.execute(
         """UPDATE agent_compute_operations o
@@ -48,10 +44,8 @@ async def resume_blocked_retirement(conn: Any, allocation_id: str) -> None:
 async def release_terminated_groups(conn: Any, allocation_id: str) -> None:
     """The provider ended this machine: hand each covered stopped group elsewhere.
 
-    Its Hosts keep their rows, credentials and any deployment fence for
-    the administrator's removal. Only the groups move: a group can never
-    start again on a machine that is gone, and the claim of a ``cold``
-    group refuses the Host that still names its container.
+    Its Hosts keep their rows, credentials and any deployment fence for the
+    administrator's removal.
     """
     hosts = [
         row["host"]

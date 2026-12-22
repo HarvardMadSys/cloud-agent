@@ -1,10 +1,7 @@
 """Transactional owner-scoped environment history and execution snapshots.
 
-The repository is composed of one mixin per concern: reading the catalogue,
-editing environments, bindings and the environment runs they start. Four
-methods stay in the class itself, with the two functions beside it:
-``retire_changed_snapshots`` and ``bind_environment`` name the class, and
-publishing a version and binding an environment call them.
+``retire_changed_snapshots`` and ``bind_environment`` name the class, so the methods that call
+them stay here instead of in a mixin.
 """
 
 from __future__ import annotations
@@ -32,7 +29,6 @@ from cloud_agent.storage.repositories.environments.installations import (
     lock_environment_snapshots,
     lock_team_environment_snapshots,
     optional_setup_fingerprint,
-    runtime_only,
     setup_fingerprint,
 )
 from cloud_agent.storage.repositories.environments.runs import RunsMixin
@@ -51,23 +47,13 @@ async def retire_changed_snapshots(
 ) -> None:
     """Retire the owner's ready snapshots of an installation they have since changed.
 
-    A snapshot holds what its installation wrote, which can include a
-    setup-time Secret (an ``.npmrc``, say). Once the owner changes the
-    install script or a setup-time value, a global one included, new tasks
-    are bound to another fingerprint and never start from it, yet it stayed
-    stored until it expired. It is superseded instead: no longer handed out,
-    and deleted after the grace a snapshot replaced by a newer build gets.
-    Only the current configuration says what is current, and a fingerprint
-    needs the deployment's key, so this runs in the transaction that
-    publishes a configuration and in the one that records a build.
-    Maintenance also runs it for each owner in turn, for a snapshot that went
-    stale with neither to notice.
+    A snapshot can hold a setup-time Secret, so a stale one is superseded, and deleted after a
+    grace, instead of staying stored until it expires. Runs in the transaction that publishes a
+    configuration and in the one that records a build, and from maintenance.
 
-    A snapshot built for a task that replaced the install script is checked
-    against that script with the current values. ``environment_ids`` limits
-    the check to those environments; ``None`` checks all of the owner's, as
-    a change to their global variables needs. Without the key nothing is
-    retired: without it nothing is matched or built either.
+    A snapshot built with a replaced install script is checked against that script.
+    ``environment_ids`` ``None`` checks all of the owner's, as a change to their globals needs.
+    Without the deployment's key nothing is retired, matched or built.
     """
     await lock_environment_snapshots(conn, user_id)
     snapshots = await conn.fetch(
@@ -117,17 +103,13 @@ class PostgresEnvironmentRepository(
     """Serialize configuration changes and bindings per owner over one pool."""
 
     def __init__(self, pool: asyncpg.Pool, wakes: ChangeWakes) -> None:
-        """Reuse the assembled persistence pool.
-
-        ``wakes`` is told of each test this queues once it has committed.
-        """
+        """Reuse the pool; ``wakes`` is told of each queued test once it has committed."""
         self._pool = pool
         self._wakes = wakes
         self._next_gc = 0.0
         self._redactors: OrderedDict[tuple[str, str, str], tuple[float, SecretRedactor]] = (
             OrderedDict()
         )
-        # Versions are immutable, so a pair's fingerprint never changes.
         self._fingerprints: OrderedDict[tuple[str, str | None], str] = OrderedDict()
 
     @staticmethod
@@ -136,9 +118,7 @@ class PostgresEnvironmentRepository(
     ) -> dict[str, tuple[str, builtins.list[EnvironmentVariable]]]:
         """What a task bound now would install with: each active environment's setup and values.
 
-        The values are the global and environment variables merged, as a
-        binding merges them; an environment whose configuration no longer
-        merges binds no task and is left out. A team environment installs with
+        One whose configuration no longer merges is left out. A team environment installs with
         the team's values alone (:func:`runtime_only`), whoever ``user_id`` is.
         """
         rows = await conn.fetch(
@@ -151,11 +131,7 @@ class PostgresEnvironmentRepository(
         )
         if not rows:
             return {}
-        global_id = await conn.fetchval(
-            "SELECT v.id FROM agent_environments e JOIN agent_environment_versions v "
-            "ON v.environment_id=e.id AND v.revision=e.revision WHERE e.user_id=$1 AND e.repo IS NULL",
-            user_id,
-        )
+        global_id = await PostgresEnvironmentRepository._global_version_id(conn, user_id)
         decode = PostgresEnvironmentRepository._environment_decode
         stored = PostgresEnvironmentRepository._environment_stored_variables
         global_values = decode(await stored(conn, global_id))
@@ -206,9 +182,8 @@ class PostgresEnvironmentRepository(
             row["id"],
             revision,
         )
-        # This revision may install something other than its snapshots hold;
-        # global variables feed every environment of their owner, and a team
-        # environment's snapshots are every member's.
+        # Globals feed every environment of their owner, and a team environment's snapshots
+        # are every member's.
         if row.get("team_id"):
             for owner in await lock_team_environment_snapshots(conn, row["id"]):
                 await retire_changed_snapshots(conn, owner, [row["id"]])
@@ -267,7 +242,6 @@ class PostgresEnvironmentRepository(
                 )
         except asyncpg.UniqueViolationError:
             raise EnvironmentBusy("An environment test is already queued or running") from None
-        # Committed: the idle hosts that would claim it hear of it now.
         await self._wakes.committed(environment_runs=(row["id"],))
         return self._environment_run_view(row)
 
@@ -310,8 +284,7 @@ async def bind_environment(
             try:
                 await ops._environment_row(conn, user_id, environment_id)
             except EnvironmentNotFound:
-                # A team default from a team the account has since left:
-                # it can no longer select it, as if the team had archived it.
+                # A team default from a team the account has since left.
                 await conn.execute(
                     "UPDATE agent_repository_environment_defaults "
                     "SET environment_id=NULL,revision=revision+1 WHERE user_id=$1 AND repo=$2",
@@ -338,16 +311,11 @@ async def bind_environment(
         else None
     )
     team_id = env["team_id"] if env else None
-    personal = ops._environment_decode(
-        await ops._environment_stored_variables(
-            conn, global_version["id"] if global_version else None
-        )
-    )
-    merged = merge_variables(
-        runtime_only(personal) if team_id else personal,
-        ops._environment_decode(
-            await ops._environment_stored_variables(conn, version["id"] if version else None)
-        ),
+    merged = await ops._environment_merged(
+        conn,
+        global_version["id"] if global_version else None,
+        version["id"] if version else None,
+        team=team_id is not None,
     )
     has_override = bool(selection.get("has_setup_override", False))
     setup = (

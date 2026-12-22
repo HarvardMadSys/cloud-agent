@@ -1,10 +1,4 @@
-"""Deleting a ``cold`` sandbox, which only its checkpoint holds, without its gone host.
-
-A cold group's chats wait for any restore-capable host to claim their next
-turn, so a deletion races a restore claim for the group's row. These run both
-on real Postgres, interleaved: whichever commits first wins, and the other
-changes nothing.
-"""
+"""Deleting a ``cold`` sandbox, which only its checkpoint holds, without its gone host."""
 
 from __future__ import annotations
 
@@ -165,11 +159,7 @@ async def _assert_deleted(pool, store: Storage, follow_up: dict[str, Any]) -> No
 async def test_a_cold_sandbox_of_a_removed_host_is_deleted_at_once(
     job_pool, job_store: Storage, forgotten: bool
 ):
-    """Its host was removed from the pool, or forgotten as well: nothing can be asked.
-
-    Should the removed host come back, the container it kept is superseded: a
-    deleted group keeps nothing on any host, so the old host may remove it.
-    """
+    """Its host was removed from the pool, or forgotten as well: nothing can be asked."""
     follow_up = await _cold(job_pool, job_store)
     if forgotten:
         assert await job_store.host_pool.forget_runner_host(host="runner-a") == "deleted"
@@ -240,11 +230,7 @@ async def _silence(pool, host: str, seconds: float) -> None:
 
 
 async def test_a_cold_sandbox_waits_while_its_host_may_still_report(job_pool, job_store: Storage):
-    """A host still in the pool is gone only once it has been silent long enough.
-
-    A failed restore leaves the group naming the host that tried it, with no
-    container: the deletion names none either.
-    """
+    """A host still in the pool is gone only once it has been silent long enough."""
     follow_up = await _cold(job_pool, job_store)
     await _failed_restore(job_pool, job_store, follow_up)
 
@@ -273,13 +259,7 @@ async def test_any_other_deletion_still_names_its_container(job_pool, job_store:
 async def test_a_restore_claim_holding_a_queued_turn_wins_over_a_cold_deletion(
     job_pool, job_store: Storage
 ):
-    """The deletion takes the group first, but the claim already holds the turn.
-
-    A claim locks the queued turn it hands out and then waits for the group.
-    Waiting for that turn while holding the group would close a cycle, so the
-    deletion takes the turns without waiting, finds one held, and gives way.
-    The claim then restores the group as if no deletion had been asked for.
-    """
+    """The deletion takes the group first, but the claim already holds the turn."""
     follow_up = await _cold(job_pool, job_store)
     reviewed = await _group(job_pool)
     delete = claim = None
@@ -343,12 +323,7 @@ async def test_a_cold_deletion_waiting_behind_a_restore_claim_finds_it_restoring
 async def test_a_restore_claim_during_a_cold_deletion_takes_nothing(
     job_pool, job_store: Storage, monkeypatch
 ):
-    """A claim that comes while the deletion holds the turns skips them.
-
-    The deletion is held after it took the group's turns, before it commits.
-    The claim finds no turn it can lock, hands nothing out, and changes
-    nothing; once the deletion commits there is nothing left to restore.
-    """
+    """A claim that comes while the deletion holds the turns skips them."""
     follow_up = await _cold(job_pool, job_store)
     reviewed = await _group(job_pool)
     held, release = asyncio.Event(), asyncio.Event()
