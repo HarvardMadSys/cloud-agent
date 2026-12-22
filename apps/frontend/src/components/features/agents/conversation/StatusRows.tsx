@@ -32,7 +32,8 @@ const FIRST_RUN_CAPTIONS: Partial<Record<string, TranslationKey>> = {
   workspace_created: 'firstRun.workspaceCreated',
 };
 
-const ROW = 'flex items-center gap-2.5 text-[13px] text-secondary';
+/** A line laid out as a step's row is (`steps/StepRow.tsx`), its mark in the same column. */
+const ROW = 'flex min-h-9 items-center gap-2.5 py-1 text-[14px] leading-5 text-secondary';
 
 /**
  * A tick for a milestone, a cross for one that needs attention, a turning ring for one under way,
@@ -43,11 +44,11 @@ function StatusMark({ mark }: { mark: 'done' | 'attention' | 'working' | 'note' 
   // first drawn with is simply there.
   const replaced = useChanged(mark);
   return (
-    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-500 dark:bg-white/5 dark:text-gray-400">
+    <span className="flex w-4 shrink-0 justify-center text-gray-500 dark:text-gray-400">
       <svg
         key={mark}
         aria-hidden="true"
-        className={`h-3 w-3 ${
+        className={`h-4 w-4 ${
           mark === 'working'
             ? 'animate-spin motion-reduce:animate-none'
             : replaced
@@ -75,6 +76,18 @@ function StatusMark({ mark }: { mark: 'done' | 'attention' | 'working' | 'note' 
   );
 }
 
+/** The reading anchors a row holds beside its own, laid over it in a `relative` box. */
+export function OverlaidAnchors({ anchors }: { anchors: readonly string[] }) {
+  return anchors.map((anchor) => (
+    <span
+      key={anchor}
+      data-block-key={anchor}
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0"
+    />
+  ));
+}
+
 /** First-run captions under a row, kept inside the row's anchor. */
 function Captioned({
   blockKey,
@@ -86,10 +99,10 @@ function Captioned({
   children: ReactNode;
 }) {
   return (
-    <div data-block-key={blockKey} className="relative pb-2">
+    <div data-block-key={blockKey} className={`relative ${captions.length ? 'pb-2' : ''}`}>
       {children}
       {captions.map((caption) => (
-        <p key={caption} className="ml-[26px] mt-0.5 text-xs leading-relaxed text-secondary">
+        <p key={caption} className="ml-[26px] text-xs leading-relaxed text-secondary">
           {caption}
         </p>
       ))}
@@ -101,47 +114,32 @@ export function LifecycleRow({
   text,
   blockKey,
   firstRun = false,
-  diagnostic = false,
-  diagnosticReasons,
-  detailed = false,
 }: {
   text: string;
   blockKey?: string;
   firstRun?: boolean;
-  /** Bookkeeping shown as it was recorded (the Detailed view lists these). */
-  diagnostic?: boolean;
-  /** Diagnostic reasons recorded with this row's error, such as `[ede_diagnostic]`. */
-  diagnosticReasons?: string;
-  detailed?: boolean;
 }) {
   const t = useT();
   const { text: label, milestone } = lifecyclePhaseLabel(text);
 
-  if (detailed && diagnosticReasons) {
-    return (
-      <div data-block-key={blockKey}>
-        <LifecycleRow text={text} firstRun={firstRun} diagnostic={diagnostic} />
-        <LifecycleRow text={diagnosticReasons} diagnostic />
-      </div>
-    );
-  }
-
-  // A phase this build does not recognise is a diagnostic, not an achievement.
-  if (!milestone || diagnostic) {
+  // A phase this build does not recognise is a note, not an achievement.
+  if (!milestone) {
     return (
       <div
         data-block-key={blockKey}
         className="flex items-center gap-2.5 py-1 text-xs text-secondary"
       >
-        <span className="h-1 w-1 shrink-0 rounded-full bg-gray-300 dark:bg-gray-600" />
-        <span className="font-mono [overflow-wrap:anywhere]">{diagnostic ? text : label}</span>
+        <span className="flex w-4 shrink-0 justify-center">
+          <span className="h-1 w-1 rounded-full bg-gray-300 dark:bg-gray-600" />
+        </span>
+        <span className="font-mono [overflow-wrap:anywhere]">{label}</span>
       </div>
     );
   }
 
   const caption = firstRun ? FIRST_RUN_CAPTIONS[text.trim().toLowerCase()] : undefined;
   const row = (
-    <div data-block-key={caption ? undefined : blockKey} className={`${ROW} py-2`}>
+    <div data-block-key={caption ? undefined : blockKey} className={ROW}>
       <StatusMark mark={lifecycleNeedsAttention(text) ? 'attention' : 'done'} />
       <span>{label}</span>
     </div>
@@ -164,7 +162,7 @@ function SetupClock({ claimedAt, milestone }: { claimedAt?: number | null; miles
   const recorded = Date.parse(milestone ?? '');
   const from = claimedAt ?? (Number.isFinite(recorded) ? recorded : observedAt);
   return (
-    <span role="timer" aria-live="off" className="tabular-nums text-muted">
+    <span role="timer" aria-live="off" className="shrink-0 text-[13px] tabular-nums text-muted">
       {runClock(now - from)}
     </span>
   );
@@ -180,7 +178,7 @@ function SetupTook({ whole, workspace }: SetupSpans) {
   if (took === undefined || took < 1000) return null;
   const duration = formatDuration(took)!;
   return (
-    <span className="tabular-nums text-muted">
+    <span className="shrink-0 text-[13px] tabular-nums text-muted">
       {whole === undefined ? t('runStatus.workspaceTook', { duration }) : duration}
     </span>
   );
@@ -202,17 +200,19 @@ function firstRunCaptions(phases: LifecycleEvent[], t: Translator): string[] {
 }
 
 /**
- * A sandbox's setup milestones as one row. Each milestone keeps its reading anchor, laid over the
- * row.
+ * A sandbox's setup milestones as one row. Each keeps its reading anchor, laid over the row with
+ * any other the row stands for.
  */
 export function SandboxSetupRow({
   phases,
+  anchors = phases.map(({ blockKey }) => blockKey),
   state,
   jobId,
   startedAt,
   firstRun = false,
 }: {
   phases: { event: LifecycleEvent; blockKey: string }[];
+  anchors?: string[];
   state: SetupState;
   jobId: string;
   /** When the turn's newest run started, as its row says. */
@@ -227,18 +227,13 @@ export function SandboxSetupRow({
   const spans = setupSpans(events, claimedAt);
   const captions = firstRun ? firstRunCaptions(events, t) : [];
   return (
-    <Captioned blockKey={phases[0]?.blockKey} captions={captions}>
-      {phases.slice(1).map(({ blockKey }) => (
-        <span
-          key={blockKey}
-          data-block-key={blockKey}
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0"
-        />
-      ))}
-      <div className={`${ROW} pt-2`} title={running ? undefined : setupParts(spans, t)}>
+    <Captioned blockKey={anchors[0]} captions={captions}>
+      <OverlaidAnchors anchors={anchors.slice(1)} />
+      <div className={ROW} title={running ? undefined : setupParts(spans, t)}>
         <StatusMark mark={running ? 'working' : 'done'} />
-        <span>{t(running ? 'runStatus.settingUp' : 'runStatus.sandboxReady')}</span>
+        <span className="min-w-0 flex-1 font-medium text-foreground">
+          {t(running ? 'runStatus.settingUp' : 'runStatus.sandboxReady')}
+        </span>
         {running ? <SetupClock {...{ claimedAt, milestone }} /> : null}
         {/* Not a figure that its own read is about to replace. */}
         {running || claimedAt === null ? null : <SetupTook {...spans} />}
@@ -307,7 +302,7 @@ export function ModelRetryRow({
   live?: boolean;
 }) {
   return (
-    <div data-block-key={blockKey} className={`${ROW} py-2`}>
+    <div data-block-key={blockKey} className={ROW}>
       <RetryNotice key={event.notices ?? 1} event={event} live={live} />
     </div>
   );

@@ -6,7 +6,7 @@ import { asParsedRecord, asRecord, firstText } from '../../trajectory/payload';
 import type { ToolUseEvent } from '../../types';
 import { parseToolActivity, recordedDelegationReply, toolKey } from '../toolActivity';
 import { activityTitle } from '../ToolActivityDetails';
-import { callFailed, toolResultLabel } from '../ToolCallChip';
+import { callFailed, toolResultLabel } from '../callOutcome';
 import {
   callKindOf,
   changeDiff,

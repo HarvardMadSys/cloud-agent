@@ -5,7 +5,7 @@ import type { AgentEvent, ToolUseEvent } from '../../types';
 import { subagentLaunches, type SubagentLaunch } from '../activityOverview';
 import { eventBlockKey } from '../conversationTurnNavigation';
 import { parseToolActivity } from '../toolActivity';
-import { callFailed } from '../ToolCallChip';
+import { callFailed } from '../callOutcome';
 import { readToolCall } from '../toolCallReading';
 import type { TranscriptPresentation } from '../transcriptPresentation';
 import {

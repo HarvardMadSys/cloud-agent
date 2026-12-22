@@ -136,7 +136,6 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'toolActivity.title.followUp': '跟进子 Agent',
   'toolActivity.title.interrupt': '中断子 Agent',
   'toolActivity.title.list': '列出子 Agent',
-  'toolActivity.taskActivity': '待办活动',
   'toolActivity.prompt': '提示词',
   'toolActivity.message': '消息',
   'toolActivity.tasksDone': '已标记完成 {completed}/{total}',

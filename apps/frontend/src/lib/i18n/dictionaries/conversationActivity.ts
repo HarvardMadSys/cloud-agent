@@ -139,7 +139,6 @@ export const conversationActivityEn = english({
   'toolActivity.title.followUp': 'Follow up with subagent',
   'toolActivity.title.interrupt': 'Interrupt subagent',
   'toolActivity.title.list': 'List subagents',
-  'toolActivity.taskActivity': 'To-do activity',
   'toolActivity.prompt': 'Prompt',
   'toolActivity.message': 'Message',
   'toolActivity.tasksDone': '{completed} of {total} marked completed',

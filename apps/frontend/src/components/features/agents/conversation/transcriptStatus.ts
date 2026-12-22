@@ -76,30 +76,6 @@ export function hiddenRows(events: readonly AgentEvent[]): number[] {
   );
 }
 
-/**
- * Whether a live transcript ends by saying what the agent is doing. Not when its last row, a
- * retried request or a running setup, already says what the run is waiting for.
- */
-export function showsLiveStatus(live: boolean, events: readonly AgentEvent[]): boolean {
-  if (!live) return false;
-  const hidden = new Set(hiddenRows(events));
-  const last = lastDrawnRow(events, hidden);
-  return events[last]?.kind !== 'model_retry' && !endsSettingUp(events, hidden);
-}
-
-function endsSettingUp(events: readonly AgentEvent[], hidden: ReadonlySet<number>): boolean {
-  const last = lastDrawnRow(events, hidden);
-  const lastRow = events[last];
-  if (!isSetupPhase(lastRow)) return false;
-  let start = last;
-  for (let index = last - 1; index >= 0; index -= 1) {
-    if (hidden.has(index)) continue;
-    if (!isSetupPhase(events[index]) || events[index].attemptNo !== lastRow.attemptNo) break;
-    start = index;
-  }
-  return setupRun(events, start, hidden, true)?.state === 'running';
-}
-
 export function lastDrawnRow(events: readonly AgentEvent[], hidden: ReadonlySet<number>): number {
   for (let index = events.length - 1; index >= 0; index -= 1) {
     if (!hidden.has(index)) return index;

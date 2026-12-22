@@ -9,7 +9,7 @@ import { RUNNING_JOB } from '@/test/agentJobs';
 import { displayEvents } from '../adapt/transcriptFold';
 import { EventList } from './ChatMessages';
 import type { TranscriptPresentation } from './transcriptPresentation';
-import { hiddenRows, showsLiveStatus } from './transcriptStatus';
+import { hiddenRows } from './transcriptStatus';
 
 const jobId = 'ajob_1';
 /** Seconds into the run, as a recorded time. */
@@ -228,19 +228,7 @@ describe('the agent ending its turn', () => {
 
   it('leaves the line that says the run is finishing as the transcript’s end', () => {
     const events = displayEvents(ENDED, RUNNING_JOB);
-    expect(showsLiveStatus(true, events)).toBe(true);
     expect(hiddenRows(events)).toEqual([events.length - 1]);
-  });
-});
-
-describe('the line that says what the run does', () => {
-  it('leaves a sandbox being set up to its own row', () => {
-    const settingUp = displayEvents(SETUP.slice(0, 3), RUNNING_JOB);
-    expect(showsLiveStatus(true, settingUp)).toBe(false);
-    expect(showsLiveStatus(true, displayEvents(SETUP, RUNNING_JOB))).toBe(true);
-    // Nothing recorded yet: no row says it, so the line does.
-    expect(showsLiveStatus(true, [])).toBe(true);
-    expect(showsLiveStatus(false, [])).toBe(false);
   });
 });
 

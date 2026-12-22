@@ -5,7 +5,7 @@ import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
 import { RUNNING_JOB } from '@/test/agentJobs';
 import { displayEvents } from '../../adapt/transcriptFold';
 import type { ToolUseEvent } from '../../types';
-import { callFailed } from '../ToolCallChip';
+import { callFailed } from '../callOutcome';
 import { readStep } from './stepReading';
 
 const t: Translator = (key, vars) => translate('en', key, vars);

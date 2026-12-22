@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { EventList, EventRow } from './ChatMessages';
+import { EventList } from './ChatMessages';
 import type { AgentEvent } from '../types';
 import type { TranscriptPresentation } from './transcriptPresentation';
 
@@ -185,11 +185,11 @@ describe('transcript disclosure rendering work', () => {
       sourceEventId: 1,
     };
     const { rerender } = render(
-      <EventRow event={event} blockKey="activity" presentation="standard" />,
+      <EventList events={[event]} jobId="activity" presentation="standard" />,
     );
     const details = screen.getByText('Call details').closest('details')!;
     expect(details.querySelectorAll('pre')).toHaveLength(0);
-    rerender(<EventRow event={event} blockKey="activity" presentation="standard" />);
+    rerender(<EventList events={[event]} jobId="activity" presentation="standard" />);
     expect(serialize).not.toHaveBeenCalled();
 
     details.open = true;
@@ -289,7 +289,7 @@ describe('transcript disclosure rendering work', () => {
       ...[4, 6, 8].map((id) => read('fe', id)),
     ];
     const list = (events: AgentEvent[]) => (
-      <EventList events={events} jobId="job" presentation="standard" showActivityDetails={false} />
+      <EventList events={events} jobId="job" presentation="standard" />
     );
     const view = render(list(rows));
     drawn.summarized.clear();

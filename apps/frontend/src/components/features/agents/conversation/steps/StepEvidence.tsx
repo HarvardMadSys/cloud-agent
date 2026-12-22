@@ -11,7 +11,7 @@ import { latestOutputLines } from '../latestOutputLines';
 import { isStopNotice } from '../stopNotice';
 import { DelegationReplyDetails, ToolActivityDetails } from '../ToolActivityDetails';
 import { parseToolActivity, recordedDelegationReply, type ToolActivity } from '../toolActivity';
-import { callFailed, toolResultLabel } from '../ToolCallChip';
+import { callFailed, toolResultLabel } from '../callOutcome';
 import {
   changeDiff,
   lastLines,

@@ -604,7 +604,6 @@ describe('grouped tool calls', () => {
       render(
         <EventList
           jobId={jobId}
-          showActivityDetails={showActivityDetails}
           events={[
             { kind: 'thinking', text: 'Inspect first.', attemptNo: 1, sourceEventId: 1 },
             { kind: 'tool_use', tool: 'Read', detail: 'README.md', attemptNo: 1, sourceEventId: 2 },
@@ -674,9 +673,7 @@ describe('grouped tool calls', () => {
         output: ['Plan recorded.'],
       },
     ];
-    const { rerender } = render(
-      <EventList events={events} jobId={jobId} showActivityDetails={false} />,
-    );
+    const { rerender } = render(<EventList events={events} jobId={jobId} />);
 
     const calls = screen.getByRole('list', { name: 'Tool calls' });
     const chips = within(calls).getAllByRole('listitem');
@@ -706,7 +703,6 @@ describe('grouped tool calls', () => {
     render(
       <HistoryTurn
         busy={false}
-        showActivityDetails={false}
         turn={{
           key: 'history',
           jobId: 'history',
@@ -942,7 +938,6 @@ describe('transcript work details', () => {
       events,
       jobId: 'mixed',
       completed: true,
-      showActivityDetails: false,
     };
     const { rerender } = render(<EventList {...props} presentation="standard" />);
     const anchors = events.map((event) =>
@@ -1015,14 +1010,7 @@ describe('transcript work details', () => {
       output: ['Plan recorded.'],
       resultState: 'received',
     };
-    render(
-      <EventList
-        events={[task]}
-        jobId="task"
-        presentation="detailed"
-        showActivityDetails={false}
-      />,
-    );
+    render(<EventList events={[task]} jobId="task" presentation="detailed" />);
     expect(screen.getByRole('region', { name: 'To-do activity' })).toBeVisible();
     expect(screen.getByText('Inspect coverage')).toBeVisible();
     expect(screen.getByText('Plan recorded.')).toBeVisible();

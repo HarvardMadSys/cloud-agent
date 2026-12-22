@@ -8,7 +8,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 
 import type { AgentEvent } from '../types';
-import { EventList, EventRow, HistoryTurn } from './ChatMessages';
+import { EventList, HistoryTurn } from './ChatMessages';
 
 beforeAll(async () => {
   await loadDictionary('zh-CN');
@@ -55,7 +55,7 @@ describe('a recorded call in Chinese', () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     render(
       <LocaleProvider>
-        <EventRow event={event} jobId="history" presentation="standard" />
+        <EventList events={[event]} jobId="history" presentation="standard" />
       </LocaleProvider>,
     );
   }

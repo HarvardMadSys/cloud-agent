@@ -39,11 +39,9 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     allowed: {
       // The transcript holds the reader's place itself as these open (`heldDisclosure.ts`).
       [`${TRANSCRIPT}/ChatMessages.tsx`]: 'transcript',
-      [`${TRANSCRIPT}/ReasoningMessage.tsx`]: 'transcript',
       [`${TRANSCRIPT}/SubagentPane.tsx`]: 'transcript',
       [`${TRANSCRIPT}/ThreadTurn.tsx`]: 'transcript',
       [`${TRANSCRIPT}/ToolActivityDetails.tsx`]: 'transcript',
-      [`${TRANSCRIPT}/ToolRun.tsx`]: 'transcript',
       [`${TRANSCRIPT}/steps/ReasoningLine.tsx`]: 'transcript',
       [`${TRANSCRIPT}/TurnFooter.tsx`]: 'transcript',
       'components/features/agents/job-detail/JobTranscript.tsx': 'transcript',

@@ -10,7 +10,7 @@ import {
 } from './activityOverview';
 import { EventList } from './ChatMessages';
 import { UserMessage } from './MessageBubbles';
-import type { InspectTranscriptEvent } from './ToolCallChip';
+import type { InspectEvent } from './steps/types';
 import { ToolIcon } from './activityIcons';
 import { DelegationReplyDetails, Status, activityTitle } from './ToolActivityDetails';
 import type { TranscriptPresentation } from './transcriptPresentation';
@@ -41,7 +41,7 @@ export function SubagentConversation({
   jobId: string;
   presentation?: TranscriptPresentation;
   onBack: () => void;
-  onInspectEvent?: InspectTranscriptEvent;
+  onInspectEvent?: InspectEvent;
 }) {
   const t = useT();
   const { activity, reply } = agent;

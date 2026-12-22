@@ -5,7 +5,6 @@ import { memo, useMemo } from 'react';
 import { useT } from '@/components/providers';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { Markdown } from '@/components/ui/Markdown';
-import { ReasoningMessage } from '../ReasoningMessage';
 import { useRowDisclosure } from './rowDisclosure';
 import type { ReasoningChatRow } from './types';
 
@@ -52,6 +51,36 @@ function previewOf(text: string): string {
     if (plain) return plain.length > PREVIEW_CHARS ? `${plain.slice(0, PREVIEW_CHARS)}…` : plain;
   }
   return '';
+}
+
+/** A four-pointed spark: the mark of reasoning, in the line's own ink. */
+function ThoughtIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="h-3.5 w-3.5 shrink-0"
+      viewBox="0 0 16 16"
+      fill="currentColor"
+    >
+      <path d="M8 1.5c.3 3.4 1.6 5.2 5 6.5-3.4 1.3-4.7 3.1-5 6.5-.3-3.4-1.6-5.200-5-6.5 3.4-1.3 4.7-3.1 5-6.5Z" />
+    </svg>
+  );
+}
+
+/** No text yet: the line that says the agent is reasoning, swept by a band of light. */
+function ReasoningWithoutText() {
+  const t = useT();
+  return (
+    <div
+      aria-label={t('transcript.reasoningLabel')}
+      className="flex min-h-7 items-center gap-2.5 text-[13px] leading-5 text-reasoning"
+    >
+      <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+        <ThoughtIcon />
+      </span>
+      <span className="ui-reasoning-live">{t('transcript.reasoningLive')}</span>
+    </div>
+  );
 }
 
 function ReasoningLineView({ row }: { row: ReasoningChatRow }) {
@@ -136,8 +165,7 @@ function ReasoningLineView({ row }: { row: ReasoningChatRow }) {
           </div>
         </details>
       ) : (
-        // No text yet: the line that says the agent is reasoning.
-        <ReasoningMessage event={{ kind: 'thinking', text: '' }} />
+        <ReasoningWithoutText />
       )}
     </div>
   );

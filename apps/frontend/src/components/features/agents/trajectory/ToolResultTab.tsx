@@ -3,7 +3,8 @@
 import { useT } from '@/components/providers';
 
 import { DetailRow, DetailRows, EmptyNote, TextBlock, TruncationNote } from './StepDetailParts';
-import { resultEmptyText, stripAnsi } from './toolStepResult';
+import { stripAnsi } from './ansi';
+import { resultEmptyText } from './toolStepResult';
 import type { StoredEvent, TrajectoryStep } from './trajectorySteps';
 
 /** The call's result, its output so far, or why there is none. */
