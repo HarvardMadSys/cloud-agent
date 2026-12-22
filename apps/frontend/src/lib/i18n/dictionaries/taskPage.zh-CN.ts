@@ -132,7 +132,6 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'outcome.sandboxLost': '此任务的沙箱已被删除，或随其所在的服务器一起丢失，因此此任务无法继续。',
   'outcome.contextLost': '此任务的 Agent 会话已丢失，因此此任务无法继续。',
   'outcome.viewChanges': '查看更改',
-  'outcome.workspaceNow': '显示的是工作区现在的状态，之后的运行可能已经改动过。',
   'outcome.resume': '继续',
   'outcome.resumeHint': '让 Agent 从这次运行停下的地方接着做',
   'outcome.resuming': '正在继续…',

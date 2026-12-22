@@ -25,8 +25,6 @@ const LIVE_PATCH = [
   '',
 ].join('\n');
 
-const WORKSPACE_NOW = 'Shows the workspace as it is now; later runs may have changed it.';
-
 function rawJob(id: string, turn: number, overrides: Partial<AgentJobApi> = {}): AgentJobApi {
   return settledTurn(id, turn, {
     thread_id: 'footer-thread',
@@ -133,7 +131,6 @@ describe('the footer every turn ends with', () => {
     );
     expect(names('earlier-turn')).toEqual(['View execution']);
     expect(names('newest-turn')).toEqual(['View changes', 'Download workspace', 'View execution']);
-    expect(screen.queryByText(WORKSPACE_NOW)).not.toBeInTheDocument();
   });
 
   it('gives no turn the workspace’s actions while the next one runs', () => {
@@ -225,14 +222,11 @@ describe('the footer every turn ends with', () => {
     expect(screen.getByRole('button', { name: 'Hide' })).toHaveFocus();
   });
 
-  it('says an earlier turn opened at its own URL shows the workspace as it is now', () => {
+  it('leaves the workspace’s actions to the newest turn while the page still shows an earlier one', () => {
     render(<JobDetail {...conversation({}, { openAt: 'earlier' })} />);
     expect(document.querySelector('[data-block-key="newest-turn:footer"]')).toBeNull();
-    const footer = footerOf('earlier-turn');
-    expect(
-      within(footer).getByRole('button', { name: 'View changes' }),
-    ).toHaveAccessibleDescription(WORKSPACE_NOW);
-    expect(within(footer).getAllByRole('button').at(-1)).toHaveAccessibleName('View execution');
+    const buttons = within(footerOf('earlier-turn')).getAllByRole('button');
+    expect(buttons.map((button) => button.textContent)).toEqual(['View execution']);
   });
 
   it('keeps a stopped turn’s actions in its footer, under the card that says why', () => {
@@ -253,6 +247,5 @@ describe('the footer every turn ends with', () => {
     expect(within(footer).getByRole('button', { name: 'Download workspace' })).toBeInTheDocument();
     expect(within(footer).getAllByRole('button').at(-1)).toHaveAccessibleName('View execution');
     expect(card.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(footer).not.toHaveTextContent(WORKSPACE_NOW);
   });
 });

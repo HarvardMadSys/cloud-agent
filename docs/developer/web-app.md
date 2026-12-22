@@ -1165,11 +1165,9 @@ settles, it moves under its newest reply.
 
 The Git view and the download read the conversation's workspace as it is now,
 and no earlier version of it is kept, so only the last turn offers them. While
-a newer turn is queued or runs, no turn does: the header's **Changes** opens
-the workspace, whose Git tab has the download of a task in Scratch. An earlier
-turn opened at its own address is the last one on that page, so it keeps both,
-with a note that they show the workspace now. A turn's own recorded changes and
-pull request stay in its recorded results. Review and Watch PR and merge start
+a newer turn is queued or runs, no turn does: the header's workspace button
+opens the workspace, whose Git tab has the download of a task in Scratch. A
+turn's own recorded changes and pull request stay in its recorded results. Review and Watch PR and merge start
 a new turn, so only the newest turn offers them. The row's `data-block-key` is the turn's
 job id followed by `:footer`.
 
