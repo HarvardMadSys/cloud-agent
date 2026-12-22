@@ -119,6 +119,11 @@
     background: rgb(var(--ui-accent) / 0.18);
   }
 
+  /* The text caret is the brand's crimson wherever something is typed. */
+  :where(input, textarea, [contenteditable]) {
+    caret-color: rgb(var(--ui-accent));
+  }
+
   /* Native controls take the theme's accent rather than the browser's blue. */
   :where(input[type='checkbox'], input[type='radio'], input[type='range'], progress) {
     accent-color: rgb(var(--ui-accent));

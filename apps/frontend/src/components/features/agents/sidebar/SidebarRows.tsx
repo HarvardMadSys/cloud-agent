@@ -118,9 +118,14 @@ function ForkMark({ forked, title }: { forked?: boolean; title: string }) {
  */
 const ROW_INDENT = { flat: 'pl-2', project: 'pl-[26px]' } as const;
 
-/** The ink of a row: the current one is filled, a stopped one steps back. */
+/**
+ * The ink of a row: the current one is filled and carries a short crimson bar
+ * at its leading edge, a stopped one steps back.
+ */
 function rowTone(isActive: boolean, stopped: boolean): string {
-  if (isActive) return 'bg-surface-hover font-medium text-foreground';
+  if (isActive) {
+    return 'relative bg-surface-hover font-medium text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-accent';
+  }
   return `${stopped ? 'text-muted' : 'text-foreground'} hover:bg-surface-hover`;
 }
 
