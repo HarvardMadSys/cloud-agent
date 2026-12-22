@@ -3,9 +3,10 @@
 // choice is carried into the account only when it was made signed out or in this account, is not
 // stored yet, and is newer; otherwise the account's language applies here. Accounts sharing a
 // browser never overwrite each other's.
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { saveAccountLocale } from '@/lib/api/accountSelf';
 import {
+  browserLocale,
   isLocale,
   markLocaleChoice,
   readLocaleChoice,
@@ -53,7 +54,12 @@ export function AccountLocaleSync() {
   const user = state.user;
   const applied = useRef<string | null>(null);
   const saved = useRef<string | null>(null);
+  // The browser's own choice is read as `LocaleProvider` mounts, after this mounts; until then
+  // `locale` is what the server guessed, which must not be stored as anyone's choice.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   useEffect(() => {
+    if (!mounted) return;
     if (!user) {
       applied.current = null;
       return;
@@ -63,9 +69,15 @@ export function AccountLocaleSync() {
       applied.current = user.id;
       saved.current = user.identity?.locale ?? null;
       const plan = planSignIn(user.id, user.identity, locale, readLocaleChoice());
-      if (plan === null) return;
+      if (plan === null) {
+        // Until another is chosen here: the same account read again is not a choice.
+        saved.current = locale;
+        return;
+      }
       if ('apply' in plan) {
-        if (plan.apply.locale !== locale) setLocale(plan.apply.locale);
+        // Kept in this browser too, where a page the server opened in it already shows it.
+        if (plan.apply.locale !== locale || plan.apply.locale !== browserLocale())
+          setLocale(plan.apply.locale);
         markLocaleChoice({ chosenAt: plan.apply.chosenAt, owner: user.id, stored: true });
         return;
       }
@@ -84,6 +96,6 @@ export function AccountLocaleSync() {
         markLocaleChoice({ chosenAt: answer.chosen_at, owner: user.id, stored: true });
       })
       .catch(() => undefined);
-  }, [user, locale, setLocale]);
+  }, [mounted, user, locale, setLocale]);
   return null;
 }

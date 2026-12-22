@@ -291,6 +291,14 @@ task can run: the model set-up notice and GitHub's unavailable or
 no-repository steps. The keys hint, the Getting started checklist and the
 suggestions are below it.
 
+A signed-in reader's page arrives with the app's frame in its HTML: the
+sidebar with its links, the heading and the task box (`OpeningShell.tsx`). The
+box takes typing before the app's JavaScript has loaded, and while the agents,
+models and projects load. The app then takes the frame's place with every part
+where it was, and keeps the text and the caret. Enter runs nothing until the
+choices have loaded. What a first visit adds around the box comes with them,
+at once, and leaves the box where it is (`NewTaskHeading.tsx`).
+
 The keys hint shows until the account has started three tasks from the box in
 this browser (`keysHint.ts`); the box is still described by it. Each suggestion
 is a chip with its title. Its reason and advice describe the chip, and show in a
@@ -309,7 +317,8 @@ the page opened, such as to the repository menu a returning draft opens. On a
 touch screen it does not, so no on-screen keyboard covers the page on arrival.
 In Chromium the sidebar link that opened the page still has focus, and the
 caret moves from it all the same. When GitHub is unavailable as the page loads,
-the caret stays out of the box, also after GitHub comes back.
+the box is locked and gives up the caret, and does not take it back when GitHub
+comes back.
 Before GitHub is connected, **Connect GitHub to use a repository** is offered
 in the repository menu and nowhere else on the page; for a newcomer, the
 **Getting started** checklist under the box is the other way in.

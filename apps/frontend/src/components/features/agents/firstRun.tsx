@@ -114,6 +114,14 @@ export function useFirstRun(): FirstRun {
   return useContext(FirstRunContext);
 }
 
+/**
+ * Whether a page speaks to a newcomer. True only once the checklist's steps are known too, so that
+ * what a first visit adds to the page arrives at once.
+ */
+export function isFirstVisit({ newcomer, steps }: FirstRun): boolean {
+  return newcomer && steps !== null;
+}
+
 /** Every step with its tick, newcomer or not; `null` until it is known. */
 export function useFirstRunSteps(): FirstRunItem[] | null {
   const { steps, watch } = useFirstRun();

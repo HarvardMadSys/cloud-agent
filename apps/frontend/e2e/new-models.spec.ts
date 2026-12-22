@@ -218,7 +218,8 @@ test('a keyboard opens the panel, adds a model, and goes on to the next', async 
 
 test('rows out of view stay new until they are scrolled into view', async ({ page }) => {
   await page.setViewportSize(LAPTOP);
-  const many = ['kept-a', 'kept-b', 'kept-c', 'kept-d', 'kept-e', 'kept-f'];
+  // Enough that the list never shows the middle one from either end, however tall it is.
+  const many = [...'abcdefghi'].map((letter) => `kept-${letter}`);
   // Registered last, so it answers before the one every test shares.
   await page.route('**/api/v1/agent/model-connections/kept-models', (route) =>
     route.fulfill({
@@ -244,12 +245,12 @@ test('rows out of view stay new until they are scrolled into view', async ({ pag
   const panel = page.getByRole('dialog', { name: CHIP });
   const section = panel.getByRole('region', { name: 'New models' });
   await expect(
-    section.getByRole('button', { name: 'Add kept-f', exact: true }),
+    section.getByRole('button', { name: 'Add kept-i', exact: true }),
   ).not.toBeInViewport();
   await panel.getByRole('button', { name: /^\d new models available$/ }).click();
   await expect(section.getByRole('button', { name: 'Add kept-a', exact: true })).toBeInViewport();
   await expect.poll(remembered).toContain('kept-a');
-  expect(await remembered()).not.toContain('kept-f');
+  expect(await remembered()).not.toContain('kept-i');
   await expect(chip.locator('[data-new-models]')).toHaveCount(1);
 
   // A jump to the end passes rows it never shows: those stay new.
@@ -258,7 +259,8 @@ test('rows out of view stay new until they are scrolled into view', async ({ pag
     list.scrollTop = list.scrollHeight;
   });
   await page.waitForTimeout(200);
-  expect(await remembered()).not.toContain('kept-b');
+  expect(await remembered()).toContain('kept-i');
+  expect(await remembered()).not.toContain('kept-e');
   await expect(chip.locator('[data-new-models]')).toHaveCount(1);
   await seeEach(page, many);
   await expect(chip.locator('[data-new-models]')).toHaveCount(0);

@@ -1,0 +1,113 @@
+'use client';
+
+import Link from 'next/link';
+import type { ReactNode } from 'react';
+import { BrandMark } from '@/components/BrandMark';
+import { SIDEBAR_ICON_BUTTON } from '@/components/features/agents/sidebar/sidebarIconButton';
+import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
+import { useT } from '@/components/providers';
+import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
+import { Tooltip } from '@/components/ui/Tooltip';
+import type { TranslationKey } from '@/lib/i18n/translate';
+import { shortcutAriaLabel, shortcutKeys, type ShortcutBinding } from '@/lib/keyboardShortcuts';
+
+// The parts around the page that the shell (`layout.tsx`) and the frame it opens with
+// (`OpeningShell.tsx`) both draw.
+
+/** The bar over the page on a phone, and at every width for an account with no task list. */
+export function ShellHeader({
+  toggle,
+  account,
+  className = '',
+}: {
+  /** The task list's toggle; none for an account with no list. */
+  toggle: ReactNode;
+  account: ReactNode;
+  className?: string;
+}) {
+  const { branding } = useSiteConfig();
+  return (
+    <header
+      className={`flex h-[52px] shrink-0 items-center gap-1 bg-surface pl-2 pr-4 ${className}`}
+    >
+      {toggle}
+      <Link
+        href="/"
+        className={`ui-focus-ring group flex min-w-0 items-center gap-[9px] rounded-md text-sm font-semibold tracking-[-0.01em] text-foreground ${toggle ? 'ml-1' : 'ml-2'}`}
+      >
+        <BrandMark className="h-[22px] w-[22px] transition-transform group-hover:-rotate-6" />
+        <span className="truncate">{branding.appName}</span>
+      </Link>
+      {account ? <span className="ml-auto flex shrink-0 items-center pl-2">{account}</span> : null}
+    </header>
+  );
+}
+
+export type ToggleProps = {
+  shortcut: ShortcutBinding | null;
+  settings: boolean;
+  admin: boolean;
+  onToggleSidebar: () => void;
+};
+
+function toggleLabel(
+  { settings, admin }: Pick<ToggleProps, 'settings' | 'admin'>,
+  collapsed: boolean,
+): TranslationKey {
+  if (settings) return collapsed ? 'settings.expandNavigation' : 'settings.collapseNavigation';
+  if (admin) return collapsed ? 'nav.expandAdminSections' : 'nav.collapseAdminSections';
+  return collapsed ? 'nav.expandTaskList' : 'nav.collapseTaskList';
+}
+
+/** The toggle's place, drawn but neither named nor reachable. */
+export function SidebarToggleGhost() {
+  return (
+    <span aria-hidden="true" className={SIDEBAR_ICON_BUTTON}>
+      <SidebarIcon />
+    </span>
+  );
+}
+
+function SidebarIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="h-4 w-4"
+      fill="none"
+      viewBox="0 0 16 16"
+      stroke="currentColor"
+      strokeWidth={1.3}
+    >
+      <rect x="2" y="3" width="12" height="10" rx="2.5" />
+      <path d="M6 3v10" />
+    </svg>
+  );
+}
+
+export function SidebarToggleButton({
+  sidebarCollapsed,
+  onToggleSidebar,
+  shortcut,
+  settings,
+  admin,
+}: ToggleProps & { sidebarCollapsed: boolean }) {
+  const t = useT();
+  const apple = useApplePlatform();
+  const label = t(toggleLabel({ settings, admin }, sidebarCollapsed));
+  return (
+    <Tooltip content={label} shortcut={shortcut ? shortcutKeys(shortcut, apple) : undefined}>
+      <button
+        id="agents-sidebar-toggle"
+        type="button"
+        onClick={onToggleSidebar}
+        aria-label={label}
+        aria-expanded={!sidebarCollapsed}
+        aria-controls="agents-sidebar"
+        aria-keyshortcuts={shortcutAriaLabel(shortcut, apple)}
+        className={SIDEBAR_ICON_BUTTON}
+      >
+        <SidebarIcon />
+      </button>
+    </Tooltip>
+  );
+}

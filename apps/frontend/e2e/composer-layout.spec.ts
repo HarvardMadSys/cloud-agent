@@ -169,11 +169,14 @@ test('the column sits a little above the middle of a tall pane, and at the top o
   await expect(heading).toBeVisible();
   const placed = () =>
     page.locator('#agents-workspace').evaluate((pane) => {
-      const column = pane.querySelector('section')!.getBoundingClientRect();
+      const section = pane.querySelector('section')!;
+      const column = section.getBoundingClientRect();
+      // The room over the column is its own padding, so its first part says where it starts.
+      const first = section.firstElementChild!.getBoundingClientRect();
       const surface = pane.querySelector('.ui-composer')!.getBoundingClientRect();
       const box = pane.getBoundingClientRect();
       return {
-        above: column.top - box.top,
+        above: first.top - box.top,
         below: box.bottom - column.bottom,
         pane: box.height,
         // Text and the controls sized by it are as wide as their letters, so only the column's own

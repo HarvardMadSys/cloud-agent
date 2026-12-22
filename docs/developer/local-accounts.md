@@ -271,7 +271,8 @@ without mail.
 
 The web server must reach the same control plane (`AGENT_CONTROL_PLANE_URL`);
 it reads `GET /v1/auth/config` and `GET /v1/auth/options` to learn what its
-sign-in pages offer. Hosts need nothing for accounts beyond their
+sign-in pages offer, and `GET /v1/session/me` to render a page for the reader
+who asked for it. Hosts need nothing for accounts beyond their
 control-plane, MCP and model-relay tunnels. In **Admin → Settings → Compute →
 Server setup**, administrators select only the control-plane machine.
 
@@ -522,6 +523,14 @@ checked again in that transaction (`actor_not_admin`).
   signed-in accounts, each with its own session row; past five, sign-in
   answers `browser_full`. Every sign-in rotates the cookie. Switching needs no
   password while the chosen account's session lasts.
+- The web server reads the session once for each page load
+  (`session.server.ts`), forwarding the session cookie and nothing else, so
+  that the page arrives with the app's frame in the reader's language. The
+  answer goes into that one page and is never cached. Without an answer in
+  400 ms, the browser alone reads the session. It reads it on every page load,
+  and its answer wins. A page that the router kept never brings back an
+  account that signed out or was switched away from (`requestFacts.ts`).
+  `GET /v1/session/me` sets no cookie, which the web server could not pass on.
 - Each web app request names the account its tab shows (`X-Agent-Account`;
   streams use `agent_account`). Once the browser's active account is another,
   the request is refused with 409 `account_switched` and the tab reloads, so a

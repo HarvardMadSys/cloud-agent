@@ -11,7 +11,7 @@ import type {
   GoalInputApi,
 } from '@/lib/api/agents';
 import { isComposerSubmit } from './composerKeys';
-import { NEW_TASK_PROMPT_ID, useFirstRun } from '../firstRun';
+import { isFirstVisit, NEW_TASK_PROMPT_ID, useFirstRun } from '../firstRun';
 import { GettingStartedChecklist } from './GettingStartedChecklist';
 import { githubAccessUrl, leaveFor } from '../githubAccess';
 import {
@@ -59,17 +59,20 @@ import { useRepositoryRequest } from './useRepositoryRequest';
 import { FirstVisitSteps } from './FirstVisitSteps';
 import { NewTaskContextBar, useEnvironmentSummary } from './NewTaskContextBar';
 import { NewTaskDialogs } from './NewTaskDialogs';
-import { NewTaskFrame, NewTaskHeading, NewTaskSkeleton } from './NewTaskHeading';
+import { NewTaskFrame, NewTaskHeading } from './NewTaskHeading';
 import { NewTaskNotices } from './NewTaskNotices';
 import { SourceControlNotice } from './SourceControlNotice';
 import { canRunInRepository, selectableRepos } from './repositoryChoice';
 import { forgetComposerConfig } from './keptComposerConfig';
 import { ComposerModeNotices, PlanHint } from './SubscriptionMode';
+import { TASK_PROMPT, taskBoxClass, TaskControlsOutline } from './taskBox';
 import { useFocusOnArrival } from './useFocusOnArrival';
+import { useTypedTask } from './useTypedTask';
 import { useComposerMode } from './useComposerMode';
 import { useComposerModel } from './useComposerModel';
 import { useEnvironmentStatus } from './useEnvironmentStatus';
 import { EnvironmentPicker, type EnvironmentSelection } from '../environment/EnvironmentPicker';
+import { UserAvatar } from './UserAvatar';
 import { UserHomeInsights } from './UserHomeInsights';
 import { useUserHomeProfile } from './useUserHomeProfile';
 import { AUTO_GROW_CLASS, useAutoGrow } from './useAutoGrow';
@@ -77,6 +80,7 @@ import { useStarterInsert } from './suggestionStarter';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { useAgentReads } from '../AgentReadProvider';
+import { useWasDrawn } from '../opening';
 import { openCreatedTask } from '../taskOpening';
 import { ErrorText } from '@/components/ui/ErrorText';
 
@@ -125,6 +129,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const taskBox = useRef<HTMLTextAreaElement>(null);
   const composerFrame = useRef<HTMLDivElement>(null);
   useAutoGrow(taskBox, task, 3);
+  useTypedTask(taskBox, userId, task, setTask);
+  const still = useWasDrawn();
   const insertSuggestion = useStarterInsert(taskBox, setTask);
   const [config, setConfig] = useState<AgentConfigApi | null>(null);
   // The config is the account's last answer, and the read that confirms it is on its way.
@@ -148,7 +154,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const [createRepositoryOpen, setCreateRepositoryOpen] = useState(false);
   const [leaving, setLeaving] = useState<'connect' | 'manage' | null>(null);
   const keyboardHintId = useId();
-  const { newcomer: firstVisit, configRead } = useFirstRun();
+  const firstRun = useFirstRun();
+  const { configRead } = firstRun;
   const branchChoice = useBranchChoice(draft);
   const { branches, branch, branchOptionsRepo } = branchChoice;
   const modes = useComposerMode(config, draft);
@@ -197,6 +204,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
 
   const applyConfig = useCallback(
     (cfg: AgentConfigApi, kept = false) => {
+      // This locks the box, and a browser may keep the caret in it, where every key is lost.
+      if (cfg.github_load_status === 'unavailable') taskBox.current?.blur();
       setConfig(cfg);
       setProvisional(kept);
       adoptModels(cfg, kept);
@@ -291,7 +300,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     readingDrops === 0 &&
     !pluginsBlocked &&
     Boolean(repo && runtime && model);
-  useFocusOnArrival(taskBox, { loaded: !loading, locked });
+  useFocusOnArrival(taskBox, locked);
 
   /** Go to GitHub for one step and come back here with the draft intact. */
   async function goToGitHub(kind: 'connect' | 'manage') {
@@ -427,13 +436,18 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     }
   }
 
+  const firstVisit = !loading && isFirstVisit(firstRun);
   // Keep room for the coming suggestions from the first paint, so the centred column does not move.
   const reserveSuggestions = !firstVisit;
-  if (loading) return <NewTaskSkeleton suggestions={reserveSuggestions} />;
 
   return (
     <NewTaskFrame>
-      <NewTaskHeading view={userProfile.view} temporary={temporary} firstVisit={firstVisit} />
+      <NewTaskHeading
+        avatar={<UserAvatar view={userProfile.view} />}
+        temporary={temporary}
+        firstVisit={firstVisit}
+        still={still}
+      />
 
       <ComposerModeNotices config={config} modes={modes} />
 
@@ -469,7 +483,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
             .finally(() => setReadingDrops((count) => count - 1));
         }}
         style={{ '--ui-welcome-order': 1 } as CSSProperties}
-        className={`ui-composer ui-composer-hero ui-welcome-enter-box ${dropping ? 'ui-composer-dropping' : ''} ${locked || noRepositories ? 'mt-3' : 'mt-8'} ${locked ? 'bg-surface-muted' : ''}`}
+        className={`${taskBoxClass(still)} ${dropping ? 'ui-composer-dropping' : ''} ${locked || noRepositories ? 'mt-3' : 'mt-8'} ${locked ? 'bg-surface-muted' : ''}`}
       >
         <ComposerFrame.Provider value={composerFrame}>
           <ComposerCommandMenu
@@ -514,116 +528,126 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
             aria-label={t('composer.heading')}
             placeholder={t('composer.placeholder')}
             aria-describedby={modes.describedBy(keyboardHintId)}
-            className={`block min-h-24 w-full rounded-t-[15px] border-0 bg-transparent px-5 pb-1.5 pt-[18px] text-base leading-6 tracking-[-0.006em] text-foreground placeholder:text-muted focus:outline-none focus:ring-0 disabled:cursor-not-allowed ${AUTO_GROW_CLASS}`}
+            className={`${TASK_PROMPT} ${AUTO_GROW_CLASS}`}
           />
 
-          <NewTaskContextBar
-            task={task}
-            environment={environmentSummary}
-            onOpenEnvironment={() => setEnvironmentOpen(true)}
-            skills={selectedSkills}
-            skillsChosen={chosenSkills !== null}
-            onOpenSkills={() => setSkillsOpen(true)}
-            mcp={mcp}
-            ssh={ssh}
-            plugins={plugins.length}
-            onOpenPlugins={() => setPluginsOpen(true)}
-            disabled={busy}
-            returnFocus={taskBox}
-          />
-          <EnvironmentPicker
-            key={repo}
-            repo={temporary ? '' : repo}
-            temporary={temporary}
-            open={environmentOpen}
-            onClose={() => setEnvironmentOpen(false)}
-            onChange={setEnvironmentSelection}
-            onStatusChange={setEnvironmentStatus}
-            onSummaryChange={environmentSummary.onChange}
-          />
-          <div className="p-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-0.5">
-              <ComposerPlusMenu
-                toolbar
-                tooltipSide="below"
-                disabled={busy}
-                onOpen={goalCommand.dismiss}
-                onFiles={attachments.add}
-                onOpenSkills={() => setSkillsOpen(true)}
-                skillSummary={
-                  pendingSkillDefaults ? t('attach.skillsDefaults') : String(selectedSkills.length)
-                }
-                goalSummary={t('commands.goalHint')}
-                onOpenGoal={insertGoalCommand}
-                mcp={mcp}
-                mcpBlockedReason={runtime ? mcpBlockedReason(config, runtime, t) : undefined}
-                ssh={ssh}
-                onOpenPlugins={
-                  pluginsSupported || plugins.length ? () => setPluginsOpen(true) : undefined
-                }
-                pluginSummary={String(plugins.length)}
-                onOpenEnvironment={repo ? () => setEnvironmentOpen(true) : undefined}
-                environmentSummary={environmentSummary.name}
-              />
-              <ComposerOptionsButton toolbar options={options} tooltipSide="below" />
-              <ComposerOptionsPanel options={options}>
-                <PromptRewrite
-                  {...composerModel.rewrite}
-                  value={task}
-                  disabled={locked || submitting}
-                  onApply={setTask}
-                  onActiveChange={setRewriting}
-                  focusDraft={() => taskBox.current?.focus()}
-                />
-              </ComposerOptionsPanel>
-              <RepositoryPicker
-                repos={selectableRepos(config)}
-                value={repo}
-                onChange={chooseRepository}
-                open={repoPickerOpen}
-                onOpenChange={(next) => {
-                  if (next) openRepositoryPicker(false);
-                  else setRepoPickerOpen(false);
-                }}
-                onRefresh={() => void refreshRepositories()}
-                onConfigure={
-                  config?.github_install_url ? () => void goToGitHub('manage') : undefined
-                }
-                onCreate={() => {
-                  if (!submitting) setCreateRepositoryOpen(true);
-                }}
-                disconnected={disconnected}
-                onConnect={canConnect ? () => void goToGitHub('connect') : undefined}
-                refreshing={refreshing}
-                createDisabled={submitting}
-                returnFocusTo={repoPickerFromTask ? taskBox : undefined}
-              />
-              {temporary ? null : (
-                <Picker
-                  toolbar
-                  label={t('composer.branch')}
-                  value={branch}
-                  options={branches}
-                  onChange={(next) => branchChoice.pickBranch(repo, next)}
-                />
-              )}
-              <TaskRunSettings
-                open={settingsOpen}
-                onOpenChange={setSettingsOpen}
-                config={config}
-                modes={modes}
-                model={composerModel}
-                effort={{ value: effort, choice: effortChoice, connectionId }}
-              />
-              <RunButton
-                disabled={!canRun}
-                starting={submitting || goalCommand.busy}
-                missing={missingRepository ? 'repository' : missingModel ? 'model' : null}
-                onRun={() => void run()}
-              />
+          {loading ? (
+            <div className="p-2">
+              <TaskControlsOutline />
             </div>
-            <PlanHint config={config} modes={modes} />
-          </div>
+          ) : (
+            <>
+              <NewTaskContextBar
+                task={task}
+                environment={environmentSummary}
+                onOpenEnvironment={() => setEnvironmentOpen(true)}
+                skills={selectedSkills}
+                skillsChosen={chosenSkills !== null}
+                onOpenSkills={() => setSkillsOpen(true)}
+                mcp={mcp}
+                ssh={ssh}
+                plugins={plugins.length}
+                onOpenPlugins={() => setPluginsOpen(true)}
+                disabled={busy}
+                returnFocus={taskBox}
+              />
+              <EnvironmentPicker
+                key={repo}
+                repo={temporary ? '' : repo}
+                temporary={temporary}
+                open={environmentOpen}
+                onClose={() => setEnvironmentOpen(false)}
+                onChange={setEnvironmentSelection}
+                onStatusChange={setEnvironmentStatus}
+                onSummaryChange={environmentSummary.onChange}
+              />
+              <div className="p-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-0.5">
+                  <ComposerPlusMenu
+                    toolbar
+                    tooltipSide="below"
+                    disabled={busy}
+                    onOpen={goalCommand.dismiss}
+                    onFiles={attachments.add}
+                    onOpenSkills={() => setSkillsOpen(true)}
+                    skillSummary={
+                      pendingSkillDefaults
+                        ? t('attach.skillsDefaults')
+                        : String(selectedSkills.length)
+                    }
+                    goalSummary={t('commands.goalHint')}
+                    onOpenGoal={insertGoalCommand}
+                    mcp={mcp}
+                    mcpBlockedReason={runtime ? mcpBlockedReason(config, runtime, t) : undefined}
+                    ssh={ssh}
+                    onOpenPlugins={
+                      pluginsSupported || plugins.length ? () => setPluginsOpen(true) : undefined
+                    }
+                    pluginSummary={String(plugins.length)}
+                    onOpenEnvironment={repo ? () => setEnvironmentOpen(true) : undefined}
+                    environmentSummary={environmentSummary.name}
+                  />
+                  <ComposerOptionsButton toolbar options={options} tooltipSide="below" />
+                  <ComposerOptionsPanel options={options}>
+                    <PromptRewrite
+                      {...composerModel.rewrite}
+                      value={task}
+                      disabled={locked || submitting}
+                      onApply={setTask}
+                      onActiveChange={setRewriting}
+                      focusDraft={() => taskBox.current?.focus()}
+                    />
+                  </ComposerOptionsPanel>
+                  <RepositoryPicker
+                    repos={selectableRepos(config)}
+                    value={repo}
+                    onChange={chooseRepository}
+                    open={repoPickerOpen}
+                    onOpenChange={(next) => {
+                      if (next) openRepositoryPicker(false);
+                      else setRepoPickerOpen(false);
+                    }}
+                    onRefresh={() => void refreshRepositories()}
+                    onConfigure={
+                      config?.github_install_url ? () => void goToGitHub('manage') : undefined
+                    }
+                    onCreate={() => {
+                      if (!submitting) setCreateRepositoryOpen(true);
+                    }}
+                    disconnected={disconnected}
+                    onConnect={canConnect ? () => void goToGitHub('connect') : undefined}
+                    refreshing={refreshing}
+                    createDisabled={submitting}
+                    returnFocusTo={repoPickerFromTask ? taskBox : undefined}
+                  />
+                  {temporary ? null : (
+                    <Picker
+                      toolbar
+                      label={t('composer.branch')}
+                      value={branch}
+                      options={branches}
+                      onChange={(next) => branchChoice.pickBranch(repo, next)}
+                    />
+                  )}
+                  <TaskRunSettings
+                    open={settingsOpen}
+                    onOpenChange={setSettingsOpen}
+                    config={config}
+                    modes={modes}
+                    model={composerModel}
+                    effort={{ value: effort, choice: effortChoice, connectionId }}
+                  />
+                  <RunButton
+                    disabled={!canRun}
+                    starting={submitting || goalCommand.busy}
+                    missing={missingRepository ? 'repository' : missingModel ? 'model' : null}
+                    onRun={() => void run()}
+                  />
+                </div>
+                <PlanHint config={config} modes={modes} />
+              </div>
+            </>
+          )}
         </ComposerFrame.Provider>
       </div>
 
@@ -694,7 +718,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         refreshing={refreshing}
         refreshRepositories={refreshRepositories}
       />
-      {firstVisit && <FirstVisitSteps />}
+      <FirstVisitSteps shown={firstVisit} />
     </NewTaskFrame>
   );
 }

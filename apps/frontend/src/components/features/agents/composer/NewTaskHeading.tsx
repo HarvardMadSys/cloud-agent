@@ -2,8 +2,6 @@
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
-import type { WorkInsights } from '@/lib/api/insights';
-import { UserAvatar } from './UserAvatar';
 
 /** The room the suggestions take under the box: a row of chips and two lines of advice. */
 export const SUGGESTIONS_ROOM = 'mt-5 min-h-[78px]';
@@ -28,40 +26,96 @@ function writtenHeight(column: HTMLElement): number {
   return box ? Math.max(0, box.offsetHeight - Number(box.dataset.restHeight)) : 0;
 }
 
+/** The heights of the column's parts: what is over the task box, the box, and what is under it. */
+export interface ColumnParts {
+  above: number;
+  box: number;
+  below: number;
+}
+
+function columnParts(column: HTMLElement): ColumnParts {
+  // Layout offsets, which an entrance under way does not change, of what is in the column: the room
+  // over it is the column's own.
+  const parts = Array.from(column.children)
+    .filter((child): child is HTMLElement => child instanceof HTMLElement && child.offsetHeight > 0)
+    .map((child) => ({
+      child,
+      top: child.offsetTop,
+      bottom: child.offsetTop + child.offsetHeight,
+    }));
+  const box = parts.find(({ child }) => child.classList.contains('ui-composer'));
+  if (!box) return { above: 0, box: 0, below: 0 };
+  return {
+    above: box.top - parts[0].top,
+    box: box.bottom - box.top,
+    below: Math.max(...parts.map(({ bottom }) => bottom)) - box.bottom,
+  };
+}
+
+/**
+ * The room over the column that keeps the task box where it was `placed`: what loads later around
+ * the box, such as a first visit's steps, must not move it under the reader's hands. What is added
+ * over the box takes the room there first.
+ */
+export function roomHoldingBox(
+  pane: number,
+  placed: ColumnParts,
+  now: ColumnParts,
+  over: number,
+  written = 0,
+): number {
+  const room = roomOver(pane, placed.above + now.box + placed.below, over, written);
+  return Math.max(0, room - (now.above - placed.above));
+}
+
 /**
  * New task's column in the main pane, a little above the middle when it fits. The room over it is
  * set in whole pixels: centring in CSS can land every line half a pixel off the screen's grid.
+ * Until it is measured, as in the server's HTML, CSS holds the same place (`ui-new-task-unplaced`).
+ * It is placed by what it holds as it opens, and again when the pane's height changes. The room is
+ * the column's padding, so that the column itself stays put as the room changes.
  */
-export function NewTaskFrame({ busy, children }: { busy?: boolean; children: ReactNode }) {
+export function NewTaskFrame({ children }: { children: ReactNode }) {
   const frame = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLElement>(null);
-  const [over, setOver] = useState(0);
+  const [over, setOver] = useState<number | null>(null);
+  const placeNow = useRef(() => {});
   useLayoutEffect(() => {
     const pane = frame.current?.parentElement;
     const [box, content] = [frame.current, column.current];
     if (!pane || !box || !content || typeof ResizeObserver === 'undefined') return;
-    const place = () =>
+    let placed: { pane: number; parts: ColumnParts } | undefined;
+    const place = () => {
+      const height = pane.clientHeight;
+      const parts = columnParts(content);
+      if (placed?.pane !== height) placed = { pane: height, parts };
       setOver(
-        roomOver(
-          pane.clientHeight,
-          content.offsetHeight,
+        roomHoldingBox(
+          height,
+          placed.parts,
+          parts,
           parseFloat(getComputedStyle(box).paddingTop) || 0,
           writtenHeight(content),
         ),
       );
+    };
     const observer = new ResizeObserver(place);
     observer.observe(pane);
     observer.observe(content);
-    place();
+    placeNow.current = place;
     return () => observer.disconnect();
   }, []);
+  // With the content that changed, not a frame later.
+  useLayoutEffect(() => placeNow.current());
   return (
-    <div ref={frame} className="px-4 pb-8 pt-4 sm:px-6 sm:pt-6 [@media(min-height:800px)]:sm:pt-12">
+    <div
+      ref={frame}
+      className={`px-4 pt-4 sm:px-6 sm:pt-6 [@media(min-height:800px)]:sm:pt-12 ${over === null ? 'h-full' : 'pb-8'}`}
+    >
       <section
         ref={column}
-        aria-busy={busy || undefined}
-        style={{ marginTop: over }}
-        className="ui-new-task-column"
+        style={over === null ? undefined : { paddingTop: over }}
+        className={`ui-new-task-column ${over === null ? 'ui-new-task-unplaced' : ''}`}
       >
         {children}
       </section>
@@ -69,49 +123,24 @@ export function NewTaskFrame({ busy, children }: { busy?: boolean; children: Rea
   );
 }
 
-/**
- * What New task shows while its config loads: outlines the size of what replaces them.
- * `suggestions` keeps the room the chips take.
- */
-export function NewTaskSkeleton({ suggestions = false }: { suggestions?: boolean }) {
-  const t = useT();
-  return (
-    <NewTaskFrame busy>
-      <div className="flex flex-col items-center">
-        <div
-          aria-hidden="true"
-          className="h-12 w-12 rounded-[14px] bg-surface-hover motion-safe:animate-pulse"
-        />
-        <div
-          aria-hidden="true"
-          className="mt-5 h-8 w-72 max-w-full rounded-lg bg-surface-hover motion-safe:animate-pulse sm:h-[39px]"
-        />
-        <p aria-live="polite" className="mt-2.5 text-[15px] leading-[22px] text-muted">
-          {t('common.loading')}
-        </p>
-      </div>
-      <div
-        aria-hidden="true"
-        className="mt-8 h-[150px] rounded-[1rem] border border-border bg-surface-muted motion-safe:animate-pulse"
-      />
-      {suggestions ? <div aria-hidden="true" className={SUGGESTIONS_ROOM} /> : null}
-    </NewTaskFrame>
-  );
-}
-
 export function NewTaskHeading({
-  view,
+  avatar,
   temporary,
   firstVisit,
+  still = false,
 }: {
-  view: WorkInsights | null;
+  avatar: ReactNode;
   temporary: boolean;
   firstVisit: boolean;
+  /** It is on the page already, so it plays no entrance. */
+  still?: boolean;
 }) {
   const t = useT();
   return (
-    <div className="ui-welcome-enter flex flex-col items-center text-center">
-      <UserAvatar view={view} />
+    <div
+      className={`${still ? '' : 'ui-welcome-enter'} mx-auto flex w-fit flex-col items-center text-center`}
+    >
+      {avatar}
       <h1 className="mt-5 text-balance text-[1.75rem] font-semibold leading-8 tracking-[-0.026em] text-foreground sm:text-[2.125rem] sm:leading-[39px]">
         {t('composer.heading')}
       </h1>

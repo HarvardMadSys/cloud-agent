@@ -1,10 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import {
+  bootScriptHash,
   contentSecurityPolicy,
   createNonce,
   formActionFor,
-  themeBootScriptHash,
 } from '@/config/contentSecurityPolicy';
 
 /**
@@ -19,7 +19,7 @@ import {
 export async function middleware(request: NextRequest) {
   const policy = contentSecurityPolicy({
     nonce: createNonce(),
-    themeScriptHash: await themeBootScriptHash(),
+    bootScriptHash: await bootScriptHash(),
     development: process.env.NODE_ENV === 'development',
     formTargets: formActionFor(request.nextUrl.pathname),
   });

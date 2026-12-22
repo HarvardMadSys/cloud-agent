@@ -92,6 +92,25 @@ async def test_me_says_503_and_when_to_retry_when_the_session_cannot_be_read(
     assert response.headers["retry-after"] == str(RETRY_AFTER_SECONDS)
 
 
+async def test_me_never_sets_a_cookie(
+    client: AsyncClient, accounts: SessionAccounts, owners: FakeOwners
+):
+    """The web server also asks this, to render a page, and has no way to hand a cookie on.
+
+    A session that this read renewed or replaced would be lost with that answer.
+    """
+    signed_out = await client.get("/v1/session/me")
+    client.cookies.set(LOCAL_SESSION_COOKIE, accounts.sign_in(_USER))
+    signed_in = await client.get("/v1/session/me")
+    owners.outage = True
+    unavailable = await client.get("/v1/session/me")
+    accounts.revoke_all()
+    ended = await client.get("/v1/session/me")
+    answers = [signed_out, signed_in, unavailable, ended]
+    assert [answer.status_code for answer in answers] == [401, 200, 503, 401]
+    assert not [answer for answer in answers if "set-cookie" in answer.headers]
+
+
 async def test_an_ended_session_is_a_401(client: AsyncClient, accounts: SessionAccounts):
     client.cookies.set(LOCAL_SESSION_COOKIE, accounts.sign_in(_USER))
     accounts.revoke_all()

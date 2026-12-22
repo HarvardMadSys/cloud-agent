@@ -5,6 +5,7 @@ import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
+import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/api/session', () => ({
@@ -283,5 +284,45 @@ describe('ProtectedRoute for a request with no session cookie', () => {
 
     await act(async () => answer(null));
     expect(assign).toHaveBeenCalledOnce();
+  });
+});
+
+describe('a page that opens with a frame', () => {
+  const user = { id: 'u1', agent_access: { allowed: true, permissions: ['agent.use' as const] } };
+
+  function route(initialUser?: typeof user) {
+    return (
+      <AuthProvider initialUser={initialUser}>
+        <ProtectedRoute opening={<p>frame</p>}>
+          <p>task list</p>
+        </ProtectedRoute>
+      </AuthProvider>
+    );
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    stubLocation('/', '');
+  });
+  afterEach(cleanup);
+
+  it('puts the frame, and nothing of the page behind it, in the server’s HTML', () => {
+    const html = renderToString(route(user));
+    expect(html).toContain('frame');
+    expect(html).not.toContain('task list');
+    expect(html).not.toContain('animate-spin');
+  });
+
+  it('keeps the spinner when the server could not tell who is signed in', () => {
+    const html = renderToString(route());
+    expect(html).toContain('animate-spin');
+    expect(html).not.toContain('frame');
+  });
+
+  it('gives way to the page as soon as the browser can draw it', () => {
+    vi.mocked(getSessionUser).mockReturnValue(new Promise(() => {}));
+    render(route(user));
+    expect(screen.getByText('task list')).toBeInTheDocument();
+    expect(screen.queryByText('frame')).not.toBeInTheDocument();
   });
 });

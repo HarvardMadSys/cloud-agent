@@ -4,33 +4,28 @@
 // provider here.
 
 import type { RuntimeSiteConfig } from '@/config/site';
-import type { Locale } from '@/lib/i18n/locales';
-import type { Dictionary } from '@/lib/i18n/translate';
 import { AccountLocaleSync } from './AccountLocaleSync';
 import { AuthProvider } from './AuthProvider';
 import { LocaleProvider } from './LocaleProvider';
 import { ThemeProvider } from './ThemeProvider';
+import { useRequestFacts, type RequestFacts } from './requestFacts';
 import { ToastProvider } from './ToastProvider';
 import { SiteConfigProvider } from './SiteConfigProvider';
 
 export function Providers({
   siteConfig,
-  sessionCookie,
-  locale,
-  strings,
   children,
-}: {
+  ...facts
+}: RequestFacts & {
   siteConfig: RuntimeSiteConfig;
-  sessionCookie?: boolean;
-  locale?: Locale;
-  strings?: Partial<Dictionary>;
   children: React.ReactNode;
 }) {
+  const { sessionCookie, user, locale, strings } = useRequestFacts(facts);
   return (
     <SiteConfigProvider config={siteConfig}>
       <ThemeProvider>
-        <LocaleProvider initialLocale={locale} strings={strings}>
-          <AuthProvider sessionCookie={sessionCookie}>
+        <LocaleProvider initialLocale={locale} strings={strings} frameOnly={user !== undefined}>
+          <AuthProvider sessionCookie={sessionCookie} initialUser={user}>
             {children}
             <AccountLocaleSync />
             <ToastProvider />

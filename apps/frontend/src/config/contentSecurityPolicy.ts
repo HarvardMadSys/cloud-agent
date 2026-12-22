@@ -4,8 +4,8 @@
 // Scripts are allowed by a nonce per request, because Next renders inline bootstrap scripts of its
 // own and `'unsafe-inline'` would allow what the policy exists to stop. The middleware puts the
 // policy on the request too: Next reads the nonce from there. `'strict-dynamic'` extends the trust
-// to the chunks those scripts load. The theme boot script is a fixed string, so it is allowed by
-// its hash.
+// to the chunks those scripts load. The boot script is a fixed string, so it is allowed by its
+// hash.
 //
 // style-src needs `'unsafe-inline'` for React's `style` attributes and the toaster's stylesheet.
 // img-src allows `data:` for avatars, `blob:` for workspace previews, `https:` for the MCP
@@ -13,11 +13,11 @@
 // the Team page's photos.
 
 import { agentApiBase } from '@/config/env';
-import { themeBootScript } from '@/lib/theme';
+import { bootScript } from '@/lib/bootScript';
 
 interface ContentSecurityPolicyOptions {
   nonce: string;
-  themeScriptHash: string;
+  bootScriptHash: string;
   /** An absolute URL adds its origin to connect-src and img-src. */
   apiBase?: string;
   /** `next dev` evaluates code from strings; never true in a built image. */
@@ -49,7 +49,7 @@ function crossOriginApi(apiBase: string): string | null {
 
 export function contentSecurityPolicy({
   nonce,
-  themeScriptHash,
+  bootScriptHash,
   apiBase = agentApiBase,
   development = false,
   formTargets = [],
@@ -64,7 +64,7 @@ export function contentSecurityPolicy({
         // The fallback for a browser that predates 'strict-dynamic'.
         "'self'",
         `'nonce-${nonce}'`,
-        `'${themeScriptHash}'`,
+        `'${bootScriptHash}'`,
         "'strict-dynamic'",
         ...(development ? ["'unsafe-eval'"] : []),
       ],
@@ -87,11 +87,11 @@ export function createNonce(): string {
   return btoa(String.fromCharCode(...bytes));
 }
 
-let themeHash: Promise<string> | null = null;
+let bootHash: Promise<string> | null = null;
 
-export function themeBootScriptHash(): Promise<string> {
-  themeHash ??= crypto.subtle
-    .digest('SHA-256', new TextEncoder().encode(themeBootScript()))
+export function bootScriptHash(): Promise<string> {
+  bootHash ??= crypto.subtle
+    .digest('SHA-256', new TextEncoder().encode(bootScript()))
     .then((digest) => `sha256-${btoa(String.fromCharCode(...new Uint8Array(digest)))}`);
-  return themeHash;
+  return bootHash;
 }

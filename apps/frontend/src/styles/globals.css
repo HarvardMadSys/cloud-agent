@@ -745,6 +745,45 @@
   }
 
   /*
+   * The same place `NewTaskFrame` gives the column (`roomOver`), before it can measure the pane: the
+   * room left is shared over and under it, after 14% of the pane, at least 32px, is kept under. A
+   * percentage here is of the pane less the padding over the column, so that padding's share is
+   * added. A column taller than the pane runs on below it.
+   */
+  .ui-new-task-unplaced {
+    --ui-new-task-over: 16px;
+    display: flex;
+    height: 100%;
+    flex-direction: column;
+  }
+
+  .ui-new-task-unplaced::before,
+  .ui-new-task-unplaced::after {
+    content: '';
+    flex: 1 0 0;
+  }
+
+  .ui-new-task-unplaced::after {
+    flex-basis: max(32px, 14% + 0.14 * var(--ui-new-task-over));
+  }
+
+  .ui-new-task-unplaced > * {
+    flex-shrink: 0;
+  }
+
+  @media (min-width: 640px) {
+    .ui-new-task-unplaced {
+      --ui-new-task-over: 24px;
+    }
+  }
+
+  @media (min-width: 640px) and (min-height: 800px) {
+    .ui-new-task-unplaced {
+      --ui-new-task-over: 48px;
+    }
+  }
+
+  /*
    * The new-task page's parts arrive one after another. Filled backwards only, so nothing is left
    * on them at rest. The workspace's own entrance (pageEntrance.ts) runs over the same time and
    * curve, so the two multiply into one fade.

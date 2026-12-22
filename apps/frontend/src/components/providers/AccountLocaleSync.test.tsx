@@ -2,7 +2,7 @@
 import { cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as self from '@/lib/api/accountSelf';
-import { LOCALE_CHOSEN_AT_KEY } from '@/lib/i18n/locales';
+import { LOCALE_CHOSEN_AT_KEY, markLocaleChoice, readLocaleChoice } from '@/lib/i18n/locales';
 import { AccountLocaleSync } from './AccountLocaleSync';
 
 const state = vi.hoisted(() => ({
@@ -53,6 +53,25 @@ describe('the language follows the account', () => {
       expect(self.saveAccountLocale).toHaveBeenCalledWith('zh-CN', '2026-10-29T10:00:05.000Z'),
     );
     expect(state.setLocale).not.toHaveBeenCalled();
+  });
+  it('leaves an account without a language alone when its session is read again', () => {
+    const theirs = '2026-10-29T10:00:00.000Z';
+    markLocaleChoice({ chosenAt: theirs, owner: 'someone-else', stored: true });
+    state.locale = 'zh-CN';
+    state.user = { id: 'unset', identity: { locale: null } };
+    const { rerender } = render(<AccountLocaleSync />);
+    // The same account, as every session read hands it on.
+    state.user = { id: 'unset', identity: { locale: null } };
+    rerender(<AccountLocaleSync />);
+    expect(self.saveAccountLocale).not.toHaveBeenCalled();
+    expect(readLocaleChoice()).toMatchObject({ chosenAt: theirs, owner: 'someone-else' });
+
+    // A language chosen here from now on is this account's.
+    vi.mocked(self.saveAccountLocale).mockResolvedValue({ locale: 'en', chosen_at: null });
+    state.locale = 'en';
+    rerender(<AccountLocaleSync />);
+    expect(self.saveAccountLocale).toHaveBeenCalledTimes(1);
+    expect(readLocaleChoice().owner).toBe('unset');
   });
   it('takes the account’s language over an older choice on this browser', () => {
     window.localStorage.setItem(LOCALE_CHOSEN_AT_KEY, '2026-10-29T09:00:00.000Z');
