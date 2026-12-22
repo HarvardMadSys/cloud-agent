@@ -219,8 +219,8 @@ describe('UsageSettings', () => {
     section();
     await screen.findByText('Fix login bug');
     expect(screen.getByText('1 running · 1 stopped')).toBeInTheDocument();
-    expect(screen.getByText('0.8 cores')).toBeInTheDocument();
-    expect(screen.getByText('2 GB')).toBeInTheDocument();
+    expect(await tile('CPU now')).toBe('0.8 cores');
+    expect(await tile('Memory now')).toBe('2 GB');
     expect(screen.getByText('CPU 0.8 / 2 cores · Memory 2 GB / 4 GB')).toBeInTheDocument();
     expect(screen.getByText('Stops when idle in 18 minutes')).toBeInTheDocument();
 
@@ -239,7 +239,7 @@ describe('UsageSettings', () => {
     expect(screen.queryByText(/daily limit/)).toBeNull();
     expect(await tile('Tokens')).toBe('150K');
     expect(screen.getByText('120K in · 30K out')).toBeInTheDocument();
-    expect(screen.getByText('10 h')).toBeInTheDocument();
+    expect(await tile('Container running time')).toBe('10 h');
     expect(await tile('CPU')).toBe('2 core-hours');
     expect(await tile('Memory')).toBe('3 GB-hours');
     expect(
@@ -354,7 +354,7 @@ describe('UsageSettings', () => {
     vi.mocked(getOwnerTokens).mockRejectedValue(new Error('Too many runs to sum.'));
     section();
     expect(await screen.findByText('Could not load usage.')).toBeInTheDocument();
-    expect(await screen.findByText('10 h')).toBeInTheDocument();
+    await waitFor(async () => expect(await tile('Container running time')).toBe('10 h'));
     vi.mocked(getOwnerTokens).mockResolvedValue(tokens());
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(async () => expect(await tile('Model cost')).toBe('Your provider'));

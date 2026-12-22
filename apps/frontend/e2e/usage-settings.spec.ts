@@ -37,12 +37,13 @@ for (const width of [1084, 768, 390]) {
   test(`keeps units, labels and columns whole at ${width}px`, async ({ page }) => {
     await open(page, width);
 
-    // A unit stays on its number's line.
-    for (const label of ['CPU', 'Memory']) {
+    // A unit stays on its number's line, set small in every tile.
+    for (const label of ['Container running time', 'CPU', 'Memory']) {
       const value = history(page)
         .locator('dt', { hasText: new RegExp(`^${label}$`) })
         .locator('xpath=following-sibling::dd[1]');
-      await expect(value).toHaveText(/^0\.\d+ \S+-hours$/);
+      await expect(value).toHaveText(/^\d+\.\d+ (h|core-hours|GB-hours)$/);
+      await expect(value.locator('span')).toHaveCSS('font-size', '13px');
       expect((await value.boundingBox())!.height).toBe(28);
     }
 
