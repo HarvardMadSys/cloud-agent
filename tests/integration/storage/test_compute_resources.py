@@ -20,6 +20,7 @@ from tests.support.compute_resources import (
     resource,
 )
 from tests.support.host_pool import claim_job as _claim, create_job as _create_job, enrol as _enrol
+from tests.support.session_forks import refused_fork
 
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.storage._sql.compute_admission import (
@@ -1230,10 +1231,7 @@ async def test_retirement_freezes_fork_membership_at_source_group(host_pool_stor
     )
     op = await operation(repo, allocation_id)
     await repo.begin_retirement(allocation_id=allocation_id, operation_id=op["id"])
-    fork = await host_pool_store.session_fork.prepare_session_fork(
-        source_job_id=job["id"], user_id=job["user_id"], idempotency_key="late-fork"
-    )
-    assert fork == {"error": "resource_admission_blocked"}
+    assert await refused_fork(host_pool_store, job, "late-fork") == "resource_admission_blocked"
 
 
 async def test_claim_and_retirement_serialize_dependency_before_release(host_pool_store, hosts):

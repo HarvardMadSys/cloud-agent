@@ -10,8 +10,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
 from tests.support.agent_jobs import reserve_shared_chat
 
+from cloud_agent.ports.session_fork import ForkRefusalCode, ForkRefused
 from cloud_agent.storage.repositories import session_fork as session_fork_module
 
 if TYPE_CHECKING:
@@ -59,6 +61,15 @@ async def run_turn(
     )
 
 
+async def refused_fork(store: Storage, job: dict, idempotency_key: str) -> ForkRefusalCode:
+    """Why the store refuses to start a Fork of ``job``; fails if it starts one."""
+    with pytest.raises(ForkRefused) as refused:
+        await store.session_fork.prepare_session_fork(
+            source_job_id=job["id"], user_id=job["user_id"], idempotency_key=idempotency_key
+        )
+    return refused.value.code
+
+
 async def forked(store: Storage, monkeypatch, *, target_sorts_first: bool) -> tuple[dict, dict]:
     """A Fork of a settled chat, its coordinator claimed and both residencies established.
 
@@ -72,7 +83,7 @@ async def forked(store: Storage, monkeypatch, *, target_sorts_first: bool) -> tu
     operation = await store.session_fork.prepare_session_fork(
         source_job_id=job["id"], user_id=job["user_id"], idempotency_key="lock-order-fork"
     )
-    assert operation is not None and operation.get("error") is None, operation
+    assert operation is not None
     assert (operation["target_thread_id"] < job["thread_id"]) is target_sorts_first
     assert await store.session_fork.claim_session_fork_materialization(
         operation_id=operation["id"], coordinator_token="coordinator", lease_seconds=990

@@ -17,7 +17,7 @@ from tests.support.agent_jobs import (
 )
 from tests.support.db import due_stop, heartbeat_one
 from tests.support.follow_ups import append_follow_up
-from tests.support.session_forks import run_turn as _run_turn
+from tests.support.session_forks import refused_fork, run_turn as _run_turn
 
 from cloud_agent.domain.conversation_refusals import SandboxContextLost
 
@@ -600,9 +600,4 @@ async def test_side_chat_follow_up_http_receipt_matches_retained_owner_read(
     await job_store.conversation_commands.set_thread_archived(
         job_id=job["id"], user_id=job["user_id"], archived=True
     )
-    refused = await job_store.session_fork.prepare_session_fork(
-        source_job_id=job["id"],
-        user_id=job["user_id"],
-        idempotency_key="archived-side",
-    )
-    assert refused == {"error": "session_archived"}
+    assert await refused_fork(job_store, job, "archived-side") == "session_archived"

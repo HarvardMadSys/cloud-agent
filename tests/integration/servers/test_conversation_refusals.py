@@ -429,7 +429,7 @@ async def test_archiving_or_deleting_a_selection_is_refused_whole(api: Api) -> N
     operation = await api.store.session_fork.prepare_session_fork(
         source_job_id=job["id"], user_id=_OWNER, idempotency_key="refusal-test-fork"
     )
-    assert operation is not None and operation.get("error") is None
+    assert operation is not None
     _assert_refused(
         await delete(thread_id),
         (

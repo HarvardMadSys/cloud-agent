@@ -10,7 +10,35 @@ operations it needs rather than on the whole persistence surface.
 
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
+
+#: Why the store refused to start a Fork. ``prepare_session_fork`` raises
+#: :class:`ForkRefused` with one of these; the caller words it for the owner.
+ForkRefusalCode = Literal[
+    "anchor_not_settled",
+    "fork_in_progress",
+    "host_removed",
+    "idempotency_conflict",
+    "native_context_unavailable",
+    "native_fork_unavailable",
+    "no_sandbox_group",
+    "resident_capacity_exhausted",
+    "resource_admission_blocked",
+    "runtime_mismatch",
+    "sandbox_not_ready",
+    "session_archived",
+    "source_busy",
+]
+
+
+class ForkRefused(ValueError):
+    """The store refused to start a Fork; ``code`` says why."""
+
+    code: ForkRefusalCode
+
+    def __init__(self, code: ForkRefusalCode) -> None:
+        self.code = code
+        super().__init__(code)
 
 
 class SessionForkRepository(Protocol):
@@ -32,6 +60,11 @@ class SessionForkRepository(Protocol):
         leave out. A side chat of a side chat belongs to the same conversation.
         ``rewind`` titles the child as an Edit & rewind rather than a Fork.
         A replay keeps the child its key made, marked and titled as it was.
+        Returns None when the owner has no such turn.
+
+        Raises:
+            ForkRefused: the turn, its conversation or its sandbox cannot be
+                forked now, or the key was used for another source turn.
         """
         ...
 

@@ -28,7 +28,9 @@ from tests.support.sandbox_restores import (
     settled_stopped_group as _settled_stopped_group,
     state as _state,
 )
+from tests.support.session_forks import refused_fork
 
+from cloud_agent.ports.session_fork import ForkRefused
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 from cloud_agent_shared.sandbox_restore import (
@@ -678,6 +680,21 @@ async def test_a_workspace_request_to_a_removed_hosts_group_starts_nothing(
     assert (await _state(job_pool))["state"] == "cold"
 
 
+async def test_a_refused_fork_still_hands_a_removed_hosts_covered_group_on(
+    job_pool, job_store: Storage
+):
+    """The revocation check moves a covered group even though the Fork is refused."""
+    job, group = await _settled_stopped_group(job_pool, job_store)
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
+    assert await job_store.sandbox.record_sandbox_checkpoint(
+        host="runner-a", thread_id=job["thread_id"], checkpoint=_receipt(group, job)
+    )
+
+    assert await refused_fork(job_store, job, "fork-of-a-covered-group") == "sandbox_not_ready"
+    state = await _state(job_pool)
+    assert (state["state"], state["restore_checkpoint_id"]) == ("cold", "c" * 32)
+
+
 async def test_a_fork_that_waited_on_the_revocation_starts_nothing(job_pool, job_store: Storage):
     """A Fork that read its host before the revocation committed checks it again.
 
@@ -702,7 +719,9 @@ async def test_a_fork_that_waited_on_the_revocation_starts_nothing(job_pool, job
             "WHERE host = 'runner-a'"
         )
 
-    assert await asyncio.wait_for(fork, 10) == {"error": "host_removed"}
+    with pytest.raises(ForkRefused) as refused:
+        await asyncio.wait_for(fork, 10)
+    assert refused.value.code == "host_removed"
     assert await job_store.sandbox.record_sandbox_checkpoint(
         host="runner-a", thread_id=job["thread_id"], checkpoint=_receipt(group, job)
     )
