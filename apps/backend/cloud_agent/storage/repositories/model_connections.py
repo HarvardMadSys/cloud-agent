@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 import asyncpg
 
 from cloud_agent.domain.model_connections import ModelConnectionAccessEnded, ModelConnectionConflict
 from cloud_agent.domain.model_sign_in import ModelAccountClaim
+from cloud_agent.ports.model_connections import ModelConnectionRepository
 from cloud_agent.storage._sql.accounts import local_access_ended
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.sandbox_transitions import (
@@ -102,23 +103,17 @@ def _update_sql(changes: dict[str, Any], args: list[Any]) -> tuple[list[str], li
     return assignments, where
 
 
-class PostgresModelConnectionRepository:
+class PostgresModelConnectionRepository(ModelConnectionRepository):
     """Owners' model connections, each read and written only for its owner."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
+    @override
     async def create_model_connection(
         self, *, user_id: str, values: dict[str, Any]
     ) -> dict[str, Any]:
-        """Insert an enabled connection at its first revisions, with its verified models.
-
-        ``values["model_checks"]`` holds each model's verification, made by the
-        request that saves it; each is stamped with revision 1, the new row's.
-        A local owner's admission is re-read under its account lock at commit,
-        so a successful verification cannot outlive a completed revocation.
-        """
         checks = {
             model: {**result, "revision": 1} for model, result in values["model_checks"].items()
         }
@@ -145,8 +140,8 @@ class PostgresModelConnectionRepository:
         assert row is not None
         return _connection(row)
 
+    @override
     async def list_model_connections(self, *, user_id: str) -> list[dict[str, Any]]:
-        """Every live connection of one owner, oldest first."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""
@@ -158,14 +153,10 @@ class PostgresModelConnectionRepository:
             )
         return [_connection(row) for row in rows]
 
+    @override
     async def get_model_connection(
         self, *, user_id: str, connection_id: str
     ) -> dict[str, Any] | None:
-        """One connection of this owner, tombstones included, or ``None``.
-
-        A tombstone is answered so a turn naming it is refused as deleted rather
-        than as never having existed.
-        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"SELECT {_COLUMNS} FROM agent_model_connections WHERE id = $1 AND user_id = $2",
@@ -174,17 +165,10 @@ class PostgresModelConnectionRepository:
             )
         return None if row is None else _connection(row)
 
+    @override
     async def update_model_connection(
         self, *, user_id: str, connection_id: str, changes: dict[str, Any]
     ) -> dict[str, Any] | None:
-        """Rename, remove models from, enable or disable a connection.
-
-        Nothing here can make a connection reach a new endpoint or list a
-        model it has no verification for: a Base URL, a key or an added model
-        goes through :meth:`commit_verified_update`. A model list that is not a
-        subset of the stored one answers ``None`` with nothing written. Only
-        an actual change raises a revision.
-        """
         unknown = set(changes) - _UNVERIFIED
         if unknown:
             raise ValueError(f"model connection cannot change {sorted(unknown)} unverified")
@@ -208,10 +192,10 @@ class PostgresModelConnectionRepository:
                 raise ModelConnectionConflict(str(changes.get("name"))) from exc
         return None if row is None else _connection(row)
 
+    @override
     async def delete_model_connection(
         self, *, user_id: str, connection_id: str
     ) -> dict[str, Any] | None:
-        """Keep the row as a tombstone for the turns that name it, and erase the key."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
@@ -228,16 +212,10 @@ class PostgresModelConnectionRepository:
             )
         return None if row is None else _connection(row)
 
+    @override
     async def reserve_model_connection_checks(
         self, *, user_id: str, count: int, limit: int, seconds: int
     ) -> bool:
-        """Count ``count`` provider calls against the owner's limit, all or none.
-
-        Taken before anything dials out, in one transaction under a per-owner
-        advisory lock, so two replicas, or two requests on one, cannot both
-        take the last slots; a request that is cancelled after this still
-        counts. Owner-level: a connection is verified before it exists.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
@@ -261,17 +239,15 @@ class PostgresModelConnectionRepository:
             )
         return True
 
+    @override
     async def claim_model_account(
         self, *, user_id: str, handle: str, seconds: int
     ) -> ModelAccountClaim | None:
-        """Take the owner's account setup for ``seconds``, or ``None`` while it is taken.
-
-        One statement: the first claim inserts the owner's row with ``handle``,
-        and a later one takes the stored row only when no claim on it is still
-        running, so two setups at once cannot both hold it. The claim carries
-        the stored handle and its own end, which a later claim, taken only
-        after it, cannot share.
-        """
+        # One statement: the first claim inserts the owner's row with ``handle``,
+        # and a later one takes the stored row only when no claim on it is still
+        # running, so two setups at once cannot both hold it. The claim carries
+        # the stored handle and its own end, which a later claim, taken only
+        # after it, cannot share.
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
@@ -290,12 +266,8 @@ class PostgresModelConnectionRepository:
             return None
         return ModelAccountClaim(handle=row["handle"], until=row["claimed_until"])
 
+    @override
     async def release_model_account(self, *, user_id: str, until: datetime) -> None:
-        """Give back the owner's claim that ends at ``until``; the handle stays.
-
-        A claim with another end was taken after this one expired, by a setup
-        still running, and stays.
-        """
         async with self._pool.acquire() as conn:
             await conn.execute(
                 """
@@ -306,6 +278,7 @@ class PostgresModelConnectionRepository:
                 until,
             )
 
+    @override
     async def commit_verified_update(
         self,
         *,
@@ -315,24 +288,6 @@ class PostgresModelConnectionRepository:
         changes: dict[str, Any],
         model_checks: dict[str, dict[str, Any]],
     ) -> dict[str, Any] | None:
-        """Apply an edit whose new models or endpoint were verified, if nothing moved meanwhile.
-
-        ``expected`` is the row the verification started from. The update
-        lands only while the connection is live and still at that row's
-        ``credential_revision``, ``config_revision``, model list and stored
-        facts: a rotation, Base URL change, disable, delete or model edit made
-        during the verification wins, and ``None`` is answered with nothing
-        written. The facts are compared too because a model edit raises no
-        revision: removing a model and adding it back, freshly verified,
-        restores the list but not the facts, and a late save must not put the
-        old ones back.
-        A concurrent rename does not conflict, since only ``changes`` are
-        written. ``model_checks`` is the whole verified map for the new state;
-        a new endpoint raises both revisions and stamps it with the new
-        ``config_revision``.
-        The local owner's account lock and a fresh admission check also fence
-        the commit against a revocation or suspension during verification.
-        """
         unknown = set(changes) - _UPDATABLE
         if unknown:
             raise ValueError(f"model connection cannot change {sorted(unknown)}")
@@ -375,6 +330,7 @@ class PostgresModelConnectionRepository:
                 raise ModelConnectionConflict(str(changes.get("name"))) from exc
         return None if row is None else _connection(row)
 
+    @override
     async def bind_residency(
         self,
         *,
@@ -385,17 +341,6 @@ class PostgresModelConnectionRepository:
         generation: int,
         scan_key_ciphertext: str | None,
     ) -> bool:
-        """Stamp the residency with its connection revision, under the connection's row lock.
-
-        In the same transaction, remember the key revision as handed to this
-        sandbox group, as its scan-only copy, so a scan of the group's content
-        can look for it later. ``None`` keeps no copy: the residency is
-        relayed, and its group is handed a placeholder instead of the key.
-
-        A local owner whose access has ended gets no binding, and so no key:
-        the statement is the fence, as for establishing the residency itself,
-        so a revocation that commits between the two hands the key to nobody.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             current = await conn.fetchval(
                 """
@@ -457,10 +402,10 @@ class PostgresModelConnectionRepository:
             )
         return True
 
+    @override
     async def release_stale_residencies(
         self, *, user_id: str, connection_id: str
     ) -> list[dict[str, Any]]:
-        """Release the open residencies a change to this connection left behind."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 RELEASE_STALE_RESIDENCIES_MEMBERS_SQL,
@@ -471,11 +416,12 @@ class PostgresModelConnectionRepository:
 
     # -- connections the deployment provides, as a turn reads them ---------------
 
+    @override
     async def operator_connection(self, *, connection_id: str) -> dict[str, Any] | None:
-        """One provided connection, tombstones included, or ``None``."""
         async with self._pool.acquire() as conn:
             return await read_operator_connection(conn, connection_id)
 
+    @override
     async def bind_operator_residency(
         self,
         *,
@@ -485,7 +431,6 @@ class PostgresModelConnectionRepository:
         thread_id: str,
         generation: int,
     ) -> bool:
-        """Stamp the residency with the provided connection revision it starts on."""
         async with self._pool.acquire() as conn, conn.transaction():
             return await bind_operator_residency(
                 conn,
