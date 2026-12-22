@@ -16,6 +16,7 @@ from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution import SUCCEEDED, TERMINAL_STATES
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.ports.session_fork import ForkRefusalCode, ForkRefused
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SHARED_PLUGIN_SESSION_FORK_TIMEOUT_S,
     SHARED_SESSION_FORK_TIMEOUT_S,
@@ -266,7 +267,7 @@ async def materialize_session_fork(
 
 #: The store's refusals of ``prepare_session_fork``, in the owner's words: its
 #: code, then the wire's ``error.type`` and message. Every one is a conflict.
-_PREPARE_REFUSALS: dict[str, tuple[str, str]] = {
+_PREPARE_REFUSALS: dict[ForkRefusalCode, tuple[str, str]] = {
     "session_archived": (
         "session_archived",
         "This conversation is archived. Restore it before creating a side chat.",
@@ -274,10 +275,6 @@ _PREPARE_REFUSALS: dict[str, tuple[str, str]] = {
     "idempotency_conflict": (
         "idempotency_conflict",
         "This Idempotency-Key was already used for a different fork source.",
-    ),
-    "not_settled": (
-        "not_settled",
-        "This turn is still active; stop the run before forking it.",
     ),
     "anchor_not_settled": (
         "historical_snapshot_unavailable",
@@ -319,12 +316,11 @@ _PREPARE_REFUSALS: dict[str, tuple[str, str]] = {
         "native_fork_unavailable",
         "The retained runtime no longer matches this chat.",
     ),
+    "resource_admission_blocked": (
+        "native_fork_unavailable",
+        "The retained native session cannot be forked now.",
+    ),
 }
-
-_PREPARE_REFUSAL_FALLBACK = (
-    "native_fork_unavailable",
-    "The retained native session cannot be forked now.",
-)
 
 
 def refuse_ineligible_anchor(job: dict[str, Any]) -> None:
@@ -368,19 +364,19 @@ async def _prepared_operation(
     rewind: bool,
 ) -> dict[str, Any]:
     """The store's operation for this Fork, or its refusal in the owner's words."""
-    operation = await job_store.session_fork.prepare_session_fork(
-        source_job_id=job_id,
-        user_id=user_id,
-        idempotency_key=idempotency_key or f"generated:{secrets.token_urlsafe(24)}",
-        side_chat=side_chat,
-        rewind=rewind,
-    )
+    try:
+        operation = await job_store.session_fork.prepare_session_fork(
+            source_job_id=job_id,
+            user_id=user_id,
+            idempotency_key=idempotency_key or f"generated:{secrets.token_urlsafe(24)}",
+            side_chat=side_chat,
+            rewind=rewind,
+        )
+    except ForkRefused as refused:
+        error_type, message = _PREPARE_REFUSALS[refused.code]
+        raise Refused("conflict", error_type, message) from refused
     if operation is None:
         raise Refused("not_found", "not_found", f"No such agent job: {job_id}")
-    error = operation.get("error")
-    if error:
-        error_type, message = _PREPARE_REFUSALS.get(str(error), _PREPARE_REFUSAL_FALLBACK)
-        raise Refused("conflict", error_type, message)
     if operation["state"] == "failed":
         raise Refused(
             "conflict",

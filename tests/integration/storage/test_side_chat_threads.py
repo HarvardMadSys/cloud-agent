@@ -39,7 +39,7 @@ async def _prepared(store: Storage, job: dict, *, side_chat: bool, rewind: bool 
         side_chat=side_chat,
         rewind=rewind,
     )
-    assert operation is not None and operation.get("error") is None, operation
+    assert operation is not None
     return operation
 
 

@@ -13,6 +13,7 @@ from tests.support.agent_jobs import (
 from tests.support.follow_ups import append_follow_up
 from tests.support.sandbox_deletions import request_delete, worker_fence
 from tests.support.sandbox_restores import RESTORE_HOST as _RESTORE_HOST, enrol_host as _host
+from tests.support.session_forks import refused_fork
 from tests.support.usage import START
 
 from cloud_agent.storage.repositories.sandbox import admin_deletion
@@ -1308,9 +1309,7 @@ async def test_pending_deletion_fences_claim_fork_reserve_and_stale_running_hear
         )
         is None
     )
-    assert await ledger_store.session_fork.prepare_session_fork(
-        source_job_id=job["id"], user_id=job["user_id"], idempotency_key="delete-pending-fork"
-    ) == {"error": "sandbox_not_ready"}
+    assert await refused_fork(ledger_store, job, "delete-pending-fork") == "sandbox_not_ready"
     assert (
         await ledger_store.sandbox.reconcile_thread_sandbox_observation(
             thread_id=job["thread_id"],
@@ -1348,6 +1347,6 @@ async def test_fork_preparation_makes_removed_stopped_group_visible_immediately(
     operation = await ledger_store.session_fork.prepare_session_fork(
         source_job_id=job["id"], user_id=job["user_id"], idempotency_key="restore-on-fork"
     )
-    assert operation is not None and operation.get("error") is None
+    assert operation is not None
     detail = await ledger_store.admin_sandboxes.detail(sandbox["sandbox_id"])
     assert detail is not None and detail.sandbox.archived_at is None

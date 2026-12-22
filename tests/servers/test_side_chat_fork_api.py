@@ -16,6 +16,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 )
 
 from cloud_agent.application import session_fork
+from cloud_agent.ports.session_fork import ForkRefused
 
 if TYPE_CHECKING:
     from httpx import AsyncClient
@@ -35,7 +36,7 @@ async def _forked_with(
 
     async def _prepare(**kwargs: Any) -> dict[str, Any]:
         seen.update(kwargs)
-        return {"error": "host_removed"}
+        raise ForkRefused("host_removed")
 
     monkeypatch.setattr(store, "prepare_session_fork", _prepare)
     response = await client.post(f"/v1/agent/jobs/{source_id}/fork", **request)

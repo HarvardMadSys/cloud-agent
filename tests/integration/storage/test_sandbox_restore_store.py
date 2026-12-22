@@ -29,6 +29,7 @@ from tests.support.sandbox_restores import (
     state as _state,
 )
 
+from cloud_agent.ports.session_fork import ForkRefused
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 from cloud_agent_shared.sandbox_restore import (
@@ -702,7 +703,9 @@ async def test_a_fork_that_waited_on_the_revocation_starts_nothing(job_pool, job
             "WHERE host = 'runner-a'"
         )
 
-    assert await asyncio.wait_for(fork, 10) == {"error": "host_removed"}
+    with pytest.raises(ForkRefused) as refused:
+        await asyncio.wait_for(fork, 10)
+    assert refused.value.code == "host_removed"
     assert await job_store.sandbox.record_sandbox_checkpoint(
         host="runner-a", thread_id=job["thread_id"], checkpoint=_receipt(group, job)
     )

@@ -791,7 +791,7 @@ async def test_the_fork_reaper_takes_the_targets_it_fails_in_id_order(
         fork = await job_store.session_fork.prepare_session_fork(
             source_job_id=source["id"], user_id=job["user_id"], idempotency_key=source["id"]
         )
-        assert fork is not None and fork.get("error") is None, fork
+        assert fork is not None
         stalled.append(fork)
     first, second = sorted(fork["target_thread_id"] for fork in stalled)
     reap = None

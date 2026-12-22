@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, override
 from cloud_agent.domain.execution import CANCELLED, SUCCEEDED, TERMINAL_STATES
 from cloud_agent.domain.ids import new_job_id, new_session_fork_id, new_thread_id
 from cloud_agent.domain.sandbox_group import DELETED_GROUP_STATES
-from cloud_agent.ports.session_fork import SessionForkRepository
+from cloud_agent.ports.session_fork import ForkRefusalCode, ForkRefused, SessionForkRepository
 from cloud_agent.storage._sql.compute_admission import host_compute_admission, lock_compute_entry
 from cloud_agent.storage._sql.hosts import refuse_start_on_revoked_host
 from cloud_agent.storage._sql.jobs import JOB_SELECT, read_job
@@ -110,7 +110,13 @@ def _copy_batches(copies: list[dict[str, Any]], limit: int) -> Iterator[str]:
         yield f"[{','.join(batch)}]"
 
 
-def _anchor_refusal(source: Any) -> str | None:
+def _refuse_if(code: ForkRefusalCode | None) -> None:
+    """Raise the store's refusal ``code``, if there is one."""
+    if code is not None:
+        raise ForkRefused(code)
+
+
+def _anchor_refusal(source: Any) -> ForkRefusalCode | None:
     """Why a source turn cannot anchor a fork, or None."""
     # A failed or cancelled job is no proof of a completed native exchange.
     if source["state"] != SUCCEEDED:
@@ -120,7 +126,7 @@ def _anchor_refusal(source: Any) -> str | None:
     return None
 
 
-def _group_refusal(row: Any) -> str | None:
+def _group_refusal(row: Any) -> ForkRefusalCode | None:
     """Why the source's sandbox group cannot be forked from, or None."""
     if row is None:
         return "no_sandbox_group"
@@ -129,7 +135,7 @@ def _group_refusal(row: Any) -> str | None:
     return None
 
 
-def _revocation_error(refused: str) -> str:
+def _revocation_error(refused: str) -> ForkRefusalCode:
     """The fork error for a start the host revocation check refused."""
     if refused == "host_revoked":
         return "host_removed"
@@ -137,7 +143,7 @@ def _revocation_error(refused: str) -> str:
     return "sandbox_not_ready"
 
 
-def _member_refusal(row: Any) -> str | None:
+def _member_refusal(row: Any) -> ForkRefusalCode | None:
     """Why the source member cannot serve a native fork, or None."""
     if not row["native_fork_capable"]:
         # Never degraded into a fork of the latest session.
@@ -149,7 +155,7 @@ def _member_refusal(row: Any) -> str | None:
     return None
 
 
-def _settled_group_refusal(row: Any, source: Any, latest_settled: Any) -> str | None:
+def _settled_group_refusal(row: Any, source: Any, latest_settled: Any) -> ForkRefusalCode | None:
     """Why the settled native context or its group cannot take a child, or None."""
     if (
         latest_settled is None
@@ -195,7 +201,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
             # none, so its run's checkpoint never covers the group, which only costs a move.
             result["start_seq"] = None
         if result is not None and existing["source_job_id"] != source_job_id:
-            result["error"] = "idempotency_conflict"
+            raise ForkRefused("idempotency_conflict")
         return result
 
     @override
@@ -252,7 +258,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 )
                 is not None
             ):
-                return {"error": "session_archived"}
+                raise ForkRefused("session_archived")
 
             source = await conn.fetchrow(
                 f"{JOB_SELECT} WHERE j.id = $1 AND j.user_id = $2 FOR UPDATE OF j",
@@ -261,9 +267,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
             )
             if source is None:
                 return None
-            anchor_error = _anchor_refusal(source)
-            if anchor_error is not None:
-                return {"error": anchor_error}
+            _refuse_if(_anchor_refusal(source))
             await conn.fetchval(
                 """
                 SELECT thread_id
@@ -289,21 +293,17 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 """,
                 source["thread_id"],
             )
-            group_error = _group_refusal(row)
-            if group_error is not None:
-                return {"error": group_error}
+            _refuse_if(_group_refusal(row))
             # Read again under the group's lock: a revocation may have held it.
             refused = await refuse_start_on_revoked_host(
                 conn, {"id": row["sandbox_id"], "state": row["sandbox_state"], "host": row["host"]}
             )
             if refused is not None:
-                return {"error": _revocation_error(refused)}
+                raise ForkRefused(_revocation_error(refused))
             resource_new, _ = await host_compute_admission(conn, str(row["host"]))
             if not resource_new:
-                return {"error": "resource_admission_blocked"}
-            member_error = _member_refusal(row)
-            if member_error is not None:
-                return {"error": member_error}
+                raise ForkRefused("resource_admission_blocked")
+            _refuse_if(_member_refusal(row))
             latest_settled = await conn.fetchrow(
                 """
                 SELECT turn_no, native_turn_no FROM agent_jobs
@@ -312,9 +312,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 row["last_settled_job_id"],
                 source["thread_id"],
             )
-            slot_error = _settled_group_refusal(row, source, latest_settled)
-            if slot_error is not None:
-                return {"error": slot_error}
+            _refuse_if(_settled_group_refusal(row, source, latest_settled))
 
             # A deleted chat keeps its membership, and its slot, a fixed member UID, may serve a
             # new child once the old member can no longer act. SKIP LOCKED: this transaction
@@ -346,7 +344,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 None,
             )
             if target_slot is None:
-                return {"error": "resident_capacity_exhausted"}
+                raise ForkRefused("resident_capacity_exhausted")
 
             # The child exists from here on: a thread with no turns, invisible to every
             # owner-facing list until finalization copies the history in.

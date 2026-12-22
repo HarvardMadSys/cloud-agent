@@ -21,6 +21,7 @@ from tests.support.agent_jobs import (
 )
 from tests.support.db import due_stop, heartbeat_one, waiting_on as _waiting_on
 from tests.support.follow_ups import append_follow_up
+from tests.support.session_forks import refused_fork
 
 from cloud_agent.domain.conversation_refusals import SandboxContextLost, SelectedSessionForking
 from cloud_agent.mcp.registry import binding_from_row
@@ -232,7 +233,7 @@ async def test_fork_residencies_recheck_coordinator_expiry_after_a_plain_row_loc
         user_id=job["user_id"],
         idempotency_key="fork-clock-wait",
     )
-    assert operation is not None and operation.get("error") is None
+    assert operation is not None
     token = "fork-clock-coordinator"
     assert await job_store.session_fork.claim_session_fork_materialization(
         operation_id=operation["id"],
@@ -337,7 +338,7 @@ async def test_reaped_fork_does_not_poison_the_surviving_member_manifest(
     operation = await job_store.session_fork.prepare_session_fork(
         source_job_id=job["id"], user_id=job["user_id"], idempotency_key="stalled-fork"
     )
-    assert operation is not None and operation.get("error") is None
+    assert operation is not None
     if claim_coordinator:
         assert await job_store.session_fork.claim_session_fork_materialization(
             operation_id=operation["id"],
@@ -366,7 +367,7 @@ async def test_reaped_fork_does_not_poison_the_surviving_member_manifest(
         observed = await job_store.session_fork.prepare_session_fork(
             source_job_id=job["id"], user_id=job["user_id"], idempotency_key="replacement-fork"
         )
-        assert observed is not None and observed.get("error") is None
+        assert observed is not None
         assert observed["target_resident_slot_id"] == operation["target_resident_slot_id"]
         expected_members = {job["thread_id"], observed["target_thread_id"]}
     elif next_action == "follow_up":
@@ -505,27 +506,24 @@ async def test_a_rebuilt_host_image_leaves_fork_and_mid_turn_input_to_the_group(
     moved_on = await host_runs("sha256:next-release", ["0.0.0-elsewhere"])
     assert moved_on["native_fork_capable"] is False
     assert moved_on["mid_turn_input_capable"] is False
-    assert await job_store.session_fork.prepare_session_fork(
-        source_job_id=job["id"],
-        user_id=job["user_id"],
-        idempotency_key="fork-without-the-cli",
-    ) == {"error": "native_fork_unavailable"}
+    assert await refused_fork(job_store, job, "fork-without-the-cli") == "native_fork_unavailable"
 
     # The next release: the same CLI in a newly built image.
     rebuilt = await host_runs("sha256:next-release", [cli])
     assert rebuilt["native_fork_capable"] is forkable_after_rebuild
     assert rebuilt["mid_turn_input_capable"] is True
     # The gate that admits the operation agrees with the flag the page reads.
-    operation = await job_store.session_fork.prepare_session_fork(
-        source_job_id=job["id"],
-        user_id=job["user_id"],
-        idempotency_key="fork-after-a-rebuild",
-    )
     if forkable_after_rebuild:
-        assert operation is not None and operation.get("error") is None
+        operation = await job_store.session_fork.prepare_session_fork(
+            source_job_id=job["id"],
+            user_id=job["user_id"],
+            idempotency_key="fork-after-a-rebuild",
+        )
+        assert operation is not None
         assert operation["state"] == "preparing"
     else:
-        assert operation == {"error": "native_fork_unavailable"}
+        refused = await refused_fork(job_store, job, "fork-after-a-rebuild")
+        assert refused == "native_fork_unavailable"
 
 
 async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
@@ -624,12 +622,8 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     )
     after_upgrade = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert after_upgrade is not None and after_upgrade["native_fork_capable"] is False
-    refused = await job_store.session_fork.prepare_session_fork(
-        source_job_id=job["id"],
-        user_id=job["user_id"],
-        idempotency_key="native-fork-old-container",
-    )
-    assert refused == {"error": "native_fork_unavailable"}
+    refused = await refused_fork(job_store, job, "native-fork-old-container")
+    assert refused == "native_fork_unavailable"
     await job_store.host_pool.record_host_heartbeat(
         host="shared-runner",
         capabilities=_SHARED_HOST_CAPABILITIES,
@@ -641,7 +635,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
         user_id=job["user_id"],
         idempotency_key="native-fork-one",
     )
-    assert operation is not None and operation.get("error") is None
+    assert operation is not None
     assert operation["source_native_turn_no"] == 1
     assert operation["state"] == "preparing"
     assert operation["sandbox_id"] == sandbox["sandbox_id"]
@@ -1002,7 +996,7 @@ async def test_native_fork_mints_no_residency_on_a_disabled_host(job_store: Stor
         user_id=job["user_id"],
         idempotency_key="native-fork-disabled-host",
     )
-    assert operation is not None and operation.get("error") is None
+    assert operation is not None
     assert await job_store.session_fork.claim_session_fork_materialization(
         operation_id=operation["id"], coordinator_token="coordinator", lease_seconds=60
     )
@@ -1066,7 +1060,7 @@ async def test_deleted_fork_child_gives_its_resident_slot_back_once_stopped(
         user_id=job["user_id"],
         idempotency_key="native-fork-deleted-child",
     )
-    assert operation is not None and operation.get("error") is None
+    assert operation is not None
     assert operation["target_resident_slot_id"] == 1
     assert await job_store.session_fork.claim_session_fork_materialization(
         operation_id=operation["id"], coordinator_token="coordinator", lease_seconds=990
@@ -1116,11 +1110,8 @@ async def test_deleted_fork_child_gives_its_resident_slot_back_once_stopped(
 
     # Deleted but not yet observed stopped: its member UID may still be
     # running, so the slot must not be handed to a new child yet.
-    assert await job_store.session_fork.prepare_session_fork(
-        source_job_id=job["id"],
-        user_id=job["user_id"],
-        idempotency_key="native-fork-while-deleted-child-lives",
-    ) == {"error": "resident_capacity_exhausted"}
+    refused = await refused_fork(job_store, job, "native-fork-while-deleted-child-lives")
+    assert refused == "resident_capacity_exhausted"
 
     # The group's stop takes every process down with it.
     async with job_pool.acquire() as conn:
@@ -1148,7 +1139,7 @@ async def test_deleted_fork_child_gives_its_resident_slot_back_once_stopped(
         user_id=job["user_id"],
         idempotency_key="native-fork-after-deleted-child-stopped",
     )
-    assert second is not None and second.get("error") is None
+    assert second is not None
     assert second["target_resident_slot_id"] == 1
     # The deleted chat keeps its audit row but leaves the host manifest.
     async with job_pool.acquire() as conn:
@@ -1282,7 +1273,7 @@ async def test_native_fork_ordinal_counts_settlement_even_if_job_finalization_fa
         user_id=second["user_id"],
         idempotency_key="native-fork-after-finalization-failure",
     )
-    assert operation is not None and operation.get("error") is None
+    assert operation is not None
     assert operation["source_native_turn_no"] == 2
     assert operation["disk_limit_mib"] == 16384
 

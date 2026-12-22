@@ -48,6 +48,7 @@ from cloud_agent.api import worker, workspace as agent_workspace
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.application.residency import residency_ttl_s
 from cloud_agent.attachments.models import AttachmentError
+from cloud_agent.ports.session_fork import ForkRefused
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.tokens import (
     mint_residency_mcp_token,
@@ -550,10 +551,8 @@ async def test_a_fork_from_a_removed_hosts_sandbox_says_its_server_is_gone(
         thread_sandbox={"sandbox_id": "asbx_shared"},
     )
 
-    async def _on_a_removed_host(**_kwargs):
-        return {"error": "host_removed"}
-
-    monkeypatch.setattr(store, "prepare_session_fork", _on_a_removed_host)
+    on_a_removed_host = AsyncMock(side_effect=ForkRefused("host_removed"))
+    monkeypatch.setattr(store, "prepare_session_fork", on_a_removed_host)
     response = await client.post(f"/v1/agent/jobs/{source_id}/fork")
 
     assert response.status_code == 409

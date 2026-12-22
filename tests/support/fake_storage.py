@@ -30,6 +30,7 @@ from cloud_agent.domain.thread_stats import summarize_thread
 from cloud_agent.goals.models import GoalConflict
 from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.ports.attempt_commands import AppendedEvents
+from cloud_agent.ports.session_fork import ForkRefused
 from cloud_agent.storage.repositories.goals import _pause_detail
 
 _OWNER = "user-owner"
@@ -1068,10 +1069,10 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         if source is None or source["user_id"] != user_id:
             return None
         if source["state"] != "succeeded":
-            return {"error": "anchor_not_settled"}
+            raise ForkRefused("anchor_not_settled")
         sandbox = source.get("thread_sandbox")
         if not isinstance(sandbox, dict):
-            return {"error": "no_sandbox_group"}
+            raise ForkRefused("no_sandbox_group")
         existing = next(
             (
                 row

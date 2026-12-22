@@ -540,7 +540,7 @@ async def test_a_fork_starts_with_its_sources_ssh_selection(job_store, job_pool)
         source_job_id=job["id"], user_id=owner, idempotency_key="ssh-fork"
     )
 
-    assert operation is not None and operation.get("error") is None
+    assert operation is not None
     async with job_pool.acquire() as conn:
         copied = await conn.fetch(
             """

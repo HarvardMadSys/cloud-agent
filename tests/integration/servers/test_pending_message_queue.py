@@ -171,7 +171,7 @@ class Api:
             user_id=_OWNER,
             idempotency_key=f"queue-test-fork:{source_job['id']}:{len(self._sandboxes)}",
         )
-        assert operation is not None and operation.get("error") is None
+        assert operation is not None
         coordinator = f"queue-test-coordinator:{operation['id']}"
         assert await self.store.session_fork.claim_session_fork_materialization(
             operation_id=operation["id"],
