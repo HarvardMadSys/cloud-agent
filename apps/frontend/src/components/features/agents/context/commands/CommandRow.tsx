@@ -9,6 +9,7 @@ import { useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import { getEventContent, type CommandExecutionApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
+import { CHIP } from '@/components/features/agents/chipInks';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { OUTPUT_CLIP, clip, durationLabel, statusTone } from './commandsPresent';
 
@@ -56,7 +57,7 @@ export function CommandRow({
           {clip(execution.command, 160)}
         </span>
         {execution.background ? (
-          <span className="shrink-0 rounded bg-teal-500/15 px-1 text-[12px] text-teal-700 dark:text-teal-300">
+          <span className={`shrink-0 rounded px-1 text-[12px] ${CHIP.teal}`}>
             {t('executions.background')}
           </span>
         ) : null}
