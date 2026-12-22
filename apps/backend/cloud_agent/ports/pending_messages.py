@@ -157,7 +157,10 @@ class PendingMessageRepository(Protocol):
     async def recoverable_send_now_handoffs(
         self, *, lease_seconds: float, limit: int = 50
     ) -> list[dict[str, Any]]:
-        """List unclaimed or expired handoffs whose target attempt is running."""
+        """List unclaimed or expired handoffs whose target attempt is running.
+
+        A process may claim them without holding a lock over sandbox manager I/O.
+        """
         ...
 
     async def mark_send_now_handoff_accepted(
