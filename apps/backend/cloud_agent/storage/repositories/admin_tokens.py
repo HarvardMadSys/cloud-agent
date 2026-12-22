@@ -14,12 +14,16 @@ transaction-scoped advisory lock on that client.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 import asyncpg
 
 from cloud_agent.domain.admin_tokens import SHARED_ADMIN_TOKEN_ACTOR
-from cloud_agent.ports.admin_tokens import AdminTokenAuditFailed, AdminTokenNameTaken
+from cloud_agent.ports.admin_tokens import (
+    AdminTokenAuditFailed,
+    AdminTokenNameTaken,
+    AdminTokenRepository,
+)
 from cloud_agent.storage._sql.admin_audit import insert_audit_row
 
 if TYPE_CHECKING:
@@ -92,13 +96,14 @@ SELECT pg_advisory_xact_lock(
 """
 
 
-class PostgresAdminTokenRepository:
+class PostgresAdminTokenRepository(AdminTokenRepository):
     """Named admin tokens, and the record of the shared token's uses."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
+    @override
     async def create_token(
         self,
         *,
@@ -113,7 +118,6 @@ class PostgresAdminTokenRepository:
         actor_id: str,
         admin_ip: str,
     ) -> dict[str, Any]:
-        """Store a new token and its audit row together (see the port)."""
         async with self._pool.acquire() as conn, conn.transaction():
             try:
                 await conn.execute(
@@ -151,18 +155,18 @@ class PostgresAdminTokenRepository:
                 raise AdminTokenAuditFailed("agent.admin_token.create")
         return dict(row)
 
+    @override
     async def list_tokens(self) -> list[dict[str, Any]]:
-        """Every token, newest first (see the port)."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"{_SELECT} ORDER BY t.created_at DESC, t.id DESC LIMIT $1", LIST_LIMIT
             )
         return [dict(row) for row in rows]
 
+    @override
     async def revoke_token(
         self, *, token_id: str, actor_id: str, admin_ip: str
     ) -> dict[str, Any] | None:
-        """Revoke a token with its audit row; an already revoked one is left as it is."""
         async with self._pool.acquire() as conn, conn.transaction():
             revoked = await conn.fetchval(_REVOKE_SQL, token_id, actor_id)
             row = await conn.fetchrow(f"{_SELECT} WHERE t.id = $1", token_id)
@@ -182,17 +186,18 @@ class PostgresAdminTokenRepository:
                     raise AdminTokenAuditFailed("agent.admin_token.revoke")
         return dict(row)
 
+    @override
     async def token_by_hash(self, token_hash: bytes) -> dict[str, Any] | None:
-        """The token a presented secret names (see the port)."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(_BY_HASH_SQL, token_hash)
         return dict(row) if row is not None else None
 
+    @override
     async def note_token_use(self, *, token_id: str, address: str, since: datetime) -> None:
-        """Record the token's last use, unless a recent one from the address already is."""
         async with self._pool.acquire() as conn:
             await conn.execute(_USE_SQL, token_id, address, since)
 
+    @override
     async def record_shared_token_use(
         self,
         *,
@@ -201,11 +206,6 @@ class PostgresAdminTokenRepository:
         details: dict[str, Any],
         window_s: int,
     ) -> SharedUseRecord | None:
-        """Record a use of the shared token, once per client per window (see the port).
-
-        A row that cannot be written is still counted as a failed audit write,
-        which commits; ``None`` then tells the caller to try again.
-        """
         if user_agent_hash is not None:
             details = {**details, "user_agent_hash": user_agent_hash}
         async with self._pool.acquire() as conn, conn.transaction():

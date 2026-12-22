@@ -56,7 +56,14 @@ class ExecutionQueries(Protocol):
     async def trajectory_timings(
         self, *, job_ids: list[str], user_id: str, max_attempts: int
     ) -> dict[str, Any]:
-        """Read a bounded owner-fenced set of compact attempt timing rows."""
+        """Read a bounded owner-fenced set of compact attempt timing rows, in one statement.
+
+        The metadata row survives an empty attempt set, an authorization
+        mismatch and an oversized result. Callers can therefore distinguish
+        all three without another ownership/count query. Tool and process
+        detail stays on :meth:`job_turn_telemetry`; only exactness of the tool
+        timing aggregate is reduced here.
+        """
         ...
 
     async def get_attempt(self, *, job_id: str, attempt_id: int) -> dict[str, Any] | None:

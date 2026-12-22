@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.context.context_dna import MAX_DNA_REQUESTS, DnaBands, window_bands
 from cloud_agent.context.context_insights import InsightsFilters
@@ -31,6 +31,7 @@ from cloud_agent.context.context_request import (
     locate_request,
 )
 from cloud_agent.context.context_view import request_points
+from cloud_agent.ports.context_queries import ContextQueries
 from cloud_agent.storage._sql.context import (
     ASCII_CLASS,
     CJK_CLASS,
@@ -627,19 +628,15 @@ async def refresh_profiles(
 _READ_SETTINGS_SQL = "SET {scope}plan_cache_mode = force_custom_plan; SET {scope}jit = off"
 
 
-class PostgresContextQueries:
+class PostgresContextQueries(ContextQueries):
     """The context reads behind the Context view and the Usage page's insights."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Share the existing pool."""
         self._pool = pool
 
+    @override
     async def thread_context(self, *, job_id: str, user_id: str) -> dict[str, Any] | None:
-        """Jobs and current attempt profiles of the caller's conversation holding ``job_id``.
-
-        None when the job is not the caller's or its conversation is deleted.
-        Every stale attempt is derived before answering, so the view is whole.
-        """
         async with self._pool.acquire() as conn:
             rows = [dict(row) for row in await conn.fetch(_THREAD_ROWS_SQL, job_id, user_id)]
             if not rows:
@@ -664,6 +661,7 @@ class PostgresContextQueries:
         # Context read. It runs on a thread, off the one event loop.
         return await asyncio.to_thread(_thread_result, rows, refreshed)
 
+    @override
     async def insights_page(
         self,
         *,
@@ -678,14 +676,6 @@ class PostgresContextQueries:
         pending_cap: int,
         filters: InsightsFilters | None = None,
     ) -> dict[str, Any]:
-        """Profile a bounded number of stale attempts, then read one ranked page.
-
-        The page, the totals and the remaining count come from one read-only
-        snapshot taken after the refresh, so they agree with each other. The
-        first page (no ``cursor``) also reads the range's daily activity, the
-        projects it can be filtered to, and every matching conversation's
-        recorded composition; a later page reads only its own conversations'.
-        """
         chosen = filters or InsightsFilters()
         runs = chosen.params()
         async with self._pool.acquire() as conn:
@@ -787,14 +777,10 @@ class PostgresContextQueries:
             **details,
         }
 
+    @override
     async def request_composition(
         self, *, job_id: str, user_id: str, event_id: int
     ) -> RequestComposition | None:
-        """What the request ``event_id`` reported carried, in the caller's conversation.
-
-        None when the conversation is not the caller's, is deleted, or has no
-        request reported by that event among those its Context view lists.
-        """
         thread = await self.thread_context(job_id=job_id, user_id=user_id)
         if thread is None:
             return None
@@ -814,14 +800,10 @@ class PostgresContextQueries:
             reads = await _request_reads(conn, located, event_id)
         return await asyncio.to_thread(_composition, thread["thread_id"], located, reads)
 
+    @override
     async def dna_bands(
         self, *, job_id: str, user_id: str, first: int, last: int
     ) -> DnaBands | None:
-        """The items of requests ``first``..``last`` (view indexes), from one read.
-
-        Only the requests the Context view lists have bands. None when the
-        conversation is not the caller's or is deleted.
-        """
         thread = await self.thread_context(job_id=job_id, user_id=user_id)
         if thread is None:
             return None
@@ -846,10 +828,10 @@ class PostgresContextQueries:
             prompts = [dict(row) for row in await conn.fetch(_REQUEST_PROMPTS_SQL, jobs)]
         return await asyncio.to_thread(_window_bands, located, prompts, events)
 
+    @override
     async def event_content(
         self, *, job_id: str, user_id: str, event_id: int, offset: int, limit: int
     ) -> dict[str, Any] | None:
-        """A window of one stored content event's text, in the caller's conversation."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(_EVENT_CONTENT_SQL, event_id, user_id, job_id, offset, limit)
         return dict(row) if row is not None else None
