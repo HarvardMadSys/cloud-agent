@@ -6,6 +6,7 @@ import {
   motionAllowed,
   UI_DURATION_ENTER_MS,
   UI_DURATION_EXIT_MS,
+  UI_DURATION_FAST_MS,
   UI_DURATION_SMOOTH_MS,
   UI_EASE,
   UI_SHIFT_SM_PX,
@@ -291,7 +292,7 @@ function fadeAway(parts: Part[], host: Element, view: Box) {
     .finished.then(remove, remove);
 }
 
-/** Fades in what the change put beside `element`, at each level up to `root`. */
+/** Fades in what the change put beside `element`, in its place, at each level up to `root`. */
 function bringIn(
   element: Element,
   root: Element,
@@ -309,16 +310,19 @@ function bringIn(
     }
   }
   for (const { node, box } of added) {
+    // It waits where something slides across its place, so that the two are
+    // not drawn over each other. The spring has done most of its way by then.
+    const crossed = slides.some(({ to, by }) => {
+      const top = to.top + Math.min(by, 0);
+      const bottom = to.top + to.height + Math.max(by, 0);
+      return top < box.top + box.height && bottom > box.top;
+    });
     node.animate([{ opacity: 0 }, { opacity: 1 }], {
       duration: UI_DURATION_ENTER_MS,
       easing: UI_EASE,
+      delay: crossed ? UI_DURATION_FAST_MS : 0,
+      fill: 'backwards',
     });
-    // It keeps its distance from what slides just above it, which would
-    // otherwise pass over it on the way up.
-    const above = slides
-      .filter(({ to }) => to.top + to.height <= box.top + 1)
-      .reduce<Slide | null>((last, one) => (last && last.to.top > one.to.top ? last : one), null);
-    if (above && !placedApart(node)) slideFrom(node, above.by);
   }
 }
 
