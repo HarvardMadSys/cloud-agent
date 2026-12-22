@@ -1,11 +1,7 @@
 """The one read behind an attached terminal's keystrokes, against a real database.
 
-A terminal's input, resize and kill used to read the whole job, then the
-thread's readiness, then the job's host, and to fence the group's start in a
-write transaction between them. ``terminal_control_route`` answers the same
-questions in one statement and writes nothing. What only Postgres can settle is
-that its answers are the ones those reads give, in each state they tell apart,
-and that it neither changes nor waits on the group's row.
+It answers what the job, readiness and start-fence reads answer in each state
+they tell apart, and neither changes nor waits on the group's row.
 """
 
 from __future__ import annotations

@@ -32,14 +32,13 @@ from cloud_agent.schemas.admin_database import (
     DatabaseTable,
     DatabaseTables,
 )
+from cloud_agent.storage.repositories.admin._common import read_view
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-# Primary keys come from the catalog: joining information_schema's constraint
-# views to its column views plans badly, about a second for twelve tables even
-# on an idle server and past the five-second bound on a loaded one. MATERIALIZED
-# keeps the planner from folding the small key set back into that join.
+# Keys come from the catalog, MATERIALIZED: joined to information_schema's constraint views,
+# or folded back into that join, the read takes seconds.
 _SCHEMA_SQL = """
     WITH keys AS MATERIALIZED (
         SELECT r.relname::text AS table_name, a.attname::text AS column_name,
@@ -131,11 +130,7 @@ class PostgresAdminDatabaseQueries(AdminDatabaseQueries):
     @asynccontextmanager
     async def _read(self) -> AsyncIterator[asyncpg.Connection]:
         try:
-            async with (
-                self._pool.acquire() as conn,
-                conn.transaction(isolation="repeatable_read", readonly=True),
-            ):
-                await conn.execute("SET LOCAL statement_timeout = '5s'")
+            async with read_view(self._pool) as conn:
                 yield conn
         except (asyncpg.QueryCanceledError, TimeoutError):
             raise DatabaseQueryTimeout() from None
@@ -166,7 +161,6 @@ class PostgresAdminDatabaseQueries(AdminDatabaseQueries):
         for name, table in sorted(tables.items()):
             table.primary_key = [column for _, column in sorted(keys.get(name, []))]
             columns = {column.name for column in table.columns}
-            # A complete reviewed primary key is required for stable pagination.
             if table.primary_key and set(table.primary_key) <= columns:
                 visible.append(table)
         return DatabaseTables(tables=visible)
@@ -233,9 +227,8 @@ class PostgresAdminDatabaseQueries(AdminDatabaseQueries):
                 f"source.{_identifier(name)} {direction} NULLS LAST" for name in order
             )
             text_count = sum(column.data_type in TEXT_TYPES for column in table.columns)
-            # JSON control characters may occupy six bytes per character. Bound
-            # text in Postgres before it crosses the pool, reserving ample room
-            # for scalar cells, keys and the response envelope.
+            # A JSON control character may take six bytes, so bound text in Postgres and
+            # leave room for scalar cells, keys and the envelope.
             text_limit = min(
                 MAX_TEXT_CHARACTERS,
                 (MAX_RESULT_BYTES // 2) // ((request.limit + 1) * max(1, text_count) * 6),

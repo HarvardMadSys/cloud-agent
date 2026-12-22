@@ -46,6 +46,3 @@ async def finish_lock_cleanup(conn: asyncpg.Connection, lock_key: str) -> None:
     await cleanup
     if cancelled:
         raise asyncio.CancelledError
-
-
-__all__ = ["LOCK_KEY_SQL", "finish_lock_cleanup", "unlock_or_reset"]

@@ -58,15 +58,7 @@ _WINDOW_STRETCH = 10_000
 
 
 def _stretch_windows(monkeypatch, storage: Storage) -> None:
-    """Make every sign-in window last months, so no test straddles one's edge.
-
-    A window starts on a multiple of its length in wall time (every quarter
-    hour, every hour), and a test that signs in dozens of times on a slow
-    machine can cross one: its earlier attempts then count in the window that
-    closed, and a 429 the test expects never comes. These tests are about
-    which counter fills and when, not how long a window is, so each window is
-    stretched by :data:`_WINDOW_STRETCH`.
-    """
+    """Make every sign-in window last months, so no slow test straddles one's edge."""
     accounts = storage.local_accounts
     count = accounts.hit_rate_limit
 

@@ -1,12 +1,8 @@
-"""The one place a row reaches the admin audit trail.
+"""The one place a row reaches the admin audit trail (:func:`insert_audit_row`).
 
-Every writer — the admin routes through
-:class:`cloud_agent.storage.repositories.audit.PostgresAuditRepository`, and
-the account, sandbox and team repositories inside their own transactions —
-calls :func:`insert_audit_row`. It fills what a writer does not know from the
-action's declaration (:mod:`cloud_agent.domain.audit`): the target, the
-correlation and the outcome, and the names of the actor (a named admin
-token's owner, for a token) and the affected user as they are now.
+It fills what a writer does not know from the action's declaration
+(:mod:`cloud_agent.domain.audit`): the target, the correlation and the outcome,
+and the names of the actor and the affected user as they are now.
 
 **Recording an action never makes the action fail.** The row is written in a
 savepoint of the caller's transaction: the change and its record commit
@@ -76,8 +72,6 @@ FROM unnest($1::text[]) AS ids(id)
 """
 
 
-#: The administrator who owns a named admin token: the account a ``token:``
-#: actor's row names, as the token acted on their behalf.
 _TOKEN_OWNER_SQL = "SELECT owner_account_id FROM agent_admin_tokens WHERE id = $1"
 
 
@@ -164,23 +158,11 @@ async def insert_audit_row(
     success: bool = True,
     reason: str | None = None,
 ) -> int | None:
-    """Append one row to the admin audit trail; never raise.
+    """Append one row to the admin audit trail; its id, or ``None`` if it could not be written.
 
-    Args:
-        conn: The caller's connection, inside its transaction when the change
-            is a database write, so the change and its record commit together.
-        action: The dotted action name, declared in
-            :data:`cloud_agent.domain.audit.ACTIONS`.
-        actor_id: Who acted, in the trail's actor shape (``admin:<id>`` ...).
-        admin_ip: The caller's address, best effort.
-        target_user_id: The user affected, where there is one.
-        details: Structured context. Never a credential: this trail is read
-            by more people than hold the things it would otherwise contain.
-        success: Whether the action did what it was asked.
-        reason: Why, in the administrator's words, when they gave one.
-
-    Returns:
-        The new row's id, or ``None`` when it could not be written.
+    Never raises. Call it inside the transaction of the change it records.
+    ``details`` never holds a credential. ``action`` is declared in
+    :data:`cloud_agent.domain.audit.ACTIONS`.
     """
     if audit_action(action) is None:
         logger.error(
@@ -254,6 +236,3 @@ async def report_final_outcome(
                 "correlation_id": correlation_id,
             },
         )
-
-
-__all__ = ["NAMES_SQL", "insert_audit_row", "report_final_outcome"]

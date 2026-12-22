@@ -334,10 +334,6 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """The account linked to an identity provider account, deleted or not, or ``None``."""
         ...
 
-    async def password_login(self, email_normalized: str) -> PasswordLogin | None:
-        """Return the account signed in with this email, or ``None``."""
-        ...
-
     async def find_login(self, kind: IdentifierKind, normalized: str) -> PasswordLogin | None:
         """The account an identifier signs in to, with its password hash if it has one."""
         ...
@@ -667,9 +663,7 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """Make a signed-in account the browser's active one; ``False`` if it is not here."""
         ...
 
-    async def detach_browser_account(
-        self, *, browser_id: str, account_id: str, reason: str = "signed_out"
-    ) -> int | None:
+    async def detach_browser_account(self, *, browser_id: str, account_id: str) -> int | None:
         """Sign one account out of a browser; how many remain, or ``None`` if it was not here.
 
         The browser itself ends with its last account, in the same
@@ -1002,23 +996,3 @@ class OwnerWorkTermination(Protocol):
         ``released_residencies`` whose processes the caller closes.
         """
         ...
-
-
-__all__ = [
-    "AccountBroadcasts",
-    "AdminActionResult",
-    "BrowserAccount",
-    "BrowserFull",
-    "BrowserState",
-    "EmailBinding",
-    "EmailCodeCheck",
-    "EmailTokenPurpose",
-    "ErasureResult",
-    "IdentifierKind",
-    "ImportedIdentity",
-    "LocalAccountRepository",
-    "OwnerWorkTermination",
-    "PasswordLogin",
-    "SessionOwner",
-    "SignupDomain",
-]

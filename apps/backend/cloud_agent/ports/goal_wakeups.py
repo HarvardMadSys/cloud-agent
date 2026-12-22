@@ -44,11 +44,10 @@ class GoalWakeupRepository(Protocol):
     async def claim_wakeups(
         self,
         *,
-        limit: int = 1,
         thread_id: str | None = None,
         max_queued_turns_per_user: int = 0,
     ) -> list[dict[str, Any]]:
-        """Lease up to ``limit`` due wakeups, oldest first, and return them.
+        """Lease up to eight due wakeups, oldest first, and return them.
 
         ``thread_id`` takes only that conversation's, which is what a finished
         turn drains; ``None`` takes the deployment's, which is the reaper's
@@ -100,14 +99,13 @@ class GoalWakeupRepository(Protocol):
         self,
         *,
         wakeup_id: str,
-        processed: bool = True,
         detail: str | None = None,
         conn: Any | None = None,
         lease_owner: str | None = None,
     ) -> None:
-        """Mark a wakeup processed, or record a permanent refusal.
+        """Mark a wakeup processed; ``detail`` says what was decided.
 
-        A refusal is still terminal: a goal that cannot be scheduled must be
+        A refusal is terminal too: a goal that cannot be scheduled must be
         paused with a reason, not retried behind an "active" badge. The row
         stays as the audit record of what was decided.
         """

@@ -27,6 +27,7 @@ from cloud_agent.storage._sql.admin_sandbox_inventory import (
     inventory_view,
 )
 from cloud_agent.storage._sql.rows import load_json
+from cloud_agent.storage.repositories.admin._common import read_view
 from cloud_agent.storage.repositories.admin.sandbox_inventory import PostgresAdminSandboxInventory
 
 if TYPE_CHECKING:
@@ -47,11 +48,6 @@ class PostgresAdminSandboxQueries(AdminSandboxQueries):
         return self._inventory
 
     @override
-    async def list_running(self, *, cursor: SandboxCursor | None, limit: int) -> AdminSandboxList:
-        # Include retained idle groups and paginate before joining their members.
-        return await self.list_sandboxes(cursor=cursor, limit=limit, state="running")
-
-    @override
     async def list_sandboxes(
         self,
         *,
@@ -60,12 +56,7 @@ class PostgresAdminSandboxQueries(AdminSandboxQueries):
         state: SandboxStateFilter,
         include_archived: bool = False,
     ) -> AdminSandboxList:
-        # Read a bounded lifecycle-filtered page with a matching count.
-        async with (
-            self._pool.acquire() as conn,
-            conn.transaction(isolation="repeatable_read", readonly=True),
-        ):
-            await conn.execute("SET LOCAL statement_timeout = '5s'")
+        async with read_view(self._pool) as conn:
             observed_at = await conn.fetchval("SELECT NOW()")
             total_count = await conn.fetchval(
                 "SELECT COUNT(*) FROM agent_sandboxes "
@@ -119,12 +110,7 @@ class PostgresAdminSandboxQueries(AdminSandboxQueries):
 
     @override
     async def detail(self, sandbox_id: str) -> AdminSandboxDetail | None:
-        # Inspect one group and its current bounded membership in a single snapshot.
-        async with (
-            self._pool.acquire() as conn,
-            conn.transaction(isolation="repeatable_read", readonly=True),
-        ):
-            await conn.execute("SET LOCAL statement_timeout = '5s'")
+        async with read_view(self._pool) as conn:
             observed_at = await conn.fetchval("SELECT NOW()")
             row = await conn.fetchrow(
                 f"""
@@ -185,12 +171,7 @@ class PostgresAdminSandboxQueries(AdminSandboxQueries):
         cursor: SandboxTrajectoryCursor | None,
         limit: int,
     ) -> AdminSandboxTrajectoryPage | None:
-        # Page events and return an origin-first, bounded membership summary.
-        async with (
-            self._pool.acquire() as conn,
-            conn.transaction(isolation="repeatable_read", readonly=True),
-        ):
-            await conn.execute("SET LOCAL statement_timeout = '5s'")
+        async with read_view(self._pool) as conn:
             observed_at = await conn.fetchval("SELECT NOW()")
             row = await conn.fetchrow(
                 f"""

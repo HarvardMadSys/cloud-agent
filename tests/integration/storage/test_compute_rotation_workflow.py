@@ -1,9 +1,4 @@
-"""Move a Host to a replacement node with the real worker, store and enrollment.
-
-Provider and SSH effects are inert fakes that record what was asked of them;
-everything the move decides — which node holds the Host's name, which claims
-are paused, what is released — is read back from Postgres.
-"""
+"""Move a Host to a replacement node with the real worker, store and enrollment."""
 
 from __future__ import annotations
 
@@ -211,11 +206,7 @@ async def test_failed_node_type_is_released_and_the_next_type_takes_over(
 async def test_a_replacement_known_only_to_its_acquisition_is_still_released(
     host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    """The provider answered its create, then could not show the experiment.
-
-    The move gives that node up for the next type. Releasing it deletes the
-    experiment its acquisition was given, though no observation recorded it.
-    """
+    """The provider answered its create, then could not show the experiment."""
     r = await rig(host_pool_store, hosts, monkeypatch)
     source, host = await ready_slot(r, host_pool_db)
     acquire, inspect = r.cloud.acquire, r.cloud.inspect

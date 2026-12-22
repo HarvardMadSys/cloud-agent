@@ -1,9 +1,4 @@
-"""Revision 0158: one SSH key, named in Settings, for every machine.
-
-The upgrade names the key machines already trust first, Server setup's,
-forgets each provider's own key and drops the auto-scaling policy's; the
-downgrade gives them all the one key again.
-"""
+"""Revision 0158: one SSH key, named in Settings, for every machine."""
 
 from __future__ import annotations
 

@@ -1,24 +1,15 @@
 """Bounded Postgres reads for cross-task usage aggregation.
 
-One selection reads a lightweight job cohort and then its attempts' usage
-inside a single repeatable-read transaction, so the totals and every grouping
-come from one view of the database. An attempt's usage is its thread-stats
-rollup: the agent's own report, cached against the attempt's newest event. A
-missing or stale rollup is reduced from the attempt's events in the same read
-and stored afterwards, so the next read and the thread statistics reuse it.
+A selection reads a job cohort and its attempts' usage in one repeatable-read view. An
+attempt's usage is its thread-stats rollup, cached against its newest event; a missing or
+stale one is reduced in the same read and stored afterwards.
 
-Beside a selection, the admin page reads the states of the accounts its user
-breakdown ranks, and what the model relay recorded for the deployment's
-provided models over the UTC days the window touches.
-
-The statements below are module constants so that a plan review or the
-measurement script exercises exactly what the route runs.
+The statements are module constants so that a plan review exercises what the route runs.
 """
 
 from __future__ import annotations
 
 import time
-from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.logging_utils import get_logger
@@ -33,6 +24,7 @@ from cloud_agent.storage._sql.attempt_rollups import (
     refresh_attempt_rollups,
     store_attempt_rollups,
 )
+from cloud_agent.storage.repositories.admin._common import read_view
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -44,14 +36,8 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-#: How long one statement of a selection may run, in milliseconds.
-STATEMENT_TIMEOUT_MS = 5_000
-
-#: Metadata needed to select and group a cohort. A repository belongs to the
-#: thread a run belongs to. Identities are returned whole: two models that share
-#: their first 256 characters are still two groups, and a truncated key would
-#: also produce a filter link the database cannot match. Rows are only as wide
-#: as the stored identity, and the response budget bounds the total.
+#: Identities are returned whole: truncated, two models could merge into one group and a
+#: filter link would match nothing.
 _JOB_COLUMNS = """
     j.id, j.user_id, j.thread_id, j.model, j.runtime, t.repo, j.state, j.created_at
 """
@@ -63,10 +49,8 @@ _FILTERS_SQL = """
       AND ($6::text IS NULL OR t.repo = $6)
 """
 
-#: The runs a selection counts, created in ``[$1, $2)`` and matching filters
-#: ``$3`` to ``$6``. A Fork's copies of its source's turns are left out. They
-#: are history copied for display, with no attempt of their own: counted, each
-#: was one more run, its usage unavailable, beside the run it copies.
+#: The runs created in ``[$1, $2)`` and matching filters ``$3`` to ``$6``, without a Fork's
+#: copies of its source's turns.
 _SELECTED_RUNS_SQL = f"""
     FROM agent_jobs j JOIN agent_threads t ON t.id = j.thread_id
     WHERE j.created_at >= $1 AND j.created_at < $2
@@ -81,10 +65,8 @@ _COHORT_SQL = f"""
     LIMIT $7
 """
 
-#: The same cohort, read in ``(created_at, id)`` order after a keyset and
-#: optionally narrowed to some of the owner's conversations. A batched read
-#: walks a history too large for one selection with it, every batch under the
-#: same predicate as the single read, so the two cannot select different runs.
+#: The same cohort in ``(created_at, id)`` order after a keyset, optionally narrowed to some
+#: conversations, for a history too large for one selection.
 _COHORT_BATCH_SQL = f"""
     SELECT {_JOB_COLUMNS}
     {_SELECTED_RUNS_SQL}
@@ -134,10 +116,9 @@ _ACCOUNT_STATES_SQL = """
     WHERE a.id = ANY($1::text[])
 """
 
-#: The model relay's record of provided-model requests over whole UTC days
-#: ``[$1, $2]``, narrowed by account ``$3`` and model ``$4``: their sum, and
-#: the part of it for each account of ``$5`` and each model of ``$6``. One
-#: statement, so the parts and their sum describe the same rows.
+#: The relay's record of provided-model requests over whole UTC days ``[$1, $2]``, narrowed by
+#: account ``$3`` and model ``$4``: their sum, and the part for each account of ``$5`` and each
+#: model of ``$6``.
 _PROVIDED_COST_SQL = """
     SELECT CASE GROUPING(user_id, model) WHEN 3 THEN 'total' WHEN 1 THEN 'user' ELSE 'model' END
                AS level,
@@ -157,8 +138,7 @@ _PROVIDED_COST_SQL = """
 """
 
 
-#: The smallest batch a batched read shrinks to before refusing: a hundred
-#: runs over the attempt budget is a pathological history, not a large one.
+#: The smallest batch a batched read shrinks to before refusing.
 MIN_BATCH_RUNS = 100
 
 
@@ -168,21 +148,6 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Reuse the pool the rest of the control plane already holds."""
         self._pool = pool
-
-    @asynccontextmanager
-    async def _read(self) -> AsyncIterator[asyncpg.Connection]:
-        """Hold one statement-timeout-bounded, repeatable read for a selection.
-
-        The whole aggregation runs inside this transaction so that a snapshot
-        written by the collector mid-request cannot split the summary from the
-        breakdowns that are supposed to add up to it.
-        """
-        async with (
-            self._pool.acquire() as conn,
-            conn.transaction(isolation="repeatable_read", readonly=True),
-        ):
-            await conn.execute(f"SET LOCAL statement_timeout = {STATEMENT_TIMEOUT_MS}")
-            yield conn
 
     @override
     async def selection(
@@ -198,17 +163,15 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
         max_attempts: int,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         try:
-            async with self._read() as conn:
-                cohort = await self._cohort(
-                    conn,
-                    since=since,
-                    until=until,
-                    user_id=user_id,
-                    model=model,
-                    runtime=runtime,
-                    repo=repo,
-                    max_runs=max_runs,
-                )
+            async with read_view(self._pool) as conn:
+                cohort = [
+                    dict(row)
+                    for row in await conn.fetch(
+                        _COHORT_SQL, since, until, user_id, model, runtime, repo, max_runs + 1
+                    )
+                ]
+                if len(cohort) > max_runs:
+                    raise UsageQueryTooLarge
                 attempts, rollups, stale = await self._attempt_usage(
                     conn, cohort=cohort, max_attempts=max_attempts
                 )
@@ -220,40 +183,6 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
             await self._keep_rollups(stale, rollups)
         return cohort, _attempt_rows(attempts, rollups)
 
-    async def _cohort(
-        self,
-        conn: asyncpg.Connection,
-        *,
-        since: datetime,
-        until: datetime,
-        user_id: str | None,
-        model: str | None,
-        runtime: str | None,
-        repo: str | None,
-        max_runs: int,
-    ) -> list[dict[str, Any]]:
-        """Read the selected jobs, refusing one over the run budget.
-
-        Raises:
-            UsageQueryTooLarge: If more runs matched than the budget allows.
-        """
-        cohort = [
-            dict(row)
-            for row in await conn.fetch(
-                _COHORT_SQL,
-                since,
-                until,
-                user_id,
-                model,
-                runtime,
-                repo,
-                max_runs + 1,
-            )
-        ]
-        if len(cohort) > max_runs:
-            raise UsageQueryTooLarge
-        return cohort
-
     async def _attempt_usage(
         self,
         conn: asyncpg.Connection,
@@ -261,11 +190,7 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
         cohort: list[dict[str, Any]],
         max_attempts: int,
     ) -> tuple[list[dict[str, Any]], list[AttemptStatsRollup], list[dict[str, Any]]]:
-        """Count, then read, this cohort's attempts and their rollups.
-
-        Raises:
-            UsageQueryTooLarge: If the selection holds more attempts than allowed.
-        """
+        """Count, then read, this cohort's attempts and their rollups."""
         job_ids = [row["id"] for row in cohort]
         if int(await conn.fetchval(_ATTEMPT_COUNT_SQL, job_ids)) > max_attempts:
             raise UsageQueryTooLarge
@@ -298,7 +223,7 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
         stale: list[dict[str, Any]] = []
         refreshed: list[AttemptStatsRollup] = []
         try:
-            async with self._read() as conn:
+            async with read_view(self._pool) as conn:
                 after: tuple[datetime, str] | None = None
                 size = max_runs
                 while True:
@@ -351,7 +276,7 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
         if not account_ids:
             return {}
         try:
-            async with self._read() as conn:
+            async with read_view(self._pool) as conn:
                 rows = await conn.fetch(_ACCOUNT_STATES_SQL, account_ids)
         except Exception as error:
             raise UsageQueryUnavailable from error
@@ -369,7 +294,7 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
         models: list[str],
     ) -> list[dict[str, Any]]:
         try:
-            async with self._read() as conn:
+            async with read_view(self._pool) as conn:
                 rows = await conn.fetch(
                     _PROVIDED_COST_SQL, first_day, last_day, user_id, model, user_ids, models
                 )
@@ -380,11 +305,7 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
     async def _keep_rollups(
         self, stale: list[dict[str, Any]], rollups: list[AttemptStatsRollup]
     ) -> None:
-        """Store the rollups this read reduced, so the next read reuses them.
-
-        Outside the read-only view the totals came from. A failure costs the
-        next read the same reduction, never this read's answer.
-        """
+        """Store the rollups this read reduced; a failure only costs the next read."""
         refreshed = {target["attempt_id"] for target in stale}
         try:
             async with self._pool.acquire() as conn:

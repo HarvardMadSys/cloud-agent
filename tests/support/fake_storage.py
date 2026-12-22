@@ -118,7 +118,6 @@ class FakeGoalWakeups:
     async def claim_wakeups(
         self,
         *,
-        limit: int = 1,
         thread_id: str | None = None,
         max_queued_turns_per_user: int = 0,
     ) -> list[dict[str, Any]]:
@@ -378,12 +377,12 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
 
     # -- MCP connections, keyed by immutable id; labels are display only --
 
-    async def list_mcp_connections(
-        self, *, user_id: str, include_deleted: bool = False
-    ) -> list[dict[str, Any]]:
-        rows = [row for row in self.mcp_connections.values() if row["user_id"] == user_id]
-        if not include_deleted:
-            rows = [row for row in rows if row["deleted_at"] is None]
+    async def list_mcp_connections(self, *, user_id: str) -> list[dict[str, Any]]:
+        rows = [
+            row
+            for row in self.mcp_connections.values()
+            if row["user_id"] == user_id and row["deleted_at"] is None
+        ]
         return sorted(rows, key=lambda row: (row["label"], row["id"]))
 
     async def get_mcp_connection(
@@ -729,7 +728,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         thread_id: str,
         goal_id: str,
         revision: int,
-        kind: str,
         round_number: int,
         prompt: str,
         client_request_id: str,
@@ -766,7 +764,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "turn_source": "goal",
             "goal_id": goal_id,
             "goal_round": round_number,
-            "goal_round_kind": kind,
+            "goal_round_kind": "work",
             "round_goal_revision": revision,
             "goal_report_parse": None,
             "goal_report_outcome": None,
@@ -1163,14 +1161,12 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "source": {
                 "thread_id": operation["source_thread_id"],
                 "generation": 11,
-                "establishing_attempt_id": f"fork-source:{operation_id}",
                 "user_id": source["user_id"],
                 "model": source["model"],
             },
             "target": {
                 "thread_id": operation["target_thread_id"],
                 "generation": 12,
-                "establishing_attempt_id": f"fork-target:{operation_id}",
                 "user_id": source["user_id"],
                 "model": source["model"],
             },

@@ -1,11 +1,4 @@
-"""The deployment-wide runner policy: its lock, and the row as a heartbeat reads it.
-
-Every host heartbeat holds off policy changes (:func:`lock_runner_policy`)
-before it writes its host row, and the answer it sends back is made of that
-same row: the settings set for every server, the archive policy, and what each
-host must hold of every agent update. The row is decoded here, for the
-heartbeat and for each reader that asks for one of these on its own.
-"""
+"""The deployment-wide runner policy: its lock, and the row as a heartbeat reads it."""
 
 from __future__ import annotations
 
@@ -40,12 +33,9 @@ _UNDECODABLE = (AttributeError, TypeError, ValueError)
 async def lock_runner_policy(conn: Any, *, exclusive: bool = False) -> None:
     """Lock the runner policy until the transaction ends: shared to act on it, exclusive to change it.
 
-    A claim, a heartbeat or a Fork reads the policy and then acts on it, so it
-    holds off any change until it commits, and a change waits for those in
-    flight. That was a ``FOR SHARE`` lock on the row, but a share lock taken
-    while another is held writes a new MultiXact to the row, and a fleet's
-    claims and heartbeats overlap all the time: enough MultiXacts to force an
-    anti-wraparound vacuum within days. An advisory lock writes nothing.
+    An advisory lock, not ``FOR SHARE`` on the row: overlapping share locks each
+    write a MultiXact, and a fleet's claims and heartbeats would force an
+    anti-wraparound vacuum within days.
 
     Take it in a statement of its own, before reading the row: under READ
     COMMITTED each statement reads as of its own start, so a read in the same
@@ -92,8 +82,7 @@ def download_targets(policy: Mapping[str, Any] | None) -> list[dict[str, str]]:
 def archive_settings(policy: Mapping[str, Any] | None) -> dict[str, Any]:
     """The normalized archive policy and when it was set, from the policy row."""
     if policy is None:
-        # The baseline normally creates the singleton. Keep a missing row
-        # readable during restore/bootstrap; the first write recreates it.
+        # Readable during restore/bootstrap; the first write recreates the row.
         return archive_settings_payload(SandboxArchivePolicy(), None)
     return archive_settings_payload(
         stored_archive_policy(policy), policy["sandbox_archive_updated_at"]
@@ -130,11 +119,9 @@ def heartbeat_policy(policy: Mapping[str, Any] | None) -> dict[str, Any]:
     ``runtime_download_targets``, and whether an agent update is still waiting
     to switch new chats (``runtime_upgrade_waiting``).
 
-    Each is ``None`` when the stored value it is read from does not decode.
-    The beat is recorded by then, and its residencies and observations still
-    have to be handled, so the answer reads that part again once they are,
-    through the store's own read, and fails there, as it did before the beat
-    read the policy itself.
+    Each is ``None`` when the stored value it is read from does not decode: the
+    beat's residencies and observations still have to be handled, so the answer
+    reads that part again once they are, and fails there.
     """
     return {
         "host_settings": _decoded(_host_settings, policy),

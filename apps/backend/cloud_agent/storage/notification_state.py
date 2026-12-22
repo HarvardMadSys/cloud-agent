@@ -1,7 +1,6 @@
 """Bounded active-job bootstrap and durable owner notification deltas.
 
-A PostgreSQL snapshot is the cursor. Per-row markers coalesce repeated writes
-and make delayed commits visible without scanning an owner's historical jobs.
+A PostgreSQL snapshot is the cursor, so delayed commits stay visible.
 """
 
 from __future__ import annotations
@@ -30,17 +29,12 @@ async def read_notification_state(
     """Return active jobs once, then only identities changed since the cursor."""
     cursor = decode_notification_cursor(cursor_value, user_id=user_id, limit=limit)
     async with pool.acquire() as conn:
-        # Define enablement in the database clock domain before maintenance or
-        # bootstrap work. Every terminal timestamp is compared to this same
-        # request-receipt baseline, so response latency can neither replay old
-        # history nor move the baseline past a completion found by this read.
+        # The baseline is the database clock at receipt, so response latency can neither
+        # replay old history nor move past a completion this read finds.
         bootstrap_at = await conn.fetchval("SELECT clock_timestamp()") if cursor is None else None
         async with conn.transaction(isolation="repeatable_read"):
-            # Planned for this owner on every read (``CUSTOM_PLANS_SQL``). The
-            # generic plan hydrated a page by walking all of the owner's
-            # conversations and reading their turns for each: with 10,000
-            # conversations, 14 s for five jobs, so the read ran into this
-            # timeout instead of taking a millisecond.
+            # Planned for this owner on every read: the generic plan reads the turns of
+            # every one of the owner's conversations.
             await conn.execute(f"SET LOCAL statement_timeout = '5s'; {CUSTOM_PLANS_SQL}")
             if cursor is None:
                 snapshot = await conn.fetchval("SELECT pg_current_snapshot()::text")
@@ -57,26 +51,22 @@ async def read_notification_state(
             return await _changes(conn, cursor, user_id, limit)
 
 
-def _job(row: Any) -> dict[str, Any]:
-    return {
-        "id": row["id"],
-        "thread_id": row["thread_id"],
-        "title": row["title"],
-        "thread_revision": row["thread_revision"],
-        "repo": row["repo"],
-        "state": row["state"],
-        "current_attempt_id": row["current_attempt_id"],
-        "turn_no": row["turn_no"],
-        "revision": row["revision"],
-        "cancel_requested": row["cancel_requested"],
-        "finished_at": row["finished_at"],
-        "updated_at": row["updated_at"],
-    }
-
-
-async def _job_rows(conn: Any, *, user_id: str, ids: list[str]) -> list[Any]:
-    return await conn.fetch(
+async def _job_rows(
+    conn: Any, *, user_id: str, ids: list[str], recent_since: Any = None
+) -> list[dict[str, Any]]:
+    """Hydrate visible jobs; ``recent_since`` keeps those that finished within a day of it."""
+    if not ids:
+        return []
+    recent = (
+        ""
+        if recent_since is None
+        else """
+          AND j.state IN ('succeeded','failed','cancelled')
+          AND COALESCE(a.finished_at,j.updated_at) >= $3::timestamptz - interval '24 hours'
         """
+    )
+    rows = await conn.fetch(
+        f"""
         SELECT j.id,j.thread_id,t.title,t.revision AS thread_revision,t.repo,
                j.state,j.current_attempt_id,j.turn_no,
                j.revision,j.cancel_requested,a.finished_at,j.updated_at
@@ -85,12 +75,14 @@ async def _job_rows(conn: Any, *, user_id: str, ids: list[str]) -> list[Any]:
         LEFT JOIN agent_attempts a ON a.id=j.current_attempt_id
         WHERE j.user_id=$1 AND t.deleted_at IS NULL
           AND j.fork_source_job_id IS NULL
-          AND j.id=ANY($2::text[])
+          AND j.id=ANY($2::text[]) {recent}
         ORDER BY j.id
         """,
         user_id,
         ids,
+        *(() if recent_since is None else (recent_since,)),
     )
+    return [dict(row) for row in rows]
 
 
 _ACTIVE_CANDIDATES_SQL = """
@@ -114,18 +106,6 @@ _RECENT_CANDIDATES_SQL = """
 """
 
 
-async def _active_candidates(
-    conn: Any, *, user_id: str, after_id: str | None, scan_limit: int
-) -> list[Any]:
-    """Read at most one index-ordered page, before any visibility joins."""
-    return await conn.fetch(
-        _ACTIVE_CANDIDATES_SQL,
-        user_id,
-        after_id,
-        scan_limit,
-    )
-
-
 async def _recent_candidates(
     conn: Any,
     *,
@@ -146,35 +126,9 @@ async def _recent_candidates(
     )
 
 
-async def _recent_job_rows(
-    conn: Any, *, user_id: str, ids: list[str], bootstrap_at: Any
-) -> list[Any]:
-    """Hydrate only terminal rows whose actual completion remains recent."""
-    return await conn.fetch(
-        """
-        SELECT j.id,j.thread_id,t.title,t.revision AS thread_revision,t.repo,
-               j.state,j.current_attempt_id,j.turn_no,
-               j.revision,j.cancel_requested,a.finished_at,j.updated_at
-        FROM agent_jobs j
-        JOIN agent_threads t ON t.id=j.thread_id AND t.user_id=j.user_id
-        LEFT JOIN agent_attempts a ON a.id=j.current_attempt_id
-        WHERE j.user_id=$1 AND t.deleted_at IS NULL
-          AND j.fork_source_job_id IS NULL
-          AND j.id=ANY($2::text[])
-          AND j.state IN ('succeeded','failed','cancelled')
-          AND COALESCE(a.finished_at,j.updated_at)
-              >= $3::timestamptz - interval '24 hours'
-        ORDER BY j.id
-        """,
-        user_id,
-        ids,
-        bootstrap_at,
-    )
-
-
 def _bootstrap_result(
     cursor: NotificationStateCursor,
-    rows: list[Any],
+    jobs: list[dict[str, Any]],
     continuation: NotificationStateCursor | None,
 ) -> dict[str, Any]:
     changes = NotificationStateCursor(
@@ -183,7 +137,7 @@ def _bootstrap_result(
     )
     return {
         "mode": "snapshot",
-        "jobs": [_job(row) for row in rows],
+        "jobs": jobs,
         "threads": [],
         "deleted_job_ids": [],
         "deleted_thread_ids": [],
@@ -201,51 +155,24 @@ async def _bootstrap(
     limit: int,
 ) -> dict[str, Any]:
     """Page active jobs, then recent terminals, with O(limit) candidate reads."""
-    phase = cursor.bootstrap_phase or "active"
-    page: list[Any] = []
+    page: list[dict[str, Any]] = []
+    remaining, after_changed_at, after_id = limit, cursor.after_changed_at, cursor.after_id
 
-    if phase == "active":
-        candidates = await _active_candidates(
-            conn,
-            user_id=user_id,
-            after_id=cursor.after_id,
-            scan_limit=limit + 1,
-        )
-        selected = candidates[:limit]
-        if selected:
-            page.extend(
-                await _job_rows(
-                    conn,
-                    user_id=user_id,
-                    ids=[row["id"] for row in selected],
-                )
-            )
-        if len(candidates) > limit:
+    if cursor.bootstrap_phase != "recent":
+        candidates = await conn.fetch(_ACTIVE_CANDIDATES_SQL, user_id, cursor.after_id, limit + 1)
+        ids = [row["id"] for row in candidates[:limit]]
+        page = await _job_rows(conn, user_id=user_id, ids=ids)
+        remaining, after_changed_at, after_id = limit - len(page), None, None
+        more = len(candidates) > limit
+        if more or remaining == 0:
             continuation = cursor.model_copy(
                 update={
-                    "bootstrap_phase": "active",
+                    "bootstrap_phase": "active" if more else "recent",
                     "after_changed_at": None,
-                    "after_id": selected[-1]["id"],
+                    "after_id": ids[-1] if more else None,
                 }
             )
             return _bootstrap_result(cursor, page, continuation)
-
-        remaining = limit - len(page)
-        if remaining == 0:
-            continuation = cursor.model_copy(
-                update={
-                    "bootstrap_phase": "recent",
-                    "after_changed_at": None,
-                    "after_id": None,
-                }
-            )
-            return _bootstrap_result(cursor, page, continuation)
-        after_changed_at = None
-        after_id = None
-    else:
-        remaining = limit
-        after_changed_at = cursor.after_changed_at
-        after_id = cursor.after_id
 
     recent = await _recent_candidates(
         conn,
@@ -256,15 +183,12 @@ async def _bootstrap(
         scan_limit=remaining + 1,
     )
     selected_recent = recent[:remaining]
-    if selected_recent:
-        page.extend(
-            await _recent_job_rows(
-                conn,
-                user_id=user_id,
-                ids=[row["entity_id"] for row in selected_recent],
-                bootstrap_at=cursor.bootstrap_at,
-            )
-        )
+    page += await _job_rows(
+        conn,
+        user_id=user_id,
+        ids=[row["entity_id"] for row in selected_recent],
+        recent_since=cursor.bootstrap_at,
+    )
     recent_continuation: NotificationStateCursor | None = None
     if len(recent) > remaining:
         boundary = selected_recent[-1]
@@ -425,7 +349,7 @@ async def _changes(
     selected = changes[:limit]
     job_ids = [row["entity_id"] for row in selected if row["kind"] == "job"]
     thread_ids = [row["entity_id"] for row in selected if row["kind"] == "thread"]
-    jobs = await _job_rows(conn, user_id=user_id, ids=job_ids) if job_ids else []
+    jobs = await _job_rows(conn, user_id=user_id, ids=job_ids)
     threads = (
         await conn.fetch(
             """
@@ -441,30 +365,33 @@ async def _changes(
     )
     present_jobs = {row["id"] for row in jobs}
     present_threads = {row["id"] for row in threads}
-    continuation = cursor.model_copy(
-        update={
-            "target_snapshot": target,
-            "after_kind": selected[-1]["kind"] if selected else None,
-            "after_xid": int(selected[-1]["change_xid"]) if selected else None,
-            "after_id": selected[-1]["entity_id"] if selected else None,
-        }
-    )
+    next_cursor = change_cursor = None
+    if len(changes) > limit:
+        last = selected[-1]
+        next_cursor = encode_cursor(
+            cursor.model_copy(
+                update={
+                    "target_snapshot": target,
+                    "after_kind": last["kind"],
+                    "after_xid": int(last["change_xid"]),
+                    "after_id": last["entity_id"],
+                }
+            )
+        )
+    else:
+        change_cursor = encode_cursor(
+            NotificationStateCursor(scope=cursor.scope, database_snapshot=target)
+        )
     return {
         "mode": "delta",
-        "jobs": [_job(row) for row in jobs],
+        "jobs": jobs,
         "threads": [dict(row) for row in threads],
         "deleted_job_ids": [identity for identity in job_ids if identity not in present_jobs],
         "deleted_thread_ids": [
             identity for identity in thread_ids if identity not in present_threads
         ],
         "observed_at": metadata["observed_at"],
-        "next_cursor": encode_cursor(continuation) if len(changes) > limit else None,
-        "change_cursor": (
-            encode_cursor(
-                NotificationStateCursor(version=2, scope=cursor.scope, database_snapshot=target)
-            )
-            if len(changes) <= limit
-            else None
-        ),
+        "next_cursor": next_cursor,
+        "change_cursor": change_cursor,
         "reset_required": False,
     }

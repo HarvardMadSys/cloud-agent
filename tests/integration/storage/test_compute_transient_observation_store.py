@@ -1,8 +1,4 @@
-"""A provider read that timed out leaves the last good read standing until it ages out.
-
-The pure rule is in tests/unit/test_compute_transient_observation.py; these run
-the same rule through the database: claims, admission and a node's bootstrap.
-"""
+"""A provider read that timed out leaves the last good read standing until it ages out."""
 
 from __future__ import annotations
 

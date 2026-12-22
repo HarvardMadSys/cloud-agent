@@ -1,9 +1,4 @@
-"""Postgres persistence for generic MCP connections and fenced invocations.
-
-The repository is composed of one mixin per concern: connections, their
-credentials and OAuth flows, their capabilities and a session's bindings,
-invocations and their approvals.
-"""
+"""Postgres persistence for MCP connections and fenced invocations, one mixin per concern."""
 
 from __future__ import annotations
 

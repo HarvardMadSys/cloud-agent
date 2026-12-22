@@ -1,17 +1,13 @@
 """Emailed tokens, passwords and bound identifiers of local accounts.
 
-Every change here locks the account row first (see
-:mod:`cloud_agent.storage._sql.local_accounts`) and bumps the account's
-version, so an administrator's action read before it is refused as stale.
-Identifier uniqueness is the database's: a bind that loses a race to another
-account answers :class:`~cloud_agent.domain.accounts.IdentifierTaken` and
-changes nothing.
+Every change locks the account row first (:mod:`cloud_agent.storage._sql.local_accounts`)
+and bumps the account's version, so an administrator's action read before it is refused.
 """
 
 from __future__ import annotations
 
 import hmac
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any, Literal, override
 
 import asyncpg
 
@@ -36,8 +32,8 @@ UPDATE agent_local_auth_tokens SET consumed_at = NOW()
 WHERE account_id = $1 AND purpose = $2 AND consumed_at IS NULL
 """
 
-# A link, or the code its mail shows, proves the mailbox, also of an address
-# accepted unproven while verification was off. A code counts as its link.
+# A link or the code its mail shows proves the mailbox, also of an address accepted
+# unproven while verification was off.
 _PROVE_EMAIL_SQL = """
 UPDATE agent_local_login_identities
 SET verified_at = coalesce(verified_at, NOW()), verified_by = 'link'
@@ -47,7 +43,6 @@ RETURNING 1
 
 
 async def _prove_email(conn: Any, account_id: str) -> None:
-    """Mark the account's email proven by its mailbox, bumping the version if it changed."""
     if await conn.fetchval(_PROVE_EMAIL_SQL, account_id):
         await conn.execute(BUMP_VERSION_SQL, account_id)
 
@@ -68,13 +63,9 @@ async def _upsert_password(conn: Any, account_id: str, password_hash: str) -> No
 async def _clear_claimants_details(conn: Any, account_id: str) -> None:
     """Drop what whoever claimed an unproven address wrote, as its holder takes it back.
 
-    That includes the ways in the claimant added beside the password: a phone
-    number and a link to the sign-in provider. Either would sign the claimant
-    in again after the reset, to an account whose address the reset has just
-    proven, which the administrator address and signup domain lists trust.
-    The vendor sign-ins kept for the account's chats are forgotten too, as
-    **Forget** does: the holder's chats would otherwise start signed in to
-    the claimant's vendor accounts and do the holder's work there.
+    The phone and the provider link would sign the claimant in again after the reset, to an
+    address the reset has just proven and the admin and signup-domain lists trust. The kept
+    vendor sign-ins would run the holder's chats on the claimant's vendor accounts.
     """
     await conn.execute(
         "UPDATE agent_local_accounts SET user_name = NULL, tos_accepted_at = NULL, "
@@ -127,8 +118,7 @@ class CredentialsMixin(LocalAccountRepository):
         code_hash: bytes | None = None,
     ) -> None:
         async with self._pool.acquire() as conn, conn.transaction():
-            # The account row orders concurrent issues: the second waits, then
-            # consumes the first's token before adding its own.
+            # Orders concurrent issues: the second consumes the first's token.
             await lock_account_row(conn, account_id)
             await conn.execute(_CONSUME_ALL_OF_SQL, account_id, purpose)
             await conn.execute(
@@ -146,8 +136,7 @@ class CredentialsMixin(LocalAccountRepository):
                 pending_email_normalized,
                 code_hash,
             )
-            # Expired tokens are of no use to anyone; a bounded sweep keeps the
-            # table from growing with abandoned sign-ups.
+            # A bounded sweep of abandoned sign-ups' tokens.
             await conn.execute(
                 "DELETE FROM agent_local_auth_tokens WHERE token_hash IN ("
                 "SELECT token_hash FROM agent_local_auth_tokens "
@@ -157,15 +146,13 @@ class CredentialsMixin(LocalAccountRepository):
     @override
     async def consume_email_tokens(self, *, account_id: str, purpose: EmailTokenPurpose) -> None:
         async with self._pool.acquire() as conn, conn.transaction():
-            # The account row first, the order every writer of tokens takes.
             await lock_account_row(conn, account_id)
             await conn.execute(_CONSUME_ALL_OF_SQL, account_id, purpose)
 
     async def _consume_token(
         self, conn: Any, token_hash: bytes, purpose: EmailTokenPurpose
     ) -> str | None:
-        # The account row is locked before the token's, the order every other
-        # writer takes, so a redemption and a reset cannot deadlock.
+        # The account row before the token's, the order every other writer takes.
         account_id = await conn.fetchval(
             "SELECT account_id FROM agent_local_auth_tokens WHERE token_hash = $1 AND purpose = $2",
             token_hash,
@@ -174,8 +161,7 @@ class CredentialsMixin(LocalAccountRepository):
         if account_id is None:
             return None
         await lock_account_row(conn, account_id)
-        # One UPDATE decides single use: two concurrent redemptions cannot both
-        # see the token open.
+        # One UPDATE decides single use between concurrent redemptions.
         return await conn.fetchval(
             """
             UPDATE agent_local_auth_tokens SET consumed_at = NOW()
@@ -212,8 +198,7 @@ class CredentialsMixin(LocalAccountRepository):
         self, *, account_id: str, code_hash: bytes, max_attempts: int, max_failures: int
     ) -> EmailCodeCheck:
         async with self._pool.acquire() as conn, conn.transaction():
-            # The account row first, the order every writer of tokens takes.
-            # Locking it reads the count as its last writer left it.
+            # The account row first; locking it reads the count as its last writer left it.
             failures = await conn.fetchval(
                 "SELECT email_code_failures FROM agent_local_accounts WHERE id = $1 FOR UPDATE",
                 account_id,
@@ -264,8 +249,7 @@ class CredentialsMixin(LocalAccountRepository):
                 )
                 current = await locked_account(conn, account_id)
                 if current.status != "active":
-                    # Rolled back with the consumption: the link still works
-                    # once the account is restored.
+                    # Rolls the consumption back: the link works once the account is restored.
                     raise NotBindable
                 previous = current.email
                 await conn.execute(
@@ -383,41 +367,41 @@ class CredentialsMixin(LocalAccountRepository):
 
     @override
     async def bind_phone(self, *, account_id: str, phone: str) -> bool:
-        try:
-            async with self._pool.acquire() as conn, conn.transaction():
-                current = await locked_account(conn, account_id)
-                if current.status != "active":
-                    return False
-                if current.phone is not None:
-                    return current.phone == phone
-                await conn.execute(
-                    "INSERT INTO agent_local_login_identities "
-                    "(account_id, kind, value, value_normalized, verified_at, verified_by) "
-                    "VALUES ($1, 'phone', $2, $2, NOW(), 'code')",
-                    account_id,
-                    phone,
-                )
-                await conn.execute(BUMP_VERSION_SQL, account_id)
-                return True
-        except asyncpg.UniqueViolationError:
-            raise IdentifierTaken from None
+        return await self._bind_once(account_id, "phone", phone, phone, verified_by="code")
 
     @override
     async def link_provider(self, *, account_id: str, subject: str, identity_key: str) -> bool:
+        return await self._bind_once(
+            account_id, "provider", subject, identity_key, verified_by="provider"
+        )
+
+    async def _bind_once(
+        self,
+        account_id: str,
+        kind: Literal["phone", "provider"],
+        value: str,
+        normalized: str,
+        *,
+        verified_by: str,
+    ) -> bool:
+        """Bind an identity the account lacks; whether it now holds exactly this one."""
         try:
             async with self._pool.acquire() as conn, conn.transaction():
                 current = await locked_account(conn, account_id)
                 if current.status != "active":
                     return False
-                if current.provider_key is not None:
-                    return current.provider_key == identity_key
+                held = current.phone if kind == "phone" else current.provider_key
+                if held is not None:
+                    return held == normalized
                 await conn.execute(
                     "INSERT INTO agent_local_login_identities "
                     "(account_id, kind, value, value_normalized, verified_at, verified_by) "
-                    "VALUES ($1, 'provider', $2, $3, NOW(), 'provider')",
+                    "VALUES ($1, $2, $3, $4, NOW(), $5)",
                     account_id,
-                    subject,
-                    identity_key,
+                    kind,
+                    value,
+                    normalized,
+                    verified_by,
                 )
                 await conn.execute(BUMP_VERSION_SQL, account_id)
                 return True
@@ -426,44 +410,49 @@ class CredentialsMixin(LocalAccountRepository):
 
     @override
     async def unlink_provider(self, *, account_id: str, keep_session_id: str | None) -> str:
-        async with self._pool.acquire() as conn, conn.transaction():
-            current = await locked_account(conn, account_id)
-            if current.status != "active":
-                return "unavailable"
-            if current.provider_key is None:
-                return "not_linked"
-            if not keeps_a_way_in(current, without="provider"):
-                return "last_method"
-            await conn.execute(
-                "DELETE FROM agent_local_login_identities "
-                "WHERE account_id = $1 AND kind = 'provider'",
-                account_id,
+        return (
+            await self._remove_identity(
+                account_id, "provider", keep_session_id, revoke_reason="provider_unlinked"
             )
-            await conn.execute(
-                REVOKE_OTHER_SESSIONS_SQL, account_id, "provider_unlinked", keep_session_id
-            )
-            await conn.execute(BUMP_VERSION_SQL, account_id)
-            return "unlinked"
+            or "unlinked"
+        )
 
     @override
     async def remove_phone(self, *, account_id: str, keep_session_id: str | None) -> str:
+        return (
+            await self._remove_identity(
+                account_id, "phone", keep_session_id, revoke_reason="phone_removed"
+            )
+            or "removed"
+        )
+
+    async def _remove_identity(
+        self,
+        account_id: str,
+        kind: Literal["phone", "provider"],
+        keep_session_id: str | None,
+        *,
+        revoke_reason: str,
+    ) -> str | None:
+        """Remove an identity and end the other sessions; why not, if refused."""
         async with self._pool.acquire() as conn, conn.transaction():
             current = await locked_account(conn, account_id)
             if current.status != "active":
                 return "unavailable"
-            if current.phone is None:
-                return "not_bound"
-            if not keeps_a_way_in(current, without="phone"):
+            if (current.phone if kind == "phone" else current.provider_key) is None:
+                return "not_bound" if kind == "phone" else "not_linked"
+            if not keeps_a_way_in(current, without=kind):
                 return "last_method"
             await conn.execute(
-                "DELETE FROM agent_local_login_identities WHERE account_id = $1 AND kind = 'phone'",
+                "DELETE FROM agent_local_login_identities WHERE account_id = $1 AND kind = $2",
                 account_id,
+                kind,
             )
             await conn.execute(
-                REVOKE_OTHER_SESSIONS_SQL, account_id, "phone_removed", keep_session_id
+                REVOKE_OTHER_SESSIONS_SQL, account_id, revoke_reason, keep_session_id
             )
             await conn.execute(BUMP_VERSION_SQL, account_id)
-            return "removed"
+            return None
 
     @override
     async def identifier_owner(self, kind: str, normalized: str) -> str | None:
@@ -474,6 +463,3 @@ class CredentialsMixin(LocalAccountRepository):
                 kind,
                 normalized,
             )
-
-
-__all__ = ["CredentialsMixin"]

@@ -1,13 +1,4 @@
-"""HybridInference account parity end to end: HTTP, real Postgres, mail and texts in memory.
-
-The application is the real one with the local identity stand-ins the
-lifespan installs. Mail goes to a recorder and text messages to a fake
-provider; no message leaves the process and no outside service is reached. Each
-test is one path a person or an administrator takes through the account
-features: login names and first-run setup, several accounts in one browser,
-changing the password or the email, deleting the account, phone codes, the
-sign-up policy and administrator mail.
-"""
+"""Account features end to end: HTTP, real Postgres, mail and texts in memory."""
 
 from __future__ import annotations
 
@@ -121,9 +112,6 @@ async def _admin(http: AsyncClient, app, account_id: str, action: str, **extra: 
     )
 
 
-# ── Login names and first-run setup ──────────────────────────────────────
-
-
 async def test_a_login_name_account_signs_in_without_any_email(env):
     account_id = await create_account(
         env.state.storage.local_accounts,
@@ -159,9 +147,6 @@ async def test_first_run_setup_creates_the_administrator_once(env):
         assert listed.status_code == 200
         assert (await http.post("/v1/auth/setup/admin", json=body)).status_code == 409
         assert (await http.get("/v1/auth/options")).json()["setup_required"] is False
-
-
-# ── Several accounts in one browser ──────────────────────────────────────
 
 
 async def test_two_accounts_share_a_browser_and_a_tab_left_on_one_never_acts_as_the_other(env):
@@ -242,9 +227,6 @@ async def test_a_recognized_browser_signs_in_while_its_address_is_locked_by_othe
         assert (await _login(owner, "owner@example.edu")).status_code == 200
 
 
-# ── The owner's own changes ──────────────────────────────────────────────
-
-
 async def test_changing_the_password_keeps_this_browser_and_signs_out_every_other(env):
     await make_account(env.state.storage, "change@example.edu")
     async with _client(env) as here, _client(env) as there:
@@ -302,12 +284,10 @@ async def test_a_new_email_takes_effect_only_from_its_link_and_the_old_one_is_to
 
 
 async def test_a_binding_link_proves_the_address_only_for_the_account_that_asked(env):
-    """AUTH-3: the holder of an address another account asked to bind proved it for them.
+    """AUTH-3: the holder of an address another account asked to bind never proves it for them.
 
-    An account asked to bind somebody else's address; the holder followed the
-    link that arrived, and the address became the asking account's, proven.
-    The link is now refused but in a browser signed in to that account or
-    with its password, and a refusal leaves it as it was.
+    The link is refused but in a browser signed in to that account or with its
+    password, and a refusal leaves it as it was.
     """
     await make_account(env.state.storage, "asker@example.edu")
     mailer = env.state.account_mailer
@@ -366,9 +346,6 @@ async def test_deleting_the_account_stops_everything_and_an_administrator_can_re
         )
         back = await _login(http, "leaving@example.edu")
         assert back.status_code == 200 and back.json()["agent_access"]["allowed"] is False
-
-
-# ── Phone codes ──────────────────────────────────────────────────────────
 
 
 async def test_phone_sign_up_sign_in_and_binding_through_a_fake_provider(env, pool, monkeypatch):
@@ -449,9 +426,6 @@ async def test_phone_sign_in_is_refused_until_switched_on(env):
         )
         assert refused.status_code == 503
         assert refused.json()["detail"]["error"]["type"] == "phone_unavailable"
-
-
-# ── Sign-up policy ───────────────────────────────────────────────────────
 
 
 async def _sign_up(http: AsyncClient, email: str, **extra: Any) -> Any:
@@ -619,9 +593,6 @@ async def test_a_listed_administrator_keeps_administration_until_its_address_lea
         assert (await _admin(http, env, lead, "revoke_admin")).status_code == 200
         again = await _login(http, "lead@example.edu")
         assert again.json()["agent_access"]["permissions"] == ["agent.use"]
-
-
-# ── Administration ───────────────────────────────────────────────────────
 
 
 async def test_administrators_search_annotate_mail_outcomes_and_erase(env):

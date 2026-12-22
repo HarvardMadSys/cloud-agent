@@ -42,7 +42,6 @@ class CapabilitiesMixin(McpRepositoryBase, McpConnectionRepository):
         resource_templates: list[dict[str, Any]],
         prompts: list[dict[str, Any]],
         support: dict[str, Any],
-        partial: bool = False,
         expected_authorization_epoch: int | None = None,
         expected_capability_revision: int | None = None,
         expected_credential_version: int | None = None,
@@ -98,7 +97,7 @@ class CapabilitiesMixin(McpRepositoryBase, McpConnectionRepository):
                 json.dumps(resources),
                 json.dumps(resource_templates),
                 json.dumps(prompts),
-                json.dumps({**support, "partial": partial}),
+                json.dumps(support),
             )
         return int(revision)
 
@@ -144,8 +143,8 @@ class CapabilitiesMixin(McpRepositoryBase, McpConnectionRepository):
             }
             revisions: dict[int, int] = {}
             supplied = {int(binding["connection_id"]) for binding in bindings}
-            # An omitted server is explicitly disabled, never deleted: otherwise
-            # the next automatic sync would re-enable a user-removed server.
+            # Omitted means disabled, never deleted: the next automatic sync would re-enable a
+            # server the user removed.
             bindings = [
                 *bindings,
                 *[
@@ -180,7 +179,6 @@ class CapabilitiesMixin(McpRepositoryBase, McpConnectionRepository):
                 if not unchanged:
                     changed.add(connection_id)
             if changed:
-                # Revocation is visible to both the waiting relay and the UI.
                 # A call already dispatching keeps its outcome; it is never replayed.
                 await conn.execute(
                     f"UPDATE agent_mcp_invocations SET {self._EXPIRED} "

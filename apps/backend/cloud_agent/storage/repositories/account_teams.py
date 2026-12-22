@@ -1,17 +1,9 @@
 """Each account's teams, and handing a deleted account's teams to one of their members.
 
-The administration list names the active teams each account is an active
-member of, with its role there.
-
-A team belongs to its members as much as to its owner, so erasing an owner
-never deletes a team others still use (see
-:func:`cloud_agent.storage._sql.local_erasure.settle_teams`). Only the owner
-can transfer a team, and a deleted account cannot sign in to do so: an
-administrator hands each such team to one of its active members here, as the
-owner's own ownership transfer would, before the account is erased.
-
-Lock order: the account row first, as every local-account edit, then the
-team (``FOR UPDATE``), then its members, as every team write does.
+Erasing an owner never deletes a team others still use
+(:func:`cloud_agent.storage._sql.local_erasure.settle_teams`), so an administrator first
+hands each such team to an active member. Lock order: the account row, the team, then its
+members.
 """
 
 from __future__ import annotations
@@ -43,7 +35,6 @@ WHERE m.team_id = ANY($1::text[]) AND m.user_id <> $2 AND m.state = 'active'
 ORDER BY m.team_id, (m.role = 'admin') DESC, m.joined_at, m.user_id
 """
 
-#: The owner is whoever the team names; a member row's role is admin or member.
 _MEMBERSHIPS_SQL = """
 SELECT m.user_id, t.id, t.name,
        CASE WHEN t.owner_user_id = m.user_id THEN 'owner' ELSE m.role END AS role
@@ -120,8 +111,7 @@ class TeamsMixin(AccountTeams):
                 team_id,
                 user_id,
             )
-            # As the owner's own transfer: what the old owner's team had open
-            # is closed, and the new owner starts from a clean slate.
+            # As the owner's own transfer: what the old owner's team had open is closed.
             await conn.execute(
                 """
                 WITH cancelled AS (
@@ -165,6 +155,3 @@ async def _owned(conn: Any, account_id: str) -> list[dict[str, Any]]:
             {"user_id": row["user_id"], "role": row["role"], "label": row["label"]}
         )
     return teams
-
-
-__all__ = ["TeamsMixin"]

@@ -193,7 +193,7 @@ async def _run(args: argparse.Namespace) -> str:
             )
             return f"created {account_id}"
         if args.find_email:
-            login = await accounts.password_login(normalize_email(args.find_email)[1])
+            login = await accounts.find_login("email", normalize_email(args.find_email)[1])
             if login is None:
                 raise BootstrapRefused("No local account uses that email.")
             return login.account.id

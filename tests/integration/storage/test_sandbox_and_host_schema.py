@@ -30,7 +30,6 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 # says what each one sets up.
 
 
-# ── The sandbox event ledger ──────────────────────────────────────────
 # The ledger is append-only.
 
 
@@ -66,9 +65,6 @@ async def test_sandbox_events_reject_every_destructive_table_mutation(job_pool, 
         )
 
 
-# ── Memberships ───────────────────────────────────────────────────────
-
-
 async def test_a_memberships_native_session_locator_is_never_blank(job_pool, job_store):
     """A locator of only whitespace names no session, so the schema refuses it."""
     job, _, _ = await _reserve_retained_chat(job_store)
@@ -85,7 +81,6 @@ async def test_a_memberships_native_session_locator_is_never_blank(job_pool, job
     assert refused.value.constraint_name == "ck_agent_memberships_native_session_locator"
 
 
-# ── Lease renewals ────────────────────────────────────────────────────
 # Lease renewals update their rows in place.
 #
 # A running attempt renews its lease about every 30 seconds, and a host renews
@@ -148,8 +143,6 @@ async def test_lease_renewals_update_their_rows_in_place(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         host="runner-a",
-        runtime_id="claude-code",
-        runtime_version=None,
         ttl_seconds=60,
     )
     assert residency is not None

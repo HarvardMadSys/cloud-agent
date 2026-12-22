@@ -428,8 +428,6 @@ class WorkerSandboxResidencyRequest(BaseModel):
     """Establish or rotate the residency of a supervisor-owned member process."""
 
     sandbox_id: str = Field(..., min_length=1, max_length=256)
-    runtime_id: str = Field(..., min_length=1, max_length=128)
-    runtime_version: str | None = Field(None, max_length=128)
 
 
 class WorkerSandboxProcessRequest(BaseModel):

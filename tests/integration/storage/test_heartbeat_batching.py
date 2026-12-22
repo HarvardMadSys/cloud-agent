@@ -1,11 +1,4 @@
-"""Real Postgres checks that a host beat's per-group work costs fewer round trips.
-
-A host beat lists every retained group its host holds. The due-stop check of
-every running group is one statement, and must answer each group exactly as
-checking it alone does. The fenced reconcile of a running group decides on the
-member rows its first statement locks, rather than reading them again, and
-writes no member that did not move; what it decides must not change.
-"""
+"""Real Postgres checks that a host beat's per-group work costs fewer round trips."""
 
 from __future__ import annotations
 

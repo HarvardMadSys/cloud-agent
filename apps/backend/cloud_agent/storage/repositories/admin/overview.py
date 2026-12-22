@@ -1,29 +1,19 @@
 """The admin Overview's counts: applications waiting, turns that failed, and shared-token use.
 
-Each is one bounded aggregate over an indexed column. The applications are
-counted as the Users page counts its Waiting view
-(``agent_local_admissions.status``), and the turns as the admin runs list
-selects them for ``state=failed`` in a creation-time window, so the Overview's
-number and the list it links to agree. The shared token's entries are the
-audit rows whose actor is that token, as the Audit log records them.
+Each selects rows exactly as the list its number links to does.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, override
 
+from cloud_agent.domain.admin_tokens import SHARED_ADMIN_TOKEN_ACTOR
 from cloud_agent.ports.admin_queries import AdminOverviewQueries
 
 if TYPE_CHECKING:
     from datetime import datetime
 
     import asyncpg
-
-#: The actor id :func:`cloud_agent.api.deps.verify_admin_access` gives a
-#: request that presented the deployment's shared ``ADMIN_TOKEN``. The
-#: database files it under ``break_glass`` (``actor_type``), whose index the
-#: count below reads.
-SHARED_TOKEN_ACTOR = "admin-token"
 
 
 class PostgresAdminOverviewQueries(AdminOverviewQueries):
@@ -40,8 +30,6 @@ class PostgresAdminOverviewQueries(AdminOverviewQueries):
                 "SELECT count(*) AS waiting, min(submitted_at) AS oldest "
                 "FROM agent_local_admissions WHERE status = 'pending'"
             )
-        if row is None:  # pragma: no cover - an aggregate always returns a row
-            return 0, None
         return int(row["waiting"]), row["oldest"]
 
     @override
@@ -53,7 +41,7 @@ class PostgresAdminOverviewQueries(AdminOverviewQueries):
                 since,
                 until,
             )
-        return int(count or 0)
+        return int(count)
 
     @override
     async def shared_token_actions(self, *, since: datetime) -> tuple[int, datetime | None]:
@@ -62,9 +50,7 @@ class PostgresAdminOverviewQueries(AdminOverviewQueries):
                 "SELECT count(*) AS actions, max(created_at) AS latest "
                 "FROM agent_admin_audit_log "
                 "WHERE actor_type = 'break_glass' AND actor_id = $1 AND created_at >= $2",
-                SHARED_TOKEN_ACTOR,
+                SHARED_ADMIN_TOKEN_ACTOR,
                 since,
             )
-        if row is None:  # pragma: no cover - an aggregate always returns a row
-            return 0, None
         return int(row["actions"]), row["latest"]

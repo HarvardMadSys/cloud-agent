@@ -1,16 +1,7 @@
 """A local account goes from sign-up to a task on its own model, over the real application.
 
-Registration, verification, sign-in, the waiting list, approval, model
-connection storage, automatic verification, ``/config``, task admission,
-follow-ups and the claim all run their production code against migrated
-PostgreSQL. Three things are replaced: mail delivery (recorded), the
-provider (an in-process OpenAI-compatible Chat Completions fake behind the
-real verification logic; only DNS and the socket are faked), and the host
-(a claim request). Every Gateway client method that would make an HTTP call
-fails the test, so nothing here passes by consulting the old service.
-
-These are regressions for the integration, not provider or sandbox
-end-to-end acceptance: no real provider, mail server or Kata host is used.
+Three things are replaced: mail delivery, the provider (only DNS and the socket
+are faked) and the host (a claim request). Any other network call fails the test.
 """
 
 from __future__ import annotations
@@ -21,14 +12,12 @@ from types import SimpleNamespace
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-import asyncpg
 import httpx
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from tests.integration.servers.test_pending_message_queue import _claim_body as _shared_claim
-from tests.support.db import db_config, reset_agent_tables
-from tests.support.migrations import apply_migrations
+from tests.support.db import db as db
 from tests.support.owners import on_connection
 
 from cloud_agent.api import worker
@@ -93,13 +82,8 @@ async def _public_address(host: str, port: int) -> list[str]:
 
 
 @pytest_asyncio.fixture
-async def env(monkeypatch):
+async def env(monkeypatch, db):
     reset_settings()
-    config = db_config()
-    apply_migrations(config)
-    pool = await asyncpg.create_pool(**config, min_size=1, max_size=8)
-    async with pool.acquire() as connection:
-        await reset_agent_tables(connection)
     for key, value in {
         "AGENT_LOCAL_SESSION_SECRET": "onboarding-test-session-secret-over-32-bytes",
         "AGENT_WEB_BASE_URL": "https://agents.example",
@@ -135,10 +119,10 @@ async def env(monkeypatch):
     from cloud_agent.app import create_app
 
     app = create_app()
-    storage = Storage(pool)
+    storage = Storage(db)
     app.state.storage = storage
     app.state.account_mailer = SimpleNamespace(configured=True, send=record_mail)
-    await bind_identity_source(pool)
+    await bind_identity_source(db)
     attach_owner_directory(app, storage)
     await storage.host_pool.register_host(
         host=_HOST, credential_hash="h", capabilities=[SHARED_SANDBOX_CAPABILITY], slots_total=2
@@ -152,11 +136,8 @@ async def env(monkeypatch):
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="https://agents.example"
         ) as client:
-            yield SimpleNamespace(client=client, mails=mails, pool=pool, provider=provider)
+            yield SimpleNamespace(client=client, mails=mails, pool=db, provider=provider)
     finally:
-        async with pool.acquire() as connection:
-            await reset_agent_tables(connection)
-        await pool.close()
         reset_settings()
 
 
@@ -219,7 +200,6 @@ async def test_an_approved_account_sets_up_its_own_model_and_runs_a_task_on_it(e
     )
     assert refused.status_code == 409
     assert refused.json()["detail"]["error"]["type"] == "model_connection_required"
-    # The Gateway's features are gone, not answered for it.
     pin = await client.get("/v1/agent/model-preference")
     assert pin.status_code == 404
     # The rewrite came back on model connections: the Gateway's request, which

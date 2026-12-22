@@ -1,9 +1,4 @@
-"""The workspace and terminal fences of a chat's sandbox.
-
-Workspace readiness and the start fence a workspace request takes, the
-terminal control route and readiness fence, terminal resume recovery, and the
-host's terminal count.
-"""
+"""The workspace and terminal fences of a chat's sandbox."""
 
 from __future__ import annotations
 

@@ -40,11 +40,7 @@ async def _member_state(db, allocation_id: str) -> str | None:
 async def test_an_autoscaled_server_whose_lease_ran_out_leaves_the_pool_then_its_records_go(
     host_pool_db, host_pool_store, hosts
 ):
-    """The read that finds it gone already released it and returned its slot.
-
-    So removing its records changes nothing the autoscaler counts: a released
-    member counts toward no limit, and the profile is free for the next one.
-    """
+    """The read that finds it gone already released it and returned its slot."""
     allocation_id, _, _ = await resource(host_pool_store, hosts, name="expired")
     async with host_pool_db.acquire() as conn:
         await conn.execute(

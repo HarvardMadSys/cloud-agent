@@ -1,13 +1,8 @@
 """A tool input nested deeper than Python's recursion limit leaves its thread readable.
 
-A page of a thread's events is serialized by pydantic, which refuses a payload
-nested past 255 levels: once one was stored, every later read of the thread's
-history answered 500. What is stored now nests no deeper than
-``MAX_EVENT_PAYLOAD_DEPTH``, and the deeper part is kept as its JSON text. These
-store such a tool call through the route a runner calls, the way the runner
-encodes it and the way a worker that does not flatten it would send it, over
-the real store, and read it back through the owner's routes. A row stored
-before payloads were flattened is flattened as its page is read.
+pydantic refuses to serialize a payload nested past 255 levels, so what is
+stored nests no deeper than ``MAX_EVENT_PAYLOAD_DEPTH``, the deeper part kept as
+its JSON text; a row stored before that is flattened as its page is read.
 """
 
 from __future__ import annotations

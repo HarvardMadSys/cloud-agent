@@ -1,9 +1,7 @@
 """Postgres implementation of the local-account port: accounts, admission and termination.
 
-Sessions and browsers, emailed tokens and credentials, and the policy tables
-(phone codes, sign-in events, signup domains, first-run setup) are mixins in
-their own modules; this class assembles them over one pool. The lock order
-and the shared account read are in :mod:`cloud_agent.storage._sql.local_accounts`.
+Sessions, credentials, policy tables, broadcasts and teams are mixins in their own modules.
+The lock order is in :mod:`cloud_agent.storage._sql.local_accounts`.
 """
 
 from __future__ import annotations
@@ -21,7 +19,7 @@ from cloud_agent.domain.accounts import (
     AccountRecord,
     AccountTransitionRefused,
     AccountVersionConflict,
-    EmailTaken,
+    IdentifierTaken,
     permissions_for,
     plan_admin_action,
     plan_self_deletion,
@@ -79,10 +77,8 @@ def _same_name(column: str) -> str:
     return f"lower(btrim(regexp_replace({column}, '\\s+', ' ', 'g')))"
 
 
-#: Searched by the administration page: identifiers, display name, id prefix.
-#: A display name is compared as :data:`_SAME_NAME_SQL` compares two names, so
-#: the People search an application's review links to lists every account the
-#: review counts as having its name.
+#: The administration page's search. A display name is compared as :data:`_SAME_NAME_SQL`
+#: compares two names, so both find the same accounts.
 _SEARCH_SQL = f"""
 ($3::text IS NULL OR a.id LIKE upper($3) || '%' ESCAPE '\\'
  OR e.value_normalized LIKE '%' || lower($3) || '%' ESCAPE '\\'
@@ -97,13 +93,9 @@ _TEAM_SQL = """
  WHERE tm.team_id = $4 AND tm.user_id = a.id AND tm.state = 'active'))
 """
 
-#: When each listed account last did something the database records: signed
-#: in, started a turn (a goal's automatic rounds excluded), or made a change
-#: the audit log names it the actor of, as an administrator (``admin:``) or on
-#: its own account (``self:``). The turn is read newest first by
-#: ``idx_agent_jobs_user``. The audit log has no index by actor id, so its
-#: rows of those two kinds of actor are read once for the whole page, not once
-#: per account.
+#: When each listed account last signed in, started a turn, or made a change the audit log
+#: names it the actor of. The audit log has no index by actor id, so its rows are read once
+#: for the whole page.
 _LAST_ACTIVE_SQL = """
 SELECT a.id, GREATEST(
     a.last_login_at,
@@ -125,8 +117,8 @@ WHERE a.id = ANY($1::text[])
 """
 
 
-#: The other accounts with each listed account's name, administrators first,
-#: each by how it signs in. ``LIMIT`` names a few; ``total`` counts them all.
+#: The other accounts with each listed account's name; ``LIMIT`` names a few, ``total``
+#: counts them all.
 _SAME_NAME_SQL = f"""
 SELECT asked.id AS account_id, other.id, other.is_admin, other.label, other.total
 FROM (
@@ -164,9 +156,8 @@ async def _lock_target_and_actor(
 ) -> AccountRecord:
     """Lock the target and the acting administrator in id order; the target's record.
 
-    Id order is the one every two-account writer takes, so two administrators
-    acting on each other cannot deadlock. The actor's permission is judged
-    under its lock, in this transaction.
+    Every two-account writer takes id order, so two administrators acting on each other
+    cannot deadlock. The actor's permission is judged under its lock.
     """
     if actor_account_id is None or actor_account_id == account_id:
         target = await locked_account(conn, account_id)
@@ -190,9 +181,7 @@ async def _lock_target_and_actor(
 def termination_lock_key(account_id: str) -> str:
     """The advisory lock a termination pass holds while it stops an account's work.
 
-    Approving the account or making it an administrator takes the same lock
-    in its own transaction, so neither commits while a pass, from any process,
-    is still stopping work, and a pass that starts afterwards sees the grant.
+    A grant takes it too, so none commits while a pass, from any process, is stopping work.
     """
     return f"cloud-agent:local-access-termination:{account_id}"
 
@@ -248,7 +237,6 @@ def _audit_details(record_: AccountRecord, edit: AdmissionEdit, version: int) ->
 
 
 def _cap_in_words(max_running_turns: int | None) -> int | str:
-    """An account's own cap on running turns as the audit trail records it."""
     if max_running_turns is None:
         return "default"
     return max_running_turns or "no limit"
@@ -257,10 +245,7 @@ def _cap_in_words(max_running_turns: int | None) -> int | str:
 async def _insert_identity(
     conn: Any, account_id: str, kind: str, value: str, normalized: str, *, verified_by: str | None
 ) -> None:
-    """Add one identity, verified by ``verified_by`` or not yet.
-
-    :class:`EmailTaken` rolls the caller's transaction back if it is taken.
-    """
+    """Add one identity, verified by ``verified_by`` or not yet; ``IdentifierTaken`` if taken."""
     inserted = await conn.fetchval(
         """
         INSERT INTO agent_local_login_identities
@@ -276,7 +261,7 @@ async def _insert_identity(
         verified_by,
     )
     if inserted is None:
-        raise EmailTaken
+        raise IdentifierTaken
 
 
 class PostgresLocalAccountRepository(
@@ -293,8 +278,6 @@ class PostgresLocalAccountRepository(
         """Wrap the pool the control plane already owns."""
         self._pool = pool
         self._termination_slots = asyncio.Semaphore(TERMINATION_CONCURRENCY)
-
-    # ── Creating accounts ────────────────────────────────────────────────
 
     @override
     async def create_account(
@@ -410,14 +393,6 @@ class PostgresLocalAccountRepository(
     ) -> bool:
         try:
             async with self._pool.acquire() as conn, conn.transaction():
-                for kind, _value, normalized, _verified in identities:
-                    if await conn.fetchval(
-                        "SELECT 1 FROM agent_local_login_identities "
-                        "WHERE kind = $1 AND value_normalized = $2",
-                        kind,
-                        normalized,
-                    ):
-                        return False
                 await conn.execute(
                     "INSERT INTO agent_local_accounts (id, user_name, tos_accepted_at) "
                     "VALUES ($1, $2, CASE WHEN $3 THEN NOW() END)",
@@ -426,8 +401,7 @@ class PostgresLocalAccountRepository(
                     tos_accepted,
                 )
                 for kind, value, normalized, verified_by in identities:
-                    # A concurrent sign-up that took the identifier after the
-                    # check above rolls this account back with the transaction.
+                    # A taken identifier rolls the account back with the transaction.
                     await _insert_identity(
                         conn, account_id, kind, value, normalized, verified_by=verified_by
                     )
@@ -469,14 +443,8 @@ class PostgresLocalAccountRepository(
                         purpose,
                     )
                 return True
-        except EmailTaken:
+        except IdentifierTaken:
             return False
-
-    # ── Reading accounts ─────────────────────────────────────────────────
-
-    @override
-    async def password_login(self, email_normalized: str) -> PasswordLogin | None:
-        return await self.find_login("email", email_normalized)
 
     @override
     async def find_login(self, kind: IdentifierKind, normalized: str) -> PasswordLogin | None:
@@ -595,8 +563,6 @@ class PostgresLocalAccountRepository(
                 {"id": row["id"], "label": row["label"], "is_admin": row["is_admin"]}
             )
         return found
-
-    # ── The waiting list and administration ──────────────────────────────
 
     @override
     async def submit_application(self, *, account_id: str, purpose: str) -> AccountRecord:
@@ -911,12 +877,11 @@ class PostgresLocalAccountRepository(
                 "agent_local_browser_accounts WHERE account_id = $1) ORDER BY id FOR UPDATE",
                 current.id,
             )
-        if edit.account_status != "active" and current.status == "active":
+        if edit.account_status == "deleted" or (
+            edit.account_status != "active" and current.status == "active"
+        ):
             await conn.execute(REVOKE_SESSIONS_SQL, current.id, edit.account_status)
         if edit.account_status == "deleted":
-            # Off every browser and with no way back in: as HybridInference's
-            # soft delete purges sessions and tokens.
-            await conn.execute(REVOKE_SESSIONS_SQL, current.id, "deleted")
             await conn.execute(
                 "DELETE FROM agent_local_browser_accounts WHERE account_id = $1", current.id
             )
@@ -930,7 +895,6 @@ class PostgresLocalAccountRepository(
                 "WHERE account_id = $1 AND consumed_at IS NULL",
                 current.id,
             )
-            # Its open phone codes go too, as HybridInference forgets them.
             await conn.execute(
                 "DELETE FROM agent_local_phone_codes WHERE account_key = $1", current.id
             )
@@ -990,8 +954,6 @@ class PostgresLocalAccountRepository(
             raise AccountNotFound(account_id)
         return row["locale"], row["locale_chosen_at"]
 
-    # ── Abuse counters ───────────────────────────────────────────────────
-
     @override
     async def hit_rate_limit(
         self, *, bucket: str, key_hash: bytes, window_s: int, limit: int
@@ -1022,8 +984,6 @@ class PostgresLocalAccountRepository(
         if int(row["hits"]) <= limit:
             return 0.0
         return max(1.0, float(row["remaining"]))
-
-    # ── Stopping an account's work ───────────────────────────────────────
 
     @override
     @contextlib.asynccontextmanager
@@ -1140,6 +1100,3 @@ class PostgresLocalAccountRepository(
                 limit,
             )
         return [row["id"] for row in rows]
-
-
-__all__ = ["PostgresLocalAccountRepository", "termination_lock_key"]

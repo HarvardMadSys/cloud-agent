@@ -23,10 +23,18 @@ from cloud_agent.storage._sql.compute_observation import (
 from cloud_agent.storage._sql.hosts import GONE_MACHINE_RETAINED_GROUP, HOST_RETAINED_GROUP
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
-from cloud_agent.storage.repositories.compute._common import ComputeRepositoryBase, _json, _row
+from cloud_agent.storage.repositories.compute._common import (
+    ComputeRepositoryBase,
+    _json,
+    _lock_dispatch,
+    _row,
+)
 
 #: Why the operations of a server an administrator stated gone stopped.
 _STATED_GONE = "An administrator removed this server without its provider's confirmation."
+
+#: States in which an operation has ended.
+_SETTLED = frozenset({"succeeded", "failed", "cancelled"})
 
 
 class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
@@ -88,36 +96,29 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                         _json(allocation.get("deployment_profile", {})),
                         _json(allocation.get("policy", {})),
                     )
-                return await self._insert_operation(
-                    conn,
-                    request_id=request_id,
-                    fingerprint=fingerprint,
-                    kind=kind,
-                    allocation_id=reused["id"],
-                    parameters=parameters,
-                    requested_by=requested_by,
+                allocation_id = reused["id"]
+            else:
+                await self._check_profile_available(conn, allocation.get("deployment_profile", {}))
+                allocation_id = allocation.get("id") or str(uuid4())
+                await conn.execute(
+                    """INSERT INTO agent_compute_allocations
+                    (id,name,provider_id,connection_id,ssh_connection_id,external_id,mode,
+                     management_mode,configuration,deployment_profile,policy,lease_managed,release_supported)
+                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11::jsonb,$12,$13)""",
+                    allocation_id,
+                    allocation["name"],
+                    allocation["provider_id"],
+                    allocation.get("connection_id"),
+                    allocation.get("ssh_connection_id"),
+                    external_id,
+                    allocation["mode"],
+                    allocation.get("management_mode", "observe"),
+                    _json(allocation.get("configuration", {})),
+                    _json(allocation.get("deployment_profile", {})),
+                    _json(allocation.get("policy", {})),
+                    allocation.get("lease_managed", False),
+                    allocation.get("release_supported", False),
                 )
-            await self._check_profile_available(conn, allocation.get("deployment_profile", {}))
-            allocation_id = allocation.get("id") or str(uuid4())
-            await conn.execute(
-                """INSERT INTO agent_compute_allocations
-                (id,name,provider_id,connection_id,ssh_connection_id,external_id,mode,
-                 management_mode,configuration,deployment_profile,policy,lease_managed,release_supported)
-                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11::jsonb,$12,$13)""",
-                allocation_id,
-                allocation["name"],
-                allocation["provider_id"],
-                allocation.get("connection_id"),
-                allocation.get("ssh_connection_id"),
-                allocation.get("external_id"),
-                allocation["mode"],
-                allocation.get("management_mode", "observe"),
-                _json(allocation.get("configuration", {})),
-                _json(allocation.get("deployment_profile", {})),
-                _json(allocation.get("policy", {})),
-                allocation.get("lease_managed", False),
-                allocation.get("release_supported", False),
-            )
             return await self._insert_operation(
                 conn,
                 request_id=request_id,
@@ -139,11 +140,9 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
     ) -> int | None:
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
-            # The dispatcher claims operations under this lock: none starts
-            # between the check that none is running and their cancellation.
-            await conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended('compute-dispatch',0))"
-            )
+            # The dispatcher claims operations under this lock, so none starts between the
+            # check that none is running and their cancellation.
+            await _lock_dispatch(conn)
             row = await conn.fetchrow(
                 "SELECT revision,observed_state,predecessor_id FROM agent_compute_allocations "
                 "WHERE id=$1 FOR UPDATE",
@@ -177,8 +176,7 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 allocation_id,
                 ADMINISTRATOR_STATED_GONE,
             )
-            # Ending an autoscaled server commits its release, which moves the
-            # revision again: the removal needs the one the server ends at.
+            # Ending an autoscaled server commits its release, which moves the revision again.
             await self._release_terminal_autoscaling_reservation(conn, allocation_id)
             await release_terminated_groups(conn, allocation_id)
             return int(
@@ -192,11 +190,8 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
     ) -> None:
         """Refuse to end a server whose machine still reports, or that is still in use.
 
-        A Host that reported within ``quiet_seconds`` says its machine runs. A
-        running operation may be calling the provider now, and a move to or
-        from a replacement node ends through its own cancellation, which
-        settles the other node. The default placement, a running attempt and a
-        deployment drain would keep the records anyway (``remove_allocation``).
+        A running operation may be calling the provider now, and a move ends through its own
+        cancellation. The other refusals would keep the records in ``remove_allocation``.
         """
         hosts = [
             dict(host)
@@ -260,9 +255,8 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 raise StorageConflict(ConflictCode.ALLOCATION_NOT_FOUND)
             if row["revision"] != expected_revision:
                 raise StorageConflict(ConflictCode.REVISION_CONFLICT)
-            # The dispatcher locks operation rows without taking the topology
-            # fence. Lock them here so a queued acquisition is either removed
-            # before it is claimed, or observed running and refused.
+            # The dispatcher locks operation rows without the topology fence. Locked here, a
+            # queued acquisition is removed before it is claimed, or observed running.
             related_operations = [
                 _row(operation)
                 for operation in await conn.fetch(
@@ -293,13 +287,13 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             if any(
                 operation["kind"] == "rotate"
                 and (
-                    operation["state"] not in {"succeeded", "failed", "cancelled"}
+                    operation["state"] not in _SETTLED
                     or (
                         operation["state"] == "failed"
                         and operation["result"].get("candidate")
                         and operation["allocation_desired_state"] == "present"
                         and operation["allocation_release_committed_at"] is None
-                        and operation["allocation_observed_state"] not in {"terminated", "absent"}
+                        and operation["allocation_observed_state"] not in TERMINAL_STATES
                     )
                 )
                 for operation in related_operations
@@ -309,13 +303,12 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 operation["allocation_id"] != allocation_id
                 and operation["parameters"].get("source_allocation_id") == allocation_id
                 and operation["kind"] in {"acquire", "discard"}
-                and operation["state"] not in {"succeeded", "failed", "cancelled"}
+                and operation["state"] not in _SETTLED
                 for operation in related_operations
             ):
                 raise StorageConflict(ConflictCode.ROTATION_IN_PROGRESS)
-            # Staging and abandoned-candidate release both need the source's
-            # predecessor link. A successor already serving its Host may keep
-            # running after the old server's historical link is cleared.
+            # Staging and abandoned-candidate release both need the source's predecessor
+            # link; a successor already serving its Host does not.
             if await conn.fetchval(
                 """SELECT 1 FROM agent_compute_allocations candidate
                    WHERE candidate.predecessor_id=$1 AND (
@@ -336,14 +329,8 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 allocation_id,
             ):
                 raise StorageConflict(ConflictCode.ROTATION_IN_PROGRESS)
-            # Only an operation that can still act holds the records: one a
-            # worker runs, one whose outcome is unknown, or one still confirming
-            # a provider call, as the dispatcher and release count them. One
-            # that stopped keeps the flag of the call it last confirmed, since
-            # finishing merges results and a release cancels the rest as they
-            # stand. Once the provider confirms the machine gone, that call can
-            # change nothing; until then a resource must be released anyway,
-            # and without one the flag is a provider receipt like those below.
+            # Only an operation that can still act holds the records. One that stopped keeps
+            # the flag of the call it last confirmed.
             if any(
                 operation["state"] in {"running", "unknown"}
                 or (operation["state"] == "waiting" and operation["result"].get("external_pending"))
@@ -355,8 +342,7 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             hosts = [host["host"] for host in allocation["hosts"]]
             if active in hosts:
                 raise StorageConflict(ConflictCode.PLACEMENT_PINNED)
-            # Attempt settlement locks its attempt before returning the host's
-            # slot. Keep that order when deleting hosts and nulling audit FKs.
+            # Attempts before hosts, the order settlement takes.
             attempts = await conn.fetch(
                 "SELECT status FROM agent_attempts WHERE host_id=ANY($1::text[]) "
                 "ORDER BY id FOR UPDATE",
@@ -372,7 +358,7 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             if any(host["drain_fence_active"] for host in host_rows):
                 raise StorageConflict(ConflictCode.DEPLOYMENT_DRAIN_ACTIVE)
             terminal = (
-                allocation["observed_state"] in {"terminated", "absent"}
+                allocation["observed_state"] in TERMINAL_STATES
                 and allocation["observed_at"] is not None
             )
             retained = GONE_MACHINE_RETAINED_GROUP if terminal else HOST_RETAINED_GROUP
@@ -437,8 +423,7 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 "DELETE FROM agent_cloudlab_autoscaling_members WHERE allocation_id=$1",
                 allocation_id,
             )
-            # The reservation belongs to the autoscaling policy's configured
-            # setup. Recycle its slot while retaining a still-configured profile.
+            # Recycle the reservation's slot, retaining a still-configured profile.
             await conn.execute(
                 """DELETE FROM agent_cloudlab_autoscaling_profile_reservations r
                    USING agent_cloudlab_autoscaling_policy p
@@ -480,9 +465,7 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         ):
             allocations = await load_allocations(conn, _row)
             ids = [
-                row["id"]
-                for row in allocations
-                if row.get("observed_state") not in {"terminated", "absent"}
+                row["id"] for row in allocations if row.get("observed_state") not in TERMINAL_STATES
             ]
             operations, lifecycle = await load_scheduling_operations(conn, ids, _row)
             return ComputeSchedulingSnapshot(allocations, operations, lifecycle)
@@ -526,7 +509,6 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         *,
         allocation_id: str,
         hosts: list[str],
-        empty: bool,
         verified_node_ids: list[str] | None = None,
         operation_id: str,
         generation: int,
@@ -536,7 +518,7 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             await lock_compute_entry(conn, exclusive=True)
             await self._fence(conn, operation_id, generation, worker_id, allocation_id)
             allocation = await self._allocation(conn, allocation_id)
-            if allocation is None or allocation["desired_state"] != "absent" or not empty:
+            if allocation is None or allocation["desired_state"] != "absent":
                 return False
             current = allocation["hosts"]
             covered = {h["compute_node_id"] for h in current}
@@ -604,10 +586,7 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             if terminal_proof_stands(allocation, observation):
                 return _row(allocation)
             nodes = observation.get("nodes")
-            if nodes is not None and observation.get("observed_state") not in (
-                "terminated",
-                "absent",
-            ):
+            if nodes is not None and observation.get("observed_state") not in TERMINAL_STATES:
                 existing_nodes = {
                     r["provider_node_id"]: r["instance_identity"]
                     for r in await conn.fetch(
@@ -647,11 +626,8 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     )
                 ):
                     raise StorageConflict(ConflictCode.RESOURCE_IDENTITY_CHANGED)
-                # Node identity and the allocation's readiness/lease form one
-                # snapshot. Losing a worker between these writes rolls back
-                # everything instead of publishing fresh readiness first.
-                # After release commits, a disappearing manifest is expected;
-                # outcome polling must preserve the last verified bindings.
+                # After release commits a disappearing manifest is expected, so the last
+                # verified bindings stay.
                 if allocation["release_committed_at"] is None:
                     for node in nodes:
                         await self._upsert_node(conn, allocation_id, node)
@@ -674,7 +650,7 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             )
             if row is None:
                 raise StorageConflict(ConflictCode.ALLOCATION_NOT_FOUND)
-            if row["observed_state"] in {"terminated", "absent"}:
+            if row["observed_state"] in TERMINAL_STATES:
                 await self._release_terminal_autoscaling_reservation(conn, allocation_id)
                 if row["observed_state"] == "terminated":
                     await release_terminated_groups(conn, allocation_id)
@@ -685,9 +661,7 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 )
             return _row(row)
 
-    async def _upsert_node(
-        self, conn: Any, allocation_id: str, node: dict[str, Any]
-    ) -> dict[str, Any]:
+    async def _upsert_node(self, conn: Any, allocation_id: str, node: dict[str, Any]) -> None:
         row = await conn.fetchrow(
             """INSERT INTO agent_compute_nodes
             (id,allocation_id,provider_node_id,instance_identity,name,connection,managed)
@@ -702,7 +676,7 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     THEN EXCLUDED.connection
                         || jsonb_build_object('host_key', agent_compute_nodes.connection->'host_key')
                     ELSE EXCLUDED.connection END
-            WHERE agent_compute_nodes.instance_identity=EXCLUDED.instance_identity RETURNING *""",
+            WHERE agent_compute_nodes.instance_identity=EXCLUDED.instance_identity RETURNING id""",
             node.get("id") or str(uuid4()),
             allocation_id,
             node["provider_node_id"],
@@ -713,4 +687,3 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         )
         if row is None:
             raise StorageConflict(ConflictCode.RESOURCE_IDENTITY_CHANGED)
-        return _row(row)

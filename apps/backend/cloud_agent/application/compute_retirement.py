@@ -240,7 +240,6 @@ class ComputeRetirement:
             allocation_id=allocation["id"],
             hosts=[h["host"] for h in allocation.get("hosts", [])],
             verified_node_ids=[node["id"] for node in allocation["nodes"]],
-            empty=True,
             **self.reconciler._fence(operation),
         )
         if not recorded:

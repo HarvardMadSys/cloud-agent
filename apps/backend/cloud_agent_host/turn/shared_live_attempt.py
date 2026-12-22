@@ -891,8 +891,6 @@ class _SharedLiveAttempt:
         supervisor, token = self._acquired()
         residency = self.control.establish_shared_residency(
             sandbox_id=self.spec.sandbox_id,
-            runtime_id=job.runtime,
-            runtime_version=job.runtime_version,
         )
         credential = str(residency.get("credential") or "")
         # A turn on its owner's own vendor sign-in has none.

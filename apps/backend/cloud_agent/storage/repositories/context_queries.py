@@ -1,12 +1,8 @@
 """Owner-scoped context reads: one conversation, and every conversation in a range.
 
-Attempt profiles (``agent_attempt_context_profiles``) are a
-derived cache of the event ledger. A read compares each attempt's newest
-ledger sequence and the reducer version with its stored profile and derives
-the stale ones from bounded, ordered event pages of the projection in
-:mod:`cloud_agent.storage._sql.context`, writing them back without ever
-regressing a newer row. Every statement names the owner: a conversation that
-is not the caller's, or is deleted, reads as absent.
+Attempt profiles (``agent_attempt_context_profiles``) are a derived cache of the event
+ledger: a read refreshes the stale ones. Every statement names the owner, so a conversation
+that is not theirs, or is deleted, reads as absent.
 """
 
 from __future__ import annotations
@@ -136,18 +132,11 @@ _STORE_SQL = """
 def _range_runs_sql(f: int, *, day: bool = True, prompt: bool = False) -> str:
     """The owner's runs in a range, as the usage history selects them, filtered.
 
-    Only conversations the owner can still open; Fork copies are left out.
-    ``$f`` is the search (title or repository, case-insensitive, as the
-    conversation list searches), ``$f+1`` one repository, ``$f+2`` only the
-    temporary workspaces (no repository), and with ``day`` ``$f+3``/``$f+4``
-    one UTC day inside the range. With ``prompt``, each run's ``task_prompt``.
+    ``$f`` is the search (title or repository), ``$f+1`` one repository, ``$f+2`` only the
+    temporary workspaces, and with ``day`` ``$f+3``/``$f+4`` one UTC day inside the range.
 
-    Each run's conversation is read by its key, behind ``OFFSET 0`` so the
-    planner keeps it a lookup: joined freely, ``deleted_at IS NULL`` matches
-    the partial ``idx_agent_threads_archive_history``, which, before the
-    conversations have column statistics, is estimated at a handful of rows,
-    and with the runs estimated at one the planner scanned that whole index
-    for every run (4.5 M rows for 3,000 runs).
+    Each conversation is read by its key, behind ``OFFSET 0``: joined freely, the planner
+    scanned a whole partial index for every run.
     """
     q, repo, temporary = f"${f}", f"${f + 1}", f"${f + 2}"
     day_sql = (
@@ -174,7 +163,6 @@ def _range_runs_sql(f: int, *, day: bool = True, prompt: bool = False) -> str:
     """
 
 
-#: Attempts in the range whose profile is missing or stale, newest first.
 _STALE_SQL = f"""
     /* context_insights_stale */
     WITH runs AS ({_range_runs_sql(6)})
@@ -283,8 +271,7 @@ _PENDING_SQL = f"""
     SELECT COUNT(*) FROM ({_STALE_SQL}) pending
 """
 
-#: Activity per UTC day of the filtered runs, every day in the range that has
-#: any (the heatmap); the day filter itself is not applied, it is chosen here.
+#: Activity per UTC day of the filtered runs; the heatmap chooses the day, so no day filter.
 _ACTIVITY_SQL = f"""
     /* context_insights_activity */
     WITH runs AS ({_range_runs_sql(5, day=False)})
@@ -304,9 +291,7 @@ _ACTIVITY_SQL = f"""
     ORDER BY 1
 """
 
-#: The projects (repositories, and the temporary workspaces as ``repo`` null)
-#: of the runs the search and day select, the project filter aside: every
-#: group the list can be narrowed to, each summarized over all its runs.
+#: The projects of the runs the search and day select, the project filter aside.
 _PROJECTS_SQL = f"""
     /* context_insights_projects */
     WITH runs AS ({_range_runs_sql(5)})
@@ -325,53 +310,31 @@ _PROJECTS_SQL = f"""
     ORDER BY conversations DESC, turns DESC, r.repo NULLS LAST
 """
 
-#: One summed column per recorded-content category of a profile.
 _CATEGORY_SUMS_SQL = ",\n           ".join(
     f"COALESCE(SUM((p.profile->'content'->'categories'->'{category}'->>'tokens')::bigint), 0)"
     f" AS {category}"
     for category in CONTENT_CATEGORIES
 )
 
-#: The reported request totals, for the main agent and its delegated agents.
 _TOTALS = [(side, field) for side in ("main", "subagent") for field in TOTAL_FIELDS]
 
-#: One run's reported totals over every attempt it made, a retried one
-#: included: its requests were sent.
+#: One run's reported totals over every attempt it made: a retried one's requests were sent.
 _RUN_TOTALS_SQL = ",\n               ".join(
     f"SUM((rp.profile->'totals'->'{side}'->>'{field}')::bigint) AS {side}_{field}"
     for side, field in _TOTALS
 )
 
-#: A conversation's reported totals: the sum of its runs'.
 _TOTAL_SUMS_SQL = ",\n           ".join(
     f"COALESCE(SUM(k.{side}_{field}), 0) AS {side}_{field}" for side, field in _TOTALS
 )
 
-#: Each matching conversation's composition. Recorded content counts every
-#: stored item once: the attempt each turn kept (its latest), the turn's own
-#: prompt and what the platform wrapped it in at claim, estimated
-#: (``chars_cjk_v1``). Reported request sizes sum every attempt's requests.
+#: Each matching conversation's composition. Recorded content counts every stored item once,
+#: from the attempt each turn kept; reported request sizes sum every attempt's requests.
 #:
-#: One row per run, each run's kept attempt and reported totals read by its
-#: own index lookups, then summed per conversation. Joining whole-range sets
-#: to each other instead let a row estimate of one (a range's runs are often
-#: underestimated: freshly written, or one owner's share of the table) pick a
-#: nested loop that rescanned one set for every row of the other: on 10,250
-#: runs, 4 s with no profile stored and over a minute with every attempt
-#: profiled, where these lookups take a quarter of a second either way.
-#: Each profile is read by its key behind ``OFFSET 0``, as the conversations
-#: are: joined freely, a profiles table counted while it was being written
-#: (by autovacuum, before the rows committed) is believed empty, and the
-#: planner then scanned every profile for every attempt and again for every
-#: run (12 M rows for 3,000 runs).
-#:
-#: Each run costs what it must and no more, because the read runs on small,
-#: busy machines too: one scan of the run's attempts yields both the kept one
-#: and every one's reported totals; the prompt comes with the run, not from a
-#: second read of it; an ASCII prompt (most are) is counted
-#: without the two character-class rewrites, which give it exactly ``chars``
-#: ASCII and no CJK; and conversations are grouped bytewise, which groups
-#: their ids exactly as the database collation does, without its comparisons.
+#: One row per run, read by index lookups and then summed. Joining whole-range sets, or a
+#: profiles table without ``OFFSET 0``, lets a bad row estimate rescan one side for every row
+#: of the other: over a minute on 10,250 runs, against a quarter of a second. An ASCII prompt
+#: skips the two character-class rewrites, and ids group bytewise.
 _COMPOSITION_SQL = f"""
     /* context_insights_composition */
     WITH runs AS ({_range_runs_sql(5, prompt=True)}),
@@ -426,9 +389,7 @@ _COMPOSITION_SQL = f"""
     GROUP BY r.thread_id COLLATE "C"
 """
 
-_CJK_CLASS, _ASCII_CLASS = CJK_CLASS, ASCII_CLASS
-
-#: The text of a stored content event: what its preview, length and estimate read.
+#: The text of a stored content event.
 _BODY_SQL = """
 CROSS JOIN LATERAL (
     SELECT COALESCE(CASE e.event_type
@@ -450,8 +411,8 @@ _CONTENT_EVENTS_SQL = """
 
 _COUNTS_SQL = f"""
     length(body.text) AS chars,
-    length(regexp_replace(body.text, '{_CJK_CLASS}', '', 'g')) AS cjk,
-    length(regexp_replace(body.text, '{_ASCII_CLASS}', '', 'g')) AS ascii,
+    length(regexp_replace(body.text, '{CJK_CLASS}', '', 'g')) AS cjk,
+    length(regexp_replace(body.text, '{ASCII_CLASS}', '', 'g')) AS ascii,
     left(body.text, 200) AS preview
 """
 
@@ -546,18 +507,20 @@ MAX_REQUEST_EVENTS = 20_000
 
 
 def _summary_record(target: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
-    summary = profile["summary"]
+    keys = (
+        "main_requests",
+        "subagent_requests",
+        "peak_prompt_tokens",
+        "latest_prompt_tokens",
+        "latest_observed_at",
+        "context_window",
+        "compactions",
+    )
     return {
         "attempt_id": target["attempt_id"],
         "event_seq": target["event_seq"],
         "reducer_version": CONTEXT_PROFILE_VERSION,
-        "main_requests": summary["main_requests"],
-        "subagent_requests": summary["subagent_requests"],
-        "peak_prompt_tokens": summary["peak_prompt_tokens"],
-        "latest_prompt_tokens": summary["latest_prompt_tokens"],
-        "latest_observed_at": summary["latest_observed_at"],
-        "context_window": summary["context_window"],
-        "compactions": summary["compactions"],
+        **{key: profile["summary"][key] for key in keys},
         "profile": profile,
     }
 
@@ -591,9 +554,7 @@ async def refresh_profiles(
 ) -> dict[int, dict[str, Any]]:
     """Derive and store profiles for stale attempts; the new ones by attempt id.
 
-    With ``event_budget``, no attempt is started once that many events were
-    read; an attempt that was started is always finished, so no stored
-    profile describes part of an attempt.
+    ``event_budget`` stops new attempts from starting; a started one is always finished.
     """
     refreshed: dict[int, dict[str, Any]] = {}
     records = []
@@ -610,21 +571,9 @@ async def refresh_profiles(
     return refreshed
 
 
-#: Every insights statement takes optional filters (``$n IS NULL OR …``). After
-#: five runs on one connection Postgres may switch a prepared statement to a
-#: generic plan that cannot use the filters' values; for the composition that
-#: plan ran past the timeout on a 12,000-run history. Planning each read for
-#: its own values costs milliseconds.
-#:
-#: No JIT, as every session of the service's own pool already opens
-#: (``bootstrap/lifespan.DATABASE_SESSION_SETTINGS``), set here so the read
-#: runs the same way on any connection it is handed. Its per-run lookups are
-#: priced once per run, so a long range is estimated past
-#: ``jit_optimize_above_cost``: compiling then took longer than running (0.37
-#: of 0.61 s on 10,250 runs, and more on a busy machine).
-#:
-#: Session state is never left on a pooled connection
-#: (``bootstrap/lifespan._release_as_is``): reset, or ``LOCAL``.
+#: Each read is planned for its own optional filters: the composition's generic plan ran past
+#: the timeout. No JIT: compiling took longer than running. Session state must never stay on a
+#: pooled connection (``bootstrap/lifespan._release_as_is``).
 _READ_SETTINGS_SQL = "SET {scope}plan_cache_mode = force_custom_plan; SET {scope}jit = off"
 
 
@@ -656,9 +605,7 @@ class PostgresContextQueries(ContextQueries):
                 )
             ]
             refreshed = await refresh_profiles(conn, stale) if stale else {}
-        # Decoding every stored profile grows with the conversation as well:
-        # tens of milliseconds at 50 turns of 1,000 requests, paid by each
-        # Context read. It runs on a thread, off the one event loop.
+        # On a thread: decoding every stored profile grows with the conversation.
         return await asyncio.to_thread(_thread_result, rows, refreshed)
 
     @override
@@ -784,11 +731,7 @@ class PostgresContextQueries(ContextQueries):
         thread = await self.thread_context(job_id=job_id, user_id=user_id)
         if thread is None:
             return None
-        # Finding the request walks the whole conversation, and composing it
-        # visits each of up to MAX_REQUEST_EVENTS rows: CPU work that grows
-        # with the conversation (a third of a second at 50 turns of 1,000
-        # requests). Both run on a thread, off the one event loop; only the
-        # reads use the connection.
+        # On a thread, before taking a connection: CPU work that grows with the conversation.
         located = await asyncio.to_thread(_located_request, thread, event_id)
         if located is None:
             return None
@@ -807,10 +750,7 @@ class PostgresContextQueries(ContextQueries):
         thread = await self.thread_context(job_id=job_id, user_id=user_id)
         if thread is None:
             return None
-        # Locating the window's requests walks the whole conversation, and
-        # their bands are built from up to MAX_REQUEST_EVENTS rows: CPU work
-        # that grows with the conversation. Both run on a thread, off the one
-        # event loop; only the reads use the connection.
+        # As in ``request_composition``.
         located = await asyncio.to_thread(_window_requests, thread, first, last)
         if not located:
             return DnaBands(requests=[])

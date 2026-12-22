@@ -95,7 +95,7 @@ def setup(run_setup):  # noqa: F811 — imported pytest fixture
     """Keep the real admin authentication dependency."""
     app, _, _, gateway = run_setup
     queries = SimpleNamespace(
-        list_running=AsyncMock(
+        list_sandboxes=AsyncMock(
             return_value={
                 "sandboxes": [sandbox()],
                 "next_cursor": None,
@@ -229,7 +229,7 @@ async def test_listing_requires_current_admin_access(setup, auth):
             client.cookies.set(LOCAL_SESSION_COOKIE, SESSIONS.sign_in("admin"))
         response = await client.get(PREFIX, headers=headers)
     assert response.status_code == (403 if auth == "revoked" else 401)
-    queries.list_running.assert_not_awaited()
+    queries.list_sandboxes.assert_not_awaited()
 
 
 async def test_inventory_sync_preserves_delta_fields_and_content_boundary(setup):
@@ -325,7 +325,9 @@ async def test_listing_is_cross_owner_content_free_and_not_cached(setup, browser
     assert "private" not in response.text.lower()
     for field in ("task_prompt", "last_error", "metadata", "native_session_id"):
         assert field not in response.text
-    queries.list_running.assert_awaited_once_with(cursor=None, limit=100)
+    queries.list_sandboxes.assert_awaited_once_with(
+        cursor=None, limit=100, state="running", include_archived=False
+    )
 
 
 async def test_trajectory_is_scoped_paginated_content_free_and_retains_tombstone(setup):
@@ -378,7 +380,6 @@ async def test_trajectory_rejects_a_cursor_for_another_sandbox(setup):
 
 async def test_all_lifecycle_filter_and_cursor_are_scoped(setup):
     app, queries, _ = setup
-    queries.list_sandboxes = AsyncMock(return_value=queries.list_running.return_value)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(PREFIX, headers=ADMIN, params={"state": "all"})
         mismatch = await client.get(
@@ -394,12 +395,13 @@ async def test_all_lifecycle_filter_and_cursor_are_scoped(setup):
         invalid = await client.get(PREFIX, headers=ADMIN, params={"state": "deleted"})
     assert response.status_code == 200
     assert mismatch.status_code == invalid.status_code == 422
-    queries.list_sandboxes.assert_awaited_once_with(cursor=None, limit=100, state="all")
+    queries.list_sandboxes.assert_awaited_once_with(
+        cursor=None, limit=100, state="all", include_archived=False
+    )
 
 
 async def test_removed_inventory_flag_is_forwarded_and_cursor_scoped(setup):
     app, queries, _ = setup
-    queries.list_sandboxes = AsyncMock(return_value=queries.list_running.return_value)
     parsed = SandboxCursor(scope=sandbox_cursor_scope("all", True), after_id="one")
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(
@@ -1505,7 +1507,7 @@ async def test_invalid_limits_and_cursors_fail_before_queries(setup, params):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(PREFIX, headers=ADMIN, params=params)
     assert response.status_code == 422
-    queries.list_running.assert_not_awaited()
+    queries.list_sandboxes.assert_not_awaited()
 
 
 async def test_unavailable_storage_returns_503(monkeypatch):

@@ -1,9 +1,4 @@
-"""Postgres implementation of the conversation-reads port.
-
-Each owner's list read, and the read of what changed in their tabs, runs in a
-read-only transaction of its own, which plans it for that owner
-(``CUSTOM_PLANS_SQL``).
-"""
+"""Postgres implementation of the conversation-reads port."""
 
 from __future__ import annotations
 
@@ -41,25 +36,12 @@ if TYPE_CHECKING:
 
     import asyncpg
 
-# Each owner's list reads below (projects, jobs, conversations, sessions and
-# read receipts) are planned for the owner they read, every time
-# (``CUSTOM_PLANS_SQL``). Owners differ by orders of magnitude, and after five
-# runs on one pooled connection Postgres may switch a prepared statement to a
-# generic plan, made without the owner's id and so for an owner of average
-# size. For these reads that plan was a nested loop that read the owner's
-# turns again for each of their conversations (or, for receipts, their
-# conversations for each receipt): with 10,000 conversations and 50,000 turns
-# the project list took 18 to 22 s instead of 0.3 s, and the session list 47
-# to 52 s instead of 0.4 s. Planning each read costs a millisecond or two.
-#
-# ``LOCAL``, in the read's own read-only transaction, so nothing is left on
-# the pooled connection (``bootstrap/lifespan._release_as_is``), as for the
-# insights reads (``context_queries``).
+# Each owner's list reads are planned for that owner every time (``CUSTOM_PLANS_SQL``): with
+# 10,000 conversations the generic plan took 20 to 50 s instead of 0.4 s. ``LOCAL``, in a
+# read-only transaction, so nothing stays on the pooled connection.
 
-#: The conversation list's first key, written as its indexes are
-#: (``idx_agent_threads_activity`` and ``idx_agent_threads_repo_activity``,
-#: migration ``0154_conversation_activity``): Postgres uses an expression index
-#: only for the same expression.
+#: Written as the conversation list's indexes are: Postgres uses an expression index only for
+#: the same expression.
 _PIN_KEY = "COALESCE(t.pinned_at, '-infinity'::timestamptz)"
 
 
@@ -449,19 +431,7 @@ class PostgresConversationQueries(ConversationQueries):
                 user_id,
                 archived,
             )
-        return [
-            {
-                "repo": row["repo"],
-                "task_count": int(row["task_count"]),
-                "active_count": int(row["active_count"]),
-                "last_activity_at": row["last_activity_at"],
-                "pinned_count": int(row["pinned_count"]),
-                "pinned_at": row["pinned_at"],
-                "refresh_token": row["refresh_token"],
-                "membership_token": row["membership_token"],
-            }
-            for row in rows
-        ]
+        return [dict(row) for row in rows]
 
     @override
     async def list_sessions(

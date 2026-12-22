@@ -1,25 +1,4 @@
-"""Named admin tokens and the shared token's record, against a real database.
-
-The routes and the door are pinned with fakes in
-``tests/servers/test_admin_tokens_api.py`` and
-``tests/unit/test_admin_token_access.py``. What only Postgres can settle:
-
-- **The secret is never stored**, only its 32-byte keyed hash and the 8-byte
-  fingerprint of the key that hash was made with, and a token is found by
-  that hash.
-- **A live name is taken once**, ignoring case; a revoked token frees it.
-- **Creating and revoking each write their audit row** in the same
-  transaction, and revoking twice records once. When the row cannot be
-  written, the change rolls back with it.
-- **A token's last use is written only when stale**, or from another address.
-- **A use of the shared token is recorded once per client per window**, even
-  when two control planes record it at the same moment. A client is its
-  address, and the User-Agent hash where the caller gives one. A row that
-  cannot be written is told apart from one that already covers the use.
-- **The Audit log reads a token's row with its name and owner**, the row
-  carries the owner's name as the actor's, and a search finds it by the
-  token's name.
-"""
+"""Named admin tokens and the shared token's record, against a real database."""
 
 from __future__ import annotations
 

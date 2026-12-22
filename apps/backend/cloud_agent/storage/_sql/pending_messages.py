@@ -1,9 +1,4 @@
-"""Pending-message rows, and the statements every writer of a thread's queue shares.
-
-A thread's queue is read by the owner's transcript and written by the queue's
-own repository, by cancellation and by archiving. The projection and the pause
-statement live here so that all of them read and stop the queue the same way.
-"""
+"""Pending-message rows, and the statements every writer of a thread's queue shares."""
 
 from __future__ import annotations
 
@@ -25,11 +20,9 @@ LIVE_TURN_SQL = "state NOT IN ('succeeded', 'failed', 'cancelled')"
 
 #: Stop a queue from moving by itself, if it holds anything, and say why.
 #:
-#: ``COALESCE`` keeps the first reason: a queue that stopped because the owner
-#: pressed Stop still says so after that turn ends ``cancelled``, and after an
-#: archive. Only the owner's continue clears it. A thread with an empty queue is
-#: left alone — there is nothing to hold back, and a reason on it would make the
-#: next message the owner sends wait for no visible cause.
+#: ``COALESCE`` keeps the first reason, which only the owner's continue clears. A
+#: thread with an empty queue is left alone: a reason on it would make the next
+#: message the owner sends wait for no visible cause.
 PAUSE_QUEUE_SQL = """
 UPDATE agent_threads t
 SET queue_paused_reason = COALESCE(t.queue_paused_reason, $2)

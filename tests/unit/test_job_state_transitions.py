@@ -63,7 +63,7 @@ SITES = (
 INSERTS = {
     ("repositories/conversation_commands.py", "create_job"): {QUEUED},
     ("repositories/conversation_commands.py", "insert_follow_up"): {QUEUED},
-    ("repositories/conversation_commands.py", "_create_goal_round_on"): {QUEUED},
+    ("repositories/conversation_commands.py", "create_goal_round"): {QUEUED},
     # A Fork copies its source's turns, in one statement, each in the terminal
     # state it reached (an unfinished one as cancelled).
     ("repositories/session_fork.py", "_COPY_TURNS_SQL"): TERMINAL,

@@ -127,7 +127,6 @@ async def claim_task(store, pool, worker_id: str):
         capabilities=capabilities,
         sandbox_image_digest="sha256:shared-image",
         sandbox_archive_settings_applied_revision=revision,
-        sandbox_archive_settings_revision_reported=True,
     )
     return await _claim_job(
         store,

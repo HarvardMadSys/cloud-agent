@@ -201,9 +201,6 @@ async def _admin(http: AsyncClient, app, account_id: str, action: str) -> Any:
     )
 
 
-# ── A first sign-in, and coming back ─────────────────────────────────────
-
-
 async def test_a_first_sign_in_creates_a_linked_account_that_waits_for_approval(
     env, pool, provider
 ):
@@ -339,9 +336,6 @@ async def test_continuing_requires_the_terms(env, provider):
         assert refused.json()["detail"]["error"]["type"] == "tos_required"
 
 
-# ── What a sign-in may not do ────────────────────────────────────────────
-
-
 async def test_a_sign_in_finishes_only_in_the_browser_that_started_it(env, provider):
     async with _browser(env) as victim, _browser(env) as attacker:
         code, state = provider.authorize(await _start(attacker), "attacker-account")
@@ -376,9 +370,6 @@ async def test_a_suspended_account_is_refused_as_a_password_sign_in_is(env, prov
         assert refused.json()["detail"]["error"]["type"] == "account_suspended"
         events = await http.get(f"/v1/admin/accounts/{account_id}/login-events", headers=_ADMIN)
         assert events.json()["events"][0]["failure_reason"] == "account_inactive"
-
-
-# ── Linking from Account settings, and unlinking ──────────────────────────
 
 
 async def test_an_owner_links_the_provider_after_confirming_and_then_signs_in_with_it(
@@ -491,9 +482,6 @@ async def test_an_account_that_signs_in_only_with_the_provider_cannot_unlink_it(
         refused = await http.request("DELETE", "/v1/auth/account/provider", json={})
         assert refused.status_code == 409
         assert refused.json()["detail"]["error"]["type"] == "last_sign_in_method"
-
-
-# ── Confirming changes on an account without a password ──────────────────
 
 
 async def test_a_fresh_provider_sign_in_confirms_a_first_password(env, pool, provider):

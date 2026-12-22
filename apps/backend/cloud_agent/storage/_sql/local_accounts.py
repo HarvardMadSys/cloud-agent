@@ -148,8 +148,7 @@ async def write_audit(
 ) -> None:
     """One audit row in the caller's transaction. ``details`` never holds a credential.
 
-    A failed write is logged and counted, never raised: the account change
-    commits without it (:func:`cloud_agent.storage._sql.admin_audit.insert_audit_row`).
+    A failed write is logged and counted, never raised.
     """
     await insert_audit_row(
         conn,
@@ -160,20 +159,3 @@ async def write_audit(
         details=details,
         reason=reason,
     )
-
-
-__all__ = [
-    "ACCESS_ENDED_SQL",
-    "ACCOUNT_COLUMNS",
-    "ACCOUNT_FROM",
-    "BUMP_VERSION_SQL",
-    "REVOKE_OTHER_SESSIONS_SQL",
-    "REVOKE_SESSIONS_SQL",
-    "TERMINATION_OPEN_SQL",
-    "NotBindable",
-    "lock_account_row",
-    "locked_account",
-    "read_account",
-    "record",
-    "write_audit",
-]

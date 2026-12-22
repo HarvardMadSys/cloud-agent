@@ -1,9 +1,8 @@
 """Installation snapshots: which one a new workspace may start from, and their lifecycle.
 
-A snapshot row is created when a build is wanted (``queued``), claimed with
-the environment run that builds it (``building``), and becomes ``ready`` only
-from that run's host receipt. Nothing here touches S3: hosts upload, download
-and delete, and the control plane only records what they report.
+A row is created when a build is wanted (``queued``), claimed with the environment run that
+builds it (``building``), and becomes ``ready`` only from that run's host receipt. Hosts
+upload, download and delete the objects; this only records what they report.
 """
 
 from __future__ import annotations
@@ -48,43 +47,37 @@ if TYPE_CHECKING:
 #: What a runner reports after it was handed a snapshot for a new workspace.
 SNAPSHOT_OUTCOMES = frozenset(
     {
-        # The workspace started from it.
         "used",
-        # None was handed out, so the workspace installed in full; a build for
-        # its commit is wanted.
+        # None was handed out: it installed in full, and a build for its commit is wanted.
         "absent",
-        # The task's lockfiles differ: it installed in full, and a build for
-        # its commit is wanted.
+        # The task's lockfiles differ: as above.
         "lockfiles_changed",
         # The host's sandbox image differs: as above.
         "image_changed",
-        # The object could not be fetched or loaded; nothing about it is known
-        # to be wrong.
+        # The object could not be fetched or loaded; it is not known to be wrong.
         "unavailable",
         # The object did not match its receipt or failed the archive checks.
         "invalid",
     }
 )
 _SUMMARY_STATES = ("queued", "building", "ready", "failed")
-#: How long a deletion handed to one host is withheld from the others. Hosts
-#: ask every ten minutes, so the host it was handed to confirms well within it.
+#: How long a deletion handed to one host is withheld from the others. Hosts ask every ten
+#: minutes.
 DELETION_LEASE_S = 15 * 60
-#: A snapshot a job (user ``$2``, binding ``$3``) may report on: its own, or
-#: any member's snapshot of the team environment its binding names, as
-#: :meth:`PostgresEnvironmentSnapshotRepository.snapshot_for_claim` serves.
+#: Stored objects one host is handed at a time.
+DELETIONS_PER_READ = 20
+#: A snapshot a job (user ``$2``, binding ``$3``) may report on: its own, or any member's of
+#: the team environment its binding names.
 _JOB_MAY_USE = (
     "(user_id = $2 OR environment_id = ("
     "SELECT v.environment_id FROM agent_environment_bindings b "
     "JOIN agent_environment_versions v ON v.id = b.environment_version_id "
     "WHERE b.id = $3 AND b.team_id IS NOT NULL))"
 )
-#: After a failed build, tasks stop queueing new ones for this long; the owner
-#: can still ask for one. A setup that fails would otherwise rerun in the
-#: background beside every task.
+#: After a failed build, tasks stop queueing new ones for this long, so a failing setup does
+#: not rerun beside every task. The owner can still ask for one.
 FAILED_BUILD_BACKOFF_HOURS = 6
-#: Owners one maintenance pass checks for snapshots of an installation they
-#: have since changed. The next pass goes on with the owners after them, so a
-#: pass stays short however many owners there are, and each is checked in turn.
+#: Owners one maintenance pass checks for snapshots of an installation they have changed.
 OWNERS_CHECKED_PER_PASS = 20
 
 
@@ -108,14 +101,10 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
     """Snapshot matching, build queueing, receipts and cleanup over one pool."""
 
     def __init__(self, pool: asyncpg.Pool, wakes: ChangeWakes) -> None:
-        """Reuse the assembled persistence pool.
-
-        ``wakes`` is told of each build this queues once it has committed.
-        """
+        """Reuse the pool; ``wakes`` is told of each queued build once it has committed."""
         self._pool = pool
         self._wakes = wakes
-        # The last owner maintenance checked for changed installations; the
-        # next pass goes on after them.
+        # Where the next maintenance pass goes on.
         self._checked_owner = ""
 
     @staticmethod
@@ -153,12 +142,10 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
                 JOIN agent_environment_snapshots s
                   ON s.environment_id = v.environment_id
                  AND s.setup_fingerprint = b.setup_fingerprint
-                 -- A personal environment's snapshot is its owner's alone. A
-                 -- team's installation does not depend on who runs it, and its
-                 -- members trust each other with it, so any member's serves.
+                 -- A team's installation does not depend on who runs it, and its
+                 -- members trust each other with it.
                  AND (s.user_id = b.user_id OR b.team_id IS NOT NULL)
-                -- Only a prebuild's container is an installation alone; see
-                -- capture_target.
+                -- Only a prebuild's container is an installation alone.
                 JOIN agent_environment_runs r ON r.id = s.run_id AND r.purpose = 'prebuild'
                 WHERE b.id = $1 AND b.user_id = $2 AND s.state = 'ready'
                   AND s.base_image = $3
@@ -240,7 +227,6 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
                 snapshot_id,
                 run_id,
             )
-        # Committed: the idle hosts that would claim it hear of it now.
         await self._wakes.committed(environment_runs=(run_id,))
         return snapshot_id
 
@@ -350,8 +336,7 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
                 ),
                 host,
             )
-            # The newest build of an installation replaces older ones on the
-            # same image; workspaces starting from them get a grace period.
+            # Replaces older builds on the same image, after a grace for workspaces using them.
             await conn.execute(
                 "UPDATE agent_environment_snapshots SET state='superseded', updated_at=NOW() "
                 "WHERE environment_id=$1 AND setup_fingerprint=$2 AND base_image=$3 AND state='ready' AND id<>$4",
@@ -360,9 +345,8 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
                 receipt["base_image"],
                 snapshot_id,
             )
-            # A build queued before the owner changed the installation, or for
-            # a task or test bound before it, installed with the old values:
-            # it is recorded, so it gets deleted, but never handed out.
+            # A build queued before the owner changed the installation is recorded, so that it
+            # gets deleted, but never handed out.
             await retire_changed_snapshots(conn, row["user_id"], [row["environment_id"]])
             await self._enforce_quota(conn, row["user_id"])
             return True
@@ -414,8 +398,7 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
         if (snapshot_id is None) != (outcome == "absent"):
             raise ValueError("only an absent snapshot has no id")
         async with self._pool.acquire() as conn, conn.transaction():
-            # The attempt share-locked: a supersession or finish, which
-            # updates its row, waits for the write below or is seen here.
+            # Share-locked: a supersession or finish waits for the write below or is seen here.
             job = await conn.fetchrow(
                 f"""
                 SELECT t.user_id, t.environment_binding_id, t.repo
@@ -487,8 +470,6 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
                 list(_SUMMARY_STATES),
             )
         for row in rows:
-            if wanted.get(row["environment_id"]) is None:
-                continue
             result[row["environment_id"]] = {
                 "id": row["id"],
                 "state": row["state"],
@@ -550,8 +531,7 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
                         <= NOW() - INTERVAL '{SNAPSHOT_UNUSED_DAYS} days'))
                 """
             )
-            # A build whose run ended, or that never started within a day,
-            # will not finish.
+            # A build whose run ended, or that never started within a day, will not finish.
             await conn.execute(
                 """
                 UPDATE agent_environment_snapshots s SET
@@ -564,10 +544,8 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
                                AND r.finished_at <= NOW() - INTERVAL '5 minutes'))
                 """
             )
-            # Its run goes with it. A claim skips a prebuild whose snapshot is
-            # no longer pending, and a snapshot never becomes pending again, so
-            # a run left queued here waits for good. Only the runs are locked,
-            # and only those no claim holds: nothing here waits for a lock.
+            # Its run goes with it: a claim skips a prebuild whose snapshot is not pending.
+            # Locks only runs no claim holds, so nothing here waits.
             await conn.execute(
                 """
                 WITH abandoned AS MATERIALIZED (
@@ -588,17 +566,9 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
     async def _retire_changed_installations(self) -> None:
         """Check the next owners' ready snapshots against what they install now.
 
-        Publishing a configuration and recording a build retire the snapshots
-        of an installation that changed. A snapshot can go stale with neither
-        to notice it: one already stale before they retired anything, say. If
-        its environment was never published again, it stayed ready until it
-        expired, up to 25 days later, with a rotated or removed setup Secret
-        in it.
-
-        Each owner is checked in a transaction of its own, under their snapshot
-        lock: every publish takes it before it commits, so the configuration
-        read here cannot change until this commits, and a snapshot whose
-        fingerprint still matches it is never retired.
+        For a snapshot that went stale with neither a publish nor a build to notice, which could
+        keep a rotated Secret for weeks. Each owner is checked under their snapshot lock, which
+        every publish takes, so the configuration read here cannot change meanwhile.
         """
         async with self._pool.acquire() as conn:
             owners = [
@@ -610,11 +580,9 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
                     OWNERS_CHECKED_PER_PASS,
                 )
             ]
-        # Fewer than a batch left: the pass after this one starts over.
         last = len(owners) < OWNERS_CHECKED_PER_PASS
         for owner in owners:
-            # Recorded before the check: an owner whose check fails waits for
-            # the next round instead of holding back the owners after them.
+            # Before the check, so an owner whose check fails holds back nobody.
             self._checked_owner = owner
             async with self._pool.acquire() as conn, conn.transaction():
                 await retire_changed_snapshots(conn, owner)
@@ -622,19 +590,18 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
             self._checked_owner = ""
 
     @override
-    async def deletions(self, host: str, limit: int = 20) -> builtins.list[dict[str, Any]]:
+    async def deletions(self, host: str) -> builtins.list[dict[str, Any]]:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 """
-                UPDATE agent_environment_snapshots SET updated_at=NOW(), deletion_host=$2
+                UPDATE agent_environment_snapshots SET updated_at=NOW(), deletion_host=$1
                 WHERE id IN (
                     SELECT id FROM agent_environment_snapshots WHERE state='deleting'
                     AND (deletion_host IS NULL
-                         OR updated_at < NOW() - make_interval(secs => $3))
-                    ORDER BY updated_at, id LIMIT $1 FOR UPDATE SKIP LOCKED)
+                         OR updated_at < NOW() - make_interval(secs => $2))
+                    ORDER BY updated_at, id LIMIT 20 FOR UPDATE SKIP LOCKED)
                 RETURNING id, user_id, object_key, object_version_id
                 """,
-                limit,
                 host,
                 DELETION_LEASE_S,
             )

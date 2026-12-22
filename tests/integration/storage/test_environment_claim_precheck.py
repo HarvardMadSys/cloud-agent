@@ -1,11 +1,4 @@
-"""An empty queue claims back immediately, before the locking transaction.
-
-The advisory pre-check (issue #775) must answer the common empty case without
-taking the host-row lock, which conflicts with the same host's heartbeat. The
-honest observation: hold the host row FOR UPDATE in another session, then ask
-a host with no queued runs to claim. Before the pre-check the claim waits for
-the row lock; after it, it answers None without waiting.
-"""
+"""An empty queue claims back immediately, before the locking transaction."""
 
 import asyncio
 

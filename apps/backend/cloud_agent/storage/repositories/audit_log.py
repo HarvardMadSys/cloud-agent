@@ -1,15 +1,7 @@
 """Postgres implementation of the admin audit trail's read port.
 
-Serves the admin Audit log page, and who added each compute account and SSH
-key. A row a named admin token wrote is read with the token's name and owner.
-Rows are written by
-:func:`cloud_agent.storage._sql.admin_audit.insert_audit_row`.
-
-A ``requested`` row's final result comes from one of two places: the result a
-worker reported (``agent_admin_audit_outcomes``, sandbox deletions), or the
-compute operation the row names, whose own state is the result and is never
-copied. While that operation runs, its last change is read the same way, so
-the page can say how long it has gone without one.
+A ``requested`` row's final result comes from ``agent_admin_audit_outcomes`` (sandbox
+deletions) or from the compute operation the row names, whose own state is the result.
 """
 
 from __future__ import annotations
@@ -59,9 +51,7 @@ LEFT JOIN agent_local_accounts actor ON actor.id = CASE
 LEFT JOIN agent_local_accounts subject ON subject.id = l.target_user_id
 """
 
-#: Where each text filter looks, joined by spaces as the page shows them: the
-#: target reads "host rtx6000b". ``concat_ws`` skips a column that is NULL. A
-#: named admin token is also found by its name.
+#: Where each text filter looks. A named admin token is also found by its name.
 _ACTOR_TEXT = "concat_ws(' ', l.actor_id, l.actor_label, tok.name)"
 _TARGET_TEXT = (
     "concat_ws(' ', l.target_type, l.target_id, l.target_label, l.target_user_id, l.subject_label)"
@@ -114,8 +104,7 @@ class PostgresAuditLogRepository(AuditLogQueries):
         if actor_types:
             conditions.append(f"l.actor_type = ANY({bind(list(actor_types))}::text[])")
         if subject_user_id is not None:
-            # An account action's target is its affected user, so one column
-            # answers both "acted on this account" and "on what it owns".
+            # An account action's target is its affected user.
             conditions.append(f"l.target_user_id = {bind(subject_user_id)}")
         if target is not None:
             conditions.append(
@@ -131,8 +120,7 @@ class PostgresAuditLogRepository(AuditLogQueries):
                 conditions.append(f"l.created_at {comparison} {bind(moment)}")
         if before_id is not None:
             conditions.append(f"l.id < {bind(before_id)}")
-        # Only the fixed conditions above and their placeholders are
-        # interpolated; every value travels as a bound parameter.
+        # Every value travels as a bound parameter.
         where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(

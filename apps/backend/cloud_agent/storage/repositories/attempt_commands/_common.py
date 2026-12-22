@@ -20,8 +20,7 @@ class AttemptCommandsBase:
     """The pool every mixin writes through, and the live-attempt fence they share."""
 
     _pool: asyncpg.Pool
-    #: Told what a transaction stored once it has committed: a stored event
-    #: wakes its job's streams through this, not through a trigger.
+    #: Told what a transaction stored, once it has committed.
     _wakes: ChangeWakes
 
     @staticmethod

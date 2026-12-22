@@ -1,10 +1,4 @@
-"""Upgrading over profiling records that name the Sandbox Manager ``broker``.
-
-``0148_sandbox_manager_producer`` rewrites the stored records in which the
-Sandbox Manager contributed as ``broker``, so they name it ``sandbox_manager``
-like the records written since. These tests store such records at the previous
-revision, upgrade over them, and read the rows back.
-"""
+"""Upgrading over profiling records that name the Sandbox Manager ``broker``."""
 
 from __future__ import annotations
 

@@ -331,7 +331,7 @@ class LocalAccountFlows:
             purpose=None if use_case is None else use_case.strip(),
         )
         if not created:
-            existing = await self._accounts.password_login(normalized)
+            existing = await self._accounts.find_login("email", normalized)
             if existing is not None:
                 await self._answer_taken_address(existing.account)
             return SignUpOutcome(account=None, waits_for_approval=False)
@@ -574,4 +574,4 @@ class LocalAccountFlows:
             _display, normalized = normalize_email(email)
         except InvalidEmail:
             return None
-        return await self._accounts.password_login(normalized)
+        return await self._accounts.find_login("email", normalized)

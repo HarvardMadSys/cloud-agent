@@ -1,18 +1,4 @@
-"""Thread stats and the owner's usage resume each attempt's rollup, on Postgres.
-
-Each read stores an attempt's reduction with the sequence it reached, and the
-next read reduces only the events after it. What only Postgres settles is that
-the ledger allows it: each event takes the next sequence under the attempt's
-lock, so a read sees a prefix of the attempt, and nothing it saw changes. Here
-events arrive through the runners' batch path the way runners send them, in
-batches of any size, a batch sent again whole when its response was lost (the
-same ``client_seq`` values, which store nothing twice), batches out of client
-order, and a retry's second attempt; every read, thread stats or the owner's
-usage, is held to the full reduction of everything stored so far. The others
-pin what a read costs: the events after the stored state, not the attempt;
-and what the upsert keeps: a state that covers a prefix of its row's rollup,
-and none that a read could not resume through.
-"""
+"""Thread stats and the owner's usage resume each attempt's rollup, on Postgres."""
 
 from __future__ import annotations
 
@@ -217,10 +203,7 @@ async def test_resumed_reads_equal_the_full_reduction_through_the_batch_path(job
     await _thread_stats_hold(measured, job_pool, job)
     await _usage_holds(measured, job_pool, job)
     assert retried
-    # Each read after new events reduced what was new since the stored state:
-    # far fewer rows than reducing every stored event each time. (This seed
-    # reads 0.14 of them; with nothing resumed it reads 0.54, since a read
-    # after the retry reduces the superseded attempt only once.)
+    # This seed reads 0.14 of the stored events; with nothing resumed it reads 0.54.
     assert counts["event_rows"] < full_cost / 4
     async with job_pool.acquire() as conn:
         states = [

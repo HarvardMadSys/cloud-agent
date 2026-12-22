@@ -356,8 +356,6 @@ async def _run_claimed_turn(
         lease_generation=claim["lease_generation"],
         host=host,
         sandbox_id=sandbox["sandbox_id"],
-        runtime_id="claude-code",
-        runtime_version=sandbox["runtime_version"],
         ttl_seconds=1800,
     )
     assert residency is not None
@@ -639,7 +637,10 @@ async def _untrusted(pool, sandbox_id: str = "asbx_restore") -> None:
 async def _kata(store: Storage, host: str) -> None:
     """The host's runner reports the Kata runtime, the only one an untrusted chat runs on."""
     assert await store.host_pool.record_host_heartbeat(
-        host=host, credential_hash=f"{host}-hash", sandbox_runtime=KATA_RUNTIME
+        host=host,
+        credential_hash=f"{host}-hash",
+        sandbox_runtime=KATA_RUNTIME,
+        sandbox_archive_settings_applied_revision=1,
     )
 
 

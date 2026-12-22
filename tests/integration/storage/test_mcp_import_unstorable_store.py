@@ -48,15 +48,19 @@ async def _save(store: Any, text: str) -> Any:
         )
 
 
-async def _labels(store: Any) -> list[str]:
-    rows = await store.mcp.list_mcp_connections(user_id=_OWNER, include_deleted=True)
+async def _labels(pool: Any) -> list[str]:
+    """Every saved label, deleted rows included."""
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT label FROM agent_mcp_connections WHERE user_id = $1", _OWNER
+        )
     return sorted(row["label"] for row in rows)
 
 
 @pytest.mark.parametrize(("character", "what"), CHARACTERS)
 @pytest.mark.parametrize(("document", "where"), _STORED_AS)
 async def test_a_paste_postgres_cannot_store_saves_nothing(
-    job_store, document: Any, where: str, character: str, what: str
+    job_pool, job_store, document: Any, where: str, character: str, what: str
 ) -> None:
     response = await _save(job_store, json.dumps(document(character)))
 
@@ -64,18 +68,18 @@ async def test_a_paste_postgres_cannot_store_saves_nothing(
     assert response.json()["detail"]["error"]["message"] == (
         f"{where} holds {what}, which cannot be saved"
     )
-    assert await _labels(job_store) == []
+    assert await _labels(job_pool) == []
 
 
-async def test_a_nul_escaped_in_toml_saves_nothing(job_store) -> None:
+async def test_a_nul_escaped_in_toml_saves_nothing(job_pool, job_store) -> None:
     response = await _save(job_store, TOML_NUL)
 
     assert response.status_code == 400, response.text
     assert response.json()["detail"]["error"]["message"] == TOML_NUL_REFUSAL
-    assert await _labels(job_store) == []
+    assert await _labels(job_pool) == []
 
 
-async def test_a_clean_paste_is_saved(job_store) -> None:
+async def test_a_clean_paste_is_saved(job_pool, job_store) -> None:
     """Its label, address, headers, command and environment all reach their columns."""
     text = json.dumps(
         {
@@ -97,4 +101,4 @@ async def test_a_clean_paste_is_saved(job_store) -> None:
 
     assert response.status_code == 200, response.text
     assert sorted(row["label"] for row in response.json()["saved"]) == ["docs \U0001f4da", "wiki"]
-    assert await _labels(job_store) == ["docs \U0001f4da", "wiki"]
+    assert await _labels(job_pool) == ["docs \U0001f4da", "wiki"]

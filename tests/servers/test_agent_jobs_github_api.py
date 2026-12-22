@@ -1069,14 +1069,14 @@ async def test_a_turn_finishes_while_the_app_is_unloaded_and_its_wakeup_waits(
         job_id = await _create_job(client)
         claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
-    claimed_wakeups: list[int] = []
+    claimed_wakeups: list[str | None] = []
     original_claim = store.goal_wakeups.claim_wakeups
 
     async def counting_claim(
-        *, limit: int = 1, thread_id: str | None = None, max_queued_turns_per_user: int = 0
+        *, thread_id: str | None = None, max_queued_turns_per_user: int = 0
     ) -> list[dict[str, Any]]:
-        claimed_wakeups.append(limit)
-        return await original_claim(limit=limit, thread_id=thread_id)
+        claimed_wakeups.append(thread_id)
+        return await original_claim(thread_id=thread_id)
 
     store.goal_wakeups.claim_wakeups = counting_claim
     minter = _FakeGitHubApp(installations=[], repos_by_installation={})
@@ -1105,14 +1105,14 @@ async def test_a_finish_drains_only_its_own_conversations_goal_wakeups(
     job_id = await _create_job(client)
     claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
-    claims: list[tuple[int, str | None]] = []
+    claims: list[str | None] = []
     original_claim = store.goal_wakeups.claim_wakeups
 
     async def recording_claim(
-        *, limit: int = 1, thread_id: str | None = None, max_queued_turns_per_user: int = 0
+        *, thread_id: str | None = None, max_queued_turns_per_user: int = 0
     ) -> list[dict[str, Any]]:
-        claims.append((limit, thread_id))
-        return await original_claim(limit=limit, thread_id=thread_id)
+        claims.append(thread_id)
+        return await original_claim(thread_id=thread_id)
 
     store.goal_wakeups.claim_wakeups = recording_claim
     finish = await client.post(
@@ -1120,7 +1120,7 @@ async def test_a_finish_drains_only_its_own_conversations_goal_wakeups(
     )
 
     assert finish.status_code == 200
-    assert claims == [(8, store.jobs[job_id]["thread_id"])]
+    assert claims == [store.jobs[job_id]["thread_id"]]
 
 
 async def test_a_branch_is_pinned_to_a_commit_at_creation(store: FakeStorage, monkeypatch):

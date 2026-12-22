@@ -1,9 +1,4 @@
-"""The conversation schema against Postgres: what it refuses and what it indexes.
-
-What the pending-message queue refuses, and the indexes the Admin listings
-and the terminal-resume replay read through, checked with the statements
-the repositories send.
-"""
+"""The conversation schema against Postgres: what it refuses and what it indexes."""
 
 from __future__ import annotations
 
@@ -29,14 +24,8 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 # says what each one sets up.
 
 
-# ── Shared by more than one section's tests ───────────────────────────
-
 #: Enough history that reading all of it is the plan to avoid, one turn a minute.
 _TURNS = 5000
-
-
-# ── The pending-message queue ─────────────────────────────────────────
-# The queue refuses a row it cannot represent.
 
 
 async def test_the_schema_refuses_what_the_queue_cannot_represent(upgrade_store):
@@ -116,14 +105,6 @@ async def test_the_schema_refuses_what_the_queue_cannot_represent(upgrade_store)
     finally:
         await conn.close()
 
-
-# ── The Admin job listing index ───────────────────────────────────────
-# The admin listings read every owner's turns in creation order through an index.
-#
-# Without one, a listing with no owner filter scanned and sorted the whole job
-# history on every page, under the admin reads' 5 s statement timeout. The plan
-# checks run the statements the admin queries actually send, captured on the
-# wire, so a later edit that stops the index from serving them fails here.
 
 _ADMIN_JOB_LISTING_INDEX = "idx_agent_jobs_created"
 
@@ -214,15 +195,6 @@ async def test_the_admin_listings_read_the_window_through_the_index(job_store, j
         assert _ADMIN_JOB_LISTING_INDEX in plan, plan
         assert "Seq Scan on agent_jobs" not in plan, plan
 
-
-# ── The terminal-resume index ─────────────────────────────────────────
-# The terminal-resume replay finds its few marked turns through an index.
-#
-# Every maintenance pass, every thirty seconds, asks for the settled turns whose
-# terminals still wait to be resumed. Nothing indexed the marker, so each pass
-# read the whole job history to find a handful of rows. The plan check runs the
-# statement the replay actually sends, captured on the wire, so a later edit
-# that stops the index from serving it fails here.
 
 #: Settled turns still waiting for their terminals, oldest first.
 _MARKED = ["ajob_hist_4000", "ajob_hist_2000", "ajob_hist_10"]

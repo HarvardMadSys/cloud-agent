@@ -210,7 +210,6 @@ class HostPoolRepository(Protocol):
         settings_applied: Mapping[str, int | float] | None = None,
         settings_local: Mapping[str, int | float] | None = None,
         sandbox_archive_settings_applied_revision: int | None = None,
-        sandbox_archive_settings_revision_reported: bool = False,
         runtime_downloads: Sequence[Mapping[str, Any]] | None = None,
         config_reports: Mapping[str, str] | None = None,
     ) -> dict[str, Any] | None:
@@ -272,9 +271,6 @@ class HostPoolRepository(Protocol):
                 leaves the report in place.
             sandbox_archive_settings_applied_revision: The archive-policy
                 revision the host's sandbox manager confirmed, ``None`` for none.
-            sandbox_archive_settings_revision_reported: Whether the heartbeat
-                carried that revision at all; when it did not, the stored one
-                stays.
             runtime_downloads: This host's progress on each agent version it
                 was asked to hold, already validated. ``None`` leaves it.
             config_reports: Non-numeric configuration the host says it uses

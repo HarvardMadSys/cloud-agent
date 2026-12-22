@@ -25,8 +25,6 @@ class ResidencyRepository(Protocol):
         attempt_id: int,
         lease_generation: int,
         host: str,
-        runtime_id: str,
-        runtime_version: str | None,
         ttl_seconds: float,
         sandbox_id: str | None = None,
     ) -> dict[str, Any] | None:
@@ -49,10 +47,6 @@ class ResidencyRepository(Protocol):
         lease, under which its host releases the activation and finishes the
         turn. Without the job's flag, that host could open a residency after
         the Stop, and be handed the owner's current key with it.
-
-        ``runtime_id`` and ``runtime_version`` are accepted for the worker
-        contract and not stored: the sandbox the membership belongs to is the
-        authority on what runs in it.
         """
         ...
 

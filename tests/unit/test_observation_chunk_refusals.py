@@ -22,7 +22,6 @@ import pytest
 from cloud_agent.storage._sql.sandbox_observations import (
     RECORD_RESOURCE_SAMPLES_SQL,
     RECORD_TERMINAL_COUNTS_SQL,
-    RECORD_USAGE_DAY_SQL,
     RECORD_USAGE_DAYS_SQL,
 )
 from cloud_agent.storage.repositories.sandbox import observation_chunks
@@ -63,33 +62,35 @@ _LOGGER = "cloud_agent.storage.repositories.sandbox"
 
 
 class _Connection:
-    """Answers every statement but ``refused``, which fails with ``error``."""
+    """Fails ``refused`` with ``error`` when it is sent for more than one group."""
 
     def __init__(self, refused: str, error: BaseException) -> None:
         self.refused = refused
         self.error = error
-        self.sent: list[str] = []
+        self.sent: list[tuple[str, list[str]]] = []
 
     @contextlib.asynccontextmanager
     async def transaction(self) -> AsyncIterator[None]:
         yield
 
-    async def execute(self, sql: str, *_arguments: Any) -> str:
-        self._send(sql)
+    async def execute(self, sql: str, sandbox_ids: list[str], *_arguments: Any) -> str:
+        self._send(sql, sandbox_ids)
         return "INSERT 0 1"
 
-    async def fetch(self, sql: str, *_arguments: Any) -> list[dict[str, Any]]:
-        self._send(sql)
+    async def fetch(
+        self, sql: str, sandbox_ids: list[str], *_arguments: Any
+    ) -> list[dict[str, Any]]:
+        self._send(sql, sandbox_ids)
         return []
 
-    def _send(self, sql: str) -> None:
-        self.sent.append(sql)
-        if sql == self.refused:
+    def _send(self, sql: str, sandbox_ids: list[str]) -> None:
+        self.sent.append((sql, sandbox_ids))
+        if sql == self.refused and len(sandbox_ids) > 1:
             raise self.error
 
 
-def _fenced() -> Any:
-    """One running group the chunk admitted, with a census and a sample to store."""
+def _fenced(sandbox_id: str) -> Any:
+    """A running group the chunk admitted, with a census and a sample to store."""
     observation = {
         "terminal_count": 2,
         "resource_usage": {
@@ -101,23 +102,21 @@ def _fenced() -> Any:
         },
     }
     group = {"terminal_count": None, "terminal_count_observed_at": None}
-    return observation_chunks._Fenced(0, observation, group, [], "asbx_one", True)
+    return observation_chunks._Fenced(0, observation, group, {}, sandbox_id, True)
 
 
-async def _write(batch: str, conn: _Connection, one_at_a_time: list[str]) -> None:
-    """Write one group's ``batch``; each group then written alone is added to ``one_at_a_time``."""
-
-    async def write_one(_conn: Any, *, sandbox_id: str, **_observed: Any) -> None:
-        one_at_a_time.append(sandbox_id)
-
+async def _write(batch: str, conn: _Connection) -> None:
+    """Write a ``batch`` of two groups."""
+    fenced = [_fenced("asbx_one"), _fenced("asbx_two")]
     if batch == "terminal":
-        await observation_chunks._record_terminal_counts(conn, [_fenced()], write_one)
+        await observation_chunks._record_terminal_counts(conn, fenced)
     elif batch == "resource":
-        await observation_chunks._record_resource_samples(conn, [_fenced()], write_one)
+        await observation_chunks._record_resource_samples(conn, fenced)
     else:
-        row = ("asbx_one", "user-1", date(2026, 12, 3), 15.0, 7.5, 15.0 * (1 << 30))
-        await observation_chunks._record_usage_days(conn, [[row]])
-        one_at_a_time += ["asbx_one" for sql in conn.sent if sql == RECORD_USAGE_DAY_SQL]
+        row = ("user-1", date(2026, 12, 3), 15.0, 7.5, 15.0 * (1 << 30))
+        await observation_chunks._record_usage_days(
+            conn, [[(item.sandbox_id, *row)] for item in fenced]
+        )
 
 
 @pytest.mark.parametrize("batch", sorted(BATCHES))
@@ -126,18 +125,21 @@ async def test_a_batch_refused_for_a_row_is_written_again_group_by_group(
     batch: str, error: BaseException, caplog: pytest.LogCaptureFixture
 ) -> None:
     conn = _Connection(BATCHES[batch], error)
-    one_at_a_time: list[str] = []
 
     with caplog.at_level(logging.WARNING, logger=_LOGGER):
-        await _write(batch, conn, one_at_a_time)
+        await _write(batch, conn)
 
-    assert one_at_a_time == ["asbx_one"]
+    assert [sandbox_ids for _, sandbox_ids in conn.sent] == [
+        ["asbx_one", "asbx_two"],
+        ["asbx_one"],
+        ["asbx_two"],
+    ]
     [retried] = [
         record
         for record in caplog.records
         if record.getMessage() == "sandbox_observation_batch_retried"
     ]
-    assert (vars(retried)["kind"], vars(retried)["rows"]) == (batch, 1)
+    assert (vars(retried)["kind"], vars(retried)["rows"]) == (batch, 2)
     assert retried.exc_info is not None
     assert retried.exc_info[1] is error
 
@@ -148,12 +150,10 @@ async def test_a_batch_that_fails_for_anything_else_fails_the_chunk(
     batch: str, error: BaseException, caplog: pytest.LogCaptureFixture
 ) -> None:
     conn = _Connection(BATCHES[batch], error)
-    one_at_a_time: list[str] = []
 
     with caplog.at_level(logging.WARNING, logger=_LOGGER), pytest.raises(type(error)) as raised:
-        await _write(batch, conn, one_at_a_time)
+        await _write(batch, conn)
 
     assert raised.value is error
-    assert conn.sent == [BATCHES[batch]]
-    assert one_at_a_time == []
+    assert conn.sent == [(BATCHES[batch], ["asbx_one", "asbx_two"])]
     assert caplog.records == []

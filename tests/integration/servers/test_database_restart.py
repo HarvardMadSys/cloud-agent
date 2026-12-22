@@ -1,11 +1,8 @@
 """A host's claim meets its database restarting: told to retry, then served again.
 
-Against the dbtest tier's real PostgreSQL, the real schema, the real routes and
-the pool the service builds (``create_database_pool``). What a restart does to
-a client is what a test can do cheaply on a shared server: end the sessions
-with ``pg_terminate_backend``, which sends each one the same notice a server
-shutting down sends, and closes it. On 2026-11-12 a host's claim that met this
-answered 500.
+Against real PostgreSQL and the pool the service builds. The restart is played
+with ``pg_terminate_backend``, which sends each session the notice a server
+shutting down sends, and closes it.
 """
 
 from __future__ import annotations

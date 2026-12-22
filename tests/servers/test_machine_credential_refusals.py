@@ -66,7 +66,7 @@ JOB_ROUTES: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
     ),
     ("POST", "environment-snapshot", {"outcome": "absent"}),
     ("POST", "sandbox/running", {**_SANDBOX, "container_id": "c1", "context_status": "new"}),
-    ("POST", "sandbox/residency", {"sandbox_id": "asbx_1", "runtime_id": "claude-code"}),
+    ("POST", "sandbox/residency", {"sandbox_id": "asbx_1"}),
     (
         "POST",
         "sandbox/process",

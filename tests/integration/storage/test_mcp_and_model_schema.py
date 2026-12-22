@@ -17,9 +17,6 @@ from cloud_agent.storage.repositories.admin.runs import PostgresAdminRunQueries
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
-# ── Provided model connections ────────────────────────────────────────
-# The table refuses what no flow may write.
-
 _OPERATOR_MODELS_ID = "oconn_" + "9" * 32
 
 
@@ -52,9 +49,6 @@ async def test_operator_models_the_schema_holds_what_no_flow_may_write(job_pool)
                 "DELETE FROM agent_operator_model_connections WHERE id = $1", _OPERATOR_MODELS_ID
             )
 
-
-# ── Provided model budgets ────────────────────────────────────────────
-# The budget columns and tables refuse what no flow may write.
 
 _OPERATOR_MODEL_BUDGETS_ID = "oconn_" + "7" * 32
 
@@ -118,16 +112,6 @@ async def _write_what_the_schema_refuses(pool: asyncpg.Pool) -> None:
         # Nothing of this is left for another test: the transaction is undone.
         raise _Undo
 
-
-# ── MCP history and tool counts ───────────────────────────────────────
-# MCP history pages and the admin runs list's tool counts read through indexes.
-#
-# Nothing indexed an MCP call by its job or its conversation, so every history
-# page scanned the whole invocation table. The admin runs list counted each
-# turn's tool calls by reading every event of the turn, because no index held
-# the event type. The plan checks run the statements the repositories actually
-# send, captured on the wire, and count the rows each plan reads, so a later
-# edit that stops an index from serving them fails here.
 
 _JOB_PAGE = "idx_agent_mcp_invocations_job_page"
 _THREAD_PAGE = "idx_agent_mcp_invocations_thread_page"

@@ -1,24 +1,10 @@
 """The statements repositories write ``agent_sandboxes`` and memberships with.
 
-A sandbox group (``agent_sandboxes``) and its chats' memberships
-(``agent_thread_sandbox_memberships``) were written from eight repository
-modules. Each statement those modules execute against either table is here,
-moved unchanged: the same text, the same bound parameters, in a section named
-after its module. The repository method named above each one still executes
-it, under the locks it takes and in the transaction it owns, so moving a
-statement here changed no lock order and no transaction boundary. The text
-keeps the indentation it had in its method, so it is byte-for-byte the SQL
-that method sent before.
-
-The values these statements write are the ones ``domain/sandbox_group.py``
-names, and that module's transition tables record which changes of
-``state`` and ``deletion_state`` they make.
-
-The ``_sql`` helpers that already wrote these tables keep their statements
-(``hosts.py``, ``sandbox.py``, ``sandbox_observations.py``): the statements
-here are composed from their predicates, so those modules cannot import this
-one back. ``tests/unit/test_sandbox_write_modules.py`` counts every module
-that still writes either table, and the count only goes down.
+Each section is named after the module that executes its statements, under the
+locks it takes and in the transaction it owns. The ``state`` and
+``deletion_state`` changes they make are recorded in
+``domain/sandbox_group.py``. The ``_sql`` helpers these are composed from
+(``hosts.py``, ``sandbox.py``, ``sandbox_observations.py``) keep their own.
 """
 
 from __future__ import annotations
@@ -52,16 +38,20 @@ _STILL_CURRENT = """EXISTS (
       AND c.credential_revision = b.credential_revision
 )"""
 
+#: What a ``resident_state`` CASE ends with for a member whose process is gone:
+#: one that recorded a native session can restart it.
+_CLOSED_RESIDENT_STATE = """WHEN m.native_session_id IS NULL
+                          OR m.native_session_id !~ '[^[:space:]]' THEN 'stopped'
+                        ELSE 'restarting'"""
+
 # -- repositories/sandbox/ ----------------------------------------------------
 
-#: Executed by ``set_admin_archived``.
 SET_ADMIN_ARCHIVED_GROUP_SQL = (
     "UPDATE agent_sandboxes "
     "SET archived_at = CASE WHEN $2 THEN NOW() ELSE NULL END, updated_at = NOW() "
     "WHERE id = $1"
 )
 
-#: Executed by ``request_admin_delete``.
 RESUME_ADMIN_DELETION_SQL = """
                     UPDATE agent_sandboxes
                     SET deletion_state = $2, deletion_retry_started_at = NOW(),
@@ -72,7 +62,6 @@ RESUME_ADMIN_DELETION_SQL = """
                     WHERE id = $1
                     """
 
-#: Executed by ``request_admin_delete``.
 MEMBERS_CONFIRMED_STOPPED_SQL = """
                     UPDATE agent_thread_sandbox_memberships
                     SET resident_state = CASE
@@ -81,7 +70,6 @@ MEMBERS_CONFIRMED_STOPPED_SQL = """
                     WHERE sandbox_id = $1
                     """
 
-#: Executed by ``request_admin_delete``.
 REQUEST_ADMIN_DELETION_SQL = f"""
                 UPDATE agent_sandboxes
                 SET state = CASE WHEN $3 THEN {GroupState.STOPPED.sql} ELSE state END,
@@ -107,7 +95,6 @@ REQUEST_ADMIN_DELETION_SQL = f"""
                 WHERE id = $1
                 """
 
-#: Executed by ``claim_due_admin_sandbox_deletion``.
 EXHAUST_SPENT_DELETIONS_SQL = f"""
                 WITH spent AS (
                     SELECT * FROM agent_sandboxes
@@ -134,7 +121,6 @@ EXHAUST_SPENT_DELETIONS_SQL = f"""
                 RETURNING g.*
                 """
 
-#: Executed by ``claim_due_admin_sandbox_deletion``.
 CLAIM_DUE_DELETION_SQL = f"""
                 WITH due AS (
                     SELECT id FROM agent_sandboxes
@@ -166,7 +152,6 @@ CLAIM_DUE_DELETION_SQL = f"""
                           g.deletion_retry_started_at
                 """
 
-#: Executed by ``record_admin_sandbox_archive``.
 RECORD_ADMIN_SANDBOX_ARCHIVE_GROUP_SQL = f"""
                 UPDATE agent_sandboxes
                 SET deletion_state = {DeletionState.ARCHIVED.sql}, deletion_archive_key = $2,
@@ -175,7 +160,6 @@ RECORD_ADMIN_SANDBOX_ARCHIVE_GROUP_SQL = f"""
                 WHERE id = $1
                 """
 
-#: Executed by ``renew_admin_sandbox_deletion_claim``.
 RENEW_ADMIN_SANDBOX_DELETION_CLAIM_GROUP_SQL = (
     "UPDATE agent_sandboxes "
     "SET deletion_claim_expires_at=clock_timestamp()+make_interval(secs => $2), "
@@ -185,8 +169,7 @@ RENEW_ADMIN_SANDBOX_DELETION_CLAIM_GROUP_SQL = (
     "ELSE deletion_cleanup_archive_key END WHERE id=$1"
 )
 
-#: Executed by ``complete_admin_sandbox_deletion``.
-COMPLETE_ADMIN_SANDBOX_DELETION_GROUP_SQL = f"""
+COMPLETE_ADMIN_DELETION_SQL = f"""
                 UPDATE agent_sandboxes
                 SET state = {GroupState.LOST.sql}, deletion_state = {DeletionState.DELETED.sql}, deleted_at = NOW(),
                     archived_at = COALESCE(archived_at, NOW()), deletion_error = NULL,
@@ -199,38 +182,13 @@ COMPLETE_ADMIN_SANDBOX_DELETION_GROUP_SQL = f"""
                 WHERE id = $1
                 """
 
-#: Executed by ``complete_admin_sandbox_deletion``.
-COMPLETE_ADMIN_SANDBOX_DELETION_MEMBERS_SQL = """
+LOSE_GROUP_MEMBERS_SQL = """
                 UPDATE agent_thread_sandbox_memberships
                 SET native_state = 'lost', context_status = 'lost', resident_state = 'lost',
                     updated_at = NOW()
                 WHERE sandbox_id = $1
                 """
 
-#: Executed by ``_complete_admin_sandbox_discard_in_transaction``. A finished
-#: discard leaves the default admin inventory as an archived deletion does.
-COMPLETE_ADMIN_SANDBOX_DISCARD_GROUP_SQL = f"""
-            UPDATE agent_sandboxes
-            SET state = {GroupState.LOST.sql}, deletion_state = {DeletionState.DELETED.sql}, deleted_at = NOW(),
-                archived_at = COALESCE(archived_at, NOW()),
-                deletion_error = NULL, idle_deadline = NULL, stop_requested_at = NULL,
-                deletion_retry_at = NULL, deletion_claim_expires_at = NULL,
-                deletion_retry_exhausted_at = NULL,
-                resource_snapshot = NULL, resource_sampled_at = NULL,
-                resource_received_at = NULL, terminal_count = NULL,
-                terminal_count_observed_at = NULL, updated_at = NOW()
-            WHERE id = $1
-            """
-
-#: Executed by ``_complete_admin_sandbox_discard_in_transaction``.
-COMPLETE_ADMIN_SANDBOX_DISCARD_MEMBERS_SQL = """
-            UPDATE agent_thread_sandbox_memberships
-            SET native_state = 'lost', context_status = 'lost', resident_state = 'lost',
-                updated_at = NOW()
-            WHERE sandbox_id = $1
-            """
-
-#: Executed by ``fail_admin_sandbox_deletion``.
 FAIL_ADMIN_SANDBOX_DELETION_GROUP_SQL = """
                 UPDATE agent_sandboxes
                 SET deletion_state = CASE WHEN $2 OR $5 THEN deletion_state ELSE 'failed' END,
@@ -244,7 +202,6 @@ FAIL_ADMIN_SANDBOX_DELETION_GROUP_SQL = """
                 RETURNING deletion_retry_at
                 """
 
-#: Executed by ``record_terminal_observation``.
 RECORD_TERMINAL_OBSERVATION_GROUP_SQL = f"""
                     UPDATE agent_sandboxes
                     SET terminal_count = $5, terminal_count_observed_at = NOW()
@@ -253,14 +210,11 @@ RECORD_TERMINAL_OBSERVATION_GROUP_SQL = f"""
                     RETURNING TRUE
                     """
 
-#: Executed by ``_mark_stop_requested``, for ``request_admin_stop``,
-#: ``request_deleted_sessions_stop`` and ``request_move_out_stop``.
 REQUEST_GROUP_STOP_SQL = (
     f"UPDATE agent_sandboxes SET state = {GroupState.STOPPING.sql}, "
     "stop_requested_at = NOW(), idle_deadline = NULL, updated_at = NOW() WHERE id = $1"
 )
 
-#: Executed by ``mark_thread_sandbox_running``.
 MARK_THREAD_SANDBOX_RUNNING_GROUP_AND_MEMBERS_SQL = f"""
                 WITH updated_group AS (
                     UPDATE agent_sandboxes g
@@ -291,7 +245,6 @@ MARK_THREAD_SANDBOX_RUNNING_GROUP_AND_MEMBERS_SQL = f"""
                 RETURNING m.thread_id
                 """
 
-#: Executed by ``record_thread_sandbox_process``.
 RECORD_THREAD_SANDBOX_PROCESS_MEMBERS_SQL = f"""
                 UPDATE agent_thread_sandbox_memberships m
                 SET process_generation = $7, resident_state = 'live', updated_at = NOW()
@@ -313,7 +266,6 @@ RECORD_THREAD_SANDBOX_PROCESS_MEMBERS_SQL = f"""
                 RETURNING m.thread_id
                 """
 
-#: Executed by ``record_shared_thread_residency``.
 RECORD_SHARED_THREAD_RESIDENCY_MEMBERS_SQL = f"""
                 UPDATE agent_thread_sandbox_memberships m
                 SET resident_state = CASE
@@ -329,7 +281,6 @@ RECORD_SHARED_THREAD_RESIDENCY_MEMBERS_SQL = f"""
                 RETURNING m.thread_id
                 """
 
-#: Executed by ``admit_thread_sandbox_turn``.
 ADMIT_THREAD_SANDBOX_TURN_MEMBERS_SQL = f"""
                 UPDATE agent_thread_sandbox_memberships m
                 SET admitted_job_id = $7,
@@ -351,7 +302,6 @@ ADMIT_THREAD_SANDBOX_TURN_MEMBERS_SQL = f"""
                 RETURNING m.thread_id
                 """
 
-#: Executed by ``admit_thread_sandbox_turn``.
 ADMIT_THREAD_SANDBOX_TURN_GROUP_SQL = """
                 UPDATE agent_sandboxes g
                 SET idle_deadline = NULL, last_activity_at = NOW(), updated_at = NOW()
@@ -359,7 +309,6 @@ ADMIT_THREAD_SANDBOX_TURN_GROUP_SQL = """
                 WHERE m.thread_id = $1 AND g.id = m.sandbox_id
                 """
 
-#: Executed by ``settle_thread_sandbox``.
 SETTLE_THREAD_SANDBOX_MEMBERS_SQL = f"""
                 UPDATE agent_thread_sandbox_memberships m
                 SET active_attempt_id = NULL, last_settled_job_id = $7,
@@ -380,7 +329,6 @@ SETTLE_THREAD_SANDBOX_MEMBERS_SQL = f"""
                 RETURNING m.sandbox_id
                 """
 
-#: Executed by ``settle_thread_sandbox``.
 SETTLE_THREAD_SANDBOX_GROUP_SQL = f"""
                     UPDATE agent_sandboxes g
                     SET state = {GroupState.RUNNING.sql}, last_activity_at = NOW(),
@@ -393,25 +341,20 @@ SETTLE_THREAD_SANDBOX_GROUP_SQL = f"""
                     RETURNING g.workspace_epoch, g.published_base_sha
                     """
 
-#: Executed by ``record_sandbox_checkpoint``.
 RECORD_SANDBOX_CHECKPOINT_GROUP_SQL = f"""
                     UPDATE agent_sandboxes
                     SET restore_checkpoint_id = $2, updated_at = NOW()
                     WHERE id = $1 AND state = {GroupState.STOPPED.sql} AND start_seq = $3
                     """
 
-#: Executed by ``abandon_thread_sandbox``.
-ABANDON_THREAD_SANDBOX_MEMBERS_SQL = """
+ABANDON_THREAD_SANDBOX_MEMBERS_SQL = f"""
                 UPDATE agent_thread_sandbox_memberships m
                 SET active_attempt_id = NULL,
                     context_status = CASE WHEN $6 THEN 'lost' ELSE m.context_status END,
                     native_state = CASE WHEN $6 THEN 'lost' ELSE m.native_state END,
                     resident_state = CASE
                         WHEN $6 THEN 'lost'
-                        WHEN m.native_session_id IS NULL
-                             OR m.native_session_id !~ '[^[:space:]]'
-                            THEN 'stopped'
-                        ELSE 'restarting'
+                        {_CLOSED_RESIDENT_STATE}
                     END,
                     last_error = $7, updated_at = NOW()
                 FROM agent_sandboxes g, agent_attempts a
@@ -427,7 +370,6 @@ ABANDON_THREAD_SANDBOX_MEMBERS_SQL = """
                 RETURNING m.sandbox_id
                 """
 
-#: Executed by ``abandon_thread_sandbox``.
 ABANDON_THREAD_SANDBOX_GROUP_SQL = f"""
                 UPDATE agent_sandboxes g
                 SET state = CASE
@@ -462,7 +404,6 @@ ABANDON_THREAD_SANDBOX_GROUP_SQL = f"""
                 RETURNING g.state
                 """
 
-#: Executed by ``_reserve_shared_thread_sandbox``.
 INSERT_SANDBOX_GROUP_SQL = """
                 INSERT INTO agent_sandboxes (
                     id, origin_thread_id, user_id, host, container_name,
@@ -473,14 +414,12 @@ INSERT_SANDBOX_GROUP_SQL = """
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
                 """
 
-#: Executed by ``_reserve_shared_thread_sandbox``.
 INSERT_SANDBOX_MEMBERSHIP_SQL = """
                 INSERT INTO agent_thread_sandbox_memberships (
                     thread_id, user_id, sandbox_id, resident_slot_id
                 ) VALUES ($1, $2, $3, 0)
                 """
 
-#: Executed by ``_reserve_shared_thread_sandbox``.
 RESERVE_ACTIVATE_MEMBER_SQL = """
             UPDATE agent_thread_sandbox_memberships
             SET active_attempt_id = $2, activation_generation = $3,
@@ -490,7 +429,6 @@ RESERVE_ACTIVATE_MEMBER_SQL = """
             WHERE thread_id = $1
             """
 
-#: Executed by ``_reserve_shared_thread_sandbox``.
 RESERVE_ACTIVATE_GROUP_SQL = f"""
             UPDATE agent_sandboxes
             SET state = CASE
@@ -503,7 +441,6 @@ RESERVE_ACTIVATE_GROUP_SQL = f"""
             WHERE id = $1
             """
 
-#: Executed by ``_reconcile_shared_sandbox_observation``.
 STOP_ORPHANED_PROVISIONING_GROUP_SQL = f"""
                     UPDATE agent_sandboxes
                     SET state = CASE WHEN $2 THEN {GroupState.STOPPING.sql} ELSE {GroupState.STOPPED.sql} END,
@@ -512,7 +449,6 @@ STOP_ORPHANED_PROVISIONING_GROUP_SQL = f"""
                     RETURNING state
                     """
 
-#: Executed by ``_reconcile_shared_sandbox_observation``.
 STOP_LOST_ONLY_GROUP_SQL = f"""
                     UPDATE agent_sandboxes
                     SET state = CASE
@@ -526,43 +462,16 @@ STOP_LOST_ONLY_GROUP_SQL = f"""
                     RETURNING state
                     """
 
-#: Executed by ``_record_terminal_observation``.
-RECORD_TERMINAL_COUNT_SQL = """
-            UPDATE agent_sandboxes
-            SET terminal_count = $2,
-                terminal_count_observed_at = CASE WHEN $2::integer IS NULL THEN NULL ELSE NOW() END
-            WHERE id = $1
-            """
-
-#: Executed by ``_record_resource_observation``.
 CLEAR_RESOURCE_SAMPLE_SQL = """
                 UPDATE agent_sandboxes
                 SET resource_snapshot = NULL, resource_sampled_at = NULL,
                     resource_received_at = NULL
-                WHERE id = $1
+                WHERE id = ANY($1::text[])
                 """
-
-#: Executed by ``_record_resource_observation``.
-RECORD_RESOURCE_SAMPLE_SQL = """
-            WITH previous AS (
-                SELECT resource_sampled_at FROM agent_sandboxes WHERE id = $1
-            )
-            UPDATE agent_sandboxes
-            SET resource_snapshot = $2::jsonb,
-                resource_sampled_at = NOW() - make_interval(secs => $3),
-                resource_received_at = NOW()
-            WHERE id = $1
-              AND resource_snapshot->>'sample_id' IS DISTINCT FROM $4
-              AND (resource_sampled_at IS NULL
-                   OR resource_sampled_at < NOW() - make_interval(secs => $3))
-            RETURNING user_id, resource_sampled_at,
-                      (SELECT resource_sampled_at FROM previous) AS previous_sampled_at
-            """
 
 
 # -- repositories/session_fork.py ---------------------------------------------
 
-#: Executed by ``prepare_session_fork``.
 PREPARE_SESSION_FORK_MEMBERS_SQL = """
                 UPDATE agent_thread_sandbox_memberships
                 SET resident_slot_id = NULL, updated_at = NOW()
@@ -581,7 +490,6 @@ PREPARE_SESSION_FORK_MEMBERS_SQL = """
                 )
                 """
 
-#: Executed by ``prepare_session_fork``.
 PREPARE_SESSION_FORK_MEMBERS_2_SQL = """
                 INSERT INTO agent_thread_sandbox_memberships (
                     thread_id, user_id, sandbox_id, resident_slot_id,
@@ -589,7 +497,6 @@ PREPARE_SESSION_FORK_MEMBERS_2_SQL = """
                 ) VALUES ($1, $2, $3, $4, $5, $6, $7)
                 """
 
-#: Executed by ``prepare_session_fork``.
 PREPARE_SESSION_FORK_MEMBERS_3_SQL = """
                 UPDATE agent_thread_sandbox_memberships
                 SET native_state = 'fork_preparing', fork_operation_id = $2,
@@ -597,7 +504,6 @@ PREPARE_SESSION_FORK_MEMBERS_3_SQL = """
                 WHERE thread_id = $1
                 """
 
-#: Executed by ``prepare_session_fork``.
 PREPARE_SESSION_FORK_GROUP_SQL = f"""
                 UPDATE agent_sandboxes
                 SET active_operation_count = active_operation_count + 1,
@@ -607,7 +513,6 @@ PREPARE_SESSION_FORK_GROUP_SQL = f"""
                 WHERE id = $1
                 """
 
-#: Executed by ``establish_session_fork_residencies``.
 ESTABLISH_SESSION_FORK_RESIDENCIES_MEMBERS_SQL = f"""
                     UPDATE agent_thread_sandbox_memberships m
                     SET {mint_residency_sql("$3")},
@@ -618,7 +523,6 @@ ESTABLISH_SESSION_FORK_RESIDENCIES_MEMBERS_SQL = f"""
                     RETURNING m.residency_generation AS generation
                     """
 
-#: Executed by ``establish_session_fork_residencies``.
 ESTABLISH_SESSION_FORK_RESIDENCIES_MEMBERS_2_SQL = """
                 UPDATE agent_thread_sandbox_memberships
                 SET resident_state = 'restarting', updated_at = NOW()
@@ -626,7 +530,6 @@ ESTABLISH_SESSION_FORK_RESIDENCIES_MEMBERS_2_SQL = """
                   AND fork_operation_id = $3
                 """
 
-#: Executed by ``record_session_fork_materialized``.
 RECORD_SESSION_FORK_MATERIALIZED_MEMBERS_SQL = """
                 UPDATE agent_thread_sandbox_memberships
                 SET process_generation = $2, residency_generation = $3,
@@ -634,7 +537,6 @@ RECORD_SESSION_FORK_MATERIALIZED_MEMBERS_SQL = """
                 WHERE thread_id = $1 AND fork_operation_id = $4
                 """
 
-#: Executed by ``record_session_fork_materialized``.
 RECORD_SESSION_FORK_MATERIALIZED_GROUP_SQL = f"""
                 UPDATE agent_sandboxes
                 SET state = {GroupState.RUNNING.sql}, archived_at = NULL,
@@ -642,7 +544,6 @@ RECORD_SESSION_FORK_MATERIALIZED_GROUP_SQL = f"""
                 WHERE id = $1 AND generation = $2 AND container_id = $3
                 """
 
-#: Executed by ``finalize_session_fork``.
 FINALIZE_SESSION_FORK_MEMBERS_SQL = """
                     UPDATE agent_thread_sandbox_memberships
                     SET native_session_id = $3, native_state = 'ready',
@@ -654,7 +555,6 @@ FINALIZE_SESSION_FORK_MEMBERS_SQL = """
                     WHERE thread_id = $1 AND sandbox_id = $2 AND fork_operation_id = $8
                     """
 
-#: Executed by ``finalize_session_fork``.
 FINALIZE_SESSION_FORK_MEMBERS_2_SQL = """
                     UPDATE agent_thread_sandbox_memberships
                     SET native_state = 'ready', fork_operation_id = NULL,
@@ -663,7 +563,6 @@ FINALIZE_SESSION_FORK_MEMBERS_2_SQL = """
                     WHERE thread_id = $1 AND fork_operation_id = $4
                     """
 
-#: Executed by ``finalize_session_fork``.
 FINALIZE_SESSION_FORK_GROUP_SQL = f"""
                     UPDATE agent_sandboxes g
                     SET active_operation_count = GREATEST(active_operation_count - 1, 0),
@@ -673,24 +572,19 @@ FINALIZE_SESSION_FORK_GROUP_SQL = f"""
                     WHERE g.id = $1
                     """
 
-#: Executed by ``reap_stalled_session_forks``.
-REAP_STALLED_SESSION_FORKS_MEMBERS_SQL = """
-                    UPDATE agent_thread_sandbox_memberships
+REAP_STALLED_SESSION_FORKS_SOURCE_SQL = f"""
+                    UPDATE agent_thread_sandbox_memberships m
                     SET native_state = CASE
                             WHEN context_status = 'lost' THEN 'lost' ELSE 'ready' END,
                         fork_operation_id = NULL,
                         resident_state = CASE
                             WHEN context_status = 'lost' THEN 'lost'
-                            WHEN native_session_id IS NULL
-                                 OR native_session_id !~ '[^[:space:]]'
-                                THEN 'stopped'
-                            ELSE 'restarting'
+                            {_CLOSED_RESIDENT_STATE}
                         END,
                         last_error = $3, updated_at = NOW()
                     WHERE thread_id = $1 AND fork_operation_id = $2
                     """
 
-#: Executed by ``reap_stalled_session_forks``.
 REAP_STALLED_SESSION_FORKS_GROUP_SQL = f"""
                     UPDATE agent_sandboxes g
                     SET active_operation_count = GREATEST(active_operation_count - 1, 0),
@@ -699,19 +593,7 @@ REAP_STALLED_SESSION_FORKS_GROUP_SQL = f"""
                     WHERE id = $1
                     """
 
-#: Executed by ``reap_stalled_session_forks``.
-REAP_STALLED_SESSION_FORKS_MEMBERS_2_SQL = """
-                        UPDATE agent_thread_sandbox_memberships m
-                        SET residency_status = 'none', residency_last_active_at = NOW()
-                        FROM agent_sandboxes g
-                        WHERE m.thread_id = $1 AND m.residency_generation = $2
-                          AND g.id = m.sandbox_id AND g.host = $3
-                          AND m.residency_status <> 'none'
-                        RETURNING m.thread_id, m.residency_generation AS generation
-                        """
-
-#: Executed by ``reap_stalled_session_forks``.
-REAP_STALLED_SESSION_FORKS_MEMBERS_3_SQL = """
+REAP_STALLED_SESSION_FORKS_TARGET_SQL = """
                     UPDATE agent_thread_sandbox_memberships
                     SET resident_slot_id = NULL, native_state = 'lost',
                         context_status = 'lost', resident_state = 'lost',
@@ -722,7 +604,6 @@ REAP_STALLED_SESSION_FORKS_MEMBERS_3_SQL = """
 
 # -- repositories/attempt_commands/ -------------------------------------------
 
-#: Executed by ``claim_job``.
 CLAIM_COLD_GROUP_FOR_RESTORE_SQL = f"""
                     UPDATE agent_sandboxes
                     SET state = {GroupState.RESTORING.sql}, host = $2, generation = generation + 1,
@@ -731,18 +612,13 @@ CLAIM_COLD_GROUP_FOR_RESTORE_SQL = f"""
                     WHERE id = $1 AND state = {GroupState.COLD.sql}
                     """
 
-#: Executed by ``claim_job``.
 SET_RESTORE_ATTEMPT_SQL = "UPDATE agent_sandboxes SET restore_attempt_id = $2 WHERE id = $1"
 
-#: Executed by ``release_claim``.
-RELEASE_CLAIM_MEMBERS_SQL = """
+RELEASE_CLAIM_MEMBERS_SQL = f"""
                 UPDATE agent_thread_sandbox_memberships m
                 SET active_attempt_id = NULL,
                     resident_state = CASE
-                        WHEN m.native_session_id IS NULL
-                             OR m.native_session_id !~ '[^[:space:]]'
-                            THEN 'stopped'
-                        ELSE 'restarting'
+                        {_CLOSED_RESIDENT_STATE}
                     END,
                     updated_at = NOW()
                 FROM agent_sandboxes g
@@ -750,8 +626,7 @@ RELEASE_CLAIM_MEMBERS_SQL = """
                   AND g.restore_attempt_id IS DISTINCT FROM $1
                 """
 
-#: Executed by ``transition``.
-TRANSITION_MEMBERS_SQL = """
+TRANSITION_MEMBERS_SQL = f"""
                         UPDATE agent_thread_sandbox_memberships m
                         SET context_status = CASE
                                 WHEN m.last_settled_job_id IS DISTINCT FROM $1
@@ -773,10 +648,7 @@ TRANSITION_MEMBERS_SQL = """
                                 WHEN m.last_settled_job_id = $1 THEN m.resident_state
                                 WHEN m.admitted_job_id = $1 OR g.container_id IS NULL
                                     THEN 'lost'
-                                WHEN m.native_session_id IS NULL
-                                     OR m.native_session_id !~ '[^[:space:]]'
-                                    THEN 'stopped'
-                                ELSE 'restarting'
+                                {_CLOSED_RESIDENT_STATE}
                             END,
                             active_attempt_id = CASE
                                 WHEN m.active_attempt_id = $2 THEN NULL
@@ -805,7 +677,6 @@ TRANSITION_MEMBERS_SQL = """
                                   m.last_settled_job_id = $1 AS settled
                         """
 
-#: Executed by ``transition``.
 TRANSITION_GROUP_SQL = f"""
                             UPDATE agent_sandboxes g
                             SET state = CASE
@@ -846,7 +717,6 @@ _END_MEMBER_TURN = """active_attempt_id = CASE
                         ELSE admitted_at
                     END,"""
 
-#: Executed by ``_end_member_turn``.
 REAP_ATTEMPT_MEMBERS_SQL = f"""
                 UPDATE agent_thread_sandbox_memberships
                 SET native_state = 'lost', context_status = 'lost',
@@ -864,7 +734,6 @@ REAP_ATTEMPT_MEMBERS_SQL = f"""
                 RETURNING residency_generation
                 """
 
-#: Executed by ``_lose_member_context``.
 REAP_ATTEMPT_GROUP_SQL = f"""
                     UPDATE agent_sandboxes g
                     SET state = CASE
@@ -887,22 +756,7 @@ REAP_ATTEMPT_GROUP_SQL = f"""
                     WHERE g.id = $1
                     """
 
-#: Executed by ``_lose_member_context``.
-REAP_ATTEMPT_MEMBERS_2_SQL = """
-                        UPDATE agent_thread_sandbox_memberships m
-                        SET residency_status = 'none',
-                            residency_last_active_at = NOW()
-                        FROM agent_sandboxes g
-                        WHERE m.thread_id = $1 AND m.residency_generation = $2
-                          AND m.residency_status <> 'none'
-                          AND g.id = m.sandbox_id
-                        RETURNING m.thread_id,
-                                  m.residency_generation AS generation,
-                                  g.host
-                        """
-
-#: Executed by ``_end_member_turn``.
-REAP_ATTEMPT_MEMBERS_3_SQL = f"""
+REAP_SETTLED_ATTEMPT_MEMBERS_SQL = f"""
                 UPDATE agent_thread_sandbox_memberships
                 SET {_END_MEMBER_TURN}
                     last_error = 'job finalization expired after context settlement',
@@ -914,7 +768,7 @@ REAP_ATTEMPT_MEMBERS_3_SQL = f"""
 
 # -- repositories/residency.py ------------------------------------------------
 
-#: Executed by ``establish_residency``. The attempt ``$3`` under lease
+#: The attempt ``$3`` under lease
 #: generation ``$5`` must be :data:`~cloud_agent.storage._sql.fences.LIVE_ATTEMPT`,
 #: the fence every relay reads: a turn that was stopped, or whose host was
 #: removed, mints no residency, and so is handed no key.
@@ -940,7 +794,6 @@ ESTABLISH_RESIDENCY_MEMBERS_SQL = f"""
                           m.residency_last_active_at AS last_active_at
                 """
 
-#: Executed by ``extend``.
 EXTEND_MEMBERS_SQL = f"""
                     UPDATE agent_thread_sandbox_memberships m
                     SET residency_lease_expires_at =
@@ -957,7 +810,6 @@ EXTEND_MEMBERS_SQL = f"""
                     RETURNING m.thread_id, m.residency_generation
                     """
 
-#: Executed by ``release_residency``.
 RELEASE_RESIDENCY_MEMBERS_SQL = """
                 UPDATE agent_thread_sandbox_memberships m
                 SET residency_status = 'none', residency_last_active_at = NOW()
@@ -965,10 +817,9 @@ RELEASE_RESIDENCY_MEMBERS_SQL = """
                 WHERE m.thread_id = $1 AND m.residency_generation = $2
                   AND m.residency_status <> 'none'
                   AND g.id = m.sandbox_id AND ($3::text IS NULL OR g.host = $3)
-                RETURNING m.thread_id
+                RETURNING m.thread_id, m.residency_generation AS generation, g.host
                 """
 
-#: Executed by ``release_shared_residency_if_quiescent``.
 RELEASE_SHARED_RESIDENCY_IF_QUIESCENT_MEMBERS_SQL = """
                 UPDATE agent_thread_sandbox_memberships m
                 SET residency_status = 'none', residency_last_active_at = NOW()
@@ -983,16 +834,10 @@ RELEASE_SHARED_RESIDENCY_IF_QUIESCENT_MEMBERS_SQL = """
                 RETURNING m.thread_id
                 """
 
-#: Executed by ``reap_expired_residencies``.
-#:
-#: The page is chosen and locked from the memberships alone, and each group's
-#: host is read only for the rows on it. No index orders the hot set by expiry
-#: (a renewal must not change an indexed column, or it cannot update in
-#: place), so the page is sorted after the scan. Joined to the groups before
-#: the page is cut, the planner may read every group: it cannot estimate a
-#: comparison with ``clock_timestamp()`` and assumes a third of the hot set
-#: has lapsed. A membership never changes group, and its group cannot be
-#: deleted under it, so the rows and the lock are the same.
+#: The page is cut before the groups are joined: joined first, the planner may
+#: read every group, since it cannot estimate a comparison with
+#: ``clock_timestamp()``. No index orders the hot set by expiry, because a
+#: renewal that changed an indexed column could not update in place.
 REAP_EXPIRED_RESIDENCIES_MEMBERS_SQL = """
                 WITH expired AS (
                     SELECT m.thread_id, m.sandbox_id
@@ -1014,22 +859,13 @@ REAP_EXPIRED_RESIDENCIES_MEMBERS_SQL = """
 
 # -- repositories/compute/move_out.py -----------------------------------------
 
-#: Executed by ``_lose_reclaimed_group``.
 LOSE_RECLAIMED_GROUP_SQL = f"""UPDATE agent_sandboxes
                    SET state={GroupState.LOST.sql}, idle_deadline=NULL, stop_requested_at=NULL,
                        last_error='the server holding this sandbox was reclaimed by its provider',
                        updated_at=NOW() WHERE id=$1"""
 
-#: Executed by ``_lose_reclaimed_group``.
-LOSE_RECLAIMED_GROUP_MEMBERS_SQL = """UPDATE agent_thread_sandbox_memberships
-                   SET native_state='lost', context_status='lost', resident_state='lost',
-                       updated_at=NOW()
-                   WHERE sandbox_id=$1"""
-
-
 # -- repositories/conversation_commands.py ------------------------------------
 
-#: Executed by ``delete_sessions`` and by ``owner_work.py``'s ``end_owner_work``.
 RELEASE_THREADS_RESIDENCIES_SQL = """
                 UPDATE agent_thread_sandbox_memberships m
                 SET residency_status = 'none', residency_last_active_at = NOW()
@@ -1042,7 +878,6 @@ RELEASE_THREADS_RESIDENCIES_SQL = """
 
 # -- repositories/model_connections.py ----------------------------------------
 
-#: Executed by ``release_stale_residencies``.
 RELEASE_STALE_RESIDENCIES_MEMBERS_SQL = f"""
                 UPDATE agent_thread_sandbox_memberships m
                 SET residency_status = 'none', residency_last_active_at = NOW()
@@ -1068,7 +903,6 @@ _OPERATOR_STILL_CURRENT = """EXISTS (
       AND c.credential_revision = b.credential_revision
 )"""
 
-#: Executed by ``release_stale_operator_residencies``.
 RELEASE_STALE_OPERATOR_RESIDENCIES_MEMBERS_SQL = f"""
                 UPDATE agent_thread_sandbox_memberships m
                 SET residency_status = 'none', residency_last_active_at = NOW()
@@ -1081,75 +915,3 @@ RELEASE_STALE_OPERATOR_RESIDENCIES_MEMBERS_SQL = f"""
                   AND NOT {_OPERATOR_STILL_CURRENT}
                 RETURNING m.thread_id, m.residency_generation AS generation, g.host
                 """
-
-
-__all__ = [
-    "ABANDON_THREAD_SANDBOX_GROUP_SQL",
-    "ABANDON_THREAD_SANDBOX_MEMBERS_SQL",
-    "ADMIT_THREAD_SANDBOX_TURN_GROUP_SQL",
-    "ADMIT_THREAD_SANDBOX_TURN_MEMBERS_SQL",
-    "CLAIM_COLD_GROUP_FOR_RESTORE_SQL",
-    "CLAIM_DUE_DELETION_SQL",
-    "CLEAR_RESOURCE_SAMPLE_SQL",
-    "COMPLETE_ADMIN_SANDBOX_DELETION_GROUP_SQL",
-    "COMPLETE_ADMIN_SANDBOX_DELETION_MEMBERS_SQL",
-    "COMPLETE_ADMIN_SANDBOX_DISCARD_GROUP_SQL",
-    "COMPLETE_ADMIN_SANDBOX_DISCARD_MEMBERS_SQL",
-    "ESTABLISH_RESIDENCY_MEMBERS_SQL",
-    "ESTABLISH_SESSION_FORK_RESIDENCIES_MEMBERS_2_SQL",
-    "ESTABLISH_SESSION_FORK_RESIDENCIES_MEMBERS_SQL",
-    "EXHAUST_SPENT_DELETIONS_SQL",
-    "EXTEND_MEMBERS_SQL",
-    "FAIL_ADMIN_SANDBOX_DELETION_GROUP_SQL",
-    "FINALIZE_SESSION_FORK_GROUP_SQL",
-    "FINALIZE_SESSION_FORK_MEMBERS_2_SQL",
-    "FINALIZE_SESSION_FORK_MEMBERS_SQL",
-    "INSERT_SANDBOX_GROUP_SQL",
-    "INSERT_SANDBOX_MEMBERSHIP_SQL",
-    "LOSE_RECLAIMED_GROUP_MEMBERS_SQL",
-    "LOSE_RECLAIMED_GROUP_SQL",
-    "MARK_THREAD_SANDBOX_RUNNING_GROUP_AND_MEMBERS_SQL",
-    "MEMBERS_CONFIRMED_STOPPED_SQL",
-    "PREPARE_SESSION_FORK_GROUP_SQL",
-    "PREPARE_SESSION_FORK_MEMBERS_2_SQL",
-    "PREPARE_SESSION_FORK_MEMBERS_3_SQL",
-    "PREPARE_SESSION_FORK_MEMBERS_SQL",
-    "REAP_ATTEMPT_GROUP_SQL",
-    "REAP_ATTEMPT_MEMBERS_2_SQL",
-    "REAP_ATTEMPT_MEMBERS_3_SQL",
-    "REAP_ATTEMPT_MEMBERS_SQL",
-    "REAP_EXPIRED_RESIDENCIES_MEMBERS_SQL",
-    "REAP_STALLED_SESSION_FORKS_GROUP_SQL",
-    "REAP_STALLED_SESSION_FORKS_MEMBERS_2_SQL",
-    "REAP_STALLED_SESSION_FORKS_MEMBERS_3_SQL",
-    "REAP_STALLED_SESSION_FORKS_MEMBERS_SQL",
-    "RECORD_ADMIN_SANDBOX_ARCHIVE_GROUP_SQL",
-    "RECORD_RESOURCE_SAMPLE_SQL",
-    "RECORD_SANDBOX_CHECKPOINT_GROUP_SQL",
-    "RECORD_SESSION_FORK_MATERIALIZED_GROUP_SQL",
-    "RECORD_SESSION_FORK_MATERIALIZED_MEMBERS_SQL",
-    "RECORD_SHARED_THREAD_RESIDENCY_MEMBERS_SQL",
-    "RECORD_TERMINAL_COUNT_SQL",
-    "RECORD_TERMINAL_OBSERVATION_GROUP_SQL",
-    "RECORD_THREAD_SANDBOX_PROCESS_MEMBERS_SQL",
-    "RELEASE_CLAIM_MEMBERS_SQL",
-    "RELEASE_RESIDENCY_MEMBERS_SQL",
-    "RELEASE_SHARED_RESIDENCY_IF_QUIESCENT_MEMBERS_SQL",
-    "RELEASE_STALE_OPERATOR_RESIDENCIES_MEMBERS_SQL",
-    "RELEASE_STALE_RESIDENCIES_MEMBERS_SQL",
-    "RELEASE_THREADS_RESIDENCIES_SQL",
-    "RENEW_ADMIN_SANDBOX_DELETION_CLAIM_GROUP_SQL",
-    "REQUEST_ADMIN_DELETION_SQL",
-    "REQUEST_GROUP_STOP_SQL",
-    "RESERVE_ACTIVATE_GROUP_SQL",
-    "RESERVE_ACTIVATE_MEMBER_SQL",
-    "RESUME_ADMIN_DELETION_SQL",
-    "SETTLE_THREAD_SANDBOX_GROUP_SQL",
-    "SETTLE_THREAD_SANDBOX_MEMBERS_SQL",
-    "SET_ADMIN_ARCHIVED_GROUP_SQL",
-    "SET_RESTORE_ATTEMPT_SQL",
-    "STOP_LOST_ONLY_GROUP_SQL",
-    "STOP_ORPHANED_PROVISIONING_GROUP_SQL",
-    "TRANSITION_GROUP_SQL",
-    "TRANSITION_MEMBERS_SQL",
-]

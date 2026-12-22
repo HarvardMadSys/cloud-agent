@@ -1,19 +1,10 @@
 """Per-attempt thread-stats rollups: reuse a cached one, advance a stale one.
 
-A rollup is one attempt's tool, timing and runtime-reported token facts,
-cached against the attempt's newest event sequence. Thread statistics, the
-owner's usage reads and pushes, and the usage pages read through these, so a
-turn's numbers are one reduction wherever they are shown.
-
-Each row also keeps the reduction's state, stamped with
-the sequence it reached. A stale attempt resumes from that state and reads only
-the events after it: an attempt's events are appended in sequence under its
-lock and never change, so the result is what reducing from the first event
-gives (:mod:`cloud_agent.domain.attempt_rollup_state`). An attempt without a
-usable state, or whose state meets an event it cannot reduce exactly, is
-reduced from its first event, and that state is replaced: kept, every later
-read would resume from it, meet the same event and start over. Both fallbacks
-are logged at debug level with their cause.
+A rollup is one attempt's tool, timing and runtime-reported token facts, cached
+against the attempt's newest event sequence. Each row also keeps the
+reduction's state (:mod:`cloud_agent.domain.attempt_rollup_state`), stamped with
+the sequence it reached: a stale attempt resumes from it and reads only the
+events after it, or is reduced from its first event when the state is unusable.
 """
 
 from __future__ import annotations
@@ -38,18 +29,13 @@ logger = get_logger(__name__)
 
 THREAD_STATS_EVENT_PAGE_SIZE = 1_000
 
-#: How many events a state must spare a later read before it is written. A
-#: read then reduces at most this many events more than it must: an attempt
-#: shorter than this has no state and is reduced from its first event, and a
-#: stored state is written again only once it lags its rollup by this many. In
-#: return the state, which keeps a fingerprint of every model call it folded, is
-#: written once per this many events rather than on every read, and the many
-#: short attempts a usage selection reduces store none.
+#: How many events a state must spare a later read before it is written. The
+#: state keeps a fingerprint of every model call it folded, so it is written once
+#: per this many events rather than on every read, and short attempts store none.
 STATE_REWRITE_EVENTS = 256
 
-#: A stale attempt's stored state, which every read of these rows selects beside
-#: the rollup: ``rollup`` is the cache row and ``latest`` the attempt's newest
-#: event. A current row needs no state, so none is transferred for it.
+#: The stored state, for a stale attempt only: ``rollup`` is the cache row and
+#: ``latest`` the attempt's newest event.
 STALE_STATE_SQL = (
     "CASE WHEN rollup.event_seq IS DISTINCT FROM latest.event_seq THEN rollup.state END AS state"
 )
@@ -162,11 +148,10 @@ async def refresh_attempt_rollups(
 ) -> list[AttemptStatsRollup]:
     """Advance stale attempts from fixed-sequence, bounded ordered pages.
 
-    Each resumes from its stored state where it can, and otherwise starts at its
-    first event. Each target is left holding the ``state`` that
-    :func:`store_attempt_rollups` writes, or ``None`` to keep the stored one,
-    and ``replace_state``: whether the stored state is replaced even by
-    ``None``, because this refresh could not resume it to the end.
+    Each target is left holding the ``state`` that :func:`store_attempt_rollups`
+    writes, or ``None`` to keep the stored one, and ``replace_state``: whether
+    the stored state is replaced even by ``None``, because this refresh could
+    not resume it to the end.
     """
     rollups: list[AttemptStatsRollup] = []
     for target in stale:
@@ -177,8 +162,6 @@ async def refresh_attempt_rollups(
             )
             await _reduce_pages(conn, accumulator, target, after_seq=None)
         rollups.append(accumulator.finish())
-        # Reduced from its first event, the state would spare a later read every
-        # event; resumed, only those since the stored state.
         target["state"] = (
             accumulator.state(event_seq=target["event_seq"])
             if target["event_seq"] - (after_seq or 0) >= STATE_REWRITE_EVENTS
@@ -234,13 +217,7 @@ def _resume(target: dict[str, Any]) -> tuple[AttemptStatsAccumulator, int] | Non
 
 
 def _log_rebuild(target: dict[str, Any], *, cause: str, state_seq: int | None = None) -> None:
-    """Note an attempt reduced from its first event although it had a stored state.
-
-    A turn shaped like a real one should never need it, so each one is logged
-    with its cause: the event a resumed state could not take
-    (:class:`~cloud_agent.domain.attempt_rollup_state.RollupRebuildRequired`),
-    or a state that cannot be resumed at all.
-    """
+    """Note an attempt reduced from its first event although it had a stored state."""
     logger.debug(
         "agent_thread_stats_rollup_rebuilt",
         extra={
@@ -297,10 +274,8 @@ async def store_attempt_rollups(
 ) -> None:
     """Persist refreshed attempts in one statement without regressing a newer cache.
 
-    A row keeps its stored state unless the refresh left one to write: the
-    state it has still covers a prefix of the attempt's events, unless the
-    refresh could not resume it to the end: then it is replaced, with ``NULL``
-    when the refresh left none.
+    A row keeps its stored state unless the refresh left one to write or could
+    not resume it to the end; then it is replaced, with ``NULL`` if need be.
     """
     targets = {target["attempt_id"]: target for target in stale}
     replaced = [

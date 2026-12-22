@@ -1,13 +1,4 @@
-"""What one account has connected, read for its admin page against real Postgres.
-
-The read names every kind of stored credential the account holds (model keys,
-kept vendor sign-ins, GitHub and GitLab connections, MCP connections and SSH
-servers) without selecting a single secret column, leaves out what was
-deleted, forgotten or archived, what stores no credential (a GitHub connection
-whose tokens were cleared, an MCP connection with no token, client secret or
-program key) and another owner's rows, and finds the newest turn on each model
-key and subscription, a Fork's copied turns left out.
-"""
+"""What one account has connected, read for its admin page against real Postgres."""
 
 from __future__ import annotations
 

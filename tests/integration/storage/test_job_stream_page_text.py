@@ -1,24 +1,4 @@
-"""A job stream's page carries each payload as ``jsonb`` prints it, on one line.
-
-The stream splices that text into its frames (``cloud_agent.api.threads``),
-which is safe because ``jsonb`` prints a value on one line: its output function
-escapes line feeds, carriage returns and every other control character inside
-a string, and puts only ``", "`` and ``": "`` between tokens. The page reads
-the column as stored, and asyncpg hands ``jsonb`` over as that text. What only
-PostgreSQL can settle:
-
-- **The page's text is the printed text.** Each payload the page returns is
-  what ``payload::text``, the output function, prints for its row.
-- **Written payloads come back on one line.** Whatever a string holds, the
-  page's text holds no line break, decodes to the payload as written, and its
-  frame is one event carrying what the old rendering sent.
-- **The column prints the text again.** A row whose payload was given as JSON
-  text with line breaks between its tokens, by a writer that is not the store
-  (which casts to ``jsonb`` itself), comes back on one line, in ``jsonb``'s
-  form. A ``json`` column would keep the text as given, and fail this.
-- **Every character.** A key and a value holding each code point from U+0001
-  to U+FFFF, surrogates aside, and characters from the astral planes.
-"""
+"""A job stream's page carries each payload as ``jsonb`` prints it, on one line."""
 
 from __future__ import annotations
 

@@ -212,8 +212,6 @@ async def test_an_attempt_admitted_before_revocation_cannot_establish_a_residenc
         lease_generation=claim["lease_generation"],
         host=queue._HOST,
         sandbox_id=reserved["sandbox_id"],
-        runtime_id=reserved["runtime_id"],
-        runtime_version=reserved["runtime_version"],
         ttl_seconds=1800,
     )
     assert established is None

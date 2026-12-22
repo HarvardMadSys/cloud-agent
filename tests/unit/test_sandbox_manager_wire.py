@@ -178,7 +178,6 @@ async def _materialize(operation: dict[str, Any]) -> None:
             "user_id": "owner",
             "model": "model-1",
             "generation": 2,
-            "establishing_attempt_id": f"fork-{role}:asfork_1",
         }
         for role, thread_id in (("source", "athr_origin"), ("target", "athr_target"))
     }

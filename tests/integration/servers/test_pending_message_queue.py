@@ -1,17 +1,8 @@
 """The owner's pending-message queue, over the real store and the real routes.
 
-Acceptance for the queue (the v2 design, §10.1). Every case drives the HTTP
-routes a browser and a runner call — send, edit, delete, continue, cancel, the
-worker's claim and finish — against Postgres, with the rest of a turn's protocol
-(the retained sandbox's reservation, admission and settlement) written through
-the store exactly as the runner's own routes write it.
-
-No sandbox manager runs in this tier. The finish route's one call to a host's
-terminal sandbox manager is answered with "no sandbox manager here", which it already treats as
-nothing to coordinate; nothing the queue does depends on it.
-
-The database is required. This tier is selected with ``-m dbtest``, so a
-database that is not there is a failure to report, never a reason to skip.
+Every case drives the HTTP routes a browser and a runner call; the rest of a
+turn's protocol is written through the store as the runner's own routes write it.
+No sandbox manager runs in this tier.
 """
 
 from __future__ import annotations
@@ -274,8 +265,6 @@ class Api:
             lease_generation=claim["lease_generation"],
             host=_HOST,
             sandbox_id=reserved["sandbox_id"],
-            runtime_id=reserved["runtime_id"],
-            runtime_version=reserved["runtime_version"],
             ttl_seconds=1800,
         )
         assert residency is not None
@@ -365,9 +354,6 @@ async def api(pool, monkeypatch):
         yield api
 
 
-# -- 10.1: a held message holds the line, FIFO resumes after save --------------
-
-
 async def test_an_edited_message_holds_the_line_until_it_is_saved(api: Api):
     job = await api.create()
     thread_id = job["thread_id"]
@@ -431,9 +417,6 @@ async def test_an_edited_message_holds_the_line_until_it_is_saved(api: Api):
     ]
 
 
-# -- 10.1: two tabs, one stale revision -----------------------------------------
-
-
 async def test_two_tabs_editing_one_message_one_wins_and_the_other_sees_it(api: Api):
     job = await api.create()
     thread_id = job["thread_id"]
@@ -459,9 +442,6 @@ async def test_two_tabs_editing_one_message_one_wins_and_the_other_sees_it(api: 
     assert [(row["prompt"], row["revision"]) for row in queue["messages"]] == [
         ("from the first tab", 2)
     ]
-
-
-# -- 10.1: two replicas settling at once ----------------------------------------
 
 
 async def test_two_replicas_settling_at_once_create_one_turn(api: Api):
@@ -511,9 +491,6 @@ async def test_two_replicas_settling_at_once_create_one_turn(api: Api):
     turns = await api.turns(thread_id)
     assert [turn["task_prompt"] for turn in turns] == ["fix it", "only once, please"]
     assert (await api.queue(thread_id))["messages"] == []
-
-
-# -- 10.1: Stop through the real cancel route -----------------------------------
 
 
 async def test_stop_on_a_running_turn_pauses_the_queue_and_continue_sends_it(api: Api):
@@ -581,15 +558,8 @@ async def test_stop_on_a_queued_turn_settles_at_once_without_sending(api: Api):
     ]
 
 
-# -- 10.1: a turn the reaper fails (a failed turn: see the idle send below) ---------
-
-
 async def test_the_maintenance_loops_run_queue_and_staged_attachment_sweeps(api: Api, monkeypatch):
-    """The sweeps are wired into the loops that run in production, not only callable.
-
-    The staged-upload purge runs in the reaper; the queue sweep in a loop of its
-    own, so that a slow queue cannot hold up lease recovery.
-    """
+    """The sweeps are wired into the loops that run in production, not only callable."""
     claimed_upload = await api.store.attachments.create_attachment(
         user_id=_OWNER, path="claimed.txt", content=b"claimed", content_type="text/plain"
     )
@@ -615,8 +585,7 @@ async def test_the_maintenance_loops_run_queue_and_staged_attachment_sweeps(api:
             "UPDATE agent_job_attachments SET created_at = NOW() - INTERVAL '2 hours'"
         )
 
-    # Prove the loop reads the saved-setting seam rather than baking in the
-    # 24-hour default: these two-hour-old rows are eligible at one hour.
+    # Eligible under the saved setting, not under the 24-hour default.
     monkeypatch.setattr(
         "cloud_agent.workers.attempts.integer_setting",
         lambda key: 1 if key == "attachments.staged_retention_hours" else integer_setting(key),
@@ -718,10 +687,8 @@ async def test_a_github_app_that_cannot_load_does_not_stop_an_owner_withdrawing_
 ):
     """Issue #47 on the owner's queue edits: an outage must not keep a message in line.
 
-    Withdrawing or holding a waiting message needs no App. Refused, the message
-    stayed for the sweep to send once the App was back, which is what its owner
-    was stopping. A changed model is checked as a new message is, so that edit
-    still waits for the App.
+    Withdrawing or holding a waiting message needs no App; a changed model is
+    checked as a new message is, so that edit still waits for it.
     """
 
     class RecoveringApp:
@@ -768,9 +735,6 @@ async def test_a_github_app_that_cannot_load_does_not_stop_an_owner_withdrawing_
     assert [(row["prompt"], row["state"]) for row in queue["messages"]] == [
         ("rewritten while held", "held")
     ]
-
-
-# -- 10.1: idle send, idempotent resends ------------------------------------------
 
 
 async def test_an_idle_send_returns_its_turn_and_a_resend_returns_the_same_one(api: Api):
@@ -1404,9 +1368,6 @@ async def test_guarded_submit_preserves_resolved_turn_choices_and_attachment_own
     assert (await api.queue(thread_id))["messages"] == []
 
 
-# -- 10.1: uploads a waiting message holds -----------------------------------------
-
-
 async def test_uploads_a_waiting_message_holds_survive_the_sweep_until_it_is_deleted(api: Api):
     job = await api.create()
     thread_id = job["thread_id"]
@@ -1549,9 +1510,6 @@ async def test_an_idle_only_message_says_why_its_upload_was_refused(api: Api):
     assert len(await api.turns(thread_id)) == 1
 
 
-# -- 10.1: each message keeps its own model and effort -----------------------------
-
-
 async def test_a_message_naming_an_undeclared_level_is_refused(api: Api):
     """Nothing declares glm-5.1's levels: a level is refused, not dropped; Auto runs."""
     job = await api.create()
@@ -1583,9 +1541,6 @@ async def test_a_message_the_checks_refuse_when_it_is_sent_is_held_with_the_reas
     assert "not listed on its connection" in queue["messages"][0]["last_error"]
     assert queue["messages"][1]["id"] == behind["id"]
     assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == ["fix it"]
-
-
-# -- 10.1: the owner's message before the goal's next round -------------------------
 
 
 async def test_the_owners_waiting_message_runs_before_the_goal_continues(api: Api):
@@ -1631,13 +1586,9 @@ async def test_a_round_the_goal_withdraws_lets_the_owners_waiting_message_go_nex
 ):
     """Editing, pausing or clearing a goal is not a Stop for the owner's waiting message.
 
-    Each of the three cancels the automatic round that was waiting for a host,
-    and the owner's message was waiting behind that round. A cancelled newest
-    turn is what a settlement reads as the owner pressing Stop, so the message
-    used to sit in a queue marked ``stopped`` while an edited goal went on
-    queueing rounds ahead of it. The platform withdrew that round; nobody
-    stopped anything. One reaper pass — its goal wakeups, then its queue sweep,
-    in the loop's order — sends the message as the next turn.
+    Each cancels the automatic round the message waits behind, and a cancelled
+    newest turn otherwise reads as the owner pressing Stop. One reaper pass, in
+    the loop's order, sends the message as the next turn.
     """
     job = await api.create(prompt="ship the export", goal={"objective": "the export works"})
     thread_id = job["thread_id"]
@@ -1678,9 +1629,6 @@ async def test_a_round_the_goal_withdraws_lets_the_owners_waiting_message_go_nex
     assert [row["waiting_job_id"] for row in parked] == (
         [turns[2]["id"]] if write == "edit" else []
     )
-
-
-# -- the rest of the design's behaviour ---------------------------------------------
 
 
 async def test_an_idle_send_on_a_paused_queue_continues_it_oldest_first(api: Api):
@@ -1780,9 +1728,6 @@ async def test_deleting_the_conversation_removes_its_waiting_messages_and_their_
             )
             == 0
         )
-
-
-# -- the limit on the owner's queued turns -------------------------------------
 
 
 @pytest.fixture

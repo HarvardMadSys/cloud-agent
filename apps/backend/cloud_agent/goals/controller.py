@@ -66,7 +66,6 @@ async def run_goal_wakeups(
     except SourceControlUnavailable:
         return 0
     claimed = await store.goal_wakeups.claim_wakeups(
-        limit=8,
         thread_id=thread_id,
         max_queued_turns_per_user=integer_setting(MAX_QUEUED_TURNS_SETTING),
     )
@@ -471,7 +470,6 @@ async def _queue_round(
                 thread_id=thread_id,
                 goal_id=goal_id,
                 revision=revision,
-                kind="work",
                 round_number=round_number,
                 prompt=render_round_prompt(
                     objective=goal["objective"],

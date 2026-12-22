@@ -53,13 +53,13 @@ def db_config() -> dict[str, Any]:
 
 @contextlib.asynccontextmanager
 async def emptied_database() -> AsyncIterator[asyncpg.Pool]:
-    """A pool of five over this worker's test database at head, emptied before and after.
+    """A pool of ten over this worker's test database at head, emptied before and after.
 
     The test is skipped when PostgreSQL cannot be reached.
     """
     config = db_config()
     try:
-        pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
+        pool = await asyncpg.create_pool(**config, min_size=1, max_size=10)
     except Exception as exc:
         pytest.skip(f"PostgreSQL not available: {exc}")
     try:

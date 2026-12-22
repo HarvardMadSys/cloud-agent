@@ -16,6 +16,7 @@ from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 from cloud_agent.schemas.compute import RenewalPolicy
 from cloud_agent.storage._sql import environment_runs
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
+from cloud_agent.storage._sql.compute_observation import TERMINAL_STATES
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.compute._common import ComputeRepositoryBase, _json, _row
 
@@ -23,6 +24,9 @@ if TYPE_CHECKING:
     from datetime import datetime
 
 logger = logging.getLogger(__name__)
+
+#: The operation states the admin view names differently.
+_PUBLIC_OPERATION_STATES = {"pending": "queued", "waiting": "retry_wait"}
 
 
 def _in_move_out_window(member: dict[str, Any]) -> bool:
@@ -33,8 +37,7 @@ def _in_move_out_window(member: dict[str, Any]) -> bool:
     try:
         policy = RenewalPolicy.model_validate(load_json(member.get("renewal_policy")) or {})
     except ValidationError:
-        # The reconciler, which reads it the same way, moves nothing out under
-        # such a policy, and one member's must not fail the whole view.
+        # The reconciler moves nothing out under such a policy either.
         logger.warning(
             "agent_autoscaling_member_policy_invalid",
             extra={
@@ -167,10 +170,7 @@ def _slot_result(
     desired_override: int | None = None,
 ) -> dict[str, Any]:
     """The outcome with the slots of the Host, when one was read."""
-    value: dict[str, Any] = {
-        "outcome": outcome,
-        "blocker_code": blocker_code,
-    }
+    value: dict[str, Any] = {"outcome": outcome, "blocker_code": blocker_code}
     if host_row is not None:
         value["slots_desired"] = host_row["slots_desired"]
         value["slots_total"] = host_row["slots_total"]
@@ -229,19 +229,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
 
     @staticmethod
     def _public_operation_state(state: str | None) -> str | None:
-        if state is None:
-            return None
-        mapping: dict[str, str] = {
-            "pending": "queued",
-            "running": "running",
-            "waiting": "retry_wait",
-            "blocked": "blocked",
-            "unknown": "unknown",
-            "failed": "failed",
-            "succeeded": "succeeded",
-            "cancelled": "cancelled",
-        }
-        return mapping.get(state, state)
+        return None if state is None else _PUBLIC_OPERATION_STATES.get(state, state)
 
     async def _cloudlab_autoscaling_snapshot(self, conn: Any) -> dict[str, Any]:
         policy = _row(
@@ -288,13 +276,8 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
         members = []
         for raw in member_rows:
             member = dict(raw)
-            if (
-                member["observed_state"] in {"terminated", "absent"}
-                and member["release_committed_at"]
-            ):
-                state = "released"
-            elif member["observed_state"] in {"terminated", "absent"}:
-                state = "blocked"
+            if member["observed_state"] in TERMINAL_STATES:
+                state = "released" if member["release_committed_at"] else "blocked"
             elif (
                 member["desired_state"] == "absent"
                 or member["release_committed_at"]
@@ -440,9 +423,8 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     allow_missing=True,
                 )
             if not pause_existing and (policy["enabled"] or policy.get("connection_id")):
-                # Autoscaled servers sign in with the one SSH key every server
-                # does. It is read under the runner policy lock that
-                # lock_compute_entry holds and a change to it takes.
+                # Autoscaled servers sign in with the one SSH key every server does, read
+                # under the policy lock a change to it takes.
                 await self._require_verified_connections(
                     conn,
                     (
@@ -453,9 +435,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                         "existing_ssh",
                     ),
                 )
-            for profile_id in selected:
-                if pause_existing:
-                    break
+            for profile_id in () if pause_existing else selected:
                 manual_owner = await conn.fetchval(
                     """SELECT a.id FROM agent_compute_allocations a
                        LEFT JOIN agent_cloudlab_autoscaling_members m
@@ -568,6 +548,32 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
             raise StorageConflict(ConflictCode.AUTOSCALING_RUNTIME_CONFLICT)
         return self._autoscaling_runtime_view(_row(row))
 
+    async def _replayed(self, conn: Any, operation: dict[str, Any]) -> dict[str, Any]:
+        """The answer to a request whose operation was already queued."""
+        runtime = _row(
+            await conn.fetchrow("SELECT * FROM agent_cloudlab_autoscaling_runtime WHERE id")
+        )
+        return {"operation": operation, "runtime": self._autoscaling_runtime_view(runtime)}
+
+    @staticmethod
+    async def _decided_policy(
+        conn: Any, expected_revision: int, expected_generation: int
+    ) -> dict[str, Any]:
+        """Lock the policy and its runtime, and refuse a decision made on older ones."""
+        policy = _row(
+            await conn.fetchrow(
+                "SELECT * FROM agent_cloudlab_autoscaling_policy WHERE id FOR UPDATE"
+            )
+        )
+        generation = await conn.fetchval(
+            "SELECT generation FROM agent_cloudlab_autoscaling_runtime WHERE id FOR UPDATE"
+        )
+        if policy["revision"] != expected_revision:
+            raise StorageConflict(ConflictCode.REVISION_CONFLICT)
+        if generation != expected_generation:
+            raise StorageConflict(ConflictCode.AUTOSCALING_RUNTIME_CONFLICT)
+        return policy
+
     @override
     async def create_autoscale_allocation_operation(
         self,
@@ -586,29 +592,11 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
             await lock_compute_entry(conn, exclusive=True)
             existing = await self._existing_request(conn, request_id, fingerprint)
             if existing is not None:
-                runtime = _row(
-                    await conn.fetchrow("SELECT * FROM agent_cloudlab_autoscaling_runtime WHERE id")
-                )
-                return {
-                    "operation": existing,
-                    "runtime": self._autoscaling_runtime_view(runtime),
-                }
-            policy = _row(
-                await conn.fetchrow(
-                    "SELECT * FROM agent_cloudlab_autoscaling_policy WHERE id FOR UPDATE"
-                )
-            )
-            runtime_generation = await conn.fetchval(
-                "SELECT generation FROM agent_cloudlab_autoscaling_runtime WHERE id FOR UPDATE"
-            )
-            if policy["revision"] != expected_revision:
-                raise StorageConflict(ConflictCode.REVISION_CONFLICT)
-            if runtime_generation != expected_generation:
-                raise StorageConflict(ConflictCode.AUTOSCALING_RUNTIME_CONFLICT)
+                return await self._replayed(conn, existing)
+            policy = await self._decided_policy(conn, expected_revision, expected_generation)
             if not policy["enabled"]:
                 raise StorageConflict(ConflictCode.AUTOSCALING_DISABLED)
-            # Every server signs in with the one SSH key named in Settings; it
-            # is read under the policy lock a change to it takes.
+            # Every server signs in with the one SSH key named in Settings.
             sign_in_key = await conn.fetchval(
                 "SELECT compute_defaults ->> 'ssh_connection_id' FROM agent_runner_policy WHERE id"
             )
@@ -688,9 +676,8 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
             if reservation is None:
                 raise StorageConflict(ConflictCode.AUTOSCALING_PROFILE_UNAVAILABLE)
             profile = load_json(reservation["profile_snapshot"]) or {}
-            # The policy's path wins. Else a node its provider prepares keeps
-            # sandboxes at the path it prepared, as in Add server: a path the
-            # profile carries was chosen for another machine.
+            # The policy's path wins, then the one the provider prepares: a path the profile
+            # carries was chosen for another machine.
             storage_path = (
                 policy.get("sandbox_storage_path")
                 or provisioned_storage_path(policy.get("provider_id", "cloudlab"))
@@ -811,23 +798,8 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
             await lock_compute_entry(conn, exclusive=True)
             existing = await self._existing_request(conn, request_id, fingerprint)
             if existing is not None:
-                runtime = _row(
-                    await conn.fetchrow("SELECT * FROM agent_cloudlab_autoscaling_runtime WHERE id")
-                )
-                return {
-                    "operation": existing,
-                    "runtime": self._autoscaling_runtime_view(runtime),
-                }
-            policy = await conn.fetchrow(
-                "SELECT revision,enabled,scale_down_enabled,min_hosts FROM agent_cloudlab_autoscaling_policy WHERE id FOR UPDATE"
-            )
-            runtime_generation = await conn.fetchval(
-                "SELECT generation FROM agent_cloudlab_autoscaling_runtime WHERE id FOR UPDATE"
-            )
-            if policy is None or policy["revision"] != expected_revision:
-                raise StorageConflict(ConflictCode.REVISION_CONFLICT)
-            if runtime_generation != expected_generation:
-                raise StorageConflict(ConflictCode.AUTOSCALING_RUNTIME_CONFLICT)
+                return await self._replayed(conn, existing)
+            policy = await self._decided_policy(conn, expected_revision, expected_generation)
             if not policy["enabled"] or not policy["scale_down_enabled"]:
                 raise StorageConflict(ConflictCode.AUTOSCALING_SCALE_DOWN_DISABLED)
             # ``lock_compute_entry`` holds off a policy change until this commits.

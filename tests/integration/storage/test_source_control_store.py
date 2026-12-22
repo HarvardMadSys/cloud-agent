@@ -1,17 +1,8 @@
 """Source-control authorization, against a real database.
 
-The unit tier drives these through fakes, so it pins what the *code* does with
-rows it is handed. What only Postgres can settle is the pair of properties the
-capability exists for:
-
-- **Every read and write is scoped to its owner.** A missing ``WHERE user_id``
-  reads exactly like a correct one until two people are connected, at which
-  point one is publishing with the other's installation or reading the other's
-  GitLab token. A fake keyed by user by construction cannot fail that way.
-- **The uniqueness is the database's, not the caller's.** Repo grants are
-  unique per ``(user_id, installation_id)`` and a GitLab connection is unique
-  per ``user_id``; both are ``ON CONFLICT`` clauses, so reconnecting has to
-  replace rather than accumulate.
+What only Postgres can settle: every read and write is scoped to its owner, and
+the uniqueness of grants and connections is the database's, so reconnecting
+replaces rather than accumulates.
 """
 
 from __future__ import annotations
@@ -22,8 +13,7 @@ from typing import Any
 
 import pytest
 import pytest_asyncio
-from tests.support.db import db_config, wait_for_lock_wait as _wait_for_lock_wait
-from tests.support.migrations import apply_migrations
+from tests.support.db import db as db, db_config, wait_for_lock_wait as _wait_for_lock_wait
 
 import cloud_agent.source_control.source_control as source_control
 from cloud_agent.source_control.source_control import (
@@ -40,33 +30,9 @@ _OWNER = "user-owner"
 _OTHER = "user-other"
 
 
-@pytest_asyncio.fixture
-async def pool():
-    """A pool over a clean shared test database."""
-    import asyncpg
-
-    config = db_config()
-    try:
-        pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
-    except Exception as exc:
-        pytest.skip(f"PostgreSQL not available: {exc}")
-        return  # unreachable
-
-    apply_migrations(config)
-
-    async def _clear() -> None:
-        async with pool.acquire() as conn:
-            await conn.execute("DELETE FROM agent_repo_grants")
-            await conn.execute("DELETE FROM agent_github_accounts")
-            await conn.execute("DELETE FROM agent_oauth_states")
-            await conn.execute("DELETE FROM agent_gitlab_connections")
-
-    await _clear()
-    try:
-        yield pool
-    finally:
-        await _clear()
-        await pool.close()
+@pytest.fixture
+def pool(db):
+    return db
 
 
 @pytest_asyncio.fixture
@@ -124,9 +90,6 @@ async def _connect_refreshable_gitlab(
     )
 
 
-# ── The GitHub account ────────────────────────────────────────────────
-
-
 async def _connect_github(
     store: PostgresSourceControlRepository,
     *,
@@ -182,9 +145,6 @@ async def test_connecting_leaves_another_users_grants_and_account_alone(
     ]
     other = await store.get_github_account(user_id=_OTHER)
     assert other is not None and other["login"] == "other"
-
-
-# ── The user's GitHub token ───────────────────────────────────────────
 
 
 async def _connect_with_token(
@@ -559,9 +519,6 @@ async def test_a_github_token_renewal_leaves_the_pool_to_other_owners(store) -> 
     assert account["refresh_lease_expires_at"] is None
 
 
-# ── Repository grants ─────────────────────────────────────────────────
-
-
 async def test_revoking_leaves_another_users_grant_alone(
     store: PostgresSourceControlRepository,
 ) -> None:
@@ -577,9 +534,6 @@ async def test_revoking_leaves_another_users_grant_alone(
     assert await store.list_repo_grants(user_id=_OTHER) == [
         {"installation_id": 7, "account_login": None}
     ]
-
-
-# ── OAuth state ───────────────────────────────────────────────────────
 
 
 async def test_recent_oauth_states_are_counted_per_user_and_provider(pool, store) -> None:
@@ -699,9 +653,6 @@ async def test_creating_a_state_prunes_the_ones_that_expired_yesterday(
     async with pool.acquire() as conn:
         remaining = await conn.fetch("SELECT state_hash FROM agent_oauth_states")
     assert [row["state_hash"] for row in remaining] == ["hash-fresh"]
-
-
-# ── GitLab connections ────────────────────────────────────────────────
 
 
 async def test_gitlab_refresh_store_rechecks_wall_clock_after_a_row_lock_wait(pool, store) -> None:

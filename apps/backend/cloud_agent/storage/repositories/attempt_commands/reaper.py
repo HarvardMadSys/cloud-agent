@@ -16,16 +16,16 @@ from cloud_agent.domain.execution import (
     TERMINAL_STATES,
 )
 from cloud_agent.ports.attempt_commands import AttemptCommands
-from cloud_agent.storage._sql.events import insert_event
+from cloud_agent.storage._sql.events import insert_events
 from cloud_agent.storage._sql.goals import goal_after_terminal
 from cloud_agent.storage._sql.hosts import release_host_slot
 from cloud_agent.storage._sql.jobs import fail_discontinuous_follow_ups, fail_unrunnable_follow_ups
 from cloud_agent.storage._sql.sandbox import release_restore
 from cloud_agent.storage._sql.sandbox_transitions import (
     REAP_ATTEMPT_GROUP_SQL,
-    REAP_ATTEMPT_MEMBERS_2_SQL,
-    REAP_ATTEMPT_MEMBERS_3_SQL,
     REAP_ATTEMPT_MEMBERS_SQL,
+    REAP_SETTLED_ATTEMPT_MEMBERS_SQL,
+    RELEASE_RESIDENCY_MEMBERS_SQL,
 )
 from cloud_agent.storage.repositories.attempt_commands._common import AttemptCommandsBase, logger
 from cloud_agent_shared.sandbox_restore import MAX_RESTORE_ATTEMPTS
@@ -40,8 +40,7 @@ class _LapsedTurn:
 
     #: The prompt was admitted and its turn never settled.
     admitted: bool
-    #: The CLI may have run, or a container may exist, with nobody to say so:
-    #: the chat's context is lost.
+    #: The CLI may have run, or a container may exist, with nobody to say so.
     indeterminate: bool
     #: The turn settled; only its job's final transition is missing.
     settled: bool
@@ -78,12 +77,8 @@ async def _lock_expired_attempt(conn: Any, attempt_id: int) -> Any | None:
               ON sandbox.id = member.sandbox_id
         ) ON member.thread_id = j.thread_id
         WHERE a.id = $1 AND a.status = 'running' AND a.lease_expires_at < clock_timestamp()
-        -- The conversation is locked here, with the attempt and the
-        -- job, rather than reached for later when this pass pauses a
-        -- goal: taken in one statement it is covered by SKIP LOCKED,
-        -- so a conversation somebody is already pausing is left for
-        -- the next pass instead of waiting on a row that is waiting
-        -- on this one.
+        -- All in one statement, so SKIP LOCKED leaves a conversation somebody is pausing
+        -- for the next pass instead of waiting on a row that waits on this one.
         FOR UPDATE OF a, j, t SKIP LOCKED
         """,
         attempt_id,
@@ -105,12 +100,8 @@ def _lapsed_turn(row: Any) -> _LapsedTurn:
 
 async def _end_lapsed_restore(conn: Any, row: Any, lapsed: _LapsedTurn) -> _LapsedTurn:
     """Give back the group the attempt was restoring, if it was restoring one."""
-    # An attempt that died while recreating a cold group from its
-    # checkpoint admitted nothing: admission waits for the recreated
-    # container. The group goes back to its checkpoint and the turn back
-    # to the queue, until the restore attempts run out. One that died
-    # before its host reserved the group never began the restore, and
-    # spends none of them.
+    # It admitted nothing: admission waits for the recreated container. The group goes back to
+    # its checkpoint and the turn to the queue, until the restore attempts run out.
     restored_state = await release_restore(conn, row["attempt_id"], "sandbox restore lease expired")
     if restored_state is None:
         return lapsed
@@ -125,17 +116,12 @@ async def _end_member_turn(
 ) -> tuple[_LapsedTurn, dict[str, Any] | None]:
     """Take the turn off its chat's membership, losing the context it left unknown.
 
-    Returns what the membership then says of the turn, and the residency whose
-    process the host still has to clean up, if there is one.
+    Returns what the membership then says of the turn, and the residency whose process the
+    host still has to clean up, if any.
     """
     if lapsed.indeterminate:
-        # The admission receipt identifies a definitely ambiguous
-        # prompt. Even before admission, an expired runner may
-        # have created a container without returning its identity
-        # to the control plane. The preview therefore fails all
-        # expired retained activations closed instead of guessing
-        # that a retry is safe; ordinary CLI/process replacement
-        # at a clean turn boundary remains supported.
+        # Even before admission, an expired runner may have created a container without
+        # reporting it, so every expired retained activation fails closed.
         lost_member = await conn.fetchrow(
             REAP_ATTEMPT_MEMBERS_SQL,
             row["job_id"],
@@ -144,23 +130,17 @@ async def _end_member_turn(
             row["sandbox_id"],
         )
         if lost_member is None:
-            # The locking read does not lock the membership: a writer that
-            # does not take the attempt can still release the activation
-            # between that read and this write. Nothing was marked lost,
-            # so nothing below treats the context as lost, and the turn
-            # ends as any expired turn does.
+            # A writer that does not take the attempt released the activation since the
+            # locking read: nothing was marked lost, so the turn ends as any expired one.
             return replace(lapsed, indeterminate=False), None
         return lapsed, await _lose_member_context(
             conn, row, residency_generation=int(lost_member["residency_generation"] or 0)
         )
     if lapsed.settled:
-        # The native context boundary is durable; only the final
-        # job transition was lost. Never replay this prompt and
-        # never relabel its usable context LOST. Close admission,
-        # preserve the settled idle deadline, and fail the job for
-        # explicit operator/user review.
+        # Only the final job transition was lost: never replay this prompt, nor relabel its
+        # usable context lost. The job fails for its owner to review.
         await conn.execute(
-            REAP_ATTEMPT_MEMBERS_3_SQL,
+            REAP_SETTLED_ATTEMPT_MEMBERS_SQL,
             row["job_id"],
             row["attempt_id"],
             row["sandbox_thread_id"],
@@ -176,9 +156,10 @@ async def _lose_member_context(
     await conn.execute(REAP_ATTEMPT_GROUP_SQL, row["sandbox_id"])
     if residency_generation > 0:
         released = await conn.fetchrow(
-            REAP_ATTEMPT_MEMBERS_2_SQL,
+            RELEASE_RESIDENCY_MEMBERS_SQL,
             row["sandbox_thread_id"],
             residency_generation,
+            None,
         )
         if released is not None:
             cleanup_residency = dict(released)
@@ -220,13 +201,6 @@ def _reap_outcome(row: Any, lapsed: _LapsedTurn) -> _Outcome | None:
     return None
 
 
-def _retry_outcome(spent: int, max_attempts: int) -> _Outcome:
-    """Queue the turn again while attempts remain."""
-    if spent >= max_attempts:
-        return _Outcome(FAILED, f"exhausted {max_attempts} attempts (lease expired)")
-    return _Outcome(QUEUED)
-
-
 async def _write_outcome(conn: Any, job_id: str, outcome: _Outcome) -> None:
     """Write the turn's new state; a turn that already moved on is not written."""
     if outcome.action in TERMINAL_STATES:
@@ -244,11 +218,8 @@ async def _write_outcome(conn: Any, job_id: str, outcome: _Outcome) -> None:
             outcome.detail,
         )
     elif outcome.action == QUEUED:
-        # The next attempt answers for itself. A report the
-        # abandoned attempt left behind is not evidence about the
-        # retry: inheriting a `complete` from a turn that never
-        # finished would complete the goal on the strength of a
-        # claim whose work was thrown away.
+        # The next attempt answers for itself: an abandoned attempt's report is no evidence
+        # about the retry.
         await conn.execute(
             "UPDATE agent_jobs SET state = 'queued', "
             "goal_report_parse = NULL, goal_report_outcome = NULL, "
@@ -311,65 +282,46 @@ class ReaperMixin(AttemptCommandsBase, AttemptCommands):
             "UPDATE agent_attempts SET status = 'superseded', finished_at = NOW() WHERE id = $1",
             attempt_id,
         )
-        # The attempt's row is locked above, as every writer of its events
-        # locks it first: the batch insert (``_sql/events.py``) relies on that.
-        await insert_event(
+        # The batch insert (``_sql/events.py``) relies on the attempt's row being locked.
+        superseded = {"attempt_no": row["attempt_no"], "reason": "lease_expired"}
+        await insert_events(
             conn,
             job_id=job_id,
             attempt_id=attempt_id,
-            event_type=EVENT_ATTEMPT_SUPERSEDED,
-            payload={"attempt_no": row["attempt_no"], "reason": "lease_expired"},
+            events=[(EVENT_ATTEMPT_SUPERSEDED, superseded, None)],
         )
         lapsed = await _end_lapsed_restore(conn, row, _lapsed_turn(row))
         lapsed, cleanup_residency = await _end_member_turn(conn, row, lapsed)
         outcome = _reap_outcome(row, lapsed)
         if outcome is None:
-            outcome = _retry_outcome(await self._attempts_spent(conn, job_id), max_attempts)
+            # Only attempts that ran spend the budget: one the platform aborted before the agent
+            # started is free.
+            spent = await conn.fetchval(
+                "SELECT count(*) FROM agent_attempts WHERE job_id = $1 AND status <> $2",
+                job_id,
+                ATTEMPT_ABORTED,
+            )
+            outcome = (
+                _Outcome(QUEUED)
+                if spent < max_attempts
+                else _Outcome(FAILED, f"exhausted {max_attempts} attempts (lease expired)")
+            )
         await _write_outcome(conn, job_id, outcome)
         if outcome.action in TERMINAL_STATES:
-            # Every terminal reaper outcome is a turn that did not end
-            # workably from the goal's point of view. The ordinary
-            # finish path arms the goal's next step in
-            # ``arm_finish_wakeup``; a reaped turn never reaches it,
-            # so it is decided here — and the only safe decision is
-            # to stop and wait for the owner.
+            # A reaped turn never reaches ``arm_finish_wakeup``, so its goal stops here.
             await goal_after_terminal(
                 conn, job_id=job_id, thread_id=row["thread_id"], state=outcome.action
             )
             if not lapsed.indeterminate:
-                # A terminal reaper outcome is semantically the same turn
-                # boundary as ``transition``. Keep the linear chat moving
-                # when the context is usable; ending an indeterminate turn
-                # has already failed every unrunnable descendant instead.
+                # Ending an indeterminate turn has already failed every unrunnable descendant.
                 await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
-        # The slot last, after the membership and the group: claiming or
-        # finishing a sibling on this host takes the group before the host
-        # row. The SELECT took this row ``FOR UPDATE`` while it was still
-        # ``running``, so this runs once per attempt however many reaper
-        # passes overlap — which is what makes the slot release safe here
-        # without a second predicate.
+        # The slot last: claiming or finishing a sibling takes the group before the host row.
         await release_host_slot(conn, row["host_id"])
-        action_result: dict[str, Any] = {
+        action: dict[str, Any] = {
             "job_id": job_id,
             "attempt_id": attempt_id,
             "action": outcome.action,
         }
         if cleanup_residency is not None:
-            action_result["cleanup_residency"] = cleanup_residency
-        return action_result
-
-    @staticmethod
-    async def _attempts_spent(conn: Any, job_id: str) -> int:
-        """Count attempts that actually got their turn.
-
-        The retry budget used to be read off ``attempt_no``, which numbers
-        every claim including ones the platform abandoned before the agent
-        started. Counting instead means an aborted claim is free: numbers still
-        advance (they are referenced by events, and gaps are informative), but
-        only attempts that ran spend the budget.
-        """
-        return await conn.fetchval(
-            "SELECT count(*) FROM agent_attempts WHERE job_id = $1 AND status <> $2",
-            job_id,
-            ATTEMPT_ABORTED,
-        )
+            action["cleanup_residency"] = cleanup_residency
+        return action

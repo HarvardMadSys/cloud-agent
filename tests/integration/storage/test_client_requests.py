@@ -1,9 +1,4 @@
-"""A resent submission is the same submission; an administrator is a person.
-
-Both halves: the key an owner sends with a create or a message returns what
-that key already made, refuses the key under different content, and survives
-two sends racing; and the audit trail carries who acted, not only from where.
-"""
+"""A resent submission is the same submission; an administrator is a person."""
 
 from __future__ import annotations
 

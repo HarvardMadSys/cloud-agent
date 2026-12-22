@@ -96,11 +96,7 @@ async def test_receipt_survives_failed_observation_and_retry_never_creates_twice
 async def test_retiring_a_server_whose_experiment_was_never_observed_deletes_it(
     host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    """The provider answered the create, then the observation after it failed.
-
-    Only the acquisition knows the experiment. Releasing the server deletes
-    that experiment rather than recording that none was ever created.
-    """
+    """The provider answered the create, then the observation after it failed."""
     from cloud_agent.ports.external.compute_provider import ProviderError
 
     r = await rig(host_pool_store, hosts, monkeypatch)
@@ -141,12 +137,7 @@ async def test_retiring_a_server_whose_experiment_was_never_observed_deletes_it(
 async def test_a_pool_member_is_not_replaced_while_its_renewal_may_be_granted(
     host_pool_db, host_pool_store
 ):
-    """Each worker pass schedules renewals, then runs the autoscaler.
-
-    The pass that first renews a member's lease must still count it toward
-    the minimum. Replacing it then would leave the pool an experiment larger
-    once the extension is granted.
-    """
+    """Each worker pass schedules renewals, then runs the autoscaler."""
     repo = host_pool_store.compute_resources
     policy = RenewalPolicy(enabled=True, reason="Keep the pool")
     async with host_pool_db.acquire() as conn:

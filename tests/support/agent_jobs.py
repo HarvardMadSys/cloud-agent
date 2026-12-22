@@ -180,8 +180,6 @@ async def reserve_retained_chat(
         lease_generation=claim["lease_generation"],
         host="runner-a",
         sandbox_id=sandbox["sandbox_id"],
-        runtime_id="claude-code",
-        runtime_version=sandbox["runtime_version"],
         ttl_seconds=1800,
     )
     assert residency is not None
@@ -255,8 +253,6 @@ async def reserve_shared_chat(
         lease_generation=claim["lease_generation"],
         host="shared-runner",
         sandbox_id=sandbox["sandbox_id"],
-        runtime_id="claude-code",
-        runtime_version=sandbox["runtime_version"],
         ttl_seconds=1800,
     )
     assert residency is not None

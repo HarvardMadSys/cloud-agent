@@ -1,38 +1,13 @@
 """One acceptance chain: real auth, real HTTP, real Postgres, real Admin reads.
 
-The tests beside this one each prove a piece. ``test_measurement_chain_db``
-runs the delivery runtime into a real table but supplies the job and attempt
-rows from a fake and roots every record by hand. ``test_agent_job_store``
-builds real jobs, attempts and sandboxes but never serves a request.
-``test_operation_measurement_routes`` drives the real owner routes but over an
-in-memory storage double and an ASGI transport, so nothing it stores is
-validated or written by the real repository. This module joins the three: a
-real uvicorn listener, the real identity path (a minted session cookie and the
-real owner guard), real jobs/attempts/sandboxes created through the real
-repositories, the real collector, the real delivery runtime, the real
-measurement ingest, the real bounded writer and the real Admin API -- all over
-one test database.
+The tests beside this one each prove a piece; this module joins them over one
+test database: a real uvicorn listener, a minted session cookie, jobs, attempts
+and sandboxes made through the repositories, the real collector, delivery
+runtime, ingest, bounded writer and Admin API.
 
-What that buys, stated as the properties under test:
-
-* a startup record is stored while the model is still running, because it is
-  frozen and delivered at the prompt handoff rather than at the turn's exit;
-* a startup that failed before dispatch is still delivered, and the exit's
-  wait for it is bounded by the configured drain rather than by the
-  destination;
-* a terminal attach is persisted while its SSE body is still open, which is
-  what makes an hour-long stream one short sample instead of a late one;
-* file and terminal failures are filed by the classification rules -- an
-  ambiguous file kind is refused and counted, not stored under a made-up
-  operation, while a terminal failure after selection is stored as failed;
-* database congestion costs samples and never the response, and the writer's
-  pending/in-flight/drop counts are the ones an operator reads;
-* profiling off is no tasks, no deliveries, no writes, and no new fields.
-
-Nothing here re-implements a producer: the sandbox manager stand-in answers the real
-fragment protocol (:mod:`cloud_agent_host.operation_call`), the writer is
-the application's own, and every row is read back through SQL and through the
-Admin routes a reader uses.
+Only the workspace's content is simulated: the sandbox manager stand-in answers
+the real fragment protocol (:mod:`cloud_agent_host.operation_call`). Every row
+is read back through SQL and through the Admin routes a reader uses.
 """
 
 from __future__ import annotations
@@ -45,13 +20,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-import asyncpg
 import httpx
 import pytest
 import pytest_asyncio
-from tests.support.db import db_config, reset_agent_tables
+from tests.support.db import db as db, db_config
 from tests.support.local_accounts import LOCAL_SECRET, PASSWORD, make_account
-from tests.support.migrations import apply_migrations
 from tests.support.process_state import (
     forget_measured_interactions,
     forget_measurement_deliveries,
@@ -96,8 +69,6 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-#: Every request in this module is made by one real owner and read by one real
-#: administrator, both authenticated the way the deployment authenticates them.
 #: The owner: a real account, signed in through the real sign-in route.
 USER_ID = "01JACCEPTANCE0000000000000"
 OWNER_EMAIL = "owner@acceptance.example"
@@ -110,18 +81,13 @@ MODEL = "glm-5.1"
 SANDBOX_ID = "asbx_acceptance"
 TERMINAL_ID = "term_acceptance"
 RUN_ID = "acceptance-run-1"
-#: The operations this acceptance experiment selects: one startup and the two
-#: owner surfaces whose failures have classification rules of their own.
+#: One startup and the two owner surfaces whose failures have rules of their own.
 OPERATIONS = frozenset({"attempt.startup", "files.list", "files.open", "terminal.open"})
 STARTUP_SINK_NAME = "records.jsonl"
-#: Generous, because no test here exists to watch a lease lapse; the reaper the
-#: real application starts must not be able to take the attempt away mid-test.
+#: Long, so the reaper the application starts cannot take the attempt mid-test.
 LEASE_TTL_S = 600.0
-#: Frozen for the life of the process: the manifest is the experiment's
-#: identity, and a descriptor re-derived per call would state a different one.
-#: A day ahead, because it is fixed at import: a serial run of the whole
-#: database tier reaches this module long after, and a run that expired before
-#: its test began selects nothing.
+#: Frozen, because the descriptor is the experiment's identity. A day ahead,
+#: because a serial run of the database tier reaches this module long after import.
 RUN_EXPIRES_AT = (datetime.now(UTC) + timedelta(days=1)).replace(microsecond=0)
 
 _SHARED_HOST_CAPABILITIES = [
@@ -133,12 +99,6 @@ _SHARED_HOST_CAPABILITIES = [
 def _dsn(config: Mapping[str, object]) -> str:
     """The asyncpg DSN the application's own pool is built from."""
     return "postgresql://{user}:{password}@{host}:{port}/{database}".format(**config)
-
-
-async def _reset(pool: Any) -> None:
-    """Empty every ``agent_*`` table, before and after each test."""
-    async with pool.acquire() as conn:
-        await reset_agent_tables(conn)
 
 
 async def _signed_in_owner(store: Storage, base_url: str) -> dict[str, str]:
@@ -167,16 +127,12 @@ class _UnusedClient:
 class _SandboxManager:
     """A sandbox manager that answers the fragment protocol as the real one does.
 
-    It reuses the sandbox manager's own :func:`operation_call.open_call` and
-    :class:`operation_call.SandboxManagerCall`, so the route under test validates a real
-    selection and records a real answer. What is stated here rather than
-    performed is the workspace's own content: this process has no container, so
-    the read's ``kind`` is the one line a test supplies.
+    It uses :class:`operation_call.SandboxManagerCall`, so a real selection is
+    validated and a real answer recorded. Only the read's ``kind`` is supplied.
     """
 
     def __init__(self) -> None:
-        #: When set, the next sandbox manager call raises it, exactly as a sandbox manager that
-        #: could not reach the workspace does.
+        #: When set, the next call raises it, as an unreachable workspace does.
         self.fail: SandboxManagerError | None = None
         self.calls: list[dict[str, Any]] = []
         self.registered: list[dict[str, Any]] = []
@@ -272,12 +228,7 @@ class _SandboxManager:
         after: int,
         profiling: dict[str, Any] | None = None,
     ) -> Any:
-        """Answer a stream in headers, the way the sandbox manager's SSE route does.
-
-        The body is the terminal's own bytes and is deliberately not consumed
-        by the caller: the route must have persisted the attach before a single
-        frame travels, which is the ordering the acceptance test asserts.
-        """
+        """Answer a stream in headers, as the SSE route does; the caller never reads the body."""
         self.calls.append({"op": "stream_terminal", "workspace_id": workspace_id})
         call = self._open(profiling, "terminal.open")
         self._check()
@@ -373,14 +324,7 @@ def _shared_claim_attestation() -> dict[str, object]:
 
 
 async def _arrange_chain(store: Storage) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
-    """Create one real host, job, attempt and retained sandbox.
-
-    This is the production sequence the store tests already exercise: enrol a
-    host, heartbeat it online, create the job, claim it under the shared
-    attestation, reserve the retained group, and let the turn report its
-    workspace ready -- which is the durable barrier the terminal routes fence
-    on.
-    """
+    """Create one real host, job, attempt and retained sandbox whose workspace is ready."""
     await store.host_pool.register_host(
         host=HOST,
         credential_hash=CREDENTIAL_HASH,
@@ -459,22 +403,11 @@ def _base_url(server: Any) -> str:
 
 @asynccontextmanager
 async def _running_chain(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Any, *, profiling: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any, pool: Any, *, profiling: bool
 ) -> AsyncIterator[_Chain]:
     """Build the whole chain, with the switch on or off, and tear it down."""
-    config = db_config()
-    try:
-        pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
-    except Exception as exc:  # pragma: no cover - depends on the environment
-        pytest.skip(f"PostgreSQL not available: {exc}")
-        return  # unreachable
-    apply_migrations(config)
-    await _reset(pool)
-
-    # The application builds its own pool from this variable during the
-    # lifespan, and its schema is Alembic's, so the address has to name the
-    # same test database this module arranged its rows in.
-    monkeypatch.setenv("AGENT_DATABASE_URL", _dsn(config))
+    # The application builds its own pool from this variable.
+    monkeypatch.setenv("AGENT_DATABASE_URL", _dsn(db_config()))
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "acceptance-control-secret-of-32-bytes")
     monkeypatch.setenv("ADMIN_TOKEN", "acceptance-admin-token")
     monkeypatch.setenv(ENV_LOCAL_SESSION_SECRET, LOCAL_SECRET)
@@ -498,9 +431,6 @@ async def _running_chain(
                     "operations": sorted(OPERATIONS),
                     "expires_at": RUN_EXPIRES_AT.isoformat(),
                     "max_operations": 64,
-                    # Scoped to the retained sandbox this test really created,
-                    # so every selection below is proved against a fact the
-                    # route read out of Postgres rather than a wildcard.
                     "target": {"sandbox_id": SANDBOX_ID},
                 }
             ),
@@ -510,16 +440,12 @@ async def _running_chain(
         monkeypatch.delenv(ENV_PROFILING_RUN, raising=False)
     forget_profiling()
     forget_measured_interactions()
-    # This process remembers which measurements it delivered, and which
-    # interactions it minted; a test must not inherit the previous one's.
     forget_measurement_deliveries()
 
     sandbox_manager = _SandboxManager()
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
     app = create_app()
-    # Only the app credentials are replaced. Storage and the account directory
-    # are deliberately not overridden: every route below reads and writes the
-    # real repositories over the application's own pool.
+    # Storage and the account directory are deliberately not overridden.
     app.dependency_overrides[get_agent_app_credentials] = lambda: None
     server, task, base_url = await _serve(app)
     store = Storage(pool)
@@ -542,24 +468,22 @@ async def _running_chain(
         server.should_exit = True
         await asyncio.wait_for(task, timeout=10)
         measurement_writer.reset_writer(None)
-        await _reset(pool)
-        await pool.close()
         forget_profiling()
         forget_measured_interactions()
         forget_measurement_deliveries()
 
 
 @pytest_asyncio.fixture
-async def chain(monkeypatch, tmp_path) -> AsyncIterator[_Chain]:
+async def chain(monkeypatch, tmp_path, db) -> AsyncIterator[_Chain]:
     """The whole chain with profiling on, as a deployment runs it."""
-    async with _running_chain(monkeypatch, tmp_path, profiling=True) as live:
+    async with _running_chain(monkeypatch, tmp_path, db, profiling=True) as live:
         yield live
 
 
 @pytest_asyncio.fixture
-async def chain_off(monkeypatch, tmp_path) -> AsyncIterator[_Chain]:
+async def chain_off(monkeypatch, tmp_path, db) -> AsyncIterator[_Chain]:
     """The same chain with the switch off, which must change nothing visible."""
-    async with _running_chain(monkeypatch, tmp_path, profiling=False) as live:
+    async with _running_chain(monkeypatch, tmp_path, db, profiling=False) as live:
         yield live
 
 
@@ -681,9 +605,7 @@ class _HangingStream:
     """A turn whose frames have been asked for and not yet produced."""
 
     def __init__(self) -> None:
-        #: Set when the reader thread is inside ``frames()`` and blocked, which
-        #: is the proof that the startup was frozen and delivered before the
-        #: model produced anything.
+        #: Set when the reader is blocked inside ``frames()``: the model has produced nothing.
         self.frames_entered = threading.Event()
         self.release = threading.Event()
 
@@ -705,19 +627,8 @@ class _IdleHeart:
     cancel_requested = False
 
 
-# ---------------------------------------------------------------------------
-# 1. The startup record is stored while the model is still running
-# ---------------------------------------------------------------------------
-
-
 async def test_the_startup_record_is_stored_while_the_turn_is_still_running(chain: _Chain):
-    """The handoff freezes and sends the sample; the turn may run for an hour.
-
-    This is the property the whole switch exists for, and it can only be
-    observed on a real chain: the record has to cross the real delivery
-    runtime, the real HTTP ingest and the real repository while the model is
-    demonstrably still working.
-    """
+    """The handoff freezes and sends the sample; the turn may run for an hour."""
     measurement = _selected_startup(chain)
     operation_profiling.mark(measurement, "prompt_dispatch")
     turn_started = threading.Event()
@@ -744,8 +655,6 @@ async def test_the_startup_record_is_stored_while_the_turn_is_still_running(chai
             ),
         )
 
-    # Nothing has been stored yet: the row asserted below exists because the
-    # handoff delivered it, not because an earlier request left one behind.
     assert await _measurement_count(chain.pool) == 0
     turn = threading.Thread(target=_run_turn, daemon=True, name="acceptance-turn")
     turn.start()
@@ -756,10 +665,7 @@ async def test_the_startup_record_is_stored_while_the_turn_is_still_running(chai
         )
         row = await _await_row(chain.pool, measurement.measurement_id)
 
-        # The ordering under test: the row is already there while the turn
-        # thread is alive, the reader is blocked inside the model's frames, and
-        # nothing has been released. No sleep decided this -- the frame request
-        # is what the sample had to overtake.
+        # The row is there while the reader is blocked inside the model's frames.
         assert turn.is_alive(), "the turn was still running when its startup was stored"
         assert not stream.release.is_set()
         assert row["outcome"] == "dispatched"
@@ -772,8 +678,6 @@ async def test_the_startup_record_is_stored_while_the_turn_is_still_running(chai
         assert row["attempt_id"] == chain.attempt_id
         assert row["coverage_scope"] == "host_startup"
         assert row["producer"] == "runner"
-        # The startup's own end boundary is the handoff, so the record names it
-        # rather than ending wherever the model stopped.
         record = row["record"] if isinstance(row["record"], dict) else json.loads(row["record"])
         assert "prompt_dispatch" in [mark["name"] for mark in record["milestones"]]
     finally:
@@ -781,20 +685,12 @@ async def test_the_startup_record_is_stored_while_the_turn_is_still_running(chai
         await asyncio.to_thread(turn.join, timeout=5)
 
 
-# ---------------------------------------------------------------------------
-# 2. A failed startup is still delivered, and the exit wait is bounded
-# ---------------------------------------------------------------------------
-
-
 async def test_a_failed_startup_is_delivered_within_the_bounded_exit_wait(chain: _Chain):
     """A startup that never dispatched is a sample, and waiting for it is bounded.
 
-    The record is frozen as failed and handed to the delivery runtime with the
-    same call and the same bound ``run_turn``'s exit sweep uses. The
-    destination is deliberately stalled -- the measurements table is locked --
-    so the drain bound is observable: the enqueue returns at the bound with the
-    send still in flight, and the record still lands once the destination can
-    answer.
+    It is delivered with the call and the bound ``run_turn``'s exit sweep uses,
+    while the measurements table is locked: the enqueue returns at the bound
+    with the send still in flight, and the record lands once the lock is gone.
     """
     measurement = _frozen_startup(chain, outcome="failed", failure_stage="sandbox_start")
 
@@ -813,9 +709,6 @@ async def test_a_failed_startup_is_delivered_within_the_bounded_exit_wait(chain:
         )
         waited = asyncio.get_running_loop().time() - started
 
-        # The bounded wait is the configured drain, not the destination's
-        # answer: it returned while the send was still blocked, and the counter
-        # says the send outlived it.
         assert waited >= DELIVERY_DRAIN_S * 0.8, "the drain must actually have been waited"
         assert waited <= DELIVERY_DRAIN_S + 1.0, "the exit wait outlived its bound"
         assert measurement_sender._DELIVERY_DRAIN_TIMEOUTS == 1
@@ -827,25 +720,16 @@ async def test_a_failed_startup_is_delivered_within_the_bounded_exit_wait(chain:
     assert row["outcome"] == "failed"
     assert row["operation"] == "attempt.startup"
     assert row["attempt_id"] == chain.attempt_id
-    # The stage the startup failed at travels inside the frozen record; the
-    # table's summary columns carry the outcome, not the boundary.
     record = row["record"] if isinstance(row["record"], dict) else json.loads(row["record"])
     assert record["failure_stage"] == "sandbox_start"
-
-
-# ---------------------------------------------------------------------------
-# 3. Failures are filed by the classification rules
-# ---------------------------------------------------------------------------
 
 
 async def test_failed_file_and_terminal_requests_follow_the_classification_rules(chain: _Chain):
     """Two failures, two rules, and neither is a made-up operation.
 
-    A non-root read that fails before the sandbox manager reported a ``kind`` could be a
-    listing or an open, so filing it under either would corrupt that
-    operation's failure rate. It is refused and counted instead. A terminal
-    request that fails *after* its operation was selected is a real failed
-    sample and is stored as one.
+    A non-root read that fails before the ``kind`` is known could be a listing
+    or an open, so it is refused and counted. A terminal request that fails
+    *after* its operation was selected is stored as a failed sample.
     """
     writer = measurement_writer.writer()
     async with httpx.AsyncClient(base_url=chain.base_url, cookies=chain.session_cookie()) as client:
@@ -856,11 +740,7 @@ async def test_failed_file_and_terminal_requests_follow_the_classification_rules
         )
 
         assert ambiguous.status_code == 503
-        # The refused request is not reported to the client either: a response
-        # block would claim a sample under a name the run never asked for.
         assert "profiling" not in ambiguous.json()
-        # Nothing was stored for the ambiguous read: no files.open row, and in
-        # fact no row at all, because that was the only request so far.
         assert await _measurement_count(chain.pool) == 0
         assert writer.counts.rejected == 1
         assert writer.counts.reasons.get("ambiguous_file_kind") == 1
@@ -871,8 +751,6 @@ async def test_failed_file_and_terminal_requests_follow_the_classification_rules
 
         assert failed_terminal.status_code == 503
 
-    # A terminal failure happens after the operation is known, so it is a
-    # sample: stored, named, and reported as failed rather than dropped.
     await _await_stored(chain.pool, "SELECT COUNT(*) FROM agent_operation_measurements", expected=1)
     rows = await _measurement_rows(chain.pool)
     assert len(rows) == 1
@@ -883,22 +761,14 @@ async def test_failed_file_and_terminal_requests_follow_the_classification_rules
     assert writer.counts.stored == 1
 
 
-# ---------------------------------------------------------------------------
-# 4. Congestion costs samples, never the response
-# ---------------------------------------------------------------------------
-
-
 async def test_congestion_keeps_answering_and_the_queue_counts_are_correct(chain: _Chain):
     """A locked table must not become a locked control plane.
 
-    The measurements table is held in ``ACCESS EXCLUSIVE`` mode while real
-    requests are served. Each response still arrives promptly; the bounded
-    writer reports exactly one in-flight write, a full queue and the drops that
-    follow from it; and once the lock is released the accepted records land.
+    Each response still arrives promptly; the bounded writer reports one
+    in-flight write, a full queue and the drops that follow from it; and once
+    the lock is released the accepted records land.
     """
-    # Two records may wait while one is being written: the bound is on
-    # ``pending + in_flight``, which is what makes the third and later offers
-    # drops rather than an unbounded queue.
+    # The bound is on ``pending + in_flight``: two wait while one is written.
     max_count = 3
     writer = measurement_writer.MeasurementWriter(
         max_count=max_count, max_concurrent=1, timeout_s=15.0
@@ -920,9 +790,7 @@ async def test_congestion_keeps_answering_and_the_queue_counts_are_correct(chain
                 assert response.status_code == 200
                 assert response.json()["kind"] == "directory"
                 if index == 0:
-                    # The first record has to be off the queue and blocked in
-                    # the database before the rest are offered, or which of
-                    # them is dropped would be a race rather than a bound.
+                    # The first record must block in the database before the rest are offered.
                     await _await_writer(writer, lambda item: item.in_flight == 1)
 
             assert slowest < 1.0, "a locked diagnostics table slowed the business response"
@@ -941,7 +809,6 @@ async def test_congestion_keeps_answering_and_the_queue_counts_are_correct(chain
             assert body["counts"]["dropped_timeout"] == 0
             assert body["counts"]["failed"] == 0
             assert body["counts"]["reasons"].get("queue_count") == 2
-            # The bounds the deployment configured are the bounds in force.
             assert body["pending"] <= max_count
             assert body["in_flight"] <= 1
     finally:
@@ -953,24 +820,11 @@ async def test_congestion_keeps_answering_and_the_queue_counts_are_correct(chain
     assert writer.in_flight == 0
     assert writer.counts.dropped_full == 2
     assert await _measurement_count(chain.pool) == 3
-    # This test installed its own writer, so it also stops it: a worker left
-    # waiting on a queue nobody owns would outlive the loop that made it.
     await writer.shutdown(timeout_s=2)
 
 
-# ---------------------------------------------------------------------------
-# 5. Off means off, down to the counters and the table
-# ---------------------------------------------------------------------------
-
-
 async def test_profiling_off_collects_nothing_and_writes_nothing(chain_off: _Chain):
-    """The switch is the promise: no selection, no task, no delivery, no row.
-
-    The same requests the other tests drive are served here, byte-for-byte the
-    shape a deployment without the switch serves, and every observable piece of
-    the pipeline stays empty -- including the process singleton's counters and
-    the delivery runtime's state.
-    """
+    """The switch is the promise: no selection, no task, no delivery, no row."""
     chain = chain_off
     assert (
         operation_profiling.start_operation(
@@ -1002,8 +856,6 @@ async def test_profiling_off_collects_nothing_and_writes_nothing(chain_off: _Cha
     for response in (listing, opened, terminals, created):
         assert response.status_code == 200
         assert "profiling" not in response.json()
-    # The streaming route is the one that answers in headers, so it is the one
-    # where an accidental profiling header would show up with the switch off.
     assert "x-agent-profiling-measurement-id" not in streamed.headers
 
     assert writer.counts.as_dict() == {
@@ -1028,24 +880,12 @@ async def test_profiling_off_collects_nothing_and_writes_nothing(chain_off: _Cha
     assert not chain.sink.exists(), "off must not open a sink"
 
 
-# ---------------------------------------------------------------------------
-# 6. A terminal attach is stored while its SSE stream is open, and the Admin
-#    reads back what the chain stored
-# ---------------------------------------------------------------------------
-
-
 async def test_the_admin_reads_back_the_startup_and_the_whole_interaction(chain: _Chain):
     """The two precise selectors answer with their own rows, and not each other's.
 
     ``attempt_id`` names one execution's startup; ``interaction_id`` names
-    every request of one terminal open. Reading them back through the real
-    Admin routes is what proves the chain stored rows a reader can actually
-    join, rather than rows that merely exist.
-
-    The terminal open's attach also proves persistence before bytes: an SSE
-    body may stay open for an hour, and the measurement is the attach
-    handshake, not the stream's lifetime, so its row has to exist while the
-    response body is still unread -- asserted on the live response object.
+    every request of one terminal open. The attach's row exists while the SSE
+    body is still unread: the measurement is the handshake, not the stream.
     """
     measurement = _frozen_startup(chain)
     await asyncio.to_thread(
@@ -1077,9 +917,6 @@ async def test_the_admin_reads_back_the_startup_and_the_whole_interaction(chain:
             assert response.status_code == 200
             assert response.headers["x-agent-profiling-interaction-id"] == interaction_id
             attach_id = response.headers["x-agent-profiling-measurement-id"]
-            # The body is the terminal's own bytes and has not been read: the
-            # route answered in headers precisely so this can be asserted while
-            # the stream lives.
             assert response.is_stream_consumed is False
             assert response.is_closed is False
 
@@ -1098,12 +935,9 @@ async def test_the_admin_reads_back_the_startup_and_the_whole_interaction(chain:
     assert attach["sandbox_id"] == SANDBOX_ID
     assert attach["outcome"] == "completed"
     assert attach["coverage_scope"] == "server_request"
-    # A terminal request is not an attempt's startup, and the row says so.
     assert attach["attempt_id"] is None
 
-    # The writes happen off the request path, so the read-back waits for the
-    # three rows this interaction produced rather than assuming they are there
-    # the moment the last response returned.
+    # The writes happen off the request path.
     await _await_stored(
         chain.pool,
         "SELECT COUNT(*) FROM agent_operation_measurements WHERE interaction_id = $1",
@@ -1140,8 +974,6 @@ async def test_the_admin_reads_back_the_startup_and_the_whole_interaction(chain:
     assert kinds == ["terminal.create", "terminal.list", "terminal.stream_attach"]
     assert {item["interaction_id"] for item in interaction_page["measurements"]} == {interaction_id}
     assert {item["operation"] for item in interaction_page["measurements"]} == {"terminal.open"}
-    # A terminal open has no attempt, and the attempt selector did not answer
-    # with the terminal requests either: the two keys are not spellings of one.
     assert all(item["attempt_id"] is None for item in interaction_page["measurements"])
     assert measurement.measurement_id not in {
         item["measurement_id"] for item in interaction_page["measurements"]

@@ -28,13 +28,8 @@ if TYPE_CHECKING:
 class GoalRepository(Protocol):
     """Read and write one conversation's goal, fenced by its revision."""
 
-    async def get_goal(self, *, thread_id: str, conn: Any | None = None) -> dict[str, Any] | None:
-        """The conversation's goal row, or ``None`` when it has none.
-
-        ``conn`` runs the read inside a transaction the caller already owns,
-        which is what lets a decision re-read the goal under the same lock it
-        writes under.
-        """
+    async def get_goal(self, *, thread_id: str) -> dict[str, Any] | None:
+        """The conversation's goal row, or ``None`` when it has none."""
         ...
 
     async def lock_goal_state(self, *, thread_id: str, conn: Any) -> dict[str, Any] | None:
@@ -84,7 +79,6 @@ class GoalRepository(Protocol):
         thread_id: str,
         revision: int,
         reason: GoalPauseReason,
-        detail: str | None = None,
     ) -> dict[str, Any] | None:
         """``active`` → ``paused``, cancelling queued automatic rounds with it.
 

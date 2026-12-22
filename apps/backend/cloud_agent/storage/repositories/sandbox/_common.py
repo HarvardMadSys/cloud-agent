@@ -10,11 +10,9 @@ from cloud_agent.logging_utils import get_logger
 if TYPE_CHECKING:
     import asyncpg
 
-#: The logger the single module had, so records keep their logger name.
 logger = get_logger(__package__)
 
-#: Work a stop or deletion must wait for: a member turn or Fork, or a running
-#: job. ``$1`` is the sandbox.
+#: Work of sandbox ``$1`` that a stop or deletion must wait for.
 _GROUP_WORK_PENDING_SQL = """
 SELECT EXISTS (
     SELECT 1 FROM agent_thread_sandbox_memberships m

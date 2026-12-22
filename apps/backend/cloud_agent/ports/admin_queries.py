@@ -240,10 +240,6 @@ class AdminSandboxQueries(Protocol):
         """The snapshot-and-changes reader behind the console's sandbox list."""
         ...
 
-    async def list_running(self, *, cursor: SandboxCursor | None, limit: int) -> AdminSandboxList:
-        """A page of the groups that are running now."""
-        ...
-
     async def list_sandboxes(
         self,
         *,

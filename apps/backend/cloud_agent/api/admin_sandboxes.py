@@ -281,13 +281,9 @@ async def list_admin_sandboxes(
         parsed = decode_cursor(cursor, SandboxCursor, sandbox_cursor_scope(state, include_archived))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
-    if include_archived:
-        return await queries.list_sandboxes(
-            cursor=parsed, limit=limit, state=state, include_archived=True
-        )
-    if state == "running":
-        return await queries.list_running(cursor=parsed, limit=limit)
-    return await queries.list_sandboxes(cursor=parsed, limit=limit, state=state)
+    return await queries.list_sandboxes(
+        cursor=parsed, limit=limit, state=state, include_archived=include_archived
+    )
 
 
 @router.get("/{sandbox_id}/trajectory", response_model=AdminSandboxTrajectoryPage)

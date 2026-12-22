@@ -1,10 +1,4 @@
-"""State and steps the compute aggregates share.
-
-The pool, the row decoding, and the private steps more than one aggregate
-takes inside its own transaction: fencing a worker lease, recording an
-operation intent, reading an allocation, and settling an autoscaling
-reservation.
-"""
+"""State and steps the compute aggregates share."""
 
 from __future__ import annotations
 
@@ -15,6 +9,7 @@ from uuid import uuid4
 from cloud_agent.domain.sandbox_group import DeletionState
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql import environment_runs
+from cloud_agent.storage._sql.compute_observation import TERMINAL_STATES
 from cloud_agent.storage._sql.hosts import lock_hosts_for_revocation, revoke_host_credentials
 from cloud_agent.storage._sql.rows import load_json
 
@@ -33,7 +28,7 @@ _JSON_FIELDS = {
     "profile_snapshot",
     "last_decision",
 }
-_JSON_ARRAY_FIELDS = {"slot_status"}
+_JSON_ARRAY_FIELDS = {"slot_status", "inventory_verified_nodes"}
 
 
 def _row(row: Any) -> dict[str, Any]:
@@ -44,8 +39,6 @@ def _row(row: Any) -> dict[str, Any]:
         result[field] = load_json(result[field]) or {}
     for field in _JSON_ARRAY_FIELDS & result.keys():
         result[field] = load_json(result[field]) or []
-    if "inventory_verified_nodes" in result:
-        result["inventory_verified_nodes"] = load_json(result["inventory_verified_nodes"]) or []
     return result
 
 
@@ -55,6 +48,21 @@ def _optional_row(row: Any) -> dict[str, Any] | None:
 
 def _json(value: Any) -> str:
     return json.dumps(value, separators=(",", ":"), default=str)
+
+
+async def _allocation_hosts(conn: Any, allocation_id: str) -> list[str]:
+    rows = await conn.fetch(
+        """SELECT h.host FROM agent_compute_nodes n
+           JOIN agent_runner_hosts h ON h.compute_node_id=n.id
+           WHERE n.allocation_id=$1 ORDER BY h.host""",
+        allocation_id,
+    )
+    return [row["host"] for row in rows]
+
+
+async def _lock_dispatch(conn: Any) -> None:
+    """Hold off the dispatcher, which claims operations under this lock."""
+    await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended('compute-dispatch',0))")
 
 
 class ComputeRepositoryBase:
@@ -109,10 +117,10 @@ class ComputeRepositoryBase:
             profile_id,
         ):
             raise StorageConflict(ConflictCode.DEPLOYMENT_PROFILE_RESERVED)
-        if profile.get("id") and await conn.fetchval(
+        if profile_id and await conn.fetchval(
             """SELECT 1 FROM agent_compute_allocations
             WHERE deployment_profile->>'id'=$1 AND observed_state NOT IN ('terminated','absent') LIMIT 1""",
-            profile["id"],
+            profile_id,
         ):
             raise StorageConflict(ConflictCode.DEPLOYMENT_PROFILE_IN_USE)
         await self._require_stored_profile(conn, profile)
@@ -120,10 +128,7 @@ class ComputeRepositoryBase:
     async def _require_stored_profile(self, conn: Any, profile: dict[str, Any]) -> None:
         """Refuse a snapshot of a stored setup whose row is gone.
 
-        A stored setup deploys from its row: its bundle, inputs and keys. The
-        caller read it before taking the compute fence, which removal
-        (``remove_deployment_profile``) takes too, so this sees any removal
-        that committed in between.
+        The caller read it before taking the compute fence, which removal takes too.
         """
         profile_id = profile.get("id")
         if (
@@ -136,8 +141,7 @@ class ComputeRepositoryBase:
             raise StorageConflict(ConflictCode.DEPLOYMENT_PROFILE_REMOVED)
 
     async def _allocation(self, conn: Any, allocation_id: str) -> dict[str, Any] | None:
-        # The provider account's status and revision say whether a credential
-        # refusal still applies to the saved credential.
+        # The provider account's status and revision say whether a refusal still applies.
         result = _optional_row(
             await conn.fetchrow(
                 """SELECT a.*, c.status AS connection_status, c.revision AS connection_revision
@@ -226,7 +230,7 @@ class ComputeRepositoryBase:
                WHERE a.id=$1 FOR UPDATE OF a,m""",
             allocation_id,
         )
-        if allocation is None or allocation["observed_state"] not in {"terminated", "absent"}:
+        if allocation is None or allocation["observed_state"] not in TERMINAL_STATES:
             return False
         if await conn.fetchval(
             """SELECT 1 FROM agent_compute_operations
@@ -236,17 +240,9 @@ class ComputeRepositoryBase:
             allocation_id,
         ):
             return False
-        # Read under the exclusive compute fence, which every binding change
-        # takes; the revocation's rows are locked before the host rows.
-        hosts = [
-            row["host"]
-            for row in await conn.fetch(
-                """SELECT h.host FROM agent_compute_nodes n
-                   JOIN agent_runner_hosts h ON h.compute_node_id=n.id
-                   WHERE n.allocation_id=$1 ORDER BY h.host""",
-                allocation_id,
-            )
-        ]
+        # Under the exclusive compute fence, which every binding change takes; the
+        # revocation's rows are locked before the host rows.
+        hosts = await _allocation_hosts(conn, allocation_id)
         await lock_hosts_for_revocation(conn, hosts)
         await conn.execute(
             """UPDATE agent_compute_allocations

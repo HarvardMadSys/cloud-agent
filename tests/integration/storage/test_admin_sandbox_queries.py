@@ -27,12 +27,15 @@ from cloud_agent.schemas.admin_sandboxes import (
     sandbox_trajectory_cursor_scope,
 )
 from cloud_agent.storage.repositories.admin.sandboxes import PostgresAdminSandboxQueries
+from cloud_agent.storage.repositories.sandbox import observation_chunks
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
 async def listing(db, *, cursor=None, limit=100):
-    return await PostgresAdminSandboxQueries(db).list_running(cursor=cursor, limit=limit)
+    return await PostgresAdminSandboxQueries(db).list_sandboxes(
+        cursor=cursor, limit=limit, state="running"
+    )
 
 
 async def stop_request(db, store, sandbox_id, **overrides):
@@ -840,7 +843,9 @@ async def test_running_idle_groups_include_all_owners_and_missing_hosts(ledger_d
             START,
             END,
         )
-    page = await ledger_store.admin_sandboxes.list_running(cursor=None, limit=100)
+    page = await ledger_store.admin_sandboxes.list_sandboxes(
+        cursor=None, limit=100, state="running"
+    )
     assert page.total_count == 2
     assert {row.user_id for row in page.sandboxes} == {"owner-one", "owner-two"}
     by_id = {row.id: row for row in page.sandboxes}
@@ -940,7 +945,9 @@ async def test_follow_up_reservation_keeps_running_container_visible(
     repeated = await ledger_store.sandbox.reserve_thread_sandbox(**reserve)
     assert repeated is not None
     assert repeated["activation_generation"] == reserved["activation_generation"]
-    page = await ledger_store.admin_sandboxes.list_running(cursor=None, limit=100)
+    page = await ledger_store.admin_sandboxes.list_sandboxes(
+        cursor=None, limit=100, state="running"
+    )
     assert page.total_count == (1 if container_state == "running" else 0)
     if container_state == "running":
         assert [row.id for row in page.sandboxes] == [sandbox["sandbox_id"]]
@@ -1328,28 +1335,19 @@ async def test_valid_measurement_repairs_corrupt_snapshot_without_sample_identit
     assert "PRIVATE" not in row.model_dump_json()
 
 
-@pytest.mark.parametrize(
-    ("method", "invalid_update"),
-    [
-        ("_record_terminal_observation", "terminal_count = -1"),
-        ("_record_resource_observation", "resource_snapshot = '[]'::jsonb"),
-    ],
-)
+@pytest.mark.parametrize("statement", ["RECORD_TERMINAL_COUNTS_SQL", "CLEAR_RESOURCE_SAMPLE_SQL"])
 async def test_observation_database_failures_do_not_roll_back_container_lifecycle(
-    ledger_db, ledger_store, monkeypatch, method, invalid_update
+    ledger_db, ledger_store, monkeypatch, statement
 ):
     job = await seed(ledger_db, ledger_store, "asbx_resources")
-
-    async def unavailable_telemetry(conn, *, sandbox_id, **_kwargs):
-        await conn.execute(
-            f"UPDATE agent_sandboxes SET {invalid_update} WHERE id = $1",
-            sandbox_id,
-        )
-
-    monkeypatch.setattr(ledger_store.sandbox, method, unavailable_telemetry)
+    await ledger_store.sandbox.reconcile_thread_sandbox_observation(
+        **observation(job), resource_usage=sample(), terminal_count=1
+    )
+    # Not a refused row: the statement itself fails.
+    monkeypatch.setattr(observation_chunks, statement, "SELECT 1 FROM agent_no_such_table")
     assert (
         await ledger_store.sandbox.reconcile_thread_sandbox_observation(
-            **observation(job, running=False), resource_usage=sample()
+            **observation(job, running=False)
         )
         == "stopped"
     )
@@ -1358,7 +1356,6 @@ async def test_observation_database_failures_do_not_roll_back_container_lifecycl
             await conn.fetchval("SELECT state FROM agent_sandboxes WHERE id = 'asbx_resources'")
             == "stopped"
         )
-    assert (await stored_resources(ledger_db))["terminal_count"] is None
 
 
 @pytest.mark.parametrize(
@@ -1450,7 +1447,7 @@ async def test_every_projection_names_the_host_as_the_servers_page_does(ledger_d
         "asbx_unlabelled": ("bare-runner", "bare-runner"),
         "asbx_unregistered": ("forgotten-host", "forgotten-host"),
     }
-    running = await queries.list_running(cursor=None, limit=100)
+    running = await queries.list_sandboxes(cursor=None, limit=100, state="running")
     every = await queries.list_sandboxes(cursor=None, limit=100, state="all")
     inventory = await queries.inventory.read(
         cursor=None, state="running", include_archived=False, limit=100

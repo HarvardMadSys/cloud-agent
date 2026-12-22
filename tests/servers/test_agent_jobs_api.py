@@ -1664,7 +1664,6 @@ async def test_worker_residency_establish_uses_the_token_attempt_fence(
             "thread_id": store.jobs[job_id]["thread_id"],
             "sandbox_id": "asbx_test",
             "generation": 7,
-            "establishing_attempt_id": kwargs["attempt_id"],
             "user_id": _OWNER,
             "model": store.jobs[job_id]["model"],
             "runtime": store.jobs[job_id]["runtime"],
@@ -1681,11 +1680,7 @@ async def test_worker_residency_establish_uses_the_token_attempt_fence(
     )
     response = await client.post(
         f"/v1/agent/worker/jobs/{job_id}/sandbox/residency",
-        json={
-            "sandbox_id": "asbx_test",
-            "runtime_id": "claude-code",
-            "runtime_version": "2.1.220",
-        },
+        json={"sandbox_id": "asbx_test"},
         headers=auth,
     )
 

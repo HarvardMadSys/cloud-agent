@@ -1,9 +1,4 @@
-"""Verify before saving, through the real routes and real PostgreSQL.
-
-The provider is faked at ``verify_model``; everything else -- the hourly
-budget, the insert, the guarded update and the rows they leave -- is the
-production code against the database.
-"""
+"""Verify before saving, through the real routes and real PostgreSQL."""
 
 from __future__ import annotations
 

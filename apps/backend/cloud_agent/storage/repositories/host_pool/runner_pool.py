@@ -98,10 +98,8 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
         if row is None or row["owner_host"] is None:
             return None
         host = self._host_row_to_dict(row)
-        # A retained sandbox remains hard-pinned even if its host row was
-        # administratively forgotten. The placeholder keeps the owner's name
-        # with no sandbox manager URL, so sandbox manager routing fails closed
-        # instead of reaching any other machine.
+        # A sandbox stays pinned to its host even when the host was forgotten: the owner's name
+        # with no sandbox manager URL makes routing fail closed.
         host["host"] = row["owner_host"]
         return host
 
@@ -213,8 +211,7 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
                 archive_required = archive_policy.enabled
                 archive_revision = archive_policy.revision
             except SandboxArchivePolicyError:
-                # Claims fail closed on an invalid stored policy. Monitoring
-                # must not advertise capacity that the claim path will refuse.
+                # Claims refuse on an invalid stored policy, so no capacity is advertised.
                 archive_required = True
                 archive_revision = -1
             row = await conn.fetchrow(

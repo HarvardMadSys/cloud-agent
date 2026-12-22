@@ -1,9 +1,4 @@
-"""Revision 0157: each provider's defaults name the one SSH key new servers sign in with.
-
-The upgrade names the key the auto-scaling policy uses, or else the newest
-server's, and forgets every pasted SSH public key; the downgrade forgets the
-named keys again.
-"""
+"""Revision 0157: each provider's defaults name the one SSH key new servers sign in with."""
 
 from __future__ import annotations
 

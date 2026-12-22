@@ -44,16 +44,12 @@ class HostPoolBase:
         # None (never reported) and {} (reported: no labels) stay distinct.
         host["runtime_versions"] = load_json(host.get("runtime_versions"))
         host["runtime_versions_available"] = load_json(host.get("runtime_versions_available"))
-        # Read with ``.get`` like the capacity columns: a row from a projection
-        # that does not select them must still decode. The report keeps None
-        # (never reported) apart from {} (reported, nothing to say).
+        # A projection may leave out the settings columns. None (never reported) and {}
+        # (reported, nothing to say) stay distinct.
         host["settings_desired"] = load_json(host.get("settings_desired")) or {}
         host["settings_applied"] = load_json(host.get("settings_applied"))
         host["settings_local"] = load_json(host.get("settings_local"))
         host["config_reports"] = load_json(host.get("config_reports")) or {}
-        # Absent from most projections, so read with ``.get``: a row that never
-        # selected the capacity columns must decode to "no observation", not
-        # raise a KeyError on a path that has nothing to do with capacity.
         if "capacity_snapshot" in host:
             host["capacity_snapshot"] = load_json(host["capacity_snapshot"])
         return host

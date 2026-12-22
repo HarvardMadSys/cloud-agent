@@ -600,8 +600,6 @@ async def _seed(
         lease_generation=3,
         host=_HOST,
         sandbox_id=str(sandbox["sandbox_id"]),
-        runtime_id=runtime,
-        runtime_version=None,
         ttl_seconds=3600,
     )
     assert residency is not None, "the seeded attempt earned no residency"
@@ -621,8 +619,6 @@ async def _rotate_residency(pool: Any, credential: str) -> str:
         attempt_id=int(attempt["attempt_id"]),
         lease_generation=int(attempt["lease_generation"]),
         host=_HOST,
-        runtime_id="",
-        runtime_version=None,
         ttl_seconds=3600,
     )
     assert rotated is not None, "the seeded attempt could not rotate its residency"

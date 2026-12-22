@@ -1,9 +1,4 @@
-"""A dedicated test database, a job's usage reads over it, and residency fencing.
-
-The database is the storage conftest's ``ledger_db``, and ``ledger_store`` the
-store over it. ``_seed_attempt`` here is shared by the storage tests that use
-them.
-"""
+"""A dedicated test database, a job's usage reads over it, and residency fencing."""
 
 from __future__ import annotations
 
@@ -34,8 +29,6 @@ async def _residency(store: Storage, job: dict, claim: dict, sandbox: dict) -> d
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         host="shared-runner",
-        runtime_id="claude-code",
-        runtime_version=sandbox["runtime_version"],
         ttl_seconds=1800,
         sandbox_id=sandbox["sandbox_id"],
     )
@@ -112,14 +105,7 @@ async def test_job_runtime_usage_includes_retries_but_excludes_other_turns(ledge
 
 
 async def test_usage_reads_fetch_only_what_their_summaries_read(ledger_db, ledger_store):
-    """A turn's tool output stays in Postgres, and its usage adds up as before.
-
-    A job's usage read, which every open tab is pushed again as each model
-    call is counted, and a thread's stats both took every event's payload
-    but its text, input and content. A tool result also carries what the
-    tool returned, such as a whole edited file or a command's output, so a
-    long turn's read moved megabytes to add up a few token counts.
-    """
+    """A turn's tool output stays in Postgres, and its usage adds up as before."""
     base = datetime.now(UTC) - timedelta(minutes=10)
     job, first = await _seed_attempt(
         ledger_db, ledger_store, started_at=base, finished_at=base + timedelta(seconds=60)

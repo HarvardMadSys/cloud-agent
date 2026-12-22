@@ -1,10 +1,4 @@
-"""Integration tests for Storage (Postgres): fencing, reaper, snapshots.
-
-These pin the concurrency-ownership contract from issue #1041: attempts +
-lease_generation fencing (zombie workers can never write after a reap),
-append-only events with a global cursor, retained-group publication, and
-fail-closed reaper semantics.
-"""
+"""Integration tests for Storage (Postgres): fencing, reaper, snapshots."""
 
 from __future__ import annotations
 
@@ -452,14 +446,7 @@ async def test_a_rebuilt_host_image_leaves_fork_and_mid_turn_input_to_the_group(
     fork_helper_version: str | None,
     forkable_after_rebuild: bool,
 ):
-    """Every release rebuilds the sandbox image; that alone must not retire a chat.
-
-    The image is labelled with its source commit, so the host's digest differs
-    from the group's after any deployment. Fork is then asked of the group's
-    own image — do its helpers understand a historical anchor — and both Fork
-    and mid-turn input of whether the host still ships the CLI version the
-    container runs. An unrecorded or unreviewed helper keeps the old Fork rule.
-    """
+    """Every release rebuilds the sandbox image; that alone must not retire a chat."""
     job, claim, sandbox = await _reserve_shared_chat(
         job_store, fork_helper_version=fork_helper_version
     )
@@ -700,10 +687,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
         item["job"]["thread_id"] for item in visible["conversations"]
     }
 
-    # The fork transaction cleared the durable group idle deadline. A
-    # heartbeat sampled just before that transaction may still report the
-    # supervisor as locally quiescent; it must not re-arm a stop while the
-    # native mutation is in flight.
+    # A heartbeat sampled before the fork cleared the idle deadline must not re-arm a stop.
     assert (
         await job_store.sandbox.reconcile_thread_sandbox_observation(
             thread_id=job["thread_id"],
@@ -885,11 +869,8 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     assert len(child_sandbox["group_members"]) == 2
     assert await job_store.session_fork.finalize_session_fork(operation_id=operation["id"]) == child
 
-    # A STOPPED heartbeat can be sampled after the fork registered its new
-    # residency generation but before the source process was restarted. By the
-    # time it is committed, Fork is READY and the durable process generation is
-    # newer. Neither reconciliation nor a residency release may roll that
-    # process back to stopped after the operation fence itself has cleared.
+    # A STOPPED heartbeat sampled before the source process restarted must not roll the newer process
+    # generation back once the operation fence has cleared.
     assert (
         await job_store.sandbox.reconcile_thread_sandbox_observation(
             thread_id=job["thread_id"],
@@ -2143,7 +2124,6 @@ async def test_enabled_archive_policy_requires_exact_host_and_replica_revision(j
         credential_hash="runner-a-credential-hash",
         capabilities=[*_SHARED_HOST_CAPABILITIES],
         sandbox_archive_settings_applied_revision=1,
-        sandbox_archive_settings_revision_reported=True,
     )
     # An old process cannot borrow the supporting sibling's mutable host row.
     assert await _claim(job_store, worker_id="old-replica", lease_ttl_seconds=60) is None
@@ -2202,7 +2182,6 @@ async def test_enabled_archive_policy_requires_exact_host_and_replica_revision(j
         host="runner-a",
         credential_hash="runner-a-credential-hash",
         sandbox_archive_settings_applied_revision=2,
-        sandbox_archive_settings_revision_reported=True,
     )
     current = await _claim(
         job_store,
@@ -2877,8 +2856,6 @@ async def test_hot_residency_authority_is_checked_inside_every_lifecycle_write(
             lease_generation=claim["lease_generation"],
             host="runner-a",
             sandbox_id=sandbox["sandbox_id"],
-            runtime_id="claude-code",
-            runtime_version=sandbox["runtime_version"],
             ttl_seconds=1800,
         )
         assert replacement is not None and replacement["generation"] > generation
@@ -3159,10 +3136,8 @@ async def test_retained_admission_settlement_and_job_finish_share_one_boundary(
     rearmed = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert rearmed["idle_deadline"] > datetime.now(UTC)
 
-    # A sandbox manager can restart between turns, reconstruct the immutable container
-    # identity from Docker, and know no activation generation. A terminal that
-    # wakes the stopped container must still promote the durable row and own
-    # its idle clock, but only while no worker attempt owns it.
+    # A restarted sandbox manager knows no activation generation. A terminal that wakes the container
+    # still promotes the durable row, but only while no worker attempt owns it.
     async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_sandboxes SET idle_deadline = NOW() - INTERVAL '1 second' WHERE id = $1",
@@ -3185,10 +3160,7 @@ async def test_retained_admission_settlement_and_job_finish_share_one_boundary(
     assert rearmed_after_restart["state"] == "running"
     assert rearmed_after_restart["idle_deadline"] > datetime.now(UTC)
 
-    # When a replacement sandbox manager has neither activity tokens nor a monotonic
-    # deadline, it reports activity as unknown. The control plane grants one
-    # recovery window only; repeated healthy heartbeats must not keep an idle
-    # container alive forever by moving that deadline forward.
+    # Unknown activity grants one recovery window only: repeated heartbeats must not move the deadline.
     await job_store.sandbox.reconcile_thread_sandbox_observation(
         **observation,
         activity_active=True,
@@ -3317,8 +3289,6 @@ async def test_retained_follow_up_keeps_owning_host_image_and_cli_pin_after_pool
         lease_generation=original["lease_generation"],
         host="runner-a",
         sandbox_id=sandbox["sandbox_id"],
-        runtime_id=sandbox["runtime_id"],
-        runtime_version=sandbox["runtime_version"],
         ttl_seconds=1800,
     )
     assert residency is not None
@@ -3473,13 +3443,7 @@ async def test_an_activation_whose_lease_lapsed_cannot_be_released_as_intact(
     job_pool,
     job_store: Storage,
 ):
-    """Once the lease lapses the reaper decides, and it fails the activation closed.
-
-    An expired runner may have started a container it never reported, so the
-    reaper marks an expired activation lost instead of guessing that a retry
-    is safe. A release saying the opposite after the lapse was still accepted:
-    it asked the attempt for nothing but its generation.
-    """
+    """Once the lease lapses the reaper decides, and it fails the activation closed."""
     job, claim, sandbox = await _reserve_retained_chat(job_store)
     await _expire_attempt(job_pool, job_store, claim["attempt_id"])
 
@@ -3793,8 +3757,6 @@ async def test_expired_shared_admission_loses_only_that_member_and_residency(
         lease_generation=claim["lease_generation"],
         host="shared-runner",
         sandbox_id=sandbox["sandbox_id"],
-        runtime_id="claude-code",
-        runtime_version=sandbox["runtime_version"],
         ttl_seconds=1800,
     )
     assert residency is not None
@@ -4254,12 +4216,7 @@ async def test_cancel_queued_and_running(job_store: Storage):
 
 
 async def test_model_credential_follows_the_fence(job_pool, job_store: Storage):
-    """A worker token buys inference only while its attempt owns the job.
-
-    This is the revocation mechanism for the sandbox's model access: there is
-    no key to revoke, so the checks that matter are that a live fence resolves
-    and that every way of losing the fence stops resolving.
-    """
+    """A worker token buys inference only while its attempt owns the job."""
     job = await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     fence = {
@@ -4431,12 +4388,7 @@ async def test_model_credential_uses_only_agent_owned_metadata(
             assert identity["model"] == job["model"]
             assert identity["thread_id"] == job["thread_id"]
             assert [entry["alias"] for entry in identity["mcp_bindings"]] == ["docs"]
-            # The relay reads these rows through ``binding_from_row`` on every
-            # forwarded call, so the query has to hand back every field that
-            # reader needs. It did not: ``thread_id`` was selected for
-            # ``list_mcp_bindings`` and omitted from the fence, and the fakes
-            # supplied it, so nothing failed until the merged host endpoint
-            # drove the real store. Asserted here, on the real row.
+            # The relay reads these rows through ``binding_from_row``, so every field it needs must be here.
             binding = binding_from_row(identity["mcp_bindings"][0])
             assert binding.thread_id == job["thread_id"]
             assert binding.alias == "docs"
@@ -4449,13 +4401,7 @@ async def test_model_credential_uses_only_agent_owned_metadata(
 
 
 async def test_an_expired_lease_is_dead_before_the_reaper_runs(job_pool, job_store: Storage):
-    """Expiry must take effect immediately, not when the reaper next passes.
-
-    Previously every fenced write checked only generation and status, so a
-    stalled worker kept full authority for up to a reaper interval after its
-    lease ran out — it could renew, write events, or finish the job. The
-    reaper is a cleanup mechanism, not the thing that revokes.
-    """
+    """Expiry must take effect immediately, not when the reaper next passes."""
     job = await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     fence = {
@@ -4490,14 +4436,7 @@ async def test_an_expired_lease_is_dead_before_the_reaper_runs(job_pool, job_sto
 
 
 async def test_a_released_claim_costs_no_retry(job_pool, job_store: Storage):
-    """A claim the platform gave up on must not spend the job's retry budget.
-
-    The regression this pins: the budget was read off ``attempt_no``, which
-    numbers every claim. A GitHub outage lasting across `max_attempts` claim
-    cycles would therefore fail every queued private-repo job outright, without
-    an agent ever having started — while the whole point of releasing the claim
-    is that the job never got its turn.
-    """
+    """A claim the platform gave up on must not spend the job's retry budget."""
     job = await _create_job(job_store)
 
     # Three claims the platform abandons before the agent starts.
@@ -4564,15 +4503,7 @@ async def test_delayed_credential_retry_does_not_block_later_jobs(job_pool, job_
 
 
 async def test_an_admitted_turn_is_never_handed_back_to_the_queue(job_store: Storage):
-    """The guard that keeps a user's instruction from running twice.
-
-    A host returns a turn it could not start, and the only thing standing
-    between "could not start" and "already running" is this check — which is
-    the database's, not the caller's, precisely because a host that is wrong
-    about what its child did must not be able to cause a replay. Once the
-    prompt has been admitted to the CLI, the lease and the retained-session
-    rules decide, and they may end the conversation rather than repeat it.
-    """
+    """The guard that keeps a user's instruction from running twice."""
     job, claim, sandbox = await _reserve_shared_chat(job_store)
     fence = {
         "thread_id": job["thread_id"],
@@ -4601,16 +4532,7 @@ async def test_an_admitted_turn_is_never_handed_back_to_the_queue(job_store: Sto
 
 
 async def test_a_turn_handed_back_after_its_reservation_can_be_reserved_again(job_store: Storage):
-    """The aborted attempt takes its activation of the chat's member with it.
-
-    A sandbox reserved for a turn is not the turn having started — the prompt
-    has not reached the CLI — so a host that failed to start its child can
-    still hand it back, and requeueing costs the user nothing. Such a claim
-    may already have reserved its chat. The member
-    went on naming the aborted attempt as its active one, which nothing
-    clears once the attempt is no longer running: every later reservation
-    of the chat was refused, and its group never counted as idle.
-    """
+    """The aborted attempt takes its activation of the chat's member with it."""
     job, claim, sandbox = await _reserve_shared_chat(job_store)
 
     released = await job_store.attempt_commands.release_claim(
@@ -4685,11 +4607,7 @@ async def test_releasing_a_job_that_moved_on_is_a_no_op(job_store: Storage):
 
 
 async def test_releasing_with_the_wrong_generation_is_refused(job_store: Storage):
-    """The weakest fence in the store was this one; it now matches the others.
-
-    Releasing a claim returns the job to the queue, so an unfenced release is a
-    way to yank a job out from under the attempt that legitimately holds it.
-    """
+    """The weakest fence in the store was this one; it now matches the others."""
     job = await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
 
@@ -4734,13 +4652,7 @@ async def test_a_release_writes_its_event_into_the_right_job(job_store: Storage)
 
 
 async def test_a_cancelled_job_released_from_a_claim_ends_cancelled(job_pool, job_store: Storage):
-    """Requeueing a cancelled job put it somewhere nothing could ever reach.
-
-    `claim_job` skips queued rows with `cancel_requested`, and the reaper only
-    reaches jobs that still have a *running* attempt — which a released one
-    does not. So the job sat in `queued` permanently, invisible to its owner's
-    cancellation and to every worker. A delayed release leaves no retry time.
-    """
+    """Requeueing a cancelled job put it somewhere nothing could ever reach."""
     job = await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert await job_store.attempt_commands.request_cancel(job_id=job["id"]) == "running"

@@ -9,12 +9,16 @@ from cloud_agent.domain.sandbox_group import DeletionState
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
+from cloud_agent.storage._sql.compute_observation import TERMINAL_STATES
 from cloud_agent.storage._sql.hosts import (
     HANDED_OVER_GROUP_SQL,
     lock_hosts_for_revocation,
     revoke_host_credentials,
 )
-from cloud_agent.storage.repositories.compute._common import ComputeRepositoryBase
+from cloud_agent.storage.repositories.compute._common import (
+    ComputeRepositoryBase,
+    _allocation_hosts,
+)
 
 
 class RetirementMixin(ComputeRepositoryBase, ComputeResourceRepository):
@@ -54,8 +58,7 @@ class RetirementMixin(ComputeRepositoryBase, ComputeResourceRepository):
         hosts = [h["host"] for h in allocation["hosts"]]
         reasons: list[str] = []
         now = await conn.fetchval("SELECT NOW()")
-        # A create that never received an experiment has no scope to adopt and
-        # no observation that can become fresh. Those checks would wait forever.
+        # Without a provider resource, no scope or observation can ever become fresh.
         uncreated = provider_resource_absent(allocation)
         if allocation["management_mode"] != "manage" or (
             not uncreated and not allocation["scope_complete"]
@@ -68,8 +71,7 @@ class RetirementMixin(ComputeRepositoryBase, ComputeResourceRepository):
             reasons.append("placement_pinned")
         if any(host["drain_fence_active"] for host in allocation["hosts"]):
             reasons.append("deployment_drain_active")
-        # A group handed over lives in its checkpoint, whatever host it still
-        # names; the container it left here goes before the inventory below.
+        # A group handed over lives in its checkpoint, whatever host it still names.
         groups = await conn.fetch(
             f"""SELECT g.id,g.host,g.state,g.active_operation_count,
                        {HANDED_OVER_GROUP_SQL} AS handed_over
@@ -96,9 +98,8 @@ class RetirementMixin(ComputeRepositoryBase, ComputeResourceRepository):
         )
         if forks:
             reasons.append("forks_present")
-        # Inventory verification comes from a trusted provider + sandbox manager scan,
-        # not from heartbeat slot counts. Even zero registered hosts may hide
-        # unadopted containers, so absence is not proof of an empty resource.
+        # From a provider and sandbox manager scan, not heartbeats: even zero registered hosts
+        # may hide unadopted containers.
         verified = allocation["inventory_verified_at"]
         if not uncreated and (verified is None or (now - verified).total_seconds() > 120):
             reasons.append("inventory_unverified")
@@ -163,28 +164,18 @@ class RetirementMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 raise StorageConflict(ConflictCode.ALLOCATION_NOT_FOUND)
             if allocation["release_committed_at"] is not None:
                 return {"release_committed": True, "blocked_reasons": []}
-            # The rows the revocation below writes, then the host rows: a
-            # provider-terminal release proceeds past attempts still running.
+            # The rows the revocation below writes, before the host rows.
             await lock_hosts_for_revocation(
                 conn,
-                [
-                    row["host"]
-                    for row in await conn.fetch(
-                        """SELECT h.host FROM agent_compute_nodes n
-                           JOIN agent_runner_hosts h ON h.compute_node_id=n.id
-                           WHERE n.allocation_id=$1 ORDER BY h.host""",
-                        allocation_id,
-                    )
-                ],
+                await _allocation_hosts(conn, allocation_id),
             )
             impact = await self._retirement_impact(conn, allocation_id)
-            provider_terminal = allocation["desired_state"] == "absent" and allocation[
-                "observed_state"
-            ] in {"terminated", "absent"}
+            provider_terminal = (
+                allocation["desired_state"] == "absent"
+                and allocation["observed_state"] in TERMINAL_STATES
+            )
             if provider_terminal:
-                # The provider has already crossed the irreversible boundary.
-                # Local retention can no longer preserve that Host, so revoke
-                # its execution identity and settle the release immediately.
+                # Local retention can no longer preserve that Host.
                 impact["blocked_reasons"] = []
             else:
                 if allocation["desired_state"] != "absent":
@@ -200,9 +191,7 @@ class RetirementMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 if impact["blocked_reasons"]:
                     return impact
             if provider_resource_absent(await self._allocation(conn, allocation_id)):
-                # Stop a create that has not reached the provider. Retry after
-                # this commit is already refused; cancelling it keeps a later
-                # worker from posting an experiment for a released server.
+                # A later worker must not post an experiment for a released server.
                 await conn.execute(
                     """UPDATE agent_compute_operations
                     SET state='cancelled',
@@ -217,11 +206,8 @@ class RetirementMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     operation_id,
                 )
             else:
-                # An acquisition between its checks -- waiting for its Host's
-                # first heartbeat, or blocked on a deployment given up on -- is
-                # never claimed again after this commit. Left waiting, it kept
-                # an autoscaled server's route reserved for good. The release
-                # deletes the resource by the allocation's own identity.
+                # An acquisition between its checks is never claimed again after this commit,
+                # and left waiting it would reserve an autoscaled server's route for good.
                 await conn.execute(
                     """UPDATE agent_compute_operations
                     SET state='cancelled',message='release_committed',
@@ -237,10 +223,8 @@ class RetirementMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 allocation_id,
             )
             await revoke_host_credentials(conn, [h["host"] for h in impact["hosts"]])
-            # Later pending extensions must never escape after the commit. Nor
-            # is an upgrade claimed after it (claim_operation), and one left
-            # waiting would hold its deployment profile back from every later
-            # host release, as if it were still being installed.
+            # A pending extension must never escape after the commit, and a waiting upgrade
+            # would hold its deployment profile back for good.
             await conn.execute(
                 """UPDATE agent_compute_operations SET state='cancelled',message='release_committed',completed_at=NOW()
                 WHERE allocation_id=$1 AND id<>$2 AND kind IN ('extend','upgrade') AND state IN ('pending','waiting','blocked')""",

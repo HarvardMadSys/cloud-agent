@@ -1,12 +1,4 @@
-"""Real Postgres: the goal's identity, its rounds, and the queue that advances it.
-
-The route tests use a fake, so what that fake *means* is pinned here: which
-write mints a new ``goal_id`` and which keeps it, how the round budget is
-derived from the rounds that actually started, what a pause and a clear cancel,
-and how the scheduling obligation survives a crash. The constraints are part of
-the contract too — a paused goal that cannot say why is a row Postgres refuses,
-not merely a shape nothing writes.
-"""
+"""Real Postgres: the goal's identity, its rounds, and the queue that advances it."""
 
 from __future__ import annotations
 
@@ -188,7 +180,6 @@ async def _round(
     *,
     job: dict,
     goal: dict,
-    kind: str = "work",
     round_number: int = 1,
     goal_id: str | None = None,
     revision: int | None = None,
@@ -201,12 +192,11 @@ async def _round(
             thread_id=str(job["thread_id"]),
             goal_id=goal_id or str(goal["goal_id"]),
             revision=goal["revision"] if revision is None else revision,
-            kind=kind,
             round_number=round_number,
-            prompt=f'<goal_round kind="{kind}" round="{round_number}">',
+            prompt=f'<goal_round kind="work" round="{round_number}">',
             client_request_id=client_request_id
-            or f"goal:{job['thread_id']}:{goal['goal_id']}:{kind}:{round_number}",
-            client_request_fingerprint=f"goal-round:{kind}:{round_number}",
+            or f"goal:{job['thread_id']}:{goal['goal_id']}:work:{round_number}",
+            client_request_fingerprint=f"goal-round:work:{round_number}",
         )
 
 
@@ -349,13 +339,7 @@ async def test_editing_a_paused_goal_leaves_it_paused(job_store):
 
 
 async def test_a_bound_changes_only_when_a_request_states_one(job_store):
-    """Absence is "unchanged"; an explicit ``null`` is the way to lift one.
-
-    This is not a whole-goal replacement: ``max_rounds`` is optional, and a
-    caller that only changes the words must not silently delete a limit its
-    owner stated. Opening the band's editor and pressing Save without touching
-    the objective is exactly that request.
-    """
+    """Absence is "unchanged"; an explicit ``null`` is the way to lift one."""
     job, goal = await _goal_job(job_store)
     assert goal["max_rounds"] == 5
 
@@ -419,20 +403,6 @@ async def test_a_round_whose_attempt_was_aborted_costs_nothing(job_store, job_po
     assert await _rounds_used(job_store, job["thread_id"]) == 1
 
 
-async def test_a_repair_round_is_charged_like_a_work_round(job_store, job_pool):
-    """The budget bounds spend, and a repair round is a model round."""
-    job, first, goal = await _live_goal_job(job_store)
-    await _finish(job_pool, first)
-    repair = await _round(job_store, job=job, goal=goal, kind="repair", round_number=2)
-
-    claimed = await _claim_round(job_store)
-
-    assert claimed["id"] == repair["id"]
-    assert claimed["goal_round_kind"] == "repair"
-    assert await _rounds_used(job_store, job["thread_id"]) == 1
-    assert (await job_store.goals.get_goal(thread_id=job["thread_id"]))["repairs_used"] == 1
-
-
 async def test_pause_and_clear_cancel_the_queued_rounds(job_store, job_pool):
     job, first, goal = await _live_goal_job(job_store)
     await _finish(job_pool, first)
@@ -476,14 +446,7 @@ async def test_resume_arms_the_obligation_to_schedule(job_store, job_pool):
 async def test_a_resume_that_lands_after_the_chat_is_deleted_starts_nothing(
     job_store, job_pool, monkeypatch: pytest.MonkeyPatch
 ):
-    """A Resume racing the chat's deletion cannot restart its goal.
-
-    The route reads the goal, tombstone included, and writes the resume as a
-    second statement, so a delete can commit in between. Deleting pauses only
-    an *active* goal and leaves a paused one's revision where it was, so the
-    resume used to match, write ``active`` into the deleted chat, and arm the
-    wakeup that queued a round there for a host to claim.
-    """
+    """A Resume racing the chat's deletion cannot restart its goal."""
     from cloud_agent.goals.controller import run_goal_wakeups
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
@@ -515,14 +478,7 @@ async def test_a_resume_that_lands_after_the_chat_is_deleted_starts_nothing(
 
 
 async def test_a_round_left_in_a_deleted_chat_is_never_claimed(job_store, job_pool):
-    """The claim's goal re-check reads the tombstone as well.
-
-    Deleting a chat cancels its queued turns, because claims do not read the
-    tombstone. An automatic round is the one turn the claim re-checks against
-    its conversation just before a host gets it, and a deleted chat's goal
-    authorizes nothing: a round that outlived the delete, by whatever race,
-    does not run in a chat its owner deleted.
-    """
+    """The claim's goal re-check reads the tombstone as well."""
     job, first, goal = await _live_goal_job(job_store)
     await _finish(job_pool, first)
     queued = await _round(job_store, job=job, goal=goal)
@@ -715,19 +671,13 @@ async def test_a_replayed_finish_makes_one_obligation(job_store, job_pool):
     first = await finish()
     assert len(first) == 1 and await finish() == first
 
-    await job_store.goal_wakeups.finish_wakeup(wakeup_id=first[0], processed=True, detail="done")
+    await job_store.goal_wakeups.finish_wakeup(wakeup_id=first[0], detail="done")
     again = await finish()
     assert len(again) == 1 and again != first
 
 
 async def test_arming_an_owner_event_twice_makes_one_obligation(job_store, job_pool):
-    """The INSERT a set, a resume and the recovery sweep arm through.
-
-    Arming an event whose wakeup is still pending finds that row and makes
-    nothing, which is what lets a recovery pass race a live consumer. A
-    *processed* row does not block a genuinely new event of the same name: the
-    unique index the conflict clause names covers ``pending`` rows only.
-    """
+    """The INSERT a set, a resume and the recovery sweep arm through."""
     job = await _create_job(job_store)
     obligation = {
         "thread_id": job["thread_id"],
@@ -749,9 +699,7 @@ async def test_arming_an_owner_event_twice_makes_one_obligation(job_store, job_p
         assert await _arm(conn, **obligation) is None
         assert await states(conn) == {first: "pending"}
 
-        await job_store.goal_wakeups.finish_wakeup(
-            wakeup_id=first, processed=True, detail="done", conn=conn
-        )
+        await job_store.goal_wakeups.finish_wakeup(wakeup_id=first, detail="done", conn=conn)
         again = await _arm(conn, **obligation)
 
         assert again is not None and again != first
@@ -762,13 +710,13 @@ async def test_a_claim_leases_a_wakeup_until_its_lease_expires(job_store, job_po
     job = await _create_job(job_store)
     wakeup_id = await _arm_test_wakeup(job_pool, job=job)
 
-    claimed = await job_store.goal_wakeups.claim_wakeups(limit=1)
+    claimed = await job_store.goal_wakeups.claim_wakeups()
 
     assert [row["id"] for row in claimed] == [wakeup_id]
     assert claimed[0]["attempts"] == 1
     assert claimed[0]["lease_expires_at"] is not None
     # A second consumer finds nothing while the lease stands.
-    assert await job_store.goal_wakeups.claim_wakeups(limit=1) == []
+    assert await job_store.goal_wakeups.claim_wakeups() == []
 
     async with job_pool.acquire() as conn:
         await conn.execute(
@@ -776,7 +724,7 @@ async def test_a_claim_leases_a_wakeup_until_its_lease_expires(job_store, job_po
             "WHERE id = $1",
             wakeup_id,
         )
-    reclaimed = await job_store.goal_wakeups.claim_wakeups(limit=1)
+    reclaimed = await job_store.goal_wakeups.claim_wakeups()
     assert [row["id"] for row in reclaimed] == [wakeup_id]
     assert reclaimed[0]["attempts"] == 2
 
@@ -784,7 +732,7 @@ async def test_a_claim_leases_a_wakeup_until_its_lease_expires(job_store, job_po
 async def test_a_released_wakeup_waits_behind_the_turn_it_yielded_to(job_pool, job_store):
     job = await _create_job(job_store)
     wakeup_id = await _arm_test_wakeup(job_pool, job=job)
-    await job_store.goal_wakeups.claim_wakeups(limit=1)
+    await job_store.goal_wakeups.claim_wakeups()
 
     await job_store.goal_wakeups.release_wakeup(
         wakeup_id=wakeup_id, waiting_job_id=job["id"], detail="a person's turn arrived first"
@@ -793,21 +741,21 @@ async def test_a_released_wakeup_waits_behind_the_turn_it_yielded_to(job_pool, j
     parked = await _pending_wakeup(job_pool, job["thread_id"])
     assert parked["waiting_job_id"] == job["id"]
     # Parked is not due: a consumer would only park it again.
-    assert await job_store.goal_wakeups.claim_wakeups(limit=1) == []
+    assert await job_store.goal_wakeups.claim_wakeups() == []
 
 
 async def test_a_backoff_defers_a_wakeup_without_holding_its_lease(job_pool, job_store):
     """Retrying later and "a worker may have died" are different facts."""
     job = await _create_job(job_store)
     wakeup_id = await _arm_test_wakeup(job_pool, job=job)
-    await job_store.goal_wakeups.claim_wakeups(limit=1)
+    await job_store.goal_wakeups.claim_wakeups()
 
     await job_store.goal_wakeups.release_wakeup(wakeup_id=wakeup_id, retry_in_seconds=60)
 
     row = await _pending_wakeup(job_pool, job["thread_id"])
     assert row["lease_expires_at"] is None and row["lease_owner"] is None
     assert row["not_before"] > row["created_at"]
-    assert await job_store.goal_wakeups.claim_wakeups(limit=1) == []
+    assert await job_store.goal_wakeups.claim_wakeups() == []
 
 
 async def test_a_claim_for_one_conversation_leaves_the_others_due(job_pool, job_store):
@@ -817,32 +765,24 @@ async def test_a_claim_for_one_conversation_leaves_the_others_due(job_pool, job_
     here = await _create_job(job_store)
     own = await _arm_test_wakeup(job_pool, job=here)
 
-    claimed = await job_store.goal_wakeups.claim_wakeups(limit=8, thread_id=here["thread_id"])
+    claimed = await job_store.goal_wakeups.claim_wakeups(thread_id=here["thread_id"])
 
     assert [row["id"] for row in claimed] == [own]
     untouched = await _pending_wakeup(job_pool, elsewhere["thread_id"])
     assert (untouched["id"], untouched["attempts"], untouched["lease_owner"]) == (older, 0, None)
     # Named for no conversation, the claim takes the oldest due wherever it is.
-    assert [row["id"] for row in await job_store.goal_wakeups.claim_wakeups(limit=8)] == [older]
+    assert [row["id"] for row in await job_store.goal_wakeups.claim_wakeups()] == [older]
 
 
 async def test_waiting_behind_turns_leaves_the_retry_budget_for_a_real_failure(job_store, job_pool):
-    """A wakeup that parked behind its owner's turns still gets its retries.
-
-    Every claim spends an attempt, and a parked wakeup is the same row each
-    time a finish releases it. Parking, and handing the lease back because
-    the turn had already ended, are the ordinary answers rather than
-    failures, so they give the attempt back: after more of them than a real
-    failure is allowed, one transient error still backs off instead of
-    pausing the goal as ``scheduling_failed``.
-    """
+    """A wakeup that parked behind its owner's turns still gets its retries."""
     from cloud_agent.goals.controller import _retry_or_pause
 
     job, _ = await _goal_job(job_store)
     thread_id = str(job["thread_id"])
     persons_turn = {"thread_id": thread_id, "turn_source": "human", "goal_id": None}
     for _ in range(MAX_WAKEUP_ATTEMPTS + 1):
-        parked = (await job_store.goal_wakeups.claim_wakeups(limit=1))[0]
+        parked = (await job_store.goal_wakeups.claim_wakeups())[0]
         await job_store.goal_wakeups.release_wakeup(
             wakeup_id=parked["id"],
             lease_owner=parked["lease_owner"],
@@ -852,14 +792,14 @@ async def test_waiting_behind_turns_leaves_the_retry_budget_for_a_real_failure(j
         # The person's turn ends, and its finish releases what waited on it.
         async with job_pool.acquire() as conn:
             await arm_finish_wakeup(conn, persons_turn, job_id=job["id"])
-        handed_back = (await job_store.goal_wakeups.claim_wakeups(limit=1))[0]
+        handed_back = (await job_store.goal_wakeups.claim_wakeups())[0]
         await job_store.goal_wakeups.release_wakeup(
             wakeup_id=handed_back["id"],
             lease_owner=handed_back["lease_owner"],
             detail="the turn it was waiting for had already ended",
         )
 
-    failing = (await job_store.goal_wakeups.claim_wakeups(limit=1))[0]
+    failing = (await job_store.goal_wakeups.claim_wakeups())[0]
     assert failing["attempts"] == 1
     await _retry_or_pause(job_store, failing)
 
@@ -872,7 +812,7 @@ async def test_waiting_behind_turns_leaves_the_retry_budget_for_a_real_failure(j
         "scheduling failed; retrying",
     )
     # The failure itself is still counted, and its backoff is real.
-    assert await job_store.goal_wakeups.claim_wakeups(limit=1) == []
+    assert await job_store.goal_wakeups.claim_wakeups() == []
 
 
 async def test_a_finished_round_commits_its_report_and_its_wakeup(job_store, job_pool):
@@ -917,12 +857,7 @@ async def test_a_finished_round_commits_its_report_and_its_wakeup(job_store, job
 
 
 async def test_a_report_is_fenced_to_the_live_lease(job_store, job_pool):
-    """Only the attempt holding the lease may relabel what a turn reported.
-
-    The envelope is written by the terminal transition, so the fence is the
-    transition's own: a caller who has lost the lease is refused, and the row
-    keeps what the live attempt said.
-    """
+    """Only the attempt holding the lease may relabel what a turn reported."""
     job, first, goal = await _live_goal_job(job_store)
     await _finish(job_pool, first)
     round_job = await _round(job_store, job=job, goal=goal)
@@ -937,11 +872,7 @@ async def test_a_report_is_fenced_to_the_live_lease(job_store, job_pool):
         detail=None,
         source_digest="sha256:abcdef",
     )
-    # ``cancelled`` rather than ``succeeded``: a success carries a native turn
-    # ordinal settled by the shared workspace, which is the sandbox's business
-    # and not what this test is about. A cancelled turn is also the sharper
-    # case — it is the one that produced a report and must still not complete
-    # the goal.
+    # ``cancelled`` needs no native settlement, and still produced a report that must not complete the goal.
     assert await job_store.attempt_commands.transition(
         job_id=round_job["id"],
         attempt_id=claimed["attempt_id"],
@@ -1010,13 +941,7 @@ async def test_cancelling_a_persons_queued_turn_leaves_the_goal_alone(job_store,
 async def test_a_round_stopped_while_its_claim_was_handed_back_pauses_the_goal(
     job_store, job_pool, monkeypatch
 ):
-    """A round the owner stopped before it began ends as one cancelled in the queue does.
-
-    The owner's Stop can land while the claim is still being handed to its
-    host, and a hand-back then ends the round ``cancelled`` instead of
-    requeueing it. Its goal stayed active with nothing to run: the scheduling
-    sweep armed it again, and the next pass queued another round.
-    """
+    """A round the owner stopped before it began ends as one cancelled in the queue does."""
     from cloud_agent.goals.controller import run_goal_wakeups
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
@@ -1102,13 +1027,7 @@ async def test_a_round_reaped_for_the_last_time_pauses_its_goal(job_store, job_p
 async def test_a_replaced_objectives_round_cannot_pause_the_goal_that_replaced_it(
     job_store, job_pool
 ):
-    """A round ending badly stops the goal it was run for, and no other.
-
-    Replacing the objective mints a new identity and withdraws the queued
-    rounds, but a round already running carries on under the old one. Reaped
-    or stopped, it paused whatever goal was active: the objective its owner had
-    just set stopped as ``execution_failed`` for a round it never ran.
-    """
+    """A round ending badly stops the goal it was run for, and no other."""
     job, first, goal = await _live_goal_job(job_store)
     await _finish(job_pool, first)
     work = await _round(job_store, job=job, goal=goal)
@@ -1167,13 +1086,7 @@ async def test_sweep_cancels_a_stale_round_and_rearms_its_live_goal(job_store, j
 
 
 async def test_sweep_pauses_a_goal_it_cannot_explain(job_store, job_pool):
-    """An active goal that nothing is waiting on and nothing can explain.
-
-    This is the backstop, not a mechanism: the goal has no queued or running
-    turn, no pending obligation, and has not moved for longer than a consumer
-    could still be about to act. It cannot be allowed to show a green badge for
-    ever, so it is paused with a reason the owner can act on.
-    """
+    """An active goal that nothing is waiting on and nothing can explain."""
     job, _ = await _goal_job(job_store)
     # The conversation's first turn has to have happened: a *queued* turn is a
     # reason to wait, not a lost obligation, and the sweep is only about goals
@@ -1223,16 +1136,7 @@ async def test_a_replayed_round_creation_makes_one_row(job_store, job_pool):
 async def test_a_goal_created_with_the_first_message_queues_its_first_round(
     job_store, job_pool, monkeypatch: pytest.MonkeyPatch
 ):
-    """The whole first-round path, on the rows a real conversation writes.
-
-    A goal created alongside the opening message is the ordinary way a goal
-    starts, and it is the case where three separate counters have to agree: the
-    conversation's input count, the count its first turn was stamped with, and
-    the count an automatic round inherits. A zero anywhere in that chain makes
-    the platform read "the owner has spoken since" on every round it ever
-    queues — so the goal stays active for ever and no completion is ever
-    accepted — which is what this walks on real rows.
-    """
+    """The whole first-round path, on the rows a real conversation writes."""
     from cloud_agent.goals.controller import consume_wakeup, continue_after_finish
 
     # The consumer checks the repository's entitlement before it schedules, so
@@ -1254,16 +1158,12 @@ async def test_a_goal_created_with_the_first_message_queues_its_first_round(
     # than queueing a second turn on top of it.
     claim = await _claim_round(job_store)
     assert claim["id"] == job["id"]
-    claimed = await job_store.goal_wakeups.claim_wakeups(limit=1)
+    claimed = await job_store.goal_wakeups.claim_wakeups()
     assert claimed and claimed[0]["id"] == armed["id"]
     assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=claimed[0]) == "wait"
 
-    # It finishes without reporting anything, which is the ordinary shape of a
-    # first turn. That finish releases the wait behind it and records the
-    # decision the turn owes. Through ``transition``, not the raw helper, for
-    # exactly that reason: the release and the record live in its transaction.
-    # Cancelled rather than succeeded so the turn needs no native settlement —
-    # the arithmetic below is the same either way.
+    # Through ``transition``: the release of the wait and the record of the owed decision live in its
+    # transaction. Cancelled, so the turn needs no native settlement.
     assert await job_store.attempt_commands.transition(
         job_id=str(job["id"]),
         attempt_id=claim["attempt_id"],
@@ -1292,15 +1192,7 @@ async def test_a_goal_created_with_the_first_message_queues_its_first_round(
 async def test_an_unloaded_github_app_leaves_the_goal_waiting_on_its_rows(
     job_store, job_pool, monkeypatch: pytest.MonkeyPatch
 ):
-    """Issue #47 on real rows: an outage spends nothing and pauses nothing.
-
-    The finish that armed the wakeup drains it through the consumer, and the
-    reaper asks again every pass. While the GitHub App cannot be loaded, both
-    stop before the claim — more times than a real failure is allowed — so the
-    wakeup keeps its five attempts, the goal stays active, and the stall sweep
-    leaves it alone because the obligation is still pending. The same wakeup
-    becomes the next round once the App loads.
-    """
+    """Issue #47 on real rows: an outage spends nothing and pauses nothing."""
     from cloud_agent.goals.controller import consume_wakeup, continue_after_finish, run_goal_wakeups
     from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable
 
@@ -1317,7 +1209,7 @@ async def test_an_unloaded_github_app_leaves_the_goal_waiting_on_its_rows(
     thread_id = str(job["thread_id"])
     armed = await _pending_wakeup(job_pool, thread_id)
     claim = await _claim_round(job_store)
-    claimed = await job_store.goal_wakeups.claim_wakeups(limit=1)
+    claimed = await job_store.goal_wakeups.claim_wakeups()
     assert claimed and claimed[0]["id"] == armed["id"]
     assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=claimed[0]) == "wait"
     assert await job_store.attempt_commands.transition(
@@ -1385,14 +1277,7 @@ async def _thread_turns(store, pool, thread_id: str) -> list[dict[str, Any]]:
 
 
 async def test_a_clipped_assistant_message_is_recorded_as_incomplete(job_store, job_pool):
-    """The completeness marker travels from the event to the row and back.
-
-    A runtime that binds its text drops the *end* of a message, which is where
-    the report block lives. That has to survive the trip: the event carries it,
-    the stored message keeps it, and the read a report is taken from returns it,
-    so the reader can tell "the model said no more" from "the transport stopped
-    carrying what it said".
-    """
+    """The completeness marker travels from the event to the row and back."""
     # While the attempt still holds its lease — which is when a runtime emits
     # the message in the first place.
     job, first, _ = await _live_goal_job(job_store)
@@ -1429,14 +1314,7 @@ async def test_a_clipped_assistant_message_is_recorded_as_incomplete(job_store, 
 async def test_a_resume_on_a_conversation_with_no_repository_access_pauses(
     job_store, job_pool, monkeypatch: pytest.MonkeyPatch
 ):
-    """An owner trigger ignores the last turn's result, not the conversation's state.
-
-    Resume is authorized by the owner, so the round that paused the goal is not
-    judged again — but the conversation still has to be one work can run in. A
-    repository this deployment does not allow is the case a real deployment hits
-    first, and leaving the goal silently active would show a green badge over
-    work that nothing will ever run.
-    """
+    """An owner trigger ignores the last turn's result, not the conversation's state."""
     from cloud_agent.goals.controller import consume_wakeup
 
     job, first, goal = await _live_goal_job(job_store)
@@ -1453,7 +1331,7 @@ async def test_a_resume_on_a_conversation_with_no_repository_access_pauses(
     )
     assert resumed is not None and resumed["state"] == "active"
 
-    claimed = await job_store.goal_wakeups.claim_wakeups(limit=1)
+    claimed = await job_store.goal_wakeups.claim_wakeups()
     assert claimed, "resume did not record its obligation"
     assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=claimed[0]) == "pause"
 
@@ -1469,14 +1347,7 @@ async def test_a_resume_on_a_conversation_with_no_repository_access_pauses(
 async def test_latest_turn_reports_the_conversations_real_state(
     job_store, job_pool, monkeypatch: pytest.MonkeyPatch
 ):
-    """The eligibility read has to see archiving and a lost session.
-
-    ``latest_turn`` is what a decision reads to ask "may work start here", and
-    those answers live on the conversation and its sandbox rather than on the
-    turn — so a projection that carries neither makes an archived conversation
-    look idle, and a resume queues a round into a place nothing will run. This
-    pins the two reads agreeing, which is the property the check depends on.
-    """
+    """The eligibility read has to see archiving and a lost session."""
     from cloud_agent.goals.controller import consume_wakeup
 
     job, first, goal = await _live_goal_job(job_store)
@@ -1510,7 +1381,7 @@ async def test_latest_turn_reports_the_conversations_real_state(
         thread_id=thread_id, user_id=job["user_id"], revision=goal["revision"] + 1
     )
     assert resumed is not None and resumed["state"] == "active"
-    claimed = await job_store.goal_wakeups.claim_wakeups(limit=1)
+    claimed = await job_store.goal_wakeups.claim_wakeups()
     assert claimed, "resume did not record its obligation"
     assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=claimed[0]) == "pause"
     after = await job_store.goals.get_goal(thread_id=thread_id)
@@ -1520,13 +1391,7 @@ async def test_latest_turn_reports_the_conversations_real_state(
 async def test_a_resume_on_a_lost_session_pauses(
     job_store, job_pool, monkeypatch: pytest.MonkeyPatch
 ):
-    """A session that is gone stops a resume, and says which condition stopped it.
-
-    The sandbox state is on the sandbox rather than the turn, so the eligibility
-    read has to join it: a conversation whose retained session was lost cannot be
-    resumed into one, and a round queued there would either never run or run
-    without the history the owner resumed for.
-    """
+    """A session that is gone stops a resume, and says which condition stopped it."""
     from cloud_agent.goals.controller import consume_wakeup
 
     job, first, goal = await _live_goal_job(job_store)
@@ -1547,7 +1412,7 @@ async def test_a_resume_on_a_lost_session_pauses(
         thread_id=thread_id, user_id=job["user_id"], revision=goal["revision"] + 1
     )
     assert resumed is not None and resumed["state"] == "active"
-    claimed = await job_store.goal_wakeups.claim_wakeups(limit=1)
+    claimed = await job_store.goal_wakeups.claim_wakeups()
     assert claimed, "resume did not record its obligation"
     assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=claimed[0]) == "pause"
     after = await job_store.goals.get_goal(thread_id=thread_id)
@@ -1557,13 +1422,7 @@ async def test_a_resume_on_a_lost_session_pauses(
 async def test_a_goal_at_its_own_bound_pauses_until_its_owner_resumes_it(
     job_store, job_pool, monkeypatch
 ):
-    """Removing the platform's ceiling is not removing the owner's own number.
-
-    The bound is the owner's, so the owner's own Resume is what lifts it.
-    There is no other way out: the round bound has no configuration surface at
-    all. A Resume that refused here — which is what it used to do — left a
-    paused goal with a control that could only fail.
-    """
+    """Removing the platform's ceiling is not removing the owner's own number."""
     from cloud_agent.goals.controller import consume_wakeup
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
@@ -1590,9 +1449,7 @@ async def test_a_goal_at_its_own_bound_pauses_until_its_owner_resumes_it(
     assert armed is not None and armed["id"] == wakeup_id
 
     armed = next(
-        row
-        for row in await job_store.goal_wakeups.claim_wakeups(limit=16)
-        if row["id"] == wakeup_id
+        row for row in await job_store.goal_wakeups.claim_wakeups() if row["id"] == wakeup_id
     )
     assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=armed) == "pause"
 
@@ -1615,16 +1472,7 @@ async def test_a_goal_at_its_own_bound_pauses_until_its_owner_resumes_it(
 async def test_a_message_that_overtakes_a_completion_keeps_the_goal_scheduled(
     job_store, job_pool, monkeypatch, message_turn_ended: bool
 ):
-    """A message accepted while a completion is decided is still followed by the goal.
-
-    The round's finish wakeup is pending while the decision runs, so the
-    message arms no wakeup of its own, and the completion it overtakes is
-    refused as stale. That wakeup is the goal's only obligation: processing it
-    left an active goal nothing would look at again until the stall sweep
-    paused it as ``scheduling_failed``. It waits behind the message's turn
-    instead — or is due at once if that turn already ended — and the goal
-    continues after it.
-    """
+    """A message accepted while a completion is decided is still followed by the goal."""
     from cloud_agent.goals import controller
     from cloud_agent.goals.controller import consume_wakeup, run_goal_wakeups
 
@@ -1649,7 +1497,7 @@ async def test_a_message_that_overtakes_a_completion_keeps_the_goal_scheduled(
             round_job["id"],
         )
     finish_id = await _arm_finish(job_pool, round_job["id"])
-    wakeup = (await job_store.goal_wakeups.claim_wakeups(limit=1))[0]
+    wakeup = (await job_store.goal_wakeups.claim_wakeups())[0]
     assert wakeup["id"] == finish_id
 
     messages: list[dict[str, Any]] = []
@@ -1730,14 +1578,14 @@ async def test_stale_exhausted_wakeup_cannot_pause_a_successfully_recovered_goal
             job["thread_id"],
             MAX_WAKEUP_ATTEMPTS - 1,
         )
-    old = (await job_store.goal_wakeups.claim_wakeups(limit=1))[0]
+    old = (await job_store.goal_wakeups.claim_wakeups())[0]
     async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_goal_wakeups SET lease_expires_at = NOW() - interval '1 second' "
             "WHERE id = $1",
             old["id"],
         )
-    current = (await job_store.goal_wakeups.claim_wakeups(limit=1))[0]
+    current = (await job_store.goal_wakeups.claim_wakeups())[0]
     assert old["lease_owner"] != current["lease_owner"]
     assert (
         await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=current) == "queue_work_round"
@@ -1754,7 +1602,7 @@ async def test_stale_exhausted_wakeup_cannot_pause_a_successfully_recovered_goal
 async def test_expired_wakeup_writes_cannot_release_or_finish_a_new_lease(job_store, job_pool):
     """Fenced backoff, completion and goal locks all reject a previous owner."""
     job, _ = await _goal_job(job_store)
-    old = (await job_store.goal_wakeups.claim_wakeups(limit=1))[0]
+    old = (await job_store.goal_wakeups.claim_wakeups())[0]
     async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_goal_wakeups SET lease_expires_at = NOW() - interval '1 second' "
@@ -1768,7 +1616,7 @@ async def test_expired_wakeup_writes_cannot_release_or_finish_a_new_lease(job_st
             lease_owner=old["lease_owner"],
             conn=conn,
         )
-    current = (await job_store.goal_wakeups.claim_wakeups(limit=1))[0]
+    current = (await job_store.goal_wakeups.claim_wakeups())[0]
     await job_store.goal_wakeups.release_wakeup(
         wakeup_id=old["id"],
         lease_owner=old["lease_owner"],
@@ -1831,7 +1679,7 @@ async def test_repository_lookup_outages_do_not_exhaust_real_goal_wakeups(
 async def test_goal_lease_expiry_uses_current_time_in_an_open_transaction(job_store, job_pool):
     """An older transaction timestamp must not extend a consumer's authority."""
     job, _ = await _goal_job(job_store)
-    claimed = (await job_store.goal_wakeups.claim_wakeups(limit=1))[0]
+    claimed = (await job_store.goal_wakeups.claim_wakeups())[0]
     async with job_store.goal_wakeups.transaction() as conn:
         await job_store.goals.lock_goal_state(thread_id=job["thread_id"], conn=conn)
         # Put expiry strictly between the transaction start and current time,

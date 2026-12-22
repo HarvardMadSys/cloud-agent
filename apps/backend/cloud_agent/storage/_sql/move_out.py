@@ -16,9 +16,7 @@ from cloud_agent.sandbox_archive.sandbox_archive_credentials import stored_archi
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 from cloud_agent.storage._sql.hosts import COVERED_GROUP_SQL, UNDELETED_GROUP_SQL
 from cloud_agent.storage._sql.sandbox import member_turn_running
-from cloud_agent_shared.sandbox_restore import (
-    PULLABLE_IMAGE_PATTERN,
-)
+from cloud_agent_shared.sandbox_restore import PULLABLE_IMAGE_PATTERN
 from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
 #: A leaving Host must have beaten this recently to stop and capture its groups.
@@ -33,15 +31,12 @@ async def move_out_possible(conn: Any, leaving: list[str], *, need_target: bool)
 async def move_out_blocker(conn: Any, leaving: list[str], *, need_target: bool) -> str | None:
     """Why ``leaving`` cannot stop its groups into checkpoints another Host restores.
 
-    ``None`` means it can. Checkpoints must work: archives and checkpoints on,
-    and every leaving Host alive and capturing on the current archive
-    revision. Otherwise its stopped groups would have no checkpoint and their
-    chats would only wait. With ``need_target``, another Host must also pass
-    the claim's own admission for new groups now, since restoring creates the
-    group's container there, and run the Kata runtime when an
-    ``untrusted-kata-v1`` group would move: the claim hands such a chat to no
-    other Host, so it would wait in its checkpoint for good. The reason is a
-    fixed code an operator alert can name, never remote output.
+    ``None`` means it can. Archives and checkpoints must be on, and every
+    leaving Host alive and capturing on the current archive revision. With
+    ``need_target``, another Host must also pass the claim's own admission for
+    new groups now, and run the Kata runtime when an ``untrusted-kata-v1``
+    group would move. The reason is a fixed code an operator alert can name,
+    never remote output.
     """
     if not leaving:
         return "no_host"
@@ -98,8 +93,6 @@ async def move_out_blocker(conn: Any, leaving: list[str], *, need_target: bool) 
         KATA_RUNTIME,
     )
     for candidate in candidates:
-        # Restoring creates the group's container there, which needs the same
-        # admission a new group does.
         may_create, may_claim = await host_compute_admission(conn, candidate["host"])
         if may_create and may_claim:
             return None
@@ -114,12 +107,9 @@ UNMOVED_GROUP_SQL = (
 
 #: An unmoved group a leaving Host can still move: its checkpoint covers it
 #: now, or it has not stopped yet and its stop will record a checkpoint of an
-#: image another Host can pull. Nothing else ever moves: no checkpoint is
-#: taken of a group already stopped, so one whose checkpoint failed, a dirty
-#: stop, or a group on a local image stays with this Host. Nor is one taken of
-#: a group whose container was never created, as when its first turn gave up
-#: before Docker made one: it has nothing to stop until a turn of its own
-#: creates the container, and its Host claims none while it moves out.
+#: image another Host can pull. No checkpoint is ever taken of a group already
+#: stopped, nor of one whose container was never created, which has nothing to
+#: stop until a turn of its own creates it.
 MOVABLE_GROUP_SQL = f"""({UNMOVED_GROUP_SQL} AND (
     {COVERED_GROUP_SQL}
     OR (

@@ -56,9 +56,7 @@ class PostgresGitHubRelayRepository(GitHubRelayRepository):
         draft: bool,
     ) -> None:
         async with self._pool.acquire() as conn, conn.transaction():
-            # The conversation before its turn: naming the pull request on the
-            # turn moves the conversation's activity time, which a trigger
-            # writes to its row.
+            # The conversation before its turn: a trigger writes its activity time.
             await conn.execute(
                 "SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE", thread_id
             )
