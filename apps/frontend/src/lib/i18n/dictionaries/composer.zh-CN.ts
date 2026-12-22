@@ -11,7 +11,7 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'composer.followUp': '添加后续消息',
   'composer.followUpPlaceholder': '给 Agent 添加消息；/ 输入命令',
   'composer.sandboxAsleep': '沙箱因无活动已停止。下一条消息会重新启动它，文件和对话都还在。',
-  'composer.sandboxAsleepShort': '沙箱已停止。发送后会重启，文件和对话都还在。',
+  'composer.sandboxAsleepShort': '发送后会重启沙箱，文件和对话都还在。',
   'composer.continueRepository':
     '此任务无法再接收消息。新任务会沿用它的仓库、Agent 和模型，但不包括这段对话和尚未推送的更改。',
   'composer.continueScratch':

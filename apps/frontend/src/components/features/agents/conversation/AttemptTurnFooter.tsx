@@ -36,8 +36,9 @@ function withTelemetry(job: AgentJob, attemptNo: number, data: AgentAttemptTelem
 
 /**
  * Load only the selected retry's heavy tool/process rows, not every retry on each poll. A settled
- * attempt's line has its full height while its figures and the turn's events are read, so neither
- * answer moves the turn's actions below it.
+ * attempt's line has the height of a measured turn that made calls while its figures and the turn's
+ * events are read, so neither answer moves the actions below it. Nothing read earlier tells the
+ * other turns apart: one without figures or calls gives the room back.
  */
 export function AttemptTurnFooter({
   job,

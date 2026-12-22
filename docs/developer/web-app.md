@@ -1052,9 +1052,11 @@ attempt settles, the line sits above the turn's results.
 A settled attempt's figures are read as soon as the turn's row names its
 attempt (`current_attempt_id`), beside the turn's events. Until both are read,
 the line keeps the room of the figures and of **Tool call measurements**, so
-neither answer moves the rows below it. After 150ms the labels show with a bar
-for each value (`lib/useSkeleton.ts`). If the figures can't be read, the line
-says so in their place, with **Retry**.
+neither answer moves the rows below a measured turn that made calls. A turn
+with no figures and no calls, which nothing read earlier tells apart, gives the
+room back once both are read. After 150ms the labels show with a bar for each
+value (`lib/useSkeleton.ts`). If the figures can't be read, the line says so in
+their place, with **Retry**.
 
 A run's reported token counts are in the Context tab, on the **Run N usage**
 line above its dashboard. A turn that ran on a model this deployment provides

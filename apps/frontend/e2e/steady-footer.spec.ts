@@ -26,13 +26,13 @@ const COPY = {
     run: 'View execution',
     asleep:
       'Sandbox stopped after inactivity. Your next message restarts it with its files and conversation.',
-    asleepShort: 'Sandbox stopped. Sending restarts it with its files.',
+    asleepShort: 'Sending restarts the sandbox with its files.',
   },
   'zh-CN': {
     measurements: '工具调用测量',
     run: '查看执行过程',
     asleep: '沙箱因无活动已停止。下一条消息会重新启动它，文件和对话都还在。',
-    asleepShort: '沙箱已停止。发送后会重启，文件和对话都还在。',
+    asleepShort: '发送后会重启沙箱，文件和对话都还在。',
   },
 } as const;
 
@@ -229,6 +229,12 @@ for (const locale of ['en', 'zh-CN'] as const) {
         await expect(input).toHaveValue('');
         await expect(line).toBeVisible();
         expect(await places(parts)).toEqual(before);
+
+        // Nor is it cut on the narrowest phone.
+        await page.setViewportSize({ width: 320, height: 685 });
+        const short = words.getByText(copy.asleepShort);
+        await expect(short).toBeVisible();
+        expect(await short.evaluate((text) => text.scrollWidth - text.clientWidth)).toBeLessThan(1);
       });
     });
   }

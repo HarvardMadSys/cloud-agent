@@ -244,6 +244,22 @@ describe('TurnFooter', () => {
     expect(line.querySelector('.invisible')).toBeNull();
   });
 
+  it('gives the focus back to a button of its own, and not after Retry', () => {
+    const call: AgentEvent = { kind: 'tool_use', tool: 'Bash', detail: 'npm test', id: 't1' };
+    const failure = (
+      <span role="status">
+        <button type="button">Retry</button>
+      </span>
+    );
+    const partly = job({ events: [call], resources: { ...RESOURCES, coverage: 0.4 } });
+    const { rerender } = render(<TurnFooter job={job({ events: [call] })} failure={failure} />);
+    screen.getByRole('button', { name: 'Tool call measurements' }).focus();
+    screen.getByRole('button', { name: 'Retry' }).focus();
+    rerender(<TurnFooter job={partly} />);
+    expect(screen.getByRole('button', { name: 'Partial usage' })).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+  });
+
   it('uses the selected attempt telemetry instead of the newest retry', () => {
     const first = { ...RESOURCES, cpuUsec: 1_000_000 };
     const second = { ...RESOURCES, cpuUsec: 7_000_000 };

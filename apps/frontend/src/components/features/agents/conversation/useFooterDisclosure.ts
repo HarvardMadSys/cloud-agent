@@ -76,8 +76,11 @@ export function useFooterControls(
     if (lost) button?.focus({ preventScroll: true });
   }, [focused, hasDetails, partial]);
   const handlers = {
-    onFocus: (event: FocusEvent<HTMLElement>) =>
-      setFocused(event.target === partialButton.current ? 'partial' : 'details'),
+    onFocus: ({ target }: FocusEvent<HTMLElement>) => {
+      // Retry goes with the failure it answers, and leaves no button to give the focus back to.
+      if (target.closest('[role="status"]')) setFocused(null);
+      else setFocused(target === partialButton.current ? 'partial' : 'details');
+    },
     onBlur: (event: FocusEvent<HTMLElement>) => {
       if (!event.currentTarget.contains(event.relatedTarget)) setFocused(null);
     },

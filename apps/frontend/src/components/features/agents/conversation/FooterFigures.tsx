@@ -58,9 +58,9 @@ function measuredFigures(stats: Stat[]): FooterFigure[] {
 /** The figures' labels, each with a bar as wide as its value usually is. */
 function pendingUsage(t: Translator, drawn: boolean): FooterFigure[] {
   return [
-    { label: 'CPU', width: 'w-[5ch]' },
-    { label: t('turnFooter.peakMemory'), width: 'w-[7ch]' },
-    { label: t('turnFooter.network'), width: 'w-[15ch]' },
+    { label: 'CPU', width: 'w-[4ch]' },
+    { label: t('turnFooter.peakMemory'), width: 'w-[5ch]' },
+    { label: t('turnFooter.network'), width: 'w-[13ch]' },
   ].map(({ label, width }) => ({
     key: label,
     reserved: !drawn,

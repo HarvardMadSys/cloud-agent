@@ -39,7 +39,7 @@ test('a sandbox stopped for inactivity keeps the box and says the next message w
   const place = await box.boundingBox();
   await box.fill('Carry on');
   // On a phone the visible line is the short one, under the box, which stays where it was.
-  const line = page.getByText('Sandbox stopped. Sending restarts it with its files.');
+  const line = page.getByText('Sending restarts the sandbox with its files.');
   await expect(line).toBeInViewport({ ratio: 1 });
   expect(await box.boundingBox()).toEqual(place);
   expect((await line.boundingBox())!.y).toBeGreaterThan(place!.y + place!.height);
