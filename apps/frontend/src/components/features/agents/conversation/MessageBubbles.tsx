@@ -42,21 +42,33 @@ function MessageActionButton({
   );
 }
 
+/**
+ * Where a pointer can hover, the actions lift off the message's last line, so
+ * the row they stood in leaves no gap under it. Touch has no hover: there they
+ * keep their row.
+ */
+const FLOATING =
+  '[@media(hover:hover)]:md:absolute [@media(hover:hover)]:md:bottom-1 [@media(hover:hover)]:md:right-0 [@media(hover:hover)]:md:mt-0 [@media(hover:hover)]:md:rounded-lg [@media(hover:hover)]:md:border [@media(hover:hover)]:md:border-border [@media(hover:hover)]:md:bg-surface [@media(hover:hover)]:md:shadow-sm';
+
 /** Actions stay visible on touch; hover and keyboard focus reveal them on desktop. */
 function MessageActions({
   align = 'start',
   className = '',
+  floating = false,
   children,
 }: {
   align?: 'start' | 'end';
   className?: string;
+  /** Drawn over the message's corner instead of in a row under it. */
+  floating?: boolean;
   children: ReactNode;
 }) {
   return (
     <div
+      data-floating={floating || undefined}
       className={`mt-1 flex flex-wrap gap-1 opacity-100 transition-opacity md:opacity-0 focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:!opacity-100 [@media(pointer:coarse)]:!opacity-100 ${
         align === 'end' ? 'justify-end' : ''
-      } ${className}`}
+      } ${floating ? FLOATING : ''} ${className}`}
     >
       {children}
     </div>
@@ -97,11 +109,15 @@ export function AssistantMessage({
   blockKey?: string;
 }) {
   const t = useT();
-  // Every level draws the reply the same way: Copy in the row under it. Beside
-  // the text, as a prompt's bubble has it, Copy took 2rem from the column, so
-  // a reply's code and tables stopped short of the column's edge in Compact.
+  // The turn's last message has its actions in the row under it, with the
+  // footer. A message the agent wrote between its calls has only Copy, and a
+  // row for it left a blank line's height under every sentence: there Copy
+  // lifts off the message's corner under the pointer. Beside the text, as a
+  // prompt's bubble has it, Copy took 2rem from the column, so a reply's code
+  // and tables stopped short of the column's edge in Compact.
+  const interim = !footer && !extraActions;
   const actions = (
-    <MessageActions>
+    <MessageActions floating={interim}>
       <MessageActionButton
         label={t('transcript.copyMessage')}
         onClick={() => void copyMessage(text, t)}
@@ -113,7 +129,10 @@ export function AssistantMessage({
     </MessageActions>
   );
   return (
-    <div data-block-key={blockKey} className="group py-3 text-gray-800 dark:text-gray-200">
+    <div
+      data-block-key={blockKey}
+      className={`group relative text-gray-800 dark:text-gray-200 ${interim ? 'py-2' : 'py-3'}`}
+    >
       <Markdown text={text} />
       {footer ? (
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">

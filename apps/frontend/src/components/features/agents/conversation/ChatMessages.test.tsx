@@ -332,8 +332,10 @@ describe('grouped tool calls', () => {
       'ajob_1:e2',
       'ajob_1:e4',
     ]);
-    const disclosure = screen.getByRole('button', { name: 'Show tool calls' });
-    expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+    // Each chip opens its call in Step details, so the run has no toggle of its own.
+    expect(screen.queryByRole('button', { name: /^(Show|Hide) tool calls?$/ })).toBeNull();
+    fireEvent.click(within(chips[0]).getByRole('button'));
+    expect(inspect).toHaveBeenCalledWith(events[1], jobId);
     expect(screen.queryByText('Project documentation')).not.toBeInTheDocument();
     expect(screen.queryByText('Tests passed')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Hide process (5)' }));
