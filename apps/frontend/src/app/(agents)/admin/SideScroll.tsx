@@ -106,7 +106,8 @@ export function SideScroll({
                 type="button"
                 aria-label={label}
                 onClick={move}
-                className="ui-focus-ring inline-flex h-6 w-6 items-center justify-center rounded-md border border-border bg-surface-raised text-muted shadow-xs transition-colors hover:bg-surface-hover hover:text-foreground"
+                // On touch its target reaches 10px past it on each side, to 44px.
+                className="ui-focus-ring relative inline-flex h-6 w-6 [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:-inset-2.5 [@media(pointer:coarse)]:before:content-[''] items-center justify-center rounded-md border border-border bg-surface-raised text-muted shadow-xs transition-colors hover:bg-surface-hover hover:text-foreground"
               >
                 <svg
                   aria-hidden="true"
