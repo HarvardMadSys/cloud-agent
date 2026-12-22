@@ -43,14 +43,14 @@ function browser({ reduced = false } = {}): Played[] {
   return played;
 }
 
-function Slot({ says, fast }: { says: string; fast?: boolean }) {
+function Slot({ says, ...how }: { says: string; fast?: boolean; align?: 'end' }) {
   const target = useRef<HTMLDivElement>(null);
   return (
     <div className="relative">
       <div ref={target} id="target">
         <button type="submit">{says}</button>
       </div>
-      <SwapFade on={says} target={target} fast={fast} />
+      <SwapFade on={says} target={target} {...how} />
     </div>
   );
 }
@@ -122,6 +122,17 @@ describe('SwapFade', () => {
     expect(played.flatMap(({ frames }) => frames.flatMap(Object.keys))).toEqual(
       Array(4).fill('opacity'),
     );
+  });
+
+  it('holds the copy by the edge it shares, should the element narrow during the fade', () => {
+    browser();
+    const { rerender } = render(<Slot says="Send" />);
+    rerender(<Slot says="Queue" />);
+    expect(copies()[0].style).toMatchObject({ left: '0px', right: '' });
+    cleanup();
+    const { rerender: again } = render(<Slot says="Send" align="end" />);
+    again(<Slot says="Queue" align="end" />);
+    expect(copies()[0].style).toMatchObject({ left: '', right: '0px' });
   });
 
   it('changes at once where the browser has no Web Animations', () => {

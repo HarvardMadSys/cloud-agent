@@ -39,11 +39,13 @@ function draw(element: HTMLElement | null): Drawn | null {
 function crossfade(element: HTMLElement, drawn: Drawn, { fast, align }: SwapFadeProps) {
   const quick = fast || !motionAllowed(element);
   const { copy } = drawn;
-  const left = element.offsetLeft + (align === 'end' ? element.offsetWidth - drawn.width : 0);
+  // Held by the edge it shares, which stays right if the element changes width during the fade.
+  const room = (element.offsetParent?.clientWidth ?? 0) - element.offsetLeft - element.offsetWidth;
+  const edge = align === 'end' ? { right: `${room}px` } : { left: `${element.offsetLeft}px` };
   Object.assign(copy.style, {
     position: 'absolute',
     top: `${element.offsetTop}px`,
-    left: `${left}px`,
+    ...edge,
     width: `${drawn.width}px`,
     height: `${drawn.height}px`,
     maxWidth: 'none',
