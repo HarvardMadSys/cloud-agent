@@ -25,7 +25,7 @@ def test_malformed_evidence_source_does_not_break_public_operation(source):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("raw_state", ["expired_not_found", "terminated"])
 async def test_terminal_observation_does_not_invent_a_delete_acknowledgement(raw_state):
-    reconciler = SimpleNamespace(_checkpoint=AsyncMock())
+    reconciler = SimpleNamespace(steps=SimpleNamespace(checkpoint=AsyncMock()))
     ref = ResourceRef(external_id="resource-1", config={})
     receipt = ProviderReceipt(
         outcome="confirmed",
@@ -35,7 +35,7 @@ async def test_terminal_observation_does_not_invent_a_delete_acknowledgement(raw
         ),
     )
     await ComputeRelease(reconciler).keep_receipt({"id": "release-1"}, ref, receipt)
-    reconciler._checkpoint.assert_not_awaited()
+    reconciler.steps.checkpoint.assert_not_awaited()
 
 
 def test_recovered_inventory_timestamp_is_not_a_provider_observation_timestamp():
