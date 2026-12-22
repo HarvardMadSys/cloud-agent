@@ -157,6 +157,7 @@ async def test_conversation_search_forwards_owner_filters_and_shapes_latest_job(
                     "title": "Original conversation title",
                     "archived": True,
                     "last_activity_at": job["updated_at"],
+                    "forked_from_thread_id": "athr_source",
                 }
             ],
             "next_cursor": "opaque-page-boundary",
@@ -191,6 +192,7 @@ async def test_conversation_search_forwards_owner_filters_and_shapes_latest_job(
     assert item["title"] == "Original conversation title"
     assert item["archived"] is True
     assert item["last_activity_at"] == job["updated_at"].isoformat()
+    assert item["forked_from_thread_id"] == "athr_source"
     assert response.json()["next_cursor"] == "opaque-page-boundary"
 
 

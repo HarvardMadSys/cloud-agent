@@ -176,6 +176,10 @@ class ConversationQueries(Protocol):
         transitions move a thread; lease heartbeats do not. Pinned threads come
         first, by pin time, and the unique thread id breaks ties.
 
+        ``forked_from_thread_id`` names the conversation a row was copied from
+        while the owner still has it, archived or not, and is ``None``
+        otherwise.
+
         A cursor is scoped to its owner and filters, and is a pagination hint,
         never authority to read a thread. Updates may move a thread ahead of a
         previously issued cursor; refreshing starts again from the latest page.

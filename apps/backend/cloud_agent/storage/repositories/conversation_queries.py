@@ -369,9 +369,15 @@ class PostgresConversationQueries(ConversationQueries):
                     LIMIT $5
                 )
                 SELECT {QUALIFIED_JOB_SUMMARY_COLUMNS}, page.title, t.title_source,
-                       page.pinned_at, page.archived, page.last_activity_at
+                       page.pinned_at, page.archived, page.last_activity_at,
+                       fork_parent.id AS forked_from_thread_id
                 FROM page
                 JOIN agent_threads t ON t.id = page.thread_id
+                LEFT JOIN agent_thread_sandbox_memberships member
+                       ON member.thread_id = page.thread_id
+                LEFT JOIN agent_threads fork_parent
+                       ON fork_parent.id = member.forked_from_thread_id
+                      AND fork_parent.user_id = $1 AND fork_parent.deleted_at IS NULL
                 JOIN LATERAL (
                     SELECT * FROM agent_jobs latest
                     WHERE latest.thread_id = page.thread_id AND latest.user_id = $1
@@ -412,6 +418,7 @@ class PostgresConversationQueries(ConversationQueries):
                     "title": row["title"],
                     "archived": row["archived"],
                     "last_activity_at": row["last_activity_at"],
+                    "forked_from_thread_id": row["forked_from_thread_id"],
                 }
                 for row in rows[:limit]
             ],

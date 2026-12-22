@@ -5169,6 +5169,17 @@
             "title": "Archived",
             "type": "boolean"
           },
+          "forked_from_thread_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forked From Thread Id"
+          },
           "job": {
             "$ref": "#/components/schemas/AgentJobResponse"
           },
