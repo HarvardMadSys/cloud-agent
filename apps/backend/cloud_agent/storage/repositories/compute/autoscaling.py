@@ -47,6 +47,137 @@ def _in_move_out_window(member: dict[str, Any]) -> bool:
     return window > 0 and remaining <= window
 
 
+async def _slot_fence_refusal(
+    conn: Any, *, expected_revision: int, expected_generation: int
+) -> str | None:
+    """Lock the policy and its runtime, and say why the observed decision no longer holds."""
+    policy = await conn.fetchrow(
+        """SELECT revision,enabled
+           FROM agent_cloudlab_autoscaling_policy WHERE id FOR SHARE"""
+    )
+    runtime_generation = await conn.fetchval(
+        """SELECT generation FROM agent_cloudlab_autoscaling_runtime
+           WHERE id FOR UPDATE"""
+    )
+    active_host = await conn.fetchval("SELECT active_host FROM agent_runner_policy WHERE id")
+    if policy is None or policy["revision"] != expected_revision:
+        return "autoscaling_revision_conflict"
+    if runtime_generation != expected_generation:
+        return "autoscaling_runtime_conflict"
+    if not policy["enabled"]:
+        return "autoscaling_disabled"
+    if active_host is not None:
+        return "autoscaling_placement_pinned"
+    return None
+
+
+async def _lock_holdable_member(conn: Any, allocation_id: str) -> Any | None:
+    """Lock the member and its allocation; None when it is not one or is ending."""
+    member = await conn.fetchrow(
+        """SELECT m.state,a.desired_state,a.observed_state,
+                  a.release_committed_at,a.scope_complete
+           FROM agent_cloudlab_autoscaling_members m
+           JOIN agent_compute_allocations a ON a.id=m.allocation_id
+           WHERE m.allocation_id=$1 FOR UPDATE OF m,a""",
+        allocation_id,
+    )
+    holdable = bool(
+        member is not None
+        and member["state"] not in {"retiring", "released"}
+        and member["desired_state"] == "present"
+        and member["observed_state"] not in {"terminated", "absent", "failed"}
+        and member["release_committed_at"] is None
+    )
+    return member if holdable else None
+
+
+async def _reassert_slot_hold(conn: Any, allocation_id: str) -> None:
+    """Close every claim on the member's Hosts, writing only a hold that differs."""
+    await conn.execute(
+        """INSERT INTO agent_host_admission_holds
+           (host,allocation_id,purpose,source_id,scope)
+           SELECT h.host,$1,'autoscaling_slots',$1,'all_claims'
+           FROM agent_runner_hosts h
+           JOIN agent_compute_nodes n ON n.id=h.compute_node_id
+           WHERE n.allocation_id=$1
+           ON CONFLICT(host,purpose,source_id) DO UPDATE
+           SET allocation_id=EXCLUDED.allocation_id,
+               scope='all_claims',
+               revision=agent_host_admission_holds.revision+1
+           WHERE agent_host_admission_holds.allocation_id
+                     IS DISTINCT FROM EXCLUDED.allocation_id
+              OR agent_host_admission_holds.scope<>'all_claims'""",
+        allocation_id,
+    )
+
+
+async def _lock_bound_host(conn: Any, *, host: str, allocation_id: str) -> Any | None:
+    """Lock the Host while it is still bound to a node of this allocation."""
+    return await conn.fetchrow(
+        """SELECT h.host,h.slots_total,h.slots_desired,h.status,
+                  h.launch_error,h.last_heartbeat_at,
+                  (h.credential_hash IS NOT NULL) AS enrolled,
+                  h.capacity_sampled_at,h.capacity_snapshot,
+                  NOW() AS database_now
+           FROM agent_runner_hosts h
+           JOIN agent_compute_nodes n ON n.id=h.compute_node_id
+           WHERE h.host=$1 AND n.allocation_id=$2
+           FOR UPDATE OF h""",
+        host,
+        allocation_id,
+    )
+
+
+def _slot_host_refusal(
+    host_row: Any,
+    *,
+    capacity_sampled_at: datetime | None,
+    capacity_snapshot: dict[str, Any] | None,
+) -> str | None:
+    """Why the Host cannot take a target sized from this capacity sample."""
+    heartbeat_at = host_row["last_heartbeat_at"]
+    database_now = host_row["database_now"]
+    if (
+        host_row["status"] != "online"
+        or not host_row["enrolled"]
+        or bool(host_row["launch_error"])
+        or heartbeat_at is None
+        or (database_now - heartbeat_at).total_seconds() > FRESH_AFTER_SECONDS
+    ):
+        return "autoscaling_host_not_ready"
+    current_snapshot = load_json(host_row["capacity_snapshot"])
+    sampled_at = host_row["capacity_sampled_at"]
+    if (
+        sampled_at is None
+        or sampled_at != capacity_sampled_at
+        or current_snapshot != capacity_snapshot
+    ):
+        return "autoscaling_capacity_changed"
+    if (database_now - sampled_at).total_seconds() > FRESH_AFTER_SECONDS:
+        return "autoscaling_capacity_stale"
+    return None
+
+
+def _slot_result(
+    host_row: Any | None,
+    outcome: str,
+    blocker_code: str | None = None,
+    *,
+    desired_override: int | None = None,
+) -> dict[str, Any]:
+    """The outcome with the slots of the Host, when one was read."""
+    value: dict[str, Any] = {
+        "outcome": outcome,
+        "blocker_code": blocker_code,
+    }
+    if host_row is not None:
+        value["slots_desired"] = host_row["slots_desired"]
+        value["slots_total"] = host_row["slots_total"]
+    if desired_override is not None:
+        value["slots_desired"] = desired_override
+    return value
+
+
 class AutoscalingMixin(ComputeRepositoryBase):
     """The autoscaling policy, its runtime, and the operations it queues."""
 
@@ -814,7 +945,7 @@ class AutoscalingMixin(ComputeRepositoryBase):
                 raise StorageConflict(ConflictCode.AUTOSCALING_RUNTIME_CONFLICT)
             return self._autoscaling_runtime_view(_row(row))
 
-    async def apply_cloudlab_autoscaling_slot_target(  # noqa: C901, PLR0912 complexity baseline, #771
+    async def apply_cloudlab_autoscaling_slot_target(
         self,
         *,
         expected_revision: int,
@@ -831,135 +962,40 @@ class AutoscalingMixin(ComputeRepositoryBase):
             # order. A decision observed before either change therefore waits,
             # rechecks the committed state, and cannot clear this safety hold.
             await lock_compute_entry(conn, exclusive=True)
-            policy = await conn.fetchrow(
-                """SELECT revision,enabled
-                   FROM agent_cloudlab_autoscaling_policy WHERE id FOR SHARE"""
+            refusal = await _slot_fence_refusal(
+                conn,
+                expected_revision=expected_revision,
+                expected_generation=expected_generation,
             )
-            runtime_generation = await conn.fetchval(
-                """SELECT generation FROM agent_cloudlab_autoscaling_runtime
-                   WHERE id FOR UPDATE"""
-            )
-            active_host = await conn.fetchval(
-                "SELECT active_host FROM agent_runner_policy WHERE id"
-            )
-            if policy is None or policy["revision"] != expected_revision:
-                return {
-                    "outcome": "refused",
-                    "blocker_code": "autoscaling_revision_conflict",
-                }
-            if runtime_generation != expected_generation:
-                return {
-                    "outcome": "refused",
-                    "blocker_code": "autoscaling_runtime_conflict",
-                }
-            if not policy["enabled"]:
-                return {
-                    "outcome": "refused",
-                    "blocker_code": "autoscaling_disabled",
-                }
-            if active_host is not None:
-                return {
-                    "outcome": "refused",
-                    "blocker_code": "autoscaling_placement_pinned",
-                }
-            member = await conn.fetchrow(
-                """SELECT m.state,a.desired_state,a.observed_state,
-                          a.release_committed_at,a.scope_complete
-                   FROM agent_cloudlab_autoscaling_members m
-                   JOIN agent_compute_allocations a ON a.id=m.allocation_id
-                   WHERE m.allocation_id=$1 FOR UPDATE OF m,a""",
-                allocation_id,
-            )
-            holdable = bool(
-                member is not None
-                and member["state"] not in {"retiring", "released"}
-                and member["desired_state"] == "present"
-                and member["observed_state"] not in {"terminated", "absent", "failed"}
-                and member["release_committed_at"] is None
-            )
-            if holdable:
+            if refusal is not None:
+                return _slot_result(None, "refused", refusal)
+            member = await _lock_holdable_member(conn, allocation_id)
+            if member is not None:
                 # Once the policy fence passes, reassert before validating
                 # mutable member, binding, readiness, and capacity facts.
-                await conn.execute(
-                    """INSERT INTO agent_host_admission_holds
-                       (host,allocation_id,purpose,source_id,scope)
-                       SELECT h.host,$1,'autoscaling_slots',$1,'all_claims'
-                       FROM agent_runner_hosts h
-                       JOIN agent_compute_nodes n ON n.id=h.compute_node_id
-                       WHERE n.allocation_id=$1
-                       ON CONFLICT(host,purpose,source_id) DO UPDATE
-                       SET allocation_id=EXCLUDED.allocation_id,
-                           scope='all_claims',
-                           revision=agent_host_admission_holds.revision+1
-                       WHERE agent_host_admission_holds.allocation_id
-                                 IS DISTINCT FROM EXCLUDED.allocation_id
-                          OR agent_host_admission_holds.scope<>'all_claims'""",
-                    allocation_id,
-                )
+                await _reassert_slot_hold(conn, allocation_id)
 
             host_row = None
             if host is not None:
-                host_row = await conn.fetchrow(
-                    """SELECT h.host,h.slots_total,h.slots_desired,h.status,
-                              h.launch_error,h.last_heartbeat_at,
-                              (h.credential_hash IS NOT NULL) AS enrolled,
-                              h.capacity_sampled_at,h.capacity_snapshot,
-                              NOW() AS database_now
-                       FROM agent_runner_hosts h
-                       JOIN agent_compute_nodes n ON n.id=h.compute_node_id
-                       WHERE h.host=$1 AND n.allocation_id=$2
-                       FOR UPDATE OF h""",
-                    host,
-                    allocation_id,
-                )
+                host_row = await _lock_bound_host(conn, host=host, allocation_id=allocation_id)
 
-            def result(
-                outcome: str,
-                blocker_code: str | None = None,
-                *,
-                desired_override: int | None = None,
-            ) -> dict[str, Any]:
-                value: dict[str, Any] = {
-                    "outcome": outcome,
-                    "blocker_code": blocker_code,
-                }
-                if host_row is not None:
-                    value["slots_desired"] = host_row["slots_desired"]
-                    value["slots_total"] = host_row["slots_total"]
-                if desired_override is not None:
-                    value["slots_desired"] = desired_override
-                return value
-
-            if not holdable or member is None:
-                return result("refused", "autoscaling_member_not_live")
+            if member is None:
+                return _slot_result(host_row, "refused", "autoscaling_member_not_live")
             if member["observed_state"] != "ready" or not member["scope_complete"]:
-                return result("refused", "autoscaling_member_not_ready")
+                return _slot_result(host_row, "refused", "autoscaling_member_not_ready")
             if host is None:
-                return result("held")
+                return _slot_result(host_row, "held")
             if host_row is None:
-                return result("refused", "autoscaling_host_binding_changed")
+                return _slot_result(host_row, "refused", "autoscaling_host_binding_changed")
             if target_slots is None:
-                return result("held")
-            heartbeat_at = host_row["last_heartbeat_at"]
-            database_now = host_row["database_now"]
-            if (
-                host_row["status"] != "online"
-                or not host_row["enrolled"]
-                or bool(host_row["launch_error"])
-                or heartbeat_at is None
-                or (database_now - heartbeat_at).total_seconds() > FRESH_AFTER_SECONDS
-            ):
-                return result("refused", "autoscaling_host_not_ready")
-            current_snapshot = load_json(host_row["capacity_snapshot"])
-            sampled_at = host_row["capacity_sampled_at"]
-            if (
-                sampled_at is None
-                or sampled_at != capacity_sampled_at
-                or current_snapshot != capacity_snapshot
-            ):
-                return result("refused", "autoscaling_capacity_changed")
-            if (database_now - sampled_at).total_seconds() > FRESH_AFTER_SECONDS:
-                return result("refused", "autoscaling_capacity_stale")
+                return _slot_result(host_row, "held")
+            refusal = _slot_host_refusal(
+                host_row,
+                capacity_sampled_at=capacity_sampled_at,
+                capacity_snapshot=capacity_snapshot,
+            )
+            if refusal is not None:
+                return _slot_result(host_row, "refused", refusal)
 
             await conn.execute(
                 "UPDATE agent_runner_hosts SET slots_desired=$2 WHERE host=$1",
@@ -967,7 +1003,8 @@ class AutoscalingMixin(ComputeRepositoryBase):
                 target_slots,
             )
             if host_row["slots_total"] != target_slots:
-                return result(
+                return _slot_result(
+                    host_row,
                     "awaiting_host_apply",
                     desired_override=target_slots,
                 )
@@ -978,4 +1015,4 @@ class AutoscalingMixin(ComputeRepositoryBase):
                 host,
                 allocation_id,
             )
-            return result("ready", desired_override=target_slots)
+            return _slot_result(host_row, "ready", desired_override=target_slots)
