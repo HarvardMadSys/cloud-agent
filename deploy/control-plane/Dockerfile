@@ -105,7 +105,8 @@ EXPOSE 8000
 # keep-alive timeout stays uvicorn's default, 5 s, above the edge's upstream
 # keepalive_timeout, so the edge always closes an idle connection first.
 #
-# Prometheus metrics are on port 9464, for scrapers on the Compose network.
+# Prometheus metrics are on port 9464, for scrapers on the Compose network, in
+# this container and in the relays'.
 # Not in EXPOSE, which `docker run -P` would publish: they must stay private.
 CMD ["uvicorn", "cloud_agent.app:create_control_plane_app", "--factory", "--no-proxy-headers", \
      "--host", "0.0.0.0", "--port", "8000"]

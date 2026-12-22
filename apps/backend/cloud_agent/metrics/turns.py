@@ -28,6 +28,7 @@ from prometheus_client.core import GaugeMetricFamily
 
 from cloud_agent.domain.execution import TERMINAL_STATES
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.metrics.database_pool import PoolGauges
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -159,17 +160,7 @@ class DeploymentMetrics:
 
     def collect(self) -> Iterator[Metric]:
         """The gauges: those of the database only while its last read succeeded."""
-        pool = self._source.pool_usage()
-        yield GaugeMetricFamily(
-            "cloud_agent_db_pool_connections_in_use",
-            "Pooled database connections taken now.",
-            value=pool.in_use,
-        )
-        yield GaugeMetricFamily(
-            "cloud_agent_db_pool_connections_max",
-            "Pooled database connections there can be.",
-            value=pool.size,
-        )
+        yield from PoolGauges(self._source).collect()
         # One reference: a read may finish on the event loop meanwhile.
         reading = self._reading if self._available else None
         if reading is not None:

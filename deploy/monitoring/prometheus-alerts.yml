@@ -2,8 +2,10 @@
 # How to load it: docs/developer/deployment-reliability.md, "Sample dashboard and alerts".
 #
 # The rules expect two scrape jobs:
-#   cloud-agent       the control plane's metrics endpoint
+#   cloud-agent       the metrics endpoint of the control plane's API process
 #   cloud-agent-node  the standard node exporter on every host and on the database machine
+# The relays can be scraped too, each under a job of its own. Of these rules, only
+# CloudAgentDatabasePoolWaiting can fire for a relay.
 #
 # They name no receiver: route on `severity` in your own Alertmanager. Both
 # values are samples: `critical` for "users are affected now", `warning` for
@@ -143,6 +145,7 @@ groups:
             dashboard.
 
       # A free connection takes about a millisecond, so 5% waiting over 0.1 seconds means the pool runs out; at least 100 waits avoid judging a few.
+      # The API and each relay have a pool of their own, so each job is judged by itself.
       - alert: CloudAgentDatabasePoolWaiting
         expr: |
           histogram_quantile(0.95, sum by (job, le) (rate(cloud_agent_db_pool_acquire_wait_seconds_bucket[10m]))) > 0.1
@@ -151,10 +154,11 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: The slowest 5% of waits for a database connection take over {{ $value | humanizeDuration }}
+          summary: "{{ $labels.job }}: the slowest 5% of waits for a database connection take over {{ $value | humanizeDuration }}"
           description: >-
-            Every pooled connection is often in use. Look for slow queries and a slow
-            database disk before making the pool larger.
+            Every pooled connection of the process that the job {{ $labels.job }} scrapes is
+            often in use. Look for slow queries and a slow database disk before making the
+            pool larger.
 
   - name: cloud-agent-background-loops
     rules:

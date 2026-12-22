@@ -145,6 +145,16 @@ def test_the_api_alerts_read_only_the_control_plane(name: str) -> None:
         assert re.search(r'(?:^|,)\s*job="cloud-agent"\s*(?:,|$)', matchers), series
 
 
+def test_the_database_pool_alert_covers_every_process_and_names_the_one_it_means() -> None:
+    """The API and each relay have a pool of their own, told apart only by the scrape job."""
+    [alert] = [alert for alert in _alerts() if alert["alert"] == "CloudAgentDatabasePoolWaiting"]
+    selectors = _SELECTOR.findall(alert["expr"])
+    assert selectors
+    assert all("job" not in _MATCHER.findall(matchers) for _series, matchers in selectors)
+    for text in ("summary", "description"):
+        assert "{{ $labels.job }}" in alert["annotations"][text], text
+
+
 def test_an_abandoned_request_is_in_no_share_of_failed_requests() -> None:
     """It got no answer, so many of them must not make failures look rarer."""
     queries = [alert["expr"] for alert in _alerts()]

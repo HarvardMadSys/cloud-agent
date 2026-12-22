@@ -1,7 +1,7 @@
 {
   "uid": "cloud-agent-overview",
   "title": "Cloud Agent overview",
-  "description": "Sample dashboard for a Cloud Agent deployment. Adapt a copy.",
+  "description": "Sample dashboard for a Cloud Agent deployment. Adapt a copy. Pick the API's job for everything, or a relay's for its requests and database pool alone.",
   "tags": [
     "cloud-agent"
   ],
@@ -35,7 +35,7 @@
       },
       {
         "name": "job",
-        "label": "Control plane job",
+        "label": "API or relay job",
         "type": "query",
         "datasource": {
           "type": "prometheus",

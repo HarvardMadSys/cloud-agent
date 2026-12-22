@@ -30,6 +30,7 @@ from cloud_agent.mcp.jsonrpc import JsonRpcError
 from cloud_agent.mcp.protocol import Handshake, ProtocolError
 from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.mcp.transports import TransportError
+from cloud_agent.metrics.http import HTTP_REQUESTS, HttpMetrics
 
 pytestmark = pytest.mark.asyncio
 
@@ -145,6 +146,73 @@ async def test_cancelled_caller_leaves_no_approval_to_reuse(client, waiting_stor
     assert waiting_store.created_invocations[0]["status"] == "expired"
     assert waiting_store.claimed == []
     assert upstream.called == []
+
+
+@pytest.mark.parametrize("ended_by", ["its caller", "the server"])
+async def test_metrics_count_a_call_whose_caller_left_the_approval_wait(
+    waiting_store, upstream, monkeypatch, ended_by
+):
+    """A caller that leaves is counted; a call the server's stop cancels is not."""
+    monkeypatch.setattr(_mcp_relay_approval, "APPROVAL_POLL_S", 0.01)
+    app = FastAPI()
+    app.include_router(mcp_relay.router)
+    app.dependency_overrides[get_storage] = lambda: waiting_store
+    app.add_middleware(HttpMetrics)
+    body = json.dumps(_rpc("tools/call", name="github__get_issue", arguments={"id": 7})).encode()
+    unread = [{"type": "http.request", "body": body, "more_body": False}]
+    left = asyncio.Event()
+    sent = []
+
+    async def receive():
+        if unread:
+            return unread.pop(0)
+        await left.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": "POST",
+        "path": "/v1/agent/mcp",
+        "raw_path": b"/v1/agent/mcp",
+        "query_string": b"",
+        "root_path": "",
+        "headers": [
+            (b"authorization", _auth()["Authorization"].encode()),
+            (b"content-type", b"application/json"),
+        ],
+    }
+
+    def counted():
+        return {
+            sample.labels["status_class"]: sample.value
+            for sample in HTTP_REQUESTS.collect()[0].samples
+            if sample.name == "cloud_agent_http_requests_total"
+            and sample.labels["route"] == "/v1/agent/mcp"
+        }
+
+    before = counted()
+    call = asyncio.create_task(app(scope, receive, send))
+    await asyncio.wait_for(waiting_store.invocation_created.wait(), timeout=2)
+    await asyncio.sleep(0.05)
+    assert not call.done(), "the call is not waiting for its approval"
+    if ended_by == "its caller":
+        left.set()
+    else:
+        call.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(asyncio.shield(call), timeout=2)
+
+    assert call.done() and sent == []
+    assert waiting_store.created_invocations[0]["status"] == "expired"
+    assert upstream.called == []
+    after = counted()
+    added = {k: n - before.get(k, 0) for k, n in after.items() if n != before.get(k, 0)}
+    assert added == ({"client_disconnect": 1} if ended_by == "its caller" else {})
 
 
 @pytest.mark.parametrize("status", ["dispatching", "completed"])
