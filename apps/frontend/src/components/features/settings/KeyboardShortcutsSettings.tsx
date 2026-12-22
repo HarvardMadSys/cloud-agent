@@ -14,6 +14,7 @@ import {
   isReservedShortcut,
   shortcutConflict,
   shortcutLabel,
+  singleKeyLabel,
   type KeyboardShortcuts,
   type ShortcutAction,
   type ShortcutBinding,
@@ -252,7 +253,11 @@ export function KeyboardShortcutsSettings() {
             />
           </SettingsRow>
           {TRAJECTORY_KEYS.map(({ action, key }) => (
-            <FixedShortcut key={action} label={t(TRAJECTORY_KEY_LABELS[action])} chord={key} />
+            <FixedShortcut
+              key={action}
+              label={t(TRAJECTORY_KEY_LABELS[action])}
+              chord={singleKeyLabel(key)}
+            />
           ))}
         </SettingsGroup>
       </SettingsSection>

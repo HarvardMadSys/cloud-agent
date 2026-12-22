@@ -197,9 +197,22 @@ describe('keyboard shortcut settings', () => {
       screen.getByRole('region', { name: '在“轨迹”标签页中，焦点不在文本框时' }),
     ).toBeInTheDocument();
     expect(screen.getByText('下一个失败的步骤').closest('li')).toHaveTextContent(
-      '下一个失败的步骤e',
+      '下一个失败的步骤E',
     );
     expect(screen.getByText('显示这些快捷键').closest('li')).toHaveTextContent('显示这些快捷键?');
+  });
+
+  it('shows letters as a keyboard does, and tells O from Shift and O', () => {
+    renderSettings();
+    const caps = (label: string) =>
+      [...screen.getByText(label).closest('li')!.querySelectorAll('kbd')].map(
+        (cap) => cap.textContent,
+      );
+    expect(caps('Next step')).toEqual(['J']);
+    expect(caps('Show only errors, or all steps')).toEqual(['F', 'E']);
+    expect(caps('Open or fold the to-do’s steps')).toEqual(['O']);
+    expect(caps('Open or fold every to-do’s steps')).toEqual(['Shift', 'O']);
+    expect(caps('Search steps')).toEqual(['/']);
   });
 
   it('disables editing without an account', () => {
