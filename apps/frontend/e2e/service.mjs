@@ -531,6 +531,10 @@ export function createFixture() {
       });
     else if (/\/thread\/stats$/.test(api)) json(res, { detail: 'No stats' }, 404);
     else if (/\/thread\/model-ttft$/.test(api)) json(res, { detail: 'No thread' }, 404);
+    // The Context tab asks for this as soon as it opens. A spec that shows the
+    // tab's contents answers it itself; one that only passes through the tab
+    // may leave before or after the request, and must not differ by which.
+    else if (/\/thread\/context$/.test(api)) json(res, { detail: 'No context' }, 404);
     // Asked for once a turn's stored events name an attempt.
     else if (/\/attempts\/\d+\/telemetry$/.test(api)) json(res, { detail: 'No telemetry' }, 404);
     else if (/\/terminals$/.test(api) && req.method === 'GET')
