@@ -8,6 +8,11 @@ import { SKELETON_DELAY_MS } from '@/lib/useSkeleton';
 
 import { Below, Outlined } from './outlines';
 
+/** React listens for the prefixed name in jsdom, which has no `AnimationEvent`. */
+const endFade = (element: Element) =>
+  act(async () => {
+    element.dispatchEvent(new Event('webkitAnimationEnd', { bubbles: true }));
+  });
 const pass = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
 
 beforeEach(() => vi.useFakeTimers());
@@ -69,6 +74,22 @@ describe('a block with an outline', () => {
     view.rerender(block(false));
     expect(screen.getByText('rows')).toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('fades from the moment the rows are there, takes no press, and goes with its fade', async () => {
+    // jsdom runs no Web Animations; the hook asks only whether they exist.
+    document.documentElement.animate = vi.fn();
+    const view = render(block(true));
+    await pass(SKELETON_DELAY_MS + 10);
+    view.rerender(block(false));
+    const outline = screen.getByText('outline').parentElement!;
+    expect(outline).toHaveClass('ui-skeleton-out', 'pointer-events-none');
+    expect(screen.getByText('rows')).toBeInTheDocument();
+    await endFade(screen.getByText('outline'));
+    expect(outline).toBeInTheDocument();
+    await endFade(outline);
+    expect(outline).not.toBeInTheDocument();
+    delete (document.documentElement as Partial<HTMLElement>).animate;
   });
 
   it('keeps blocks that read for themselves mounted, unseen', () => {

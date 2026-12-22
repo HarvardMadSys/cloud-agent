@@ -196,9 +196,11 @@ test.describe('beside the task list at 1,084px', () => {
       const button = document
         .querySelector('[data-testid="columns-strip"] button')!
         .getBoundingClientRect();
-      const card = document.querySelector('table')!.parentElement!.getBoundingClientRect();
+      // Its outline, hidden from assistive technology, may still be fading over it.
+      const table = document.querySelector('table:not([aria-hidden] *)')!;
+      const card = table.parentElement!.getBoundingClientRect();
       const hits: string[] = [];
-      for (const cell of document.querySelectorAll('thead th')) {
+      for (const cell of table.querySelectorAll('thead th')) {
         const range = document.createRange();
         range.selectNodeContents(cell);
         for (const text of range.getClientRects()) {
@@ -218,7 +220,7 @@ test.describe('beside the task list at 1,084px', () => {
   }) => {
     await asAdministrator(page, []);
     await page.goto('/admin/users');
-    const scroller = page.locator('table').locator('..');
+    const scroller = page.getByRole('table').locator('..');
     const joined = page.getByRole('columnheader', { name: 'Joined' });
     await expect(joined).toBeAttached();
     const inView = async () => {
@@ -230,7 +232,7 @@ test.describe('beside the task list at 1,084px', () => {
     expect(await inView()).toBe(false);
     const fade = page.getByTestId('more-columns-fade');
     await expect(fade).toBeVisible();
-    const head = (await page.locator('thead').boundingBox())!;
+    const head = (await page.getByRole('table').locator('thead').boundingBox())!;
     const strip = (await page.getByTestId('columns-strip').boundingBox())!;
     expect(Math.abs(strip.y - head.y)).toBeLessThanOrEqual(1);
     expect(Math.abs(strip.height - head.height)).toBeLessThanOrEqual(1);
@@ -261,7 +263,7 @@ test.describe('beside the task list at 1,084px', () => {
     const first = (await views.getByRole('button').first().boundingBox())!;
     const box = (await state.boundingBox())!;
     expect(Math.abs(box.y + box.height / 2 - (first.y + first.height / 2))).toBeLessThanOrEqual(1);
-    const card = (await page.locator('table').locator('xpath=../../..').boundingBox())!;
+    const card = (await page.getByRole('table').locator('xpath=../../..').boundingBox())!;
     expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width);
 
     await views.getByRole('button', { name: /^Approved/ }).click();
@@ -323,7 +325,7 @@ test.describe('on a phone', () => {
 
     const overflow = await page.evaluate(() => {
       const workspace = document.getElementById('agents-workspace')!;
-      const table = document.querySelector('table')!.parentElement!;
+      const table = document.querySelector('table:not([aria-hidden] *)')!.parentElement!;
       return {
         page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         workspace: workspace.scrollWidth - workspace.clientWidth,
@@ -337,7 +339,7 @@ test.describe('on a phone', () => {
   test('an open account fits the phone, however far the table is scrolled', async ({ page }) => {
     await asAdministrator(page, []);
     await page.goto('/admin/users');
-    const scroller = page.locator('table').locator('..');
+    const scroller = page.getByRole('table').locator('..');
     await scroller.evaluate((element) => {
       element.scrollLeft = element.scrollWidth;
     });
@@ -353,7 +355,9 @@ test.describe('on a phone', () => {
         .querySelector('#account-detail-01APPLICANT > td > div')!
         .getBoundingClientRect();
       const action = document.getElementById('account-action')!.getBoundingClientRect();
-      const scroller = document.querySelector('table')!.parentElement!.getBoundingClientRect();
+      const scroller = document
+        .querySelector('table:not([aria-hidden] *)')!
+        .parentElement!.getBoundingClientRect();
       return {
         page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         panelLeft: box.left - scroller.left,
@@ -410,7 +414,9 @@ test.describe('on a phone', () => {
       name: 'a-long-sign-in-address-for-the-lead@example.test',
     });
     const fit = await link.evaluate((element) => {
-      const scroller = document.querySelector('table')!.parentElement!.getBoundingClientRect();
+      const scroller = document
+        .querySelector('table:not([aria-hidden] *)')!
+        .parentElement!.getBoundingClientRect();
       const box = element.getBoundingClientRect();
       return {
         page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
