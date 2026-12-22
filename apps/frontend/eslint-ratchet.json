@@ -34,7 +34,6 @@
       "files": [
         "src/app/(agents)/admin/database/DatabaseExplorer.tsx",
         "src/app/(agents)/admin/settings/settingValues.ts",
-        "src/app/(agents)/admin/usage/page.tsx",
         "src/components/features/agents/mcp/McpSessionPanel.tsx",
         "src/components/features/agents/sidebar/ArchiveProjectSection.tsx",
         "src/components/features/agents/skills/SkillsSection.tsx",

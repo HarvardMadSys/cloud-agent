@@ -1,9 +1,10 @@
 'use client';
 
-// The Usage page's two rankings, Users and Models: each ranked group with its
-// turns, tokens and share of the selection, an account's status where it can
-// no longer run agents, and the provided models' estimated cost where the
-// deployment has any. Each list downloads as CSV with the numbers it shows.
+// The Usage page's two rankings, Users and Models, each a table on the page:
+// a ranked group with a meter for its share of the selection, its turns and
+// tokens, an account's status where it can no longer run agents, and the
+// provided models' estimated cost where the deployment has any. Each table
+// downloads as CSV with the numbers it shows.
 
 import Link from 'next/link';
 
@@ -17,6 +18,17 @@ import { formatUsd, formatUsdCost } from '@/lib/money';
 import { saveFile } from '@/lib/saveFile';
 
 import { AccountName, useAccountNames } from '../accountNames';
+import {
+  DATA_ROW,
+  DATA_TABLE,
+  DATA_TD,
+  DATA_TH,
+  Meter,
+  NUMERIC,
+  Status,
+  TABLE_SCROLL,
+  type StatusTone as DotTone,
+} from '../console';
 import { number } from '../shared';
 import { compactCount, reportedTokens, share } from './dashboard';
 import { MAX_FILTER_LENGTH, runsHref } from './present';
@@ -33,16 +45,21 @@ import {
 
 export type RankedDimension = 'user_id' | 'model';
 
-/** A pill per tone, the colors People's status pills use. */
-const PILLS: Record<StatusTone, string> = {
-  info: 'bg-status-info/10 text-status-info ring-status-info/25',
-  warning: 'bg-status-warning/10 text-status-warning ring-status-warning/25',
-  error: 'bg-status-error/10 text-status-error ring-status-error/25',
-  neutral: 'bg-surface-muted text-muted ring-border',
+/** The dot in front of an account's status, per tone. */
+const DOTS: Record<StatusTone, DotTone> = {
+  info: 'active',
+  warning: 'warning',
+  error: 'bad',
+  neutral: 'off',
 };
 
-// Room for the row's link in both rankings, so their columns line up when stacked.
-const LINKS = 'w-5';
+// Two rankings sit side by side, so a cell is padded less than a full-width table's.
+// The columns of figures have set widths and the name takes the rest, wrapping inside it.
+const HEAD = `${DATA_TH} !px-2`;
+const CELL = `${DATA_TD} !px-2`;
+const FIGURE = `${CELL} ${NUMERIC} whitespace-nowrap`;
+// The meter and the cost column are left out on a phone, where the table would not fit.
+const WIDE_ONLY = 'hidden sm:table-cell';
 
 interface RankingProps {
   title: string;
@@ -68,39 +85,63 @@ export function Ranking(props: RankingProps) {
   const nameOf = useAccountNames(dimension === 'user_id' ? rows.map((row) => row.key) : []);
   return (
     <section aria-labelledby={headingId} className="min-w-0">
-      <div className="flex items-center gap-2 px-2 pb-1 text-xs text-secondary">
-        <h3 id={headingId} className="min-w-0 flex-1 font-medium text-gray-900 dark:text-gray-100">
-          {title}
-        </h3>
-        <span className="hidden w-20 shrink-0 sm:block" />
-        <span className="w-12 shrink-0 text-right">Turns</span>
-        <span className="w-20 shrink-0 text-right">Tokens</span>
-        {props.costs && (
-          <span className="hidden w-20 shrink-0 text-right sm:block" title={props.costHint}>
-            Est. cost
-          </span>
-        )}
-        <span className={`${LINKS} shrink-0`} />
+      <h3 id={headingId} className="sr-only">
+        {title}
+      </h3>
+      <div className={TABLE_SCROLL}>
+        <table className={`${DATA_TABLE} table-fixed`}>
+          <thead>
+            <tr>
+              <th scope="col" className={`${HEAD} !text-foreground`}>
+                {title}
+              </th>
+              <th scope="col" className={`${HEAD} ${WIDE_ONLY} w-16`}>
+                <span className="sr-only">Share of the selection</span>
+              </th>
+              <th scope="col" className={`${HEAD} ${NUMERIC} w-14`}>
+                Turns
+              </th>
+              <th scope="col" className={`${HEAD} ${NUMERIC} w-16`}>
+                Tokens
+              </th>
+              {props.costs && (
+                <th
+                  scope="col"
+                  className={`${HEAD} ${NUMERIC} ${WIDE_ONLY} w-[5.25rem]`}
+                  title={props.costHint}
+                >
+                  Est. cost
+                </th>
+              )}
+              <th scope="col" className={`${DATA_TH} w-6 !px-0`}>
+                <span className="sr-only">Activity</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => {
+              const identity =
+                row.key !== null && row.key.length <= MAX_FILTER_LENGTH ? row.key : null;
+              return (
+                <RankRow
+                  key={row.rest ? 'other' : (row.key ?? 'unknown')}
+                  row={row}
+                  name={
+                    (dimension === 'user_id' && row.key !== null && nameOf(row.key)) || row.name
+                  }
+                  ranking={props}
+                  identity={identity}
+                  narrowed={!row.rest && filters[dimension] === row.key}
+                  href={row.rest ? null : runsHref(filters, { dimension, value: row.key })}
+                  onNarrow={(key) => onNarrow(dimension, key)}
+                />
+              );
+            })}
+          </tbody>
+        </table>
       </div>
-      <ul>
-        {rows.map((row) => {
-          const identity = row.key !== null && row.key.length <= MAX_FILTER_LENGTH ? row.key : null;
-          return (
-            <RankRow
-              key={row.rest ? 'other' : (row.key ?? 'unknown')}
-              row={row}
-              name={(dimension === 'user_id' && row.key !== null && nameOf(row.key)) || row.name}
-              ranking={props}
-              identity={identity}
-              narrowed={!row.rest && filters[dimension] === row.key}
-              href={row.rest ? null : runsHref(filters, { dimension, value: row.key })}
-              onNarrow={(key) => onNarrow(dimension, key)}
-            />
-          );
-        })}
-      </ul>
       {rows.length === 0 ? (
-        <p className="px-2 py-2 text-sm text-secondary">No {noun}s.</p>
+        <p className="px-2 py-2 text-sm text-muted">No {noun}s.</p>
       ) : (
         <DownloadRows ranking={props} rows={rows} />
       )}
@@ -156,8 +197,8 @@ function RankRow({
   const reason =
     identity === null ? unfilterable(row, ranking.noun, ranking.breakdown.groups.length) : null;
   return (
-    <li
-      className="group relative flex min-h-9 items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-gray-100 dark:hover:bg-gray-900"
+    <tr
+      className={`group ${DATA_ROW}`}
       title={[
         name,
         identity !== name ? identity : null,
@@ -169,43 +210,42 @@ function RankRow({
         .filter(Boolean)
         .join('\n')}
     >
-      <RowName
-        name={name}
-        account={ranking.dimension === 'user_id' && !row.rest ? row.key : null}
-        muted={row.rest}
-        identity={narrowed ? null : identity}
-        status={status}
-        onNarrow={onNarrow}
-      />
-      <span className="hidden h-1 w-20 shrink-0 overflow-hidden rounded-full bg-gray-200 sm:block dark:bg-white/10">
-        <span
-          className="block h-full rounded-full bg-gray-500 dark:bg-white/40"
-          style={{ width: `${part * 100}%` }}
+      <th scope="row" className={`${CELL} relative text-left font-normal`}>
+        <RowName
+          name={name}
+          account={ranking.dimension === 'user_id' && !row.rest ? row.key : null}
+          muted={row.rest}
+          identity={narrowed ? null : identity}
+          status={status}
+          onNarrow={onNarrow}
         />
-      </span>
-      <span className="w-12 shrink-0 text-right text-[13px] tabular-nums text-gray-500 dark:text-gray-400">
-        {number(usage.run_count)}
-      </span>
-      <span
-        className="w-20 shrink-0 text-right text-[13px] tabular-nums text-gray-900 dark:text-gray-100"
+      </th>
+      <td className={`${CELL} ${WIDE_ONLY}`}>
+        <Meter share={part} className="w-12" />
+      </td>
+      <td className={`${FIGURE} text-muted`}>{number(usage.run_count)}</td>
+      <td
+        className={`${FIGURE} text-foreground`}
         title={tokens === null ? undefined : number(tokens)}
       >
         {compactCount(tokens)}
-      </span>
+      </td>
       {ranking.costs && (
-        <span className="hidden w-20 shrink-0 text-right text-[13px] tabular-nums text-gray-500 sm:block dark:text-gray-400">
+        <td className={`${FIGURE} ${WIDE_ONLY} text-muted`}>
           {cost === undefined ? '—' : formatUsdCost(cost)}
-        </span>
+        </td>
       )}
-      <RowLinks name={name} activity={href} />
-    </li>
+      <td className={`${DATA_TD} !px-0`}>
+        <RowLinks name={name} activity={href} />
+      </td>
+    </tr>
   );
 }
 
 /**
  * The row's name: a button that narrows the page to it, and the account's
  * status after it. A user is named as every admin page names an account, and
- * the rest of the row is the button.
+ * the rest of the name's cell is the button.
  */
 function RowName({
   name,
@@ -223,20 +263,20 @@ function RowName({
   onNarrow: (key: string) => void;
 }) {
   // A long user or model name wraps rather than being cut off.
-  const text = `min-w-0 text-left text-[13px] [overflow-wrap:anywhere] ${
-    muted ? 'text-gray-500 dark:text-gray-400' : 'font-mono text-gray-900 dark:text-gray-100'
+  const text = `min-w-0 text-left [overflow-wrap:anywhere] ${
+    muted ? 'text-sm text-muted' : 'font-mono text-xs text-foreground'
   }`;
   const narrow = account === null ? text : 'absolute inset-0 rounded-md';
   return (
-    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
       {account !== null && (
-        <AccountName id={account} withState={false} className="relative z-10 text-[13px]" />
+        <AccountName id={account} withState={false} className="relative z-10 text-sm" />
       )}
       {identity !== null ? (
         <button
           type="button"
           onClick={() => onNarrow(identity)}
-          className={`${narrow} after:absolute after:inset-0 after:rounded-md focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-crimson`}
+          className={`${narrow} after:absolute after:inset-0 after:rounded-md focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-focus`}
           aria-label={`Show only ${name}`}
         >
           {account === null && name}
@@ -245,10 +285,8 @@ function RowName({
         account === null && <span className={text}>{name}</span>
       )}
       {status && (
-        <span
-          className={`inline-flex items-center rounded-full px-2 py-px text-[12px] font-medium ring-1 ring-inset ${PILLS[status.tone]}`}
-        >
-          {status.label}
+        <span className="whitespace-nowrap text-xs">
+          <Status tone={DOTS[status.tone]}>{status.label}</Status>
         </span>
       )}
     </span>
@@ -256,7 +294,7 @@ function RowName({
 }
 
 const ROW_LINK =
-  'relative z-10 rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-gray-900 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson group-hover:opacity-100 dark:hover:text-gray-100';
+  'relative z-10 rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus group-hover:opacity-100';
 
 /**
  * The row's link, shown on hover and focus: its turns in Activity. A user's
@@ -264,7 +302,7 @@ const ROW_LINK =
  */
 function RowLinks({ name, activity }: { name: string; activity: string | null }) {
   return (
-    <span className={`flex ${LINKS} shrink-0 justify-end gap-1`}>
+    <span className="flex w-5 justify-end">
       {activity && (
         <Link
           href={activity}
@@ -305,10 +343,10 @@ function DownloadRows({ ranking, rows }: { ranking: RankingProps; rows: RankingR
     saveFile(new Blob([text], { type: 'text/csv;charset=utf-8' }), rankingFileName(noun, filters));
   }
   return (
-    <div className="mt-1 flex justify-end">
+    <div className="mt-2">
       <button
         type="button"
-        className="ui-button ui-button-ghost min-h-11"
+        className="ui-button ui-button-ghost min-h-11 text-muted"
         title={title}
         onClick={download}
       >

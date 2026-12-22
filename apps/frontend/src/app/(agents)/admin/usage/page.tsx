@@ -10,41 +10,30 @@ import { Select } from '@/components/ui/Select';
 import {
   getAdminUsage,
   type AdminUsage,
-  type AdminUsageDay,
+  type AdminUsageAggregate,
   type AdminUsageFilters,
 } from '@/lib/api/adminUsage';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
+import { FILTER_ROW, FINE_PRINT, HEAD_ACTIONS, PAGE_HEAD, PAGE_STACK } from '../console';
 import {
   accessDenied,
   AdminRequired,
   dateTime,
   ErrorNotice,
   ICON_BUTTON,
-  number,
   TOOLBAR_SELECT,
 } from '../shared';
-import {
-  dayBarClass,
-  formatMetric,
-  IDENTITY_LABELS,
-  isPartialDay,
-  metricValue,
-  notFinal,
-  previousWindow,
-  shortDay,
-  tickIndexes,
-  type UsageMetric,
-} from './dashboard';
+import { DailyChart } from './DailyChart';
+import { IDENTITY_LABELS, notFinal, previousWindow, shortDay } from './dashboard';
 import { costHint, HEADLINE, Headline, showsCost } from './Headline';
 import {
   activityHref,
   IDENTITY_KEYS,
   PRESETS,
   presetKey,
-  runsHref,
   selectionFromQuery,
   urlFor,
   windowFor,
@@ -57,17 +46,11 @@ import { UsageSkeleton } from './UsageSkeleton';
 const BASIS =
   'Turns created in this window, with the tokens their agents reported. Days are UTC. A running turn may not be fully counted yet.';
 
-const CHART_METRICS: { metric: UsageMetric; label: string }[] = [
-  { metric: 'tokens_in', label: 'Input tokens' },
-  { metric: 'tokens_out', label: 'Output tokens' },
-  { metric: 'turns', label: 'Turns' },
-];
-
 type IdentityKey = (typeof IDENTITY_KEYS)[number];
 
-const RANKINGS = 'grid-cols-[repeat(auto-fit,minmax(min(100%,28rem),1fr))]';
-//: The cost column and its gap take another 5.5rem, and an account's link 1.5rem.
-const WIDE_RANKINGS = 'grid-cols-[repeat(auto-fit,minmax(min(100%,35rem),1fr))]';
+const RANKINGS = 'grid-cols-[repeat(auto-fit,minmax(min(100%,26rem),1fr))]';
+//: The cost column takes another 4rem.
+const WIDE_RANKINGS = 'grid-cols-[repeat(auto-fit,minmax(min(100%,30rem),1fr))]';
 
 export default function AdminUsagePage() {
   const { state } = useAuth();
@@ -215,106 +198,178 @@ function UsageView({
 
   if (denied) return <AdminRequired />;
 
-  const narrowedBy = IDENTITY_KEYS.filter((key) => filters[key]);
+  const shown = linkError ? null : current;
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
-        <AdminPageHeader
-          section="Usage"
-          description="Review the token usage agents reported across users, sessions, and agent turns."
-          details="Only calls an agent can tie to a turn are counted (Codex subagent work that outlives its turn is not), so providers may bill more. Each owner’s provider bills its own connection; only the models this deployment provides have an estimated cost here, at their listed prices."
-        />
+        <div className={PAGE_HEAD}>
+          <div className="min-w-0 flex-1 basis-80">
+            <AdminPageHeader
+              section="Usage"
+              description="Review the token usage agents reported across users, sessions, and agent turns."
+              details="Only calls an agent can tie to a turn are counted (Codex subagent work that outlives its turn is not), so providers may bill more. Each owner’s provider bills its own connection; only the models this deployment provides have an estimated cost here, at their listed prices."
+            />
+          </div>
+          <HeadActions
+            filters={filters}
+            windowKey={windowKey}
+            broken={Boolean(linkError)}
+            loading={loading}
+            onWindow={chooseWindow}
+            onRefresh={refresh}
+          />
+        </div>
         <AdminNavigation current="usage" />
 
         <h2 className="sr-only">Usage</h2>
-        <div className="ui-card mt-6 flex flex-wrap items-center gap-3 p-3">
-          <Select
-            aria-label="Turn created"
-            title={BASIS}
-            className={`${TOOLBAR_SELECT} shrink-0`}
-            value={windowKey}
-            onValueChange={chooseWindow}
-            options={[
-              ...PRESETS.map((preset) => ({ value: preset.key, label: preset.label })),
-              ...(windowKey === 'custom' ? [{ value: 'custom', label: 'Custom' }] : []),
-            ]}
+        <div className={`${PAGE_STACK} mt-4`}>
+          <Filters
+            filters={linkError ? {} : filters}
+            summary={shown?.summary ?? null}
+            onRemove={widen}
           />
-          {windowKey === 'custom' && !linkError && (
-            <span className="text-xs text-gray-500 dark:text-gray-400">
-              {shortDay(filters.since)} – {shortDay(filters.until)}
-            </span>
+
+          {linkError ? (
+            <ErrorNotice>{linkError} Choose a window to read a selection instead.</ErrorNotice>
+          ) : (
+            error && (
+              <ErrorNotice>
+                {error}
+                {current ? (
+                  ' The numbers below are from the previous read.'
+                ) : (
+                  <button type="button" className="ml-3 underline" onClick={refresh}>
+                    Retry
+                  </button>
+                )}
+              </ErrorNotice>
+            )
           )}
-          {!linkError &&
-            narrowedBy.map((key) => (
-              <FilterChip
-                key={key}
-                label={IDENTITY_LABELS[key]}
-                value={filters[key] ?? ''}
-                onRemove={() => widen(key)}
-              />
-            ))}
-          <div className="ml-auto flex flex-wrap items-center gap-1">
-            {!linkError && (
-              <Link
-                href={activityHref(filters)}
-                prefetch={false}
-                className="ui-button ui-button-ghost min-h-11"
-              >
-                Open in Activity
-                <ArrowIcon />
-              </Link>
-            )}
-            <button
-              className={ICON_BUTTON}
-              type="button"
-              aria-label="Refresh"
-              title="Refresh"
-              disabled={loading || Boolean(linkError)}
-              onClick={refresh}
-            >
-              <svg
-                aria-hidden
-                viewBox="0 0 20 20"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={1.6}
-                className="h-4 w-4"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M16.3 10a6.3 6.3 0 1 1-1.85-4.45M16.3 3.8v3.4h-3.4"
-                />
-              </svg>
-            </button>
-          </div>
+
+          {loading && !current ? (
+            <UsageSkeleton headline={HEADLINE} />
+          ) : (
+            current && (
+              <Dashboard usage={current} previous={before} filters={filters} onNarrow={narrow} />
+            )
+          )}
         </div>
-
-        {linkError ? (
-          <ErrorNotice>{linkError} Choose a window to read a selection instead.</ErrorNotice>
-        ) : (
-          error && (
-            <ErrorNotice>
-              {error}
-              {current ? (
-                ' The numbers below are from the previous read.'
-              ) : (
-                <button type="button" className="ml-3 underline" onClick={refresh}>
-                  Retry
-                </button>
-              )}
-            </ErrorNotice>
-          )
-        )}
-
-        {loading && !current ? (
-          <UsageSkeleton headline={HEADLINE} />
-        ) : (
-          current && (
-            <Dashboard usage={current} previous={before} filters={filters} onNarrow={narrow} />
-          )
-        )}
       </section>
+    </div>
+  );
+}
+
+/** The actions beside the heading: the selection in Activity, the window, and Refresh. */
+function HeadActions({
+  filters,
+  windowKey,
+  broken,
+  loading,
+  onWindow,
+  onRefresh,
+}: {
+  filters: AdminUsageFilters;
+  windowKey: string;
+  /** The link this page was opened with cannot be served. */
+  broken: boolean;
+  loading: boolean;
+  onWindow: (key: string) => void;
+  onRefresh: () => void;
+}) {
+  return (
+    <div className={HEAD_ACTIONS}>
+      {!broken && (
+        <Link
+          href={activityHref(filters)}
+          prefetch={false}
+          className="ui-button ui-button-ghost min-h-11"
+        >
+          Open in Activity
+          <ArrowIcon />
+        </Link>
+      )}
+      {windowKey === 'custom' && !broken && (
+        <span className="text-xs text-muted">
+          {shortDay(filters.since)} – {shortDay(filters.until)}
+        </span>
+      )}
+      <Select
+        aria-label="Turn created"
+        title={BASIS}
+        className={`${TOOLBAR_SELECT} shrink-0`}
+        value={windowKey}
+        onValueChange={onWindow}
+        options={[
+          ...PRESETS.map((preset) => ({ value: preset.key, label: preset.label })),
+          ...(windowKey === 'custom' ? [{ value: 'custom', label: 'Custom' }] : []),
+        ]}
+      />
+      <button
+        className={ICON_BUTTON}
+        type="button"
+        aria-label="Refresh"
+        title="Refresh"
+        disabled={loading || broken}
+        onClick={onRefresh}
+      >
+        <svg
+          aria-hidden
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.6}
+          className="h-4 w-4"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M16.3 10a6.3 6.3 0 1 1-1.85-4.45M16.3 3.8v3.4h-3.4"
+          />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The page's one row of filters: each identity the selection is narrowed to,
+ * with a button that removes it, and at the far end what is not final yet.
+ * A name in a ranking adds a filter. The row is left out while it has neither.
+ */
+function Filters({
+  filters,
+  summary,
+  onRemove,
+}: {
+  filters: AdminUsageFilters;
+  summary: AdminUsageAggregate | null;
+  onRemove: (key: IdentityKey) => void;
+}) {
+  const narrowedBy = IDENTITY_KEYS.filter((key) => filters[key]);
+  const unfinished = summary && summary.run_count > 0 ? notFinal(summary) : null;
+  const pending = unfinished !== null && unfinished.clauses.length > 0;
+  if (narrowedBy.length === 0 && !pending) return null;
+  return (
+    <div className={FILTER_ROW}>
+      {narrowedBy.map((key) => (
+        <FilterChip
+          key={key}
+          label={IDENTITY_LABELS[key]}
+          value={filters[key] ?? ''}
+          onRemove={() => onRemove(key)}
+        />
+      ))}
+      {summary && unfinished && pending && (
+        <p
+          className={`${FINE_PRINT} ml-auto`}
+          title={[
+            ...unfinished.detail,
+            `Usage is read from a cache; the oldest read is from ${dateTime(summary.oldest_queried_at)}.`,
+          ].join('\n')}
+        >
+          Not final: {unfinished.clauses.join(' · ')}.
+        </p>
+      )}
     </div>
   );
 }
@@ -332,9 +387,8 @@ function Dashboard({
 }) {
   const summary = usage.summary;
   if (summary.run_count === 0) {
-    return <p className="mt-10 text-sm text-secondary">No turns were created in this window.</p>;
+    return <p className="text-sm text-muted">No turns were created in this window.</p>;
   }
-  const unfinished = notFinal(summary);
   const cost = usage.provided_cost;
   const priced = showsCost(cost);
   return (
@@ -345,21 +399,10 @@ function Dashboard({
         cost={cost}
         filters={filters}
       />
-      {unfinished.clauses.length > 0 && (
-        <p
-          className="mt-5 text-xs text-secondary"
-          title={[
-            ...unfinished.detail,
-            `Usage is read from a cache; the oldest read is from ${dateTime(summary.oldest_queried_at)}.`,
-          ].join('\n')}
-        >
-          Not final: {unfinished.clauses.join(' · ')}.
-        </p>
-      )}
       <DailyChart days={usage.days} filters={filters} />
-      {/* Side by side only where each list is wide enough for the names it ranks,
+      {/* Side by side only where each table is wide enough for the names it ranks,
           beside the cost column too where there is one. */}
-      <div className={`mt-12 grid ${priced ? WIDE_RANKINGS : RANKINGS} gap-x-12 gap-y-10`}>
+      <div className={`mt-2 grid ${priced ? WIDE_RANKINGS : RANKINGS} gap-x-8 gap-y-8`}>
         <Ranking
           title="Users"
           noun="user"
@@ -388,127 +431,6 @@ function Dashboard({
   );
 }
 
-function DailyChart({ days, filters }: { days: AdminUsageDay[]; filters: AdminUsageFilters }) {
-  const [metric, setMetric] = useState<UsageMetric>('tokens_in');
-  const [pointed, setPointed] = useState<number | null>(null);
-  if (days.length === 0) return null;
-  const values = days.map((day) => metricValue(day.usage, metric));
-  const peak = Math.max(0, ...values.map((value) => value ?? 0));
-  const ticks = new Set(tickIndexes(days.length));
-  // The day being read out: the one pointed at, otherwise the latest.
-  const shown = pointed !== null && pointed < days.length ? pointed : days.length - 1;
-  const label = CHART_METRICS.find((item) => item.metric === metric)?.label ?? '';
-  return (
-    <section aria-label={`${label} by day`} className="mt-10">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          role="group"
-          aria-label="Chart"
-          className="inline-flex rounded-lg bg-gray-100 p-0.5 dark:bg-white/5"
-        >
-          {CHART_METRICS.map((item) => (
-            <button
-              key={item.metric}
-              type="button"
-              aria-pressed={item.metric === metric}
-              onClick={() => setMetric(item.metric)}
-              className={`rounded-md px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
-                item.metric === metric
-                  ? 'bg-white text-gray-900 shadow-sm dark:bg-gray-800 dark:text-gray-50'
-                  : 'text-secondary hover:text-foreground'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-        <p className="text-xs tabular-nums text-gray-500 dark:text-gray-400">
-          {dayReading(days[shown], metric)}
-        </p>
-      </div>
-      <div className="relative mt-4 h-44 border-b border-gray-200 dark:border-white/10">
-        <div className="absolute inset-x-0 top-0 border-t border-dashed border-gray-200 dark:border-white/10" />
-        <span className="absolute left-0 top-1 text-[12px] tabular-nums text-muted">
-          {formatMetric(peak)}
-        </span>
-        <div className="flex h-full items-end gap-[3px] pt-6">
-          {days.map((day, index) => {
-            const value = values[index];
-            const height = peak > 0 && value ? Math.max(2, (value / peak) * 100) : 0;
-            // A day with turns but no recorded value is unknown, not zero, so
-            // it is marked instead of drawn as an empty bar.
-            const unknown = value === null && day.usage.run_count > 0;
-            const href = runsHref(filters, {
-              dimension: 'day',
-              since: day.since,
-              until: day.until,
-            });
-            return (
-              <Link
-                key={day.date}
-                href={href ?? activityHref(filters)}
-                prefetch={false}
-                aria-label={dayReading(day, metric)}
-                onMouseEnter={() => setPointed(index)}
-                onMouseLeave={() => setPointed(null)}
-                onFocus={() => setPointed(index)}
-                onBlur={() => setPointed(null)}
-                className="group flex h-full min-w-0 flex-1 items-end justify-center focus-visible:outline-none"
-              >
-                {unknown ? (
-                  <span className="block w-full max-w-10 border-t-2 border-dotted border-gray-400 dark:border-gray-500" />
-                ) : (
-                  <span
-                    data-shown={index === shown || undefined}
-                    className={`block w-full max-w-10 rounded-t-sm transition-colors group-focus-visible:ring-2 group-focus-visible:ring-focus ${dayBarClass(
-                      index === shown,
-                      isPartialDay(day),
-                      height,
-                    )}`}
-                    style={{ height: `${height}%` }}
-                  />
-                )}
-              </Link>
-            );
-          })}
-        </div>
-      </div>
-      <div className="relative mt-1.5 h-4 text-[12px] tabular-nums text-muted">
-        {days.map((day, index) =>
-          ticks.has(index) ? (
-            <span
-              key={day.date}
-              className="absolute top-0 whitespace-nowrap"
-              style={tickPosition(index, days.length)}
-            >
-              {shortDay(day.date)}
-            </span>
-          ) : null,
-        )}
-      </div>
-    </section>
-  );
-}
-
-/** Where a day's label sits: under its bar, kept inside the chart at both ends. */
-function tickPosition(index: number, total: number): React.CSSProperties {
-  if (index === 0) return { left: 0 };
-  if (index === total - 1) return { right: 0 };
-  return { left: `${((index + 0.5) / total) * 100}%`, transform: 'translateX(-50%)' };
-}
-
-/** One day as the chart reads it out: `Sep 23 · 1.2M · 17 turns`. */
-function dayReading(day: AdminUsageDay, metric: UsageMetric): string {
-  const name = `${shortDay(day.date)}${isPartialDay(day) ? ' (part of the day)' : ''}`;
-  const turns = day.usage.run_count;
-  if (turns === 0) return `${name} · no turns`;
-  const value = metricValue(day.usage, metric);
-  const turnText = `${number(turns)} turn${turns === 1 ? '' : 's'}`;
-  if (metric === 'turns') return `${name} · ${turnText}`;
-  if (value === null) return `${name} · ${turnText}, no usage reported yet`;
-  return `${name} · ${formatMetric(value)} · ${turnText}`;
-}
-
 function FilterChip({
   label,
   value,
@@ -519,8 +441,8 @@ function FilterChip({
   onRemove: () => void;
 }) {
   return (
-    <span className="inline-flex min-h-9 min-w-0 max-w-xs items-center gap-1.5 rounded-lg bg-surface-muted pl-3 pr-1 text-xs text-foreground">
-      <span className="text-secondary">{label}</span>
+    <span className="inline-flex min-h-9 min-w-0 max-w-xs items-center gap-1.5 rounded-lg border border-border pl-3 pr-1 text-xs text-foreground">
+      <span className="text-muted">{label}</span>
       <span className="min-w-0 truncate font-mono" title={value}>
         {value}
       </span>
