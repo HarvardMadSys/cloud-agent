@@ -383,11 +383,16 @@ def looks_like_agent_token(api_key: str | None) -> bool:
     return bool(api_key and api_key.startswith(AGENT_TOKEN_PREFIX))
 
 
-def bearer_token(authorization: str | None) -> str | None:
-    """Return the bearer credential in an ``Authorization`` header, if any."""
-    if not authorization or not authorization.startswith("Bearer "):
+def bearer_token(authorization: str | None, *, any_case: bool = False) -> str | None:
+    """Return the bearer credential in an ``Authorization`` header, if any.
+
+    The scheme is ``Bearer`` exactly, except with ``any_case``, for the relays
+    a CLI in a sandbox calls with a header it spells itself.
+    """
+    scheme, _, credential = (authorization or "").partition(" ")
+    if scheme != "Bearer" and not (any_case and scheme.lower() == "bearer"):
         return None
-    return authorization[7:].strip() or None
+    return credential.strip() or None
 
 
 # ── Identity ───────────────────────────────────────────────────────────

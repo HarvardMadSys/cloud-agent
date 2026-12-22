@@ -382,7 +382,7 @@ def _probe_app() -> FastAPI:
 
     @app.post("/v1/agent/worker/jobs/{job_id}/checked")
     async def checked(job_id: str, authorization: str | None = Header(None)):
-        claims = _worker_claims(authorization)
+        claims = _worker_claims(authorization, job_id)
         return {"job_id": job_id, "claims": claims}
 
     return app
