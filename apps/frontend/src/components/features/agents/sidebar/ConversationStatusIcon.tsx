@@ -46,9 +46,9 @@ export function useRowStatus(job: ShownRun): RowStatus {
   return rowStatus(useRowRun(job));
 }
 
-/** A state with nothing to tell: the turn finished, or nothing has run. */
-export function isRestingStatus(status: RowStatus): status is 'done' | 'idle' {
-  return status === 'done' || status === 'idle';
+/** A state with nothing to tell: nothing has run. */
+export function isRestingStatus(status: RowStatus): status is 'idle' {
+  return status === 'idle';
 }
 
 /** A mark's box is its glyph's: 10px, or 6px for the stopped ring. */
@@ -79,13 +79,16 @@ function ring(inside: React.ReactNode, className = TONE_TEXT.quiet) {
 }
 
 /**
- * The shape and colour of each state that has a mark: amber for stopped, red
- * for failed and blue for running, whose glyph pulses (`PULSE`); queued stays
- * grey. The colours are the header pill's (`stateTones`). A stopped run is a
- * small hollow ring, which the filled dot of an unread result cannot be taken
- * for.
+ * The shape and colour of each state that has a mark: green for done, amber
+ * for stopped, red for failed and blue for running, whose glyph pulses
+ * (`PULSE`); queued stays grey. The colours are the header pill's
+ * (`stateTones`). A stopped run is a small hollow ring, which the filled dot
+ * of an unread result cannot be taken for.
  */
-const GLYPHS: Record<Exclude<RowStatus, 'done' | 'idle'>, React.ReactNode> = {
+const GLYPHS: Record<Exclude<RowStatus, 'idle'>, React.ReactNode> = {
+  // A finished task keeps its check: the list is where a reader looks for
+  // which tasks are done, and no mark would read the same as nothing run.
+  done: stroke('M2.5 6.5 5 9l4.5-5.5', TONE_TEXT.success),
   failed: stroke('m3 3 6 6m0-6-6 6', TONE_TEXT.error),
   // A dot in a ring, like the header's pulsing dot for a live run.
   running: ring(<circle cx="6" cy="6" r="2.1" fill="currentColor" />, TONE_TEXT.live),
@@ -125,11 +128,11 @@ const GLYPHS: Record<Exclude<RowStatus, 'done' | 'idle'>, React.ReactNode> = {
 const PULSE = 'ui-pulse motion-reduce:animate-none';
 
 /**
- * The state mark at the end of a sidebar row, before its time: a pulsing blue
- * dot in a ring while running, a clock while queued, an amber hollow ring when
- * stopped, a red cross when failed and an amber exclamation mark while waiting
- * for a sign-in. A finished or idle conversation is the ordinary case and
- * carries no mark. Its label, also its tooltip, names the state and when the
+ * The state mark at the end of a sidebar row, before its time: a green check
+ * when done, a pulsing blue dot in a ring while running, a clock while queued,
+ * an amber hollow ring when stopped, a red cross when failed and an amber
+ * exclamation mark while waiting for a sign-in. A conversation in which
+ * nothing has run carries no mark. Its label, also its tooltip, names the state and when the
  * conversation last moved ("Stopped · 14h ago"); `id` lets the row's link take
  * it as its description, which a row at rest keeps as hidden text. The row of
  * the conversation the task page shows reads the page's turn (`shownRun`), so

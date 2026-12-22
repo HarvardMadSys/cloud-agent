@@ -214,16 +214,15 @@ describe('the end of a run', () => {
     expect(screen.queryByText('In progress')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Stop/ })).toBeInTheDocument();
     // The open conversation's sidebar row reads the page's turn.
-    expect(screen.getByRole('img', { name: 'Running' })).toBeInTheDocument();
+    const sidebarIcon = screen.getByRole('img', { name: 'Running' });
 
     rerender(page('succeeded'));
     expect(pill()).toHaveTextContent(/^Done/);
     expect(screen.getByText('Agent finished')).toBeInTheDocument();
     expect(screen.queryByRole('status', { name: 'Agent status' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Stop/ })).not.toBeInTheDocument();
-    // Its list still says the run is going; the page has read its end, and a
-    // finished row carries no mark.
-    expect(screen.queryByRole('img', { name: 'Running' })).not.toBeInTheDocument();
+    // Its list still says the run is going; the page has read its end.
+    expect(sidebarIcon).toHaveAccessibleName('Done');
   });
 
   // Moved from `JobDetail.test.tsx`, where the header's pill was not yet the

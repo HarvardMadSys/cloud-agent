@@ -104,8 +104,8 @@ describe('conversation status in sidebar rows', () => {
           onDelete={vi.fn()}
         />,
       );
-      if (label === 'Done' || label === 'Idle') {
-        // The ordinary case carries no mark. Its state is still read with the row.
+      if (label === 'Idle') {
+        // Nothing has run, so there is no mark. Its state is still read with the row.
         expect(screen.queryByRole('img')).not.toBeInTheDocument();
         expect(screen.getByText(label)).toHaveClass('sr-only');
         expect(screen.getByRole('link', { name: JOB.title })).toHaveAccessibleDescription(label);
@@ -211,7 +211,7 @@ describe('conversation status in sidebar rows', () => {
     });
     afterEach(() => vi.useRealTimers());
 
-    it('reads a done turn with its row, state and time, without drawing a mark', () => {
+    it('marks a done turn with a green check, read with its row, state and time', () => {
       render(
         <TaskRow
           row={{
@@ -232,7 +232,8 @@ describe('conversation status in sidebar rows', () => {
           onDelete={vi.fn()}
         />,
       );
-      expect(screen.queryByRole('img')).not.toBeInTheDocument();
+      const mark = screen.getByRole('img', { name: 'Done · 3m ago' });
+      expect(mark.querySelector('svg')).toHaveClass('text-status-success');
       expect(screen.getByRole('link', { name: JOB.title })).toHaveAccessibleDescription(
         'Done · 3m ago',
       );

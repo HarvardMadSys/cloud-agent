@@ -24,8 +24,7 @@ function colour(element: Element | null): string | undefined {
 }
 
 it.each([
-  // A finished turn has no mark in the sidebar: only the pill colours it.
-  ['done', 'idle', undefined, 'Done', null, 'status-success'],
+  ['done', 'idle', undefined, 'Done', 'Done', 'status-success'],
   ['cancelled', 'idle', undefined, 'Stopped', 'Stopped', 'status-warning'],
   ['failed', 'failed', undefined, 'Failed', 'Failed', 'status-error'],
   ['running', 'running', undefined, 'Setting up', 'Running', 'status-info'],
@@ -52,12 +51,8 @@ it.each([
     );
     const pill = screen.getByRole('group', { name: 'Run status' });
     expect(pill).toHaveTextContent(pillLabel);
-    expect(colour(pill.firstElementChild)).toBe(expected);
-    if (iconLabel === null) {
-      expect(screen.queryByRole('img')).not.toBeInTheDocument();
-      return;
-    }
     const icon = screen.getByRole('img', { name: iconLabel });
+    expect(colour(pill.firstElementChild)).toBe(expected);
     expect(colour(icon.querySelector('svg'))).toBe(expected);
     // Every step of a running turn pulses in both. The pill's dot also pulses
     // while the turn is queued, since its time counts then; the sidebar's

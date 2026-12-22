@@ -34,26 +34,20 @@ afterEach(() => {
   withdrawals.splice(0).forEach((withdraw) => withdraw());
 });
 
-/**
- * The state the row says: the mark's name, or the hidden text of a row at
- * rest, which carries no mark.
- */
-const said = () =>
-  screen.queryByRole('img')?.getAttribute('aria-label') ??
-  document.querySelector('.sr-only')?.textContent;
+const icon = () => screen.getByRole('img');
 
 describe('the open conversation’s sidebar icon', () => {
   it('shows the page’s turn while the page shows it, and its own list’s after', () => {
     render(<ConversationStatusIcon job={listed} />);
-    expect(said()).toBe('Running');
+    expect(icon()).toHaveAccessibleName('Running');
 
     // The page read the end of the run before the list did.
     const withdraw = show({ ...listed, state: 'needs_review', conversationState: 'idle' });
-    expect(said()).toBe('Done');
+    expect(icon()).toHaveAccessibleName('Done');
 
     // The page leaves: the list's own reading again.
     withdraw();
-    expect(said()).toBe('Running');
+    expect(icon()).toHaveAccessibleName('Running');
   });
 
   it('takes its own list’s reading of the same turn once the list has the turn ended', () => {
@@ -64,34 +58,34 @@ describe('the open conversation’s sidebar icon', () => {
         job={{ ...listed, state: 'needs_review', conversationState: 'idle' }}
       />,
     );
-    expect(said()).toBe('Done');
+    expect(icon()).toHaveAccessibleName('Done');
     rerender(
       <ConversationStatusIcon job={{ ...listed, state: 'failed', conversationState: 'failed' }} />,
     );
-    expect(said()).toBe('Failed');
+    expect(icon()).toHaveAccessibleName('Failed');
     // A list that has not read the end yet still follows the page.
     rerender(<ConversationStatusIcon job={{ ...listed, state: 'queued' }} />);
-    expect(said()).toBe('Running');
+    expect(icon()).toHaveAccessibleName('Running');
   });
 
   it('keeps its own list’s reading when the list has read a later turn than the page shows', () => {
     render(<ConversationStatusIcon job={listed} />);
     show({ ...listed, id: 'turn-1', turnNo: 1, state: 'cancelled', conversationState: 'idle' });
-    expect(said()).toBe('Running');
+    expect(icon()).toHaveAccessibleName('Running');
   });
 
   it('takes a later turn the page already shows', () => {
     render(
       <ConversationStatusIcon job={{ ...listed, state: 'done', conversationState: 'idle' }} />,
     );
-    expect(said()).toBe('Done');
+    expect(icon()).toHaveAccessibleName('Done');
     show({ ...listed, id: 'turn-3', turnNo: 3, state: 'queued', conversationState: 'queued' });
-    expect(said()).toBe('Queued');
+    expect(icon()).toHaveAccessibleName('Queued');
   });
 
   it('leaves other conversations’ rows alone', () => {
     render(<ConversationStatusIcon job={{ ...listed, threadId: 'other' }} />);
     show({ ...listed, state: 'failed', conversationState: 'failed' });
-    expect(said()).toBe('Running');
+    expect(icon()).toHaveAccessibleName('Running');
   });
 });
