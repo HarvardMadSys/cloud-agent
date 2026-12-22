@@ -119,6 +119,8 @@ export function CreateAdminTokenDialog({
       onClose={onClose}
       onSubmit={(event) => void submit(event)}
       noValidate
+      // The scope and the expiry are choices too, and a press outside would drop them.
+      closeOnScrim={false}
       footer={
         <>
           <button type="button" className={SECONDARY} disabled={busy} onClick={onClose}>

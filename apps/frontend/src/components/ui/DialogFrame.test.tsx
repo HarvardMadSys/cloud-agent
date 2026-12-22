@@ -167,6 +167,10 @@ describe('a menu inside the dialog', () => {
     });
     fireEvent.click(screen.getByRole('combobox', { name: 'Model' }));
     fireEvent.change(screen.getByPlaceholderText('Search…'), { target: { value: 'b' } });
+    // The first press outside closes the list only.
+    pressOutsideDialog();
+    expect(screen.queryByPlaceholderText('Search…')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
     pressOutsideDialog();
     expect(onClose).toHaveBeenCalledOnce();
   });
@@ -189,10 +193,10 @@ describe('the source', () => {
 
   it('builds no modal by hand', () => {
     expect(files.length).toBeGreaterThan(100);
-    expect(using(/\buseModalDialog\(panel/)).toEqual(['components/ui/DialogFrame.tsx']);
+    expect(using(/(?<!function )\buseModalDialog\(/)).toEqual(['components/ui/DialogFrame.tsx']);
     expect(using(/<dialog\b(?!>`)/)).toEqual([]);
     // The side panel on a narrow screen, which is a sheet and not a dialog on wider ones.
-    expect(using(/^\s*(aria-modal="true"|.*'aria-modal': true)/m)).toEqual([
+    expect(using(/(?<!\[)\baria-modal(?!'\])/)).toEqual([
       'components/features/agents/job-detail/narrowSheet.tsx',
       'components/ui/DialogFrame.tsx',
     ]);

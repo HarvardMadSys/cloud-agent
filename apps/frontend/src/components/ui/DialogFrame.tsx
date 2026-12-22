@@ -16,6 +16,9 @@ const SIZES = {
   '3xl': 'max-w-3xl',
 };
 
+/** The button of a menu or list that is open. */
+const OPEN_MENU = '[aria-haspopup][aria-expanded="true"]';
+
 /** Whether `target` is a text field of the dialog itself, not a menu's search box. */
 function isTextField(target: EventTarget, panel: HTMLElement): boolean {
   if (!(target instanceof HTMLElement) || !panel.contains(target)) return false;
@@ -72,6 +75,8 @@ export function ModalLayer({
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const typed = useRef(false);
+  /** The press under way closes a menu of the dialog, and so not the dialog. */
+  const closesMenu = useRef(false);
   useModalDialog(panel, { busy, onClose, initialFocus, returnFocus });
 
   if (typeof document === 'undefined') return null;
@@ -81,8 +86,12 @@ export function ModalLayer({
       <div
         aria-hidden="true"
         data-dialog-scrim=""
+        onPointerDown={() => {
+          closesMenu.current = Boolean(panel.current?.querySelector(OPEN_MENU));
+        }}
         onClick={() => {
-          if (!busy && (closeOnScrim ?? !typed.current)) onClose();
+          if (closesMenu.current) closesMenu.current = false;
+          else if (!busy && (closeOnScrim ?? !typed.current)) onClose();
         }}
         className={`ui-scrim absolute inset-0 cursor-default ${scrimClassName}`}
       />
