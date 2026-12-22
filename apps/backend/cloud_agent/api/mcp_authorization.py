@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode, urlsplit
 
@@ -31,6 +29,8 @@ from cloud_agent.mcp.registry import mcp_cipher, oauth_cipher
 from cloud_agent.settings import setting_env
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from cloud_agent.mcp.net_policy import EgressPolicy
 
 #: One logger for every MCP owner route.
@@ -273,7 +273,7 @@ async def _post_form(request: oauth.TokenRequest, *, policy: EgressPolicy) -> Ma
 
     from cloud_agent.mcp.net_policy import EndpointRejected, resolve_checked, validate_endpoint
     from cloud_agent.mcp.network_failure import network_failure
-    from cloud_agent.mcp.transports import TransportError, pinned_transport, read_bounded
+    from cloud_agent.mcp.transports import TransportError, exchange
 
     try:
         endpoint = validate_endpoint(request.url, policy)
@@ -286,43 +286,28 @@ async def _post_form(request: oauth.TokenRequest, *, policy: EgressPolicy) -> Ma
         ) from exc
 
     try:
-        async with httpx.AsyncClient(
+        reply = await exchange(
+            endpoint,
+            "POST",
             timeout=httpx.Timeout(20.0),
-            follow_redirects=False,
-            headers=IDENTITY_ENCODING_HEADERS,
-            transport=pinned_transport(),
-        ) as client:
-            # Streamed: the server chooses the size of its answer.
-            response = await client.send(
-                client.build_request(
-                    "POST",
-                    endpoint.url,
-                    data=request.form(),
-                    headers={
-                        "Accept": "application/json",
-                        **request.headers(),
-                        **IDENTITY_ENCODING_HEADERS,
-                    },
-                ),
-                stream=True,
-            )
-            try:
-                status = response.status_code
-                payload = await read_bounded(response)
-            finally:
-                await response.aclose()
+            headers={
+                "Accept": "application/json",
+                **request.headers(),
+                **IDENTITY_ENCODING_HEADERS,
+            },
+            form=request.form(),
+        )
     except (httpx.HTTPError, TransportError) as exc:
         reason = str(exc) if isinstance(exc, TransportError) else network_failure(exc)
         raise TransportError(f"the token endpoint could not be reached: {reason}") from exc
-    if status >= 400:
-        raise TransportError(f"the token endpoint answered {status}", kind="needs_authorization")
+    if reply.status >= 400:
+        raise TransportError(
+            f"the token endpoint answered {reply.status}", kind="needs_authorization"
+        )
     try:
-        document = json.loads(payload or b"{}")
+        return reply.document()
     except ValueError as exc:
-        raise TransportError("the token response is not JSON") from exc
-    if not isinstance(document, Mapping):
-        raise TransportError("the token response is not an object")
-    return document
+        raise TransportError(f"the token response {exc}") from exc
 
 
 def _callback_redirect(provider: str, *, ok: bool, message: str) -> Response:

@@ -501,6 +501,68 @@ def pinned_client(timeout: httpx.Timeout) -> httpx.AsyncClient:
     )
 
 
+@dataclass(frozen=True)
+class Reply:
+    """One answer from :func:`exchange`: its status and its bounded body."""
+
+    status: int
+    payload: bytes
+
+    def document(self) -> Mapping[str, Any]:
+        """The body as a JSON object; an empty body reads as ``{}``.
+
+        Raises :class:`ValueError` whose message completes "the answer ...": it
+        ``is not JSON`` or ``is not a JSON object``. Nesting too deep to parse is
+        not JSON either.
+        """
+        try:
+            document = json.loads(self.payload or b"{}")
+        except (ValueError, RecursionError) as exc:
+            raise ValueError("is not JSON") from exc
+        if not isinstance(document, Mapping):
+            raise ValueError("is not a JSON object")
+        return document
+
+
+async def exchange(
+    endpoint: NormalizedEndpoint,
+    method: str,
+    *,
+    timeout: httpx.Timeout,
+    headers: Mapping[str, str],
+    json_body: Mapping[str, Any] | None = None,
+    form: Mapping[str, str] | None = None,
+    read_refusal: bool = True,
+    client: httpx.AsyncClient | None = None,
+) -> Reply:
+    """Send one request to an endpoint already checked and read its answer under the cap.
+
+    ``endpoint`` must have passed the egress check: the pinned client dials only the
+    addresses that check pinned, and follows no redirect. With ``read_refusal`` false a
+    4xx or 5xx answer comes back without its body, unread. A failure to send or to
+    read is the caller's to word, so it propagates: :class:`httpx.HTTPError` from
+    sending, and :class:`TransportError` from a body cut off or over the cap.
+    """
+    http = client or pinned_client(timeout)
+    try:
+        request = http.build_request(
+            method,
+            endpoint.url,
+            json=None if json_body is None else dict(json_body),
+            data=form,
+            headers=headers,
+            timeout=timeout,
+        )
+        response = await http.send(request, stream=True)
+        if not read_refusal and response.status_code >= 400:
+            await response.aclose()
+            return Reply(response.status_code, b"")
+        return Reply(response.status_code, await read_bounded(response))
+    finally:
+        if client is None:
+            await http.aclose()
+
+
 def pinned_transport(**kwargs: Any) -> httpx.AsyncHTTPTransport:
     """An HTTP transport whose pool dials the address the policy checked.
 
@@ -650,36 +712,24 @@ async def fetch_metadata(
 ) -> Mapping[str, Any]:
     """Fetch one OAuth metadata document under the policy, limits and pinning MCP traffic gets."""
     endpoint = await guard_target(url, policy)
-    timeout = httpx.Timeout(number_setting("mcp_metadata_timeout_s"))
-    http = client or pinned_client(timeout)
     try:
-        request = http.build_request(
+        reply = await exchange(
+            endpoint,
             "GET",
-            endpoint.url,
+            timeout=httpx.Timeout(number_setting("mcp_metadata_timeout_s")),
             headers={"accept": "application/json", **IDENTITY_ENCODING_HEADERS},
-            timeout=timeout,
+            read_refusal=False,
+            client=client,
         )
-        response = await http.send(request, stream=True)
-        try:
-            if response.status_code >= 400:
-                raise TransportError(
-                    f"{endpoint.origin} answered {response.status_code} for its metadata",
-                    status=response.status_code,
-                )
-            payload = await read_bounded(response)
-        finally:
-            await response.aclose()
     except httpx.HTTPError as exc:
         raise TransportError(
             f"{endpoint.origin} could not be reached: {network_failure(exc)}"
         ) from exc
-    finally:
-        if client is None:
-            await http.aclose()
+    if reply.status >= 400:
+        raise TransportError(
+            f"{endpoint.origin} answered {reply.status} for its metadata", status=reply.status
+        )
     try:
-        document = json.loads(payload or b"{}")
+        return reply.document()
     except ValueError as exc:
-        raise TransportError("that metadata document is not JSON") from exc
-    if not isinstance(document, Mapping):
-        raise TransportError("that metadata document is not a JSON object")
-    return document
+        raise TransportError(f"that metadata document {exc}") from exc
