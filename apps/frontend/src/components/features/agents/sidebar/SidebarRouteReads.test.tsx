@@ -20,9 +20,10 @@ vi.mock('next/link', () => ({
   default: ({
     href,
     prefetch,
+    onNavigate: _onNavigate,
     children,
     ...props
-  }: React.ComponentProps<'a'> & { prefetch?: boolean | null }) => (
+  }: React.ComponentProps<'a'> & { prefetch?: boolean | null; onNavigate?: unknown }) => (
     <a href={typeof href === 'string' ? href : ''} data-prefetch={String(prefetch)} {...props}>
       {children}
     </a>
@@ -154,7 +155,7 @@ it('reads neither list on a conversation switch while the change stream flows', 
 
 it('reads both lists on a conversation switch while the change stream is down', async () => {
   const view = await shown();
-  expect(screen.getByRole('link', { name: 'Archived' })).toHaveAttribute('data-prefetch', 'false');
+  expect(screen.getByRole('link', { name: 'Archived' })).toHaveAttribute('data-prefetch', 'true');
   expect(screen.getByRole('link', { name: 'Task b' })).toHaveAttribute('data-prefetch', 'false');
   await moveTo(view, '/b');
   await waitFor(() => expect(api.projects).toHaveBeenCalledOnce());

@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -48,6 +47,8 @@ import { accountSignInUrl } from '@/lib/auth/signin';
 import { LOCALES, LOCALE_LABELS } from '@/lib/i18n/locales';
 import { THEME_PREFERENCES, type ThemePreference } from '@/lib/theme';
 import { ExitGhost } from '@/lib/exitGhost';
+import { SectionLink } from '../SectionLink';
+import { useSectionPath } from '../sectionOpening';
 
 type Submenu = 'appearance' | 'language' | 'help';
 
@@ -94,13 +95,13 @@ function ItemText({
 type ItemProps = { onChoose: () => void; tabIndex: -1; onPointerEnter: () => void };
 
 /** Admin, for an administrator only. The guard that counts is the page's own. */
-function AdminItem({ pathname, onChoose, ...plain }: ItemProps & { pathname: string | null }) {
+function AdminItem({ pathname, onChoose, ...plain }: ItemProps & { pathname: string }) {
   const { t } = useLocale();
   const { state } = useAuth();
   if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) return null;
-  const current = pathname === '/admin' || pathname?.startsWith('/admin/');
+  const current = pathname === '/admin' || pathname.startsWith('/admin/');
   return (
-    <Link
+    <SectionLink
       role="menuitem"
       href="/admin"
       aria-current={current ? (pathname === '/admin' ? 'page' : 'true') : undefined}
@@ -109,7 +110,7 @@ function AdminItem({ pathname, onChoose, ...plain }: ItemProps & { pathname: str
       {...plain}
     >
       <ItemText icon={ShieldIcon}>{t('nav.admin')}</ItemText>
-    </Link>
+    </SectionLink>
   );
 }
 
@@ -172,6 +173,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
   const { branding } = useSiteConfig();
   const router = useRouter();
   const pathname = usePathname();
+  const shownPath = useSectionPath();
   const userId = state.user?.id;
   const { profile } = useUserProfile(userId);
 
@@ -205,7 +207,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
       ? t('nav.docsNamed', { name: branding.orgName || branding.appName })
       : t('nav.docs');
   const hasHelp = Boolean(branding.docsUrl || branding.contactUrl);
-  const onSettings = isSettingsPath(pathname ?? '');
+  const onSettings = isSettingsPath(shownPath);
 
   const dismiss = useCallback(() => {
     setOpen(false);
@@ -477,7 +479,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
                   {signedInAs}
                 </div>
               ) : null}
-              <Link
+              <SectionLink
                 role="menuitem"
                 href={SETTINGS_PATHS.profile}
                 aria-current={onSettings ? 'page' : undefined}
@@ -486,8 +488,8 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
                 {...plain}
               >
                 <ItemText icon={GearIcon}>{t('settings.title')}</ItemText>
-              </Link>
-              <AdminItem pathname={pathname} onChoose={() => close(false)} {...plain} />
+              </SectionLink>
+              <AdminItem pathname={shownPath} onChoose={() => close(false)} {...plain} />
               <div role="separator" className={MENU_DIVIDER} />
               {parentItem(
                 'appearance',

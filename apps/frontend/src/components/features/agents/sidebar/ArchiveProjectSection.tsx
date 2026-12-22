@@ -19,14 +19,11 @@ import { projectLabel, projectTitle } from './conversations';
 import { CONVERSATION_STATE_KEYS } from './conversationState';
 import { ARCHIVE_FOCUS, ArchiveIcon, ArchiveProjectMenu } from './ArchiveControls';
 import { TEXT_BUTTON } from './ArchiveMessages';
-import { ArchiveRowsSkeleton, SKELETON_ROWS } from './ArchiveSkeleton';
+import { ARCHIVE_LOAD, ArchiveRowsSkeleton, SKELETON_ROWS } from './ArchiveSkeleton';
 import { SessionReviewBadge } from './SessionReviewBadge';
 import { useSessionReview } from './useSessionReview';
 
 const ROWS_PER_PAGE = 5;
-
-/** The page's load, for `useSkeleton`: the list's outline goes on as each project's. */
-export const ARCHIVE_LOAD = 'archive';
 
 /** One archived project facet, keyed the way the sidebar keys projects. */
 export interface ArchiveProject {

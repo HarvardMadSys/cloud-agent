@@ -1,8 +1,6 @@
 import { english } from '../english';
 
 export const usageEn = english({
-  'settings.usage.description':
-    'Your containers, what they use right now, and what your work has used over time.',
   'settings.usage.loading': 'Loading usage…',
   'settings.usage.loadError': 'Could not load usage.',
   'settings.usage.retry': 'Try again',

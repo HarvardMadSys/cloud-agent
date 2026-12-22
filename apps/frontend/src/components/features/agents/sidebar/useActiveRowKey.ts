@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSectionOpening } from '../sectionOpening';
 import { useTaskOpening, type TaskOpening } from '../taskOpening';
 import type { SidebarConversation } from './useConversationList';
 
@@ -45,11 +46,12 @@ function follow(
 /**
  * The key of the row the sidebar marks as open. From a click on a row until the address changes,
  * that is the row being opened, not `shown`, the row of the page still on screen. An opening that
- * began before the sidebar mounted may never settle, so the address decides then. State is set in
- * an effect, so a render React discards changes nothing.
+ * began before the sidebar mounted may never settle, so the address decides then. From a click on
+ * Archived, no row is open. State is set in an effect, so a render React discards changes nothing.
  */
 export function useActiveRowKey(shown: string | null, pathname: string, rows: Rows): string | null {
   const opening = useTaskOpening();
+  const section = useSectionOpening();
   const [before] = useState(() => opening?.seq ?? 0);
   const [last, setLast] = useState<Followed | null>(null);
   const followed =
@@ -57,6 +59,7 @@ export function useActiveRowKey(shown: string | null, pathname: string, rows: Ro
   useEffect(() => {
     if (followed !== last) setLast(followed);
   }, [followed, last]);
+  if (section) return null;
   if (!followed || followed.done) return shown;
   for (const row of rows.values()) if (row.jobIds.includes(followed.jobId)) return row.key;
   return shown;

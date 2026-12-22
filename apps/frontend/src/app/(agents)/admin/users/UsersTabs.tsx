@@ -28,6 +28,7 @@ export function UsersTabs({ current }: { current: (typeof VIEWS)[number]['key'] 
         <Link
           key={view.key}
           href={view.href}
+          prefetch
           aria-current={view.key === current ? 'page' : undefined}
           className={`ui-focus-ring rounded-sm ${VIEW_TAB}`}
         >

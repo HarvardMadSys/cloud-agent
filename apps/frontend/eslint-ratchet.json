@@ -89,30 +89,23 @@
       "files": [
         "src/app/(agents)/admin/hosts/CapacityPanel.tsx",
         "src/components/features/agents/conversation/TurnFooter.tsx",
+        "src/components/features/agents/sidebar/AccountMenu.tsx",
         "src/lib/api/agentChanges.ts"
       ],
       "rules": { "complexity": ["error", 25] }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/ComputeResources.tsx",
-        "src/components/features/agents/sidebar/AccountMenu.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/hosts/ComputeResources.tsx"],
       "rules": { "complexity": ["error", 26] }
     },
     {
       "files": [
         "src/app/(agents)/admin/hosts/page.tsx",
         "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
-        "src/components/features/agents/mcp/McpAddDialog.tsx"
-      ],
-      "rules": { "complexity": ["error", 27] }
-    },
-    {
-      "files": [
+        "src/components/features/agents/mcp/McpAddDialog.tsx",
         "src/components/features/agents/sidebar/ArchivedTasksView.tsx"
       ],
-      "rules": { "complexity": ["error", 29] }
+      "rules": { "complexity": ["error", 27] }
     },
     { "files": ["src/lib/codeHighlight.ts"], "rules": { "complexity": ["error", 30] } },
     {

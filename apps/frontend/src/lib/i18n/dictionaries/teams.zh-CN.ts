@@ -1,7 +1,6 @@
 import type { teamsEn } from './teams';
 
 export const teamsZhCN: Record<keyof typeof teamsEn, string> = {
-  'teams.description': '邀请一起工作的人加入团队，由 Owner 或管理员审核加入申请。',
   'teams.signIn': '登录后查看你的团队。',
   'teams.pendingTitle': '等待批准',
   'teams.loadFailed': '团队加载失败。',
@@ -13,7 +12,6 @@ export const teamsZhCN: Record<keyof typeof teamsEn, string> = {
   'teams.role.admin': '管理员',
   'teams.role.member': '成员',
   'teams.cancel': '取消',
-  'teams.create.label': '新建团队',
   'teams.create.placeholder': '团队名称',
   'teams.create.submit': '创建团队',
   'teams.create.saving': '正在创建…',

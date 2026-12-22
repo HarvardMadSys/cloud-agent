@@ -19,6 +19,7 @@ import { NewVersionNotice } from '@/components/features/agents/NewVersionNotice'
 import { ReconnectingNotice } from '@/components/features/agents/ReconnectingNotice';
 import { FirstRunProvider } from '@/components/features/agents/firstRun';
 import { AgentReadProvider } from '@/components/features/agents/AgentReadProvider';
+import { returnToPage, useSectionPath } from '@/components/features/agents/sectionOpening';
 import { isUnknownTaskAddress } from '@/components/features/agents/taskAddress';
 import { useAuth, useT } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
@@ -46,6 +47,7 @@ import { Tooltip } from '@/components/ui/Tooltip';
 
 import { AdminSessionOutage } from './admin/AdminSessionOutage';
 import { usePageEntrance } from './pageEntrance';
+import { SectionStage } from './SectionStage';
 import { useSidebarMotion, type Direction } from './sidebarMotion';
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from './sidebarStorage';
 
@@ -154,7 +156,7 @@ function CollapsedRail({
   slotRef: RefObject<HTMLDivElement>;
 }) {
   const t = useT();
-  const pathname = usePathname();
+  const pathname = useSectionPath();
   return (
     <div ref={slotRef} className={railSlot(shown, moving)}>
       {shown ? (
@@ -168,6 +170,7 @@ function CollapsedRail({
           <Tooltip content={t('sidebar.newTask')}>
             <Link
               href="/"
+              onNavigate={() => returnToPage('/')}
               aria-label={t('sidebar.newTask')}
               aria-current={pathname === '/' ? 'page' : undefined}
               className={SIDEBAR_ICON_BUTTON}
@@ -335,7 +338,7 @@ function AgentsShell({
               tabIndex={-1}
               className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-surface outline-none"
             >
-              {children}
+              <SectionStage>{children}</SectionStage>
             </main>
           </div>
         </div>
@@ -349,8 +352,10 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
   const [shortcuts] = useKeyboardShortcuts(state.user?.id);
   const pathname = usePathname();
   const search = useSearchParams().toString();
-  const onSettings = isSettingsPath(pathname ?? '');
-  const onAdmin = showsAdminSections(pathname ?? '', state.user?.agent_access);
+  // The sidebar changes with the page: at the click, for a section being opened.
+  const shownPath = useSectionPath();
+  const onSettings = isSettingsPath(shownPath);
+  const onAdmin = showsAdminSections(shownPath, state.user?.agent_access);
   const t = useT();
   const [chatReturn, setChatReturn] = useState<{ userId?: string; href: string }>({ href: '/' });
   useEffect(() => {

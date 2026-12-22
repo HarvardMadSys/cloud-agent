@@ -1,7 +1,6 @@
 import type { usageEn } from './usage';
 
 export const usageZhCN: Record<keyof typeof usageEn, string> = {
-  'settings.usage.description': '你的容器、它们现在用了多少资源，以及一段时间内你的工作用了多少。',
   'settings.usage.loading': '正在加载用量…',
   'settings.usage.loadError': '无法加载用量。',
   'settings.usage.retry': '重试',

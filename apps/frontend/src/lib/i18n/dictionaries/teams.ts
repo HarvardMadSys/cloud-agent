@@ -1,8 +1,6 @@
 import { english } from '../english';
 
 export const teamsEn = english({
-  'teams.description':
-    'Invite the people you work with. An owner or admin reviews each request to join.',
   'teams.signIn': 'Sign in to see your teams.',
   'teams.pendingTitle': 'Waiting for approval',
   'teams.loadFailed': 'Teams could not be loaded.',
@@ -15,7 +13,6 @@ export const teamsEn = english({
   'teams.role.admin': 'Admin',
   'teams.role.member': 'Member',
   'teams.cancel': 'Cancel',
-  'teams.create.label': 'New team',
   'teams.create.placeholder': 'Team name',
   'teams.create.submit': 'Create team',
   'teams.create.saving': 'Creating…',

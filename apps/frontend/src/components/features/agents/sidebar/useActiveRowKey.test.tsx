@@ -2,6 +2,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { openSection, provideSectionNavigation, settleSectionOpening } from '../sectionOpening';
 import { openTask, resetTaskOpenings, settleTaskOpening } from '../taskOpening';
 import { useActiveRowKey } from './useActiveRowKey';
 import type { SidebarConversation } from './useConversationList';
@@ -38,6 +39,16 @@ describe('the row the sidebar marks as open', () => {
     expect(hook.result.current).toBe('thread-b');
     act(() => settleTaskOpening(1));
     expect(hook.result.current).toBe('thread-b');
+  });
+
+  it('is none while Archived is being opened, and the page’s own again if it is not reached', () => {
+    const stop = provideSectionNavigation(() => undefined);
+    const hook = render('/a-2', 'thread-a');
+    act(() => void openSection('/archived'));
+    expect(hook.result.current).toBeNull();
+    act(settleSectionOpening);
+    expect(hook.result.current).toBe('thread-a');
+    act(stop);
   });
 
   it('goes back to the address once it has moved, even to where the opening began', () => {

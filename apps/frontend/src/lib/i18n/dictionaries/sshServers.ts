@@ -1,11 +1,8 @@
 import { english } from '../english';
 
 export const sshServersEn = english({
-  'ssh.description':
-    'Let agents reach your own Linux servers with ssh, scp and rsync. The platform makes a key for each server; you add its public key to the server.',
   'ssh.risk':
     'An agent can read a server’s key and run any command its user may run. Use a separate low-privilege user.',
-  'ssh.add': 'Add server',
   'ssh.empty': 'No servers yet.',
   'ssh.unconfigured':
     'SSH servers need the deployment’s credential encryption key. Ask an administrator.',

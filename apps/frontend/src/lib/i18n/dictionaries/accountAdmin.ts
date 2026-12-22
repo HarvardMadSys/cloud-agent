@@ -1,7 +1,6 @@
 import { english } from '../english';
 
 export const accountAdminEn = english({
-  'adminAccounts.section': 'Users',
   'adminAccounts.description':
     'Everyone with an account: review applications, manage access, and see the teams each person is in.',
   'adminAccounts.tools': 'Account tools',

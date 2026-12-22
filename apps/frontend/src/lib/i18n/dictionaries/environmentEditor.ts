@@ -1,8 +1,6 @@
 import { english } from '../english';
 
 export const environmentEditorEn = english({
-  'environment.description':
-    'Save how a repository is prepared — variables, install and start scripts, and common commands — so every new task starts ready.',
   'environment.empty':
     'No environments yet. Create one for a repository so new tasks install dependencies and start services on their own.',
   'environment.everyProject': 'Every project',

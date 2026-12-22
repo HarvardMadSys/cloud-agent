@@ -2,6 +2,12 @@ import type { SkeletonPhase } from '@/lib/useSkeleton';
 
 const BONE = 'block rounded-md bg-surface-hover motion-safe:animate-pulse';
 
+/**
+ * The page's load, for `useSkeleton`: the outline drawn at the click goes on as the list's, and
+ * that as each project's.
+ */
+export const ARCHIVE_LOAD = 'archive';
+
 /** How many rows an outline draws. */
 export const SKELETON_ROWS = 3;
 
@@ -65,19 +71,22 @@ export function ArchiveRowsSkeleton({
 }
 
 /** The outline of the list before it is known which projects are in it. */
-export function ArchiveListSkeleton({ phase }: { phase: SkeletonPhase }) {
+export function ArchiveListSkeleton({
+  phase,
+  carried,
+}: {
+  phase: SkeletonPhase;
+  /** It took the place of the outline drawn at the click (`ArchiveOutline`), already faded in. */
+  carried: boolean;
+}) {
+  const look = phase === 'waiting' ? 'invisible' : carried ? '' : 'ui-enter';
   return (
     <div>
-      <div
-        aria-hidden="true"
-        className={`mb-2 flex h-8 items-center ${phase === 'waiting' ? 'invisible' : 'ui-enter'}`}
-      >
+      <div aria-hidden="true" className={`mb-2 flex h-8 items-center ${look}`}>
         <span className={`${BONE} h-3.5 w-40`} />
       </div>
       <div
-        className={`rounded-xl border border-gray-200 bg-white px-3 sm:px-4 dark:border-white/10 dark:bg-gray-900 ${
-          phase === 'waiting' ? 'invisible' : 'ui-enter'
-        }`}
+        className={`rounded-xl border border-gray-200 bg-white px-3 sm:px-4 dark:border-white/10 dark:bg-gray-900 ${look}`}
       >
         <ArchiveRowsSkeleton phase={phase} carried />
       </div>

@@ -78,13 +78,26 @@ in over 240 ms, from half opacity and 4px higher, so the workspace does not cut
 from one page to the next. The page starts higher rather than lower so that a
 page that fits the workspace never reaches past its end and makes it scrollable
 during the motion. The new page is drawn at once, and nothing waits for the
-motion. A task opened from the sidebar fades in at the click, as its outline
-replaces the conversation; if its route answers before the fade ends, the
-conversation continues the fade from where the outline was. Moving between the
-tabs of one section, such as Admin's or those of **My settings**, or to another
-turn of the same conversation, does not fade. A dialog or sheet that opens over
-the page ends the motion at once, and the motion leaves no style behind on the
-page. With reduced motion the change is immediate (`pageEntrance.ts`).
+motion. A task or a section opened from the sidebar fades in at the click, as
+its outline replaces the page; if its route answers before the fade ends, the
+page continues the fade from where the outline was. Moving between the pages of
+Admin, or to another turn of the same conversation, does not fade. A dialog or
+sheet that opens over the page ends the motion at once, and the motion leaves
+no style behind on the page. With reduced motion the change is immediate
+(`pageEntrance.ts`).
+
+Opening Archived, a page of **My settings** or a page of Admin is a navigation,
+and the page on screen would stay until the route's own request had answered.
+Instead, the click draws the new page's heading and tab title at once, where
+the page has them, over an outline, and the sidebar marks it. The outline stays
+until the router has moved there or somewhere else; a click on the page still
+shown takes the reader back to it at once (`sectionOpening.ts`,
+`SectionStage.tsx`). The sidebar's and the account menu's links to these pages
+are `SectionLink`s. While one is in view it fetches the route's whole payload
+once, so a click usually sends the web server no request. The payload holds no
+account's data, as these pages read theirs from the API. A new settings page
+needs its heading and description in `SectionOutline.tsx`; the heading of an
+Admin page is its label in `adminSections.ts`.
 
 Tasks, Admin and **My settings** share this shell. Whether the sidebar is open
 is one remembered choice for all three, so its toggle and the account menu stay

@@ -60,6 +60,7 @@ import { teamsZhCN } from './teams.zh-CN';
 import { sshServersZhCN } from './sshServers.zh-CN';
 import { settingsNavigationZhCN } from './settingsNavigation.zh-CN';
 import { connectionStatusZhCN } from './connectionStatus.zh-CN';
+import { sectionHeadsZhCN } from './sectionHeads.zh-CN';
 import { trajectoryStepsZhCN } from './trajectorySteps.zh-CN';
 import { environmentEditorZhCN } from './environmentEditor.zh-CN';
 
@@ -135,6 +136,7 @@ export const zhCN: Record<TranslationKey, string> = {
   ...sshServersZhCN,
   ...settingsNavigationZhCN,
   ...connectionStatusZhCN,
+  ...sectionHeadsZhCN,
   ...trajectoryStepsZhCN,
   ...environmentEditorZhCN,
 };

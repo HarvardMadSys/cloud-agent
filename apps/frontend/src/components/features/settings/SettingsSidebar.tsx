@@ -1,11 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { AccountMenu } from '@/components/features/agents/sidebar/AccountMenu';
 import { PaneResizer } from '@/components/features/agents/PaneResizer';
+import { SectionLink } from '@/components/features/agents/SectionLink';
+import { useSectionPath } from '@/components/features/agents/sectionOpening';
 import {
   SidebarBrand,
   SIDEBAR_SECTION_LABEL,
@@ -52,7 +53,7 @@ function PageList({
   children,
 }: {
   label: string;
-  pathname: string | null;
+  pathname: string;
   children: React.ReactNode;
 }) {
   const list = useRef<HTMLElement>(null);
@@ -116,7 +117,7 @@ export function SettingsSidebar({
   backHref: string;
 }) {
   const t = useT();
-  const pathname = usePathname();
+  const pathname = useSectionPath();
   if (collapsed) return null;
   return (
     <>
@@ -153,27 +154,27 @@ export function SettingsSidebar({
               </p>
               <div className="space-y-px">
                 {group.items.map(({ href, label }) => (
-                  <Link
+                  <SectionLink
                     key={href}
                     href={href}
                     aria-current={pathname === href ? 'page' : undefined}
                     className={sidebarNavItem(pathname === href)}
                   >
                     {t(label)}
-                  </Link>
+                  </SectionLink>
                 ))}
               </div>
             </div>
           ))}
         </PageList>
         <div className="shrink-0 px-2 py-2">
-          <Link
+          <SectionLink
             href={SETTINGS_PATHS.help}
             aria-current={pathname === SETTINGS_PATHS.help ? 'page' : undefined}
             className={sidebarNavItem(pathname === SETTINGS_PATHS.help)}
           >
             {t('gettingStarted.title')}
-          </Link>
+          </SectionLink>
         </div>
         <div className="shrink-0 px-2 pb-2">
           <div aria-hidden="true" className="mx-2 mb-2 h-px bg-border" />
