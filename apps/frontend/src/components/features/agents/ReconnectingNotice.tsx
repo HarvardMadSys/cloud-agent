@@ -1,5 +1,6 @@
 'use client';
 
+import { Spinner } from '@/components/ui/Spinner';
 import { useT } from '@/components/providers';
 import { useReconnecting } from '@/lib/api/serverReach';
 import { ExitGhost } from '@/lib/exitGhost';
@@ -16,10 +17,7 @@ export function ReconnectingNotice() {
     <div role="status" className="pointer-events-none relative z-40 h-0">
       {reconnecting && (
         <span className="ui-enter absolute left-1/2 top-2 inline-flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-border bg-surface-raised px-3 py-1 text-xs text-foreground shadow-card">
-          <span
-            aria-hidden="true"
-            className="h-3 w-3 shrink-0 animate-spin rounded-full border-[1.5px] border-muted/60 border-t-transparent motion-reduce:animate-none"
-          />
+          <Spinner className="text-muted" />
           {t('shell.reconnecting')}
           <ExitGhost />
         </span>

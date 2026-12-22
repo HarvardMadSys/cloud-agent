@@ -1,6 +1,7 @@
 /**
- * A disclosure's chevron: right while closed, down while open. In a `<summary>` its `<details>`
- * turns it; elsewhere `open` does.
+ * The chevron of everything that opens in place: right while closed, down while open. In a
+ * `<summary>` its `<details>` turns it; elsewhere `open` does. What opens over the page has a
+ * `PopupChevron`.
  */
 export function DisclosureChevron({
   open = false,

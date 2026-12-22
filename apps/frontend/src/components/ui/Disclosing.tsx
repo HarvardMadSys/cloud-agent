@@ -42,8 +42,11 @@ function arrive(bodies: HTMLElement[]) {
   }
 }
 
-/** Notes how `holder` is drawn just before its section opens or closes, and moves from there. */
-function glideDisclosure(holder: HTMLElement) {
+/**
+ * Notes how `holder` is drawn just before its section opens or closes, and moves from there. For a
+ * change that is not React's, such as the browser's own toggle of a `<details>`.
+ */
+export function glideDisclosure(holder: HTMLElement) {
   if (typeof ResizeObserver === 'undefined') return;
   const closing = openBodies(holder);
   glideAround(holder, { closing });
@@ -80,20 +83,20 @@ class Watch extends Component<{ open: boolean; holder: RefObject<HTMLElement> }>
   }
 }
 
-type Tag = 'div' | 'li' | 'section';
+type Tag = 'div' | 'li' | 'section' | 'details';
 
 export function Disclosing({
   as = 'div',
   open,
   children,
   ...rest
-}: { as?: Tag; open: boolean; children?: ReactNode } & HTMLAttributes<HTMLElement>) {
+}: { as?: Tag; open?: boolean; children?: ReactNode } & HTMLAttributes<HTMLElement>) {
   const holder = useRef<HTMLElement>(null);
-  // The three tags take the same props; the type of `ref` alone tells them apart.
+  // The tags take the same props; the type of `ref` alone tells them apart.
   const Holder = as as 'section';
   return (
-    <Holder ref={holder} {...rest} {...{ [HOLDER]: '' }}>
-      <Watch open={open} holder={holder} />
+    <Holder ref={holder} {...rest} {...{ [HOLDER]: '' }} {...(as === 'details' ? { open } : {})}>
+      <Watch open={open ?? false} holder={holder} />
       {children}
     </Holder>
   );

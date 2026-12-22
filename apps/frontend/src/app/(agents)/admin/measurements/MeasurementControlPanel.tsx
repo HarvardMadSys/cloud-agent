@@ -447,7 +447,6 @@ export function MeasurementControlPanel({
                   >
                     <input
                       type="checkbox"
-                      className="h-4 w-4"
                       checked={groups.includes(group)}
                       disabled={busy}
                       onChange={() => toggleGroup(group)}

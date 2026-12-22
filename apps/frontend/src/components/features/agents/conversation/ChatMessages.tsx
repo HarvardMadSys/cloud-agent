@@ -1,5 +1,6 @@
 'use client';
 
+import { DISCLOSURE_SUMMARY, DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { Fragment, memo, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
@@ -472,8 +473,9 @@ function EventRowView({
         className="my-1 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900"
       >
         <summary
-          className={`cursor-pointer px-3 py-2 text-[13px] ${event.isError && !event.cancelled ? 'text-rose-600 dark:text-rose-400' : 'text-secondary'}`}
+          className={`${DISCLOSURE_SUMMARY} px-3 py-2 text-[13px] ${event.isError && !event.cancelled ? 'text-rose-600 dark:text-rose-400' : 'text-secondary'}`}
         >
+          <DisclosureChevron />
           {t('transcript.unmatchedResult')}
           {unmatchedOutcome(event, t)}
         </summary>

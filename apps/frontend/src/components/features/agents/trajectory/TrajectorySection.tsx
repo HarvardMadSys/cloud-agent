@@ -1,5 +1,6 @@
 'use client';
 
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
@@ -58,16 +59,7 @@ export function SectionHeader({
         failed > 0 ? 'shadow-[inset_3px_0_0_0_theme(colors.rose.500)]' : ''
       } ${range === 'outside' ? 'opacity-25' : tone}`}
     >
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 20 20"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.6}
-        className={`h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-snappy ease-spring-snappy motion-reduce:transition-none ${open ? 'rotate-90' : ''}`}
-      >
-        <path strokeLinecap="round" strokeLinejoin="round" d="m8 6 4 4-4 4" />
-      </svg>
+      <DisclosureChevron open={open} className="text-muted" />
       <span title={name} className="min-w-0 flex-1 truncate font-medium text-foreground">
         <InlineCode text={name} />
       </span>

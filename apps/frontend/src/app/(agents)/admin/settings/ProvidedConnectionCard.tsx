@@ -1,5 +1,7 @@
 'use client';
 
+import { Disclosing } from '@/components/ui/Disclosing';
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useId, useState, type ReactNode } from 'react';
 
 import { ModelStatusList } from '@/components/features/settings/ModelStatusList';
@@ -19,15 +21,23 @@ import { isAccessDenied, pricesText, providedFailure } from './providedModelsFor
 const buttonClass = 'ui-button ui-button-secondary';
 
 /** Read from the server only once it is opened; closing it keeps what it showed. */
-function Disclosure({ show, hide, children }: { show: string; hide: string; children: ReactNode }) {
+function ReadOnceOpened({
+  show,
+  hide,
+  children,
+}: {
+  show: string;
+  hide: string;
+  children: ReactNode;
+}) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [visited, setVisited] = useState(false);
   return (
-    <div className="mt-3 border-t border-border pt-2">
+    <Disclosing open={open} className="mt-3 border-t border-border pt-2">
       <button
         type="button"
-        className="ui-focus-ring inline-flex min-h-9 items-center rounded text-sm font-medium text-accent hover:underline"
+        className="ui-focus-ring inline-flex min-h-9 items-center gap-1.5 rounded text-sm font-medium text-accent hover:underline"
         aria-expanded={open}
         aria-controls={id}
         onClick={() => {
@@ -35,12 +45,13 @@ function Disclosure({ show, hide, children }: { show: string; hide: string; chil
           setOpen((value) => !value);
         }}
       >
+        <DisclosureChevron open={open} className="text-muted" />
         {open ? hide : show}
       </button>
-      <div id={id} hidden={!open}>
+      <div id={id} data-disclosure-body="" hidden={!open}>
         {visited ? children : null}
       </div>
-    </div>
+    </Disclosing>
   );
 }
 
@@ -291,7 +302,7 @@ export function ProvidedConnectionCard({
         </p>
       ) : null}
       <ListedModels connection={connection} />
-      <Disclosure show={t('adminModels.notes.show')} hide={t('adminModels.notes.hide')}>
+      <ReadOnceOpened show={t('adminModels.notes.show')} hide={t('adminModels.notes.hide')}>
         {/* A new model list starts the form again from what is saved. */}
         <ProvidedModelNotes
           key={connection.models.join('\n')}
@@ -300,10 +311,10 @@ export function ProvidedConnectionCard({
           onChange={onChange}
           onAccessDenied={onAccessDenied}
         />
-      </Disclosure>
-      <Disclosure show={t('adminModels.usage.showSection')} hide={t('adminModels.usage.hide')}>
+      </ReadOnceOpened>
+      <ReadOnceOpened show={t('adminModels.usage.showSection')} hide={t('adminModels.usage.hide')}>
         <ProvidedModelUsage connection={connection} onAccessDenied={onAccessDenied} />
-      </Disclosure>
+      </ReadOnceOpened>
     </article>
   );
 }

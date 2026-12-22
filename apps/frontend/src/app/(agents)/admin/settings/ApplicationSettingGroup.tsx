@@ -600,7 +600,6 @@ export function ApplicationSettingGroup({
                         setMultiline((previous) => ({ ...previous, [key]: event.target.checked }))
                       }
                       aria-label={`Use multiple lines for ${field.label}`}
-                      className="ui-focus-ring h-4 w-4 rounded accent-accent"
                     />
                     Multiple lines
                   </label>

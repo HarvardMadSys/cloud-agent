@@ -7,6 +7,7 @@
 // into a revocation, stop the account's work and keep its data. Erasing (only
 // of a closed account, once its work has stopped and its sandboxes are
 // deleted) removes its identity and Agent data for good.
+import { Disclosure } from '@/components/ui/Disclosure';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { TranslationKey } from '@/lib/i18n/translate';
 
@@ -62,10 +63,11 @@ const CELL = 'border-b border-border/60 px-1.5 py-1.5 align-top first:pl-0';
 export function ActionComparison() {
   const t = useT();
   return (
-    <details className="group text-sm">
-      <summary className="ui-focus-ring cursor-pointer rounded text-xs font-medium text-secondary hover:text-foreground">
-        {t('adminAccounts.compare.show')}
-      </summary>
+    <Disclosure
+      className="text-sm"
+      summary={t('adminAccounts.compare.show')}
+      summaryClassName="text-xs font-medium text-secondary"
+    >
       <div className="mt-2 overflow-x-auto">
         <table className="w-full border-separate border-spacing-0 text-left text-xs leading-5">
           <caption className="sr-only">{t('adminAccounts.compare.caption')}</caption>
@@ -100,6 +102,6 @@ export function ActionComparison() {
           </tbody>
         </table>
       </div>
-    </details>
+    </Disclosure>
   );
 }

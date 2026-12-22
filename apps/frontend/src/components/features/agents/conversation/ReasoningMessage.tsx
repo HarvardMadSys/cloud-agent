@@ -1,11 +1,11 @@
 'use client';
 
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { memo, useCallback, useContext, useRef, useState } from 'react';
 
 import { useT } from '@/components/providers';
 import { Markdown } from '@/components/ui/Markdown';
 import type { AgentEvent } from '../types';
-import { Chevron } from './activityIcons';
 import { ProcessDisclosureState } from './transcriptDisclosure';
 
 type ThinkingEvent = Extract<AgentEvent, { kind: 'thinking' }>;
@@ -55,7 +55,9 @@ export function ReasoningMessage({ event, blockKey }: { event: ThinkingEvent; bl
         >
           <ThoughtIcon />
           {t('transcript.reasoning')}
-          <Chevron className="h-3.5 w-3.5 opacity-0 transition duration-snappy ease-spring-snappy group-open/reasoning:rotate-90 group-open/reasoning:opacity-100 group-hover/reasoning:opacity-100 group-focus-within/reasoning:opacity-100 [@media(hover:none)]:opacity-100" />
+          <span className="opacity-0 transition-opacity group-open/reasoning:opacity-100 group-hover/reasoning:opacity-100 group-focus-within/reasoning:opacity-100 [@media(hover:none)]:opacity-100">
+            <DisclosureChevron />
+          </span>
         </summary>
         <div
           className={`ui-reasoning-body mb-2 ml-[6px] mt-1 space-y-3 border-l border-reasoning-rule pl-[13px] text-reasoning ${

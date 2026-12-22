@@ -1,5 +1,6 @@
 'use client';
 
+import { Switch } from '@/components/ui/Switch';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useT } from '@/components/providers';
@@ -12,7 +13,6 @@ import {
   MENU_SEARCH,
   MENU_SEARCH_INPUT,
 } from '@/components/ui/menuStyles';
-import { SkillSwitch } from '../skills/SkillDialog';
 import { DeferredMcpSessionPanel } from './DeferredMcpSessionPanel';
 import type { McpChoice } from './useComposerMcp';
 import { ErrorText } from '@/components/ui/ErrorText';
@@ -200,8 +200,9 @@ export function McpSubmenu({
                   ) : null}
                 </span>
                 {choice.blocked ? null : (
-                  <SkillSwitch
-                    label={choice.connection.label}
+                  <Switch
+                    aria-label={choice.connection.label}
+                    title={choice.connection.label}
                     checked={choice.selected}
                     busy={choice.busy}
                     onChange={(on) => onToggle(choice, on)}

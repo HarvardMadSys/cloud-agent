@@ -1,8 +1,8 @@
 'use client';
 
+import { Disclosure } from '@/components/ui/Disclosure';
 import type { ReactNode } from 'react';
 import { useT } from '@/components/providers';
-import { DISCLOSURE_SUMMARY, DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';
 import type {
@@ -175,39 +175,42 @@ export function EnvironmentSteps({ steps }: { steps: EnvironmentStep[] }) {
     <ol className="divide-y divide-border overflow-hidden rounded-lg border border-border">
       {steps.map((step, index) => (
         <li key={`${step.phase}-${index}`} className="bg-surface">
-          <details open={step.state === 'failed'}>
-            <summary
-              className={`${DISCLOSURE_SUMMARY} gap-2 px-3 py-2 text-sm hover:bg-surface-hover`}
-            >
-              <span className="font-medium text-foreground">{phase(step.phase)}</span>
-              {satisfiedLabel(step) ? (
-                <Badge tone="success">{t(satisfiedLabel(step)!)}</Badge>
-              ) : (
-                <StateBadge state={step.state} />
-              )}
-              <span className="ml-auto flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted">
-                {step.exit_code !== undefined && step.exit_code !== null && step.exit_code !== 0 ? (
-                  <span>{t('environment.exitCode', { code: step.exit_code })}</span>
-                ) : null}
-                {step.duration_seconds !== undefined ? (
-                  <span>{formatDuration(step.duration_seconds * 1000)}</span>
-                ) : null}
-                <DisclosureChevron />
-              </span>
-            </summary>
-            <div className="space-y-2 border-t border-border px-3 py-2">
-              {step.detail && !satisfiedLabel(step) ? (
-                <ErrorText className="text-xs">{step.detail}</ErrorText>
-              ) : null}
-              {step.output ? (
-                <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md bg-surface-muted p-2 font-mono text-xs text-foreground">
-                  {step.output}
-                </pre>
-              ) : (
-                <p className="text-xs text-secondary">{t('environment.noOutput')}</p>
-              )}
-            </div>
-          </details>
+          <Disclosure
+            row
+            chevron="end"
+            open={step.state === 'failed'}
+            summary={
+              <>
+                <span className="font-medium text-foreground">{phase(step.phase)}</span>
+                {satisfiedLabel(step) ? (
+                  <Badge tone="success">{t(satisfiedLabel(step)!)}</Badge>
+                ) : (
+                  <StateBadge state={step.state} />
+                )}
+                <span className="ml-auto flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted">
+                  {step.exit_code ? (
+                    <span>{t('environment.exitCode', { code: step.exit_code })}</span>
+                  ) : null}
+                  {step.duration_seconds !== undefined ? (
+                    <span>{formatDuration(step.duration_seconds * 1000)}</span>
+                  ) : null}
+                </span>
+              </>
+            }
+            summaryClassName="text-sm"
+            bodyClassName="space-y-2 border-t border-border px-3 py-2"
+          >
+            {step.detail && !satisfiedLabel(step) ? (
+              <ErrorText className="text-xs">{step.detail}</ErrorText>
+            ) : null}
+            {step.output ? (
+              <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md bg-surface-muted p-2 font-mono text-xs text-foreground">
+                {step.output}
+              </pre>
+            ) : (
+              <p className="text-xs text-secondary">{t('environment.noOutput')}</p>
+            )}
+          </Disclosure>
         </li>
       ))}
     </ol>

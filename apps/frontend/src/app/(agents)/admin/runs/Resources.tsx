@@ -1,5 +1,6 @@
 'use client';
 
+import { Disclosure } from '@/components/ui/Disclosure';
 import { useEffect, useState } from 'react';
 
 import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
@@ -274,10 +275,11 @@ function Processes({
 }) {
   const figure = `${DATA_TD} ${NUMERIC} whitespace-nowrap`;
   return (
-    <details className="border-y border-border/60">
-      <summary className={`ui-focus-ring cursor-pointer rounded-sm py-2.5 ${SECTION_HEADING}`}>
-        Processes ({processes.length} recorded)
-      </summary>
+    <Disclosure
+      className="border-y border-border/60"
+      summary={`Processes (${processes.length} recorded)`}
+      summaryClassName={`py-2.5 ${SECTION_HEADING}`}
+    >
       <div className="pb-3">
         {processes.length ? (
           <div className={TABLE_SCROLL}>
@@ -337,7 +339,7 @@ function Processes({
         )}
         {truncated && <p className={`mt-2 ${CAVEAT}`}>Process records are truncated.</p>}
       </div>
-    </details>
+    </Disclosure>
   );
 }
 

@@ -1,12 +1,13 @@
 'use client';
 
+import { Switch } from '@/components/ui/Switch';
 import { useEffect, useRef, useState } from 'react';
 import { useAuth, useT } from '@/components/providers';
 import {
   NOTIFICATION_PERMISSION_EVENT,
   useNotificationPreferences,
 } from '@/components/features/agents/notificationPreferences';
-import { SettingsGroup, SettingsRow, SettingsSection, Switch } from './layout';
+import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
 
 function supported(): boolean {
   return typeof Notification === 'function' && typeof Notification.requestPermission === 'function';

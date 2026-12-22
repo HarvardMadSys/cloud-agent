@@ -3,6 +3,7 @@
 // The execution overview folded to one line: Elapsed, the step count, its marks drawn small, and
 // the button that opens the full card.
 
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import type { Ref } from 'react';
 
 import { useT } from '@/components/providers';
@@ -34,23 +35,6 @@ export function LiveDot() {
       data-live-dot="true"
       className="h-1.5 w-1.5 shrink-0 ui-pulse rounded-full bg-emerald-500 motion-reduce:animate-none"
     />
-  );
-}
-
-export function OverviewChevron({ open }: { open: boolean }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={`h-3 w-3 shrink-0 text-muted transition-transform duration-snappy ease-spring-snappy motion-reduce:transition-none ${open ? 'rotate-90' : ''}`}
-    >
-      <path d="M6 3.5 10.5 8 6 12.5" />
-    </svg>
   );
 }
 
@@ -149,7 +133,7 @@ export function OverviewStrip({
           className="ui-focus-ring flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] text-secondary ui-press hover:bg-surface-hover hover:text-foreground"
         >
           <span className="trajectory-strip-title">{t('trajectory.overview')}</span>
-          <OverviewChevron open={false} />
+          <DisclosureChevron className="text-muted" />
         </button>
       </h2>
     </div>

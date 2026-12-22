@@ -1,5 +1,7 @@
 'use client';
 
+import { Switch } from '@/components/ui/Switch';
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { Disclosing, DisclosingSlot } from '@/components/ui/Disclosing';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
@@ -19,7 +21,7 @@ import {
   type AgentMemoryScope,
 } from '@/lib/api/agentMemory';
 import { APIError } from '@/lib/utils/errors';
-import { DisclosureChevron, SettingsGroup, SettingsRow, SettingsSection, Switch } from './layout';
+import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
 import {
   AddMemoryForm,
   BUSY,
@@ -469,7 +471,7 @@ function ArchivedSection({
               className="ui-focus-ring flex min-h-[3.25rem] w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 text-foreground -outline-offset-2 ui-press-wide hover:bg-surface-hover"
             >
               {t('settings.memory.archived', { count: `${archived.length}${more}` })}
-              <DisclosureChevron open={open} />
+              <DisclosureChevron open={open} className="text-muted" />
             </button>
             {open ? (
               <p

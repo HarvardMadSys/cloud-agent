@@ -1,5 +1,7 @@
 'use client';
 
+import { Switch } from '@/components/ui/Switch';
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
@@ -19,12 +21,10 @@ import {
 import { describeMcpAuthorizationFailure } from '@/lib/authorizationOutcome';
 import { failureText } from '@/lib/utils/errors';
 import {
-  DisclosureChevron,
   SettingsGroup,
   SettingsRow,
   SettingsSection,
   StatusText,
-  Switch,
   type StatusTone,
 } from '@/components/features/settings/layout';
 
@@ -79,7 +79,7 @@ function needsSignIn(connection: McpConnectionApi) {
 const COARSE = '[@media(pointer:coarse)]:min-h-11';
 const BUTTON = `ui-button ui-button-secondary min-h-8 ${COARSE}`;
 const QUIET = `ui-button ui-button-ghost min-h-8 ${COARSE}`;
-const ICON = `ui-icon-button ui-button-ghost ui-ghost-end min-h-8 min-w-8 [--ui-glyph:0.75rem] ${COARSE} [@media(pointer:coarse)]:min-w-11`;
+const ICON = `ui-icon-button ui-button-ghost ui-ghost-end min-h-8 min-w-8 [--ui-glyph:0.875rem] ${COARSE} [@media(pointer:coarse)]:min-w-11`;
 
 function ServerDetails({
   id,
@@ -600,7 +600,7 @@ export function McpConnectionsSection({
                   }
                   className={ICON}
                 >
-                  <DisclosureChevron open={open} />
+                  <DisclosureChevron open={open} className="text-muted" />
                 </button>
               </SettingsRow>
             );

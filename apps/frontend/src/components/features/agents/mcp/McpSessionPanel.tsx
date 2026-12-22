@@ -1,5 +1,7 @@
 'use client';
 
+import { Switch } from '@/components/ui/Switch';
+import { Disclosure } from '@/components/ui/Disclosure';
 import Link from 'next/link';
 import { McpNoToolsYet, McpProgramTools } from './McpProgramTools';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -669,18 +671,11 @@ function McpSessionPanelContent({ jobId, threadId }: McpSessionPanelProps) {
                         : `${toolCount(binding)} · Enabled`}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  role="switch"
+                <Switch
                   aria-label={`Use ${binding.connection_label} in this task`}
-                  aria-checked={binding.enabled}
-                  onClick={() => toggle(binding)}
-                  className={`group/switch relative h-6 w-11 shrink-0 rounded-full transition-colors ${binding.enabled ? 'bg-gray-900 dark:bg-gray-100' : 'bg-gray-200 dark:bg-white/20'}`}
-                >
-                  <span
-                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-snappy ease-spring-snappy group-[:active:not(:disabled):not([aria-disabled=true])]/switch:scale-90 dark:bg-gray-900 ${binding.enabled ? 'left-0.5 translate-x-5' : 'left-0.5'}`}
-                  />
-                </button>
+                  checked={binding.enabled}
+                  onChange={() => toggle(binding)}
+                />
               </div>
               {!binding.available ? (
                 <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
@@ -693,10 +688,11 @@ function McpSessionPanelContent({ jobId, threadId }: McpSessionPanelProps) {
               {binding.capabilities.length && binding.location === 'sandbox' ? (
                 <McpProgramTools capabilities={binding.capabilities} />
               ) : binding.capabilities.length ? (
-                <details className="mt-3">
-                  <summary className="w-fit cursor-pointer text-xs text-secondary hover:text-foreground">
-                    Tools and permissions
-                  </summary>
+                <Disclosure
+                  className="mt-3"
+                  summary="Tools and permissions"
+                  summaryClassName="text-xs text-secondary"
+                >
                   <CapabilityList
                     capabilities={binding.capabilities}
                     selection={selection}
@@ -720,7 +716,7 @@ function McpSessionPanelContent({ jobId, threadId }: McpSessionPanelProps) {
                       Reset to allow every tool
                     </button>
                   </div>
-                </details>
+                </Disclosure>
               ) : binding.available ? (
                 <McpNoToolsYet program={binding.location === 'sandbox'} />
               ) : null}

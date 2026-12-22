@@ -3,6 +3,7 @@
 // The shown turn's subagents beside the conversation, one box each. While the pane shows them, the
 // main conversation leaves their calls to it (`useSubagentPane`).
 
+import { DISCLOSURE_SUMMARY, DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useId, useLayoutEffect, useRef, type CSSProperties } from 'react';
 
 import { useT } from '@/components/providers';
@@ -145,7 +146,8 @@ function SubagentBox({
       >
         {activity.prompt ? (
           <details className="text-xs">
-            <summary className="cursor-pointer text-secondary">
+            <summary className={`${DISCLOSURE_SUMMARY} text-secondary`}>
+              <DisclosureChevron />
               {t('subagent.instructions')}
             </summary>
             <div className="mt-1 text-gray-700 dark:text-gray-300">

@@ -3,6 +3,7 @@
 // The line that stands for a group of repeated calls in the step list. It opens and folds their
 // rows.
 
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
 import type { CallGroup } from './callGroups';
@@ -49,16 +50,7 @@ export function CallGroupHeader({
           <span className="rounded-md bg-surface-hover px-1.5 tabular-nums text-foreground">
             {t('trajectory.group.calls', { count: group.steps.length })}
           </span>
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 20 20"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.6}
-            className={`h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-snappy ease-spring-snappy motion-reduce:transition-none ${open ? 'rotate-90' : ''}`}
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" d="m8 6 4 4-4 4" />
-          </svg>
+          <DisclosureChevron open={open} className="text-muted" />
         </span>
         {failed > 0 ? (
           <span className="shrink-0 tabular-nums text-status-error">

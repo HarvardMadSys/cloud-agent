@@ -1,3 +1,4 @@
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useT } from '@/components/providers';
 import type { TreeRow } from './sidebarTree';
 import type { ForkOptions } from './useForkTree';
@@ -90,18 +91,7 @@ export function ForkChevron({
       onClick={() => forks.setFolded([row.key], !folded)}
       className={`ui-focus-ring absolute inset-y-0 right-16 my-auto flex h-11 w-11 items-center justify-center rounded text-muted transition-colors hover:text-foreground md:[@media(pointer:fine)]:h-6 md:[@media(pointer:fine)]:w-6 md:[@media(pointer:fine)]:hover:bg-border ${className}`}
     >
-      <svg
-        className={`h-2.5 w-2.5 transition-transform duration-snappy ease-spring-snappy ${folded ? '-rotate-90' : ''}`}
-        viewBox="0 0 10 10"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="m2.5 3.75 2.5 2.5 2.5-2.5" />
-      </svg>
+      <DisclosureChevron open={!folded} />
     </button>
   );
 }

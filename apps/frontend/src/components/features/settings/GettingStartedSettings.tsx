@@ -1,5 +1,6 @@
 'use client';
 
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useFirstRun, useFirstRunSteps } from '@/components/features/agents/firstRun';
 import {
@@ -10,7 +11,7 @@ import {
 } from '@/components/features/agents/GettingStartedSteps';
 import { useT } from '@/components/providers';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
-import { DisclosureChevron, SettingsGroup, SettingsRow, StatusText } from './layout';
+import { SettingsGroup, SettingsRow, StatusText } from './layout';
 import '@/lib/i18n/dictionaries/settings';
 
 /** Every step, before `/config` has said which apply and which are done. */
@@ -121,7 +122,7 @@ function StepRow({
           className={`${className} gap-1.5`}
         >
           {verb}
-          <DisclosureChevron open={open} />
+          <DisclosureChevron open={open} className="text-muted" />
         </button>
       </SettingsRow>
     );

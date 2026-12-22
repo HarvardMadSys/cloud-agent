@@ -99,7 +99,7 @@ function ScopeChoice({
               value={scope.value}
               checked={value === scope.value}
               onChange={() => onChange(scope.value)}
-              className="ui-focus-ring mt-1 h-4 w-4 accent-accent"
+              className="mt-1"
             />
             <span className="min-w-0 text-sm">
               <span className="font-medium text-foreground">{scope.label}</span>

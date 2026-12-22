@@ -1,5 +1,6 @@
 'use client';
 
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -15,13 +16,7 @@ import { ModelConnectionForm } from './ModelConnectionForm';
 import { ModelSignInCard } from './ModelSignInButton';
 import { Disclosing, DisclosingSlot } from '@/components/ui/Disclosing';
 import { APIError } from '@/lib/utils/errors';
-import {
-  DisclosureChevron,
-  SettingsGroup,
-  SettingsLoading,
-  SettingsRow,
-  SettingsSection,
-} from './layout';
+import { SettingsGroup, SettingsLoading, SettingsRow, SettingsSection } from './layout';
 import {
   MODEL_CONNECTIONS_ANCHOR,
   MODEL_CONNECTIONS_REQUESTED,
@@ -403,7 +398,7 @@ function ConnectionsSection({
       className="ui-focus-ring ui-press-wide -mx-1.5 inline-flex min-h-8 items-center gap-1.5 rounded-md px-1.5 text-left hover:text-foreground [@media(pointer:coarse)]:min-h-11"
     >
       {t('connections.title')}
-      <DisclosureChevron open={open} />
+      <DisclosureChevron open={open} className="text-muted" />
     </button>
   ) : (
     t('connections.title')

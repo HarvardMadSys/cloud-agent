@@ -1,5 +1,6 @@
 'use client';
 
+import { DISCLOSURE_SUMMARY, DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useT } from '@/components/providers';
 import { GlideOnChange } from '@/lib/glide';
 import {
@@ -464,7 +465,8 @@ export function JobTranscript({
                 }
               }}
             >
-              <summary className="cursor-pointer text-secondary">
+              <summary className={`${DISCLOSURE_SUMMARY} w-fit text-secondary`}>
+                <DisclosureChevron />
                 {t('conversation.executionHistory', { count: job.attempts.length })}
                 {attemptNo !== liveAttempt
                   ? ` · ${t('conversation.viewingExecution', { number: attemptNo })}`

@@ -1,5 +1,6 @@
 'use client';
 
+import { Disclosure } from '@/components/ui/Disclosure';
 import type { ComputeConnection, ComputeProvider } from '@/lib/api/compute';
 
 import { SECTION_HEADING } from '../console';
@@ -101,10 +102,12 @@ export default function ThisNodeFields({
         />
       )}
       {keyWarning && <p className={`${FORM_ROW} ${WARNING_TEXT}`}>{keyWarning}</p>}
-      <details open={addressMissing} className={FORM_ROW}>
-        <summary className="ui-focus-ring cursor-pointer rounded text-sm text-foreground">
-          Different SSH address or port
-        </summary>
+      <Disclosure
+        open={addressMissing}
+        className={FORM_ROW}
+        summary="Different SSH address or port"
+        summaryClassName="text-sm text-foreground"
+      >
         <p className="mt-2 text-xs leading-5 text-secondary">
           For when servers reach this node by another name than the deployment gave.
         </p>
@@ -129,7 +132,7 @@ export default function ThisNodeFields({
             />
           </Field>
         </div>
-      </details>
+      </Disclosure>
     </fieldset>
   );
 }

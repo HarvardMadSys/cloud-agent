@@ -28,16 +28,7 @@ export function ArchiveIcon({
   name,
   className = 'h-4 w-4',
 }: {
-  name:
-    | 'archive'
-    | 'search'
-    | 'folder'
-    | 'filter'
-    | 'chevron'
-    | 'more'
-    | 'delete'
-    | 'check'
-    | 'close';
+  name: 'archive' | 'search' | 'folder' | 'filter' | 'more' | 'delete' | 'check' | 'close';
   className?: string;
 }) {
   return (
@@ -67,7 +58,6 @@ export function ArchiveIcon({
         <path d="M3 7V5a1 1 0 0 1 1-1h5l3 3h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7Zm0 2h18" />
       ) : null}
       {name === 'filter' ? <path d="M4 6h16M7 12h10M10 18h4" /> : null}
-      {name === 'chevron' ? <path d="m9 5 7 7-7 7" /> : null}
       {name === 'more' ? (
         <>
           <circle cx="5" cy="12" r="1" />

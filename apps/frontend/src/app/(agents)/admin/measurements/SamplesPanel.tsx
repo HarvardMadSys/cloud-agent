@@ -1,5 +1,6 @@
 'use client';
 
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Select } from '@/components/ui/Select';
@@ -320,12 +321,7 @@ function SampleRow({
             aria-expanded={open}
             className="ui-focus-ring flex min-h-11 items-center gap-2 rounded-sm text-left font-medium text-foreground"
           >
-            <span
-              aria-hidden
-              className={`text-xs text-muted transition-transform duration-snappy ease-spring-snappy ${open ? 'rotate-90' : ''}`}
-            >
-              ▶
-            </span>
+            <DisclosureChevron open={open} className="text-muted" />
             {operationLabel(row)}
           </button>
         </th>

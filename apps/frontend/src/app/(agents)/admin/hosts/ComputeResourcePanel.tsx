@@ -1,5 +1,6 @@
 'use client';
 
+import { Disclosure } from '@/components/ui/Disclosure';
 import { useRef, useState } from 'react';
 
 import {
@@ -395,8 +396,11 @@ export default function ComputeResourcePanel({
       )}
 
       {(section === 'all' || section === 'lease') && allows('extend') && (
-        <details className="border-t border-border pt-3">
-          <summary className={SUMMARY}>Extend now</summary>
+        <Disclosure
+          className="border-t border-border pt-3"
+          summary="Extend now"
+          summaryClassName="text-sm font-medium"
+        >
           <form
             className="mt-2"
             onSubmit={(event) => {
@@ -434,12 +438,15 @@ export default function ComputeResourcePanel({
               </button>
             </div>
           </form>
-        </details>
+        </Disclosure>
       )}
 
       {(section === 'all' || section === 'lease') && allows('rotate') && (
-        <details className="border-t border-border pt-3">
-          <summary className={SUMMARY}>Replace node now</summary>
+        <Disclosure
+          className="border-t border-border pt-3"
+          summary="Replace node now"
+          summaryClassName="text-sm font-medium"
+        >
           <div className="mt-3 space-y-3">
             <p className="text-sm leading-6 text-secondary">
               Moves this server’s Host, with every session and sandbox, to a newly allocated node of
@@ -455,16 +462,21 @@ export default function ComputeResourcePanel({
               Start replacement
             </button>
           </div>
-        </details>
+        </Disclosure>
       )}
 
       {(section === 'all' || section === 'retire') && allows('retire') && (
-        <details open={section === 'retire'} className="border-t border-border pt-3">
-          <summary className={`${SUMMARY} text-status-error`}>
-            {allocation.provider_id === 'existing_ssh'
+        <Disclosure
+          open={section === 'retire'}
+          className="border-t border-border pt-3"
+          summary={
+            allocation.provider_id === 'existing_ssh'
               ? 'Disconnect server'
-              : 'Release cloud resource'}
-          </summary>
+              : 'Release cloud resource'
+          }
+          danger
+          summaryClassName="text-sm font-medium"
+        >
           <div className="mt-3 space-y-3">
             <p className="text-sm leading-6 text-secondary">
               {allocation.provider_id === 'existing_ssh'
@@ -525,7 +537,7 @@ export default function ComputeResourcePanel({
               </div>
             )}
           </div>
-        </details>
+        </Disclosure>
       )}
       {notice && (
         <p role="status" className="text-sm leading-6 text-secondary">
@@ -536,8 +548,6 @@ export default function ComputeResourcePanel({
     </div>
   );
 }
-
-const SUMMARY = 'ui-focus-ring cursor-pointer rounded text-sm font-medium';
 
 /** How long the lease still runs, or that there is none to speak of. */
 function leaseValue(allocation: ComputeAllocation): string {

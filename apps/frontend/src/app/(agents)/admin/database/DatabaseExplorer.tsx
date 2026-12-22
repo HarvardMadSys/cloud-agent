@@ -1,3 +1,4 @@
+import { Disclosure } from '@/components/ui/Disclosure';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   getDatabaseTables,
@@ -477,10 +478,11 @@ function Explorer({
 
 function TableColumns({ table }: { table: DatabaseTable }) {
   return (
-    <details className="text-sm text-foreground [&[open]]:basis-full">
-      <summary className="ui-focus-ring flex min-h-8 w-fit cursor-pointer items-center rounded px-2.5 text-secondary transition-colors hover:text-foreground [@media(pointer:coarse)]:min-h-11">
-        Columns and types ({table.columns.length})
-      </summary>
+    <Disclosure
+      className="text-sm text-foreground [&[open]]:basis-full"
+      summary={`Columns and types (${table.columns.length})`}
+      summaryClassName="min-h-8 px-2.5 text-secondary transition-colors"
+    >
       <div className={`mt-1 ${TABLE_SCROLL}`}>
         <table className={DATA_TABLE}>
           <caption className="sr-only">Columns in {table.name}</caption>
@@ -509,7 +511,7 @@ function TableColumns({ table }: { table: DatabaseTable }) {
           </tbody>
         </table>
       </div>
-    </details>
+    </Disclosure>
   );
 }
 

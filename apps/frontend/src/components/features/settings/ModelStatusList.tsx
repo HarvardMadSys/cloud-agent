@@ -1,12 +1,13 @@
 'use client';
 
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useId, type ReactNode } from 'react';
 import { effortList } from '@/components/features/agents/composer/effort';
 import { useT } from '@/components/providers';
 import type { ModelEffortOfferApi } from '@/lib/api/agents/config';
 import type { ModelStatus } from '@/lib/api/modelConnections';
 import type { Translator } from '@/lib/i18n/translate';
-import { DisclosureChevron, SettingsGroup, SettingsRow, StatusText } from './layout';
+import { SettingsGroup, SettingsRow, StatusText } from './layout';
 import { agentLines, connectionAgentNames, unavailableLines } from './modelConnectionDisplay';
 
 /** Agents offered the same: the same levels, or Auto alone for the same kind of reason. */
@@ -201,9 +202,9 @@ function ModelRow({
           aria-controls={open ? id : undefined}
           aria-label={t('connections.modelDetails', { model: status.model })}
           onClick={() => onOpen(!open)}
-          className="ui-icon-button ui-button-ghost ui-ghost-end ml-auto min-h-8 min-w-8 [--ui-glyph:0.75rem] [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+          className="ui-icon-button ui-button-ghost ui-ghost-end ml-auto min-h-8 min-w-8 [--ui-glyph:0.875rem] [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
         >
-          <DisclosureChevron open={open} />
+          <DisclosureChevron open={open} className="text-muted" />
         </button>
       </SettingsRow>
     </li>

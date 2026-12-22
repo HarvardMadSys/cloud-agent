@@ -3,6 +3,7 @@
 // Parts of the Context Browser (`dashboard/ContextBrowser.tsx`): the provider's input, the CLI's
 // own account and the reconstructed items. None of it is called the live window.
 
+import { Disclosure } from '@/components/ui/Disclosure';
 import { useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import {
@@ -190,10 +191,11 @@ function NativeEntries({ snapshot }: { snapshot: NativeSnapshotApi }) {
   const entries = snapshot.entries ?? [];
   if (entries.length === 0) return null;
   return (
-    <details className="mt-2 text-xs">
-      <summary className="ui-focus-ring cursor-pointer rounded text-foreground">
-        {t('contextRequest.filter.all')} ({entries.length})
-      </summary>
+    <Disclosure
+      className="mt-2 text-xs"
+      summary={`${t('contextRequest.filter.all')} (${entries.length})`}
+      summaryClassName="text-foreground"
+    >
       <ul className="mt-1 max-h-80 divide-y divide-border overflow-y-auto rounded-lg border border-border">
         {entries.map((entry, index) => (
           <li key={`${entry.category}:${entry.label}:${index}`} className="px-2 py-1.5">
@@ -214,7 +216,7 @@ function NativeEntries({ snapshot }: { snapshot: NativeSnapshotApi }) {
       {snapshot.entries_omitted ? (
         <Note>{t('contextRequest.native.omitted', { count: snapshot.entries_omitted })}</Note>
       ) : null}
-    </details>
+    </Disclosure>
   );
 }
 

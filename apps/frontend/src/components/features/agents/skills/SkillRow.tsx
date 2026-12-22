@@ -1,8 +1,9 @@
 'use client';
 
+import { Switch } from '@/components/ui/Switch';
 import type { SkillSummaryApi } from '@/lib/api/skills';
 import { RowMenu } from '@/components/ui/RowMenu';
-import { SettingsRow, Switch } from '@/components/features/settings/layout';
+import { SettingsRow } from '@/components/features/settings/layout';
 
 export const SOURCE_LABELS = {
   created: 'Created by you',

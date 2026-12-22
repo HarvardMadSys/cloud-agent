@@ -1,5 +1,6 @@
 'use client';
 
+import { Disclosure } from '@/components/ui/Disclosure';
 import { useEffect, useRef, useState } from 'react';
 
 import { config } from '@/config/env';
@@ -731,10 +732,11 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
           />
         </Field>
       </div>
-      <details className="border-t border-border/60 pt-3.5">
-        <summary className="ui-focus-ring cursor-pointer rounded text-sm font-medium text-foreground">
-          Tunnel credentials
-        </summary>
+      <Disclosure
+        className="border-t border-border/60 pt-3.5"
+        summary="Tunnel credentials"
+        summaryClassName="text-sm font-medium text-foreground"
+      >
         <div className="mt-1">
           {CREDENTIALS.map(([name, title]) => (
             <Field label={title} key={name}>
@@ -751,7 +753,7 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
             </Field>
           ))}
         </div>
-      </details>
+      </Disclosure>
       {error && <ErrorNotice error={error} />}
       <div className="flex justify-end border-t border-border pt-4">
         <button className={primaryClass} disabled={busy || !bundle} type="submit">

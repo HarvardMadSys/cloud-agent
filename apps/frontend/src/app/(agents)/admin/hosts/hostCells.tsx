@@ -3,6 +3,7 @@
 // The small pieces a host's fact rows are made of: the status in words, a
 // measured reading with its bar, and the toggle that opens the host's details.
 
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import type { AgentRunnerHost } from '@/lib/api/admin';
 
 import { Status, type StatusTone } from '../console';
@@ -92,20 +93,7 @@ export function RowToggle({
       onClick={onClick}
       className="ui-button ui-button-secondary gap-1.5 px-3 py-1.5 text-xs"
     >
-      <svg
-        viewBox="0 0 12 12"
-        aria-hidden
-        className={`h-3 w-3 transition-transform duration-snappy ease-spring-snappy ${open ? 'rotate-90' : ''}`}
-      >
-        <path
-          d="M4 2l4 4-4 4"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.6}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
+      <DisclosureChevron open={open} />
       {/* The band holds the server's usage history and its runtime settings,
           so the toggle names neither one. */}
       <span aria-hidden="true">Details</span>

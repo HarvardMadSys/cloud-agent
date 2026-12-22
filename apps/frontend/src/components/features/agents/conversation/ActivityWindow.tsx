@@ -1,5 +1,6 @@
 'use client';
 
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useId, useRef, useState, type MouseEvent } from 'react';
 import { useT } from '@/components/providers';
 import { glideAround } from '@/lib/glide';
@@ -139,20 +140,7 @@ function TodoRow({ task }: { task: ActivityTask }) {
       {status ? (
         <span className={MARKED.has(task.status ?? '') ? 'sr-only' : STATUS_TEXT}>{status}</span>
       ) : null}
-      {more ? (
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 10 10"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.4}
-          className={`mt-[5px] h-2.5 w-2.5 shrink-0 text-muted transition-transform duration-snappy ease-spring-snappy motion-reduce:transition-none ${
-            open ? 'rotate-90' : ''
-          }`}
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" d="m3.75 2.5 2.5 2.5-2.5 2.5" />
-        </svg>
-      ) : null}
+      {more ? <DisclosureChevron open={open} className="mt-[3px] text-muted" /> : null}
     </>
   );
   const rowClass = 'flex w-full min-w-0 items-start gap-2.5 rounded-lg px-3 py-2 text-left';

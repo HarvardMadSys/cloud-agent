@@ -1,11 +1,11 @@
 'use client';
 
+import { Disclosure } from '@/components/ui/Disclosure';
 import Link from 'next/link';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { pollWhileVisible } from '@/lib/visiblePolling';
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
-import { DISCLOSURE_SUMMARY, DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import {
   getEnvironmentActionRun,
   getGlobalEnvironment,
@@ -485,65 +485,61 @@ export function WorkspaceEnvironment({
         </div>
       ) : null}
 
-      <details className="rounded-lg border border-border">
-        <summary
-          className={`${DISCLOSURE_SUMMARY} px-3 py-2 text-sm font-medium hover:bg-surface-hover`}
-        >
-          <DisclosureChevron className="text-muted" />
-          {t('environment.configuration')}
-        </summary>
-        <div className="space-y-4 border-t border-border p-3">
-          <div className="space-y-2">
-            {bound.runtime_variables ? (
-              <h3 className="text-xs font-medium text-secondary">
-                {t('environment.baseVariables')}
-              </h3>
-            ) : null}
-            <VariableList variables={bound.variables} sourceLabel={sourceLabel} />
-          </div>
+      <Disclosure
+        row
+        className="rounded-lg border border-border"
+        summary={t('environment.configuration')}
+        summaryClassName="text-sm font-medium"
+        bodyClassName="space-y-4 border-t border-border p-3"
+      >
+        <div className="space-y-2">
           {bound.runtime_variables ? (
-            <div className="space-y-2">
-              <h3 className="text-xs font-medium text-secondary">
-                {t('environment.runtimeVariables')}
-              </h3>
-              <VariableList variables={bound.runtime_variables} sourceLabel={sourceLabel} />
-            </div>
+            <h3 className="text-xs font-medium text-secondary">{t('environment.baseVariables')}</h3>
           ) : null}
-          {(
-            [
-              ['setup_script', 'environment.installScript'],
-              ['start_script', 'environment.startScript'],
-            ] as const
-          ).map(([key, label]) =>
-            bound[key] ? (
-              <div key={key}>
-                <p className="mb-1 text-xs text-secondary">{t(label)}</p>
-                <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-surface-muted p-2 font-mono text-xs">
-                  {bound[key]}
-                </pre>
-              </div>
-            ) : null,
-          )}
-          {bound.binding_id ? (
-            <div className="space-y-1">
-              <button
-                type="button"
-                className="ui-button ui-button-secondary ui-button-held"
-                aria-disabled={busy}
-                onClick={() =>
-                  void perform(async () => {
-                    await refreshWorkspaceRuntime(jobId, bound.runtime_revision ?? 0);
-                    setReload((v) => v + 1);
-                  })
-                }
-              >
-                {t('environment.refreshRuntime')}
-              </button>
-              <p className="text-xs text-secondary">{t('environment.runtimeHint')}</p>
-            </div>
-          ) : null}
+          <VariableList variables={bound.variables} sourceLabel={sourceLabel} />
         </div>
-      </details>
+        {bound.runtime_variables ? (
+          <div className="space-y-2">
+            <h3 className="text-xs font-medium text-secondary">
+              {t('environment.runtimeVariables')}
+            </h3>
+            <VariableList variables={bound.runtime_variables} sourceLabel={sourceLabel} />
+          </div>
+        ) : null}
+        {(
+          [
+            ['setup_script', 'environment.installScript'],
+            ['start_script', 'environment.startScript'],
+          ] as const
+        ).map(([key, label]) =>
+          bound[key] ? (
+            <div key={key}>
+              <p className="mb-1 text-xs text-secondary">{t(label)}</p>
+              <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-surface-muted p-2 font-mono text-xs">
+                {bound[key]}
+              </pre>
+            </div>
+          ) : null,
+        )}
+        {bound.binding_id ? (
+          <div className="space-y-1">
+            <button
+              type="button"
+              className="ui-button ui-button-secondary ui-button-held"
+              aria-disabled={busy}
+              onClick={() =>
+                void perform(async () => {
+                  await refreshWorkspaceRuntime(jobId, bound.runtime_revision ?? 0);
+                  setReload((v) => v + 1);
+                })
+              }
+            >
+              {t('environment.refreshRuntime')}
+            </button>
+            <p className="text-xs text-secondary">{t('environment.runtimeHint')}</p>
+          </div>
+        ) : null}
+      </Disclosure>
 
       {/* The editor gives focus back on closing to the control that had it on opening: this one
           keeps it while the editor loads. */}

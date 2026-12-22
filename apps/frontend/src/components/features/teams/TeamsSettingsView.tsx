@@ -1,11 +1,11 @@
 'use client';
 
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { Disclosing, DisclosingSlot } from '@/components/ui/Disclosing';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useAuth, useLocale, useT } from '@/components/providers';
 import {
-  DisclosureChevron,
   SettingsBadge,
   SettingsGroup,
   SettingsLoading,
@@ -175,7 +175,7 @@ function Teams() {
                     })}
                   </StatusText>
                   <span className="ml-auto flex h-6 items-center">
-                    <DisclosureChevron open={open} />
+                    <DisclosureChevron open={open} className="text-muted" />
                   </span>
                 </button>
                 {open ? (

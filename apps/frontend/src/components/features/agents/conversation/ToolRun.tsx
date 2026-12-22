@@ -1,11 +1,12 @@
 'use client';
 
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { memo, useId } from 'react';
 
 import { useT } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
 import { startsSubagent } from './activityOverview';
-import { Chevron, ToolIcon } from './activityIcons';
+import { ToolIcon } from './activityIcons';
 import { SubagentSwitch } from './SubagentSwitch';
 import { CallLogEntry } from './CallLogEntry';
 import {
@@ -105,7 +106,7 @@ function CardCallDetails({
       }}
     >
       <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs text-secondary [&::-webkit-details-marker]:hidden">
-        <Chevron className="transition-transform duration-snappy ease-spring-snappy group-open/call:rotate-90" />
+        <DisclosureChevron />
         {t('transcript.callDetails')}
       </summary>
       {expanded ? (
@@ -270,9 +271,7 @@ function ToolActivityBody({
             onClick={() => setExpanded((value) => !value)}
             className="ui-press-wide inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[12px] hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-focus dark:hover:bg-white/10 dark:hover:text-gray-100"
           >
-            <Chevron
-              className={`transition-transform duration-snappy ease-spring-snappy ${expanded ? 'rotate-90' : ''}`}
-            />
+            <DisclosureChevron open={expanded} />
             {t(expanded ? `transcript.hideCalls.${calls}` : `transcript.showCalls.${calls}`)}
           </button>
         ) : null}

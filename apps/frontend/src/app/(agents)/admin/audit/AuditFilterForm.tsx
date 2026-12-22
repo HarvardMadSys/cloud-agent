@@ -164,7 +164,6 @@ export function AuditFilterForm({
             type="checkbox"
             checked={filters.everyone}
             onChange={(event) => apply({ everyone: event.target.checked })}
-            className="h-4 w-4"
           />
           Include automation, the system and accounts changing themselves
         </label>

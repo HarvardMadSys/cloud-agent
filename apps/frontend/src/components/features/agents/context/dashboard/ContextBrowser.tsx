@@ -6,6 +6,7 @@
 // stored events: estimates. The totals, bar and rows are the request's ledger, which the window
 // card draws too, and a change is counted by item identity.
 
+import { Disclosure } from '@/components/ui/Disclosure';
 import { useState } from 'react';
 import { useLocale } from '@/components/providers';
 import { ChevronIcon } from '@/components/features/settings/icons';
@@ -209,10 +210,11 @@ function Carried({
         <PrefixRows prefix={composition.prefix} total={ledger.estimate} />
       </ul>
       <BoundaryNote rebuilt={rebuilt} />
-      <details className="mt-2 text-xs">
-        <summary className="ui-focus-ring cursor-pointer rounded text-secondary [@media(pointer:coarse)]:min-h-11">
-          {t('dashboard.browser.sources')}
-        </summary>
+      <Disclosure
+        className="mt-2 text-xs"
+        summary={t('dashboard.browser.sources')}
+        summaryClassName="text-secondary"
+      >
         <ProviderInput request={composition.request} />
         <Note>{t('contextRequest.reconstructed.note')}</Note>
         {rebuilt.entries_omitted > 0 ? (
@@ -220,7 +222,7 @@ function Carried({
         ) : null}
         <Excluded rebuilt={rebuilt} />
         <NativeSection composition={composition} />
-      </details>
+      </Disclosure>
     </>
   );
 }
