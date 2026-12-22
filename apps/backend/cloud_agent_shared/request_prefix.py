@@ -221,7 +221,7 @@ def read_record(line: str) -> dict[str, Any] | None:
         return None
     try:
         value = json.loads(line[len(RECORD_MARKER) :])
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     if not isinstance(value, dict) or value.get("v") != RECORD_VERSION:
         return None

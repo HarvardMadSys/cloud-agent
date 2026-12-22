@@ -31,11 +31,12 @@ its coverage separate from the task CPU and I/O counters.
 
 from __future__ import annotations
 
-import json
 import threading
 import time
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
+
+from cloud_agent_host.guest_json import load_guest_json
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -831,8 +832,8 @@ def parse_window_samples(
         if not raw.strip():
             continue
         try:
-            decoded = json.loads(raw)
-        except (ValueError, UnicodeDecodeError):
+            decoded = load_guest_json(raw)
+        except ValueError:
             continue
         if not isinstance(decoded, dict) or decoded.get("measurement_id") != measurement_id:
             continue
@@ -938,8 +939,8 @@ class ExitTracker:
             if not raw.strip():
                 continue
             try:
-                decoded = json.loads(raw)
-            except (ValueError, UnicodeDecodeError):
+                decoded = load_guest_json(raw)
+            except ValueError:
                 continue
             if not isinstance(decoded, dict):
                 continue
@@ -1297,7 +1298,10 @@ class WindowAccumulator:
     however many times a checkpoint happens.
 
     The offset is the contract that makes replay safe: only bytes past it are
-    parsed, and it only moves once they have been folded in. Consumption is
+    parsed, and each slice is folded in once. It moves past a slice that could
+    not be folded too: the same bytes would fail again, and every later cycle
+    would wait behind them. The counters are then marked partial. The final
+    report is reduced from the whole journal, not from here. Consumption is
     serialized because the census ticks on its own thread while a checkpoint
     may be requested from the turn's.
     """
@@ -1355,11 +1359,23 @@ class WindowAccumulator:
         thread twice whenever a census and its exit fell either side of a read
         boundary.
 
-        The offset advances only once the slice has been folded in, so a caller
-        that re-reads after a failure cannot lose a cycle.
+        A slice that raises is not to be passed again: the offset moves past
+        it, and the counters are marked partial for what it held.
         """
         if not payload:
             return 0
+        try:
+            return self._fold(payload, boot_id)
+        except Exception:
+            with self._lock:
+                # Its exits are as lost to the counters as ones the ring dropped.
+                self._reducer.note_ring_loss(1)
+            raise
+        finally:
+            with self._lock:
+                self._offset = max(self._offset, upto_offset)
+
+    def _fold(self, payload: bytes, boot_id: str) -> int:
         samples = parse_window_samples(
             payload,
             measurement_id=self.measurement_id,
@@ -1372,7 +1388,6 @@ class WindowAccumulator:
                 self._reducer.observe_sample(sample)
             for event in exits:
                 self._reducer.observe_exit(event)
-            self._offset = max(self._offset, upto_offset)
             return len(samples)
 
     def snapshot(

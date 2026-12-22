@@ -7,11 +7,11 @@ is passed as argv/stdin, never interpolated into code or a shell command.
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.guest_json import load_guest_json
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
@@ -424,10 +424,10 @@ def _error_from_result(returncode: int, stdout: bytes, stderr: bytes) -> Retaine
     }
     status, message = messages.get(returncode, (502, "retained workspace operation failed"))
     try:
-        body = json.loads(stdout.decode("utf-8"))
+        body = load_guest_json(stdout.decode("utf-8"))
         if isinstance(body, dict) and isinstance(body.get("error"), str):
             message = body["error"]
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except ValueError:
         detail = stderr.decode("utf-8", "replace").strip()
         if detail and status == 502:
             message = detail[:300]
@@ -476,8 +476,8 @@ def read_retained_file(
     if result.returncode != 0:
         raise _error_from_result(result.returncode, result.stdout, result.stderr)
     try:
-        payload = json.loads(result.stdout.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        payload = load_guest_json(result.stdout.decode("utf-8"))
+    except ValueError as exc:
         raise RetainedWorkspaceError(502, "retained workspace returned invalid data") from exc
     if not isinstance(payload, dict) or "kind" not in payload:
         raise RetainedWorkspaceError(502, "retained workspace returned invalid data")
@@ -517,8 +517,8 @@ def read_retained_image(
     if result.returncode != 0:
         raise _error_from_result(result.returncode, result.stdout, result.stderr)
     try:
-        payload = json.loads(result.stdout.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        payload = load_guest_json(result.stdout.decode("utf-8"))
+    except ValueError as exc:
         raise RetainedWorkspaceError(502, "retained workspace returned invalid data") from exc
     if not isinstance(payload, dict) or payload.get("kind") not in {"file", "symlink"}:
         raise RetainedWorkspaceError(502, "retained workspace returned invalid data")
@@ -551,8 +551,8 @@ def list_retained_images(backend: RetainedChatBackend, *, since: float) -> dict[
     if result.returncode != 0:
         raise _error_from_result(result.returncode, result.stdout, result.stderr)
     try:
-        payload = json.loads(result.stdout.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        payload = load_guest_json(result.stdout.decode("utf-8"))
+    except ValueError as exc:
         raise RetainedWorkspaceError(502, "retained workspace returned invalid data") from exc
     if not isinstance(payload, dict) or not isinstance(payload.get("images"), list):
         raise RetainedWorkspaceError(502, "retained workspace returned invalid data")

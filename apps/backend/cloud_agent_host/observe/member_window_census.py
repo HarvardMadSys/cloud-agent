@@ -144,6 +144,10 @@ class MemberWindow:
         handed on top of what was read before, because identity has to be
         derived from the whole history rather than from whichever slice a
         record landed in.
+
+        A read that raises leaves the offset, so the next call reads the same
+        bytes. A slice that was read but cannot be folded is skipped, logged
+        and counted as a gap: folding the same bytes again would fail again.
         """
         scoped = replace(cursor, offset=self.journal_offset)
         payload, new_offset = read(spec, scoped)
@@ -154,11 +158,23 @@ class MemberWindow:
         # once the writer has finished it.
         complete = payload.rfind(b"\n") + 1
         self.journal_offset = new_offset - (len(payload) - complete)
-        return self.accumulator.consume(
-            payload[:complete],
-            boot_id=cursor.guest_boot_id,
-            upto_offset=self.journal_offset,
-        )
+        try:
+            return self.accumulator.consume(
+                payload[:complete],
+                boot_id=cursor.guest_boot_id,
+                upto_offset=self.journal_offset,
+            )
+        except Exception:
+            logger.warning(
+                "member window journal slice skipped for %s",
+                self.handle.measurement_id,
+                extra={
+                    "event": "shared_member_window_slice_skipped",
+                    "measurement_id": self.handle.measurement_id,
+                },
+                exc_info=True,
+            )
+            return 0
 
     def checkpoint_seq(self) -> int | None:
         """The report sequence of a checkpoint due now, or None when none is.

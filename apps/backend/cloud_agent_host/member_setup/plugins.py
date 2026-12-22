@@ -125,7 +125,7 @@ def read_json(path):
         raise RuntimeError('@RECEIPT@ exceeds its bound')
     try:
         return json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
 
 def write_json(path, value):

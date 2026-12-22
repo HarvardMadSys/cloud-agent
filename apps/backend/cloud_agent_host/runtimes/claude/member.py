@@ -10,7 +10,6 @@ turn.
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING, override
 
 from cloud_agent_host.container.chat_sandbox import (
@@ -21,6 +20,7 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.sandbox import SANDBOX_PATH
 from cloud_agent_host.drivers import DriverError
+from cloud_agent_host.guest_json import load_guest_json
 from cloud_agent_host.member_setup.member_preparation import MemberStep, run_member_steps
 from cloud_agent_host.platform_instructions import platform_instructions
 from cloud_agent_host.runtimes.claude.plugins import install_claude_plugins
@@ -202,8 +202,8 @@ def fork_session(
             "Claude native fork failed: " + result.stderr.decode("utf-8", "replace")[:500]
         )
     try:
-        receipt = json.loads(result.stdout.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        receipt = load_guest_json(result.stdout.decode("utf-8"))
+    except ValueError as exc:
         raise DriverError("Claude native fork returned invalid JSON") from exc
     if not isinstance(receipt, dict) or receipt.get("source_session_id") != source_id:
         raise DriverError("Claude native fork returned the wrong source session")

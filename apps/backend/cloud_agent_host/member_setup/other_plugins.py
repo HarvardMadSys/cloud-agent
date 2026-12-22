@@ -49,7 +49,7 @@ with os.fdopen(lock_fd, 'r+') as lock:
             fd = os.open(marker, os.O_RDONLY | os.O_NOFOLLOW)
             with os.fdopen(fd) as handle:
                 complete = json.load(handle) == receipt and selected.exists()
-        except (FileNotFoundError, ValueError):
+        except (FileNotFoundError, ValueError, RecursionError):
             complete = False
         if complete:
             continue
