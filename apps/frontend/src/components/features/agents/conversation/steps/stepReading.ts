@@ -25,6 +25,7 @@ import {
   statedExitCode,
   type CallOutput,
 } from './outputReading';
+import { stepFailed } from './rowOutcome';
 
 export interface StepReading {
   /** What it did: the agent's own description, or words made from the call. */
@@ -354,11 +355,6 @@ const BACKGROUND_ENDS = new Map<string | undefined, TranslationKey>([
 
 function backgroundResult({ backgroundEnd }: ToolUseEvent, t: Translator): string {
   return t(BACKGROUND_ENDS.get(backgroundEnd) ?? 'step.inBackground');
-}
-
-/** The call failed, or it started a background command that failed later. */
-function stepFailed(event: ToolUseEvent): boolean {
-  return callFailed(event) || event.backgroundEnd === 'failed';
 }
 
 /** How a call whose result was received came out. */
