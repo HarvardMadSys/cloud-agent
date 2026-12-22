@@ -107,8 +107,6 @@ describe("the admin console's language", () => {
 
   it('marks the English-only pieces of such a page English', async () => {
     inChinese(<PeoplePage />);
-    expect(langOf(await screen.findByRole('heading', { level: 1, name: 'Admin' }))).toBe('en');
-    expect(langOf(screen.getByRole('link', { name: 'Servers' }))).toBe('en');
     expect(langOf(await screen.findByText(/^Administrator setup required/))).toBe('en');
   });
 

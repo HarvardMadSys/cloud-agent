@@ -22,6 +22,7 @@ import { AgentReadProvider } from '@/components/features/agents/AgentReadProvide
 import { isUnknownTaskAddress } from '@/components/features/agents/taskAddress';
 import { useAuth, useT } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
+import { showsAdminSections, sidebarNavigation } from './sidebarNavigation';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { AboutProvider } from '@/components/AboutDialog';
 import { BrandMark } from '@/components/BrandMark';
@@ -228,20 +229,39 @@ function CollapsedRail({
 type ToggleProps = {
   shortcut: ShortcutBinding | null;
   settings: boolean;
+  admin: boolean;
   onToggleSidebar: () => void;
 };
+
+/** What the list's toggle is called: it names the list it opens or closes. */
+function toggleLabel(
+  t: ReturnType<typeof useT>,
+  {
+    settings,
+    admin,
+    sidebarCollapsed,
+  }: { settings: boolean; admin: boolean; sidebarCollapsed: boolean },
+): string {
+  if (settings)
+    return sidebarCollapsed ? t('settings.expandNavigation') : t('settings.collapseNavigation');
+  if (admin)
+    return sidebarCollapsed ? t('nav.expandAdminSections') : t('nav.collapseAdminSections');
+  return sidebarCollapsed ? t('nav.expandTaskList') : t('nav.collapseTaskList');
+}
 
 function SidebarToggleButton({
   sidebarCollapsed,
   onToggleSidebar,
   shortcut,
   settings = false,
+  admin = false,
   ghost = false,
 }: {
   sidebarCollapsed: boolean;
   onToggleSidebar: () => void;
   shortcut: ShortcutBinding | null;
   settings?: boolean;
+  admin?: boolean;
   /**
    * The toggle of a list or header that is on its way out. It is drawn so that
    * nothing jumps, and is neither named nor reachable: the live toggle is
@@ -251,13 +271,7 @@ function SidebarToggleButton({
 }) {
   const t = useT();
   const apple = useApplePlatform();
-  const label = settings
-    ? sidebarCollapsed
-      ? t('settings.expandNavigation')
-      : t('settings.collapseNavigation')
-    : sidebarCollapsed
-      ? t('nav.expandTaskList')
-      : t('nav.collapseTaskList');
+  const label = toggleLabel(t, { settings, admin, sidebarCollapsed });
   const icon = (
     <svg
       aria-hidden="true"
@@ -312,6 +326,7 @@ function AgentsShell({
   mobileSidebarOpen,
   onSidebarNavigate,
   settingsNavigation,
+  adminNavigation,
 }: {
   children: React.ReactNode;
   sidebarCollapsed: boolean;
@@ -325,6 +340,7 @@ function AgentsShell({
   mobileSidebarOpen: boolean;
   onSidebarNavigate: () => void;
   settingsNavigation?: { backHref: string };
+  adminNavigation?: { backHref: string };
 }) {
   const { state } = useAuth();
   const workspace = usePageEntrance<HTMLElement>();
@@ -363,6 +379,7 @@ function AgentsShell({
               collapsed={sidebarCollapsed}
               headerAction={sidebarToggle}
               settingsNavigation={settingsNavigation}
+              adminNavigation={adminNavigation}
             />
           </div>
           {rail}
@@ -389,6 +406,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
   const pathname = usePathname();
   const search = useSearchParams().toString();
   const onSettings = isSettingsPath(pathname ?? '');
+  const onAdmin = showsAdminSections(pathname ?? '', state.user?.agent_access);
   const t = useT();
   const [chatReturn, setChatReturn] = useState<{ userId?: string; href: string }>({ href: '/' });
   useEffect(() => {
@@ -557,6 +575,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
   const toggle = {
     shortcut: shortcuts.sidebar,
     settings: onSettings,
+    admin: onAdmin,
     onToggleSidebar: toggleSidebar,
   };
   const header = chrome.header ? <AgentsHeader chrome={chrome} toggle={toggle} /> : null;
@@ -589,11 +608,10 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
             <ReconnectingNotice />
             <NewVersionNotice />
             <AgentsShell
-              settingsNavigation={
-                onSettings
-                  ? { backHref: chatReturn.userId === state.user?.id ? chatReturn.href : '/' }
-                  : undefined
-              }
+              {...sidebarNavigation(
+                { settings: onSettings, admin: onAdmin },
+                chatReturn.userId === state.user?.id ? chatReturn.href : '/',
+              )}
               sidebarCollapsed={collapsed && !motion.closing}
               sidebarFrame={motion.frameRef}
               header={mobile ? undefined : header}

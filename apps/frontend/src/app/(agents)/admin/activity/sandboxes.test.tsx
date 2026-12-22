@@ -214,8 +214,7 @@ describe('sandboxes in admin activity', () => {
     render(<ActivityPage />);
     await screen.findByText('sandbox-one');
     expect(screen.getByRole('button', { name: 'Sandboxes', pressed: true })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Activity' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getAllByRole('heading', { name: 'Admin' })).toHaveLength(1);
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.queryByLabelText('Turn created')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Turn result')).not.toBeInTheDocument();
     expect(getAdminConversations).not.toHaveBeenCalled();

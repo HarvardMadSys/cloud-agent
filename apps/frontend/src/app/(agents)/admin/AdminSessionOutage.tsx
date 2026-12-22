@@ -8,6 +8,7 @@ import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { accountSignInUrl } from '@/lib/auth/signin';
 
 import { AdminNavigation, adminSectionAt } from './AdminNavigation';
+import { AdminSectionLinks } from '@/components/features/admin/AdminSectionLinks';
 import { ADMIN_PAGE, AdminPageHeader } from './AdminPageHeader';
 import { CARD } from './shared';
 
@@ -205,6 +206,12 @@ export function AdminSessionOutage() {
           current={section?.key ?? 'notFound'}
           setupNotice={false}
           queueNotice={false}
+        />
+        {/* The shell and its sidebar are not shown with this notice. */}
+        <AdminSectionLinks
+          current={section?.key ?? null}
+          layout="row"
+          className="-mx-3 mt-4 border-b border-border pb-3"
         />
         <div className={`${CARD} mt-6 max-w-2xl p-5`}>
           {refused ? (

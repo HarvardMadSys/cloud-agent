@@ -154,7 +154,6 @@ describe('session navigation', () => {
     expect(screen.queryByRole('columnheader', { name: 'CPU' })).not.toBeInTheDocument();
     // A turn is reached through its session; there is no second run list.
     expect(screen.queryByRole('link', { name: /execution records/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Activity' })).toHaveAttribute('aria-current', 'page');
     const filters = vi.mocked(getAdminConversations).mock.calls[0][0];
     expect(Date.parse(filters.until!) - Date.parse(filters.since!)).toBe(7 * 86400000);
   });

@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './network-change';
 
-// The admin sections in the production build: the strip's groups, the
+// The admin sections in the production build: the sidebar's groups, the
 // addresses an administrator types or kept, and the Activity and Usage tables
 // beside the task list on a screen about 1,100px wide.
 
@@ -317,17 +317,19 @@ test.describe('at 1,440px', () => {
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 404, height: 760 } });
 
-  test('the strip scrolls to show the current section and its group', async ({ page }) => {
+  test('the sections open from the header, with the current one marked', async ({ page }) => {
     await page.goto('/admin/activity');
-    const strip = (await sections(page).boundingBox())!;
+    await expect(sections(page)).toBeHidden();
+    await page.getByRole('button', { name: 'Expand admin sections' }).click();
     const group = sections(page).getByRole('group', { name: 'Diagnostics' });
-    for (const shown of [
-      group.getByText('Diagnostics'),
-      group.getByRole('link', { name: 'Activity' }),
-    ]) {
-      const box = (await shown.boundingBox())!;
-      expect(box.x).toBeGreaterThanOrEqual(strip.x);
-      expect(box.x + box.width).toBeLessThanOrEqual(strip.x + strip.width);
-    }
+    await expect(group.getByText('Diagnostics')).toBeVisible();
+    await expect(group.getByRole('link', { name: 'Activity' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    // A section chosen there opens, and the page takes the screen back.
+    await sections(page).getByRole('link', { name: 'Usage' }).click();
+    await expect(page).toHaveURL(/\/admin\/usage/);
+    await expect(sections(page)).toBeHidden();
   });
 });

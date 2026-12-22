@@ -294,12 +294,8 @@ afterEach(() => {
 });
 
 describe('the admin Overview', () => {
-  it('is the first admin section, marked, and names the tab', async () => {
+  it('names the tab', async () => {
     render(<AdminOverviewPage />);
-    const sections = screen.getByRole('navigation', { name: 'Admin sections' });
-    const first = within(sections).getAllByRole('link')[0];
-    expect(first).toHaveTextContent('Overview');
-    expect(first).toHaveAttribute('aria-current', 'page');
     await waitFor(() => expect(document.title).toMatch(/^Overview · Admin/));
   });
 

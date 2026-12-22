@@ -20,6 +20,9 @@ export const appShellZhCN: Record<keyof typeof appShellEn, string> = {
   'nav.contact': '联系我们',
   'nav.expandTaskList': '展开任务列表',
   'nav.collapseTaskList': '收起任务列表',
+  'nav.expandAdminSections': '展开管理分区',
+  'nav.collapseAdminSections': '收起管理分区',
+  'nav.resizeAdminSections': '调整管理分区宽度',
 
   'shell.reconnecting': '正在重新连接…',
 
