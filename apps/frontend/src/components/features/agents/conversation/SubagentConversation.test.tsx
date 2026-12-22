@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
 import { buildActivityOverview } from './activityOverview';
 import { SubagentConversation } from './SubagentConversation';
 import type { AgentEvent } from '../types';
@@ -34,7 +34,22 @@ function View({ events }: { events: AgentEvent[] }) {
   );
 }
 
+afterEach(cleanup);
+
 describe('SubagentConversation', () => {
+  it('offers Copy on its last message, once the subagent has ended', () => {
+    const { rerender } = render(<View events={messages(3)} />);
+    const activity = () => within(screen.getByLabelText('Subagent activity'));
+    expect(activity().queryByRole('button', { name: 'Copy message' })).toBeNull();
+
+    const ended = { ...agent, reply: { state: 'received' as const, text: 'Finding 3' } };
+    rerender(
+      <SubagentConversation agent={ended} events={messages(3)} jobId="ajob_1" onBack={() => {}} />,
+    );
+    const copy = activity().getByRole('button', { name: 'Copy message' });
+    expect(copy.closest('[data-block-key]')).toHaveTextContent('Finding 3');
+  });
+
   it('follows new records only while the reader is at the end', () => {
     const { rerender } = render(<View events={messages(1)} />);
     const region = screen.getByRole('region', { name: 'Task progress' });

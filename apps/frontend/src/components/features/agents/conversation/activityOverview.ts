@@ -243,6 +243,27 @@ export function subagentStatus(agent: OverviewSubagent): string | undefined {
   return undefined;
 }
 
+const SUBAGENT_AT_WORK = new Set([
+  'pending',
+  'pendingInit',
+  'pending_init',
+  'in_progress',
+  'running',
+]);
+
+/**
+ * The place in a delegated agent's `events` of its last message, or -1 until
+ * the agent is recorded to have ended, however it ended.
+ */
+export function subagentFinalMessage(
+  agent: OverviewSubagent,
+  events: readonly AgentEvent[],
+): number {
+  const status = subagentStatus(agent);
+  if (status === undefined || SUBAGENT_AT_WORK.has(status)) return -1;
+  return events.findLastIndex((event) => event.kind === 'message');
+}
+
 /**
  * The delegation's reply, or else the message of its last state that has one, which is how Codex
  * reports a finished agent's answer or error.

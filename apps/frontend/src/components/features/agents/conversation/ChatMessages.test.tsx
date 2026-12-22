@@ -65,7 +65,8 @@ describe('copying a message', () => {
       vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
       const success = vi.spyOn(toast, 'success');
       const error = vi.spyOn(toast, 'error').mockReturnValue('id');
-      render(<ThreadTurn message={{ ...ROUND, role, content: 'Copy this.' }} />);
+      // Only the last message of a turn that has ended has Copy.
+      render(<ThreadTurn endsTurn message={{ ...ROUND, role, content: 'Copy this.' }} />);
       const copy = screen.getByRole('button', { name: 'Copy message' });
 
       fireEvent.click(copy);

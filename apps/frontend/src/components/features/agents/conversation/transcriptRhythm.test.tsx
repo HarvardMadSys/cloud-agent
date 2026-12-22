@@ -21,16 +21,17 @@ const CALL: AgentEvent = {
 };
 
 describe('the room a transcript row takes', () => {
-  it('lifts Copy off a message between calls, and keeps its row under the last', () => {
+  it('offers no Copy on a message between calls, and keeps it under the last', () => {
     const { rerender } = render(<EventRow event={MESSAGE} />);
-    const interim = screen.getByRole('button', { name: 'Copy message' }).parentElement!;
-    expect(interim).toHaveAttribute('data-floating', 'true');
-    expect(interim.className).toContain('md:absolute');
+    expect(screen.getByText('Now running the suite:')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Copy message' })).toBeNull();
+
+    // A turn nothing can be forked from still has its reply to copy.
+    rerender(<EventRow event={MESSAGE} endsTurn />);
+    expect(screen.getByRole('button', { name: 'Copy message' })).toBeInTheDocument();
 
     rerender(<EventRow event={MESSAGE} onFork={vi.fn()} />);
-    const last = screen.getByRole('button', { name: 'Copy message' }).parentElement!;
-    expect(last).not.toHaveAttribute('data-floating');
-    expect(last.className).not.toContain('md:absolute');
+    expect(screen.getByRole('button', { name: 'Copy message' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Fork from here' })).toBeInTheDocument();
   });
 
