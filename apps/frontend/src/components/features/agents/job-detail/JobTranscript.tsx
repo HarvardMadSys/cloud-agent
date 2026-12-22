@@ -19,12 +19,7 @@ import { UserMessage } from '../conversation/MessageBubbles';
 import { NoReplyNotice } from '../conversation/NoReplyNotice';
 import { ThreadTurn } from '../conversation/ThreadTurn';
 import { endedWithoutReply } from '../conversation/turnReply';
-import {
-  hasLostContext,
-  isActiveJobState,
-  isSuccessfulState,
-  ownerRunNote,
-} from '../conversationJob';
+import { hasLostContext, isSuccessfulState, ownerRunNote } from '../conversationJob';
 import { hasForkWorkspace, offersCurrentFork, offersFork } from '../fork/forkAvailability';
 import {
   eventBlockKey,
@@ -43,7 +38,11 @@ import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { TurnScreenshots } from '../conversation/TurnScreenshots';
 import { EventsRead, useArrivals } from '../conversation/useArrivals';
 import { useFooterDisclosure } from '../conversation/useFooterDisclosure';
-import { isLiveTranscript, showsLiveStatus } from '../conversation/transcriptStatus';
+import {
+  hasEndedTranscript,
+  isLiveTranscript,
+  showsLiveStatus,
+} from '../conversation/transcriptStatus';
 import type { RunState } from '../runState';
 import type { AgentEvent, AgentJob } from '../types';
 import { OutgoingMessage, type OutgoingMessageView } from './OutgoingMessage';
@@ -331,8 +330,7 @@ export function JobTranscript({
     -1,
   );
   const live = isLiveTranscript(job, selectedAttemptIsCurrent);
-  // An earlier attempt has ended even while the turn runs again.
-  const ended = !(selectedAttemptIsCurrent && isActiveJobState(job.state));
+  const ended = hasEndedTranscript(job, selectedAttemptIsCurrent);
   const statusShown = showsLiveStatus(live, visibleEvents, presentation);
   // What the running turn adds fades in (`useArrivals`). The rows the
   // subagent pane shows for now are known, so closing it fades nothing.
