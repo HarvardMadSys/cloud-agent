@@ -141,7 +141,7 @@ export function UpdateControls({
       type="button"
       disabled={busy}
       onClick={() => onRollback(item.runtime, upgrade.previous_version)}
-      className="ui-button ui-button-secondary min-h-11"
+      className="ui-button ui-button-secondary"
     >
       Roll back to {upgrade.previous_version ?? 'the server default'}
     </button>
@@ -174,7 +174,7 @@ export function UpdateControls({
             type="button"
             disabled={busy || waiting}
             onClick={() => onUpdate(item.runtime, upgrade.version)}
-            className="ui-button ui-button-primary min-h-11"
+            className="ui-button ui-button-primary"
           >
             Try again
           </button>
@@ -198,7 +198,7 @@ export function UpdateControls({
             type="button"
             disabled={busy || waiting}
             onClick={() => onUpdate(item.runtime, item.latest_version as string)}
-            className="ui-button ui-button-primary min-h-11"
+            className="ui-button ui-button-primary"
           >
             {item.source === 'release' && !item.current_version ? 'Install' : 'Update to'}{' '}
             {item.latest_version}
@@ -374,7 +374,7 @@ function VersionRow({
             disabled={busy}
             value={draft}
             onValueChange={setDraft}
-            className="ui-input min-h-11 min-w-0 flex-1 disabled:cursor-not-allowed disabled:opacity-50"
+            className="ui-input min-w-0 flex-1 disabled:cursor-not-allowed disabled:opacity-50"
             options={[
               { value: '', label: defaultLabel(servers, runtime, release) },
               ...(unavailable
@@ -386,7 +386,7 @@ function VersionRow({
           <button
             type="submit"
             disabled={busy || (downloads && (updateBusy || waiting)) || draft === saved}
-            className="ui-button ui-button-primary min-h-11 min-w-16 shrink-0"
+            className="ui-button ui-button-primary min-w-16 shrink-0"
           >
             Review change
           </button>

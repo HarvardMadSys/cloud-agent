@@ -19,7 +19,7 @@ import { SettingsIcon } from './SettingsIcon';
 import { applicationCategory, compareCategories, organizeCategory } from './settingsOrganization';
 import { GOVERNING_SETTINGS, inactiveSettingGovernor, settingReader } from './settingsVisibility';
 
-const BUTTON_CLASS = 'ui-button ui-button-secondary min-h-11';
+const BUTTON_CLASS = 'ui-button ui-button-secondary';
 const ADVANCED_DESCRIPTION =
   'Timeouts, intervals, rate limits and other tuning that most deployments keep at their defaults.';
 
@@ -256,7 +256,7 @@ export function RefreshSettingsButton({ settings }: { settings: ApplicationSetti
       type="button"
       disabled={busy || loading}
       onClick={() => void load()}
-      className="ui-button ui-button-ghost min-h-9 shrink-0 self-start text-xs sm:self-auto [@media(pointer:coarse)]:min-h-11"
+      className="ui-button ui-button-ghost shrink-0 self-start text-xs sm:self-auto"
     >
       Refresh settings
     </button>

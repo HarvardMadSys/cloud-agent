@@ -47,7 +47,7 @@ export function SandboxFilterRow({
           const next = event.target.value;
           setFilters((current) => ({ ...current, search: next }));
         }}
-        className="ui-input min-h-11 min-w-64 max-w-md flex-[1_1_22rem] text-ellipsis px-3 placeholder:text-muted"
+        className="ui-input min-w-64 max-w-md flex-[1_1_22rem] text-ellipsis px-3 placeholder:text-muted"
       />
       <Select
         aria-label="Sandbox host"
@@ -104,7 +104,7 @@ export function SandboxFilterRow({
           Clear filters
         </button>
       )}
-      <label className="flex min-h-11 items-center gap-2 text-sm text-secondary">
+      <label className="flex min-h-8 items-center gap-2 text-sm text-secondary [@media(pointer:coarse)]:min-h-11">
         <input
           type="checkbox"
           checked={archived}

@@ -68,7 +68,7 @@ export function PgAdminLink({ pgAdmin }: { pgAdmin: PgAdminState }) {
       href={tools.url}
       target="_blank"
       rel="noopener noreferrer"
-      className="ui-button ui-button-secondary min-h-11"
+      className="ui-button ui-button-secondary"
     >
       Open pgAdmin
       <span aria-hidden="true">↗</span>
@@ -123,7 +123,7 @@ export function PgAdminNotes({
         <button
           type="button"
           onClick={pgAdmin.checkAgain}
-          className="ui-button ui-button-ghost min-h-11 self-start text-accent underline"
+          className="ui-button ui-button-ghost self-start text-accent underline"
         >
           Check again
         </button>
@@ -181,7 +181,7 @@ function SetupForm({
     }
   }
 
-  const inputClass = 'ui-input mt-2 block min-h-11 w-full';
+  const inputClass = 'ui-input mt-2 block w-full';
   return (
     <form onSubmit={(event) => void submit(event)} className="mt-2 max-w-md space-y-4">
       <p className="text-sm leading-6 text-secondary">
@@ -237,11 +237,7 @@ function SetupForm({
           {error}
         </p>
       )}
-      <button
-        type="submit"
-        disabled={creating}
-        className="ui-button ui-button-primary min-h-11 px-5"
-      >
+      <button type="submit" disabled={creating} className="ui-button ui-button-primary px-5">
         {creating ? 'Setting up pgAdmin…' : 'Set up pgAdmin'}
       </button>
     </form>

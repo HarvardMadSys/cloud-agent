@@ -167,7 +167,7 @@ export function SandboxResults({
   if (denied) return null;
   const actions = (
     <div className={HEAD_ACTIONS}>
-      <label className="flex min-h-11 items-center gap-2 text-sm text-secondary">
+      <label className="flex min-h-8 items-center gap-2 text-sm text-secondary [@media(pointer:coarse)]:min-h-11">
         <input
           type="checkbox"
           checked={autoRefresh}

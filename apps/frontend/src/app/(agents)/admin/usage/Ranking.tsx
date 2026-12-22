@@ -321,7 +321,7 @@ function DownloadRows({ ranking, rows }: { ranking: RankingProps; rows: RankingR
     <div className="mt-2">
       <button
         type="button"
-        className="ui-button ui-button-ghost min-h-11 text-secondary"
+        className="ui-button ui-button-ghost text-secondary"
         title={title}
         onClick={download}
       >

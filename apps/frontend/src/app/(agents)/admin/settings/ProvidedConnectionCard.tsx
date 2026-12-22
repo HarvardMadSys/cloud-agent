@@ -16,7 +16,7 @@ import { ProvidedModelNotes } from './ProvidedModelNotes';
 import { ProvidedModelUsage } from './ProvidedModelUsage';
 import { isAccessDenied, pricesText, providedFailure } from './providedModelsForm';
 
-const buttonClass = 'ui-button ui-button-secondary min-h-11';
+const buttonClass = 'ui-button ui-button-secondary';
 
 /** Read from the server only once it is opened; closing it keeps what it showed. */
 function Disclosure({ show, hide, children }: { show: string; hide: string; children: ReactNode }) {
@@ -129,7 +129,7 @@ function ConfirmPanel({
         {/* Both stop agent processes for every account: the red button names what it does. */}
         <button
           type="button"
-          className="ui-button ui-button-danger min-h-11"
+          className="ui-button ui-button-danger"
           disabled={busy}
           onClick={onConfirm}
         >

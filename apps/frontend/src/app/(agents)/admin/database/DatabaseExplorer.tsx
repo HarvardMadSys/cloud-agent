@@ -21,11 +21,12 @@ import {
 } from '../console';
 import { accessDenied, BUTTON, ICON_BUTTON } from '../shared';
 
-const INPUT = 'ui-input min-h-11 disabled:opacity-50';
-const QUIET_BUTTON = 'ui-button ui-button-ghost min-h-11 text-secondary';
+const INPUT = 'ui-input disabled:opacity-50';
+const QUIET_BUTTON = 'ui-button ui-button-ghost text-secondary';
 const BUILDER_ROW = 'flex flex-wrap items-start gap-2';
 const ROW_CONTROLS = 'flex min-w-0 flex-1 flex-wrap items-start gap-2';
-const ROW_NAME = 'flex min-h-11 w-14 shrink-0 items-center text-sm text-secondary';
+const ROW_NAME =
+  'flex min-h-8 w-14 shrink-0 items-center text-sm text-secondary [@media(pointer:coarse)]:min-h-11';
 const ERROR = 'text-sm text-status-error';
 const MAX_OFFSET = 100_000;
 const MAX_FILTERS = 12;
@@ -243,7 +244,7 @@ export function DatabaseExplorer({ onDenied }: { onDenied: () => void }) {
                 <span className={ROW_NAME}>{filters.length === 0 ? 'Where' : ''}</span>
                 <div className={ROW_CONTROLS}>
                   {filters.length === 0 && (
-                    <p className="flex min-h-11 items-center text-xs text-secondary">
+                    <p className="flex min-h-8 items-center text-xs text-secondary [@media(pointer:coarse)]:min-h-11">
                       No filters. Query all rows.
                     </p>
                   )}
@@ -320,7 +321,7 @@ export function DatabaseExplorer({ onDenied }: { onDenied: () => void }) {
                   <button
                     type="submit"
                     disabled={querying}
-                    className="ui-button ui-button-primary min-h-11 px-5"
+                    className="ui-button ui-button-primary px-5"
                   >
                     Run query
                   </button>
@@ -414,7 +415,7 @@ function TablesState({
 function TableColumns({ table }: { table: DatabaseTable }) {
   return (
     <details className="text-sm text-foreground [&[open]]:basis-full">
-      <summary className="ui-focus-ring flex min-h-11 w-fit cursor-pointer items-center rounded px-2.5 text-secondary transition-colors hover:text-foreground">
+      <summary className="ui-focus-ring flex min-h-8 w-fit cursor-pointer items-center rounded px-2.5 text-secondary transition-colors hover:text-foreground [@media(pointer:coarse)]:min-h-11">
         Columns and types ({table.columns.length})
       </summary>
       <div className={`mt-1 ${TABLE_SCROLL}`}>

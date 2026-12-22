@@ -136,7 +136,7 @@ export default function AdminAuditLogPage() {
               type="button"
               disabled={moreLoading}
               onClick={() => void loadMore()}
-              className="ui-button ui-button-secondary min-h-11 self-start"
+              className="ui-button ui-button-secondary self-start"
             >
               {moreLoading ? 'Loading…' : 'Show older'}
             </button>

@@ -253,11 +253,7 @@ function HeadActions({
   return (
     <div className={HEAD_ACTIONS}>
       {!broken && (
-        <Link
-          href={activityHref(filters)}
-          prefetch={false}
-          className="ui-button ui-button-ghost min-h-11"
-        >
+        <Link href={activityHref(filters)} prefetch={false} className="ui-button ui-button-ghost">
           Open in Activity
           <ArrowIcon />
         </Link>

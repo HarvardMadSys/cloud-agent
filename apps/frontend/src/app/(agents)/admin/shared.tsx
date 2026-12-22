@@ -6,11 +6,11 @@ export function accessDenied(error: unknown): boolean {
 }
 
 export const CARD = 'ui-card rounded-2xl';
-export const BUTTON = 'ui-button ui-button-secondary min-h-11';
-export const DANGER_BUTTON = 'ui-button ui-button-danger min-h-11';
-export const TOOLBAR_SELECT = 'ui-input min-h-11 px-3 transition-colors hover:border-accent';
-export const ICON_BUTTON = 'ui-icon-button ui-button-ghost h-11 w-11 shrink-0';
-export const INPUT = 'ui-input min-h-11 w-full placeholder:text-muted';
+export const BUTTON = 'ui-button ui-button-secondary';
+export const DANGER_BUTTON = 'ui-button ui-button-danger';
+export const TOOLBAR_SELECT = 'ui-input px-3 transition-colors hover:border-accent';
+export const ICON_BUTTON = 'ui-icon-button ui-button-ghost shrink-0';
+export const INPUT = 'ui-input w-full placeholder:text-muted';
 
 export function AdminRequired({
   message = 'This page is visible to admins only.',

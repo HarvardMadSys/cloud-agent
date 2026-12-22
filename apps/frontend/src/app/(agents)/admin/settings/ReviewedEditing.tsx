@@ -25,7 +25,7 @@ export function EditButton({
       aria-label={label}
       disabled={disabled}
       hidden={hidden}
-      className={`ui-button ui-button-ghost min-h-9 shrink-0 gap-1.5 px-2.5 text-xs hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11 ${hidden ? 'hidden' : ''}`}
+      className={`ui-button ui-button-ghost shrink-0 gap-1.5 px-2.5 text-xs hover:bg-surface-hover ${hidden ? 'hidden' : ''}`}
       onClick={onClick}
     >
       <svg
@@ -124,7 +124,7 @@ export function ReviewFooter({
       <button
         type="button"
         disabled={busy}
-        className="ui-button ui-button-ghost min-h-11"
+        className="ui-button ui-button-ghost"
         onClick={onCancel}
         aria-label={`Cancel editing ${subject}`}
       >
@@ -133,7 +133,7 @@ export function ReviewFooter({
       <button
         type="submit"
         disabled={busy || !changed || !canReview}
-        className="ui-button ui-button-primary min-h-11"
+        className="ui-button ui-button-primary"
         aria-label={`Review ${subject} changes`}
         onClick={(event) => onReview?.(event.currentTarget)}
       >

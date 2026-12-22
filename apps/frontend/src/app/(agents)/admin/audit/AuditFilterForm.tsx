@@ -23,7 +23,7 @@ function draftOf(filters: AuditFilters): Draft {
   return { q, actor, target, action, from, to };
 }
 
-const CHIP = `ui-focus-ring ${QUICK_VIEW.replace('min-h-9', 'min-h-11')}`;
+const CHIP = `ui-focus-ring ${QUICK_VIEW} [@media(pointer:coarse)]:min-h-11`;
 const FIELD = 'flex min-w-0 flex-[1_1_9rem] sm:max-w-[11rem] sm:basis-40';
 const DAY = 'flex min-w-0 items-center gap-2 text-xs text-secondary';
 
@@ -159,7 +159,7 @@ export function AuditFilterForm({
             Clear filters
           </button>
         )}
-        <label className="flex min-h-11 items-center gap-2 text-sm text-secondary sm:ml-auto">
+        <label className="flex min-h-8 items-center gap-2 text-sm text-secondary sm:ml-auto [@media(pointer:coarse)]:min-h-11">
           <input
             type="checkbox"
             checked={filters.everyone}

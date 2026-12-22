@@ -61,7 +61,7 @@ export function SettingsSearch({
           aria-describedby="admin-settings-search-help"
           aria-controls={searching ? 'admin-settings-search-results' : undefined}
           autoComplete="off"
-          className="ui-input min-h-11 min-w-0 flex-1"
+          className="ui-input min-w-0 flex-1"
         />
         {query && (
           <button
@@ -71,7 +71,7 @@ export function SettingsSearch({
               setQuery('');
               input.current?.focus();
             }}
-            className="ui-button ui-button-secondary min-h-11 shrink-0"
+            className="ui-button ui-button-secondary shrink-0"
           >
             Clear search
           </button>

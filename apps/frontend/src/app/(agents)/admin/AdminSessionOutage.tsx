@@ -89,7 +89,7 @@ function TryAgain({ retry, primary }: { retry: Retry; primary: boolean }) {
       type="button"
       onClick={retry.tryNow}
       aria-disabled={retry.checking}
-      className={`ui-button ui-button-held min-h-11 ${primary ? 'ui-button-primary' : 'ui-button-secondary'}`}
+      className={`ui-button ui-button-held ${primary ? 'ui-button-primary' : 'ui-button-secondary'}`}
     >
       Try again
     </button>
@@ -127,7 +127,7 @@ function Unreachable({ status, retry }: { status: number | null | undefined; ret
             href={branding.statusUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="ui-button ui-button-secondary min-h-11"
+            className="ui-button ui-button-secondary"
           >
             Service status
           </a>
@@ -158,7 +158,7 @@ function Refused({
       </p>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         {/* A full navigation: sign-in is outside this layout. */}
-        <a href={accountSignInUrl(pathname)} className="ui-button ui-button-primary min-h-11">
+        <a href={accountSignInUrl(pathname)} className="ui-button ui-button-primary">
           Sign in again
         </a>
         <TryAgain retry={retry} primary={false} />

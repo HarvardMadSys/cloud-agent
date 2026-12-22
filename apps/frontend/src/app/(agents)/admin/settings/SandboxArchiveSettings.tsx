@@ -66,7 +66,7 @@ const STALE_REVIEW =
   'These settings changed after this review. Go back to editing, load the latest settings, then review your changes again.';
 
 const INPUT =
-  'ui-input min-h-11 w-full disabled:opacity-50 read-only:border-transparent read-only:bg-transparent read-only:px-0 read-only:shadow-none aria-[invalid=true]:border-status-error';
+  'ui-input w-full disabled:opacity-50 read-only:border-transparent read-only:bg-transparent read-only:px-0 read-only:shadow-none aria-[invalid=true]:border-status-error';
 
 const CHECK_ROW = 'flex items-start gap-3 border-t border-border/60 py-3.5 first:border-t-0';
 const CHECKBOX = 'ui-focus-ring mt-1 h-4 w-4 shrink-0 rounded accent-accent';

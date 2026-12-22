@@ -44,7 +44,7 @@ export default function GitHubAppSetupCard({ snapshot }: { snapshot: AgentAdminS
         <p className="mt-1 text-sm text-status-warning">Still missing: {missing.join(', ')}.</p>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <a href={GITHUB_APP_SETUP_PATH} className="ui-button ui-button-primary min-h-11 px-5">
+        <a href={GITHUB_APP_SETUP_PATH} className="ui-button ui-button-primary px-5">
           {appId ? 'Replace the GitHub App' : 'Create the GitHub App'}
         </a>
         <span className="text-xs text-secondary">

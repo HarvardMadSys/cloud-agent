@@ -116,6 +116,13 @@ async function asAdministrator(page: Page, asked: URL[]) {
   });
 }
 
+/** The height of every field and button of the filter form, and of the row its tick box is in. */
+const filterHeights = (page: Page) =>
+  page
+    .getByRole('search', { name: 'Filter the audit log' })
+    .locator('.ui-input, .ui-button, label:has(input[type="checkbox"])')
+    .evaluateAll((controls) => controls.map((control) => control.getBoundingClientRect().height));
+
 test.describe('at the width an administrator reads it', () => {
   test.use({ viewport: { width: 1100, height: 760 } });
 
@@ -156,6 +163,16 @@ test.describe('at the width an administrator reads it', () => {
     expect(exported.get('actor')).toBe('lead');
     expect(exported.get('limit')).toBe('100');
   });
+
+  test('the filters are as tall as fields and buttons are in the rest of the app', async ({
+    page,
+  }) => {
+    await asAdministrator(page, []);
+    await page.goto('/admin/audit?q=runner');
+    await expect(page.getByRole('button', { name: 'Clear filters' })).toBeVisible();
+    // Search, Action, By, Acted on, From, To, Apply, Clear and the tick box's row.
+    expect(await filterHeights(page)).toEqual(Array(9).fill(32));
+  });
 });
 
 test.describe('beside the sidebar at 1,000px, where the log is wider than its box', () => {
@@ -189,6 +206,21 @@ test.describe('beside the sidebar at 1,000px, where the log is wider than its bo
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 404, height: 760 }, isMobile: true, hasTouch: true });
+
+  test('every filter is a touch-sized target', async ({ page }) => {
+    await asAdministrator(page, []);
+    await page.goto('/admin/audit?q=runner');
+    await expect(page.getByRole('button', { name: 'Clear filters' })).toBeVisible();
+    const kinds = page.getByRole('group', { name: 'Show', exact: true }).getByRole('button');
+    const heights = [
+      ...(await filterHeights(page)),
+      ...(await kinds.evaluateAll((chips) =>
+        chips.map((chip) => chip.getBoundingClientRect().height),
+      )),
+    ];
+    expect(heights.length).toBeGreaterThan(9);
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
+  });
 
   test('the filters and an open change fit the screen', async ({ page }) => {
     await asAdministrator(page, []);

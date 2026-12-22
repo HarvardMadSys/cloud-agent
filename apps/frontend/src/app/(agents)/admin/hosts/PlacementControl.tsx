@@ -46,7 +46,7 @@ export default function PlacementControl({
         disabled={busy || !loaded}
         value={activeHost ? (selectionUnavailable ? '__unavailable__' : activeHost) : ''}
         onValueChange={(next) => void onPin(next || null)}
-        className="ui-input min-h-11 w-full sm:w-auto sm:min-w-56"
+        className="ui-input w-full sm:w-auto sm:min-w-56"
         options={[
           { value: '', label: 'Automatic — available servers' },
           ...(selectionUnavailable ? [UNAVAILABLE_PLACEMENT] : []),

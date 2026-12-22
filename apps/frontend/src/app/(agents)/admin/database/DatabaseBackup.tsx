@@ -67,7 +67,7 @@ export function DatabaseBackupButton({ backup }: { backup: DatabaseBackupState }
       type="button"
       onClick={() => void backup.start()}
       disabled={backup.downloading}
-      className="ui-button ui-button-ghost min-h-11"
+      className="ui-button ui-button-ghost"
     >
       {backup.downloading ? 'Preparing backup…' : 'Download backup'}
     </button>

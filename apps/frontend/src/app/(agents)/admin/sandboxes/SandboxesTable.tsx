@@ -22,8 +22,8 @@ import {
 } from './SandboxLiveValues';
 import { SandboxStatus } from './SandboxStatus';
 
-//: A row's own actions: quiet, so the table reads as rows, at a full-size target.
-const ROW_ACTION = 'ui-button ui-button-ghost min-h-11 px-2 text-secondary';
+//: A row's own actions: quiet, so the table reads as rows.
+const ROW_ACTION = 'ui-button ui-button-ghost px-2 text-secondary';
 const SMALL = 'block text-xs text-secondary';
 
 const COLUMNS: { label: string; key?: SandboxSortKey; numeric?: boolean; hidden?: boolean }[] = [
@@ -320,7 +320,7 @@ function SandboxRowView({
             <div id={detailId} className="sticky left-4 max-w-[calc(100cqw-2rem)]">
               <Link
                 href={conversationHref(sandbox.origin_thread_id)}
-                className={`${BUTTON} mb-4 inline-block`}
+                className={`${BUTTON} mb-4`}
                 aria-label={`View origin session for ${name}`}
               >
                 View origin session

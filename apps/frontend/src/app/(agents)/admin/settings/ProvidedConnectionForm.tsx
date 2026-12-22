@@ -28,7 +28,7 @@ import {
   type ProvidedFields,
 } from './providedModelsForm';
 
-const inputClass = 'ui-input mt-1 block min-h-11 w-full rounded-lg';
+const inputClass = 'ui-input mt-1 block w-full rounded-lg';
 
 type Translate = ReturnType<typeof useT>;
 type Problems = Partial<Record<ProvidedField, true>>;
@@ -266,7 +266,7 @@ export function ProvidedConnectionForm({
           type="submit"
           disabled={busy || incomplete}
           aria-busy={busy || undefined}
-          className="ui-button ui-button-primary min-h-11"
+          className="ui-button ui-button-primary"
         >
           {actionLabel(busy, verify, t)}
         </button>
@@ -274,7 +274,7 @@ export function ProvidedConnectionForm({
           type="button"
           onClick={onCancel}
           disabled={busy}
-          className="ui-button ui-button-secondary min-h-11"
+          className="ui-button ui-button-secondary"
         >
           {t('connections.cancel')}
         </button>

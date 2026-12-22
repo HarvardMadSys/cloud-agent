@@ -149,7 +149,7 @@ function ServerRow({
             type="button"
             aria-label={`Manage ${name}`}
             title="Server details"
-            className="ui-icon-button ui-button-ghost h-10 w-10 shrink-0 text-muted"
+            className="ui-icon-button ui-button-ghost shrink-0 text-muted"
             onClick={onManage}
           >
             <svg aria-hidden viewBox="0 0 20 20" fill="currentColor" className="h-5 w-5">
