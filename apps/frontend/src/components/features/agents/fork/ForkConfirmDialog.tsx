@@ -34,7 +34,7 @@ export function ForkConfirmDialog({
         tabIndex={-1}
         aria-label={t('fork.dialog.cancel')}
         onClick={onCancel}
-        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/25 dark:bg-black/50"
+        className="ui-scrim absolute inset-0 cursor-default"
       />
       <div
         ref={panel}

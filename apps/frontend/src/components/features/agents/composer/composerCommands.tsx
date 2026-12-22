@@ -25,7 +25,7 @@ function CommandIcon({ children }: { children: ReactNode }) {
       strokeWidth="1.5"
       strokeLinecap="round"
       strokeLinejoin="round"
-      className="h-[17px] w-[17px] shrink-0"
+      className="h-4 w-4 shrink-0"
     >
       {children}
     </svg>

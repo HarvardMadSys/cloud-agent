@@ -20,6 +20,7 @@ import { DeploymentDate, DeploymentVersion, SiteLinks } from '@/components/Deplo
 import { FooterCredit } from '@/components/ProjectCredit';
 import { useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
+import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { ExitGhost } from '@/lib/exitGhost';
 
@@ -44,7 +45,7 @@ function AboutPanel({
         tabIndex={-1}
         aria-label={t('about.close')}
         onClick={onClose}
-        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/25 dark:bg-black/50"
+        className="ui-scrim absolute inset-0 cursor-default"
       />
       <div
         ref={panel}
@@ -53,9 +54,12 @@ function AboutPanel({
         aria-labelledby={titleId}
         className="ui-dialog-panel ui-card relative max-h-full w-full max-w-sm overflow-y-auto p-5"
       >
-        <h2 id={titleId} className="text-base font-semibold text-foreground">
-          {t('about.title', { app_name: branding.appName })}
-        </h2>
+        <div className="flex items-center justify-between gap-4">
+          <h2 id={titleId} className="min-w-0 text-base font-semibold text-foreground">
+            {t('about.title', { app_name: branding.appName })}
+          </h2>
+          <DialogCloseButton label={t('about.close')} data-close onClick={onClose} />
+        </div>
         <p className="mt-1 text-sm text-secondary">
           <FooterCredit linkClassName={LINK} />
         </p>
@@ -93,16 +97,6 @@ function AboutPanel({
         <p className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm">
           <SiteLinks linkClassName={LINK} onNavigate={onClose} />
         </p>
-        <div className="mt-5 flex justify-end">
-          <button
-            type="button"
-            data-close
-            onClick={onClose}
-            className="ui-button ui-button-primary min-h-11"
-          >
-            {t('about.close')}
-          </button>
-        </div>
       </div>
       <ExitGhost />
     </div>,

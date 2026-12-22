@@ -1,5 +1,14 @@
-/** A `<summary>`'s chevron: right while its `<details>` is closed, down while open. */
-export function DisclosureChevron({ className = '' }: { className?: string }) {
+/**
+ * A disclosure's chevron: right while closed, down while open. In a `<summary>` its `<details>`
+ * turns it; elsewhere `open` does.
+ */
+export function DisclosureChevron({
+  open = false,
+  className = '',
+}: {
+  open?: boolean;
+  className?: string;
+}) {
   return (
     <svg
       aria-hidden="true"
@@ -8,7 +17,7 @@ export function DisclosureChevron({ className = '' }: { className?: string }) {
       fill="none"
       stroke="currentColor"
       strokeWidth={1.75}
-      className={`h-3.5 w-3.5 shrink-0 transition-transform duration-snappy ease-spring-snappy [details[open]>summary_&]:rotate-90 ${className}`}
+      className={`h-3.5 w-3.5 shrink-0 transition-transform duration-snappy ease-spring-snappy [details[open]>summary_&]:rotate-90 ${open ? 'rotate-90' : ''} ${className}`}
     >
       <path strokeLinecap="round" strokeLinejoin="round" d="m6 4 4 4-4 4" />
     </svg>

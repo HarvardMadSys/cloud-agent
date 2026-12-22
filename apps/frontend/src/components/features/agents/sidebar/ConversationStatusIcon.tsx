@@ -51,8 +51,8 @@ export function useRowStatus(job: ShownRun): RowStatus {
   return rowStatus(useRowRun(job));
 }
 
-/** A mark's box is its glyph's: 10px, or 6px for the stopped ring. */
-const SLOT = 'flex shrink-0 items-center justify-center';
+/** Every mark is centred in one 10px box, so the 6px stopped ring lines up with the others. */
+const SLOT = 'flex h-2.5 w-2.5 shrink-0 items-center justify-center';
 
 function stroke(path: string, className: string) {
   return (

@@ -210,10 +210,10 @@ export function RepositoryPicker({
       onClick={() => choose(TEMPORARY_WORKSPACE)}
       className={rowClass(temporary)}
     >
-      <TemporaryMark className="h-3.5 w-3.5 shrink-0 text-muted" />
+      <TemporaryMark className="h-4 w-4 shrink-0 text-muted" />
       <span className="min-w-0 flex-1">
         <span className="block truncate">{temporaryLabel}</span>
-        <span className="block text-[12px] leading-4 text-secondary">
+        <span className="block text-[12px] font-normal leading-4 text-secondary">
           {t('temporaryWorkspace.optionHint')}
         </span>
       </span>
@@ -340,7 +340,7 @@ export function RepositoryPicker({
                   onClick={() => choose(repo)}
                   className={rowClass(repo === value)}
                 >
-                  <GitHubMark className="h-3.5 w-3.5 shrink-0 text-muted" />
+                  <GitHubMark className="h-4 w-4 shrink-0 text-muted" />
                   <span className="min-w-0 flex-1 truncate">
                     <span className="text-secondary">{repoOwner}</span>
                     {repoName}
@@ -375,20 +375,23 @@ export function RepositoryPicker({
             </div>
           ) : null}
           {disconnected ? null : (
-            <button
-              type="button"
-              disabled={createDisabled}
-              onClick={() => {
-                close();
-                onCreate();
-              }}
-              className={`${MENU_ROW} shrink-0 border-t border-border font-medium`}
-            >
-              <span aria-hidden="true" className="w-4 text-center">
-                +
-              </span>
-              {t('repositoryCreate.title')}
-            </button>
+            // No padding above or below: on a phone the list needs the room.
+            <div className="shrink-0 border-t border-border px-1.5">
+              <button
+                type="button"
+                disabled={createDisabled}
+                onClick={() => {
+                  close();
+                  onCreate();
+                }}
+                className={`${MENU_ROW} font-medium`}
+              >
+                <span aria-hidden="true" className="w-4 text-center">
+                  +
+                </span>
+                {t('repositoryCreate.title')}
+              </button>
+            </div>
           )}
           {disconnected ? null : (
             <div className={MENU_FOOTER}>

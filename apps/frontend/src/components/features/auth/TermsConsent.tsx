@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers/LocaleProvider';
+import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { TermsBody, TermsDates, termsLang, type TextTerms } from './TermsDocument';
 import { parseTerms, type ShownTerms } from './termsContent';
@@ -162,7 +163,7 @@ function TermsDialog({ consent, scroll }: { consent: TermsConsentState; scroll: 
         tabIndex={-1}
         aria-label={t('terms.close')}
         onClick={consent.close}
-        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/30 backdrop-blur-[2px] dark:bg-black/60"
+        className="ui-scrim absolute inset-0 cursor-default"
       />
       <div
         ref={panel}
@@ -179,14 +180,7 @@ function TermsDialog({ consent, scroll }: { consent: TermsConsentState; scroll: 
           >
             {t('terms.title')}
           </h2>
-          <button
-            type="button"
-            onClick={consent.close}
-            aria-label={t('terms.close')}
-            className="ui-focus-ring -mr-2 -mt-1 shrink-0 rounded-md px-2 py-1 text-xl leading-none text-muted hover:bg-surface-hover hover:text-foreground"
-          >
-            ×
-          </button>
+          <DialogCloseButton label={t('terms.close')} onClick={consent.close} />
         </div>
         <div
           ref={box}

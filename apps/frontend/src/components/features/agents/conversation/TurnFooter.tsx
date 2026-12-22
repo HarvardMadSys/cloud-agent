@@ -6,6 +6,7 @@
 import { Fragment, useMemo, type ReactElement, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
 import type {
@@ -323,12 +324,7 @@ function ToolTimingTable({
                         className="flex cursor-pointer list-none items-start gap-1 marker:content-none"
                         title={timing.detail}
                       >
-                        <span
-                          aria-hidden="true"
-                          className="shrink-0 text-muted transition-transform group-open:rotate-90"
-                        >
-                          ›
-                        </span>
+                        <DisclosureChevron className="mt-px text-muted" />
                         <span className="min-w-0 truncate group-open:whitespace-pre-wrap group-open:break-words">
                           {timing.detail}
                         </span>

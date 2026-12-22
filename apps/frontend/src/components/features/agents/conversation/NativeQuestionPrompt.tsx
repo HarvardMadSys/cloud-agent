@@ -83,7 +83,7 @@ function QuestionDialog({
   if (!open) return null;
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
-      <div className="ui-scrim absolute inset-0 bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50" />
+      <div className="ui-scrim absolute inset-0" />
       <div
         ref={panel}
         role="dialog"

@@ -10,6 +10,7 @@ import {
   MENU_ROW_DESTRUCTIVE,
   MENU_ROW_SELECTED,
   MENU_SURFACE,
+  menuOptionClass,
   menuRowClass,
 } from './menuStyles';
 import { usePopupMenu } from './usePopupMenu';
@@ -151,5 +152,15 @@ describe('shared menu rows', () => {
     expect(disabled).toContain('opacity-50');
     expect(menuRowClass({ disabled: true, selected: true })).not.toContain('bg-accent-subtle');
     expect(menuRowClass({ active: true })).toContain('bg-surface-hover');
+  });
+
+  it('highlights a selected option with the tint of every other row, and no ring', () => {
+    const highlighted = menuOptionClass(true, true, false).split(' ');
+    expect(highlighted).toContain('bg-surface-hover');
+    expect(highlighted).not.toContain('bg-accent-subtle');
+    expect(highlighted).not.toContain('ring-1');
+    // Its ink still says it is the selected one.
+    expect(highlighted).toContain('text-accent');
+    expect(menuOptionClass(true, false, false).split(' ')).toContain('bg-accent-subtle');
   });
 });

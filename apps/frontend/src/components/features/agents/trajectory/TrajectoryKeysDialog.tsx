@@ -7,6 +7,7 @@ import { useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useT } from '@/components/providers';
+import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { KeyCaps } from '@/components/ui/KeyCaps';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { SETTINGS_PATHS } from '@/components/features/settings/navigation';
@@ -25,7 +26,7 @@ function KeysPanel({ singleKeys, onClose }: { singleKeys: boolean; onClose: () =
         tabIndex={-1}
         aria-label={t('trajectory.keys.close')}
         onClick={onClose}
-        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/25 dark:bg-black/50"
+        className="ui-scrim absolute inset-0 cursor-default"
       />
       <div
         ref={panel}
@@ -34,9 +35,12 @@ function KeysPanel({ singleKeys, onClose }: { singleKeys: boolean; onClose: () =
         aria-labelledby={titleId}
         className="ui-dialog-panel ui-card relative max-h-full w-full max-w-sm overflow-y-auto p-5"
       >
-        <h2 id={titleId} className="text-base font-semibold text-foreground">
-          {t('trajectory.keys.title')}
-        </h2>
+        <div className="flex items-center justify-between gap-4">
+          <h2 id={titleId} className="min-w-0 text-base font-semibold text-foreground">
+            {t('trajectory.keys.title')}
+          </h2>
+          <DialogCloseButton label={t('trajectory.keys.close')} data-close onClick={onClose} />
+        </div>
         {singleKeys ? (
           <p className="mt-1 text-xs leading-5 text-secondary">{t('trajectory.keys.note')}</p>
         ) : (
@@ -63,16 +67,6 @@ function KeysPanel({ singleKeys, onClose }: { singleKeys: boolean; onClose: () =
             </dd>
           </div>
         </dl>
-        <div className="mt-4 flex justify-end">
-          <button
-            type="button"
-            data-close
-            onClick={onClose}
-            className="ui-button ui-button-primary min-h-11"
-          >
-            {t('trajectory.keys.close')}
-          </button>
-        </div>
       </div>
       <ExitGhost />
     </div>,

@@ -32,7 +32,7 @@ import { CONVERSATION_STATE_KEYS } from './conversationState';
 import type { ConversationState } from '../types';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-const FILTER_SELECT = 'ui-input flex min-w-0 py-2.5 text-xs';
+const FILTER_SELECT = 'ui-input flex min-w-0 text-xs';
 const GROUPS_PER_PAGE = 6;
 const BULK_PAGE_SIZE = 100;
 const SOFT_BUTTON = `inline-flex items-center justify-center gap-1.5 rounded-lg bg-gray-100 px-3 py-2 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-200 disabled:opacity-50 dark:bg-white/5 dark:text-gray-200 dark:hover:bg-white/10 ${ARCHIVE_FOCUS}`;
@@ -344,18 +344,20 @@ export function ArchivedTasksView() {
 
   return (
     <section
-      className="mx-auto w-full max-w-5xl px-4 py-4 sm:px-5 lg:px-6"
+      className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-5 sm:py-12 lg:px-6 lg:py-16"
       aria-labelledby="archive-page-title"
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1
             id="archive-page-title"
-            className="text-lg font-medium tracking-tight text-gray-900 dark:text-gray-100"
+            className="text-[1.75rem] font-semibold leading-tight tracking-[-0.024em] text-foreground"
           >
             {t('archive.title')}
           </h1>
-          <p className="mt-1 text-xs leading-5 text-secondary">{t('archive.subtitle')}</p>
+          <p className="mt-2 max-w-xl text-pretty text-[15px] leading-[1.375rem] text-secondary">
+            {t('archive.subtitle')}
+          </p>
         </div>
         {/* A new filter keeps the last count until its own read answers, so the button waits
             disabled rather than flickering out and back. */}
@@ -428,7 +430,7 @@ export function ArchivedTasksView() {
       ) : null}
 
       <div className="my-7 grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(130px,auto)_minmax(140px,auto)]">
-        <label className="col-span-2 flex min-w-0 items-center gap-2 rounded-lg border border-border bg-surface px-3 text-secondary focus-within:border-focus focus-within:ring-1 focus-within:ring-focus sm:col-span-1">
+        <label className="col-span-2 flex min-h-8 min-w-0 items-center gap-2 rounded-lg border border-border bg-surface px-3 text-secondary focus-within:border-focus focus-within:ring-1 focus-within:ring-focus sm:col-span-1 [@media(pointer:coarse)]:min-h-11">
           <ArchiveIcon name="search" className="h-4 w-4 shrink-0" />
           <span className="sr-only">{t('archive.search')}</span>
           <input
@@ -439,7 +441,7 @@ export function ArchivedTasksView() {
             disabled={filtersDisabled}
             onChange={(event) => setSearch(event.target.value)}
             placeholder={t('archive.search')}
-            className="min-w-0 flex-1 bg-transparent py-2.5 text-xs text-foreground outline-none placeholder:text-muted disabled:opacity-50"
+            className="min-w-0 flex-1 bg-transparent py-1 text-xs text-foreground outline-none placeholder:text-muted disabled:opacity-50"
           />
         </label>
         <Select

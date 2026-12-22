@@ -128,3 +128,37 @@ test('a closing dialog fades where it stands: its scrim keeps the whole window',
   expect(seen.every((frame) => frame.covers)).toBe(true);
   expect(seen.some((frame) => frame.replayed)).toBe(false);
 });
+
+test('every dialog lays the same scrim over the page and closes from the same corner control', async ({
+  page,
+}) => {
+  const look = async () => {
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await settled(page.locator('body'));
+    const close = dialog.getByRole('button', { name: /^Close/ });
+    const scrim = await page.locator('.ui-scrim').evaluate((element) => {
+      const { backgroundColor, backdropFilter } = getComputedStyle(element);
+      return { backgroundColor, backdropFilter };
+    });
+    const drawn = await close.evaluate((element) => {
+      const { width, height } = element.getBoundingClientRect();
+      const { backgroundColor } = getComputedStyle(element);
+      return { width, height, backgroundColor, text: element.textContent };
+    });
+    return { scrim, close: drawn };
+  };
+
+  await page.goto('/source');
+  await page.getByRole('button', { name: /^Account menu/ }).click();
+  await page.getByRole('menuitem', { name: 'About' }).click();
+  const about = await look();
+  expect(about.scrim.backdropFilter).toBe('blur(2px)');
+  expect(about.close).toMatchObject({ width: 32, height: 32, text: '' });
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Add to message' }).click();
+  await page.getByRole('menuitem', { name: /^Skills/ }).click();
+  expect(await look()).toEqual(about);
+});
