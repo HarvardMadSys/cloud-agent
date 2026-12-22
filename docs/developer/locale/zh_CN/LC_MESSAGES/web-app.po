@@ -2432,6 +2432,26 @@ msgstr ""
 "的含义，以及部分工具调用按消息时间计时这一点，写在每个数字的悬停提示中。"
 
 #: ../developer/web-app.md
+msgid "Call to result, Duration"
+msgstr "Call to result、Duration"
+
+#: ../developer/web-app.md
+msgid "A tool call's row in the Trajectory, and its details"
+msgstr "Trajectory 中工具调用的行，以及它的详情"
+
+#: ../developer/web-app.md
+msgid ""
+"**Call to result** is the time from the call's stored record to its "
+"result's, and is the one a row shows. **Duration** in the details is the "
+"tool's own run as the sandbox hooks measured it, with **Call to result** "
+"beside it. For a call without that measurement, **Duration** is the time "
+"between the two records."
+msgstr ""
+"**Call to result** 是从调用的存储记录到其结果记录的时间，行中显示的就是它。详情中的 **Duration** "
+"是沙盒钩子测得的工具自身运行时间，旁边列出 **Call to result**。没有这项测量的调用，**Duration** "
+"就是两条记录之间的时间。"
+
+#: ../developer/web-app.md
 msgid "Timing stats slices"
 msgstr "Timing stats 的各个部分"
 

@@ -252,7 +252,11 @@ export function TrajectoryStepRow({
           </span>
         ) : null}
         {step.timing.durationMs !== null ? (
-          <span data-step-duration className={durationTone(inspectorOpen)}>
+          <span
+            data-step-duration
+            title={t('stepDetails.callToResult')}
+            className={durationTone(inspectorOpen)}
+          >
             {formatDuration(step.timing.durationMs)}
           </span>
         ) : null}
