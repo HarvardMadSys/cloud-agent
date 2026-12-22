@@ -13,6 +13,7 @@ import {
   type TranscriptPresentationState,
 } from '../conversation/transcriptPresentation';
 import { isLiveRunState, type RunState } from '../runState';
+import { TaskLink } from '../taskMove';
 import type { AgentJob } from '../types';
 import { knownChangeCount } from '../workspace/workspaceGitMetadata';
 import type { TranslationKey } from '@/lib/i18n/translate';
@@ -42,12 +43,12 @@ function ForkedFrom({ source }: { source: AgentJob['forkedFrom'] }) {
       title={`${t('conversationPage.forkedFrom')} ${source.title}`}
     >
       {t('conversationPage.forkedFrom')}{' '}
-      <Link
-        href={`/${source.jobId}`}
+      <TaskLink
+        to={source}
         className="ui-focus-ring rounded-sm hover:text-foreground hover:underline"
       >
         {source.title}
-      </Link>
+      </TaskLink>
     </span>
   );
 }

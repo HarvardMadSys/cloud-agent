@@ -28,7 +28,10 @@ export interface ShownTaskChange {
 }
 
 export interface ShownTasks {
+  /** The copy of the conversation that has the turn, which may have been left at another one. */
   get: (jobId: string) => ShownTask | undefined;
+  /** `jobId` is a turn of `threadId`: it may have started since the conversation was left. */
+  addTurn: (threadId: string, jobId: string) => void;
   keep: (task: ShownTask) => void;
   /** The turns last shown, newest first. */
   recent: (limit: number) => string[];
@@ -54,8 +57,12 @@ function sizeOf(value: unknown): number {
   return size;
 }
 
-const names = ({ job, thread }: ShownTask, jobId: string) =>
-  job.id === jobId || thread.jobs.some((turn) => turn.id === jobId);
+interface Kept {
+  task: ShownTask;
+  size: number;
+  /** Every turn known to be the conversation's, by job id. */
+  turns: Set<string>;
+}
 
 /**
  * The tasks the reader left last, so that going back to one shows it at once. The page reads the
@@ -64,9 +71,11 @@ const names = ({ job, thread }: ShownTask, jobId: string) =>
  */
 export function createShownTasks(): ShownTasks {
   /** By conversation, the one shown last at the end. */
-  const kept = new Map<string, { task: ShownTask; size: number }>();
+  const kept = new Map<string, Kept>();
   /** Turns and conversations: a page can still be showing one that was deleted, and leave later. */
   const deleted = new Set<string>();
+  /** What was last said of whether a conversation is archived, until its page is next left. */
+  const archived = new Map<string, boolean>();
 
   function fit(): void {
     let total = 0;
@@ -79,20 +88,28 @@ export function createShownTasks(): ShownTasks {
   }
 
   function forget(jobId: string): void {
-    for (const [threadId, { task }] of kept) if (names(task, jobId)) kept.delete(threadId);
+    for (const [threadId, { turns }] of kept) if (turns.has(jobId)) kept.delete(threadId);
   }
 
   return {
-    get: (jobId) => [...kept.values()].find(({ task }) => task.job.id === jobId)?.task,
+    get: (jobId) => [...kept.values()].find(({ turns }) => turns.has(jobId))?.task,
+    addTurn: (threadId, jobId) => {
+      kept.get(threadId)?.turns.add(jobId);
+    },
     keep: (task) => {
       const { thread_id: threadId } = task.job;
       kept.delete(threadId);
-      if (deleted.has(threadId) || [...deleted].some((jobId) => names(task, jobId))) return;
       const { job, thread, events, prompts, gitMetadata } = task;
+      const turns = new Set([job.id, ...thread.jobs.map((turn) => turn.id)]);
+      if (deleted.has(threadId) || [...deleted].some((jobId) => turns.has(jobId))) return;
+      // The page was left before it had read that the conversation was archived, or restored.
+      const moved = archived.get(threadId) ?? Boolean(job.archived_at);
+      archived.delete(threadId);
+      if (moved !== Boolean(job.archived_at)) return;
       const size = sizeOf([job, thread, events, ...prompts, gitMetadata]);
       // One transcript too long to keep does not push out the others.
       if (size > SHOWN_TASKS_MAX_SIZE) return;
-      kept.set(threadId, { task, size });
+      kept.set(threadId, { task, size, turns });
       fit();
     },
     recent: (limit) =>
@@ -102,6 +119,7 @@ export function createShownTasks(): ShownTasks {
         .map(({ task }) => task.job.id),
     changed: (threadId, change) => {
       if (change.deleted) deleted.add(threadId);
+      if (change.archived !== undefined) archived.set(threadId, change.archived);
       const entry = kept.get(threadId);
       if (!entry) return;
       const { job } = entry.task;

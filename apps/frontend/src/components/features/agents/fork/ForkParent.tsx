@@ -1,10 +1,10 @@
 'use client';
 
-import Link from 'next/link';
 import { createContext, useContext } from 'react';
 import { useT } from '@/components/providers';
 import { Tooltip } from '@/components/ui/Tooltip';
 import type { Translator } from '@/lib/i18n/translate';
+import { TaskLink } from '../taskMove';
 import type { ForkParent, InheritedSteps } from './forkLineage';
 
 const ForkParentContext = createContext<ForkParent | null>(null);
@@ -26,12 +26,12 @@ export function ForkParentLink({ className = '' }: { className?: string }) {
   const parent = useForkParent();
   if (!parent || parent.state === 'missing') return null;
   return (
-    <Link
-      href={`/${encodeURIComponent(parent.anchorJobId)}`}
+    <TaskLink
+      to={{ jobId: parent.anchorJobId, title: parent.title }}
       className={`ui-focus-ring rounded-sm ui-link ${className}`}
     >
       {t('fork.openParent')}
-    </Link>
+    </TaskLink>
   );
 }
 

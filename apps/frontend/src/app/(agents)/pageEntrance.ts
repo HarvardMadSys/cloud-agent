@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { usePathname, useSelectedLayoutSegments } from 'next/navigation';
 import { conversationAt } from '@/components/features/agents/conversation/turnAddress';
-import { AGENTS_GROUP_PAGES } from '@/components/features/agents/taskAddress';
+import { isTaskRoute } from '@/components/features/agents/taskAddress';
 import { useSectionOpening, useTaskInSection } from '@/components/features/agents/sectionOpening';
 import { useTaskOpening } from '@/components/features/agents/taskOpening';
 import { motionAllowed, UI_DURATION_ENTER_MS, UI_EASE } from '@/lib/motion';
@@ -35,7 +35,7 @@ const OVERLAY = '[aria-modal="true"]';
 function sectionIdentity(segments: string[]): string | null {
   const [section = ''] = segments;
   if (section === 'settings') return segments.slice(0, 2).join('/');
-  return segments.length !== 1 || AGENTS_GROUP_PAGES.has(section) ? section : null;
+  return isTaskRoute(segments) ? null : section;
 }
 
 /**
@@ -51,8 +51,7 @@ export function usePageIdentity(): string {
   const replacement = useTaskInSection();
   const opening = useTaskOpening();
   // From the address, which moves between tasks while the segment stays (`turnAddress.ts`).
-  const task =
-    sectionIdentity(segments) === null ? conversationAt(pathname.split('/')[1]) : undefined;
+  const task = isTaskRoute(segments) ? conversationAt(pathname.split('/')[1]) : undefined;
   const place = task ?? segments.join('/');
   // The opening that was current when the page arrived here: a later one is new.
   const [arrival, setArrival] = useState({ place, seq: opening?.seq ?? 0 });

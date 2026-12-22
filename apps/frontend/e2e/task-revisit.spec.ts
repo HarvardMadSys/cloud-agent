@@ -1,4 +1,4 @@
-import { type APIRequestContext, type Page } from '@playwright/test';
+import { type APIRequestContext, type Page, type Request } from '@playwright/test';
 import { configure, emit, event, hold, noUnknownCalls, recordApi } from './fixture';
 import { expect, test } from './network-change';
 
@@ -146,6 +146,132 @@ test('a running task goes on where it was left, with no line missing or twice', 
   for (const line of [SAID.source, 'While watched.', 'While away.'])
     await expect(reply(page, line)).toHaveCount(1);
   expect(streams).toEqual(['1', '3']);
+});
+
+test('a task that started another turn while away shows what it had, then goes on to that turn', async ({
+  page,
+  request,
+}) => {
+  await write(request);
+  await configure(request, { changesLive: true });
+  await page.goto('/source');
+  await shows(page, 'source');
+  await row(page, 'other').click();
+  await shows(page, 'other');
+
+  const sent = await request.post('/api/v1/agent/threads/thread-source/messages', {
+    data: { prompt: 'Asked while away.' },
+    headers: { 'Idempotency-Key': 'while-away' },
+  });
+  const { job } = await sent.json();
+  await emit(request, { job: job.id, changes: [{ event: 'job', data: job }] });
+  await expect(row(page, 'source')).toHaveAttribute('href', `/${job.id}`);
+
+  const frames = await watchFrames(page);
+  const routes: string[] = [];
+  page.on('request', (made) => {
+    if (new URL(made.url()).searchParams.has('_rsc')) routes.push(made.url());
+  });
+  const thread = hold(page, (url) => url.pathname.endsWith(`/jobs/${job.id}/thread`));
+  await row(page, 'source').click();
+  await expect(page).toHaveURL(new RegExp(`/${job.id}$`));
+  await expect(reply(page, SAID.source)).toBeVisible();
+  await expect.poll(() => thread.held.length).toBeGreaterThan(0);
+  await expect(reply(page, 'Asked while away.')).toHaveCount(0);
+  thread.release();
+  await expect(reply(page, 'Asked while away.')).toBeVisible();
+  await expect(reply(page, SAID.source)).toHaveCount(1);
+  for (const { title, said: lines, outline } of await frames()) {
+    expect(outline).toBe(false);
+    expect(lines).toEqual([SAID[title.includes(NAMES.source) ? 'source' : 'other']]);
+  }
+  expect(routes).toEqual([]);
+});
+
+test('a link between tasks moves the page as a row does', async ({ page, request }) => {
+  await write(request);
+  await page.route('**/api/v1/agent/jobs/other/thread?*', async (route) => {
+    const response = await route.fetch();
+    const forked_from = { job_id: 'source', title: NAMES.source };
+    await route.fulfill({ response, json: { ...(await response.json()), forked_from } });
+  });
+  await page.goto('/source');
+  await shows(page, 'source');
+  await row(page, 'other').click();
+  await shows(page, 'other');
+
+  const frames = await watchFrames(page);
+  const server = hold(page, fromServer);
+  const header = page.locator('header.agent-conversation-header');
+  await header.getByRole('link', { name: NAMES.source, exact: true }).click();
+  await shows(page, 'source');
+  for (const { outline } of await frames()) expect(outline).toBe(false);
+  expect(server.held.filter((url) => url.includes('_rsc'))).toEqual([]);
+  server.release();
+});
+
+test('a section on its way and a task give way to each other, whichever is clicked last', async ({
+  page,
+  request,
+}) => {
+  await write(request);
+  await page.route(
+    (url) =>
+      url.pathname === '/api/v1/agent/sessions' && url.searchParams.get('archived') === 'true',
+    (route) => route.fulfill({ json: { sessions: [], total: 0, next_cursor: null, projects: [] } }),
+  );
+  const section = hold(page, (url) => url.pathname === '/archived' && url.searchParams.has('_rsc'));
+  const routes: string[] = [];
+  page.on('request', (sent) => {
+    const { pathname, searchParams } = new URL(sent.url());
+    if (searchParams.has('_rsc') && /^\/(source|other)$/.test(pathname)) routes.push(pathname);
+  });
+  const archived = page.locator('#agents-sidebar').getByRole('link', { name: 'Archived' });
+  const heading = page.getByRole('heading', { level: 1, name: 'Archived tasks' });
+  const openSection = async () => {
+    await archived.click();
+    await expect(heading).toBeVisible();
+    await expect(archived).toHaveAttribute('aria-current', 'page');
+  };
+  const givesWayTo = async (task: Task) => {
+    const frames = await watchFrames(page);
+    await row(page, task).click();
+    await shows(page, task);
+    await expect(heading).toHaveCount(0);
+    await expect(row(page, task)).toHaveAttribute('aria-current', 'page');
+    for (const { outline } of await frames()) expect(outline).toBe(false);
+  };
+  await page.goto('/source');
+  await shows(page, 'source');
+  // From here the address is at another task than the router's own segment.
+  await row(page, 'other').click();
+  await shows(page, 'other');
+
+  await openSection();
+  await givesWayTo('source');
+  await row(page, 'other').click();
+  await openSection();
+  await expect(page).toHaveURL(/\/other$/);
+  // The task still shown. The section's answer, late, then takes the page nowhere.
+  await givesWayTo('other');
+  const forSection = (sent: Request) => new URL(sent.url()).pathname === '/archived';
+  // The router closes some of these streams itself once it has read them.
+  const answered = Promise.race([
+    page.waitForEvent('requestfinished', forSection),
+    page.waitForEvent('requestfailed', forSection),
+  ]);
+  section.release();
+  await answered;
+  await page.evaluate(() => new Promise((resolve) => requestIdleCallback(resolve)));
+  await shows(page, 'other');
+
+  await row(page, 'source').click();
+  await openSection();
+  await expect(page).toHaveURL(/\/archived$/);
+  expect(routes).toEqual([]);
+  await page.goBack();
+  await shows(page, 'source');
+  await expect(heading).toHaveCount(0);
 });
 
 for (const [answer, status, heading] of [
@@ -299,7 +425,8 @@ test('the new-task page loads the task page’s code while idle, and a row its r
   page.on('request', (sent) => {
     const url = new URL(sent.url());
     if (url.pathname.endsWith('.js')) scripts.push(url.pathname);
-    if (url.searchParams.has('_rsc')) routes.push(url.pathname);
+    // The sidebar's link to Archived asks for its own.
+    if (url.searchParams.has('_rsc') && url.pathname !== '/archived') routes.push(url.pathname);
   });
   await page.goto('/');
   await expect.poll(() => routes).toEqual(['/ajob_0']);

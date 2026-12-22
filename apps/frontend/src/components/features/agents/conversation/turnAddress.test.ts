@@ -38,11 +38,17 @@ describe('another task', () => {
     expect(window.history.length).toBe(length + 1);
   });
 
-  it('moves in place only while the task page is on screen', () => {
+  it('moves in place only while the router is at the task route', () => {
+    const shell = renderHook((atTask: boolean) => useTaskPageAddress(atTask), {
+      initialProps: false,
+    });
     expect(onTaskPage()).toBe(false);
-    const page = renderHook(() => useTaskPageAddress());
+    shell.rerender(true);
     expect(onTaskPage()).toBe(true);
-    page.unmount();
+    shell.rerender(false);
+    expect(onTaskPage()).toBe(false);
+    shell.rerender(true);
+    shell.unmount();
     expect(onTaskPage()).toBe(false);
   });
 });

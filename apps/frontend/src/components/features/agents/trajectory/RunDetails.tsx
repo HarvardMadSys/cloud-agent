@@ -2,7 +2,6 @@
 
 import { apiRepo } from '@/lib/temporaryWorkspace';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { useSignedInAccount, useT } from '@/components/providers';
 import { failure, say, type Message } from '@/lib/i18n/translate';
 
@@ -18,6 +17,8 @@ import type { StoredEvent } from './trajectorySteps';
 import { useAgentReads } from '../AgentReadProvider';
 
 import { TabPanel } from './StepDetailParts';
+import { useGoToTask } from '../taskMove';
+import { untilNamed } from '../taskOpening';
 import type { AgentJob } from '../types';
 import { isOlderUsage, onAgentRecordsChanged } from '../agentPush';
 import { runFacts } from './runFacts';
@@ -160,7 +161,7 @@ export function RunDetails({
   onOpenGitDiff: () => void;
 }) {
   const t = useT();
-  const router = useRouter();
+  const goToTask = useGoToTask();
   const account = useSignedInAccount();
   const idPrefix = `run-${jobId}`;
   const { usage, loaded, error } = useJobUsage(jobId);
@@ -205,7 +206,12 @@ export function RunDetails({
         },
         { account },
       );
-      router.push(`/${restart.id}`);
+      goToTask({
+        jobId: restart.id,
+        threadId: restart.thread_id,
+        title: untilNamed(restart, prompt),
+        repo: restart.repo,
+      });
     } catch (cause: unknown) {
       setRestarting(false);
       setRestartError(failure(cause, 'runDetails.restartFailed'));

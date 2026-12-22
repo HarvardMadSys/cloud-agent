@@ -21,8 +21,6 @@ interface EventLog {
   thread: AgentThreadEventApi[];
 }
 
-const NO_ROWS: AgentThreadEventApi[] = [];
-
 /** The rows of a conversation, with those of its turn `jobId` as the one on screen. */
 function logOf(thread: AgentThreadEventApi[], jobId: string): EventLog {
   return { live: thread.filter((row) => row.job_id === jobId), thread };
@@ -64,16 +62,22 @@ function scopedBuffered(
   return { live: buffered.live.filter((row) => ids.has(row.id)), thread };
 }
 
-/** `held` is what the page has of the conversation as it mounts: whole, as `open` takes it. */
-export function useStreamLog(jobId: string, held = NO_ROWS): StreamLog {
-  const [log, setLog] = useState<EventLog>(() => logOf(held, jobId));
+/**
+ * `start` is what the page has of the conversation as it mounts: whole, as `open` takes it, and at
+ * the turn it was left at, which can be the one before `jobId`.
+ */
+export function useStreamLog(
+  jobId: string,
+  start: { jobId: string; events: AgentThreadEventApi[] } = { jobId, events: [] },
+): StreamLog {
+  const [log, setLog] = useState<EventLog>(() => logOf(start.events, start.jobId));
   const logRef = useRef<EventLog>(log);
   const pending = useRef<{ live: AgentJobEventApi[]; thread: AgentThreadEventApi[] }>({
     live: [],
     thread: [],
   });
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const scope = useRef(jobId);
+  const scope = useRef(start.jobId);
 
   const stopTimer = useCallback(() => {
     if (timer.current === undefined) return;
@@ -83,7 +87,7 @@ export function useStreamLog(jobId: string, held = NO_ROWS): StreamLog {
 
   // The turn `log.live` holds: the turn being left stays on screen until the next one's row is
   // read.
-  const liveScope = useRef(jobId);
+  const liveScope = useRef(start.jobId);
 
   const publish = useCallback((next: EventLog) => {
     logRef.current = next;

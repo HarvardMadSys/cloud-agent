@@ -8,7 +8,8 @@ import { resetTaskOpenings, useShownTaskOpening, useTaskOpening } from '../taskO
 import type { SidebarConversation } from './useConversationList';
 import { ROW_PREFETCH_MS, ROW_TOUCH_PREFETCH_MS, useRowOpening } from './useRowOpening';
 
-const { prefetch, kept, route } = vi.hoisted(() => ({
+const { addTurn, prefetch, kept, route } = vi.hoisted(() => ({
+  addTurn: vi.fn(),
   prefetch: vi.fn(),
   kept: new Set<string>(),
   route: vi.fn(),
@@ -16,7 +17,7 @@ const { prefetch, kept, route } = vi.hoisted(() => ({
 vi.mock('../AgentReadProvider', () => ({
   useAgentReads: () => ({
     prefetch,
-    shownTasks: { get: (jobId: string) => (kept.has(jobId) ? {} : undefined) },
+    shownTasks: { get: (jobId: string) => (kept.has(jobId) ? {} : undefined), addTurn },
   }),
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ prefetch: route }) }));
@@ -55,6 +56,7 @@ function signal(): AbortSignal {
 beforeEach(() => {
   vi.useFakeTimers();
   prefetch.mockReset();
+  addTurn.mockReset();
   route.mockReset();
   kept.clear();
   resetTaskOpenings();
@@ -72,7 +74,10 @@ describe('a sidebar row before it opens', () => {
     rest(ROW_PREFETCH_MS - 1);
     expect(prefetch).not.toHaveBeenCalled();
     rest(1);
-    expect(prefetch).toHaveBeenCalledWith('job-b', { signal: expect.any(AbortSignal) });
+    expect(prefetch).toHaveBeenCalledWith('job-b', {
+      events: true,
+      signal: expect.any(AbortSignal),
+    });
     expect(signal().aborted).toBe(false);
     act(() => handlers.onPointerLeave());
     expect(signal().aborted).toBe(true);
@@ -104,6 +109,27 @@ describe('a sidebar row before it opens', () => {
     act(() => handlers.onFocus());
     rest();
     expect(prefetch).toHaveBeenCalledOnce();
+  });
+
+  it('leaves the events to a press for focus and for a finger, which stop at rows on their way', () => {
+    const handlers = rowHandlers();
+    for (const start of [handlers.onFocus, handlers.onTouchStart]) {
+      prefetch.mockClear();
+      act(() => start());
+      rest();
+      expect(prefetch).toHaveBeenCalledExactlyOnceWith('job-b', {
+        events: false,
+        signal: expect.any(AbortSignal),
+      });
+      const resting = signal();
+      act(() => handlers.onMouseDown(click()));
+      act(() => handlers.onMouseDown(click()));
+      expect(prefetch).toHaveBeenCalledTimes(2);
+      expect(prefetch).toHaveBeenLastCalledWith('job-b', { events: true, signal: resting });
+      act(() => handlers.onPointerLeave());
+      expect(resting.aborted).toBe(true);
+    }
+    expect(route).toHaveBeenCalledTimes(2);
   });
 
   it('reads at a mouse press, once', () => {
@@ -138,7 +164,7 @@ describe('a sidebar row before it opens', () => {
     act(() => handlers.onMouseDown(click()));
     expect(route).toHaveBeenCalledExactlyOnceWith('/job-b');
     act(() => handlers.onPointerLeave());
-    renderHook(() => useTaskPageAddress());
+    renderHook(() => useTaskPageAddress(true));
     act(() => handlers.onMouseDown(click()));
     expect(prefetch).toHaveBeenCalledTimes(2);
     expect(route).toHaveBeenCalledOnce();
@@ -158,9 +184,16 @@ describe('a click on a sidebar row', () => {
     });
   });
 
+  it('says which conversation its turn is of, for a copy left at an earlier one', () => {
+    const { result } = renderHook(() => useRowOpening(row, false));
+    act(() => result.current.open(click()));
+    expect(addTurn).toHaveBeenCalledExactlyOnceWith('thread-b', 'job-b');
+    expect(addTurn).toHaveBeenCalledBefore(prefetch);
+  });
+
   it('leaves a click alone that opens elsewhere or stays on this conversation', () => {
     const page = renderHook(() => useShownTaskOpening('job-a', true, vi.fn()));
-    renderHook(() => useTaskPageAddress());
+    renderHook(() => useTaskPageAddress(true));
     const { result } = renderHook(() => useRowOpening(row, false));
     const elsewhere = [
       { metaKey: true },
@@ -189,7 +222,7 @@ describe('a click on a sidebar row', () => {
   });
 
   it('moves the task page’s own address, with an entry to go back to', () => {
-    renderHook(() => useTaskPageAddress());
+    renderHook(() => useTaskPageAddress(true));
     window.history.replaceState(null, '', '/job-a?view=context#latest');
     const { length } = window.history;
     const { result } = renderHook(() => useRowOpening(row, false));

@@ -3,13 +3,17 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { Suspense, useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { onTaskPage } from '@/components/features/agents/conversation/turnAddress';
 import { openSection } from '@/components/features/agents/sectionOpening';
 import { openTask, resetTaskOpenings } from '@/components/features/agents/taskOpening';
 import { SectionStage } from './SectionStage';
 
 const router = vi.hoisted(() => ({ push: vi.fn() }));
+/** The route the router is at, which stays while a section is on its way. */
+let segments: string[] = [];
 vi.mock('next/navigation', () => ({
   useRouter: () => router,
+  useSelectedLayoutSegments: () => segments,
   usePathname: () => window.location.pathname,
 }));
 
@@ -52,6 +56,7 @@ const heading = () => screen.getByRole('heading', { level: 1 }).textContent;
 
 beforeEach(() => {
   Element.prototype.scrollTo = vi.fn();
+  segments = ['ajob_1'];
   arrived.clear();
   for (const route of ['/settings/memory', '/admin/users', '/archived', '/ajob_2']) hold(route);
 });
@@ -90,4 +95,25 @@ it('draws a task opened after the section in its place', async () => {
   expect(screen.queryByRole('heading', { name: 'Archived tasks' })).toBeNull();
   await arrive('/archived');
   expect(heading()).toBe('The page at /archived');
+});
+
+it('keeps the section until a task that the task page shows at once is there', async () => {
+  render(<Shell />);
+  act(() => void openSection('/archived'));
+  // The outline hides the page, and the router is still at its route: it can move by itself.
+  expect(onTaskPage()).toBe(true);
+  act(() => openTask({ jobId: 'ajob_2', title: 'The other task', shown: true }));
+  expect(heading()).toBe('Archived tasks');
+  expect(screen.queryByRole('heading', { name: 'The other task' })).toBeNull();
+  await arrive('/archived');
+});
+
+it('draws such a task when only its own route can show it', async () => {
+  segments = [];
+  render(<Shell />);
+  act(() => void openSection('/archived'));
+  expect(onTaskPage()).toBe(false);
+  act(() => openTask({ jobId: 'ajob_2', title: 'The other task', shown: true }));
+  expect(await screen.findByRole('heading', { name: 'The other task' })).toBeInTheDocument();
+  await arrive('/archived');
 });

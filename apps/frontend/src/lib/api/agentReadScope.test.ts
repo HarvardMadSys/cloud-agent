@@ -336,6 +336,18 @@ describe('the events read ahead', () => {
     expect(listAgentThreadEvents).toHaveBeenCalledExactlyOnceWith('job-b', 0);
   });
 
+  it('are read only once they are asked for', async () => {
+    serveRow();
+    const reads = createAgentReadScope(LIVE);
+    reads.prefetch('job-a', { events: false });
+    await settle();
+    expect(listAgentThreadEvents).not.toHaveBeenCalled();
+    reads.prefetch('job-a');
+    await settle();
+    expect(getAgentJob).toHaveBeenCalledOnce();
+    expect(listAgentThreadEvents).toHaveBeenCalledExactlyOnceWith('job-a', 0);
+  });
+
   it('are read for the conversation wanted last alone', async () => {
     serveRow();
     const reads = createAgentReadScope(LIVE);
@@ -377,7 +389,7 @@ describe('the events read ahead', () => {
 });
 
 describe('a task shown before', () => {
-  it('is read ahead from where it was left', async () => {
+  function shownBefore() {
     vi.mocked(getAgentJob).mockResolvedValue(JOB);
     vi.mocked(getAgentJobThread).mockResolvedValue(null);
     const reads = createAgentReadScope(LIVE);
@@ -389,6 +401,20 @@ describe('a task shown before', () => {
       ended: true,
       prompts: new Map(),
     });
+    return reads;
+  }
+
+  it('is read ahead at a turn that started since as its page reads it', async () => {
+    const reads = shownBefore();
+    reads.shownTasks.addTurn('thread-a', 'job-a2');
+    reads.prefetch('job-a2');
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(getAgentJobThread).toHaveBeenCalledExactlyOnceWith('job-a2', { anchor: true });
+    expect(listAgentThreadEvents).toHaveBeenCalledExactlyOnceWith('job-a2', 41);
+  });
+
+  it('is read ahead from where it was left', async () => {
+    const reads = shownBefore();
     reads.prefetch('job-a');
     await new Promise((resolve) => setTimeout(resolve));
     expect(getAgentJobThread).toHaveBeenCalledExactlyOnceWith('job-a', { after: 'then' });

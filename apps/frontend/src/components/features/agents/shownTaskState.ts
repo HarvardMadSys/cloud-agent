@@ -11,6 +11,7 @@ import { overlayPushed } from './agentPush';
 import type { HeldThreadLog } from './conversation/threadHistory';
 import { isForbidden, isMissing } from './readFailures';
 import type { LoadedTurn } from './useAgentJob';
+import type { TurnGitRead } from './workspace/useTurnGitMetadata';
 
 /**
  * What stands behind the task on screen: only the copy kept when it was left, this page's own
@@ -25,23 +26,29 @@ interface LoadedTask {
 
 /** What `useAgentJob` holds before its first read. */
 interface TaskStart {
+  /** The turn all of it is at: the one asked for, or the one the kept task was left at. */
+  jobId: string;
   api: AgentJobApi | null;
   thread: AgentThreadApi | null;
   /** The same thread as its reader starts from, with where it was read. */
   read?: { jobId: string; reads: AgentReadScope; thread: AgentThreadApi };
-  events?: AgentThreadEventApi[];
+  log?: { jobId: string; events: AgentThreadEventApi[] };
   seen: Map<number, AgentThreadEventApi>;
   heldLog: HeldThreadLog | null;
   loaded: LoadedTurn | null;
   prompts: Map<string, string>;
-  gitMetadata?: AgentGitWorkspaceMetadataApi;
+  git?: TurnGitRead;
   standing: Standing;
 }
 
-/** With a kept task, the state in which a reload of it begins; without one, nothing. */
+/**
+ * With a kept task, the state in which a reload of it begins; without one, nothing. Left at an
+ * earlier turn than `jobId`, it is the state in which the page goes on to the conversation's next.
+ */
 function startFrom(shown: ShownTask | undefined, jobId: string, reads: AgentReadScope): TaskStart {
   if (!shown)
     return {
+      jobId,
       api: null,
       thread: null,
       seen: new Map(),
@@ -51,18 +58,19 @@ function startFrom(shown: ShownTask | undefined, jobId: string, reads: AgentRead
       standing: 'read',
     };
   const { job, thread, events, after, ended, prompts, gitMetadata } = shown;
-  const own = events.filter((event) => event.job_id === jobId);
+  const own = events.filter((event) => event.job_id === job.id);
   return {
+    jobId: job.id,
     api: overlayPushed(job),
     thread,
-    read: { jobId, reads, thread },
-    events,
+    read: { jobId: job.id, reads, thread },
+    log: { jobId: job.id, events },
     seen: new Map(own.map((event) => [event.id, event])),
     heldLog: { threadId: thread.thread_id, reads, events, after },
     // The log is whole, so every turn is drawn from its events and none from its stored previews.
-    loaded: { jobId, reads, cursor: own.at(-1)?.id ?? 0, ended },
+    loaded: { jobId: job.id, reads, cursor: own.at(-1)?.id ?? 0, ended },
     prompts: new Map(prompts),
-    gitMetadata,
+    git: gitMetadata && { jobId: job.id, threadId: job.thread_id, value: gitMetadata },
     standing: 'kept',
   };
 }

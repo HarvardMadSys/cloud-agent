@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { useAuth, useT } from '@/components/providers';
 import {
   getAgentJob,
@@ -25,6 +24,7 @@ import {
   type NotificationPreferences,
 } from './notificationPreferences';
 import { isActiveJobState } from './conversationJob';
+import { useGoToTask } from './taskMove';
 import { QUESTION_BACKGROUND_POLL_MS } from './conversation/useNativeQuestions';
 import { APIError } from '@/lib/utils/errors';
 
@@ -44,6 +44,7 @@ export interface AgentNotice {
   key: string;
   kind: 'question' | 'succeeded' | 'failed' | 'cancelled';
   jobId: string;
+  threadId: string;
   attemptId: number | null;
   title: string;
 }
@@ -254,6 +255,7 @@ export function useAgentNotifications(
         key,
         kind: job.state as AgentNotice['kind'],
         jobId: job.id,
+        threadId: job.thread_id,
         attemptId: job.current_attempt_id,
         title: titles.get(job.thread_id) || fallbackTitle(job),
       });
@@ -405,6 +407,7 @@ export function useAgentNotifications(
             ]),
             kind: 'question',
             jobId: job.id,
+            threadId,
             attemptId: job.current_attempt_id,
             title: titles.get(threadId) || fallbackTitle(job),
           });
@@ -661,7 +664,7 @@ export function AgentNotifications() {
       document.removeEventListener('visibilitychange', sync);
     };
   }, [preferences.enabled]);
-  const router = useRouter();
+  const goToTask = useGoToTask();
   const t = useT();
   const currentOwner = useRef(state.user?.id);
   currentOwner.current = state.user?.id;
@@ -698,7 +701,7 @@ export function AgentNotifications() {
           notification.close();
           if (!canNavigate) return;
           window.focus();
-          router.push(`/${encodeURIComponent(notice.jobId)}`);
+          goToTask(notice);
         };
         return true;
       } catch {

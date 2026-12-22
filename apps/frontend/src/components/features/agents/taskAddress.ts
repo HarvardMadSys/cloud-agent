@@ -9,6 +9,11 @@ export const AGENTS_GROUP_PAGES: ReadonlySet<string> = new Set([
   'settings',
 ]);
 
+/** Whether the router's `segments` below the group are the task route's. */
+export function isTaskRoute(segments: string[]): boolean {
+  return segments.length === 1 && !AGENTS_GROUP_PAGES.has(segments[0]);
+}
+
 /** A task's id as the control plane makes it (`domain/ids.py`). */
 const TASK_ID = /^ajob_[0-9a-f]+$/;
 

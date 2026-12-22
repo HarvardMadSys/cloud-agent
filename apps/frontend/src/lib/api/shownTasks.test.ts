@@ -42,6 +42,22 @@ describe('the tasks shown last', () => {
     expect(tasks.recent(5)).toEqual(['turn-2']);
   });
 
+  it('finds a conversation by any turn it had, or is said to have had since', () => {
+    const tasks = createShownTasks();
+    const kept = task('a', { job: 'turn-2' });
+    kept.thread.jobs = [jobRow({ id: 'turn-1', thread_id: 'thread-a' }), ...kept.thread.jobs];
+    tasks.keep(kept);
+    expect(tasks.get('turn-1')?.job.id).toBe('turn-2');
+    expect(tasks.get('turn-3')).toBeUndefined();
+    tasks.addTurn('thread-a', 'turn-3');
+    tasks.addTurn('thread-b', 'turn-4');
+    expect(tasks.get('turn-3')?.job.id).toBe('turn-2');
+    expect(tasks.get('turn-4')).toBeUndefined();
+    // The server refused the turn: the conversation is gone, or no longer the reader's.
+    tasks.forget('turn-3');
+    expect(tasks.get('turn-2')).toBeUndefined();
+  });
+
   it('bounds what the transcripts hold together, and refuses one too long by itself', () => {
     const tasks = createShownTasks();
     const third = 'x'.repeat(SHOWN_TASKS_MAX_SIZE / 3);
@@ -92,6 +108,19 @@ describe('the tasks shown last', () => {
     // The page's own state is left as it was.
     expect(kept.job.title).toBe('a');
     tasks.changed('thread-a', { archived: true });
+    expect(tasks.get('a')).toBeUndefined();
+  });
+
+  it('does not keep a page left before it had read that its task was archived or restored', () => {
+    const tasks = createShownTasks();
+    tasks.changed('thread-a', { archived: true });
+    tasks.keep(task('a'));
+    expect(tasks.get('a')).toBeUndefined();
+    // Opened again, it was read since.
+    tasks.keep({ ...task('a'), job: { ...task('a').job, archived_at: '2026-10-01T00:00:00Z' } });
+    expect(tasks.get('a')).toBeDefined();
+    tasks.changed('thread-a', { archived: false });
+    tasks.keep({ ...task('a'), job: { ...task('a').job, archived_at: '2026-10-01T00:00:00Z' } });
     expect(tasks.get('a')).toBeUndefined();
   });
 

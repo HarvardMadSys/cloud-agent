@@ -13,7 +13,7 @@ import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/si
 import {
   conversationAt,
   showTurn,
-  useTaskPageAddress,
+  useConversationOnPage,
 } from '@/components/features/agents/conversation/turnAddress';
 import { TaskOpeningView } from '@/components/features/agents/job-detail/TaskOpeningView';
 import { useShownTaskOpening, type TaskOpening } from '@/components/features/agents/taskOpening';
@@ -28,7 +28,6 @@ export default function AgentJobPage() {
   const jobId = pathname?.split('/').filter(Boolean).at(-1) ?? '';
   const { state } = useAuth();
   const userId = state.user?.id;
-  useTaskPageAddress();
   // Another task starts anew, so nothing of the one being left is ever drawn as its own.
   const key = JSON.stringify([userId, conversationAt(jobId)]);
   return <AgentJobContent key={key} jobId={jobId} userId={userId} />;
@@ -78,6 +77,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
     onNewerTurn: (newest) => showTurn(newest, jobId),
   });
   const { job, loading, error, reload } = read;
+  useConversationOnPage(job?.threadId, jobId);
   const firstRead = loading && !job;
   const opening = useShownTaskOpening(jobId, !firstRead, reload);
   useDocumentTitle(opening?.title || job?.title || { key: 'pageTitle.chat' });

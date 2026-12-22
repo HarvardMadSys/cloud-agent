@@ -243,6 +243,19 @@ describe('a kept task', () => {
     expect(drawn[0]).toEqual(['nothing']);
   });
 
+  it('is not kept when it was archived while its page was open and had not read that', async () => {
+    answerWith(ended, [said(1, 'First')]);
+    const shell = openShell();
+    await shell.open();
+    answerNothing();
+    await act(async () =>
+      announceAgentSessionsChanged({ threadIds: [ended.thread_id], archived: true }),
+    );
+    await shell.leave();
+    await shell.open();
+    expect(drawn[0]).toEqual(['nothing']);
+  });
+
   it('shows the title it was given since', async () => {
     const shell = await visited(ended);
     act(() => announceAgentSessionsChanged({ threadIds: [ended.thread_id], title: 'Renamed' }));

@@ -15,7 +15,8 @@ import {
 import { deferred } from '@/test/deferred';
 import { stored } from '@/test/storedEvents';
 
-import { AgentReadProvider } from './AgentReadProvider';
+import type { AgentReadScope } from '@/lib/api/agentReadScope';
+import { AgentReadProvider, useAgentReads } from './AgentReadProvider';
 import { PUSH_BATCH_MS, receiveJobChange, resetAgentPush, setAgentPushLive } from './agentPush';
 import type { AgentEvent, AgentJob } from './types';
 import { useAgentJob } from './useAgentJob';
@@ -171,6 +172,12 @@ describe('a conversation opened again', () => {
   let seen: ReturnType<typeof drawn>[];
   let move: (id: string) => void;
 
+  let reads: AgentReadScope;
+
+  function Shell() {
+    reads = useAgentReads();
+    return null;
+  }
   function Page({ opened }: { opened: string }) {
     const [id, setId] = useState(opened);
     move = setId;
@@ -181,6 +188,7 @@ describe('a conversation opened again', () => {
   function openShell() {
     const shell = (opened: string | null) => (
       <AgentReadProvider userId="alice">
+        <Shell />
         {opened ? <Page opened={opened} /> : null}
       </AgentReadProvider>
     );
@@ -222,5 +230,44 @@ describe('a conversation opened again', () => {
     expect(new Set(seen.map((state) => JSON.stringify(state)))).toEqual(
       new Set([[FINISHED], [FINISHED, STARTING]].map((state) => JSON.stringify(state))),
     );
+  });
+
+  it('shows what it had when it is opened at a turn that started meanwhile', async () => {
+    vi.mocked(getAgentJobThread).mockImplementation(async () => conversation(first));
+    const show = openShell();
+    await show('job-1');
+    await show(null);
+
+    const thread = deferred<AgentThreadApi>();
+    vi.mocked(getAgentJobThread).mockReturnValue(thread.promise);
+    const added = deferred<AgentThreadEventApi[]>();
+    vi.mocked(listAllAgentThreadEvents).mockClear().mockReturnValue(added.promise);
+    // Its row in the sidebar says so on the click.
+    reads.shownTasks.addTurn(first.thread_id, 'job-2');
+    await show('job-2');
+    expect(seen.length).toBeGreaterThan(0);
+    for (const state of seen) expect(state).toEqual([FINISHED]);
+
+    await act(async () => thread.resolve(conversation(first, second)));
+    expect(seen.at(-1)).toEqual([FINISHED, STARTING]);
+    await act(async () => added.resolve([]));
+    // Only what was added since is read, and no state in between had anything else.
+    const asked = vi.mocked(listAllAgentThreadEvents).mock.calls;
+    expect(asked.map(([id, options]) => [id, options?.after])).toEqual([['job-2', 2]]);
+    expect(new Set(seen.map((state) => JSON.stringify(state)))).toEqual(
+      new Set([[FINISHED], [FINISHED, STARTING]].map((state) => JSON.stringify(state))),
+    );
+  });
+
+  it('shows the turn it was left at when an earlier one is opened, and stays there', async () => {
+    const show = openShell();
+    await show('job-1');
+    await act(async () => move('job-2'));
+    await show(null);
+
+    vi.mocked(getAgentJobThread).mockImplementation(async () => conversation(first, second));
+    await show('job-1');
+    expect(seen.length).toBeGreaterThan(0);
+    for (const state of seen) expect(state).toEqual([FINISHED, STARTING]);
   });
 });

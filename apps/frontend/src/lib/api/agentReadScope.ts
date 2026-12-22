@@ -26,10 +26,13 @@ export interface AgentReadScope {
    * `shownTasks`, only what was added since is read.
    *
    * With `opening` the page is moving there now, so the reads serve it even once answered. A read
-   * made earlier, on hover, does so only while `live`. Once `signal` is aborted, or another
-   * conversation is read ahead, the events are not read.
+   * made earlier, on hover, does so only while `live`. Without `events`, once `signal` is aborted,
+   * or once another conversation is read ahead, the events are not read.
    */
-  prefetch: (jobId: string, options?: { opening?: boolean; signal?: AbortSignal }) => void;
+  prefetch: (
+    jobId: string,
+    options?: { opening?: boolean; events?: boolean; signal?: AbortSignal },
+  ) => void;
   /**
    * The page of events after `after` that was read ahead, once, for the page that took `row` from
    * the same `prefetch`: a turn's events are all stored before its row says that it ended, so they
@@ -200,10 +203,11 @@ export function createAgentReadScope({
       usage.set(jobId, snapshot);
     },
     shownTasks,
-    prefetch: (jobId, { opening = false, signal } = {}) => {
+    prefetch: (jobId, { opening = false, events: withEvents = true, signal } = {}) => {
       wanted = jobId;
       const shown = shownTasks.get(jobId);
-      const since = shown?.thread.sync_cursor;
+      // Left at another turn, the page first reads the one it opens on (`threadHistory.ts`).
+      const since = shown?.job.id === jobId ? shown.thread.sync_cursor : undefined;
       const page = since ? { after: since } : ANCHORED;
       const key = threadKey(jobId, page);
       const turn = readAhead(prefetchedJobs, jobId, () => pendingRead(jobs, jobId, getAgentJob), {
@@ -216,7 +220,7 @@ export function createAgentReadScope({
         () => pendingRead(threads, key, () => getAgentJobThread(jobId, page)),
         { live, opening },
       );
-      readEventsAhead(jobId, shown?.after ?? 0, turn, signal);
+      if (withEvents) readEventsAhead(jobId, shown?.after ?? 0, turn, signal);
     },
     takeEvents: (row, after) => {
       if (events?.row !== row || events.after !== after) return undefined;

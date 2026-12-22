@@ -4,7 +4,6 @@ import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts'
 import { useT } from '@/components/providers';
 import { cancelAgentJob, forkAgentJob, restoreAgentJob } from '@/lib/api/agents';
 import { failure, say } from '@/lib/i18n/translate';
-import { useRouter } from 'next/navigation';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
@@ -14,6 +13,7 @@ import type { ForkPhase } from '../fork/ForkActionButton';
 import { forkBlockedReason, messageForkBlocked } from '../fork/forkAvailability';
 import type { ForkKind } from '../fork/ForkConfirmDialog';
 import { showForkProgress, showForkReady } from '../fork/forkToast';
+import { useGoToTask } from '../taskMove';
 import type { AgentJob } from '../types';
 import { isEmptyMessageBoxEscape } from './escapeStopsRun';
 
@@ -36,7 +36,7 @@ export function useJobRunActions({
   onReload?: () => void;
   onError: (error: string | null) => void;
 }) {
-  const router = useRouter();
+  const goToTask = useGoToTask();
   const t = useT();
   const isActive = isActiveJobState(job.state);
   const isArchived = Boolean(job.archivedAt);
@@ -131,11 +131,17 @@ export function useJobRunActions({
       }
       // The sidebar lists the new task now, whether or not pushes flow.
       announceAgentSessionsChanged({ threadIds: [fork.thread_id] });
-      showForkReady(progress, fork.id, t);
+      const to = {
+        jobId: fork.id,
+        threadId: fork.thread_id,
+        title: fork.title ?? job.title,
+        repo: fork.repo,
+      };
+      showForkReady(progress, to, t);
       if (forkGenerationRef.current !== generation) return;
-      router.push(`/${fork.id}`);
+      goToTask(to);
       // The guard stays closed until the child job replaces the source: reopening here permits a
-      // second click with a newly cleared idempotency key while the route loads.
+      // second click with a newly cleared idempotency key while the child is on its way.
     } catch (cause: unknown) {
       // A lost response can hide a fork the server made: have the task list read again.
       announceAgentSessionsChanged({ threadIds: [] });

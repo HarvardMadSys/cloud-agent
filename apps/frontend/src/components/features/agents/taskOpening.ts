@@ -43,10 +43,12 @@ export function openTask(opening: Omit<TaskOpening, 'seq'>): void {
   publish({ ...opening, seq });
 }
 
-/**
- * The opening of a task just created from the text `sent`. Until it has a title it is named by
- * that text's first line, which `firstMessage` also draws.
- */
+/** What a task just created from the text `sent` is called until it has a title. */
+export function untilNamed(job: AgentJobApi, sent: string): string {
+  return job.title ?? sent.split('\n')[0].slice(0, 80);
+}
+
+/** The opening of a task just created from the text `sent`, which `firstMessage` also draws. */
 export function openCreatedTask(
   job: AgentJobApi,
   sent: string,
@@ -54,7 +56,7 @@ export function openCreatedTask(
 ): void {
   openTask({
     jobId: job.id,
-    title: job.title ?? sent.split('\n')[0].slice(0, 80),
+    title: untilNamed(job, sent),
     repo: job.repo,
     prompt: firstMessage ? sent : undefined,
   });

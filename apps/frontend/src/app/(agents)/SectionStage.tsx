@@ -2,14 +2,16 @@
 
 import dynamic from 'next/dynamic';
 import { useLayoutEffect, useTransition, type ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSelectedLayoutSegments } from 'next/navigation';
 import { useDocumentTitle } from '@/components/DocumentTitle';
+import { useTaskPageAddress } from '@/components/features/agents/conversation/turnAddress';
 import {
   provideSectionNavigation,
   settleSectionOpening,
   useSectionOpening,
   useTaskSinceSection,
 } from '@/components/features/agents/sectionOpening';
+import { isTaskRoute } from '@/components/features/agents/taskAddress';
 import type { TaskOpening } from '@/components/features/agents/taskOpening';
 import { useSkeleton } from '@/lib/useSkeleton';
 import { SectionOutline } from './SectionOutline';
@@ -38,7 +40,11 @@ export function SectionStage({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [opening, start] = useTransition();
   const path = useSectionOpening();
-  const task = useTaskSinceSection();
+  const opened = useTaskSinceSection();
+  const atTask = isTaskRoute(useSelectedLayoutSegments());
+  useTaskPageAddress(atTask);
+  // The task page moves to a task by itself. One it shows at once needs no outline until then.
+  const task = atTask && opened?.shown ? null : opened;
   useLayoutEffect(
     () => provideSectionNavigation((href) => start(() => router.push(href))),
     [router],

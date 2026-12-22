@@ -409,10 +409,13 @@ conversation, and a reload opens the newest turn with the footer's counts and
 ### Opening a task
 
 Every task has the same page: its route's answer holds nothing of the task. So
-from one task to another the sidebar moves the page's address itself, with a
+a move from one task to another changes the page's address in place, with a
 history entry as a link leaves, and asks for no route (`showTask` in
-`turnAddress.ts`). From any other page the link navigates, and that page stays
-until the task's route has answered.
+`turnAddress.ts`). The router still has the task the page was loaded for, and
+would mount the page again even for the task on screen, so every move to a
+task, from a row, a link, a notification or code, goes through `taskMove.tsx`.
+It also gives up a section that was on its way. From any other page the link
+navigates, and that page stays until the task's route has answered.
 
 On a task's page the click replaces the conversation at once with the task
 being opened: its title and repository from the sidebar row, an outline of the
@@ -429,25 +432,30 @@ the first click's page arriving late keeps the second row marked
 A task shown before needs no outline. Its page keeps it when the reader leaves:
 the turn's row, the conversation, its events and the workspace's changes. A
 click on its row, Back and Forward then show it on the first render, and the
-page reads what was added since. A running turn's stream opens after that read,
-from the last event it returned. The copies belong to the account's read scope
-and go with it on sign-out or a change of account. There are at most eight, the
-conversations shown last, with at most 24 million characters in all. One is
-dropped when its conversation is deleted, archived or restored, and when the
-server answers 404 or 403 for it (`shownTasks.ts`, `shownTaskState.ts`).
+page reads what was added since. The copy is found by any turn of its
+conversation: if another turn has started meanwhile, the page shows the copy
+and goes on to that turn in one step, as after a follow-up. A running turn's
+stream opens after that read, from the last event it returned. The copies
+belong to the account's read scope and go with it on sign-out or a change of
+account. There are at most eight, the conversations shown last, with at most 24
+million characters in all. One is dropped when its conversation is deleted,
+archived or restored, and when the server answers 404 or 403 for it
+(`shownTasks.ts`, `shownTaskState.ts`).
 
 The click starts the task's reads: its turn and the conversation page it opens
-on, and after the turn's row the first page of its events. A mouse or the
-keyboard's focus resting on a row for 150 ms, a mouse button pressed on it, or
-a finger held on it for 50 ms reads them ahead, so moving along the list reads
-nothing, and the events are read only for the row the reader is still on. On a
-page that is not a task's, the task's route is asked for as well, and the
-new-task page loads the task page's code once it is idle (`TaskPageAhead.tsx`).
-A read made ahead answers one opening within 10 seconds, and a change the
-owner's change stream reports drops it sooner. While that stream is not live,
-as on a deployment without it or while it reconnects, nothing would drop it, so
-a read made ahead that has already answered is not used and the click reads
-again (`AgentReadScope.prefetch`, `useRowOpening.ts`).
+on, and after the turn's row the first page of its events. A mouse resting on a
+row for 150 ms or pressed on it reads them ahead. The keyboard's focus resting
+for 150 ms, or a finger held for 50 ms, reads all but the events, because focus
+stops at every row on its way down the list and a finger rests before it
+scrolls. Moving along the list reads nothing, and the events are read only for
+the row the reader is still on. On a page that is not a task's, the task's
+route is asked for as well, and the new-task page loads the task page's code
+once it is idle (`TaskPageAhead.tsx`). A read made ahead answers one opening
+within 10 seconds, and a change the owner's change stream reports drops it
+sooner. While that stream is not live, as on a deployment without it or while
+it reconnects, nothing would drop it, so a read made ahead that has already
+answered is not used and the click reads again (`AgentReadScope.prefetch`,
+`useRowOpening.ts`).
 
 ### Opening Trajectory and Context
 

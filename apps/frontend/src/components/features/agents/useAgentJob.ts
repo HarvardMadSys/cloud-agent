@@ -140,7 +140,7 @@ export function useAgentJob(
   const reads = useAgentReads();
   const start = useTaskStart(jobId, reads, keepShown);
   const [api, setApi] = useState<AgentJobApi | null>(start.api);
-  const { log, ops: stream } = useStreamLog(jobId, start.events);
+  const { log, ops: stream } = useStreamLog(jobId, start.log);
   const [thread, setThread] = useState<AgentThreadApi | null>(start.thread);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -154,7 +154,7 @@ export function useAgentJob(
     start.read,
   );
   const seen = useRef<Map<number, AgentThreadEventApi>>(start.seen);
-  const seenScope = useRef({ jobId, reads });
+  const seenScope = useRef({ jobId: start.jobId, reads });
   const historyRead = useRef<{
     jobId: string;
     events: Map<number, AgentThreadEventApi>;
@@ -366,7 +366,7 @@ export function useAgentJob(
     threadId: api?.thread_id,
     state,
     tick,
-    start: start.gitMetadata,
+    start: start.git,
   });
 
   // The stream opens only for a live turn and only after the history snapshot, so its stored
