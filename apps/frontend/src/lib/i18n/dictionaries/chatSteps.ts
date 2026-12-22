@@ -24,7 +24,10 @@ export const chatStepsEn = english({
   'step.showOtherEdits.one': 'Show the other edit',
   'step.showOtherEdits.other': 'Show the other {count} edits',
   'step.showLess': 'Show less',
+  'step.editNumber': 'Edit {number} of {count}',
+  'step.outputCut': 'The stored output was cut short. This is not all of it.',
   'step.inTrajectory': 'Open in Trajectory',
+  'step.inTrajectoryOf': 'Open in Trajectory: {title}',
 
   // A stretch of work as Compact's one line (`steps/WorkStretch.tsx`).
   'stretch.steps.one': '{count} step',

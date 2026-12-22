@@ -261,7 +261,8 @@ export function parseToolActivity(
 // stored result was cut short.
 const TASK_ENVELOPE =
   /^<task id="[^"]*" state="(running|completed|error)">\n(?:<summary>[^\n]*<\/summary>\n)?<(task_result|task_error)>\n([\s\S]*?)(\n<\/\2>\n<\/task>)?$/;
-const PLATFORM_TRUNCATION = /\n\n\[Content truncated: [^\]\n]*\]$/;
+/** The notice the platform ends a text with that it stored only the start of. */
+export const PLATFORM_TRUNCATION = /\n\n\[Content truncated: [^\]\n]*\]$/;
 
 function returnedText(
   output: string,
