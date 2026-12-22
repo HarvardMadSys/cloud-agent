@@ -123,7 +123,7 @@ describe('a tool call chip in Chat', () => {
         },
       ],
     };
-    // Compact, the default, folds a finished run's calls.
+    // Compact folds a finished run's calls.
     localStorage.setItem(transcriptPresentationDefaultKey('reader'), 'standard');
     render(
       <LocaleProvider>

@@ -84,7 +84,7 @@ import { listSkills } from '@/lib/api/skills';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
 
-/** Keeps Standard, which draws each step of a finished run; Compact, the default, folds them. */
+/** Keeps Standard, which draws each step of a finished run; Compact folds them. */
 const READER = 'reader';
 const showStandardActivity = () =>
   localStorage.setItem(transcriptPresentationDefaultKey(READER), 'standard');

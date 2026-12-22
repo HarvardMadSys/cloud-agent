@@ -111,7 +111,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-/** Standard draws each call as its own row; Compact, the default, folds them. */
+/** Standard draws each call as its own row; Compact folds them. */
 function renderPage() {
   localStorage.setItem(transcriptPresentationDefaultKey('reader'), 'standard');
   render(<JobDetail job={JOB} events={STORED} threadJobs={[]} userId="reader" />);

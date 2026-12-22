@@ -217,7 +217,7 @@ describe('Improve prompt in a conversation', () => {
         created_at: null,
       },
     ];
-    // Compact, the default, folds a finished run's calls.
+    // Compact folds a finished run's calls.
     localStorage.setItem(transcriptPresentationDefaultKey('alice'), 'standard');
     await optimizeDraft({ job, events, userId: 'alice' });
     fireEvent.click(screen.getByRole('button', { name: 'Inspect Bash: pytest -q' }));
