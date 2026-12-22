@@ -108,6 +108,7 @@
     },
     {
       "files": [
+        "src/components/features/agents/composer/ComposerPlusMenu.tsx",
         "src/components/features/agents/environment/EnvironmentPicker.tsx",
         "src/lib/api/agents/events.ts"
       ],
@@ -117,7 +118,6 @@
     },
     {
       "files": [
-        "src/components/features/agents/composer/ComposerPlusMenu.tsx",
         "src/components/features/agents/composer/PendingMessageQueue.tsx",
         "src/components/features/agents/conversation/ToolActivityDetails.tsx",
         "src/components/features/agents/trajectory/TrajectoryView.tsx"

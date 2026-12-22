@@ -1,7 +1,7 @@
 'use client';
 
 import { useAuth } from '@/components/providers';
-import { AvatarImage, PokeBall } from '@/components/features/profile/AvatarImage';
+import { AvatarImage } from '@/components/features/profile/AvatarImage';
 import { useUserProfile } from '@/components/features/profile/useUserProfile';
 import type { WorkInsights } from '@/lib/api/insights';
 import { useUserHomeProfile } from './useUserHomeProfile';
@@ -23,24 +23,14 @@ function ProfileAvatar({ userId, view }: { userId?: string; view: WorkInsights |
   const { profile, loading } = useUserProfile(userId);
   const imageDataUrl = profile?.image_data_url;
   const companionDataUrl = loading ? undefined : view?.avatar?.data_url;
-  const companion = !imageDataUrl;
 
   // 48px, over the heading: New task is for the task box, which has to sit
   // high on the first screen. How the avatar is made is explained under My
   // Settings → Profile (`AvatarGuide`).
   return (
-    <div className="relative h-12 w-12 shrink-0">
-      <div className="absolute inset-0 overflow-hidden rounded-[14px] border border-border bg-surface shadow-xs">
-        <AvatarImage imageDataUrl={imageDataUrl} companionDataUrl={companionDataUrl} />
-      </div>
-      {companion && companionDataUrl ? (
-        <span
-          aria-hidden="true"
-          className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-surface shadow-sm"
-        >
-          <PokeBall className="h-3.5 w-3.5" />
-        </span>
-      ) : null}
+    // The image in its tile, and nothing around it.
+    <div className="h-12 w-12 shrink-0 overflow-hidden rounded-[14px] bg-surface-hover">
+      <AvatarImage imageDataUrl={imageDataUrl} companionDataUrl={companionDataUrl} />
     </div>
   );
 }

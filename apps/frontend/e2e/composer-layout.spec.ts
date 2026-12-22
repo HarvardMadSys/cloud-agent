@@ -187,6 +187,19 @@ test('the column sits a little above the middle of a tall pane, and at the top o
       return {
         above: column.top - box.top,
         below: box.bottom - column.bottom,
+        pane: box.height,
+        // What does not start on a whole pixel, down and across. Text and the
+        // controls sized by it are as wide as their letters, so only the
+        // column's own blocks are held to the grid across.
+        grid: [
+          ...[...pane.querySelectorAll('section, h1, p, textarea, button, li, .ui-composer')]
+            .map((element) => element.getBoundingClientRect())
+            .filter((rect) => rect.height > 0)
+            .flatMap((rect) => [rect.top, rect.height]),
+          column.left,
+          column.width,
+          surface.left,
+        ].filter((value) => Math.abs(value - Math.round(value)) > 0.01),
         width: surface.width,
         scrolls: pane.scrollHeight > pane.clientHeight,
         scrolled: pane.scrollTop,
@@ -196,10 +209,15 @@ test('the column sits a little above the middle of a tall pane, and at the top o
   expect(tall.scrolls).toBe(false);
   expect(tall.width).toBe(720);
   expect(tall.above).toBeGreaterThan(48);
-  // 14vh under it against 48px over it, and the rest shared equally.
-  expect(tall.below - tall.above).toBeCloseTo(0.14 * 900 - 48, 0);
+  // 14% of the pane under it against 48px over it, and the rest shared
+  // equally, to the pixel: the column sits on the screen's grid.
+  const kept = Math.round(0.14 * tall.pane) - 48;
+  expect(tall.below - tall.above - kept).toBeGreaterThanOrEqual(0);
+  expect(tall.below - tall.above - kept).toBeLessThanOrEqual(1);
+  expect(tall.grid).toEqual([]);
 
   await page.setViewportSize({ width: 1440, height: 420 });
+  await expect.poll(async () => (await placed()).above).toBe(24);
   const short = await placed();
   expect(short.scrolls).toBe(true);
   expect(short.scrolled).toBe(0);
@@ -207,9 +225,9 @@ test('the column sits a little above the middle of a tall pane, and at the top o
   await expect(heading).toBeInViewport({ ratio: 1 });
 });
 
-// The box rises in as the page opens. A panel opened while it does is placed
-// against the window, and is still on its chip once the box has come to rest.
-test('a panel opened while the box rises in stays on its chip', async ({ page }) => {
+// The box fades in as the page opens, without moving. A panel opened while it
+// does is placed against the window, and is on its chip once the box is drawn.
+test('a panel opened while the box fades in stays on its chip', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.goto(`/?repo=${encodeURIComponent('fixture/repository')}`);
@@ -228,7 +246,7 @@ test('a panel opened while the box rises in stays on its chip', async ({ page })
     Math.abs(panelBox.y - (chipBox.y + chipBox.height)),
     Math.abs(chipBox.y - (panelBox.y + panelBox.height)),
   );
-  expect(gap).toBeLessThanOrEqual(12);
+  expect(Math.abs(gap - 6)).toBeLessThan(1);
 });
 
 test('a composer narrower than the viewport wraps by its own width', async ({ page }) => {

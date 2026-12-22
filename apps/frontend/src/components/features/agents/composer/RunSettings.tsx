@@ -8,6 +8,7 @@ import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import type { AgentConfigApi, ModelEffortOfferApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
 import { TOOLBAR_CONTROL } from './composerMenuStyles';
+import { ToolbarChevron } from './ToolbarChevron';
 import { AUTO_EFFORT, effortLabel, type useOfferedEffort } from './effort';
 import { ModelChoices, ReasoningChoice } from './RunSettingsChoices';
 import { SegmentedChoice } from './SegmentedChoice';
@@ -152,7 +153,7 @@ export function RunSettings({
         }}
         // Wide enough at rest to read: in a narrow box it takes the next row
         // with Run before it is cut down to a few letters.
-        className={`ui-focus-ring inline-flex min-w-0 max-w-max grow basis-48 items-center rounded-lg text-foreground transition-colors hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11 ${TOOLBAR_CONTROL} ${
+        className={`ui-focus-ring inline-flex min-w-0 max-w-max grow basis-48 items-center text-foreground transition-colors hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11 ${TOOLBAR_CONTROL} ${
           open ? 'bg-surface-hover' : ''
         }`}
       >
@@ -177,16 +178,7 @@ export function RunSettings({
             </span>
           </>
         ) : null}
-        <svg
-          aria-hidden
-          viewBox="0 0 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.6}
-          className={`h-3 w-3 shrink-0 text-muted transition-transform ${open ? 'rotate-180' : ''}`}
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" d="m6 8 4 4 4-4" />
-        </svg>
+        <ToolbarChevron open={open} />
       </button>
       {open ? (
         <div

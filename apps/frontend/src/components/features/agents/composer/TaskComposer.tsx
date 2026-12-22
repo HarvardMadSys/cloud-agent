@@ -488,8 +488,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     // the top two fifths of a laptop's screen with its controls and Run above
     // the fold, and on a phone's first screen. Only what must come first (a
     // model to set up, GitHub to wait for) is drawn between the heading and
-    // the box. The heading, the box and the suggestions rise in one after
-    // another.
+    // the box. The heading, the box and the suggestions come in one after
+    // another; the box fades in where it stands.
     <NewTaskFrame>
       <NewTaskHeading view={userProfile.view} temporary={temporary} firstVisit={firstVisit} />
 
@@ -583,7 +583,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           aria-label={t('composer.heading')}
           placeholder={t('composer.placeholder')}
           aria-describedby={modes.describedBy(keyboardHintId)}
-          className={`block min-h-24 w-full rounded-t-2xl border-0 bg-transparent px-5 pb-1.5 pt-[18px] text-base leading-6 tracking-[-0.006em] text-foreground placeholder:text-muted focus:outline-none focus:ring-0 disabled:cursor-not-allowed ${AUTO_GROW_CLASS}`}
+          className={`block min-h-24 w-full rounded-t-[15px] border-0 bg-transparent px-5 pb-1.5 pt-[18px] text-base leading-6 tracking-[-0.006em] text-foreground placeholder:text-muted focus:outline-none focus:ring-0 disabled:cursor-not-allowed ${AUTO_GROW_CLASS}`}
         />
 
         <EnvironmentPicker

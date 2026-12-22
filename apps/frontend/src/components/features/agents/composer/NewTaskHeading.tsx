@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import type { WorkInsights } from '@/lib/api/insights';
 import { UserAvatar } from './UserAvatar';
@@ -11,18 +11,61 @@ import { UserAvatar } from './UserAvatar';
  */
 export const SUGGESTIONS_ROOM = 'mt-5 min-h-[78px]';
 
+/** The least room under the column, and the share of the pane kept under it. */
+const ROOM_UNDER = 32;
+const SHARE_UNDER = 0.14;
+
+/**
+ * The room over New task's column, in whole pixels: half of what the pane has
+ * left once the room kept over and under the column is taken, and none when
+ * the column does not fit.
+ */
+export function roomOver(pane: number, column: number, over: number): number {
+  const under = Math.max(ROOM_UNDER, Math.round(pane * SHARE_UNDER));
+  return Math.max(0, Math.floor((pane - over - under - column) / 2));
+}
+
 /**
  * New task's column in the main pane. In a pane taller than what it holds, the
- * column sits a little above the middle: the pane's lower padding is the
- * larger. The pane is a minimum height, not a fixed one, so a taller column
- * (a first visit's steps, a notice, a long draft) starts at the top and the
- * page scrolls. A short window keeps less above the heading, so the box
- * starts in its top two fifths.
+ * column sits a little above the middle: more room is kept under it than over
+ * it. A taller column (a first visit's steps, a notice, a long draft) starts
+ * at the top and the page scrolls. A short window keeps less above the
+ * heading, so the box starts in its top two fifths.
+ *
+ * The room over the column is measured and set in whole pixels. Centring in
+ * CSS halves the room left, and with an odd number of pixels left every line
+ * and hairline in the column lands half a pixel off the screen's grid.
  */
 export function NewTaskFrame({ busy, children }: { busy?: boolean; children: ReactNode }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const column = useRef<HTMLElement>(null);
+  const [over, setOver] = useState(0);
+  useLayoutEffect(() => {
+    const pane = frame.current?.parentElement;
+    const [box, content] = [frame.current, column.current];
+    if (!pane || !box || !content || typeof ResizeObserver === 'undefined') return;
+    const place = () =>
+      setOver(
+        roomOver(
+          pane.clientHeight,
+          content.offsetHeight,
+          parseFloat(getComputedStyle(box).paddingTop) || 0,
+        ),
+      );
+    const observer = new ResizeObserver(place);
+    observer.observe(pane);
+    observer.observe(content);
+    place();
+    return () => observer.disconnect();
+  }, []);
   return (
-    <div className="flex min-h-full flex-col justify-center px-4 pb-8 pt-4 sm:px-6 sm:pb-[14vh] sm:pt-6 [@media(min-height:800px)]:sm:pt-12">
-      <section aria-busy={busy || undefined} className="mx-auto w-full max-w-[45rem]">
+    <div ref={frame} className="px-4 pb-8 pt-4 sm:px-6 sm:pt-6 [@media(min-height:800px)]:sm:pt-12">
+      <section
+        ref={column}
+        aria-busy={busy || undefined}
+        style={{ marginTop: over }}
+        className="ui-new-task-column"
+      >
         {children}
       </section>
     </div>
@@ -53,7 +96,7 @@ export function NewTaskSkeleton({ suggestions = false }: { suggestions?: boolean
       </div>
       <div
         aria-hidden="true"
-        className="mt-8 h-[150px] rounded-2xl border border-border bg-surface-muted motion-safe:animate-pulse"
+        className="mt-8 h-[150px] rounded-[1rem] border border-border bg-surface-muted motion-safe:animate-pulse"
       />
       {suggestions ? <div aria-hidden="true" className={SUGGESTIONS_ROOM} /> : null}
     </NewTaskFrame>

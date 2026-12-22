@@ -13,7 +13,7 @@ import { useT } from '@/components/providers';
 import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { MENU_POSITIONED } from '@/components/ui/menuStyles';
 import { Tooltip, type TooltipSide } from '@/components/ui/Tooltip';
-import { iconButtonSize } from '../composer/composerMenuStyles';
+import { iconButtonSize, iconButtonTone } from '../composer/composerMenuStyles';
 
 /**
  * Secondary prompt controls (rewrite, clarification) behind one toolbar
@@ -79,11 +79,7 @@ export function ComposerOptionsButton({
           event.preventDefault();
           options.close();
         }}
-        className={`ui-focus-ring inline-flex shrink-0 items-center justify-center transition-colors disabled:cursor-default ${iconButtonSize(toolbar)} ${
-          options.open
-            ? 'bg-surface-hover text-foreground'
-            : 'text-muted hover:bg-surface-hover hover:text-foreground'
-        }`}
+        className={`ui-focus-ring inline-flex shrink-0 items-center justify-center transition-colors disabled:cursor-default ${iconButtonSize(toolbar)} ${iconButtonTone(options.open, toolbar)}`}
       >
         <svg
           aria-hidden="true"
@@ -91,7 +87,7 @@ export function ComposerOptionsButton({
           fill="none"
           stroke="currentColor"
           strokeWidth={1.5}
-          className="h-[17px] w-[17px]"
+          className={toolbar ? 'h-4 w-4' : 'h-[17px] w-[17px]'}
         >
           <path strokeLinecap="round" d="M3.5 6h7m4 0h2M3.5 14h2m4 0h7M12.5 4v4M7.5 12v4" />
         </svg>
