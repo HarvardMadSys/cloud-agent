@@ -28,7 +28,7 @@ class EnvironmentConfigurationRepository(Protocol):
         ...
 
     async def get_global_environment(self, user_id: str) -> dict[str, Any]:
-        """Read personal global variables, or the empty initial configuration without creating one."""
+        """Read personal global variables, or the empty configuration without creating one."""
         ...
 
     async def save_environment(
@@ -151,7 +151,7 @@ class EnvironmentBindingRepository(Protocol):
         ...
 
     async def workspace_environment_view(self, user_id: str, thread_id: str) -> dict[str, Any]:
-        """Read bound configuration, masked variables, preparation facts and each action's latest run."""
+        """Read bound configuration, masked variables, preparation and each action's latest run."""
         ...
 
     async def redact_environment_steps(
@@ -161,7 +161,7 @@ class EnvironmentBindingRepository(Protocol):
         ...
 
     async def bind_current_environment(self, user_id: str, environment_id: str) -> tuple[str, str]:
-        """Freeze an environment's current configuration, as a task would; return the binding and repository."""
+        """Freeze a configuration as a task would; return the binding and repository."""
         ...
 
 
