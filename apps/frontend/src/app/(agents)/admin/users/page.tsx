@@ -8,9 +8,10 @@ import { useT } from '@/components/providers/LocaleProvider';
 import { listAccounts, type AccountEntry } from '@/lib/api/accounts';
 import type { ErasureResult } from '@/lib/api/accountAdmin';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { AdminNavigation } from '../AdminNavigation';
-import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
-import { HEAD_ACTIONS, Notice, PAGE_HEAD, PAGE_STACK } from '../console';
+import { ADMIN_PAGE } from '../adminPage';
+import { Notice, PAGE_STACK } from '../console';
 import { ErasureSummary, SUMMARY } from './AccountActions';
 import { AccountPanel } from './AccountPanel';
 import { AccountTools } from './AccountTools';
@@ -184,17 +185,12 @@ function PeopleView() {
     // The list is drawn on the page, so the page is the surface a card used to be.
     <div className="min-w-0 flex-1 overflow-y-auto bg-surface">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <div className={PAGE_HEAD}>
-          <div className="min-w-0 flex-1 basis-80">
-            <AdminPageHeader
-              section={t('adminAccounts.section')}
-              description={t('adminAccounts.description')}
-            />
-          </div>
-          <div className={HEAD_ACTIONS}>
-            <AccountTools />
-          </div>
-        </div>
+        <PageHeader
+          size="admin"
+          title={t('adminAccounts.section')}
+          description={t('adminAccounts.description')}
+          actions={<AccountTools />}
+        />
         <AdminNavigation current="users" />
         <UsersTabs current="people" />
         {erasure && (

@@ -4,7 +4,7 @@
 // the Audit log's names can always be looked up here.
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   listAdminTokens,
@@ -15,9 +15,11 @@ import {
 } from '@/lib/api/adminTokens';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { SECTION_HEADING } from '@/components/ui/Section';
+import { Fact, Facts } from '@/components/ui/Facts';
 
 import { adminUserHref } from '../adminLinks';
-import { FINE_PRINT, SECTION_HEADING, Status } from '../console';
+import { FINE_PRINT, Status } from '../console';
 import { ago, accessDenied, dateTime } from '../shared';
 import {
   AdminTokenSecretDialog,
@@ -67,15 +69,6 @@ function useAdminTokens(onAccessDenied?: (cause: unknown) => void) {
     });
   }, []);
   return { list, error, load, put };
-}
-
-function Fact({ term, children }: { term: string; children: ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-xs text-secondary">{term}</dt>
-      <dd className="mt-0.5 break-words text-sm text-foreground">{children}</dd>
-    </div>
-  );
 }
 
 function Owner({ token }: { token: AdminToken }) {
@@ -138,25 +131,25 @@ function TokenCard({ token, onRevoke }: { token: AdminToken; onRevoke: () => voi
         )}
       </div>
       {note && <p className="mt-2 text-xs text-secondary">{note}</p>}
-      <dl className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-x-4 gap-y-2">
-        <Fact term="Owner">
+      <Facts look="tiles" className="mt-3">
+        <Fact label="Owner">
           <Owner token={token} />
         </Fact>
-        <Fact term="Scope">{scopeLabel(token.scope)}</Fact>
-        <Fact term="Created">
+        <Fact label="Scope">{scopeLabel(token.scope)}</Fact>
+        <Fact label="Created">
           <time dateTime={token.created_at} title={dateTime(token.created_at)}>
             {day(token.created_at)}
           </time>
         </Fact>
-        <Fact term={token.state === 'expired' ? 'Expired' : 'Expires'}>
+        <Fact label={token.state === 'expired' ? 'Expired' : 'Expires'}>
           <time dateTime={token.expires_at} title={dateTime(token.expires_at)}>
             {day(token.expires_at)}
           </time>
         </Fact>
-        <Fact term="Last used">
+        <Fact label="Last used">
           <LastUsed token={token} />
         </Fact>
-      </dl>
+      </Facts>
     </li>
   );
 }

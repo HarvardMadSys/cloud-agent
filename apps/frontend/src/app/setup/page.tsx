@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { useDocumentTitle } from '@/components/DocumentTitle';
 import ApplicationSettings from '../(agents)/admin/settings/ApplicationSettings';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 export default function SetupPage() {
   useDocumentTitle({ key: 'pageTitle.setup' });
@@ -21,11 +22,10 @@ export default function SetupPage() {
 
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-5">
-      <h1 className="text-lg font-semibold text-gray-900 dark:text-gray-50">Administrator setup</h1>
-      <p className="mt-3 text-sm text-gray-600 dark:text-gray-300">
-        Configure sign-in for this deployment. Use the administrator recovery token supplied when
-        this service was deployed.
-      </p>
+      <PageHeader
+        title="Administrator setup"
+        description="Configure sign-in for this deployment. Use the administrator recovery token supplied when this service was deployed."
+      />
       <p className="mt-2 text-xs text-secondary">
         The token is kept only while this page is open. Reloading or locking setup clears access.
       </p>

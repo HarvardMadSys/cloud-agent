@@ -21,6 +21,7 @@ import { formatTeamTime, teamErrorMessage } from './teamUi';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { TeamJoinIcon } from './TeamJoinIcon';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { PageHeader } from '@/components/ui/PageHeader';
 import '@/lib/i18n/dictionaries/teams';
 
 const JOIN_PATH = '/teams/join';
@@ -253,12 +254,7 @@ export function JoinTeamView() {
               <TeamJoinIcon kind={kind} />
             </span>
             <p className="mb-1.5 text-xs font-medium text-secondary">{t('teams.join.eyebrow')}</p>
-            <h1
-              id="join-team-heading"
-              className="text-2xl font-semibold tracking-tight text-foreground"
-            >
-              {heading}
-            </h1>
+            <PageHeader title={heading} titleId="join-team-heading" />
           </div>
           <div className="flex flex-col gap-4 px-6 pb-7 pt-5 sm:px-8 sm:pb-8" aria-busy={busy}>
             {body}

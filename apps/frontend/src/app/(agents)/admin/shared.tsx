@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
 import { APIError } from '@/lib/utils/errors';
+import { ScreenMessage } from '@/components/ui/ScreenMessage';
 
 export function accessDenied(error: unknown): boolean {
   return error instanceof APIError && (error.statusCode === 401 || error.statusCode === 403);
 }
 
-export const CARD = 'ui-card rounded-2xl';
 export const BUTTON = 'ui-button ui-button-secondary';
 export const DANGER_BUTTON = 'ui-button ui-button-danger';
 export const TOOLBAR_SELECT = 'ui-input px-3 transition-colors hover:border-accent';
@@ -18,12 +18,9 @@ export function AdminRequired({
   message?: string;
 }) {
   return (
-    <div lang="en" className="flex flex-1 flex-col items-center justify-center gap-3 p-8">
-      <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
-        Admin access required
-      </h1>
-      <p className="text-sm text-secondary">{message}</p>
-    </div>
+    <ScreenMessage lang="en" title="Admin access required">
+      {message}
+    </ScreenMessage>
   );
 }
 

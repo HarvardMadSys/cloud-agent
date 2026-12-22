@@ -4,8 +4,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { getAdminSandbox, type AdminSandboxDetail } from '@/lib/api/adminSandboxes';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { Notice, SECTION_HEADING } from '../console';
+import { Notice } from '../console';
 import { accessDenied, BUTTON } from '../shared';
 
 import { SandboxControls } from './SandboxControls';

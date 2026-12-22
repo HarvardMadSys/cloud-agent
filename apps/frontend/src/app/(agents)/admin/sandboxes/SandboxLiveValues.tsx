@@ -1,17 +1,9 @@
 'use client';
 
 import { useMemo, type ComponentProps, type ReactNode } from 'react';
-import {
-  DATA_TD,
-  EMPTY_VALUE,
-  Fact,
-  Facts,
-  FINE_PRINT,
-  Meter,
-  NUMERIC,
-  Stat,
-  StatStrip,
-} from '../console';
+
+import { Fact, Facts } from '@/components/ui/Facts';
+import { DATA_TD, EMPTY_VALUE, FINE_PRINT, Meter, NUMERIC, Stat, StatStrip } from '../console';
 import { countOf } from '../hosts/format';
 import { ago, Time, timeTitle } from '../shared';
 import {
@@ -339,7 +331,7 @@ export function SandboxDetails({
           ? `Container metrics from Docker stats${freshness.stale ? ' · stale values are excluded from fleet totals' : ''}. Network and disk I/O are cumulative counters, with rates from consecutive samples.`
           : 'Resource usage is unavailable until the host reports a container sample.'}
       </p>
-      <Facts columns>
+      <Facts look="columns">
         {stats.map(([label, value]) => (
           <Fact key={label} label={label}>
             {value === 'Unavailable' || value === 'Unknown' ? (

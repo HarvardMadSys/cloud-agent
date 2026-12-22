@@ -9,10 +9,10 @@ import { accountSignInUrl } from '@/lib/auth/signin';
 import { AdminSectionLinks } from '@/components/features/admin/AdminSectionLinks';
 import { adminSectionAt } from '@/components/features/admin/adminSections';
 import { useMountedRef } from '@/lib/useMountedRef';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 import { AdminNavigation } from './AdminNavigation';
-import { ADMIN_PAGE, AdminPageHeader } from './AdminPageHeader';
-import { CARD } from './shared';
+import { ADMIN_PAGE } from './adminPage';
 
 export const RETRY_DELAYS_S = [2, 4, 8, 15, 30];
 
@@ -181,8 +181,9 @@ export function AdminSessionOutage() {
   return (
     <div lang="en" className="admin-canvas flex min-h-screen min-w-0 flex-col">
       <section className={ADMIN_PAGE}>
-        <AdminPageHeader
-          section={section?.label ?? 'Admin console'}
+        <PageHeader
+          size="admin"
+          title={section?.label ?? 'Admin console'}
           description="This page opens once the Agent service confirms your admin access."
         />
         <AdminNavigation
@@ -195,7 +196,7 @@ export function AdminSessionOutage() {
           layout="row"
           className="-mx-3 mt-4 border-b border-border pb-3"
         />
-        <div className={`${CARD} mt-6 max-w-2xl p-5`}>
+        <div className="ui-card mt-6 max-w-2xl p-5">
           {refused ? (
             <Refused status={state.errorStatus} pathname={pathname} retry={retry} />
           ) : (

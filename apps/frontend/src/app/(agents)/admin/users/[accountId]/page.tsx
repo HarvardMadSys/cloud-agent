@@ -12,9 +12,11 @@ import type { AccountEntry } from '@/lib/api/accounts';
 import { getAccount, type ErasureResult } from '@/lib/api/accountAdmin';
 import type { Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { BackLink } from '@/components/ui/BackLink';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { AdminNavigation } from '../../AdminNavigation';
-import { ADMIN_PAGE } from '../../AdminPageHeader';
-import { DETAIL_COLUMN, PAGE_STACK, BackLink, DetailHead, NAME_MARK, Notice } from '../../console';
+import { ADMIN_PAGE } from '../../adminPage';
+import { DETAIL_COLUMN, PAGE_STACK, DetailLines, Notice } from '../../console';
 import { ErasureSummary, SUMMARY } from '../AccountActions';
 import { AccountPanel } from '../AccountPanel';
 import { ConnectedCredentials } from '../ConnectedCredentials';
@@ -69,15 +71,14 @@ function AccountView() {
   return (
     <div className="min-w-0 flex-1 overflow-y-auto bg-surface">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <DetailHead
+        <PageHeader
+          size="admin"
           back={<BackLink href={back}>{t('adminAccounts.back')}</BackLink>}
-          name={title}
-          mark={
-            account?.is_admin && <span className={NAME_MARK}>{t('adminAccounts.adminBadge')}</span>
-          }
-          states={account && <AccountStates account={account} />}
-          id={detail}
-        />
+          title={title}
+          mark={account?.is_admin && t('adminAccounts.adminBadge')}
+        >
+          <DetailLines states={account && <AccountStates account={account} />} id={detail} />
+        </PageHeader>
         <AdminNavigation current="users" />
         {erasure && (
           <div role="status" className={SUMMARY}>

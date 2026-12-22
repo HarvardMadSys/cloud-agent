@@ -16,7 +16,8 @@ import {
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { Section, FORM_ACTIONS, FORM_STACK, STACK_LABEL, Notice } from '../console';
+import { Section } from '@/components/ui/Section';
+import { FORM_ACTIONS, FORM_STACK, STACK_LABEL, Notice } from '../console';
 import { dateTime, timeTitle } from '../shared';
 import { TypedConfirmation } from '../TypedConfirmation';
 import { FLAT_CONFIRMATION } from './detail';

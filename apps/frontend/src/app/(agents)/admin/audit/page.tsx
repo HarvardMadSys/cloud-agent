@@ -11,15 +11,15 @@ import type {
 } from '@/lib/api/admin';
 import { getAgentRunnerHosts, listAdminAuditLog } from '@/lib/api/admin';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 import { AdminNavigation } from '../AdminNavigation';
-import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
+import { ADMIN_PAGE } from '../adminPage';
 import {
   DATA_TABLE,
   DATA_TD,
   DATA_TH,
   NUMERIC,
-  PAGE_HEAD,
   PAGE_STACK,
   Status,
   TABLE_SCROLL,
@@ -96,13 +96,12 @@ export default function AdminAuditLogPage() {
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
-        <div className={PAGE_HEAD}>
-          <AdminPageHeader
-            section="Audit log"
-            description="Who did what, to whom, and what came of it."
-          />
-          <AuditExport key={queryKey} query={query} definitions={definitions} />
-        </div>
+        <PageHeader
+          size="admin"
+          title="Audit log"
+          description="Who did what, to whom, and what came of it."
+          actions={<AuditExport key={queryKey} query={query} definitions={definitions} />}
+        />
         <AdminNavigation current="audit" />
 
         <div className={`mt-6 ${PAGE_STACK}`}>

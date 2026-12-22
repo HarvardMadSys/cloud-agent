@@ -15,12 +15,13 @@ import {
   type AdminConversationsPage,
 } from '@/lib/api/adminConversations';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { ActivityFilters } from './ActivityFilters';
 import { queryFromSelection, selectionFromQuery, type ActivitySelection } from './filters';
 
 import { useAccounts } from '../accountNames';
 import { AdminNavigation } from '../AdminNavigation';
-import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
+import { ADMIN_PAGE } from '../adminPage';
 import {
   DATA_ROW,
   DATA_TABLE,
@@ -28,7 +29,6 @@ import {
   DATA_TH,
   Notice,
   NUMERIC,
-  PAGE_HEAD,
   PAGE_STACK,
   TABLE_SCROLL,
 } from '../console';
@@ -153,12 +153,11 @@ function ConversationsList() {
   return (
     <div lang="en" className="min-w-0 flex-1">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <div className={PAGE_HEAD}>
-          <AdminPageHeader
-            section="Activity"
-            description="Explore sandboxes, sessions, and turns across users."
-          />
-        </div>
+        <PageHeader
+          size="admin"
+          title="Activity"
+          description="Explore sandboxes, sessions, and turns across users."
+        />
         <AdminNavigation current="activity" />
 
         {/* What a row stands for, as tabs. The level's description is their

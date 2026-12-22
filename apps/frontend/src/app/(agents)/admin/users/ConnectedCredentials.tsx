@@ -15,7 +15,8 @@ import {
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { EMPTY_VALUE, Section, Status, Notice } from '../console';
+import { Section } from '@/components/ui/Section';
+import { EMPTY_VALUE, Status, Notice } from '../console';
 
 /** The kinds in the order the page lists them, each under its own heading. */
 const KINDS: { kind: CredentialKind; label: TranslationKey }[] = [
@@ -147,7 +148,7 @@ export function ConnectedCredentials({ accountId }: { accountId: string }) {
     <Section
       id={headingId}
       title={t('adminAccounts.credentials.title')}
-      note={t('adminAccounts.credentials.description')}
+      description={t('adminAccounts.credentials.description')}
     >
       <p className="text-sm leading-5 text-foreground">
         {t('adminAccounts.credentials.lifecycle')}

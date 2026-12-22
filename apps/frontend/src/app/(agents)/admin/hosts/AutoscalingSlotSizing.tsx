@@ -1,11 +1,10 @@
 import type { CloudLabAutoscalingPolicy } from '@/lib/api/compute';
-
-import { Section } from './autoscaling-ui';
+import { Section } from '@/components/ui/Section';
 
 /** The formula the controller sizes each member's slots with. */
 export default function AutoscalingSlotSizing({ policy }: { policy: CloudLabAutoscalingPolicy }) {
   return (
-    <Section title="Automatic slot sizing">
+    <Section level={3} title="Automatic slot sizing">
       <p className="pt-2.5 text-sm leading-6 text-secondary">
         Formula v{policy.slot_policy.formula_version}: slots = min(floor(
         {policy.slot_policy.cpu_reservation_fraction} × logical cores ÷{' '}

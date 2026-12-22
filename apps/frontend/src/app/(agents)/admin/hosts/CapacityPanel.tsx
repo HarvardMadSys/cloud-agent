@@ -17,8 +17,9 @@
 import type { AgentHostCapacityHistory, CapacityRange } from '@/lib/api/admin';
 import { Select } from '@/components/ui/Select';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { FINE_PRINT, QUICK_VIEW, SECTION_HEADING, Status } from '../console';
+import { FINE_PRINT, QUICK_VIEW, Status } from '../console';
 import CapacityChart from './CapacityChart';
 import { CAPACITY_RANGES, formatUtcTimestamp, rangeLabel } from './capacity';
 import { type SandboxSummary, reasonLabel } from './sandboxCapacity';

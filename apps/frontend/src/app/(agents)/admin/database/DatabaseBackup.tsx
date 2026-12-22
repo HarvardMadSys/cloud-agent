@@ -8,7 +8,8 @@ import {
 import { saveFile } from '@/lib/saveFile';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
-import { FINE_PRINT, SECTION_HEADING } from '../console';
+import { FINE_PRINT } from '../console';
+import { SECTION_HEADING } from '@/components/ui/Section';
 import { accessDenied } from '../shared';
 
 export function useDatabaseBackup(onDenied: () => void) {

@@ -2,17 +2,10 @@ import Link from 'next/link';
 
 import { conversationHref } from '@/lib/api/adminConversations';
 import type { AdminSandboxMember } from '@/lib/api/adminSandboxes';
+import { Section } from '@/components/ui/Section';
 
 import { AccountName } from '../../accountNames';
-import {
-  DATA_ROW,
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
-  EMPTY_VALUE,
-  Section,
-  TABLE_SCROLL,
-} from '../../console';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, EMPTY_VALUE, TABLE_SCROLL } from '../../console';
 import { countOf } from '../../hosts/format';
 
 /** A member's state in one of its three columns; "unknown" where none is recorded. */

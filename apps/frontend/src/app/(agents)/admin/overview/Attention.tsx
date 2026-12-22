@@ -7,8 +7,9 @@
 import Link from 'next/link';
 
 import type { AdminOverview, AdminSecurityChecks } from '@/lib/api/adminOverview';
+import { Section } from '@/components/ui/Section';
 
-import { DETAIL_LINK, FINE_PRINT, Notice, Section, Status } from '../console';
+import { DETAIL_LINK, FINE_PRINT, Notice, Status } from '../console';
 import type { ServerSummary } from '../hosts/serverStatus';
 import { attentionItems, type AttentionItem } from './attention';
 import { EMPTY_LINE, type AreaRead } from './OverviewSection';

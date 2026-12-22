@@ -8,6 +8,8 @@ import type { AgentAttemptTelemetryApi, AttemptResourcesApi } from '@/lib/api/ag
 import { getAdminAttemptResources } from '@/lib/api/adminRuns';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { SECTION_HEADING, Section } from '@/components/ui/Section';
+import { Fact, Facts } from '@/components/ui/Facts';
 
 import { countOf } from '../hosts/format';
 import { turnSummaryRows } from './presentTurnResources';
@@ -19,14 +21,12 @@ import {
   EMPTY_VALUE,
   FINE_PRINT,
   NUMERIC,
-  Section,
-  SECTION_HEADING,
   Stat,
   StatStrip,
   TABLE_SCROLL,
 } from '../console';
 import { accessDenied } from '../shared';
-import { CAVEAT, Reading, SECTION_TEXT } from './detail';
+import { CAVEAT, SECTION_TEXT } from './detail';
 
 const UNAVAILABLE = 'Unavailable';
 
@@ -122,11 +122,19 @@ function TurnResourceSummary({ telemetry }: { telemetry: AgentAttemptTelemetryAp
         {summary.state === 'interrupted' ? ' · Collection interrupted' : ''}
         {summary.state === 'collecting' ? ' · Still collecting' : ''}
       </p>
-      <dl className="mt-1 border-t border-border/60">
+      <Facts className="mt-1 border-t border-border/60">
         {rows.map((row) => (
-          <Reading key={row.label} label={row.label} value={row.value} detail={row.detail} />
+          <Fact
+            key={row.label}
+            label={row.label}
+            figure
+            tone={row.value === 'Unavailable' ? 'muted' : 'default'}
+            detail={row.detail}
+          >
+            {row.value}
+          </Fact>
         ))}
-      </dl>
+      </Facts>
     </div>
   );
 }

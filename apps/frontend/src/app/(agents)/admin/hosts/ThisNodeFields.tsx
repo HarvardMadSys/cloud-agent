@@ -2,8 +2,8 @@
 
 import { Disclosure } from '@/components/ui/Disclosure';
 import type { ComputeConnection, ComputeProvider } from '@/lib/api/compute';
+import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { SECTION_HEADING } from '../console';
 import { Field, FORM_ROW, inputClass, TEXT_LINK, WARNING_TEXT } from './compute-ui';
 import { CredentialFields, initialCredential, SSH_KEY_SECTION } from './ComputeCredentials';
 import SshKeyName from './SshKeyName';

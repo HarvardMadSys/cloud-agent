@@ -4,7 +4,9 @@ import Link from 'next/link';
 import { useId, type ReactNode } from 'react';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 
-import { DETAIL_LINK, FINE_PRINT, Notice, Section } from '../console';
+import { Section } from '@/components/ui/Section';
+
+import { DETAIL_LINK, FINE_PRINT, Notice } from '../console';
 
 /** One read behind an area: what it holds, and whether it is still coming or failed. */
 export interface AreaRead<T> {

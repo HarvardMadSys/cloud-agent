@@ -1,6 +1,7 @@
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
+import { Fact, Facts } from '@/components/ui/Facts';
 
-import { Fact, Facts, Notice, Status, type StatusTone } from '../console';
+import { Notice, Status, type StatusTone } from '../console';
 import { Time } from '../shared';
 
 import { deletedRemains } from './sandboxConfirmations';
@@ -26,7 +27,7 @@ export function SandboxStateNotes({
 }) {
   return (
     <>
-      <Facts label="Reviewed state" columns>
+      <Facts label="Reviewed state" look="columns">
         <Fact label="State">
           <Status tone={stateTone(sandbox)}>{sandbox.state.replaceAll('_', ' ')}</Status>
         </Fact>

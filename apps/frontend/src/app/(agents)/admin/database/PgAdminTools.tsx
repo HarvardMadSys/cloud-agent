@@ -5,8 +5,9 @@ import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { getDatabaseTools, setupPgAdmin, type DatabaseTools } from '@/lib/api/adminDatabase';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { SECTION_HEADING } from '@/components/ui/Section';
 import { settingsChanged, settingsChangeFailed } from '../adminReads';
-import { FINE_PRINT, SECTION_HEADING } from '../console';
+import { FINE_PRINT } from '../console';
 import { accessDenied } from '../shared';
 
 export function usePgAdmin(onDenied: () => void) {

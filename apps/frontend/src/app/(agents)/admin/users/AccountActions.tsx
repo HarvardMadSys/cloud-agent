@@ -12,15 +12,8 @@ import { updateAccount, type AccountAction, type AccountEntry } from '@/lib/api/
 import { eraseAccount, type ErasureResult } from '@/lib/api/accountAdmin';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
-import {
-  DETAIL_COLUMN,
-  Section,
-  SECTION_HEADING,
-  FORM_HELP,
-  FORM_STACK,
-  STACK_LABEL,
-  Notice,
-} from '../console';
+import { SECTION_HEADING, Section } from '@/components/ui/Section';
+import { DETAIL_COLUMN, FORM_HELP, FORM_STACK, STACK_LABEL, Notice } from '../console';
 import { ConfirmBar } from './AccountDetails';
 import { ENDS_ACCESS, ImpactList, stillStopping, useAccountImpact } from './AccountImpact';
 import { ActionComparison } from './ActionComparison';

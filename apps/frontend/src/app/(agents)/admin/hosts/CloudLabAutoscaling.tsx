@@ -13,8 +13,9 @@ import {
 } from '@/lib/api/compute';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { FINE_PRINT, SECTION_HEADING } from '../console';
+import { FINE_PRINT } from '../console';
 import { ReviewChangesDialog, type ReviewOutcome } from '../settings/ReviewChangesDialog';
 import { SETTINGS_VIEW } from '../settings/settingRows';
 import { EditButton, EditingBadge, useReview } from '../settings/ReviewedEditing';

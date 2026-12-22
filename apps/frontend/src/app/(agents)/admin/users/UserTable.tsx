@@ -18,14 +18,13 @@ import type { AccountEntry, AccountTeam } from '@/lib/api/accounts';
 import { useOpenedAfterMount } from '@/lib/useOpenedAfterMount';
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
+import { Fact, Facts } from '@/components/ui/Facts';
 import {
   DATA_ROW,
   DATA_TABLE,
   DATA_TD,
   DATA_TH,
   EMPTY_VALUE,
-  Fact,
-  Facts,
   FINE_PRINT,
   NUMERIC,
   Status,
@@ -533,7 +532,7 @@ export function AccountSummary({ account }: { account: AccountEntry }) {
   const t = useT();
   return (
     <div>
-      <Facts columns>
+      <Facts look="columns">
         <Fact label={t('adminAccounts.column.teams')}>
           <TeamsCell teams={account.teams ?? []} shown={account.teams?.length ?? 0} wrap />
         </Fact>

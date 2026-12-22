@@ -14,18 +14,12 @@ import {
   type SignupDomains,
 } from '@/lib/api/accountAdmin';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { Section } from '@/components/ui/Section';
+import { BackLink } from '@/components/ui/BackLink';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { AdminNavigation } from '../../AdminNavigation';
-import { ADMIN_PAGE } from '../../AdminPageHeader';
-import {
-  DETAIL_COLUMN,
-  PAGE_STACK,
-  Section,
-  BackLink,
-  DetailHead,
-  FORM_LABEL,
-  FORM_ROW,
-  Notice,
-} from '../../console';
+import { ADMIN_PAGE } from '../../adminPage';
+import { DETAIL_COLUMN, PAGE_STACK, FORM_LABEL, FORM_ROW, Notice } from '../../console';
 import { TypedConfirmation } from '../../TypedConfirmation';
 import { FLAT_CONFIRMATION } from '../detail';
 
@@ -66,7 +60,7 @@ function DomainList() {
     <Section
       id="signup-domains"
       title={t('adminAccounts.policy.domains')}
-      note={
+      description={
         domains?.approval_policy === 'domains'
           ? empty
             ? t('adminAccounts.policy.domainsEmpty')
@@ -149,7 +143,7 @@ function SignInRetention() {
     <Section
       id="signin-records"
       title={t('adminAccounts.policy.records')}
-      note={t('adminAccounts.policy.recordsExplain')}
+      description={t('adminAccounts.policy.recordsExplain')}
     >
       {error && (
         <div className="pb-3">
@@ -216,9 +210,10 @@ export default function AccountPolicyPage() {
   return (
     <div className="min-w-0 flex-1 overflow-y-auto bg-surface">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <DetailHead
+        <PageHeader
+          size="admin"
           back={<BackLink href="/admin/users">{t('adminAccounts.back')}</BackLink>}
-          name={t('adminAccounts.tool.policy')}
+          title={t('adminAccounts.tool.policy')}
           description={t('adminAccounts.policy.description')}
         />
         <AdminNavigation current="users" />

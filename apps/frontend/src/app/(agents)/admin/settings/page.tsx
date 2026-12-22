@@ -17,6 +17,7 @@ import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 import AgentVersions, { agentName } from './AgentVersions';
 import {
@@ -57,8 +58,7 @@ import {
   SETTINGS_CONTENT,
 } from './settingRows';
 import { AdminNavigation } from '../AdminNavigation';
-import { PAGE_HEAD } from '../console';
-import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
+import { ADMIN_PAGE } from '../adminPage';
 import type { NamedHost } from '../hosts/HostSettings';
 import { runtimeMenu, serverInventory } from '../hosts/format';
 import { Below, GroupOutline, Outlined } from '../outlines';
@@ -466,21 +466,20 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
     // bar stick to that.
     <div ref={content} lang="en" className="min-w-0 flex-1 overflow-x-clip">
       <section className={ADMIN_PAGE}>
-        <div className={PAGE_HEAD}>
-          <div className="min-w-0 flex-[1_1_20rem]">
-            <AdminPageHeader
-              section="Settings"
-              description="Configure the workspace, its integrations, and the servers its agents run on."
-              details="Each setting change is reviewed before it is saved, and applies to the whole deployment. Accounts, SSH keys, Server setup, provided models, and the GitHub App are saved when you add or change them."
+        <PageHeader
+          size="admin"
+          title="Settings"
+          description="Configure the workspace, its integrations, and the servers its agents run on."
+          details="Each setting change is reviewed before it is saved, and applies to the whole deployment. Accounts, SSH keys, Server setup, provided models, and the GitHub App are saved when you add or change them."
+          actions={
+            <SettingsSearch
+              items={searchItems}
+              loading={loading || applicationSettings.loading}
+              onInteract={() => setSearchTarget(null)}
+              onSelect={selectSearchResult}
             />
-          </div>
-          <SettingsSearch
-            items={searchItems}
-            loading={loading || applicationSettings.loading}
-            onInteract={() => setSearchTarget(null)}
-            onSelect={selectSearchResult}
-          />
-        </div>
+          }
+        />
         <AdminNavigation current="settings" />
         <div className={`mt-6 ${SETTINGS_COLUMNS}`}>
           <div className="lg:sticky lg:top-5 lg:w-40 lg:shrink-0">

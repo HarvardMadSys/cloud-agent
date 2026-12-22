@@ -4,6 +4,7 @@ import Link from 'next/link';
 
 import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
 import type { AdminOverview, AdminOverviewTopUsers } from '@/lib/api/adminOverview';
+import { Fact, Facts } from '@/components/ui/Facts';
 
 import { AccountName } from '../accountNames';
 import {
@@ -12,8 +13,6 @@ import {
   DATA_TD,
   DATA_TH,
   EMPTY_VALUE,
-  Fact,
-  Facts,
   FINE_PRINT,
   NUMERIC,
 } from '../console';

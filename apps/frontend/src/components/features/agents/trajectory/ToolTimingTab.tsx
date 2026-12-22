@@ -2,8 +2,9 @@
 
 import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
+import { Fact, Facts } from '@/components/ui/Facts';
 
-import { DetailRow, DetailRows, recordedAt } from './StepDetailParts';
+import { recordedAt } from './StepDetailParts';
 import type { TrajectoryStep } from './trajectorySteps';
 
 /** The sandbox's own measurement of one call, when the attempt recorded it. */
@@ -27,9 +28,9 @@ function CallToResult({ step }: { step: TrajectoryStep }) {
   const t = useT();
   if (step.timing.durationMs === null) return null;
   return (
-    <DetailRow label={t('stepDetails.callToResult')} tip={t('stepDetails.callToResultNote')}>
+    <Fact label={t('stepDetails.callToResult')} tip={t('stepDetails.callToResultNote')}>
       {formatDuration(step.timing.durationMs)}
-    </DetailRow>
+    </Fact>
   );
 }
 
@@ -37,14 +38,14 @@ function CallToResult({ step }: { step: TrajectoryStep }) {
 export function ToolTimingRows({ step, telemetry, exactTiming }: TimingProps) {
   const t = useT();
   return (
-    <DetailRows>
-      <DetailRow
+    <Facts look="small">
+      <Fact
         label={t('stepDetails.started')}
         tone={exactTiming || !step.timing.startedAt ? 'muted' : 'default'}
       >
         {exactTiming ? t('stepDetails.notRecorded') : recordedAt(step.timing.startedAt, t)}
-      </DetailRow>
-      <DetailRow
+      </Fact>
+      <Fact
         label={t('stepDetails.duration')}
         tone={step.timing.durationMs === null && !exactTiming ? 'muted' : 'default'}
       >
@@ -53,14 +54,12 @@ export function ToolTimingRows({ step, telemetry, exactTiming }: TimingProps) {
           : step.timing.durationMs === null
             ? t('stepDetails.notRecorded')
             : formatDuration(step.timing.durationMs)}
-      </DetailRow>
+      </Fact>
       {exactTiming ? <CallToResult step={step} /> : null}
       {!exactTiming && step.timing.finishedAt ? (
-        <DetailRow label={t('stepDetails.finished')}>
-          {recordedAt(step.timing.finishedAt, t)}
-        </DetailRow>
+        <Fact label={t('stepDetails.finished')}>{recordedAt(step.timing.finishedAt, t)}</Fact>
       ) : null}
-      <DetailRow
+      <Fact
         label={t('stepDetails.timingSource')}
         tone={exactTiming || step.timing.source ? 'default' : 'muted'}
       >
@@ -71,8 +70,8 @@ export function ToolTimingRows({ step, telemetry, exactTiming }: TimingProps) {
               ? 'stepDetails.sessionTimestamps'
               : 'stepDetails.notRecorded',
         )}
-      </DetailRow>
-    </DetailRows>
+      </Fact>
+    </Facts>
   );
 }
 

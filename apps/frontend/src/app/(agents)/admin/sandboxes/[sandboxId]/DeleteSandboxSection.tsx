@@ -3,9 +3,10 @@
 import { useState } from 'react';
 
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
+import { Section } from '@/components/ui/Section';
 
 import { useAccountNames } from '../../accountNames';
-import { FINE_PRINT, Section } from '../../console';
+import { FINE_PRINT } from '../../console';
 import { DANGER_BUTTON } from '../../shared';
 import { TypedConfirmation } from '../../TypedConfirmation';
 import {

@@ -10,9 +10,10 @@ import type {
 } from '@/lib/api/adminArchiveSettings';
 import { SANDBOX_ARCHIVE_PREFIX } from '@/lib/api/adminArchiveSettings';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { SECTION_HEADING, Section } from '@/components/ui/Section';
 
-import { FINE_PRINT, SECTION_HEADING } from '../console';
-import { AdvancedSettings, SettingsSection } from '../SettingsSection';
+import { FINE_PRINT } from '../console';
+import { AdvancedSettings } from '../AdvancedSettings';
 import { countOf } from '../hosts/format';
 import { Time } from '../shared';
 import type { ReviewOutcome } from './ReviewChangesDialog';
@@ -335,7 +336,10 @@ export default function SandboxArchiveSettingsCard({
           </div>
         )}
 
-        <SettingsSection
+        <Section
+          level={3}
+          ruled={false}
+          className="mt-4"
           title="Archive storage"
           description="Enable archives and configure their destination, ownership, and encryption."
         >
@@ -459,7 +463,7 @@ export default function SandboxArchiveSettingsCard({
               />
             </div>
           </div>
-        </SettingsSection>
+        </Section>
 
         <AdvancedSettings
           count={numericFields.length}

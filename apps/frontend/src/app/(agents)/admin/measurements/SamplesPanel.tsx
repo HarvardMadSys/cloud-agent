@@ -11,6 +11,7 @@ import {
 } from '@/lib/api/adminMeasurements';
 import { useOpenedAfterMount } from '@/lib/useOpenedAfterMount';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { SECTION_HEADING } from '@/components/ui/Section';
 
 import {
   DATA_TABLE,
@@ -19,7 +20,6 @@ import {
   Notice,
   NUMERIC,
   RemoveIcon,
-  SECTION_HEADING,
   Status,
   TABLE_SCROLL,
 } from '../console';

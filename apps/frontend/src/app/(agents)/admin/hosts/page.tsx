@@ -55,6 +55,7 @@ import {
 } from '@/lib/api/admin';
 import type { ComputeServerSnapshot } from '@/lib/api/compute';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 import CapacityPanel from './CapacityPanel';
 import ComputeResources from './ComputeResources';
@@ -74,7 +75,7 @@ import {
 import { countOf, curveSource, curveSourceHosts, formatAge, serverInventory } from './format';
 import { serverLoad } from './serverLoad';
 import { AdminNavigation } from '../AdminNavigation';
-import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
+import { ADMIN_PAGE } from '../adminPage';
 import { accessDenied, AdminRequired } from '../shared';
 
 // A host heartbeats every 30 seconds, busy or idle, so ten missed heartbeats
@@ -703,15 +704,17 @@ function HostsView() {
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
         <ComputeResources
-          header={
-            <div className="min-w-0 flex-1 basis-80">
-              <AdminPageHeader
-                section="Servers"
+          header={(actions) => (
+            <>
+              <PageHeader
+                size="admin"
+                title="Servers"
                 description="Manage compute resources, server capacity, and sandbox placement."
+                actions={actions}
               />
               <ServerDefaultsNote />
-            </div>
-          }
+            </>
+          )}
           banners={
             <>
               <AdminNavigation current="servers" />

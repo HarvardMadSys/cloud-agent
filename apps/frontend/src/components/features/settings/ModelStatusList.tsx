@@ -7,6 +7,7 @@ import { useT } from '@/components/providers';
 import type { ModelEffortOfferApi } from '@/lib/api/agents/config';
 import type { ModelStatus } from '@/lib/api/modelConnections';
 import type { Translator } from '@/lib/i18n/translate';
+import { Fact, Facts } from '@/components/ui/Facts';
 import { SettingsGroup, SettingsRow, StatusText } from './layout';
 import { agentLines, connectionAgentNames, unavailableLines } from './modelConnectionDisplay';
 
@@ -161,20 +162,15 @@ function ModelRow({
         <p className="max-w-lg text-pretty text-status-warning">{t('connections.notUsable')}</p>
       )}
       {lines.length ? (
-        <dl className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-4 gap-y-1">
+        <Facts look="plain">
           {lines.map((line) => (
-            <div key={line.runtime} className="contents">
-              <dt className="break-words text-secondary">{line.name}</dt>
-              <dd
-                className={`text-pretty break-words ${line.works ? 'text-foreground/80' : 'text-status-warning'}`}
-              >
-                {line.works
-                  ? t('connections.agentWorks')
-                  : line.reason || t('connections.agentUnavailable')}
-              </dd>
-            </div>
+            <Fact key={line.runtime} label={line.name} tone={line.works ? 'default' : 'warning'}>
+              {line.works
+                ? t('connections.agentWorks')
+                : line.reason || t('connections.agentUnavailable')}
+            </Fact>
           ))}
-        </dl>
+        </Facts>
       ) : null}
       {status.runtimes.length ? (
         <div className="text-secondary">

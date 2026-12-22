@@ -8,7 +8,7 @@ import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { accountPage } from './UserTable';
 import { accountName } from './naming';
-import { NAME_MARK } from '../console';
+import {} from '../console';
 
 export function SameNameNotice({ account }: { account: AccountEntry }) {
   const t = useT();
@@ -33,7 +33,11 @@ export function SameNameNotice({ account }: { account: AccountEntry }) {
             >
               {other.label}
             </Link>
-            {other.is_admin && <span className={NAME_MARK}>{t('adminAccounts.adminBadge')}</span>}
+            {other.is_admin && (
+              <span className="shrink-0 text-xs font-normal tracking-normal text-secondary">
+                {t('adminAccounts.adminBadge')}
+              </span>
+            )}
           </li>
         ))}
       </ul>

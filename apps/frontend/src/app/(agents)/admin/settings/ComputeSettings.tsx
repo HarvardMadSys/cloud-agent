@@ -12,12 +12,13 @@ import {
   type ComputeConnection,
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { Section } from '@/components/ui/Section';
 
 import CloudLabAutoscaling from '../hosts/CloudLabAutoscaling';
 import ComputeSetup from '../hosts/ComputeSetup';
 import SavedConnections from '../hosts/SavedConnections';
 import { accessDenied } from '../shared';
-import { FINE_PRINT, Notice, SECTION_HEADING } from '../console';
+import { Notice } from '../console';
 import ChameleonSettings from './ChameleonSettings';
 import CloudLabSettings from './CloudLabSettings';
 import { SETTING_GROUP } from './settingRows';
@@ -69,10 +70,11 @@ function useServerSetupData(visited: boolean, onAccessDenied: (cause: unknown) =
   return { ...data, error, reload };
 }
 
-function Section({
+/** One section of the tab. Links land on its frame. */
+function ComputeSection({
   id,
   title,
-  label = title,
+  label,
   description,
   children,
 }: {
@@ -84,15 +86,15 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section id={id} aria-label={label} className={`${SETTING_GROUP} scroll-mt-6 space-y-4`}>
-      {title && (
-        <div className="border-b border-border pb-3">
-          <h2 className={SECTION_HEADING}>{title}</h2>
-          {description && <p className={FINE_PRINT}>{description}</p>}
-        </div>
-      )}
-      {children}
-    </section>
+    <Section
+      frameId={id}
+      title={title}
+      label={label}
+      description={description}
+      className={`${SETTING_GROUP} scroll-mt-6`}
+    >
+      <div className="space-y-4">{children}</div>
+    </Section>
   );
 }
 
@@ -139,7 +141,7 @@ export default function ComputeSettings({
           <Notice error className="my-3">
             {error}
           </Notice>
-          <Section
+          <ComputeSection
             id={SSH_KEY_SECTION}
             title="SSH key"
             description="The one key every server and this node sign in with: CloudLab, Chameleon and auto-scaled servers, existing SSH servers and Server setup. Servers already added keep their key."
@@ -153,8 +155,8 @@ export default function ComputeSettings({
             ) : (
               <p className="text-sm text-muted">Loading SSH keys…</p>
             )}
-          </Section>
-          <Section
+          </ComputeSection>
+          <ComputeSection
             id={SETUP_SECTION}
             title="Server setup"
             description="How servers connect to this node: its SSH account, the sandbox network and the tunnels. Required before any server can run sandboxes."
@@ -177,8 +179,8 @@ export default function ComputeSettings({
                 .
               </p>
             )}
-          </Section>
-          <Section id={ACCOUNTS_SECTION}>
+          </ComputeSection>
+          <ComputeSection id={ACCOUNTS_SECTION}>
             {catalog ? (
               <SavedConnections
                 catalog={catalog}
@@ -189,7 +191,7 @@ export default function ComputeSettings({
             ) : (
               <p className="text-sm text-secondary">Loading accounts and SSH keys…</p>
             )}
-          </Section>
+          </ComputeSection>
         </>
       )}
       {hosted}
@@ -206,13 +208,13 @@ export default function ComputeSettings({
             }
           />
           {catalog && (
-            <Section id="compute-setting-autoscaling" label="Auto-scaling">
+            <ComputeSection id="compute-setting-autoscaling" label="Auto-scaling">
               <CloudLabAutoscaling
                 catalog={catalog}
                 connections={connections}
                 activeHost={activeHost}
               />
-            </Section>
+            </ComputeSection>
           )}
         </>
       )}

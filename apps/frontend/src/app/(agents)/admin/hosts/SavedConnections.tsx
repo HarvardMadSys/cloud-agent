@@ -17,6 +17,7 @@ import {
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { SECTION_HEADING } from '@/components/ui/Section';
 
 import ComputeConnectionForm from './ComputeConnectionForm';
 import {
@@ -34,7 +35,7 @@ import {
   Reasons,
   WARNING_TEXT,
 } from './compute-ui';
-import { Notice, SECTION_HEADING, Status } from '../console';
+import { Notice, Status } from '../console';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
 import SshKeyFacts from './SshKeyFacts';
 import SshKeyName from './SshKeyName';

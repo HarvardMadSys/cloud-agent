@@ -1,6 +1,7 @@
 'use client';
 
 import { useDocumentTitle } from '@/components/DocumentTitle';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 export function SettingsPage({
   title,
@@ -19,21 +20,7 @@ export function SettingsPage({
   useDocumentTitle(title);
   return (
     <section className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-8 sm:py-12 lg:py-16">
-      <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
-        <div className="min-w-0 flex-[1_1_20rem]">
-          <h1
-            ref={headingRef}
-            tabIndex={headingRef ? -1 : undefined}
-            className="text-[1.75rem] font-semibold leading-tight tracking-[-0.024em] text-foreground focus:outline-none"
-          >
-            {title}
-          </h1>
-          <p className="mt-2 max-w-xl text-pretty text-[15px] leading-[1.375rem] text-secondary">
-            {description}
-          </p>
-        </div>
-        {action ? <div className="flex flex-wrap items-center gap-2">{action}</div> : null}
-      </header>
+      <PageHeader title={title} titleRef={headingRef} description={description} actions={action} />
       {children}
     </section>
   );

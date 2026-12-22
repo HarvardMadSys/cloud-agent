@@ -93,8 +93,8 @@ export default function ComputeResources({
   hostNotice?: string | null;
   activeHost?: string | null;
   serverGroups?: ComputeServerGroup[];
-  /** The page's heading, which the actions share a row with. */
-  header?: ReactNode;
+  /** The page's heading, with the inventory's actions. */
+  header?: (actions: ReactNode) => ReactNode;
   /** The page's own notices, shown under the heading row. */
   banners?: ReactNode;
   /** What the page adds under the inventory. */

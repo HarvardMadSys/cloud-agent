@@ -8,10 +8,11 @@ import {
   type ComputeOperation,
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { Section } from '@/components/ui/Section';
 
 import { Notice, Status } from '../console';
 import { Time } from '../shared';
-import { buttonClass, operationTone, PanelSection, WARNING_TEXT } from './compute-ui';
+import { buttonClass, operationTone, WARNING_TEXT } from './compute-ui';
 import { ServerFixes } from './ServerCheckNotice';
 
 // The server's newest setup, when it stopped on reasons a retry can get past.
@@ -68,7 +69,7 @@ function StoppedSetup({
   }
 
   return (
-    <PanelSection title="Setup" label="Setup needs attention">
+    <Section level={3} title="Setup" label="Setup needs attention">
       <div className="space-y-3 pt-2 text-sm leading-6 text-foreground">
         <p className={`${WARNING_TEXT} font-medium`}>
           Setup stopped. Fix the server, then retry setup.
@@ -104,7 +105,7 @@ function StoppedSetup({
           {error}
         </Notice>
       </div>
-    </PanelSection>
+    </Section>
   );
 }
 

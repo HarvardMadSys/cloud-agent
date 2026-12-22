@@ -59,7 +59,7 @@ export function ArchiveRowsSkeleton({
       data-archive-skeleton={phase}
       className={`divide-y divide-gray-100 dark:divide-white/5 ${look} ${
         over
-          ? 'pointer-events-none absolute inset-0 overflow-hidden rounded-xl !border-t-0 bg-white px-3 sm:px-4 dark:bg-gray-900'
+          ? 'pointer-events-none absolute inset-0 overflow-hidden rounded-xl !border-t-0 bg-surface-raised px-3 sm:px-4'
           : ''
       }`}
     >
@@ -85,9 +85,7 @@ export function ArchiveListSkeleton({
       <div aria-hidden="true" className={`mb-2 flex h-8 items-center ${look}`}>
         <span className={`${BONE} h-3.5 w-40`} />
       </div>
-      <div
-        className={`rounded-xl border border-gray-200 bg-white px-3 sm:px-4 dark:border-white/10 dark:bg-gray-900 ${look}`}
-      >
+      <div className={`ui-card px-3 sm:px-4 ${look}`}>
         <ArchiveRowsSkeleton phase={phase} carried />
       </div>
     </div>

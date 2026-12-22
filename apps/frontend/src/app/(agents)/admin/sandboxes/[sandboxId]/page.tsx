@@ -6,10 +6,12 @@ import { useMemo } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
+import { BackLink } from '@/components/ui/BackLink';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 import { AdminNavigation } from '../../AdminNavigation';
-import { ADMIN_PAGE } from '../../AdminPageHeader';
-import { BackLink, DETAIL_COLUMN, DetailHead, Notice, PAGE_STACK, Status } from '../../console';
+import { ADMIN_PAGE } from '../../adminPage';
+import { DETAIL_COLUMN, Notice, PAGE_STACK, Status, DetailLines } from '../../console';
 import { useServerNames } from '../../serverNames';
 import { AdminRequired, BUTTON } from '../../shared';
 import { isDeletionPending, observedAt } from '../sandboxActions';
@@ -85,17 +87,10 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <DetailHead
+        <PageHeader
+          size="admin"
           back={<BackLink href="/admin/sandboxes">All sandboxes</BackLink>}
-          name={sandbox ? (sandbox.title ?? sandbox.id) : 'Sandbox'}
-          states={
-            sandbox && (
-              <Status tone={sandbox.active_attempt_count > 0 ? 'active' : 'off'}>
-                {deletionComplete ? 'deleted' : sandbox.state.replaceAll('_', ' ')}
-              </Status>
-            )
-          }
-          id={sandbox?.id ?? sandboxId}
+          title={sandbox ? (sandbox.title ?? sandbox.id) : 'Sandbox'}
           actions={
             <>
               <Link
@@ -117,7 +112,18 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
               </button>
             </>
           }
-        />
+        >
+          <DetailLines
+            states={
+              sandbox && (
+                <Status tone={sandbox.active_attempt_count > 0 ? 'active' : 'off'}>
+                  {deletionComplete ? 'deleted' : sandbox.state.replaceAll('_', ' ')}
+                </Status>
+              )
+            }
+            id={sandbox?.id ?? sandboxId}
+          />
+        </PageHeader>
         <AdminNavigation current="sandboxes" />
 
         <div className="flex flex-col gap-3 empty:hidden">

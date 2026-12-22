@@ -16,7 +16,7 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 
 import { adminSettingsQuery, readAdminSettings, saveAdminSettings } from '../adminReads';
-import { AdvancedSettings, usePendingEditors } from '../SettingsSection';
+import { AdvancedSettings, usePendingEditors } from '../AdvancedSettings';
 import { accessDenied } from '../shared';
 import { ApplicationSettingGroup } from './ApplicationSettingGroup';
 import { NOTICE, NOTICE_MUTED } from './settingRows';

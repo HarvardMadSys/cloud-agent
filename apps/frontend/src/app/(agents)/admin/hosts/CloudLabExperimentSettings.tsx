@@ -6,8 +6,9 @@ import {
   type CloudLabPreferredNodesSnapshot,
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { Section } from '@/components/ui/Section';
 
-import { NodeTypesField, NumericField, RegisteredHostKeys, Section } from './autoscaling-ui';
+import { NodeTypesField, NumericField, RegisteredHostKeys } from './autoscaling-ui';
 import { Time } from '../shared';
 import { FINE_PRINT } from '../console';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
@@ -216,7 +217,7 @@ export default function CloudLabExperimentSettings({
   }
 
   return (
-    <Section title="CloudLab experiment">
+    <Section level={3} title="CloudLab experiment">
       <>
         <Field label="CloudLab project">
           <input

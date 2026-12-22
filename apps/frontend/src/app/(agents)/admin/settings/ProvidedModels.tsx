@@ -12,8 +12,9 @@ import {
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { say, type Message } from '@/lib/i18n/translate';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { FINE_PRINT, SECTION_HEADING } from '../console';
+import { FINE_PRINT } from '../console';
 import { ProvidedConnectionCard } from './ProvidedConnectionCard';
 import { ProvidedConnectionForm } from './ProvidedConnectionForm';
 import { isAccessDenied, providedProblem } from './providedModelsForm';

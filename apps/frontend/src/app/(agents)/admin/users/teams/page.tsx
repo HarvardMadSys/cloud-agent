@@ -20,10 +20,11 @@ import {
 } from '@/lib/api/adminTeams';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 import { AccountName } from '../../accountNames';
 import { AdminNavigation } from '../../AdminNavigation';
-import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
+import { ADMIN_PAGE } from '../../adminPage';
 import {
   DATA_ROW,
   DATA_TABLE,
@@ -31,7 +32,6 @@ import {
   DATA_TH,
   FILTER_ROW,
   NUMERIC,
-  PAGE_HEAD,
   PAGE_STACK,
   QUICK_VIEW,
   Status,
@@ -154,15 +154,12 @@ function AdminTeams() {
     // The list is drawn on the page, so the page is the surface a card used to be.
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto bg-surface">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <div className={PAGE_HEAD}>
-          <div className="min-w-0 flex-1 basis-80">
-            <AdminPageHeader
-              section="Users"
-              description="Every team on the platform, who is in it, and what changed."
-              details="Owners and admins manage their teams from Settings."
-            />
-          </div>
-        </div>
+        <PageHeader
+          size="admin"
+          title="Users"
+          description="Every team on the platform, who is in it, and what changed."
+          details="Owners and admins manage their teams from Settings."
+        />
         <AdminNavigation current="users" />
         <UsersTabs current="teams" />
 

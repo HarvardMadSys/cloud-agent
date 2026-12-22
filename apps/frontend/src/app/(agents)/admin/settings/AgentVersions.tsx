@@ -6,12 +6,12 @@ import type { RuntimeUpgradeItem, RuntimeVersions } from '@/lib/api/adminRuntime
 import { Select } from '@/components/ui/Select';
 import type { SelectItem } from '@/components/ui/selectModel';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { Section } from '@/components/ui/Section';
 
 import DinoProgress from './DinoProgress';
 import { ReviewChangesDialog, type ReviewOutcome } from './ReviewChangesDialog';
 import { useReview } from './ReviewedEditing';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, TABLE_SCROLL } from '../console';
-import { SettingsSection } from '../SettingsSection';
 import type { NamedHost } from '../hosts/HostSettings';
 
 const AGENT_NAMES: Record<string, string> = {
@@ -506,10 +506,11 @@ export default function AgentVersions({
   }
   return (
     <section aria-label="Agent versions">
-      <SettingsSection
+      <Section
+        level={3}
+        ruled={false}
         title="Default versions"
         description="Update an agent, or pick any release for new sandboxes."
-        className=""
       >
         {updateError && (
           <ErrorText role="alert" className="mt-4 break-words text-sm">
@@ -547,8 +548,10 @@ export default function AgentVersions({
               ))}
           </div>
         )}
-      </SettingsSection>
-      <SettingsSection
+      </Section>
+      <Section
+        level={3}
+        ruled={false}
         title="Installed versions"
         description="Review the versions installed on each server."
         className="mt-9"
@@ -599,7 +602,7 @@ export default function AgentVersions({
             </table>
           </div>
         )}
-      </SettingsSection>
+      </Section>
       {review.dialog(busy || updateBusy)}
     </section>
   );

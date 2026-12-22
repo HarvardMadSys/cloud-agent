@@ -23,12 +23,16 @@ import {
 } from '@/lib/api/adminTeams';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { Section } from '@/components/ui/Section';
+import { Fact, Facts } from '@/components/ui/Facts';
+import { BackLink } from '@/components/ui/BackLink';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 import { AccountName } from '../../../accountNames';
 import { AdminNavigation } from '../../../AdminNavigation';
 import { describeTeamEvent } from '../describe';
 import { cannotAct, OwnerNotice, OwnerStanding, StandingPill } from '../standing';
-import { ADMIN_PAGE } from '../../../AdminPageHeader';
+import { ADMIN_PAGE } from '../../../adminPage';
 import {
   DATA_ROW,
   DATA_TABLE,
@@ -36,15 +40,11 @@ import {
   DATA_TH,
   DETAIL_COLUMN,
   DETAIL_LINK,
-  Fact,
-  Facts,
   FINE_PRINT,
   PAGE_STACK,
-  Section,
   Status,
   TABLE_SCROLL,
-  BackLink,
-  DetailHead,
+  DetailLines,
 } from '../../../console';
 import { accessDenied, AdminRequired, LoadMore, Time } from '../../../shared';
 
@@ -238,20 +238,24 @@ export default function AdminTeamPage() {
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto bg-surface">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <DetailHead
+        <PageHeader
+          size="admin"
           back={<BackLink href="/admin/users/teams">Admin · Users · Teams</BackLink>}
-          name={team?.name ?? (missing ? 'Team not found' : 'Team')}
-          states={
-            team?.state === 'deleted' && (
-              <Status tone="off">
-                <span>
-                  Deleted <Time value={team.deleted_at} />
-                </span>
-              </Status>
-            )
-          }
-          id={teamId}
-        />
+          title={team?.name ?? (missing ? 'Team not found' : 'Team')}
+        >
+          <DetailLines
+            states={
+              team?.state === 'deleted' && (
+                <Status tone="off">
+                  <span>
+                    Deleted <Time value={team.deleted_at} />
+                  </span>
+                </Status>
+              )
+            }
+            id={teamId}
+          />
+        </PageHeader>
         <AdminNavigation current="users" />
         <OwnerNotice detail={detail} />
 
@@ -273,7 +277,7 @@ export default function AdminTeamPage() {
         {detail && team && (
           <div className={DETAIL_COLUMN}>
             <Section id="team-summary" title="Summary">
-              <Facts columns>
+              <Facts look="columns">
                 <Fact label="Owner">
                   <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <Person person={team.owner} withState={team.state !== 'active'} />

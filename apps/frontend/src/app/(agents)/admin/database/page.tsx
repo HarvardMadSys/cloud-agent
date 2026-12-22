@@ -1,9 +1,11 @@
 'use client';
 
 import { useCallback, useState } from 'react';
+
+import { PageHeader } from '@/components/ui/PageHeader';
 import { AdminNavigation } from '../AdminNavigation';
-import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
-import { HEAD_ACTIONS, PAGE_HEAD, PAGE_STACK } from '../console';
+import { ADMIN_PAGE } from '../adminPage';
+import { PAGE_STACK } from '../console';
 import { Below } from '../outlines';
 import { AdminRequired } from '../shared';
 import {
@@ -28,21 +30,22 @@ function DatabaseView({ onDenied }: { onDenied: () => void }) {
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
-        <div className={PAGE_HEAD}>
-          <AdminPageHeader
-            section="Database"
-            description="Inspect stored records and manage database administration tools."
-          />
-          {/* On a narrow screen the buttons have a row of their own: it is there before they are,
-              and they come together. */}
-          <Below
-            ready={!pgAdmin.loading && Boolean(backup.status || backup.error)}
-            className={`${HEAD_ACTIONS} min-h-8 [@media(pointer:coarse)]:min-h-11`}
-          >
-            <DatabaseBackupButton backup={backup} />
-            <PgAdminLink pgAdmin={pgAdmin} />
-          </Below>
-        </div>
+        <PageHeader
+          size="admin"
+          title="Database"
+          description="Inspect stored records and manage database administration tools."
+          actions={
+            // On a narrow screen the buttons have a row of their own: it is there before they are,
+            // and they come together.
+            <Below
+              ready={!pgAdmin.loading && Boolean(backup.status || backup.error)}
+              className="flex min-h-8 flex-wrap items-center gap-2 [@media(pointer:coarse)]:min-h-11"
+            >
+              <DatabaseBackupButton backup={backup} />
+              <PgAdminLink pgAdmin={pgAdmin} />
+            </Below>
+          }
+        />
         <AdminNavigation current="database" />
         <div className={`mt-6 ${PAGE_STACK}`}>
           <DatabaseBackupResult backup={backup} />

@@ -11,7 +11,8 @@ import { SettingsPage } from '@/components/features/settings/SettingsPage';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { useSkeleton } from '@/lib/useSkeleton';
-import { ADMIN_PAGE, AdminPageHeader } from './admin/AdminPageHeader';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { ADMIN_PAGE } from './admin/adminPage';
 
 /** What a settings page's header says, and the action beside it where it has one. */
 interface SettingsHead {
@@ -129,8 +130,9 @@ function AdminOutline({ path }: { path: string }) {
     >
       <div className="min-w-0 flex-1">
         <section className={ADMIN_PAGE}>
-          <AdminPageHeader
-            section={translated ? t('adminAccounts.section') : (section?.label ?? '')}
+          <PageHeader
+            size="admin"
+            title={translated ? t('adminAccounts.section') : (section?.label ?? '')}
             description=""
           />
           <Waiting name={`admin:${key}`}>

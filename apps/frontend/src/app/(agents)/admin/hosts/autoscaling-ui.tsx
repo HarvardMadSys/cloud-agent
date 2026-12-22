@@ -1,8 +1,6 @@
-import type { ReactNode } from 'react';
-
 import type { ComputeCatalog, ComputeConnection } from '@/lib/api/compute';
 
-import { Field, FORM_ROW, inputClass, PanelSection } from './compute-ui';
+import { Field, FORM_ROW, inputClass } from './compute-ui';
 
 /** Providers that can grow the auto-scaling pool, in the order offered. */
 export const AUTOSCALING_PROVIDERS = ['cloudlab', 'chameleon'] as const;
@@ -40,10 +38,6 @@ export function connectionOptions(connections: ComputeConnection[]) {
       disabled: connection.status !== 'verified',
     })),
   ];
-}
-
-export function Section({ title, children }: { title: string; children: ReactNode }) {
-  return <PanelSection title={title}>{children}</PanelSection>;
 }
 
 export function NumericField({

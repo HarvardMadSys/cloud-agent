@@ -17,18 +17,10 @@ import { Select } from '@/components/ui/Select';
 
 import type { AgentRunnerHost, HostSettingDefinition, HostSettingValues } from '@/lib/api/admin';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { SECTION_HEADING, Section } from '@/components/ui/Section';
 
-import {
-  DATA_ROW,
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
-  FINE_PRINT,
-  SECTION_HEADING,
-  TABLE_SCROLL,
-} from '../console';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, FINE_PRINT, TABLE_SCROLL } from '../console';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
-import { SettingsSection } from '../SettingsSection';
 
 import {
   amountIn,
@@ -265,7 +257,7 @@ const SETTINGS_LINK_CLASS =
 /** Points from the Servers page to the settings every server shares. */
 export function ServerDefaultsNote() {
   return (
-    <p className="mt-1 max-w-3xl text-sm leading-5 text-secondary">
+    <p className="mt-1 max-w-3xl text-[13px] leading-5 text-secondary max-sm:mt-3">
       Settings for every server:{' '}
       <Link href="/admin/settings?tab=sandbox" className={SETTINGS_LINK_CLASS}>
         sandbox defaults
@@ -313,7 +305,10 @@ export function ServerSettingsPanel({
       </p>
       <div className="mt-4 min-w-0" role="region" aria-label={`Sandbox settings table for ${name}`}>
         {organizeSettings(definitions).map((section) => (
-          <SettingsSection
+          <Section
+            level={3}
+            ruled={false}
+            className="mt-4"
             key={section.title}
             title={section.title}
             description={section.description}
@@ -392,7 +387,7 @@ export function ServerSettingsPanel({
                 </div>
               </div>
             ))}
-          </SettingsSection>
+          </Section>
         ))}
       </div>
     </section>

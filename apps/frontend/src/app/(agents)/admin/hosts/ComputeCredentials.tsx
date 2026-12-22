@@ -7,8 +7,9 @@ import {
   type ComputeConnection,
   type ComputeProvider,
 } from '@/lib/api/compute';
+import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { Notice, SECTION_HEADING } from '../console';
+import { Notice } from '../console';
 import {
   Field,
   initialFields,

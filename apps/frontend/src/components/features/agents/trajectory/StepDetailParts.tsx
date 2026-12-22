@@ -98,38 +98,6 @@ export function DetailSection({
   );
 }
 
-export function DetailRows({ children }: { children: ReactNode }) {
-  return <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1 text-[12px]">{children}</dl>;
-}
-
-export function DetailRow({
-  label,
-  children,
-  tone = 'default',
-  tip,
-}: {
-  label: string;
-  children: ReactNode;
-  tone?: 'default' | 'muted' | 'error';
-  /** What the value counts, on hover over its label. */
-  tip?: string;
-}) {
-  const value =
-    tone === 'error'
-      ? 'text-rose-600 dark:text-rose-400'
-      : tone === 'muted'
-        ? 'text-muted'
-        : 'text-gray-800 dark:text-gray-200';
-  return (
-    <>
-      <dt className="text-secondary" title={tip}>
-        {label}
-      </dt>
-      <dd className={`min-w-0 [overflow-wrap:anywhere] ${value}`}>{children}</dd>
-    </>
-  );
-}
-
 export function EmptyNote({ children }: { children: ReactNode }) {
   return <p className="text-[12px] text-secondary">{children}</p>;
 }
