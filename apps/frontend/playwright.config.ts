@@ -11,8 +11,8 @@ export default defineConfig({
   fullyParallel: false,
   workers: ports.length,
   // One retry in CI, for the host: Chromium aborts in-flight requests when a Docker network changes
-  // (`net::ERR_NETWORK_CHANGED`). The specs' `test` (e2e/network-change.ts) fails the retry at once
-  // unless the failed attempt saw that abort.
+  // (`net::ERR_NETWORK_CHANGED`). Unless the failed attempt saw that abort, the specs' `test`
+  // (e2e/network-change.ts) fails the retry too, which then only records a trace.
   retries: process.env.CI ? 1 : 0,
   forbidOnly: Boolean(process.env.CI),
   timeout: 30_000,
@@ -20,7 +20,9 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: browserTestBaseURL(ports[0]),
-    trace: 'retain-on-failure',
+    // Tracing every test took a quarter of the suite's time in CI, all of it thrown away when the
+    // test passed. A local run has no retry to trace.
+    trace: process.env.CI ? 'on-first-retry' : 'retain-on-failure',
     screenshot: 'only-on-failure',
     serviceWorkers: 'block',
     // Signed in; a spec of the signed-out pages takes the cookie away. Cookies are kept per host,

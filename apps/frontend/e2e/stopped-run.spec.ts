@@ -23,7 +23,8 @@ const EVENTS = [
 function scrollPositions(page: Page) {
   return page.evaluate(() => {
     const menu = document.querySelector('[role="listbox"]')?.parentElement;
-    return [...document.querySelectorAll<HTMLElement>('*')]
+    // Not the head's: the app takes each script out of it once it has loaded.
+    return [document.body, ...document.body.querySelectorAll<HTMLElement>('*')]
       .filter((element) => element !== menu)
       .map((element) => element.scrollTop)
       .concat(window.scrollY);

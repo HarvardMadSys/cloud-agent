@@ -1,5 +1,6 @@
 import { type Page, type Route } from '@playwright/test';
 import { box, noUnknownCalls } from './fixture';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 
 import { chatOnly, connectionList, connectionView, offers } from './modelConnectionFixtures';
@@ -378,8 +379,11 @@ for (const width of [1440, 390]) {
     const key = page.getByLabel('API key', { exact: true });
     await key.fill('browser-test-not-a-real-key');
     const models = page.getByLabel('Model IDs', { exact: true });
-    // From the key: the form may still be sliding into place.
-    const below = async () => Math.round((await box(models)).y - (await box(key)).y);
+    // The form slides into place, its rows not quite in step.
+    const below = async () => {
+      await settled(page.locator('body'));
+      return Math.round((await box(models)).y - (await box(key)).y);
+    };
     const before = await below();
     server.list[0] = {
       ...server.list[0],
