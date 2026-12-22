@@ -72,10 +72,9 @@ describe('a readable trajectory row', () => {
     expect(screen.getByText('src/a.py', { selector: 'code' })).toHaveClass('font-mono');
     expect(screen.getByText('b`c', { selector: 'code' })).toBeInTheDocument();
     expect(row('TaskCreate')).toHaveTextContent('Added to-do #1 · Fix slugify');
-    // A mark without its pair is a character of the text, but a preview cut
-    // inside a name is still that name.
+    // A mark without its pair is a character of the text, also where the preview was cut.
     expect(screen.getByText('One ` alone')).toBeInTheDocument();
-    expect(screen.getByText(/^long\/long.*…$/, { selector: 'code' })).toBeInTheDocument();
+    expect(screen.getByText(/^Check `long\/long.*…$/)).toBeInTheDocument();
     // A call's arguments are data and keep theirs.
     expect(row('Grep')).toHaveTextContent('{"pattern":"`raw`"}');
 
@@ -83,6 +82,14 @@ describe('a readable trajectory row', () => {
       target: { value: 'open src/a.py and' },
     });
     expect(screen.getByText('1 of 5')).toBeInTheDocument();
+  });
+
+  it('keeps an unpaired backtick of a cut preview, and the code after it', () => {
+    const text = `Fix \` then \`\`x\`\` and ${'more words '.repeat(20)}`;
+    render(<Harness events={[event({ id: 1, payload: { text, usage_id: 'm1' } })]} />);
+    const line = screen.getByText('x', { selector: 'code' }).closest('button')!;
+    expect(line).toHaveTextContent(/Fix ` then x and more words .*…$/);
+    expect(line.querySelectorAll('code')).toHaveLength(1);
   });
 
   it('keeps the recorded row for a task call it cannot honestly put in words', () => {

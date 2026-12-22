@@ -4,8 +4,11 @@
 
 import { Fragment } from 'react';
 
-/** A code span: its marks, and its text up to the same marks or to where a preview was cut. */
-const CODE_SPAN = /(?<!`)(`+)(?!`)([\s\S]+?)(?:(?<!`)\1(?!`)|(?<=…)$)/g;
+/**
+ * A code span: its marks, and its text up to the same marks. A mark without its pair, such as one
+ * whose pair a preview cut, stays as written.
+ */
+const CODE_SPAN = /(?<!`)(`+)(?!`)([\s\S]+?)(?<!`)\1(?!`)/g;
 
 /** The text as `InlineCode` shows it. */
 export function withoutCodeMarks(text: string): string {
