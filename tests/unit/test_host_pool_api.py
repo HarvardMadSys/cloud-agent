@@ -1199,13 +1199,11 @@ async def test_a_revoked_credential_stops_working(client):
     ).status_code == 401
 
 
-async def test_a_deployment_with_no_signing_secret_refuses_rather_than_500s(client, monkeypatch):
+async def test_a_deployment_with_no_signing_secret_refuses_for_now(client, monkeypatch):
     """The secret is what verifies the credential; without it nothing does.
 
-    Raising out of the dependency would turn a configuration problem into a
-    stack trace on every heartbeat, and a 500 reads as "the control plane is
-    broken" rather than "this credential does not authenticate here" — which
-    is what it is.
+    Neither a stack trace on every heartbeat nor a 401: the host would take
+    that as its removal, though its credential is good once the key is back.
     """
     async_client, store = client
     credential = await _enroll(async_client, store)
@@ -1215,7 +1213,7 @@ async def test_a_deployment_with_no_signing_secret_refuses_rather_than_500s(clie
         "/v1/agent/host/heartbeat", json={}, headers={"Authorization": f"Bearer {credential}"}
     )
 
-    assert response.status_code == 401
+    assert response.status_code == 503
 
 
 async def test_another_hosts_credential_does_not_authenticate_this_one(client):

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
+from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api.deps import bearer_token
 from cloud_agent.api.errors import typed_error
 from cloud_agent.logging_utils import get_logger
@@ -25,7 +26,7 @@ from cloud_agent.mcp.net_policy import policy_from_environment
 from cloud_agent.mcp.refresh import RefreshRefused, ensure_fresh
 from cloud_agent.mcp.registry import binding_from_row, resolve_connection
 from cloud_agent.mcp.resources import resource_uri
-from cloud_agent.tokens import InvalidAgentToken, parse_residency_mcp_token
+from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_mcp_token
 from cloud_agent_shared.shared_protocol import is_residency_mcp_credential
 
 if TYPE_CHECKING:
@@ -121,6 +122,14 @@ async def authorize_fence(
         residency = parse_residency_mcp_token(token)
     except InvalidAgentToken as exc:
         raise refused(401, "invalid_request_error", str(exc)) from exc
+    except SigningKeyMissing as exc:
+        # Not a 401, which an MCP client answers by trying to sign in.
+        raise typed_error(
+            503,
+            "server_error",
+            "Tools are unavailable at the moment. Try again shortly.",
+            **{"Retry-After": str(RETRY_AFTER_SECONDS)},
+        ) from exc
     store = require_relay_store(store)
     # Which turn it speaks for is decided now, on every call: the one the
     # residency is serving. Between turns, or once the residency rotated,

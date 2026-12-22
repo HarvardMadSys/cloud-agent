@@ -45,6 +45,8 @@ it('names an unconfigured deployment and where an administrator fixes it', async
   const notice = await screen.findByRole('status');
   expect(notice).toHaveTextContent('Not starting yet.');
   expect(notice).toHaveTextContent('Admin › Settings');
+  // One of two secrets may be the missing one, and an owner is told of neither.
+  expect(notice).not.toHaveTextContent(/credential|key/i);
 });
 
 it('says no server can run the turn', async () => {

@@ -21,12 +21,13 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar
 from unittest.mock import AsyncMock
 
+import asyncpg
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient, Response
 
 from cloud_agent import tokens
-from cloud_agent.api import _mcp_relay_callers, kept_logins, model_relay, worker
+from cloud_agent.api import _mcp_relay_callers, hosts, kept_logins, model_relay, worker
 from cloud_agent.api.deps import bearer_token, get_storage
 from cloud_agent.app import create_app
 from cloud_agent.attachments.models import AttachmentLeaseLost
@@ -160,6 +161,16 @@ def _error(kind: str, message: str) -> dict[str, Any]:
 _LEASE_LOST = _error(
     "lease_lost", "This attempt no longer holds the job lease; stop all work immediately."
 )
+_UNVERIFIABLE = _error(
+    "credentials_unverifiable",
+    "This deployment cannot verify worker credentials at the moment. Try again shortly.",
+)
+_REGISTRATION = {
+    "enroll_token": "one-time",
+    "name": _HOST,
+    "slots_total": 1,
+    "sandbox_manager_url": "http://sandbox-manager.test:8092",
+}
 _NO_DATABASE = _error("unavailable", "Agent jobs require a configured database.")
 
 
@@ -371,6 +382,32 @@ async def test_a_job_route_says_there_is_no_database_before_it_reads_the_credent
     assert (response.status_code, response.json()) == (503, _NO_DATABASE)
 
 
+@job_routes
+async def test_a_job_route_without_the_signing_key_asks_the_runner_to_try_again(
+    send, monkeypatch, caplog, method, path, body
+):
+    """A 503, which a runner retries while its lease holds; a 401 would end its turn.
+
+    The store is never reached, whether the token was signed here or made up,
+    and neither the log nor the answer has a traceback or the token.
+    """
+    minted = _worker_token()
+    monkeypatch.delenv("AGENT_CONTROL_TOKEN_SECRET")
+    for token in (minted, "ajt.e30.e30"):
+        response = await send(
+            method, _JOBS + path, f"Bearer {token}", store=_ClosedStore(), body=body
+        )
+
+        assert (response.status_code, response.json()) == (503, _UNVERIFIABLE)
+        assert response.headers["retry-after"] == "5"
+        assert not [record for record in caplog.records if record.exc_info]
+        assert token not in caplog.text
+
+    # What is no worker token at all is still told so.
+    response = await send(method, _JOBS + path, "Bearer nonsense", store=_ClosedStore(), body=body)
+    assert response.status_code == 401
+
+
 @pytest.mark.parametrize("path", [path for _, path, body in JOB_ROUTES if body is not None])
 @pytest.mark.parametrize("job_id", [None, _JOB, "job-other"])
 async def test_a_job_route_refuses_an_invalid_body_before_the_credential(send, path, job_id):
@@ -379,6 +416,27 @@ async def test_a_job_route_refuses_an_invalid_body_before_the_credential(send, p
     response = await send("POST", _JOBS + path, header, store=_ClosedStore(), body=[])
 
     assert response.status_code == 422
+
+
+async def test_a_running_turn_outlives_a_cleared_signing_key_but_not_a_replaced_one(
+    send, monkeypatch
+):
+    """What an administrator's change does to a token a runner already holds."""
+    token = f"Bearer {_worker_token()}"
+
+    async def heartbeat() -> int:
+        response = await send(
+            "POST", _JOBS + "heartbeat", token, store=_LostLease(), body={"lease_ttl_seconds": 90}
+        )
+        return response.status_code
+
+    assert await heartbeat() == 409  # Verified, and refused by the store's fence.
+    monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "")
+    assert await heartbeat() == 503
+    monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "machine-credential-test-secret")
+    assert await heartbeat() == 409
+    monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "another-signing-key")
+    assert await heartbeat() == 401
 
 
 async def test_an_invalid_attachment_id_is_refused_before_the_credential(send):
@@ -429,9 +487,28 @@ _HOST_REQUIRED = _error("unauthorized", "A valid enrolled host credential is req
 _HOST_REVOKED = _error("unauthorized", "This host credential is no longer valid.")
 
 
+async def _refused_for_now(send, method: str, path: str, good: str, caplog) -> None:
+    """Without the signing key a host credential, good or made up, gets a quiet 503.
+
+    A host takes a 401 as its removal and stops for good.
+    """
+    for token in (good, "aht.e30.e30"):
+        response = await send(method, path, f"Bearer {token}", store=_ClosedStore())
+        assert (response.status_code, response.json()) == (
+            503,
+            _error(
+                "credentials_unverifiable",
+                "This deployment cannot verify host credentials at the moment. Try again shortly.",
+            ),
+        )
+        assert response.headers["retry-after"] == "30"
+        assert token not in caplog.text
+    assert not [record for record in caplog.records if record.exc_info]
+
+
 @claiming_routes
 async def test_a_claiming_route_gives_one_answer_to_what_is_not_a_host_credential(
-    send, monkeypatch, method, path
+    send, monkeypatch, caplog, method, path
 ):
     """Before the body is validated: none of these requests has one."""
     good = tokens.mint_host_token(host=_HOST)
@@ -441,17 +518,27 @@ async def test_a_claiming_route_gives_one_answer_to_what_is_not_a_host_credentia
         response = await send(method, path, header, store=_ClosedStore())
         assert (response.status_code, response.json()) == (401, _HOST_REQUIRED), header
 
-    # Nor does it say that the database or the signing secret is missing.
+    # Nor does it say that the database is missing.
     response = await send(method, path, f"Bearer {good}", store=None)
     assert (response.status_code, response.json()) == (401, _HOST_REQUIRED)
+
+    # Without the signing key only what may be a host's own credential is told to retry.
     monkeypatch.delenv("AGENT_CONTROL_TOKEN_SECRET")
+    for header in (None, "Bearer nonsense", "Bearer aht.e30", "Bearer ajt.e30.e30"):
+        response = await send(method, path, header, store=_ClosedStore())
+        assert (response.status_code, response.json()) == (401, _HOST_REQUIRED), header
+    response = await send(method, path, f"Bearer {good}", store=None)
+    assert (response.status_code, response.json()) == (401, _HOST_REQUIRED)
+    await _refused_for_now(send, method, path, good, caplog)
+
+    monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "another-signing-key")
     response = await send(method, path, f"Bearer {good}", store=_ClosedStore())
     assert (response.status_code, response.json()) == (401, _HOST_REQUIRED)
 
 
 @beating_routes
 async def test_a_beating_route_says_what_is_wrong_with_the_credential(
-    send, monkeypatch, method, path
+    send, monkeypatch, caplog, method, path
 ):
     good = tokens.mint_host_token(host=_HOST)
     for header in NO_BEARER.values():
@@ -470,11 +557,98 @@ async def test_a_beating_route_says_what_is_wrong_with_the_credential(
     response = await send(method, path, None, store=None)
     assert response.status_code == 503
     monkeypatch.delenv("AGENT_CONTROL_TOKEN_SECRET")
+    for header in (None, "Bearer nonsense", "Bearer ajt.e30.e30"):
+        response = await send(method, path, header, store=_ClosedStore())
+        assert response.status_code == 401, header
+    await _refused_for_now(send, method, path, good, caplog)
+
+    monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "another-signing-key")
     response = await send(method, path, f"Bearer {good}", store=_ClosedStore())
     assert (response.status_code, response.json()) == (
         401,
-        _error("unauthorized", "Host credentials cannot be verified by this deployment."),
+        _error("unauthorized", "Invalid host credential: bad signature"),
     )
+
+
+async def test_registering_without_the_signing_key_keeps_the_enrollment_token(send, monkeypatch):
+    """No credential can be minted, so the one-time token must not be spent on trying."""
+    pool = SimpleNamespace(
+        consume_enroll_token=AsyncMock(return_value=True),
+        register_host=AsyncMock(return_value={"host": _HOST, "status": "enrolling"}),
+    )
+    store = SimpleNamespace(host_pool=pool)
+    monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "")
+    monkeypatch.setattr(hosts, "_probed_sandbox_manager_error", AsyncMock(return_value=None))
+
+    refused = await send("POST", "/v1/agent/host/register", None, store=store, body=_REGISTRATION)
+
+    assert refused.status_code == 503
+    assert refused.headers["retry-after"] == "5"
+    assert refused.json()["detail"]["error"]["type"] == "credentials_unverifiable"
+    pool.consume_enroll_token.assert_not_awaited()
+    pool.register_host.assert_not_awaited()
+
+    monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "machine-credential-test-secret")
+    accepted = await send("POST", "/v1/agent/host/register", None, store=store, body=_REGISTRATION)
+    assert accepted.status_code == 200, accepted.text
+    pool.consume_enroll_token.assert_awaited_once()
+
+
+async def test_a_key_cleared_while_the_enrollment_token_is_spent_costs_nothing(send, monkeypatch):
+    """The credential is already minted by then, so the host still gets it."""
+
+    async def spend(**_kwargs: Any) -> bool:
+        monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "")
+        return True
+
+    register = AsyncMock(return_value={"host": _HOST, "status": "enrolling"})
+    pool = SimpleNamespace(consume_enroll_token=spend, register_host=register)
+    monkeypatch.setattr(hosts, "_probed_sandbox_manager_error", AsyncMock(return_value=None))
+
+    response = await send(
+        "POST",
+        "/v1/agent/host/register",
+        None,
+        store=SimpleNamespace(host_pool=pool),
+        body=_REGISTRATION,
+    )
+
+    assert response.status_code == 200, response.text
+    credential = response.json()["credential"]
+    assert register.await_args.kwargs["credential_hash"] == hash_secret(credential)
+
+
+@pytest.mark.parametrize("failure", ["refused", "raises"])
+async def test_a_credential_minted_for_an_unusable_enrollment_token_is_dropped(
+    send, monkeypatch, caplog, failure
+):
+    minted: list[str] = []
+
+    def mint(*, host: str) -> str:
+        minted.append(tokens.mint_host_token(host=host))
+        return minted[-1]
+
+    monkeypatch.setattr(hosts, "mint_host_token", mint)
+    outcome = {"return_value": False}
+    if failure == "raises":
+        outcome = {"side_effect": asyncpg.CannotConnectNowError("starting up")}
+    register = AsyncMock()
+    pool = SimpleNamespace(consume_enroll_token=AsyncMock(**outcome), register_host=register)
+    caplog.set_level("DEBUG")
+
+    response = await send(
+        "POST",
+        "/v1/agent/host/register",
+        None,
+        store=SimpleNamespace(host_pool=pool),
+        body=_REGISTRATION,
+    )
+
+    assert response.status_code == (401 if failure == "refused" else 503)
+    (credential,) = minted
+    assert credential not in response.text
+    assert credential not in caplog.text
+    register.assert_not_awaited()
 
 
 @pytest.mark.parametrize(("method", "path"), [*CLAIMING_ROUTES, *BEATING_ROUTES])

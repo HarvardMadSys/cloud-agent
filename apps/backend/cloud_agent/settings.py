@@ -612,8 +612,8 @@ SETTINGS: tuple[Setting, ...] = (
         secret=True,
         minimum_bytes=MINIMUM_CREDENTIAL_BYTES,
         description=(
-            "A random key of at least 32 bytes. Replacing it invalidates host and worker "
-            "credentials, so hosts must enroll again."
+            "A random key of at least 32 bytes. Replacing it ends running turns, and hosts "
+            "must enroll again. While it is empty, no turn can start."
         ),
         guide="configuration.md#own-secrets",
     ),

@@ -1763,7 +1763,7 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "`queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `running`, and when the sandbox manager credential is empty `sandbox_manager_credential_missing` and `sandbox_manager_credential_in_environment`.",
+            "description": "`queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `running`, and when the sandbox manager credential is empty `sandbox_manager_credential_missing` and `sandbox_manager_credential_in_environment`; when the host and worker signing key is, `control_signing_key_missing` and `control_signing_key_in_environment`.",
             "title": "Queue",
             "type": "object"
           }
@@ -42320,7 +42320,7 @@
     },
     "/v1/agent/host/register": {
       "post": {
-        "description": "Spend a one-time enrollment token and receive a host credential.\n\nThe token is consumed before the credential is minted, and both happen\nbefore the response is written — so a machine that crashes mid-registration\nhas burnt its token and needs a new one. That is the right way round: the\nalternative leaves a token that looks unused but may have already produced\na credential.\n\nThe host starts at ``enrolling`` and claims nothing until it heartbeats.\nA machine that registers and never comes up therefore never receives work,\nwhich is the difference between a pool entry and a promise.\n\n``name`` is checked against the name the token was issued for, inside the\nsame statement that spends it. Registration upserts, so a name already held\nby a live host loses its credential and drops back to ``enrolling``; before\nthe binding, one typo here evicted a working machine from the pool. A\nmismatch does not consume the token, so a typo is retried rather than\nre-issued.",
+        "description": "Spend a one-time enrollment token and receive a host credential.\n\nThe token is consumed before the credential is stored, and both happen\nbefore the response is written — so a machine that crashes mid-registration\nhas burnt its token and needs a new one. That is the right way round: the\nalternative leaves a token that looks unused but may have already produced\na credential that works.\n\nThe host starts at ``enrolling`` and claims nothing until it heartbeats.\nA machine that registers and never comes up therefore never receives work,\nwhich is the difference between a pool entry and a promise.\n\n``name`` is checked against the name the token was issued for, inside the\nsame statement that spends it. Registration upserts, so a name already held\nby a live host loses its credential and drops back to ``enrolling``; before\nthe binding, one typo here evicted a working machine from the pool. A\nmismatch does not consume the token, so a typo is retried rather than\nre-issued.",
         "operationId": "register_host_v1_agent_host_register_post",
         "requestBody": {
           "content": {

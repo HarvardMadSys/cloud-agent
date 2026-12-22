@@ -383,6 +383,26 @@ def looks_like_agent_token(api_key: str | None) -> bool:
     return bool(api_key and api_key.startswith(AGENT_TOKEN_PREFIX))
 
 
+#: Seconds an enrolled host is told to wait while the signing key is empty. An
+#: operator has to act, so its claims, which honour this, come no more often
+#: than its heartbeats.
+HOST_KEY_RETRY_AFTER_SECONDS = 30
+
+
+def credentials_unverifiable(kind: str, *, retry_after: int = RETRY_AFTER_SECONDS) -> HTTPException:
+    """The 503 for a ``kind`` credential while the deployment has no signing key.
+
+    Nothing is authorized. It is a 503 because the fault is the deployment's:
+    the credential may be good, and works again once the same key is back.
+    """
+    return typed_error(
+        503,
+        "credentials_unverifiable",
+        f"This deployment cannot verify {kind} credentials at the moment. Try again shortly.",
+        **{"Retry-After": str(retry_after)},
+    )
+
+
 def bearer_token(authorization: str | None, *, any_case: bool = False) -> str | None:
     """Return the bearer credential in an ``Authorization`` header, if any.
 

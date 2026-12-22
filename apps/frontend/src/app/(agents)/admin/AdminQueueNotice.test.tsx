@@ -36,6 +36,25 @@ describe('admin queue outage notice', () => {
     );
   });
 
+  it.each([
+    [{ control_signing_key_missing: 1 }, 'the host and worker signing key is empty', false],
+    [
+      { control_signing_key_missing: 1, control_signing_key_in_environment: 1 },
+      'the host and worker signing key is empty',
+      true,
+    ],
+    [
+      { control_signing_key_missing: 1, sandbox_manager_credential_missing: 1 },
+      'the sandbox manager credential and the host and worker signing key are empty',
+      false,
+    ],
+  ])('names the empty signing key (%o)', (queue, text, inEnvironment) => {
+    const notice = queueNoticeText({ alarm: 'execution_unconfigured', queue, checked_at: AT });
+    expect(notice?.text).toContain(text);
+    expect(notice?.text.includes('AGENT_CONTROL_TOKEN_SECRET')).toBe(inEnvironment);
+    expect(notice?.href).toBe('/admin/settings');
+  });
+
   it('shows nothing while turns start or when the read fails', async () => {
     vi.mocked(getAdminQueueStatus).mockResolvedValueOnce({ alarm: '', queue: {}, checked_at: AT });
     render(<AdminQueueNotice />);

@@ -25,6 +25,7 @@ from cloud_agent.mcp.net_policy import protected_policy
 from cloud_agent.mcp.transports import TransportError, guard_target, pinned_transport
 from cloud_agent.sandbox_manager.sandbox_manager_routing import ENV_SANDBOX_MANAGER_TOKEN
 from cloud_agent.settings import number_setting, setting_env
+from cloud_agent.tokens import ENV_SIGNING_SECRET, signing_key_configured
 
 if TYPE_CHECKING:
     from cloud_agent.mcp.net_policy import NormalizedEndpoint
@@ -57,14 +58,30 @@ async def guard_webhook(url: str) -> NormalizedEndpoint:
 
 
 #: The deployment cannot hand any turn to a host: its sandbox manager
-#: credential is empty. Every claim is refused (503) until it is saved.
+#: credential or its host and worker signing key is empty. Every claim is
+#: refused (503) until it is saved.
 EXECUTION_UNCONFIGURED = "execution_unconfigured"
 
-#: What an operator is told to do about it, in the log line.
-_UNCONFIGURED_FIX = (
-    "no agent turn can start: the sandbox manager credential is empty; "
-    "save it in Admin > Settings (Sandbox manager credential)"
-)
+
+def _unconfigured_fix(configuration: dict[str, int]) -> str:
+    """What an operator is told to do about it, in the log line."""
+    steps = [
+        f"the {name} is empty; save it in Admin > Settings ({label})"
+        for count, name, label in (
+            (
+                "sandbox_manager_credential_missing",
+                "sandbox manager credential",
+                "Sandbox manager credential",
+            ),
+            (
+                "control_signing_key_missing",
+                "host and worker signing key",
+                "Host and worker signing key",
+            ),
+        )
+        if configuration.get(count)
+    ]
+    return f"no agent turn can start: {'; '.join(steps)}"
 
 
 def execution_configuration() -> dict[str, int]:
@@ -76,20 +93,30 @@ def execution_configuration() -> dict[str, int]:
     environment. That is how a staging deployment ran no turn for 57 hours
     with nothing but ``queue_not_starting`` to show for it (#1532), so the
     environment's value is reported too: it is the one to save.
+
+    The key that signs host and worker credentials is reported the same way.
+    Without it no host or running turn can be authenticated, and each request
+    is only refused, so this is where an operator learns why.
     """
-    if (setting_env(ENV_SANDBOX_MANAGER_TOKEN) or "").strip():
-        return {}
-    return {
-        "sandbox_manager_credential_missing": 1,
-        "sandbox_manager_credential_in_environment": int(
+    missing: dict[str, int] = {}
+    if not (setting_env(ENV_SANDBOX_MANAGER_TOKEN) or "").strip():
+        missing["sandbox_manager_credential_missing"] = 1
+        missing["sandbox_manager_credential_in_environment"] = int(
             bool((os.environ.get(ENV_SANDBOX_MANAGER_TOKEN) or "").strip())
-        ),
-    }
+        )
+    if not signing_key_configured():
+        missing["control_signing_key_missing"] = 1
+        missing["control_signing_key_in_environment"] = int(
+            bool(os.environ.get(ENV_SIGNING_SECRET))
+        )
+    return missing
 
 
 def queue_alarm(snapshot: dict[str, int]) -> str:
     """Separate missing execution capacity from normal occupied slots."""
-    if snapshot.get("sandbox_manager_credential_missing"):
+    if snapshot.get("sandbox_manager_credential_missing") or snapshot.get(
+        "control_signing_key_missing"
+    ):
         # Before the queue's own alarms: no host could take a turn anyway.
         return EXECUTION_UNCONFIGURED
     if snapshot["unavailable"]:
@@ -161,7 +188,7 @@ async def _look(store: HostPoolRepository | None) -> QueueStatus:
         alarm = queue_alarm({"queued": 0, "unavailable": 0, "running": 0, **snapshot})
     except Exception:
         logger.warning("queue_status_read_failed", exc_info=True)
-        # The credential needs no database: an empty one still stops every turn.
+        # The configuration needs no database: an empty secret still stops every turn.
         snapshot = dict(configuration)
         alarm = EXECUTION_UNCONFIGURED if configuration else "queue_health_unavailable"
     return QueueStatus(alarm=alarm, queue=snapshot, checked_at=datetime.now(UTC))
@@ -245,7 +272,7 @@ async def monitor_queue(
         notification = event or "queue_recovered"
         logger.log(
             logging.ERROR if event else logging.INFO,
-            f"{notification}: {_UNCONFIGURED_FIX}"
+            f"{notification}: {_unconfigured_fix(snapshot)}"
             if event == EXECUTION_UNCONFIGURED
             else notification,
             extra={"event": notification, "queue": snapshot},
@@ -270,6 +297,6 @@ def _report_unconfigured_execution() -> None:
     configuration = execution_configuration()
     if configuration:
         logger.error(
-            f"{EXECUTION_UNCONFIGURED}: {_UNCONFIGURED_FIX}",
+            f"{EXECUTION_UNCONFIGURED}: {_unconfigured_fix(configuration)}",
             extra={"event": EXECUTION_UNCONFIGURED, **configuration},
         )

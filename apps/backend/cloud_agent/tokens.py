@@ -87,11 +87,29 @@ class InvalidAgentToken(Exception):
 ENV_SIGNING_SECRET = "AGENT_CONTROL_TOKEN_SECRET"
 
 
+class SigningKeyMissing(ValueError):
+    """The signing secret is unset, so no credential can be minted or verified.
+
+    The deployment's fault, not the credential's: one presented now may be
+    good, so a parser raises this rather than :class:`InvalidAgentToken`, and
+    a caller that answers over HTTP refuses for now (503).
+    """
+
+
+def signing_key_configured() -> bool:
+    """Whether this deployment can mint and verify credentials at all."""
+    try:
+        _signing_key()
+    except SigningKeyMissing:
+        return False
+    return True
+
+
 def _signing_key() -> bytes:
     """Return the HMAC key derived from this service's own secret.
 
     Raises:
-        ValueError: If the secret is unset. Refusing to mint is the only safe
+        SigningKeyMissing: If the secret is unset. Refusing to mint is the only safe
             answer — a default would make every deployment share a signing
             root, which is worse than the coupling this replaced.
     """
@@ -99,7 +117,7 @@ def _signing_key() -> bytes:
 
     secret = (setting_env(ENV_SIGNING_SECRET) or "").encode()
     if not secret:
-        raise ValueError(f"{ENV_SIGNING_SECRET} must be set to mint agent worker tokens")
+        raise SigningKeyMissing(f"{ENV_SIGNING_SECRET} must be set to sign or verify credentials")
     return hashlib.sha256(_SIGNING_CONTEXT + secret).digest()
 
 
@@ -181,7 +199,8 @@ def parse_worker_token(token: str) -> dict[str, Any]:
 
     Returns ``{"job_id", "attempt_id", "lease_generation", "scope"}``. Raises
     :class:`InvalidAgentToken` on any structural or signature problem — the
-    caller maps that to 401.
+    caller maps that to 401 — and :class:`SigningKeyMissing`, a 503, when no
+    signature can be checked.
     """
     if not token:
         raise InvalidAgentToken("empty token")

@@ -18,6 +18,7 @@ from tests.support.storage import OneFake
 from cloud_agent.api import mcp_relay as agent_mcp_router
 from cloud_agent.api.deps import get_storage
 from cloud_agent.tokens import SCOPE_FULL, mint_residency_mcp_token, mint_worker_token
+from cloud_agent_shared.shared_protocol import RESIDENCY_MCP_CREDENTIAL_PREFIX
 
 pytestmark = pytest.mark.asyncio
 
@@ -196,3 +197,25 @@ async def test_a_gateway_inference_grant_is_not_accepted_here(client):
         _MCP, json=_rpc("tools/list"), headers={"Authorization": "Bearer agr.cGF5bG9hZA.c2ln"}
     )
     assert response.status_code in (401, 403)
+
+
+@pytest.mark.parametrize("made_up", [False, True])
+async def test_without_the_signing_key_a_tool_call_is_refused_for_now(
+    client, store, monkeypatch, caplog, made_up
+):
+    """A 503, not a 401: an MCP client answers a 401 by trying to sign in."""
+    forged = {"Authorization": f"Bearer {RESIDENCY_MCP_CREDENTIAL_PREFIX}e30.e30"}
+    headers = forged if made_up else _auth()
+    monkeypatch.delenv("AGENT_CONTROL_TOKEN_SECRET")
+
+    async def untouched(**_kwargs: Any) -> None:
+        pytest.fail("the store was asked about an unverified credential")
+
+    monkeypatch.setattr(store, "resolve_residency_attempt", untouched)
+    response = await client.post(_MCP, json=_rpc("tools/list"), headers=headers)
+
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "5"
+    assert response.json()["detail"]["error"]["type"] == "server_error"
+    assert not [record for record in caplog.records if record.exc_info]
+    assert headers["Authorization"].removeprefix("Bearer ") not in caplog.text

@@ -13,6 +13,7 @@ from tests.support.owners import SESSIONS, use_session_secret
 from cloud_agent.api import queue_status
 from cloud_agent.api.deps import get_owner_directory, get_storage, verify_admin_access
 from cloud_agent.deployment import operational_health as health
+from cloud_agent.tokens import ENV_SIGNING_SECRET
 
 OWNER_PATH = "/v1/agent/queue-status"
 ADMIN_PATH = "/admin/agent/queue-status"
@@ -22,6 +23,7 @@ ADMIN_PATH = "/admin/agent/queue-status"
 def app(monkeypatch):
     use_session_secret(monkeypatch)
     monkeypatch.setenv(health.ENV_SANDBOX_MANAGER_TOKEN, "configured")
+    monkeypatch.setenv(ENV_SIGNING_SECRET, "a-signing-key-only-this-test-uses")
     application = FastAPI()
     application.include_router(queue_status.router)
     gateway = AsyncMock()
@@ -74,6 +76,15 @@ async def test_an_empty_credential_stops_turns_even_without_the_queue(app, monke
     assert admin["queue"]["sandbox_manager_credential_missing"] == 1
 
 
+async def test_an_empty_signing_key_is_named_to_the_admin_only(app, monkeypatch):
+    monkeypatch.delenv(ENV_SIGNING_SECRET)
+    assert (await _get(app, OWNER_PATH)).json() == {"stalled": "execution_unconfigured"}
+    admin = (await _get(app, ADMIN_PATH)).json()
+    assert admin["alarm"] == "execution_unconfigured"
+    assert admin["queue"]["control_signing_key_missing"] == 1
+    assert "sandbox_manager_credential_missing" not in admin["queue"]
+
+
 async def test_a_failed_read_is_no_outage_to_the_owner_but_is_one_to_the_admin(app):
     app.state.host_pool.queue_health.side_effect = RuntimeError("database down")
     assert (await _get(app, OWNER_PATH)).json() == {"stalled": None}
@@ -99,6 +110,7 @@ async def test_readers_within_the_ttl_share_one_look(app):
 
 
 async def test_a_look_older_than_the_ttl_is_taken_again(monkeypatch):
+    monkeypatch.setenv(ENV_SIGNING_SECRET, "a-signing-key-only-this-test-uses")
     monkeypatch.setenv(health.ENV_SANDBOX_MANAGER_TOKEN, "configured")
     store = SimpleNamespace(
         queue_health=AsyncMock(
