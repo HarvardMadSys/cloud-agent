@@ -96,8 +96,15 @@ async function crawl(page: Page) {
   await session.send('Animation.setPlaybackRate', { playbackRate: 0.01 });
 }
 
-/** Clicks at once: a click of the mouse waits until its target has stopped moving. */
-const press = (locator: Locator) => locator.evaluate((node: HTMLElement) => node.click());
+/**
+ * Clicks at once, where a click of the mouse waits until its target has stopped
+ * moving, and lets the page draw the first frame of what that starts.
+ */
+const press = (locator: Locator) =>
+  locator.evaluate(async (node: HTMLElement) => {
+    node.click();
+    for (let frame = 0; frame < 2; frame += 1) await new Promise(requestAnimationFrame);
+  });
 
 /** Puts what is moving `ms` into its animation, or at its end. */
 async function moveOn(page: Page, ms: number | 'end') {
@@ -148,6 +155,11 @@ test.describe('the step list', () => {
     expect(Math.abs((await y(step)) - folded)).toBeLessThan(3);
     await expect(ghosts(page).first()).toBeAttached();
     await expect(page.getByTestId('trajectory-overview-strip')).toHaveCount(0);
+    // The header's ground ends above the first row, which it would hide otherwise.
+    const ground = await page.locator('[data-header-ground]').boundingBox();
+    expect(ground!.y + ground!.height).toBeLessThanOrEqual(
+      (await y(page.locator('[data-turn-job]').first())) + 1,
+    );
 
     await moveOn(page, 80);
     const half = await y(step);

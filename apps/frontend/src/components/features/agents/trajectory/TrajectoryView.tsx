@@ -284,7 +284,7 @@ export function TrajectoryView({
     >
       <div
         ref={toolbarRef}
-        className="sticky top-0 z-10 space-y-1.5 bg-white pb-1.5 dark:bg-gray-900"
+        className="sticky top-0 z-10 space-y-1.5 pb-1.5"
         data-trajectory-header=""
         data-testid="trajectory-overview-toolbar"
       >
@@ -337,6 +337,11 @@ export function TrajectoryView({
           onSubagentFilterChange={onSubagentFilterChange}
           onDownload={download}
           onShowKeys={() => setKeysOpen(true)}
+        />
+        {/* Its own element, to follow the toolbar when the overview opens (`glideGround`). */}
+        <div
+          data-header-ground=""
+          className="absolute inset-0 -z-10 !m-0 origin-top bg-white dark:bg-gray-900"
         />
       </div>
       <TrajectoryKeysDialog

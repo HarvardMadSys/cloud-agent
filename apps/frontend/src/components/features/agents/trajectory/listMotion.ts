@@ -136,9 +136,16 @@ interface Slide {
   by: number;
 }
 
+/**
+ * A row that also changed its height slides by the edge that moved less: a card
+ * folded with a button at its end keeps that end, and the button, in place.
+ */
 function slideOf(was: Row, now: Row): Slide {
-  const top = now.top - ownShift(now.element);
-  return { element: now.element, to: { ...boxOf(now), top }, by: was.top - top };
+  const shift = ownShift(now.element);
+  const top = now.top - shift;
+  const [above, below] = [was.top - top, was.bottom - (now.bottom - shift)];
+  const by = Math.abs(below) < Math.abs(above) ? below : above;
+  return { element: now.element, to: { ...boxOf(now), top }, by };
 }
 
 /**

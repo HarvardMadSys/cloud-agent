@@ -4,7 +4,14 @@ import { render } from '@testing-library/react';
 import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UI_DURATION_FAST_MS } from '@/lib/motion';
-import { clipWhileMoving, fadeInPlace, glideAround, GlideOnChange, glideShift } from './glide';
+import {
+  clipWhileMoving,
+  fadeInPlace,
+  glideAround,
+  glideGround,
+  GlideOnChange,
+  glideShift,
+} from './glide';
 
 /** Where each element is drawn, by its id: jsdom lays nothing out. */
 const tops = new Map<string, number>();
@@ -175,6 +182,24 @@ describe('clipWhileMoving', () => {
     layOut();
     clipWhileMoving(root, [at(10, 40)]);
     expect(root.dataset.gliding).toBe('');
+  });
+});
+
+describe('glideGround', () => {
+  it('stretches the ground from the height it was drawn at to its new one', () => {
+    page();
+    const ground = document.getElementById('before')!;
+    const height = vi.spyOn(ground, 'offsetHeight', 'get').mockReturnValue(50);
+    glideGround(ground);
+    // Pressed twice before a frame, it is stretched once.
+    glideGround(ground);
+    layOut();
+    expect(animated).toEqual([{ id: 'before', from: 'scaleY(0.4)' }]);
+
+    height.mockReturnValue(20);
+    glideGround(ground);
+    layOut();
+    expect(animated).toHaveLength(1);
   });
 });
 

@@ -82,11 +82,17 @@ function settle(element: Element, animation: Animation) {
 
 /** Slides `element` to its place from `from` px below it (negative: above). */
 export function slideFrom(element: HTMLElement, from: number, delay = 0) {
+  glide(element, [`translateY(${from}px)`, 'translateY(0)'], delay);
+}
+
+function glide(element: HTMLElement, [from, to]: [string, string], delay = 0) {
   running.get(element)?.cancel();
-  const animation = element.animate(
-    [{ transform: `translateY(${from}px)` }, { transform: 'translateY(0)' }],
-    { duration: UI_DURATION_SMOOTH_MS, easing: UI_SPRING_SMOOTH, delay, fill: 'backwards' },
-  );
+  const animation = element.animate([{ transform: from }, { transform: to }], {
+    duration: UI_DURATION_SMOOTH_MS,
+    easing: UI_SPRING_SMOOTH,
+    delay,
+    fill: 'backwards',
+  });
   if (running.size === 0) {
     window.addEventListener('wheel', finishGlides, { capture: true, passive: true });
     window.addEventListener('touchmove', finishGlides, { capture: true, passive: true });
@@ -424,6 +430,25 @@ export function glideAround(element: HTMLElement | null, options: GlideOptions =
     if (page instanceof HTMLElement) clipWhileMoving(page, slides);
     // Beside the element, which may itself be hidden now.
     if (left.length) fadeAway(left, element.parentElement ?? root, view);
+  });
+}
+
+/**
+ * Call just before a change of height, as `glideAround`: `ground`, a plain
+ * colour behind what is about to slide, keeps its lower edge with it. Else a
+ * header that opens would hide at once what has still to move out of its way.
+ */
+export function glideGround(ground: HTMLElement | null | undefined): void {
+  if (!ground || typeof ResizeObserver === 'undefined' || waiting.has(ground)) return;
+  if (!motionAllowed(ground) || document.visibilityState === 'hidden') return;
+  const { height } = ground.getBoundingClientRect();
+  waiting.set(ground, performance.now());
+  afterLayout(ground, () => {
+    waiting.delete(ground);
+    const to = ground.offsetHeight;
+    if (to > 0 && Math.abs(height - to) >= 1) {
+      glide(ground, [`scaleY(${height / to})`, 'scaleY(1)']);
+    }
   });
 }
 

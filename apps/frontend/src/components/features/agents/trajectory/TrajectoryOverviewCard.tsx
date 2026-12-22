@@ -7,7 +7,7 @@ import { useEffect, useId, useLayoutEffect, useRef, type ComponentProps, type Re
 
 import { useT } from '@/components/providers';
 import type { AgentJobApi } from '@/lib/api/agents';
-import { fadeInPlace, glideAround } from '@/lib/glide';
+import { fadeInPlace, glideAround, glideGround } from '@/lib/glide';
 import { ExecutionOverview } from './ExecutionOverview';
 import { OverviewChevron, OverviewStrip } from './OverviewStrip';
 import { useOverviewExpanded } from './overviewPreference';
@@ -35,10 +35,12 @@ export function TrajectoryOverviewCard({
   const toggle = (next: boolean): void => {
     toggled.current = true;
     // The steps move row by row (`listMotion`): there can be thousands of them.
+    const header = shell.current?.closest('[data-trajectory-header]');
     glideAround(shell.current, {
       closing: [shell.current?.firstElementChild],
-      within: shell.current?.closest('[data-trajectory-header]'),
+      within: header,
     });
+    glideGround(header?.querySelector<HTMLElement>('[data-header-ground]'));
     onFold();
     setExpanded(next);
   };

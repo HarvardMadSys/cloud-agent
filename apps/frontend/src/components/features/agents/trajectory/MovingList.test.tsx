@@ -10,16 +10,24 @@ import { MovingList } from './MovingList';
 const ROW = 30;
 const VIEW = 300;
 
+/** A row's top and height, where a test sets them. */
+const places = new Map<string, [number, number]>();
+
+const own = (element: Element) =>
+  element.matches('[data-step-key]')
+    ? (element as HTMLElement)
+    : element.querySelector<HTMLElement>('[data-step-key]');
+
 /** jsdom lays nothing out: rows stand one under another, in the order they are in. */
 function rect(element: Element): DOMRect {
   const box = (top: number, height: number) =>
     ({ top, height, bottom: top + height, left: 0, right: 100, width: 100 }) as DOMRect;
   if (element.id === 'page') return box(0, VIEW);
+  const row = own(element);
+  const place = places.get(row?.dataset.stepKey ?? '');
+  if (place) return box(...place);
   const rows = [...document.querySelectorAll('#page [data-step-key]')];
-  const own = element.matches('[data-step-key]')
-    ? element
-    : element.querySelector('[data-step-key]');
-  const at = own ? rows.indexOf(own) : -1;
+  const at = row ? rows.indexOf(row) : -1;
   return at < 0 ? box(0, 0) : box(at * ROW, ROW);
 }
 
@@ -49,6 +57,7 @@ const proto = HTMLElement.prototype;
 const original = { animate: proto.animate, getAnimations: proto.getAnimations };
 
 beforeEach(() => {
+  places.clear();
   played = [];
   laidOut = [];
   reduced = false;
@@ -149,6 +158,16 @@ describe('MovingList', () => {
     draw(['a', 'a1', 'b']);
     layOut();
     expect(slides()).toHaveLength(1);
+  });
+
+  it('keeps in place the end of a card that is folded from there', () => {
+    places.set('card', [-800, 1000]);
+    const { list, draw } = page(['card']);
+    list.current?.expectFold();
+    places.set('card', [100, 100]);
+    draw(['card']);
+    layOut();
+    expect(slides()).toEqual([]);
   });
 
   it('draws nothing for a change the reader did not make', () => {
