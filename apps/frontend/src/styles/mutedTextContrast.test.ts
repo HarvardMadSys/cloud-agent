@@ -634,15 +634,17 @@ describe('muted text contrast', () => {
 
   it("sets each theme's secondary ink the same step from its foreground", () => {
     // How far the secondary ink is from the foreground towards the muted ink,
-    // in contrast on the surface, on a log scale: 0.44 in the light theme.
+    // in contrast on the surface, on a log scale: 0.436 in the light theme,
+    // where the ink is zinc-700. The dark theme's gray, #CCCCD2, is within
+    // 0.01 of it: a step of one in the gray's channels moves it by 0.012.
     const step = (theme: Theme) => {
       const [foreground, secondary, muted] = ['foreground', 'ink-secondary', 'muted'].map((name) =>
         contrast(themeColor(theme, name), SURFACE[theme]),
       );
       return Math.log(foreground / secondary) / Math.log(foreground / muted);
     };
-    expect(step('light')).toBeCloseTo(0.44, 1);
-    expect(step('dark')).toBeCloseTo(step('light'), 1);
+    expect(step('light')).toBeCloseTo(0.436, 3);
+    expect(Math.abs(step('dark') - step('light'))).toBeLessThan(0.01);
   });
 
   it('sets the muted ink at full strength, since any opacity takes it under AA', () => {
