@@ -365,6 +365,7 @@ async def _prepared_operation(
     user_id: str,
     idempotency_key: str | None,
     side_chat: bool,
+    rewind: bool,
 ) -> dict[str, Any]:
     """The store's operation for this Fork, or its refusal in the owner's words."""
     operation = await job_store.session_fork.prepare_session_fork(
@@ -372,6 +373,7 @@ async def _prepared_operation(
         user_id=user_id,
         idempotency_key=idempotency_key or f"generated:{secrets.token_urlsafe(24)}",
         side_chat=side_chat,
+        rewind=rewind,
     )
     if operation is None:
         raise Refused("not_found", "not_found", f"No such agent job: {job_id}")
@@ -396,10 +398,12 @@ async def fork_settled_turn(
     user_id: str,
     idempotency_key: str | None,
     side_chat: bool,
+    rewind: bool = False,
 ) -> dict[str, Any]:
     """Fork the owner's settled turn ``job`` (``job_id``) into the same shared workspace.
 
-    A retry with the same idempotency key returns the same child.
+    A retry with the same idempotency key returns the same child. ``rewind`` titles the child as
+    an Edit & rewind rather than a Fork.
 
     Raises:
         Refused: an ineligible anchor, a store refusal, a failed operation,
@@ -415,6 +419,7 @@ async def fork_settled_turn(
         user_id=user_id,
         idempotency_key=idempotency_key,
         side_chat=side_chat,
+        rewind=rewind,
     )
     operation_id = str(operation["id"])
     if operation["state"] == "preparing":

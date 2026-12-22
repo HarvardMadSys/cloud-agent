@@ -24,6 +24,9 @@ class AgentForkRequest(BaseModel):
 
     #: The owner's lists leave a side chat out; archiving or deleting its source does the same to it.
     side_chat: bool = False
+    #: An Edit & rewind: the copy is titled "(rewind to run N)", not
+    #: "(fork of run N)", so the two do not look alike in the task list.
+    rewind: bool = False
 
 
 class AgentSessionResponse(BaseModel):

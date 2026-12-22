@@ -259,7 +259,9 @@ describe('Edit & rewind', () => {
     expect(forkAgentJob).not.toHaveBeenCalled();
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Fork and edit' }));
 
-    await waitFor(() => expect(forkAgentJob).toHaveBeenCalledWith('ajob_success'));
+    await waitFor(() =>
+      expect(forkAgentJob).toHaveBeenCalledWith('ajob_success', { rewind: true }),
+    );
     expect(
       JSON.parse(localStorage.getItem(composerDraftStorageKey('alice', 'thread-rewind'))!).value,
     ).toBe(prompt);
@@ -287,7 +289,7 @@ describe('Edit & rewind', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit & rewind' }));
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Fork and edit' }));
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/ajob_rewind'));
-    expect(forkAgentJob).toHaveBeenCalledWith('ajob_0');
+    expect(forkAgentJob).toHaveBeenCalledWith('ajob_0', { rewind: true });
 
     cleanup();
     render(

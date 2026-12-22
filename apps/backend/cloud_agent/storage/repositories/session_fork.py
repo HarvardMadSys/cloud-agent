@@ -43,6 +43,21 @@ if TYPE_CHECKING:
 
     import asyncpg
 
+#: The longest title a conversation keeps.
+_TITLE_LIMIT = 160
+
+
+def fork_title(title: str, *, turn_no: int, rewind: bool) -> str:
+    """The title of a copy of ``title`` made from run ``turn_no``.
+
+    It names the run and whether the copy is a Fork or an Edit & rewind, so two copies of one
+    conversation do not share a title. The source title is cut, not the suffix, to stay within the
+    limit.
+    """
+    suffix = f" (rewind to run {turn_no})" if rewind else f" (fork of run {turn_no})"
+    return title[: _TITLE_LIMIT - len(suffix)] + suffix
+
+
 #: A batch of the turns a Fork copies, in one statement: the turns' activity trigger rewrites the new
 #: conversation's row once per statement. The copies keep their order, a microsecond apart from when
 #: the first batch is made; that batch returns the time, and later ones are given it as ``$4``.
@@ -191,6 +206,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
         user_id: str,
         idempotency_key: str,
         side_chat: bool = False,
+        rewind: bool = False,
     ) -> dict[str, Any] | None:
         if not idempotency_key or len(idempotency_key) > 256 or "\x00" in idempotency_key:
             raise ValueError("session fork idempotency key is invalid")
@@ -365,7 +381,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 target_thread_id,
                 user_id,
                 source_thread["repo"],
-                f"{source_thread['title']} (fork)"[:160],
+                fork_title(source_thread["title"], turn_no=source["turn_no"], rewind=rewind),
                 source_thread["setup_script"],
                 source_thread["execution_profile"],
                 source_thread["goal_objective"],

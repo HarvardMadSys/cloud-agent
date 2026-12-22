@@ -1061,6 +1061,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         user_id: str,
         idempotency_key: str,
         side_chat: bool = False,
+        rewind: bool = False,
     ) -> dict[str, Any] | None:
         """Model the new same-container native-fork saga for route tests."""
         source = self.jobs.get(source_job_id)
