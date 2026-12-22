@@ -54,6 +54,7 @@ import {
 import type { usePendingMessages } from '../composer/usePendingMessages';
 import { ComposerOptionsButton, ComposerOptionsPanel, useComposerOptions } from './ComposerOptions';
 import { ComposerStatusLine, type ComposerTodosControl } from './ComposerStatusLine';
+import { ComposerMorph } from './ComposerMorph';
 import { composerBox, restingView, useComposerRest } from './composerRest';
 import { FollowUpContextBar } from './FollowUpContextBar';
 import { SkillSelectionLoading } from '../skills/SkillSelectionFrame';
@@ -293,6 +294,7 @@ export function JobComposer({
           onFocus={rest.onFocus}
           onBlur={rest.onBlur}
         >
+          <ComposerMorph resting={rest.resting} frame={composerFrame} />
           <ComposerFrame.Provider value={composerFrame}>
             {job.goal ? (
               <GoalBar

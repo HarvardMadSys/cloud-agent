@@ -3,6 +3,9 @@
 import { useT } from '@/components/providers';
 import type { ResizablePane } from './useResizablePane';
 
+/** The seam's width in the row, as its `w-[5px]` below. */
+export const PANE_SEAM_PX = 5;
+
 /**
  * The draggable seam between two panes: a 5px hit area with a 1px line in it, focusable so the
  * width is reachable by keyboard.

@@ -8,6 +8,7 @@ import { JobDetailProviders } from './job-detail/JobDetailProviders';
 import { JobDetailSidePanels } from './job-detail/JobDetailSidePanels';
 import { JobSubagentPane, useSubagentPane } from './job-detail/JobSubagentPane';
 import { JobTranscript } from './job-detail/JobTranscript';
+import { PaneMotion } from './job-detail/PaneMotion';
 import { useJobConversation } from './job-detail/useJobConversation';
 import { useJobDetailPanels } from './job-detail/useJobDetailPanels';
 import { useJobRunActions } from './job-detail/useJobRunActions';
@@ -247,17 +248,25 @@ export function JobDetail({
 
       {/* `clip`, not `hidden`: visually hidden transcript text overflows this row, and a scroll
           into view would move the chat column up. The conversation is the first track and each
-          open pane adds its own; one shown as a sheet or in full screen is fixed and takes
-          none. */}
+          open pane adds its own; one shown as a sheet is fixed and takes none, and one in
+          full screen leaves its place empty. */}
       <div
         ref={layoutContainerRef}
         className="grid min-h-0 flex-1 grid-flow-col grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-clip"
       >
+        <PaneMotion
+          panels={panels}
+          showingSubagent={showingSubagent}
+          activityVisible={activityVisible}
+          subagentsVisible={subagentPane.visible}
+          loading={eventsLoading}
+        />
         {/* The rail's positioning layer: a sibling of the scroller, so it never adds to its
             scrollHeight. */}
         <div className="relative flex min-h-0 min-w-0">
           <div
             ref={scroll.containerRef}
+            data-conversation=""
             role="region"
             aria-label={t('conversationPage.progress')}
             // In the tab order, so a keyboard can scroll the transcript.
