@@ -120,7 +120,9 @@ def _run(monkeypatch, job: ClaimedJob) -> Mock:
     supervisor.sync_ssh_access.return_value = {"newest": True, "revision": 5}
     monkeypatch.setattr(shared_live_attempt, "sandbox_manager_from_env", lambda: supervisor)
     monkeypatch.setattr(
-        shared_live_attempt, "_stream_shared_agent_turn", lambda **_kwargs: (0, "", [], None, None)
+        shared_live_attempt,
+        "_stream_shared_agent_turn",
+        lambda **_kwargs: shared_live_attempt._TurnOutcome(0, "", [], None, None),
     )
     shared_live_attempt._run_shared_live_attempt(
         runtime=get_runtime("claude-code"),

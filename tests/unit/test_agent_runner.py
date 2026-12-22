@@ -16,6 +16,7 @@ import pytest
 from pydantic import ValidationError
 from tests.support.owners import connection_access, residency_connection
 from tests.support.process_state import flush_profiling_sink, forget_profiling
+from tests.support.turn_outcomes import completed_turn
 
 from cloud_agent.schemas import WorkerSandboxAbandonRequest
 from cloud_agent_host import control_plane_client, sandbox_manager_client, session_lifecycle
@@ -386,7 +387,7 @@ def _run_shared_boundary_case(
     monkeypatch.setattr(
         shared_live_attempt,
         "_stream_shared_agent_turn",
-        lambda **_kwargs: (code, "API error", [], frame, None),
+        lambda **_kwargs: turn_stream._TurnOutcome(code, "API error", [], frame, None),
     )
     finish = Mock()
     if configure is not None:
@@ -954,7 +955,7 @@ def test_lost_lifecycle_ack_recovers_without_repeating_the_agent_turn(monkeypatc
     from cloud_agent_host.turn import shared_live_attempt
 
     monkeypatch.setattr(time, "sleep", lambda _seconds: None)
-    stream = Mock(return_value=(0, "", [], {"kind": "result", "status": "completed"}, None))
+    stream = Mock(return_value=completed_turn())
 
     def configure(control, supervisor, finish):
         monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
@@ -1135,12 +1136,12 @@ def test_a_failed_turn_is_explained_by_what_it_reported(monkeypatch, settled, ru
     """The CLI's own reason beats the end of its output, settled or not."""
     frame = {"kind": "result", "status": "failed", "native_turn_settled": settled}
     reported = "agent reported an error: API Error: Stream idle timeout - no chunks received"
+    tail = '"uuid":"tail-of-a-json-result"}\n'
+    outcome = turn_stream._TurnOutcome(1, tail, [], frame, reported)
 
     def configure(_control, _supervisor, _finish):
         monkeypatch.setattr(
-            shared_live_attempt,
-            "_stream_shared_agent_turn",
-            lambda **_kwargs: (1, '"uuid":"tail-of-a-json-result"}\n', [], frame, reported),
+            shared_live_attempt, "_stream_shared_agent_turn", lambda **_kwargs: outcome
         )
 
     result, _control, _supervisor, finish = _run_shared_boundary_case(
@@ -1600,7 +1601,7 @@ def test_startup_measurement_records_every_runner_stage(monkeypatch, caplog, tmp
         # real helper owns: the prompt handoff is what closes the measurement.
         def stream(**kwargs):
             operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return 0, "", [], {"kind": "result", "status": "completed", "exit_code": 0}, None
+            return completed_turn()
 
         monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
 
@@ -1684,7 +1685,7 @@ def test_startup_path_comes_from_the_actions_the_supervisor_reported(
     def configure(_control, _supervisor, _finish):
         def stream(**kwargs):
             operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return 0, "", [], {"kind": "result", "status": "completed", "exit_code": 0}, None
+            return completed_turn()
 
         monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
 
@@ -1722,7 +1723,7 @@ def test_sandbox_manager_sub_stages_hang_off_the_stage_they_happened_in(monkeypa
     def configure(_control, _supervisor, _finish):
         def stream(**kwargs):
             operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return 0, "", [], {"kind": "result", "status": "completed", "exit_code": 0}, None
+            return completed_turn()
 
         monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
 
@@ -1791,7 +1792,7 @@ def test_a_sandbox_manager_that_is_not_profiling_leaves_the_record_partial(monke
     def configure(_control, _supervisor, _finish):
         def stream(**kwargs):
             operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return 0, "", [], {"kind": "result", "status": "completed", "exit_code": 0}, None
+            return completed_turn()
 
         monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
 
@@ -1907,10 +1908,9 @@ def test_the_runner_offers_the_sandbox_manager_nothing_when_it_is_not_profiling(
     forget_profiling()
 
     def configure(_control, _supervisor, _finish):
-        def stream(**_kwargs):
-            return 0, "", [], {"kind": "result", "status": "completed", "exit_code": 0}, None
-
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
+        monkeypatch.setattr(
+            shared_live_attempt, "_stream_shared_agent_turn", lambda **_kwargs: completed_turn()
+        )
 
     _result, _control, supervisor, _finish = _run_shared_boundary_case(
         monkeypatch,
@@ -1935,7 +1935,7 @@ def test_a_truncated_sandbox_manager_fragment_makes_the_record_partial(monkeypat
     def configure(_control, _supervisor, _finish):
         def stream(**kwargs):
             operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return 0, "", [], {"kind": "result", "status": "completed", "exit_code": 0}, None
+            return completed_turn()
 
         monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
 
@@ -1976,7 +1976,7 @@ def test_a_reuse_that_does_no_timed_work_is_a_complete_fragment(monkeypatch, tmp
     def configure(_control, _supervisor, _finish):
         def stream(**kwargs):
             operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return 0, "", [], {"kind": "result", "status": "completed", "exit_code": 0}, None
+            return completed_turn()
 
         monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
 
@@ -2019,7 +2019,7 @@ def test_a_retried_call_is_a_second_fragment_that_must_also_answer(monkeypatch, 
     def configure(control, supervisor, _finish):
         def stream(**kwargs):
             operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return 0, "", [], {"kind": "result", "status": "completed", "exit_code": 0}, None
+            return completed_turn()
 
         monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
         # The retry rotates the residency grant before reopening the process.
@@ -2090,7 +2090,7 @@ def test_a_sandbox_manager_cut_short_by_its_own_deadline_keeps_the_record_incomp
     def configure(_control, _supervisor, _finish):
         def stream(**kwargs):
             operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return 0, "", [], {"kind": "result", "status": "completed", "exit_code": 0}, None
+            return completed_turn()
 
         monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
 
