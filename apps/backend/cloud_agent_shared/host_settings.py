@@ -56,6 +56,8 @@ class HostSetting:
 #: number of member UIDs a sandbox reserves.
 MIN_RESIDENT_SLOTS = 2
 MAX_RESIDENT_SLOTS = 128
+#: The largest writable-layer quota a sandbox may have, in MiB (16 TiB).
+MAX_SANDBOX_DISK_MIB = 16777216
 
 #: In the order the admin pages list them.
 HOST_SETTINGS: tuple[HostSetting, ...] = (
@@ -98,7 +100,7 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         unit="MiB",
         default=0,
         minimum=0,
-        maximum=16777216,
+        maximum=MAX_SANDBOX_DISK_MIB,
         scope="runner",
     ),
     HostSetting(

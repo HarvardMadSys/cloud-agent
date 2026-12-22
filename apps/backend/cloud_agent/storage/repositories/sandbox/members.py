@@ -33,6 +33,11 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     SETTLE_THREAD_SANDBOX_MEMBERS_SQL,
 )
 from cloud_agent.storage.repositories.sandbox._common import SandboxRepositoryBase
+from cloud_agent_shared.host_settings import (
+    MAX_RESIDENT_SLOTS,
+    MAX_SANDBOX_DISK_MIB,
+    MIN_RESIDENT_SLOTS,
+)
 
 
 class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
@@ -582,10 +587,15 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         job_id: str,
     ) -> dict[str, Any] | None:
         """Reserve one independently fenced member in a shared-live group."""
-        if type(disk_limit_mib) is not int or not 0 <= disk_limit_mib <= 16777216:
-            raise ValueError("sandbox disk limit must be an integer between 0 and 16777216 MiB")
-        if not 2 <= resident_slot_capacity <= 128:
-            raise ValueError("shared sandbox resident slot capacity must be between 2 and 128")
+        if type(disk_limit_mib) is not int or not 0 <= disk_limit_mib <= MAX_SANDBOX_DISK_MIB:
+            raise ValueError(
+                f"sandbox disk limit must be an integer between 0 and {MAX_SANDBOX_DISK_MIB} MiB"
+            )
+        if not MIN_RESIDENT_SLOTS <= resident_slot_capacity <= MAX_RESIDENT_SLOTS:
+            raise ValueError(
+                "shared sandbox resident slot capacity must be between "
+                f"{MIN_RESIDENT_SLOTS} and {MAX_RESIDENT_SLOTS}"
+            )
         # Membership before group, as Docker reconciliation locks them.
         await conn.fetchval(
             """
