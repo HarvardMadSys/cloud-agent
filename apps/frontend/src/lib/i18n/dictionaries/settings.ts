@@ -47,7 +47,7 @@ export const settingsEn = {
   'settings.shortcuts.builtIn': 'Built-in shortcuts',
   'settings.shortcuts.singleKeys': 'Single-key shortcuts',
   'settings.shortcuts.singleKeysHelp':
-    'Keys pressed alone on a task’s page, as listed here. Turn them off if speech input or a slip presses them. Esc, the arrow keys and shortcuts with {modifier} keep working.',
+    'Keys pressed alone on a task’s page, as listed here. Turn them off if speech input or a slip presses them. Esc, the arrow keys, and shortcuts with {modifier} keep working.',
   'settings.shortcuts.trajectory': 'In the Trajectory tab, outside text fields',
   'settings.shortcuts.send': 'Send or queue a message',
   'settings.shortcuts.newline': 'New line',
@@ -126,7 +126,7 @@ export const settingsEn = {
   'settings.memory.confirmRemove': 'Yes, delete',
   'settings.memory.archived': 'Archived ({count})',
   'settings.memory.archivedHint':
-    'Memories that were replaced, removed by an agent or archived at the limit. They are deleted after 90 days.',
+    'Memories that were replaced, removed by an agent, or archived at the limit. They are deleted after 90 days.',
   'settings.memory.restore': 'Restore',
   'settings.memory.clear': 'Clear',
   'settings.memory.confirmTitle': 'Clear memory for every project?',

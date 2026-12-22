@@ -425,7 +425,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
             <AdminPageHeader
               section="Settings"
               description="Configure the workspace, its integrations, and the servers its agents run on."
-              details="Each setting change is reviewed before it is saved, and applies to the whole deployment. Accounts, SSH keys, Server setup, provided models and the GitHub App are saved when you add or change them."
+              details="Each setting change is reviewed before it is saved, and applies to the whole deployment. Accounts, SSH keys, Server setup, provided models, and the GitHub App are saved when you add or change them."
             />
           </div>
           <SettingsSearch
