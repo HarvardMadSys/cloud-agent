@@ -1,4 +1,4 @@
-import { asRecord } from './payload';
+import { asRecord } from '@/lib/record';
 import type { HarnessInventory, HarnessMcpServer } from './trajectorySteps';
 
 function harnessTools(value: unknown): string[] {

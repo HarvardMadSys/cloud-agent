@@ -3,7 +3,7 @@ import { toDisplayEvent } from '../adapt/events';
 import { toolKind } from '../conversation/toolSummary';
 import type { AgentEvent } from '../types';
 import { bridgeToolOutput } from './bridgeToolOutput';
-import { asRecord } from './payload';
+import { asRecord } from '@/lib/record';
 import { rawNotification } from './trajectoryProtocol';
 
 /** The notes this module infers; `LiveAgentStatus` says each in the reader's language. */
