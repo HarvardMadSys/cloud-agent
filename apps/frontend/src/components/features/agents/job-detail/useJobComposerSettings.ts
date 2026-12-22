@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { type AgentConfigApi, type AgentJobApi } from '@/lib/api/agents';
 import { useEffect, useMemo, useState } from 'react';
 import type { InheritedModel } from '../composer/ConversationComposer';
@@ -62,7 +63,13 @@ export function useJobComposerSettings(job: AgentJob, inherited: InheritedModel)
     [inheritedModel, inheritedSource],
   );
   const choice = chosenModel ?? inheritedChoice;
-  const { refreshing } = useComposerConfig(setConfig, () => setConfig(null));
+  // Every task's page mounts this, so an answer moments old is taken as it is.
+  const { refreshing } = useComposerConfig(
+    setConfig,
+    () => setConfig(null),
+    false,
+    useSignedInAccount(),
+  );
 
   // The parent's model leads even when this deployment has stopped offering
   // it, so the control cannot show one model while the turn would run another.

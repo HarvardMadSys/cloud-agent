@@ -16,6 +16,7 @@ import type { AgentJob } from './types';
 import { isActiveJobState, isActiveConversationState } from './conversationJob';
 import { hasActiveGoal } from './goal/liveWork';
 import { applyAgentLifecycleEvent } from './agentLifecycle';
+import { leavingFor, taskOpeningSeq } from './taskOpening';
 import { preserveResolvedTaskTitle, taskTitleNeedsGeneration } from './taskTitles';
 import { overlayPushed, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from './agentPush';
 import { usePushedJobReads } from './usePushedJobReads';
@@ -193,9 +194,18 @@ export function useAgentJob(
     // before it ends, so events read after a row that says it ended are all
     // of them; read alongside, they could predate an end the row then reports,
     // and the turn would end on screen without its last events.
+    const openings = taskOpeningSeq();
     Promise.all([reads.getAgentJob(jobId), readThread(jobId, Boolean(moveToNewer.current))])
       .then(async ([job, foundThread]) => {
         if (cancelled || requestGeneration !== generation.current) return null;
+        // The owner has clicked another task and the route has not moved yet.
+        // This page draws that task's opening until it does, so the events and
+        // everything the row would start here (git metadata, the stream) would
+        // be read for a page nobody sees. Loading stays on, as for `movedOn`.
+        if (leavingFor(jobId, openings)) {
+          movedOn = true;
+          return null;
+        }
         const newest = foundThread?.current_job_id;
         if (moveToNewer.current && newest && newest !== jobId) {
           movedOn = true;

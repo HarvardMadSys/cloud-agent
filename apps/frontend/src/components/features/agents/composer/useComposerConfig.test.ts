@@ -298,3 +298,88 @@ it('connection change supersedes a pending recovery poll without letting its sta
   expect(result.current.config?.repos).toEqual(['changed-model']);
   expect(result.current.refreshing).toBe(false);
 });
+
+function useReusingScreen(account = 'acct_1') {
+  const [config, setConfig] = useState<AgentConfigApi | null>(null);
+  const reading = useComposerConfig(setConfig, () => setConfig(null), false, account);
+  return { config, ...reading };
+}
+
+it('a composer that mounts soon after another takes its answer without reading', async () => {
+  vi.mocked(getAgentConfig).mockResolvedValue(snapshot('kept'));
+  const first = renderHook(useReusingScreen);
+  await waitFor(() => expect(first.result.current.config?.repos).toEqual(['kept']));
+  first.unmount();
+
+  const second = renderHook(useReusingScreen);
+
+  expect(second.result.current.config?.repos).toEqual(['kept']);
+  expect(second.result.current.loading).toBe(false);
+  expect(getAgentConfig).toHaveBeenCalledOnce();
+});
+
+it('a composer that did not ask to reuse an answer reads on mount', async () => {
+  vi.mocked(getAgentConfig).mockResolvedValue(snapshot('kept'));
+  const first = renderHook(useReusingScreen);
+  await waitFor(() => expect(first.result.current.config).not.toBeNull());
+  first.unmount();
+
+  renderHook(useScreen);
+
+  expect(getAgentConfig).toHaveBeenCalledTimes(2);
+});
+
+it('reads again once the kept answer is older than a return to the tab allows', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.mocked(getAgentConfig).mockResolvedValue(snapshot('kept'));
+  const first = renderHook(useReusingScreen);
+  await waitFor(() => expect(first.result.current.config).not.toBeNull());
+  first.unmount();
+  vi.setSystemTime(Date.now() + RETURN_REFRESH_MS + 1);
+
+  renderHook(useReusingScreen);
+
+  expect(getAgentConfig).toHaveBeenCalledTimes(2);
+});
+
+it('a changed connection drops the kept answer, with no composer mounted', async () => {
+  vi.mocked(getAgentConfig).mockResolvedValue(snapshot('kept'));
+  const first = renderHook(useReusingScreen);
+  await waitFor(() => expect(first.result.current.config).not.toBeNull());
+  first.unmount();
+  window.dispatchEvent(new Event(MODEL_CONNECTIONS_CHANGED));
+
+  renderHook(useReusingScreen);
+
+  expect(getAgentConfig).toHaveBeenCalledTimes(2);
+});
+
+it('a failed read is not kept for the next composer', async () => {
+  vi.mocked(getAgentConfig)
+    .mockResolvedValueOnce(snapshot('kept'))
+    .mockRejectedValueOnce(new Error('down'))
+    .mockResolvedValue(snapshot('again'));
+  const first = renderHook(useReusingScreen);
+  await waitFor(() => expect(first.result.current.config).not.toBeNull());
+  await act(async () => {
+    await first.result.current.refresh();
+  });
+  first.unmount();
+
+  const second = renderHook(useReusingScreen);
+
+  await waitFor(() => expect(second.result.current.config?.repos).toEqual(['again']));
+  expect(getAgentConfig).toHaveBeenCalledTimes(3);
+});
+
+it('never hands one account the answer kept for another', async () => {
+  vi.mocked(getAgentConfig).mockResolvedValue(snapshot('kept'));
+  const first = renderHook(() => useReusingScreen('acct_1'));
+  await waitFor(() => expect(first.result.current.config).not.toBeNull());
+  first.unmount();
+
+  const second = renderHook(() => useReusingScreen('acct_2'));
+
+  expect(second.result.current.config).toBeNull();
+  expect(getAgentConfig).toHaveBeenCalledTimes(2);
+});
