@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
+import { translate, type Translator } from '@/lib/i18n/translate';
 import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
 import { RUNNING_JOB } from '@/test/agentJobs';
 import { displayEvents } from '../../adapt/transcriptFold';
-import type { AgentEvent } from '../../types';
+import type { AgentEvent, ToolUseEvent } from '../../types';
 import { eventBlockKey } from '../conversationTurnNavigation';
 import { chatBlocks, chatRows, standardRows, type ChatRowOptions } from './chatRows';
+import { failedSteps } from './rowOutcome';
+import { readStep } from './stepReading';
 import type { ChatBlock, ChatRow, WorkStretchBlock } from './types';
 
 const jobId = 'ajob_1';
+const t: Translator = (key, vars) => translate('en', key, vars);
 const DONE_JOB: AgentJobApi = { ...RUNNING_JOB, state: 'succeeded' };
 
 type Recorded = [event_type: string, payload: Record<string, unknown>, attempt?: number];
@@ -90,6 +94,21 @@ const nested = (rows: readonly ChatRow[]): ChatRow[] =>
   rows.flatMap((row): ChatRow[] => (row.kind === 'subagent' ? [row, ...row.steps] : [row]));
 const anchorsOf = (rows: readonly ChatRow[]) => nested(rows).flatMap((row) => row.anchors);
 
+/** Whether a row is drawn as failed: a step as its row reads it. */
+function isRed(row: ChatRow): boolean {
+  if (row.kind !== 'step') return failedSteps(row) > 0;
+  return readStep(
+    row.calls.map(({ event }) => event),
+    t,
+  ).failed;
+}
+
+/** One per row but for merged edits, whose row says how many of them failed. */
+function failedCalls(row: ChatRow): number {
+  if (row.kind !== 'step' || row.calls.length === 1) return isRed(row) ? 1 : 0;
+  return row.calls.filter(({ event }) => event.resultState === 'failed').length;
+}
+
 function isInOrder(part: string[], whole: string[]): boolean {
   let from = 0;
   return part.every((key) => {
@@ -127,11 +146,18 @@ function expectLevelsAdd(events: AgentEvent[], options: Partial<ChatRowOptions>)
   // A stretch's key is never a row's, or opening one would open the other.
   for (const { key } of stretches)
     expect(drawnKeys.filter((other) => other === key)).toEqual([key]);
-  // Every call is a step once: in a row, or in a stretch's count.
-  const own = events.filter(
-    (event) => event.kind === 'tool_use' && !event.parentToolUseId && !/^Todo/.test(event.tool),
-  );
-  expect(stretches.reduce((sum, { steps }) => sum + steps, 0)).toBe(own.length);
+  // A line says what it opens to: the calls of its rows, and the failed ones of its red rows.
+  for (const stretch of stretches) {
+    const opened = standardRows(stretch.rows);
+    const steps = opened.flatMap((row) => {
+      if (row.kind === 'step') return row.calls;
+      return row.kind === 'subagent' ? [row.call] : [];
+    });
+    expect(stretch.steps).toBe(steps.length);
+    const red = opened.filter(isRed);
+    expect(stretch.failed).toBe(red.reduce((sum, row) => sum + failedCalls(row), 0));
+    expect(red.every((row) => failedCalls(row) > 0)).toBe(true);
+  }
   // Two lines never stand where one would do.
   small.forEach((block, index) => {
     if (block.kind === 'stretch') expect(small[index + 1]?.kind).not.toBe('stretch');
@@ -148,6 +174,25 @@ function expectStableKeys(events: AgentEvent[]) {
     expect(new Set(keys).size).toBe(keys.length);
     expect(isInOrder(previous, keys)).toBe(true);
     previous = keys;
+  }
+}
+
+/** A line with steps in it keeps its name as events are appended, and only grows. */
+function expectStableLines(events: AgentEvent[]) {
+  let lines: WorkStretchBlock[] = [];
+  for (let length = 1; length <= events.length; length += 1) {
+    const live = { live: true };
+    const blocks = chatBlocks(
+      chatRows(events.slice(0, length), { jobId, ...live }),
+      'compact',
+      live,
+    );
+    const next = blocks.filter((block): block is WorkStretchBlock => block.kind === 'stretch');
+    for (const { key, rows } of lines) {
+      const grown = next.find((line) => line.key === key);
+      expect(isInOrder(keysOf(rows), keysOf(grown?.rows ?? []))).toBe(true);
+    }
+    lines = next.filter(({ steps }) => steps > 0);
   }
 }
 
@@ -278,6 +323,7 @@ describe('a level only adds', () => {
     const events = shown(log, options?.live ? RUNNING_JOB : DONE_JOB);
     for (const state of options ? [options] : states) expectLevelsAdd(events, state);
     expectStableKeys(events);
+    expectStableLines(events);
   });
 
   it('in generated runs of every kind', () => {
@@ -286,6 +332,7 @@ describe('a level only adds', () => {
       const events = shown(generated(seed), seed % 2 ? RUNNING_JOB : DONE_JOB);
       for (const state of states) expectLevelsAdd(events, state);
       expectStableKeys(events);
+      expectStableLines(events);
       for (const row of nested(chatRows(events, { jobId }))) kinds.add(rowName(row).split(':')[0]);
     }
     // The runs are worth the test only if they hold what they are meant to.
@@ -416,6 +463,67 @@ describe('Compact', () => {
     expect(compact(events)).toEqual(['[1 steps, 0 failed]']);
   });
 
+  describe('in a turn of several attempts', () => {
+    const replaced: Recorded[] = [
+      ...run('ls'),
+      say('An answer that was cut off.'),
+      ['attempt_superseded', {}],
+      phase('started', 2),
+      phase('workspace_ready', 2),
+    ];
+    const redone = run('ls', { attempt: 2 });
+
+    it('takes no answer from an attempt that was replaced', () => {
+      const lines = ['[1 steps, 0 failed]', 'lifecycle: attempt_superseded', '[1 steps, 0 failed]'];
+      expect(compact(shown([...replaced, ...redone]), { completed: true })).toEqual(lines);
+      const answered = [...replaced, say('Done.', 2)];
+      const spoken = shown([...answered.slice(0, -1), ...redone, say('Done.', 2)]);
+      expect(compact(spoken, { completed: true })).toEqual([...lines, 'message: Done.']);
+      // The last attempt answered at once.
+      expect(compact(shown(answered), { completed: true })).toEqual([
+        '[1 steps, 0 failed]',
+        'lifecycle: attempt_superseded',
+        '[0 steps, 0 failed]',
+        'message: Done.',
+      ]);
+    });
+
+    it('keeps the only answer there is when no later attempt worked or spoke', () => {
+      const lines = [
+        '[1 steps, 0 failed]',
+        'message: An answer that was cut off.',
+        'lifecycle: attempt_superseded',
+        '[0 steps, 0 failed]',
+      ];
+      expect(compact(shown(replaced), { completed: true })).toEqual(lines);
+      expect(compact(shown(replaced, RUNNING_JOB), { live: true })).toEqual(lines);
+    });
+  });
+
+  it('keeps the name of the line under way when the agent goes on after a message', () => {
+    const last = (log: Recorded[]) => {
+      const live = { live: true };
+      const rows = chatRows(shown(log, RUNNING_JOB), { jobId, ...live });
+      return chatBlocks(rows, 'compact', live).filter((block) => block.kind === 'stretch');
+    };
+    const waiting = run('ls', { waiting: true });
+    // The start of a turn: the line says "Thinking" after the first message, then a step comes.
+    const start = [...SETUP, say('I will look.'), think('Where?')];
+    const thinking = last(start).at(-1);
+    expect(thinking?.rows.map(rowName)).toEqual(['reasoning']);
+    expect(last([...start, ...waiting]).map(({ key }) => key)).toEqual([thinking?.key]);
+
+    // Later in it, the line of the steps so far keeps its name throughout.
+    const worked = [...start, ...run('ls')];
+    const [line] = last(worked);
+    for (const more of [[say('Next.')], [say('Next.'), think('Hm.')]]) {
+      const before = last([...worked, ...more]);
+      expect(before[0].key).toBe(line.key);
+      expect(new Set(before.map(({ key }) => key)).size).toBe(before.length);
+      expect(last([...worked, ...more, ...waiting]).map(({ key }) => key)).toEqual([line.key]);
+    }
+  });
+
   it('has nothing to say of a stretch that is only a ready setup or reasoning', () => {
     const [setup, answer] = chatBlocks(
       chatRows(shown([...SETUP, think('Hm.'), say('Hello.')]), { jobId }),
@@ -427,12 +535,39 @@ describe('Compact', () => {
     expect(answer).toMatchObject({ kind: 'row' });
   });
 
-  it('counts a delegated task as one step and none of its calls', () => {
-    expect(compact(shown(REALISTIC.subagents[0]), { completed: true })).toEqual([
-      '[2 steps, 0 failed]',
+  it('counts a delegated task as one step, and not the calls beneath its row', () => {
+    const { subagents } = REALISTIC;
+    // The third is a call whose launch is not in the list, so it is a row of its own.
+    expect(compact(shown(subagents[0]), { completed: true })).toEqual([
+      '[3 steps, 0 failed]',
       'message: Done.',
     ]);
-    expect(compact(shown(run('ls', { parent: 'gone' })))).toEqual(['[0 steps, 0 failed, notes]']);
+    expect(compact(shown([say('One.'), ...run('ls', { parent: 'gone' }), say('Two.')]))).toEqual([
+      '[1 steps, 0 failed]',
+      'message: Two.',
+    ]);
+  });
+
+  const launched = (change: Partial<ToolUseEvent>): AgentEvent[] =>
+    shown(delegate('agent_s')).map((event) => ({ ...event, ...change }) as AgentEvent);
+  const errored = JSON.stringify({ agents_states: { thread_1: { status: 'errored' } } });
+
+  it.each([
+    ['its call failed', launched({ resultState: 'failed' })],
+    ['it failed in the background', launched({ output: undefined, backgroundEnd: 'failed' })],
+    ['its state is an error', launched({ output: [errored] })],
+  ])('counts a delegated task as failed when %s', (_how, events) => {
+    expect(compact(events)).toEqual(['[1 steps, 1 failed]']);
+  });
+
+  it('does not count one that was stopped, whatever state was recorded', () => {
+    const stopped = launched({ stoppedByOwner: true, backgroundEnd: 'failed' });
+    expect(compact(stopped)).toEqual(['[1 steps, 0 failed]']);
+  });
+
+  it('counts each failed edit of a row, as the row does', () => {
+    const edits = [...edit('a'), ...edit('a', { failed: true }), ...edit('a', { failed: true })];
+    expect(compact(shown(edits))).toEqual(['[3 steps, 2 failed]']);
   });
 
   it('counts a stopped or skipped call as a step that did not fail', () => {

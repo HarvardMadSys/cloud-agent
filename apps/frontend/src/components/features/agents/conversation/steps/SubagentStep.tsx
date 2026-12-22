@@ -12,7 +12,7 @@ import type { LiveTool } from '../../trajectory/agentLiveStatus';
 import { runClock } from '../../runState';
 import type { ToolUseEvent } from '../../types';
 import { ToolIcon } from '../activityIcons';
-import { subagentReturn, subagentStatus } from '../activityOverview';
+import { subagentReturn } from '../activityOverview';
 import { SubagentSwitch } from '../SubagentSwitch';
 import {
   DelegationReplyDetails,
@@ -30,6 +30,7 @@ import {
 import { CallOutcomeMark, callDuration, callFailed, toolResultLabel } from '../callOutcome';
 import { toolSummary } from '../toolSummary';
 import { useRowDisclosure } from './rowDisclosure';
+import { endedByItself, failedSteps, recordedStatus } from './rowOutcome';
 import { StepRow, type StepRowProps } from './StepRow';
 import type { SubagentChatRow } from './types';
 
@@ -40,21 +41,6 @@ type Delegation = Extract<ToolActivity, { kind: 'delegation' }>;
 function delegationOf(event: ToolUseEvent): Delegation | undefined {
   const activity = parseToolActivity(event.tool, event.input, event.mcpServer);
   return activity?.kind === 'delegation' ? activity : undefined;
-}
-
-/** Calls whose own ending says more than a state read from their result. */
-function endedByItself(event: ToolUseEvent): boolean {
-  return (
-    event.stoppedByOwner === true ||
-    event.resultState === 'skipped' ||
-    event.resultState === 'unknown'
-  );
-}
-
-/** The subagent's recorded state; one sent to the background records its end on its call. */
-function recordedStatus({ call: { event }, agent }: SubagentChatRow): string | undefined {
-  if (endedByItself(event)) return undefined;
-  return (agent && subagentStatus(agent)) ?? event.backgroundEnd;
 }
 
 /**
@@ -90,7 +76,7 @@ function readSubagent(row: SubagentChatRow, t: Translator): SubagentReading {
   const { event } = row.call;
   const delegation = delegationOf(event);
   const status = recordedStatus(row);
-  const failed = callFailed(event) || status === 'failed' || status === 'errored';
+  const failed = failedSteps(row) > 0;
   const reply = row.agent?.reply;
   return {
     title:

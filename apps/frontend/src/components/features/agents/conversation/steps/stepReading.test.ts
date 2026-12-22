@@ -151,6 +151,27 @@ describe('how a command came out', () => {
     ).toBe('Started in the background');
   });
 
+  it.each([
+    ['completed', 'Finished in the background', false],
+    ['failed', 'Failed in the background', true],
+    ['stopped', 'Stopped in the background', false],
+    ['killed', 'Stopped in the background', false],
+  ])('says how a background command recorded as %s ended', (backgroundEnd, result, failed) => {
+    const event = call(
+      { name: 'Bash', input: { command: 'sleep 90' } },
+      {
+        content: 'Command running in background with ID: b1.',
+        is_error: false,
+        structured_output: { stdout: '', backgroundTaskId: 'b1' },
+      },
+    );
+    expect(readStep([{ ...event, backgroundEnd }], t)).toMatchObject({
+      result,
+      failed,
+      running: false,
+    });
+  });
+
   it('reads each runtime’s own shape', () => {
     // pi stores content blocks as JSON.
     const blocks = (text: string) => JSON.stringify([{ type: 'text', text }]);
@@ -183,6 +204,30 @@ describe('how a command came out', () => {
         },
       ).result,
     ).toBe('terminated after 5 ms');
+  });
+});
+
+describe('a total the record cannot prove', () => {
+  const CARGO = 'test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured\n';
+  const PYTEST = '==== 5 failed, 1 passed in 0.40s ====\n';
+  const GO = '--- PASS: TestA (0.00s)\nok  \tx.org/a\t0.01s\n';
+  const cut = (start: string) => start + 'x'.repeat(4000 - start.length);
+
+  it.each([CARGO, PYTEST, GO])('is left out of a cut output starting with %j', (start) => {
+    expect(bash(cut(start))).not.toHaveProperty('result');
+    expect(bash(start, { truncated: true })).not.toHaveProperty('result');
+    expect(bash(cut(`Exit code 101\n${start}`), { is_error: true }).result).toBe('Exit code 101');
+  });
+
+  it('is not summed over lines the tool itself left out', () => {
+    expect(bash(`${CARGO}... [120 lines truncated] ...\n${CARGO}`).result).not.toBe('6 passed');
+    expect(bash(`${CARGO}\n... [120 lines truncated] ...`)).not.toHaveProperty('result');
+  });
+
+  it('still gives the reason a cut output states', () => {
+    expect(bash(cut('Exit code 1\nerror: no space left\n'), { is_error: true }).result).toBe(
+      'error: no space left',
+    );
   });
 });
 
@@ -219,6 +264,13 @@ describe('why a command failed', () => {
     // The tests passed, so something after them failed.
     ['7 passed in 0.40s\nmypy: error: no such option', 'mypy: error: no such option'],
     ['Found 0 errors\nwould reformat a.py', 'would reformat a.py'],
+    [
+      'FAIL Required test coverage of 80% not reached. Total coverage: 75.00%\n==== 10 passed, 1 xfailed in 1.20s ====',
+      'FAIL Required test coverage of 80% not reached. Total coverage: 75.00%',
+    ],
+    ['==== 9 passed, 1 xfailed, 1 error in 1.20s ====', '9 passed, 1 xfailed, 1 error'],
+    // A passing summary is no reason.
+    ['==== 10 passed, 1 xfailed in 1.20s ====', 'Exit code 1'],
     ['', 'Exit code 1'],
     ['hint: try again', 'Exit code 1'],
   ])('reads it from %j', (output, result) => {
@@ -394,6 +446,26 @@ describe('other tools', () => {
     expect(found({})).toBeUndefined();
   });
 
+  it('does not give the part of a search that came back as all it found', () => {
+    const found = (name: string, structured_output: Payload, content = 'a.ts') =>
+      read({ name, input: { pattern: 'x' } }, { content, is_error: false, structured_output })
+        .result;
+    expect(found('Glob', { numFiles: 100, truncated: true })).toBe('First 100 files');
+    expect(found('Glob', { numFiles: 100, truncated: false })).toBe('100 files');
+    const files = { mode: 'files_with_matches', numFiles: 250, appliedLimit: 250 };
+    expect(found('Grep', files)).toBe('First 250 files');
+    expect(found('Grep', { ...files, numFiles: 3 })).toBe('3 files');
+    expect(found('Grep', { mode: 'content', numLines: 250, appliedLimit: 250 })).toBe(
+      'First 250 lines',
+    );
+    expect(found('Grep', { ...files, numFiles: 1, appliedLimit: 1 })).toBe('First file');
+    // After an offset they are not the first ones.
+    expect(found('Grep', { ...files, appliedOffset: 50 })).toBeUndefined();
+    // OpenCode says so in the text.
+    const text = 'Found 100 matches\na.ts:\n\n(Results are truncated. Use a narrower pattern.)';
+    expect(found('grep', {}, text)).toBe('First 100 results');
+  });
+
   it('names a web page and a web search', () => {
     expect(
       read(
@@ -501,5 +573,26 @@ describe('reading a transcript again', () => {
     const chinese: Translator = (key, vars) => translate('zh-CN', key, vars);
     expect(readStep([event], chinese)).toMatchObject({ title: '编辑 a.ts', result: '运行中' });
     expect(readStep([event], t)).toMatchObject({ title: 'Edit a.ts', result: 'Running' });
+  });
+
+  it('counts tests in the reader’s language, and quotes a runner’s own line', async () => {
+    await loadDictionary('zh-CN');
+    const chinese: Translator = (key, vars) => translate('zh-CN', key, vars);
+    const result = (content: string) =>
+      readStep(
+        [call({ name: 'Bash', input: { command: 'x' } }, { content, is_error: false })],
+        chinese,
+      ).result;
+    expect(result('test result: ok. 3 passed; 0 failed; 0 ignored')).toBe('3 个通过');
+    expect(result('test result: FAILED. 0 passed; 2 failed; 0 ignored')).toBe('2 个失败');
+    expect(result('test result: FAILED. 3 passed; 2 failed; 0 ignored')).toBe('2 个失败，3 个通过');
+    expect(result('5 failed, 1 passed in 0.40s')).toBe('5 failed, 1 passed');
+  });
+
+  it('calls the Trajectory tab by its name in Chinese', async () => {
+    await loadDictionary('zh-CN');
+    const tab = translate('zh-CN', 'jobPage.view.trajectory');
+    expect(translate('zh-CN', 'step.inTrajectory')).toContain(tab);
+    expect(translate('zh-CN', 'step.inTrajectoryOf')).toContain(tab);
   });
 });
