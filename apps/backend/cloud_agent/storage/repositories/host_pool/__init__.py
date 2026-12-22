@@ -11,7 +11,7 @@ class itself: recording a heartbeat's capacity names the class.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 from cloud_agent.domain.host_pool import (
     HOST_ENROLLING,
@@ -19,6 +19,7 @@ from cloud_agent.domain.host_pool import (
     HOST_ONLINE,
     normalize_capabilities,
 )
+from cloud_agent.ports.host_pool import HostPoolRepository
 from cloud_agent.schemas.capacity_protocol import (
     CAPACITY_HISTORY_MAX_AGE_S,
     history_point_write_from_block,
@@ -57,6 +58,7 @@ class PostgresHostPoolRepository(
     RuntimesMixin,
     SettingsMixin,
     ArchiveAccessMixin,
+    HostPoolRepository,
 ):
     """The runner-host pool: enrollment, heartbeats, and placement."""
 
@@ -64,6 +66,7 @@ class PostgresHostPoolRepository(
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
+    @override
     async def record_host_heartbeat(
         self,
         *,
@@ -88,81 +91,6 @@ class PostgresHostPoolRepository(
         runtime_downloads: Sequence[Mapping[str, Any]] | None = None,
         config_reports: Mapping[str, str] | None = None,
     ) -> dict[str, Any] | None:
-        """Record a heartbeat, promoting the host to ``online`` when it may.
-
-        ``enrolling → online`` and ``offline → online`` both happen here: a
-        machine that comes back after a network partition needs no operator to
-        put it back to work. ``draining`` and ``disabled`` deliberately do
-        **not** — a heartbeat is the host saying "I am here", not "I should be
-        taking work", and letting it re-promote itself would make drain a
-        suggestion.
-
-        Returns ``None`` for an unknown host, and for one whose credential is
-        no longer the one this request authenticated with. Every field is
-        optional and only overwrites when supplied, so a heartbeat that
-        carries nothing but liveness does not blank out what enrollment
-        declared.
-
-        **The capacity block is written by a second statement, deliberately.**
-        Its acceptance conditions are not the heartbeat's: the credential must
-        still be the one this request authenticated with, the sample must not
-        be one already stored, and an older observation must not overwrite a
-        younger one. They are enforced in SQL rather than here because the
-        sequence they guard against is a race — credential A authenticates, an
-        operator re-enrolls the name under credential B, and A's delayed
-        request arrives afterwards. Checking "is this still the right
-        credential" outside the write would let exactly that request through.
-        That second statement runs in its own savepoint, so a block the
-        database refuses costs the host nothing but the block: the liveness
-        half of the same call still commits. A third, in a savepoint of its
-        own again, keeps an accepted observation in the history the chart
-        reads — this request is the only place that sample is known to exist,
-        because the row it was just written into holds one observation and the
-        next heartbeat replaces it.
-
-        Args:
-            host: The authenticated host name.
-            credential_hash: Digest the request authenticated with. The
-                whole beat — liveness, archive revision, capacity write and
-                settings import — is refused unless the row still holds it.
-            capacity: The validated, normalized capacity block to store.
-            capacity_sample_age_ms: How old the observation was when sent.
-            physical_host: Admin grouping label; never an identity.
-            slots_total: The concurrency limit this host currently applies.
-            launch_error: Why it is not claiming, or ``""`` when nothing is
-                wrong. ``None`` is a host that does not report this at all and
-                leaves whatever is stored in place, the same way an unreported
-                runtime does.
-            runner_version: Runner build the host is running.
-            sandbox_manager_url: Address the control plane reaches this host's sandbox manager.
-            capabilities: What this host can run.
-            sandbox_runtime: Attested container runtime.
-            sandbox_image_digest: Digest of the sandbox image it launches.
-            runtime_versions: Default CLI version per runtime.
-            runtime_versions_available: Every CLI version its image holds.
-            settings_applied: The runtime settings the host is applying now.
-            settings_local: The host's own values (its environment or the
-                defaults), imported once as per-host overrides. Either ``None``
-                leaves the report in place.
-            sandbox_archive_settings_applied_revision: The archive-policy
-                revision the host's sandbox manager confirmed, ``None`` for none.
-            sandbox_archive_settings_revision_reported: Whether the heartbeat
-                carried that revision at all; when it did not, the stored one
-                stays.
-            runtime_downloads: This host's progress on each agent version it
-                was asked to hold, already validated. ``None`` leaves it.
-            config_reports: Non-numeric configuration the host says it uses
-                now, such as its npm registry. ``None`` leaves the report.
-
-        Returns:
-            The updated host row, or ``None`` when the host no longer exists
-            or no longer holds ``credential_hash``. The row also carries
-            ``runner_policy``, what the heartbeat answer needs of the policy
-            it read under the shared policy lock (``heartbeat_policy``): the global
-            ``host_settings``, the ``sandbox_archive_settings``, the
-            ``runtime_download_targets`` and ``runtime_upgrade_waiting``, each
-            ``None`` when its stored value does not decode.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             # Match the admin writer's lock order: policy before host. A
             # host's own values are imported at most once and cannot

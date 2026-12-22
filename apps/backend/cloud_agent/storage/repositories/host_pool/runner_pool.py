@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 from cloud_agent.domain.execution_profiles import KATA_RUNTIME
 from cloud_agent.domain.sandbox_group import GroupState
+from cloud_agent.ports.host_pool import HostPoolRepository
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import stored_archive_policy
 from cloud_agent.storage._sql.hosts import (
     HOST_CAPACITY_COLUMNS,
@@ -61,16 +62,11 @@ _NO_HOST_SERVES_SQL = """NOT EXISTS (
                        )"""
 
 
-class RunnerPoolMixin(HostPoolBase):
+class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
     """Read the runner pool and where turns run."""
 
+    @override
     async def host_for_attempt(self, *, attempt_id: int) -> dict[str, Any] | None:
-        """The host row an attempt ran on, or ``None`` when it has none.
-
-        The enrolled host that claimed an attempt is named on it; ``None``
-        means that host has since been forgotten (the FK is ``ON DELETE SET
-        NULL``), and there is no sandbox manager left to reach for it.
-        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
@@ -82,8 +78,8 @@ class RunnerPoolMixin(HostPoolBase):
             )
         return None if row is None else self._host_row_to_dict(row)
 
+    @override
     async def host_for_job(self, *, job_id: str) -> dict[str, Any] | None:
-        """The host holding the job's workspace, by the rule of ``JOB_HOST_SQL``."""
         owner = JOB_HOST_SQL.format(attempt="a", group="s")
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
@@ -109,36 +105,15 @@ class RunnerPoolMixin(HostPoolBase):
         host["host"] = row["owner_host"]
         return host
 
+    @override
     async def active_runner_host(self) -> str | None:
-        """The new-chat placement host, or ``None`` when any may materialize."""
         async with self._pool.acquire() as conn:
             return await conn.fetchval("SELECT active_host FROM agent_runner_policy WHERE id")
 
+    @override
     async def runner_pool(
         self,
     ) -> tuple[list[dict[str, Any]], str | None, dict[str, str], datetime]:
-        """The pool, the pinned host and the version selection, read together.
-
-        One transaction because all three are shown side by side: read
-        separately, a switch landing between them renders a page whose list and
-        whose header name different hosts, which reads as a bug in the thing
-        the operator is using to fix a bug. The version selection is read with
-        them for the same reason — a page offering a menu that no longer
-        contains the selection it displays is the same failure wearing a
-        different hat.
-
-        **Repeatable read, and read-only.** The pool is the page an operator
-        reads while changing things, so a claim, a pin and a drain landing
-        between the policy read and the host read could produce a list that
-        never existed: slots already spent shown against a pin not yet
-        switched. One snapshot for all of it removes that class of answer,
-        and ``observed_at`` is the database's own instant for the same
-        snapshot, so the ages the page renders are measured from the moment the
-        data was taken rather than from whenever the client's clock says.
-
-        Returns:
-            ``(hosts, active_host, selected_versions, observed_at)``.
-        """
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
@@ -169,26 +144,10 @@ class RunnerPoolMixin(HostPoolBase):
             observed_at,
         )
 
+    @override
     async def deployment_runner_pool(
         self,
     ) -> tuple[list[dict[str, Any]], str | None, dict[str, str], set[str]]:
-        """Read placement policy, hosts, and retained owners for rollout fencing.
-
-        The admin pin governs only chats with no sandbox. A control-plane
-        rollout must also know which other hosts still own shared-live Docker
-        layers so it can reverse-probe their sandbox managers. Read the policy under a
-        shared lock and the owners in the same transaction: a concurrent host
-        switch cannot make the snapshot describe two different placement
-        policies, and any newly claimed group while this lock is held belongs
-        to one of the placement hosts this snapshot already includes.
-
-        ``release_follows_control_plane`` marks a Host the control plane rolls
-        forward itself once it runs the new release, so the rollout cannot wait
-        for it first: one of a present compute allocation that it manages, or
-        that it only observes (an attached SSH server) but installed, which
-        its deployment profile naming a commit shows. An observation-only
-        import has no such profile and is waited for like any other Host.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn)
             policy = await conn.fetchrow(
@@ -226,6 +185,7 @@ class RunnerPoolMixin(HostPoolBase):
             {str(row["host"]) for row in owner_rows},
         )
 
+    @override
     async def queue_health(
         self,
         *,
@@ -234,22 +194,6 @@ class RunnerPoolMixin(HostPoolBase):
         max_running_turns_per_user: int = 0,
         running_turn_exceptions: bool = False,
     ) -> dict[str, int]:
-        """Observe configured queue stalls without claiming or changing jobs.
-
-        Occupied slots are ordinary backpressure. Missing/stale/disabled hosts,
-        lost deployment markers and a wrong placement pin are not. Retained
-        members use their owner, independent of the pin for new conversations.
-        A ``cold`` group lives in its checkpoint instead: any host that
-        restores may take it, except the one it left while that one still
-        names its container, as the claim's cold branch reads it.
-        No user content, job identifiers or credentials leave this projection.
-
-        ``unavailable`` are the waiting turns no host could run even with every
-        slot free. Their owner's cap on running turns does not hide them: a
-        free place would not start them. Of the others, ``queued`` leaves out
-        those whose owner is at their cap, or was within
-        ``queue_alert_after_s``: they have not waited that long for a host.
-        """
         capped = queued = ""
         cap: tuple[int, ...] = ()
         if max_running_turns_per_user or running_turn_exceptions:
@@ -313,7 +257,7 @@ class RunnerPoolMixin(HostPoolBase):
             )
         return {key: int(row[key]) for key in ("queued", "unavailable", "running")}
 
+    @override
     async def list_runner_hosts(self) -> list[dict[str, Any]]:
-        """Return every host in the pool, the one heard from most recently first."""
         hosts, _, _, _ = await self.runner_pool()
         return hosts

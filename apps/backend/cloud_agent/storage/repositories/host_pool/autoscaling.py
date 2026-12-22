@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from collections import deque
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 from cloud_agent.domain.execution_profiles import KATA_RUNTIME
 from cloud_agent.domain.host_pool import HOST_ONLINE
 from cloud_agent.domain.sandbox_group import DeletionState, GroupState
+from cloud_agent.ports.host_pool import HostPoolRepository
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import stored_archive_policy
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 from cloud_agent.storage._sql.compute_admission import host_compute_admission, lock_compute_topology
@@ -247,9 +248,10 @@ async def _within_running_turns_cap(
     return kept
 
 
-class AutoscalingMixin(HostPoolBase):
+class AutoscalingMixin(HostPoolBase, HostPoolRepository):
     """Observe the pool for the autoscaler."""
 
+    @override
     async def autoscaling_observation(
         self,
         *,
@@ -257,25 +259,6 @@ class AutoscalingMixin(HostPoolBase):
         max_running_turns_per_user: int = 0,
         running_turn_exceptions: bool = False,
     ) -> dict[str, Any]:
-        """Read the durable, content-free signal used by compute autoscaling.
-
-        A retained turn is tied to its existing Host and therefore cannot be
-        relieved by adding a CloudLab node. Only a turn a claim would hand out
-        now (:func:`runnable_queued_turn`), of a thread with no sandbox
-        membership, is demand here. One in claim backoff is not, but it is
-        counted apart: the pool is not idle while it waits. While running turns
-        are capped, the turns their owner has no place for are in
-        neither count, places going to the oldest turns first, those of
-        retained chats that a Host counted here can start included (:func:`_within_running_turns_cap`). Capacity is the
-        effective claim ceiling (the lower of reported and desired slots), after
-        liveness, placement, release/rotation holds, deployment attestation, and
-        archive-policy gates have all been applied. Pressure is an exact maximum
-        compatibility matching, not queue depth minus an interchangeable slot
-        count. The shared topology lock stabilizes bindings, but it deliberately
-        remains compatible with claims; repeatable read prevents a claim
-        committed between the job and host queries from combining pre-claim
-        demand with post-claim capacity into a state that never existed.
-        """
         async with self._pool.acquire() as conn, conn.transaction(isolation="repeatable_read"):
             # The row itself, not ``lock_runner_policy``: this transaction's first
             # statement fixes what it reads. Every policy writer locks the row.

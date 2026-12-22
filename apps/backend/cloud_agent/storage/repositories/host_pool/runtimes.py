@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import UTC
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 from cloud_agent.domain.host_pool import HOST_ONLINE
 from cloud_agent.domain.runtimes import KIND_SELECTION, KIND_UPDATE
+from cloud_agent.ports.host_pool import HostPoolRepository
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import (
     download_of,
@@ -69,32 +70,11 @@ def _selection_record(earlier: object, version: str, stamp: datetime) -> dict[st
     }
 
 
-class RuntimesMixin(HostPoolBase):
+class RuntimesMixin(HostPoolBase, HostPoolRepository):
     """Select, download and upgrade agent runtimes."""
 
+    @override
     async def set_runtime_version(self, *, runtime: str, version: str | None) -> bool:
-        """Choose the CLI version this deployment runs for one runtime.
-
-        ``version=None`` clears the choice, which returns that runtime to
-        whatever its claiming host reports as the image default.
-
-        Returns ``False`` when no host in the pool offers ``version``. Storing a
-        selection nothing can serve is not harmless: the claim would fall back
-        silently, so the admin page would show a version that never runs — the
-        pin's "switching to a typo" failure, one layer along.
-
-        Same lock order as ``set_active_runner_host`` — policy row first, then
-        the host rows it is checked against — so the two admin writes and the
-        claim's shared read serialize with no cycle to deadlock on.
-
-        A choice made here also replaces that runtime's update, in progress or
-        done: the admin picked a version by hand, and an update finishing
-        afterwards must not switch new chats away from it. A version an agent
-        can download stays a target, so a host that joins later, or lost its
-        copy, downloads it too instead of starting new chats on its default.
-        Roll back is this call with the version the update replaced, and keeps
-        the dependency cutoff that version was first downloaded with.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn, exclusive=True)
             policy = await conn.fetchrow(
@@ -140,44 +120,18 @@ class RuntimesMixin(HostPoolBase):
             )
             return True
 
+    @override
     async def runtime_download_targets(self) -> list[dict[str, str]]:
-        """What every heartbeat answer tells hosts to hold, per runtime.
-
-        The record's version, and the downloaded version an update replaced.
-        Until the update switches new chats, they still use that one: a host
-        that joins while the update is downloading, or after it failed, must
-        run what every other host runs. After the switch it is what Roll back
-        returns to, so rolling back is instant on every host, one that joins
-        later included. The switch waits only for the record's own version.
-        The version new chats use comes first. Done targets stay, so a host
-        that joins later, or restarts on a new sandbox image, downloads and
-        checks the version again.
-
-        A selection record, Roll back's included, replaced nothing to hold:
-        the version rolled back from stays only where chats still run it.
-        """
         async with self._pool.acquire() as conn:
             policy = await conn.fetchrow(
                 "SELECT runtime_versions, runtime_upgrades FROM agent_runner_policy WHERE id"
             )
         return download_targets(policy)
 
+    @override
     async def request_runtime_upgrade(
         self, *, runtime: str, version: str, requested_by: str
     ) -> dict[str, Any]:
-        """Ask every host to download ``version``, replacing any earlier update.
-
-        Asking again for the record's own version is how a failed download is
-        retried: only the nonce changes. The dependency cutoff stays, because a
-        host that already holds the version keeps the tree it installed, and a
-        host retrying must resolve the same one. What Roll back returns to, and
-        whether new chats were switched, stay as they were.
-
-        For another version, ``previous_version`` is the selection this
-        replaces — what Roll back returns to — or ``None`` for the image
-        default, and ``previous_download`` is how that version was downloaded,
-        so hosts keep holding it until the switch.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn, exclusive=True)
             policy = await conn.fetchrow(
@@ -213,16 +167,8 @@ class RuntimesMixin(HostPoolBase):
             )
             return target
 
+    @override
     async def activate_ready_runtime_upgrades(self) -> list[str]:
-        """Switch new chats to each update every online host now holds.
-
-        Called after every heartbeat, so the cheap case — nothing waiting —
-        is one unlocked read. "Every online host" is every enrolled host the
-        claim would hand a new chat to; with none online, nothing switches,
-        because nothing has shown the version runs here.
-
-        Returns the runtimes switched.
-        """
         async with self._pool.acquire() as conn:
             stored = await conn.fetchval(
                 "SELECT runtime_upgrades FROM agent_runner_policy WHERE id"
@@ -276,14 +222,10 @@ class RuntimesMixin(HostPoolBase):
                     )
                 return switched
 
+    @override
     async def runtime_upgrade_snapshot(
         self,
     ) -> tuple[dict[str, Any], dict[str, str], list[dict[str, Any]]]:
-        """Targets, the selection and every host's versions and progress, together.
-
-        One read-only snapshot, so the progress the page shows and the
-        selection it shows beside it are the same moment's.
-        """
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
