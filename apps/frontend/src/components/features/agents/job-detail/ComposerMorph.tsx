@@ -180,11 +180,18 @@ class ComposerMorphController {
       ],
       { duration: UI_DURATION_SNAPPY_MS, easing: UI_SPRING_SMOOTH, fill: 'forwards' },
     );
+    // The copies have the height the box had: when it grows or shrinks under them, as with text
+    // pasted into it, the movement ends and the frame draws itself.
+    const resized = new ResizeObserver(() => {
+      if (Math.abs(frame.getBoundingClientRect().height - box.height) >= 1) this.settle();
+    });
+    resized.observe(frame);
     const edge = {
       cap: cap.shell,
       remove: () => {
         if (this.edge !== edge) return;
         this.edge = null;
+        resized.disconnect();
         // The frame takes its own look back at once, not over its transition.
         frame.style.transition = 'none';
         frame.removeAttribute(MORPHING);

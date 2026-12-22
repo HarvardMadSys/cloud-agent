@@ -374,8 +374,11 @@ export function PaneMotion({
   page.current = now;
   /** The page as last drawn, which `before` still finds and `after` no longer does. */
   const drawn = useRef(now);
+  // Chat closes the inspector just after it shows (`useJobDetailPanels`). Until then the page is
+  // still on its way from the last view, and the conversation was never drawn beside the inspector.
+  const arriving = panels.tab === 'chat' && panels.inspector !== null;
   useEffect(() => {
-    drawn.current = page.current;
+    drawn.current = arriving ? { ...page.current, view: drawn.current.view } : page.current;
   });
 
   useEffect(() => {

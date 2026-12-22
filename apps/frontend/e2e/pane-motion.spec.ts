@@ -1,4 +1,5 @@
 import { type Page } from '@playwright/test';
+import { configure } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 
@@ -90,6 +91,18 @@ function drawn(page: Page) {
   });
 }
 
+/** A side pane as drawn, leaving ones included, which have no role or id. */
+function sidePane(page: Page, name: string) {
+  const pane = page.locator(`[data-side-pane="${name}"]`);
+  const read = () =>
+    pane.evaluate((element) => {
+      const { left, right } = element.getBoundingClientRect();
+      const { opacity } = getComputedStyle(element);
+      return { left, right, opacity: Number(opacity), text: element.textContent!.length };
+    });
+  return { pane, read };
+}
+
 const toggle = (page: Page) => page.locator('button[aria-controls="job-workspace-pane"]');
 const workspace = (page: Page) => page.locator('#job-workspace-pane');
 const view = (page: Page, name: string) =>
@@ -113,6 +126,26 @@ async function open(page: Page) {
     window.shifts = 0;
   });
 }
+
+/** A run that started two subagents. */
+const SUBAGENT_CALLS = ['Review the backend changes', 'Check the documentation'].map(
+  (description, index) => ({
+    id: index + 1,
+    seq: index + 1,
+    attempt_id: 1,
+    job_id: 'source',
+    turn_no: 1,
+    created_at: '2026-10-17T00:00:05Z',
+    event_type: 'tool_use',
+    payload: {
+      id: `call_${index + 1}`,
+      name: 'Agent',
+      input: { description, prompt: `${description}.`, run_in_background: true },
+      output: 'ok',
+      native_tool_status: 'completed',
+    },
+  }),
+);
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
@@ -183,7 +216,7 @@ test.describe('beside the conversation', () => {
         usage_id: `m${index}`,
       },
     }));
-    await request.post('/__fixture/config', { data: { threadEvents: { source } } });
+    await configure(request, { threadEvents: { source } });
     await page.addInitScript(() =>
       localStorage.setItem('agents.transcript.presentation.default:browser-owner', 'detailed'),
     );
@@ -282,6 +315,41 @@ test.describe('beside the conversation', () => {
     expect(await page.evaluate(() => window.shifts)).toBeLessThan(0.02);
   });
 
+  test('Escape leaves full screen for the pane’s place, and closing it there gives that back', async ({
+    page,
+  }) => {
+    await open(page);
+    const closed = await drawn(page);
+    await toggle(page).click();
+    await settled(page.locator('body'));
+    const beside = await drawn(page);
+    const fullScreen = page.getByRole('button', { name: 'Full screen', exact: true });
+    await fullScreen.click();
+    await settled(page.locator('body'));
+
+    await hold(page, 0);
+    await page.keyboard.press('Escape');
+    await expect(fullScreen).toBeVisible();
+    // Its place was kept, so nothing else moves.
+    expect(await drawn(page)).toEqual({ ...beside, pane: { ...beside.pane, opacity: 0 } });
+    await release(page);
+    await settled(page.locator('body'));
+    expect(await drawn(page)).toEqual(beside);
+
+    await fullScreen.click();
+    await settled(page.locator('body'));
+    await hold(page, 0);
+    await workspace(page).getByRole('button', { name: 'Close sidebar' }).click();
+    await expect(workspace(page)).toHaveAttribute('hidden');
+    const leaving = await drawn(page);
+    expect(leaving.pane).toMatchObject({ left: 0, top: 0, right: 1440, bottom: 900, opacity: 1 });
+    expect(leaving.column.left).toBeCloseTo(beside.column.left, 0);
+    await release(page);
+    await expect(workspace(page)).toBeHidden();
+    await settled(page.locator('body'));
+    expect(await drawn(page)).toEqual(closed);
+  });
+
   test('a menu opened from the composer while it slides opens at its button', async ({ page }) => {
     await open(page);
     await hold(page, 40);
@@ -324,6 +392,140 @@ test.describe('beside the conversation', () => {
     await release(page);
     await expect(pane).toBeHidden();
     await expect(pane).toBeEmpty();
+  });
+
+  test('going to Chat closes the step details without sliding the chat', async ({ page }) => {
+    await open(page);
+    const chat = await drawn(page);
+    await view(page, 'trajectory').click();
+    await page.locator('[data-step-key]').first().click();
+    await expect(page.getByRole('button', { name: 'Close details' })).toBeVisible();
+    await settled(page.locator('body'));
+
+    await hold(page, 0);
+    await view(page, 'chat').click();
+    await expect(page.locator('#job-inspector-pane')).toHaveAttribute('hidden');
+    const start = await drawn(page);
+    expect(start.column).toEqual(chat.column);
+    await release(page);
+    await settled(page.locator('body'));
+    expect(await drawn(page)).toEqual(chat);
+  });
+
+  for (const { name, id, show, hide, events } of [
+    {
+      name: 'activity',
+      id: 'job-activity-window',
+      show: 'button[data-activity-toggle="todos"]',
+      hide: 'Close to-dos',
+      events: [],
+    },
+    {
+      name: 'subagents',
+      id: 'job-subagent-pane',
+      show: 'button[aria-controls="job-subagent-pane"]',
+      hide: null,
+      events: SUBAGENT_CALLS,
+    },
+  ]) {
+    test(`the ${name} pane, which closing removes, leaves as it was and can come back midway`, async ({
+      page,
+      request,
+    }) => {
+      await configure(request, { threadEvents: { source: events } });
+      await open(page);
+      const button = page.locator(show);
+      const { pane, read } = sidePane(page, name);
+      if (!(await pane.count())) await button.click();
+      await expect(page.locator(`#${id}`)).toBeVisible();
+      await settled(page.locator('body'));
+      const opened = await read();
+      const beside = await drawn(page);
+
+      await hold(page, 60);
+      if (hide) await page.getByRole('button', { name: hide }).click();
+      else await button.click();
+      // Gone for the page at once, and still drawn with what it held.
+      await expect(page.locator(`#${id}`)).toHaveCount(0);
+      await expect(pane).toHaveAttribute('inert');
+      await expect(button).toBeFocused();
+      const leaving = await read();
+      expect(leaving.text).toBe(opened.text);
+      expect(leaving.right - leaving.left).toBeCloseTo(opened.right - opened.left, 0);
+      expect(leaving.left).toBeGreaterThan(opened.left);
+      expect(leaving.opacity).toBeGreaterThan(0);
+      expect(leaving.opacity).toBeLessThan(1);
+      const midway = await drawn(page);
+      expect(midway.column.left).toBeGreaterThan(beside.column.left);
+
+      // Opened again before it has gone: one pane, from where it was drawn.
+      await hold(page, 0);
+      await button.click();
+      await expect(page.locator(`#${id}`)).toBeVisible();
+      await expect(pane).toHaveCount(1);
+      await expect(pane).not.toHaveAttribute('inert');
+      const back = await read();
+      expect(back.left).toBeCloseTo(leaving.left, 0);
+      expect(back.opacity).toBeCloseTo(leaving.opacity, 2);
+      expect((await drawn(page)).column.left).toBeCloseTo(midway.column.left, 0);
+      await release(page);
+      await settled(page.locator('body'));
+      expect(await read()).toEqual(opened);
+      expect(await drawn(page)).toEqual(beside);
+
+      await button.click();
+      await expect(pane).toHaveCount(0);
+    });
+  }
+
+  test('one pane takes the place of another in one movement', async ({ page }) => {
+    await open(page);
+    await page.locator('button[data-activity-toggle="todos"]').click();
+    await expect(page.locator('#job-activity-window')).toBeVisible();
+    await settled(page.locator('body'));
+    const todos = await drawn(page);
+    const { pane, read } = sidePane(page, 'activity');
+    const was = await read();
+
+    await hold(page, 0);
+    await toggle(page).click();
+    await expect(workspace(page)).toBeVisible();
+    await expect(page.locator('#job-activity-window')).toHaveCount(0);
+    const start = await drawn(page);
+    expect(start.column.left).toBeCloseTo(todos.column.left, 0);
+    expect(start.pane!.opacity).toBe(0);
+    expect(await read()).toEqual(was);
+    await release(page);
+    await expect(pane).toHaveCount(0);
+    await settled(page.locator('body'));
+    const end = await drawn(page);
+    expect(end.pane).toMatchObject({ right: 1440, opacity: 1 });
+    expect(end.column.left).toBeLessThan(todos.column.left);
+  });
+
+  test('a box that grows under the composer’s movement is drawn at its new height', async ({
+    page,
+  }) => {
+    await open(page);
+    await view(page, 'trajectory').click();
+    await settled(page.locator('body'));
+    await hold(page, 50);
+    await view(page, 'chat').click();
+    await expect(page.locator('[data-composer-shell]')).toHaveCount(2);
+    const short = await drawn(page);
+    const text = page.getByLabel('Add a follow-up', { exact: true });
+    await text.fill('One\nTwo\nThree\nFour\nFive');
+    const gap = async () => {
+      const { edge, frame } = await drawn(page);
+      return Math.abs(edge.top - frame.top);
+    };
+    await expect.poll(gap).toBeLessThan(0.5);
+    await settled(text);
+    const grown = await drawn(page);
+    expect(grown.frame.top).toBeLessThan(short.frame.top - 20);
+    expect(grown.edge.top).toBeCloseTo(grown.frame.top, 0);
+    expect(grown.edge.bottom).toBeCloseTo(grown.frame.bottom, 0);
+    await expect(page.locator('.ui-composer')).not.toHaveAttribute('data-morphing');
   });
 
   test('the composer keeps its bottom edge as its controls come and go', async ({ page }) => {
