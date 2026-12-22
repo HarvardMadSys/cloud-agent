@@ -69,6 +69,8 @@ function LiveLine({ words, done }: { words: string; done: number }) {
   const [before, after] = done
     ? t('stretch.liveAfter', { steps: stepsSaid(done, t) }).split('{status}')
     : [];
+  // A comma after "Thinking…" reads as a slip.
+  const said = after ? words.replace(/…$/, '') : words;
   return (
     <>
       <span aria-hidden="true" className="flex h-4 w-4 shrink-0 items-center justify-center">
@@ -78,7 +80,7 @@ function LiveLine({ words, done }: { words: string; done: number }) {
         {before ? <span className="shrink-0 whitespace-pre">{before}</span> : null}
         <span title={words} className="min-w-0 truncate font-medium text-foreground">
           <CrossfadeLabel id={words} className="max-w-full align-bottom">
-            {words}
+            {said}
           </CrossfadeLabel>
         </span>
         {after ? <span className="shrink-0 whitespace-pre">{after}</span> : null}

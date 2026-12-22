@@ -203,8 +203,10 @@ export function LiveAgentStatus({
       <div className="flex items-start gap-2.5">
         <span
           aria-hidden="true"
-          className="mt-1.5 h-2 w-2 shrink-0 ui-pulse rounded-full bg-blue-500 motion-reduce:animate-none"
-        />
+          className={`flex h-5 shrink-0 items-center justify-center ${inline ? 'w-4' : ''}`}
+        >
+          <span className="h-2 w-2 ui-pulse rounded-full bg-blue-500 motion-reduce:animate-none" />
+        </span>
         <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
           <StatusWords said={said} agent={agent} tool={tool} />
           <span aria-hidden="true" className="shrink-0">

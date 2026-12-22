@@ -93,7 +93,7 @@ describe('a settled stretch', () => {
     rerender(view(stretch(1)));
     expect(screen.getByRole('button')).toHaveTextContent(/^1 个步骤$/);
     rerender(view(stretch(10), THINKING));
-    expect(screen.getByRole('button')).toHaveTextContent(/^正在思考…，此前已完成 10 个步骤$/);
+    expect(screen.getByRole('button')).toHaveTextContent(/^正在思考，此前已完成 10 个步骤$/);
   });
 
   it('draws its rows only while open, on the anchors they carry themselves', () => {
@@ -145,12 +145,12 @@ describe('a settled stretch', () => {
 describe('the live stretch', () => {
   it('says what the agent does, after how many steps, and for how long', () => {
     const { rerender } = render(draw({ stretch: stretch(10), status: THINKING }));
-    expect(screen.getByRole('button')).toHaveTextContent(/^Thinking…, after 10 steps$/);
+    expect(screen.getByRole('button')).toHaveTextContent(/^Thinking, after 10 steps$/);
     expect(screen.getByRole('timer', { name: 'Elapsed activity time' })).toHaveTextContent('58s');
     expect(screen.getByRole('button')).not.toContainElement(screen.getByRole('timer'));
 
     rerender(draw({ stretch: stretch(1), status: THINKING }));
-    expect(screen.getByRole('button')).toHaveTextContent(/^Thinking…, after 1 step$/);
+    expect(screen.getByRole('button')).toHaveTextContent(/^Thinking, after 1 step$/);
     rerender(draw({ stretch: stretch(0, 0, []), status: THINKING }));
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByText(/after/)).toBeNull();
