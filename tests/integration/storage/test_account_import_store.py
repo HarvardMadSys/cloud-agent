@@ -94,7 +94,7 @@ async def test_an_imported_account_signs_in_with_its_old_password_and_is_approve
 async def test_an_unverified_email_is_imported_unproven(storage):
     row = {"email": "new@example.edu", "email_verified": False, "password_hash": FREEINFERENCE_HASH}
     assert (await import_accounts(storage.local_accounts, _lines(row), apply=True)).imported == 1
-    login = await storage.local_accounts.password_login("new@example.edu")
+    login = await storage.local_accounts.find_login("email", "new@example.edu")
     assert login is not None and not login.account.email_proven
     assert login.account.admission_status == "approved"
 
@@ -121,7 +121,7 @@ async def test_a_dry_run_against_the_database_matches_the_apply(storage):
     await make_account(storage, "taken@example.edu")
     rows = _lines(ADA, {"email": "taken@example.edu", "email_verified": True})
     dry = await import_accounts(storage.local_accounts, rows, apply=False)
-    assert await storage.local_accounts.password_login("ada@example.edu") is None
+    assert await storage.local_accounts.find_login("email", "ada@example.edu") is None
     applied = await import_accounts(storage.local_accounts, rows, apply=True)
     assert (
         (dry.imported, dry.skipped)

@@ -1,27 +1,4 @@
-"""A conversation's activity time, kept on its row, against a real database.
-
-The conversation list orders an owner's conversations by activity: the later of
-a conversation's own ``updated_at`` and the newest ``updated_at`` among its
-turns -- any turn, not only the newest. Revision ``0154_conversation_activity``
-keeps that time in ``agent_threads.last_activity_at``, by triggers, so that a
-page is one range of an index rather than a probe of every conversation the
-owner has (#815). What only Postgres can settle about it is here:
-
-- every write that moves a conversation or one of its turns leaves the column
-  equal to the time it stands for, whichever code path writes, and a lease
-  heartbeat or an owner's pin, rename or archive moves nothing;
-- the column moving alone leaves the conversation's revision, so the owner's
-  open tabs hear of exactly what they heard of before;
-- a Fork's copies write their new conversation's row once a statement, and
-  are one statement unless they are longer than one carries;
-- the upgrade fills it with what the list worked out before;
-- the list pages exactly as it did when it worked activity out on every read:
-  the same conversations, in the same order, on the same pages;
-- a page reads only the turns of the conversations it shows.
-
-Where each writer takes the conversation, so that writing its activity cannot
-deadlock, is in ``test_lock_order``.
-"""
+"""A conversation's activity time, kept on its row, against a real database."""
 
 from __future__ import annotations
 
@@ -82,9 +59,6 @@ async def _activity(pool, thread_id: str) -> datetime | None:
 async def _revision(pool, thread_id: str) -> int:
     async with pool.acquire() as conn:
         return await conn.fetchval("SELECT revision FROM agent_threads WHERE id = $1", thread_id)
-
-
-# ── Every writer ──────────────────────────────────────────────────────
 
 
 async def test_a_turns_writes_move_its_conversation_and_a_heartbeat_does_not(
@@ -161,12 +135,7 @@ async def test_a_follow_up_and_its_cancel_move_the_conversation(job_pool, job_st
 async def test_an_earlier_turn_moving_back_takes_the_activity_back_with_it(
     job_pool, job_store: Storage
 ):
-    """Activity is worked out from the turns as they stand, not raised to the newest write.
-
-    A turn's ``updated_at`` is its transaction's start, so a later write can
-    carry an earlier time. The list's order has always followed the turns as
-    they stand.
-    """
+    """Activity is worked out from the turns as they stand, not raised to the newest write."""
     job = await _create_job(job_store)
     thread_id = job["thread_id"]
     created = await _activity(job_pool, thread_id)
@@ -217,12 +186,7 @@ async def test_an_owners_own_writes_leave_the_activity_where_it_was(job_pool, jo
 async def test_activity_moving_alone_leaves_the_conversations_revision(
     job_pool, job_store: Storage
 ):
-    """The owner's tabs hear of a turn's change from the turn, as before, and only once.
-
-    A conversation's revision moves on every change to its row, and each move
-    tells the owner's open tabs to read it again. The activity time moving is
-    not a change of its own: the turn that moved it already said so.
-    """
+    """The owner's tabs hear of a turn's change from the turn, as before, and only once."""
     job = await _create_job(job_store)
     revision = await _revision(job_pool, job["thread_id"])
     created = await _activity(job_pool, job["thread_id"])
@@ -282,15 +246,7 @@ _STOP_COUNTING = """
 async def test_a_fork_writes_its_conversation_once_a_statement_of_copies(
     job_pool, job_store: Storage, monkeypatch, batch_chars: int | None, statements: range
 ):
-    """A Fork's copies move its new conversation's activity, written once a statement.
-
-    Finalization copies the source's turns into the new conversation, each
-    stamped after the one before, so each moves its activity. A statement a
-    copy rewrote the conversation's row once a copy, in one transaction: a Fork
-    of 2,000 turns took 3.2 s, and takes 0.4 s. The copies are one statement,
-    or as few as their length allows, and a statement's triggers run once it is
-    done: only its first finds anything to move.
-    """
+    """A Fork's copies move its new conversation's activity, written once a statement."""
     if batch_chars is not None:
         monkeypatch.setattr(session_fork_module, "_COPY_BATCH_CHARS", batch_chars)
     made: list[str] = []
@@ -357,8 +313,6 @@ async def test_a_fork_writes_its_conversation_once_a_statement_of_copies(
     assert await _activity(job_pool, target) == stamps[-1]
 
 
-# ── The upgrade's fill ────────────────────────────────────────────────
-
 #: Conversations as revision 0153 held them: owned by two people, archived,
 #: deleted, pinned, one with no turn, some updated after their turns and some
 #: whose earlier turn was written last.
@@ -424,8 +378,6 @@ async def test_the_upgrade_fills_activity_as_the_list_worked_it_out(upgrade_stor
     }
     assert [row["revision"] for row in filled] == [row["revision"] for row in threads]
 
-
-# ── The same pages as before ──────────────────────────────────────────
 
 #: Two owners' conversations: pinned (two at one time), archived, deleted, in
 #: two repositories and none, titles to search, blocks of ten sharing one
@@ -626,8 +578,6 @@ async def test_a_cursor_from_another_scope_is_not_followed(
             )
 
 
-# ── What a page reads ─────────────────────────────────────────────────
-
 #: The owner whose list is read: this many conversations, one turn each.
 _LISTED = 2000
 
@@ -642,13 +592,7 @@ def _plan_nodes(node: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 async def test_a_page_reads_only_the_turns_it_shows(conversation_db):
-    """The first page is read from the activity index, and no other conversation's turns.
-
-    Worked out on every read, the activity of an owner with 5,000 conversations
-    cost a probe of each one's turns and some 15,000 buffers for a page of 50
-    (#815). Read from the column, a page touches the turns of the conversations
-    it shows, once each.
-    """
+    """The first page is read from the activity index, and no other conversation's turns."""
     async with conversation_db.acquire() as conn:
         await conn.execute(
             """

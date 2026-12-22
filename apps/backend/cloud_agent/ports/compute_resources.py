@@ -350,7 +350,6 @@ class ComputeResourceRepository(Protocol):
         *,
         allocation_id: str,
         hosts: list[str],
-        empty: bool,
         verified_node_ids: list[str] | None = None,
         operation_id: str,
         generation: int,
@@ -468,9 +467,7 @@ class ComputeResourceRepository(Protocol):
         """Pin the host key a node registered, for this exact node instance only."""
         ...
 
-    async def claim_operation(
-        self, *, worker_id: str, lease_seconds: float = 120
-    ) -> dict[str, Any] | None:
+    async def claim_operation(self, *, worker_id: str) -> dict[str, Any] | None:
         """Claim one allocation at a time, recovering an expired call before newer intents.
 
         An expired call retains its step/result for query recovery. The lease
@@ -482,7 +479,7 @@ class ComputeResourceRepository(Protocol):
         ...
 
     async def renew_operation_lease(
-        self, *, operation_id: str, generation: int, worker_id: str, lease_seconds: float = 120
+        self, *, operation_id: str, generation: int, worker_id: str
     ) -> bool:
         """Extend only the still-current worker lease."""
         ...

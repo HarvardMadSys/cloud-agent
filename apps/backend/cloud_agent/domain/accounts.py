@@ -79,10 +79,6 @@ class AccountTransitionRefused(Exception):
         self.code = code
 
 
-class EmailTaken(Exception):
-    """A sign-up lost the race for its address; its transaction rolls back."""
-
-
 class WaitlistNotResubmittable(Exception):
     """An approved account has nothing to apply for."""
 
@@ -416,7 +412,6 @@ __all__ = [
     "AdminAction",
     "AdmissionEdit",
     "AdmissionStatus",
-    "EmailTaken",
     "IdentifierTaken",
     "SelfDeleteRefused",
     "WaitlistNotResubmittable",

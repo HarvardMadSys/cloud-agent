@@ -1,9 +1,4 @@
-"""Postgres implementation of the Execution reads port.
-
-Lifted verbatim from the single storage class this package replaced. The
-statements, their bound parameters and their transaction ownership are what
-they were; only the class holding them changed.
-"""
+"""Postgres implementation of the Execution reads port."""
 
 from __future__ import annotations
 
@@ -369,9 +364,6 @@ class PostgresExecutionQueries(ExecutionQueries):
             if row is None:
                 return None
             telemetry = dict(row)
-            # The stored snapshot is JSONB, which this pool may hand back as
-            # text; the reader needs the object, and its absence stays None
-            # rather than becoming an empty one.
             telemetry["turn_summary"] = load_json(telemetry.get("turn_summary"))
             calls = await conn.fetch(
                 """
@@ -466,18 +458,9 @@ class PostgresExecutionQueries(ExecutionQueries):
 def _stream_event(row: Any) -> dict[str, Any]:
     """One stored event as the job's event stream sends it.
 
-    ``payload_json`` is the stored payload as asyncpg hands ``jsonb`` over
-    (``None`` for SQL ``NULL``), which the stream splices into the frame's
-    data. That is the text PostgreSQL prints for the value: its send function
-    writes a version byte, then what its output function writes, and asyncpg
-    drops the byte. That text is one line: a string escapes its line feeds,
-    carriage returns and every other control character, and only ``", "``
-    and ``": "`` separate tokens.
-
-    The statement selects the column as stored, not ``payload::text``. A cast
-    in the page's subquery runs for every row its scan reads, before the sort
-    and the limit, and a plan that reads all of a job's remaining events
-    would then print every one of their payloads to send one page.
+    ``payload_json`` is the ``jsonb`` text as asyncpg hands it over, one line of JSON, which the
+    stream splices into the frame. Not cast in the statement: a cast in the page's subquery
+    prints every payload its scan reads, before the limit.
     """
     return {
         "id": row["id"],

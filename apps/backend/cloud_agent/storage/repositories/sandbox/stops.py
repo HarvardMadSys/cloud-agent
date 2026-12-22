@@ -1,8 +1,4 @@
-"""Stopping a sandbox group.
-
-For an admin, for chats their owner deleted, for a host moving out, and when
-the group's idle stop falls due.
-"""
+"""Stopping a sandbox group: by an admin, by a background sweep, or when its idle stop falls due."""
 
 from __future__ import annotations
 
@@ -47,12 +43,10 @@ AND NOT EXISTS (
 )
 """
 
-#: The stop fence of every listed group whose retained stop is due: idle past
-#: its deadline, or stopping, dirty or lost, with no operation open and no
-#: member turn running. ``$1``..``$4`` are the listed groups' origin threads,
-#: ids, containers and generations, and ``$5`` the host listing them. A group
-#: answers only for a listing naming exactly its origin thread, host, container
-#: and generation, and each answer carries the position of that listing.
+#: The stop fence of every listed group whose retained stop is due: idle past its deadline, or
+#: stopping, dirty or lost, with nothing running in it. ``$1``..``$4`` are the listed groups' origin
+#: threads, ids, containers and generations, all of which must match, and ``$5`` the host. Each
+#: answer carries its listing's position.
 _DUE_STOPS_SQL = f"""
 SELECT beat.position, g.origin_thread_id AS thread_id, g.generation,
        CASE
@@ -116,8 +110,7 @@ async def _lock_group_to_stop(
     stop already requested answers ``accepted``: there is nothing to write.
     """
     await conn.execute("SET LOCAL statement_timeout = '5s'")
-    # The same membership -> group order as reservation, Fork and
-    # reconciliation. Claims hold a shared group lock until committed.
+    # Membership before group. Claims hold a shared group lock until committed.
     await conn.fetch(
         "SELECT thread_id FROM agent_thread_sandbox_memberships "
         "WHERE sandbox_id = $1 ORDER BY thread_id FOR UPDATE",
@@ -238,8 +231,6 @@ class GroupStopMixin(SandboxRepositoryBase, SandboxRepository):
                 actor_id=actor_id,
                 details={"container_present": True},
             )
-            # Stop and its audit receipt commit together; a receipt that cannot
-            # be written is counted, never allowed to fail the stop.
             await insert_audit_row(
                 conn,
                 action="agent.sandbox.stop",
@@ -325,14 +316,12 @@ class GroupStopMixin(SandboxRepositoryBase, SandboxRepository):
     @override
     async def release_moving_out_groups(self) -> list[str]:
         async with self._pool.acquire() as conn, conn.transaction():
-            # Held to the end: an extension cannot clear a hold between the
-            # list read here and the hand-over below.
+            # Held to the end, so an extension cannot clear a hold before the hand-over below.
             await lock_compute_entry(conn)
             hosts = await moving_out_hosts(conn)
             if not hosts:
                 return []
-            # A claim of a group's next turn holds the group row; waiting for
-            # it here lets the hand-over see that turn and leave the group.
+            # Waiting for a claim here lets the hand-over see its turn and leave the group.
             await conn.fetch(
                 "SELECT g.id FROM agent_sandboxes g WHERE g.host = ANY($1::text[]) "
                 f"AND g.state = {GroupState.STOPPED.sql} AND {UNDELETED_GROUP_SQL} ORDER BY g.id FOR UPDATE",

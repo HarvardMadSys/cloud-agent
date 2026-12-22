@@ -224,20 +224,18 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
         self, *, host: str, force: bool = False, allow_unmoved: bool = False
     ) -> str:
         async with self._pool.acquire() as conn, conn.transaction():
-            # The fence a move-out is decided under, before any row: two hosts
-            # removed together cannot each count on the other as a target.
+            # Before any row: two hosts removed together cannot each count on the other as a
+            # target.
             await lock_compute_entry(conn, exclusive=True)
-            # The host's running attempts before its row: the order every
-            # writer that ends an attempt keeps (move the attempt, then give
-            # its slot back). Expiring those leases while holding the host row
-            # first would deadlock against an attempt finishing at that moment.
+            # Its running attempts before its row, the order every writer that ends an attempt
+            # keeps; the other order deadlocks with one finishing now.
             await conn.execute(
                 "SELECT id FROM agent_attempts WHERE host_id = $1 AND status = 'running' "
                 "ORDER BY id FOR UPDATE",
                 host,
             )
-            # Then its groups, which the counts below read and the revocation
-            # hands over: a start fenced in between would slip out of both.
+            # Then its groups: a start fenced in between would slip out of the counts below
+            # and the revocation.
             await lock_revocation_rows(conn, [host])
             row = await conn.fetchrow(
                 "SELECT status, slots_used, drain_fence_active, removal_requested_at, "
@@ -252,8 +250,8 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             if force:
                 await revoke_host_credentials(conn, [host])
                 return "ok"
-            # Covered stopped groups move on revocation; movable ones need
-            # stopping into a checkpoint first; unmovable ones would stay here.
+            # Covered stopped groups move on revocation; movable ones must first stop into a
+            # checkpoint; unmovable ones would stay here.
             groups = await conn.fetchrow(
                 f"""
                 SELECT count(*) FILTER (WHERE {MOVABLE_GROUP_SQL} AND NOT {COVERED_GROUP_SQL})
@@ -265,8 +263,7 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             )
             leaves_unmoved = allow_unmoved
             if row["removal_requested_at"] is not None and row["removal_moves_out"]:
-                # Already moving out: a repeat may only give the word for the
-                # groups that will never move.
+                # Already moving out: a repeat may only allow leaving the unmovable ones.
                 leaves_unmoved = allow_unmoved or row["removal_leaves_unmoved"]
                 if groups["unmovable"] and not leaves_unmoved:
                     return "cannot_move"
@@ -277,11 +274,9 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 )
                 await cancel_enroll_tokens(conn, [host])
                 return "moving_out"
-            # A running turn may leave a group running here that this count
-            # did not see: one it is restoring, or a covered one it claimed
-            # before the removal and starts after it. The revocation, which
-            # waits for the turn, would leave that group behind, so a host
-            # still running turns moves out whenever it can.
+            # A running turn may leave a group here that this count did not see: one it is
+            # restoring, or a covered one it claimed before. So a host still running turns
+            # moves out whenever it can.
             moving = bool(groups["to_stop"] or row["slots_used"]) and await move_out_possible(
                 conn, [host], need_target=True
             )
@@ -384,9 +379,7 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             await lock_runner_policy(conn, exclusive=True)
             await conn.execute("SELECT active_host FROM agent_runner_policy WHERE id FOR UPDATE")
             await lock_compute_topology(conn)
-            # Checked before anything is written — and locked, not merely read:
-            # a bare existence check lets a concurrent removal commit before
-            # this does, leaving the queue pinned to a host that is gone.
+            # Locked, or a concurrent removal could leave the queue pinned to a gone host.
             if host is not None:
                 known = await conn.fetchval(
                     "SELECT 1 FROM agent_runner_hosts WHERE host = $1 FOR SHARE", host
@@ -396,10 +389,7 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 admitted, _ = await host_compute_admission(conn, host)
                 if not admitted:
                     return False
-            # Upsert, not a bare UPDATE: against a database whose policy row is
-            # missing, an UPDATE touches nothing and still reports success —
-            # the switch would read as applied while the gate kept using the
-            # old value.
+            # An upsert: with the policy row missing, an UPDATE would report success.
             await conn.execute(
                 """
                 INSERT INTO agent_runner_policy (id, active_host) VALUES (TRUE, $1)

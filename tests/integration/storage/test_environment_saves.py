@@ -1,8 +1,4 @@
-"""What saving an environment accepts, refuses and records, on real Postgres.
-
-A refused save writes nothing: every check runs in the transaction that would
-publish the revision, or before it opens.
-"""
+"""What saving an environment accepts, refuses and records, on real Postgres."""
 
 from __future__ import annotations
 

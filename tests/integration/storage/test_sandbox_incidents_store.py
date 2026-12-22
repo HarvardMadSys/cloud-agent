@@ -110,9 +110,6 @@ async def _tell(db, incidents, thread: str, attempt_id: int, *, lease_generation
     await _lifecycle(db, attempt_id, "turn_started", lease_generation)
 
 
-# -- storing and notifying ------------------------------------------------------------
-
-
 async def test_a_row_is_stored_once_and_only_for_the_host_holding_the_sandbox(
     ledger_db, ledger_store
 ):
@@ -226,9 +223,6 @@ async def test_the_turns_told_have_their_streams_woken_once_it_commits(
     with pytest.raises(RuntimeError):
         await _record(incidents, _row("oom-2", "out_of_memory", notice=OOM_NOTICE))
     assert wakes.job_events == [], "nothing committed, nobody woken"
-
-
-# -- the cursor -----------------------------------------------------------------------
 
 
 async def test_a_chats_first_incident_is_told_even_when_its_first_turn_had_none(

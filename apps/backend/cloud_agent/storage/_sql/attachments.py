@@ -13,8 +13,6 @@ from cloud_agent.attachments.models import (
 
 #: A conversation's uploads in the order its turns attached them, without the
 #: bytes: the order :func:`current_uploads` reads as "later replaces earlier".
-#: Upload ids alone are not that order — a file staged long ago can be attached
-#: by the newest turn.
 THREAD_UPLOADS_SQL = """
     SELECT u.id, u.user_id, u.job_id, u.thread_id, u.path, u.content_type,
            octet_length(u.content) AS size_bytes, u.created_at
@@ -36,23 +34,14 @@ async def claim_attachments(
 ) -> None:
     """Bind a turn's uploads inside the transaction that created it.
 
-    In the same transaction on purpose. Resolving the ids and creating the job
-    are two steps, and between them a second submission by the same owner can
-    take the same staged files. Claiming here means either the job and its
-    files are both committed or neither is — the alternative leaves a job whose
-    prompt names files the sandbox will never contain.
-
-    An upload a waiting message holds is that message's alone: only the turn
-    it becomes (``pending_message_id``) may claim it, the same rule pinning
-    applies. Anything else — a new task, an idle-only turn — would leave the
-    message naming a file its own turn can no longer have.
+    A second submission may have taken the same staged files since their ids
+    were resolved, and then the job is refused with them. An upload a waiting
+    message holds may be claimed only by the turn it becomes
+    (``pending_message_id``).
 
     The host rebuilds ``/uploads`` from the whole conversation, so the paths
     and the total are checked against it here, under the lock that orders the
-    conversation's turns: a path an earlier turn attached is replaced, but one
-    that would be a file and a folder at once is refused (see
-    :func:`check_paths`), and so is a turn that would take the conversation
-    past what the host imports (see :func:`check_thread_total`).
+    conversation's turns.
     """
     ids = [int(item["id"]) for item in attachments or []]
     if not ids:

@@ -10,6 +10,7 @@ import {
   MENU_DIVIDER,
   MENU_POSITIONED,
 } from '@/components/ui/menuStyles';
+import { Check } from '@/components/ui/menuParts';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
@@ -121,7 +122,7 @@ export function SidebarViewMenu({
                     }}
                   >
                     <span className="min-w-0 flex-1 truncate">{t(optionLabel)}</span>
-                    {checked ? <span aria-hidden="true">✓</span> : null}
+                    {checked ? <Check /> : null}
                   </button>
                 );
               })}

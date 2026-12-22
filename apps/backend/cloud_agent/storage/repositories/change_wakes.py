@@ -1,11 +1,7 @@
 """PostgreSQL implementation of the change wakes port: notify at once, after the commit.
 
-The lifespan hands the store it builds its process's notifier
-(``cloud_agent.workers.change_wakes``), which wakes the process's own streams at
-once and sends the other processes one coalesced notification per window. A
-store built anywhere else (a command-line tool's, a test's) uses this instead:
-the same channels and payloads, notified at once after each commit, in a small
-transaction of its own.
+For a store built outside the lifespan (a command-line tool, a test), which has no notifier
+of its own (``cloud_agent.workers.change_wakes``).
 """
 
 from __future__ import annotations

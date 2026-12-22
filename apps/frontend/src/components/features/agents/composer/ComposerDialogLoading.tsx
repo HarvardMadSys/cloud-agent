@@ -22,7 +22,7 @@ export function ComposerDialogLoading({
   useModalDialog(panel, { onClose, initialFocus: 'button', returnFocus });
   if (typeof document === 'undefined') return null;
   return createPortal(
-    <div className="ui-scrim fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/25 p-4 dark:bg-black/50">
+    <div className="ui-scrim fixed inset-0 z-[60] flex items-center justify-center p-4">
       <div
         ref={panel}
         role="dialog"

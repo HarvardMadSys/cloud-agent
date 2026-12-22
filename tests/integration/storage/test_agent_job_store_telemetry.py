@@ -59,14 +59,7 @@ async def test_thread_stats_keep_output_presence_when_omitting_long_transcripts(
 
 
 async def test_a_resource_rollup_upserts_rather_than_accumulating(job_store: Storage):
-    """A retried post is the same window said twice, not a second window.
-
-    Idempotence here is a statement about ``ON CONFLICT``, which is exactly
-    what a fake keyed by attempt cannot test: any dict-backed stand-in is
-    idempotent by construction, so the assertion passes without the SQL being
-    right. The call list is one statement about the attempt too, not a set to
-    union with: a retry reporting fewer calls replaces the earlier rows.
-    """
+    """A retried post is the same window said twice, not a second window."""
     job = await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
@@ -179,12 +172,7 @@ def _retry_process(comm: str) -> dict[str, object]:
 
 
 async def test_an_unmeasured_window_is_stored_as_such_not_as_zero(job_store: Storage):
-    """Null counters with coverage 0 — the row that says "not measured".
-
-    Postgres is what makes this meaningful: the columns are nullable, so a
-    turn nobody could measure reads back as NULL rather than as a zero the
-    reader would have no way to question.
-    """
+    """Null counters with coverage 0 — the row that says "not measured"."""
     job = await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
@@ -285,17 +273,7 @@ async def _record_turn_summary(
 async def test_a_turn_summary_is_stored_and_its_retry_is_not_a_second_write(
     job_store: Storage,
 ):
-    """A cumulative snapshot resent unchanged is the same snapshot, not a delta.
-
-    This is the property a fake keyed by attempt cannot check: ``duplicate``
-    has to come from the stored sequence and the stored payload matching, and
-    the row must still hold the first value afterwards.
-
-    A turn summary alone creates a legacy-compatible base row: the honest "no
-    container totals were attributed", not a zero. ``sampler_version`` is NOT
-    NULL with no default, so the snapshot writer names the shared-member
-    convention itself, and a reader sees coverage 0 and NULL counters.
-    """
+    """A cumulative snapshot resent unchanged is the same snapshot, not a delta."""
     job = await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
@@ -643,11 +621,7 @@ async def test_per_call_rows_are_stored_and_read_back_in_order(job_store: Storag
 async def test_a_superseded_attempt_cannot_overwrite_the_live_one_s_numbers(
     job_store: Storage,
 ):
-    """Fenced by the same predicate as every other worker write.
-
-    The per-call rows ride the same fence: they describe spans inside a window
-    this attempt no longer owns.
-    """
+    """Fenced by the same predicate as every other worker write."""
     job = await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None

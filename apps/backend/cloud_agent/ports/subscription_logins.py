@@ -80,6 +80,3 @@ class SubscriptionLoginRepository(Protocol):
     async def forget_login(self, *, user_id: str, runtime: str) -> bool:
         """Forget the owner's kept sign-in, leaving its tombstone; ``False`` when none was kept."""
         ...
-
-
-__all__ = ["KeepOutcome", "SubscriptionLoginRepository"]

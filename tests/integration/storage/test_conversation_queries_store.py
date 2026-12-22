@@ -1,30 +1,4 @@
-"""Conversation reads, against a real database.
-
-The unit tier drives these through fakes, so it pins what the *code* does with
-rows it is handed. What only Postgres can settle is the thing every one of
-these six methods turns on: **the scope is in the query, not in the caller**.
-
-- `get_thread_for_job` and `get_job` answer for their owner and nobody else. A
-  missing `WHERE user_id` reads exactly like a correct one until two people
-  have jobs, at which point one is reading the other's task prompt.
-- `list_projects` groups by repo and filters by archive state; the scoping is
-  in the join, so a user's project list cannot contain a repo only somebody
-  else has run in.
-- `list_conversations` and `list_sessions` page, and a page that is scoped
-  wrongly is still a page -- which is why the filtering is asserted here rather
-  than only the shape of the result.
-
-Setup goes through the store, because a job is ConversationCommands' to create
-and that capability has not moved yet. Every assertion goes through this
-repository.
-
-`latest_assistant_message_state` is here for what only Postgres can settle
-about it: which rows it reads. Every automatic round calls it as it finishes.
-So are an owner's list reads and the read of what changed in their tabs, for
-how Postgres plans them: a pooled connection that has already served one five
-times still plans it for the owner it reads. And a turn's conversation state,
-for what it reads: that conversation's turns, not all of its owner's.
-"""
+"""Conversation reads, against a real database."""
 
 from __future__ import annotations
 
@@ -47,9 +21,6 @@ from cloud_agent.storage.repositories.conversation_queries import PostgresConver
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _OTHER = "user-2"
-
-
-# ── Ownership ─────────────────────────────────────────────────────────
 
 
 async def test_a_job_is_only_read_by_its_owner(
@@ -174,9 +145,6 @@ async def test_a_conversation_row_says_where_its_title_came_from(
     assert sources[source["thread_id"]] == "fallback"
 
 
-# ── Projects ──────────────────────────────────────────────────────────
-
-
 async def test_an_archived_project_leaves_the_default_list(
     conversation_store, conversation_queries: PostgresConversationQueries
 ) -> None:
@@ -191,9 +159,6 @@ async def test_an_archived_project_leaves_the_default_list(
         row["repo"]
         for row in await conversation_queries.list_projects(user_id=_OWNER, archived=True)
     ] == ["org/archived"]
-
-
-# ── Plans ─────────────────────────────────────────────────────────────
 
 
 @pytest.mark.parametrize(
@@ -225,15 +190,9 @@ async def test_an_owners_list_is_planned_for_that_owner_on_every_read(
 ) -> None:
     """A connection that has served a list read five times still plans it for its owner.
 
-    asyncpg prepares each statement once per pooled connection, and after five
-    runs Postgres may switch a prepared statement to a generic plan, made
-    without the owner's id and so for an owner of average size. For these
-    reads that plan was a nested loop that read a heavy owner's turns again
-    for each of their conversations: with 50,000 turns the project list took
-    18 s instead of 0.3 s, and the session list 47 s instead of 0.4 s. Seven
-    reads on the one connection of a pool that releases connections the way
-    the service's pool does: every statement is planned for the owner every
-    time, and nothing the read sets stays on the connection.
+    asyncpg prepares each statement once per pooled connection, and after five runs Postgres may switch
+    it to a generic plan, made for an owner of average size. Seven reads on the one connection of a
+    pool that releases connections the way the service's pool does.
     """
     async with conversation_db.acquire() as conn:
         await _seed_one_heavy_owner(conn)
@@ -273,14 +232,7 @@ _CHANGED = 20
 async def test_an_owners_changes_are_planned_for_that_owner_on_every_read(
     conversation_db,
 ) -> None:
-    """Each of an owner's tabs reads what changed, for every change: planned for the owner.
-
-    The generic plan looked for the changed rows among all of the owner's
-    rather than by their ids: with 10,000 conversations, 2 to 10 ms instead of
-    0.5 ms, for every change each tab is sent. Seven reads on one connection,
-    as the list reads above: both statements are planned for the owner every
-    time, and nothing the read sets stays on the connection.
-    """
+    """Each of an owner's tabs reads what changed, for every change: planned for the owner."""
     async with conversation_db.acquire() as conn:
         await _seed_one_heavy_owner(conn)
     changed = range(1, _CHANGED + 1)
@@ -307,14 +259,7 @@ _HEAVY_TURNS = 5
 async def test_a_turns_conversation_state_is_read_from_its_own_conversation(
     conversation_db,
 ) -> None:
-    """Every read of a turn reports its conversation's state, from that conversation's turns.
-
-    Each turn carries its conversation's owner, so the owner narrows nothing
-    the conversation has not. Given it anyway, Postgres combined each probe
-    with the owner's own index, which reads the ids of every turn the owner
-    has: 50,000 of them for a heavy owner, for each conversation reported, in
-    any plan. The plan check runs the statement the read actually sends.
-    """
+    """Every read of a turn reports its conversation's state, from that conversation's turns."""
     async with conversation_db.acquire() as conn:
         await _seed_one_heavy_owner(conn)
         indexes = {
@@ -352,8 +297,6 @@ async def test_a_turns_conversation_state_is_read_from_its_own_conversation(
     assert read <= _HEAVY_TURNS, f"read {read} turns to report a conversation of {_HEAVY_TURNS}"
 
 
-# ── The final message of a turn ───────────────────────────────────────
-
 #: Conversations whose transcripts share the table with the one under test.
 _TRANSCRIPT_CHATS = 1000
 
@@ -381,14 +324,7 @@ async def _seed_transcripts(conn: asyncpg.Connection, turns: list[int]) -> None:
 
 
 async def test_a_turns_final_message_is_read_from_its_own_conversation(conversation_db) -> None:
-    """Every automatic round reads its final message as it finishes: one transcript, not all.
-
-    The message table holds every conversation's transcript, and nothing
-    indexes a reply by its job. Read by job alone, each finishing round read
-    the table until it reached that reply -- all of it, in the plan a large
-    table gets -- so the read grew with everything anyone had been answered
-    since. The plan check runs the statement the read actually sends.
-    """
+    """Every automatic round reads its final message as it finishes: one transcript, not all."""
     async with conversation_db.acquire() as conn:
         await conn.execute(
             """

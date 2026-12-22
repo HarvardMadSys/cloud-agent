@@ -5,6 +5,7 @@
 
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers';
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { fadeInPlace, glideAround } from '@/lib/glide';
 
 const OPEN_KEY = 'agents.context.diagnostics.open';
@@ -47,9 +48,7 @@ export function Diagnostics({ children }: { children: ReactNode }) {
           onClick={toggle}
           className="ui-focus-ring flex w-full flex-wrap items-baseline gap-x-2 rounded-xl border border-border bg-surface px-3 py-2.5 text-left hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11"
         >
-          <span aria-hidden="true" className="text-xs text-muted">
-            {open ? '▾' : '▸'}
-          </span>
+          <DisclosureChevron open={open} className="self-center text-muted" />
           <span className="text-sm font-semibold text-foreground">{t('context.diagnostics')}</span>
           <span className="text-[12px] text-secondary">{t('context.diagnostics.caption')}</span>
         </button>

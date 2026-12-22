@@ -476,19 +476,7 @@ class SandboxRepository(Protocol):
         ...
 
     async def reconcile_thread_sandbox_observation(
-        self,
-        *,
-        thread_id: str,
-        host: str,
-        sandbox_id: str,
-        container_id: str,
-        sandbox_generation: int,
-        running: bool,
-        activity_active: bool | None = None,
-        idle_remaining_seconds: float | None = None,
-        members: list[dict[str, Any]] | None = None,
-        resource_usage: dict[str, Any] | None = None,
-        terminal_count: int | None = None,
+        self, *, host: str, **observation: Any
     ) -> str | None:
         """Reconcile one authenticated shared-group Docker observation."""
         ...

@@ -1,35 +1,15 @@
 """The slice of a stored event the File Activity reducer reads.
 
-Everything the reducer needs is folded here, in Postgres, so a whole-file write
-or a multi-file patch never moves as a tool payload that can be hundreds of
-kilobytes. The projection is a pure function of the stored row: it invents no
-path, no count and no delta.
+Folded in Postgres, so a whole-file write or a multi-file patch never moves.
+Each runtime adapter records its arguments under its own names; the projection
+reads those names only, and an unrecognized event yields nothing.
 
-**One vocabulary across the pinned runtimes.** Each adapter records its
-arguments under its own names — Claude Code's ``file_path``/``old_string``/
-``new_string``, pi's ``path``/``oldText``/``newText``, Codex's ``apply_patch``
-body and its ``fileChange`` notifications, OpenCode/Kilo's ``filePath`` and
-``tool`` part names. The projection keeps a whitelist of those keys under one
-name each, so the reducer reads one shape. A key no pinned runtime records is
-not read, and an unrecognized event yields nothing rather than a guess.
+Recorded text moves only up to ``$3`` characters, and the reducer treats a
+structure it cannot see whole as unknown. The line counts are computed here, on
+the whole text, so a clipped preview never produces a wrong number.
 
-**Bounded text, exact line counts.** A recorded content, edit side or patch
-body moves in full only up to ``$3`` characters; beyond that it moves as a
-truncated preview and ``*_clipped`` says so, and the reducer treats a structure
-it cannot see whole (a patch, a MultiEdit pair) as unknown. The line counts of
-the three principal text fields are computed here, on the whole recorded text,
-so a clipped preview never produces a wrong number.
-
-**One result per call.** A call's result is the oldest ``tool_result`` of its
-own attempt that names the call's id: the lowest event id, wherever it was
-recorded in the attempt. A duplicated result row can never multiply one call
-into two operations.
-
-**The page is chosen before anything is paired.** A page is the newest
-candidate rows below its cursor, picked from the rows alone. Only then are
-its calls paired, by reading each attempt the page holds once for the oldest
-result of every call that attempt answered. Pairing every candidate before
-choosing the page read a long attempt's events once per call, on every page.
+A call's result is the oldest ``tool_result`` of its own attempt that names the
+call's id, so a duplicated result row never makes two operations.
 """
 
 from __future__ import annotations
@@ -41,9 +21,8 @@ _INPUT = "(CASE WHEN jsonb_typeof(e.payload->'input') = 'object' THEN e.payload-
 _TOOL = "COALESCE(e.payload->>'name', '')"
 _SHORT_TOOL = "lower(regexp_replace(" + _TOOL + ", '^.*(__|\\.)', ''))"
 
-#: The tool names a pinned runtime records for a file action, as the reducer
-#: classifies them. Kept beside the reducer's sets; the two must agree, and
-#: ``tests/unit/test_file_activity.py`` checks them against one another.
+#: The tool names a pinned runtime records for a file action. They must agree
+#: with the reducer's sets (``tests/unit/test_file_activity.py`` checks).
 ACTION_TOOL_NAMES = (
     "read",
     "read_file",
@@ -104,7 +83,6 @@ _WHITELIST = (
     "path",
     "file",
     "notebook_path",
-    "file_path_alt",
     "pattern",
     "glob",
     "query",
@@ -144,8 +122,7 @@ def line_count_sql(text_sql: str) -> str:
         + CASE WHEN right({text_sql}, 1) = E'\\n' THEN 0 ELSE 1 END END"""
 
 
-#: The bounded arguments object the reducer reads: only whitelisted keys, each
-#: string clipped, so no payload detail beyond them moves.
+#: The bounded arguments object the reducer reads: whitelisted keys, strings clipped.
 _INPUT_JSON = f"""CASE WHEN {_INPUT} IS NOT NULL THEN (
         SELECT COALESCE(jsonb_object_agg(entry.name, CASE
                    WHEN jsonb_typeof(entry.value) = 'string'
@@ -184,16 +161,12 @@ jsonb_strip_nulls(jsonb_build_object(
     'subagent', (e.payload ? 'parent_tool_use_id' OR e.payload ? 'agent_thread_id'),
     'cwd', CASE WHEN {CWD_SQL.strip()} THEN e.payload->>'cwd' END,
     'file_change_method', e.payload->'notification'->>'method',
-    -- The native item's own identity and outcome, read from the notification
-    -- directly: the bounded body below may be clipped, but these three small
-    -- fields still say which item it is and how it ended.
+    -- Read directly: the body below may be clipped.
     'file_change_item_id', e.payload->'notification'->'params'->'item'->>'id',
     'file_change_item_status', e.payload->'notification'->'params'->'item'->>'status',
     'file_change_item_type', e.payload->'notification'->'params'->'item'->>'type',
     'file_change', CASE WHEN {FILE_CHANGE_SQL.strip()}
                         THEN left((e.payload->'notification')::text, $3::integer) END,
-    -- The stored text was longer than the bound: its changes are incomplete,
-    -- and the reducer reports that rather than reading it as an empty item.
     'file_change_clipped', CASE WHEN {FILE_CHANGE_SQL.strip()}
                                 THEN length((e.payload->'notification')::text) > $3::integer
                                 END,
@@ -209,15 +182,11 @@ jsonb_strip_nulls(jsonb_build_object(
 ))
 """
 
-#: A row is read when it is a tool call a pinned runtime records, a Codex file
-#: change, or a lifecycle row carrying the turn's cwd. Every other stored event
-#: — a shell call, a message, a usage report — is skipped in Postgres.
 #: An argument key that names a file, an edit's text or a search's scope. A
 #: tool call carrying none of them (a shell command, a task) is not read.
 _FILE_ARG_KEYS = (
     "file_path",
     "filePath",
-    "file_path_alt",
     "notebook_path",
     "path",
     "file",
@@ -251,13 +220,9 @@ CANDIDATE_SQL = f"""(
     OR {CWD_SQL.strip()}
 )"""
 
-#: One page of the scan, newest first. ``page`` picks it with the joins,
-#: predicates, order and bound the read has always used, and pairs nothing.
-#: ``answers`` then reads each attempt the page holds once, mapping every
-#: ``tool_use_id`` the attempt recorded to its oldest ``tool_result``; the
+#: One page of the scan, newest first. ``answers`` reads each attempt the page
+#: holds once, mapping every ``tool_use_id`` to its oldest ``tool_result``; the
 #: aggregate keeps that lateral from being flattened into a search per call.
-#: Each page row takes its result from the map by its own call id: the same
-#: row a search of its whole attempt for the oldest match finds.
 FILE_ACTIVITY_EVENT_SQL = rf"""
     /* file_activity_events */
     WITH page AS MATERIALIZED (
@@ -291,13 +256,9 @@ FILE_ACTIVITY_EVENT_SQL = rf"""
            (result.payload->>'is_error')::boolean AS result_error,
            result.payload->>'native_tool_status' AS result_status,
            left(COALESCE(result.payload->>'content', ''), 4000) AS result_content,
-           -- A structural skeleton of the result, for image evidence. Bulky
-           -- string values of the payload fields (a base64 body, a text body)
-           -- are replaced by a marker, so the block's own type and media type
-           -- survive without the body moving. The string token is JSON's own
-           -- grammar — the valid escape set, or \u plus four hex digits, and
-           -- no raw control characters — so valid input stays valid and
-           -- malformed input stays malformed for the reducer's json.loads.
+           -- The result with its bulky string values emptied, for image
+           -- evidence. The string token is JSON's own grammar, so valid input
+           -- stays valid and malformed input stays malformed for json.loads.
            left(regexp_replace(regexp_replace(regexp_replace(
                  COALESCE(result.payload->>'content', ''),
                  '"data"[ \t\r\n]*:[ \t\r\n]*"(?:[^"\\[:cntrl:]]|\\["\\/bfnrt]|\\u[0-9A-Fa-f]{{4}})*"',
@@ -317,10 +278,8 @@ FILE_ACTIVITY_EVENT_SQL = rf"""
     ORDER BY e.id DESC
 """
 
-#: The cwd each attempt recorded, for the attempts a recent window holds.
-#: A turn's ``started`` row is older than its tool calls, so a newest-first
-#: window can cut it off; reading these few rows by attempt keeps relative
-#: paths resolvable without widening the window.
+#: The cwd each attempt recorded: its ``started`` row is older than its tool
+#: calls, so a newest-first window can cut it off.
 FILE_ACTIVITY_CWD_SQL = """
     /* file_activity_cwds */
     SELECT DISTINCT ON (e.attempt_id) e.attempt_id, e.payload->>'cwd' AS cwd
@@ -343,11 +302,3 @@ FILE_ACTIVITY_COVERAGE_SQL = """
     LEFT JOIN agent_job_events e ON e.job_id = j.id
     WHERE j.thread_id = $1 AND j.user_id = $2
 """
-
-__all__ = [
-    "ACTION_TOOL_NAMES",
-    "FILE_ACTIVITY_COVERAGE_SQL",
-    "FILE_ACTIVITY_CWD_SQL",
-    "FILE_ACTIVITY_EVENT_SQL",
-    "line_count_sql",
-]

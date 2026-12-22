@@ -1,12 +1,4 @@
-"""An upgrade a newer control-plane release replaced is stored as cancelled, with its own reason.
-
-Every deploy queues an upgrade for each managed Host. One still waiting when
-the next deploy replaces it used to end blocked with "The Host bundle does not
-match the running control-plane release", which was not why it waited. The
-reconciler now finishes it as cancelled, and the store must accept that
-terminal state from a fenced worker, keep the reason of its last wait and let
-the newer release queue its own upgrade.
-"""
+"""An upgrade a newer control-plane release replaced is stored as cancelled, with its own reason."""
 
 from __future__ import annotations
 

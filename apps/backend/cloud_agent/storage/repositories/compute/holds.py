@@ -9,7 +9,10 @@ from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.move_out import move_out_possible
-from cloud_agent.storage.repositories.compute._common import ComputeRepositoryBase
+from cloud_agent.storage.repositories.compute._common import (
+    ComputeRepositoryBase,
+    _allocation_hosts,
+)
 
 
 class HoldsMixin(ComputeRepositoryBase, ComputeResourceRepository):
@@ -55,8 +58,7 @@ class HoldsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 "SELECT * FROM agent_runner_hosts WHERE host=$1 FOR UPDATE", host
             )
             if existing is not None and existing["compute_node_id"] != node_id:
-                # Even an idle unbound Host may own stopped groups. Adoption is
-                # an explicit verified workflow, never a hostname collision.
+                # Even an idle unbound Host may own stopped groups.
                 raise StorageConflict(ConflictCode.HOST_IDENTITY_CONFLICT)
             if existing is None:
                 await conn.execute(
@@ -105,8 +107,7 @@ class HoldsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             await lock_compute_entry(conn, exclusive=True)
             if generation is not None:
                 await self._fence(conn, operation_id, generation, worker_id)
-            # Readiness may only open the exact live binding, never undo a
-            # retirement or a human's status choice.
+            # Only the exact live binding, never undoing a retirement or an owner's status.
             valid = await conn.fetchval(
                 """SELECT 1 FROM agent_runner_hosts h
                 JOIN agent_compute_nodes n ON n.id=h.compute_node_id
@@ -198,15 +199,7 @@ class HoldsMixin(ComputeRepositoryBase, ComputeResourceRepository):
 
     @staticmethod
     async def _move_out_possible(conn: Any, allocation_id: str) -> bool:
-        hosts = [
-            row["host"]
-            for row in await conn.fetch(
-                """SELECT h.host FROM agent_compute_nodes n
-                   JOIN agent_runner_hosts h ON h.compute_node_id=n.id
-                   WHERE n.allocation_id=$1 ORDER BY h.host""",
-                allocation_id,
-            )
-        ]
+        hosts = await _allocation_hosts(conn, allocation_id)
         started = bool(
             await conn.fetchval(
                 "SELECT 1 FROM agent_host_admission_holds "

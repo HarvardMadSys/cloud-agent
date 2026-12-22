@@ -21,9 +21,7 @@ def _usage_projection(payload: str) -> str:
     """The jsonb ``payload`` as a usage read needs it.
 
     That is the keys the summaries read (``SUMMARY_PAYLOAD_KEYS``) and whether
-    its text has anything to show. A tool result also carries what the tool
-    returned, such as a whole edited file, and taking every key but a few moved
-    all of it to add up token counts.
+    its text has anything to show, never what a tool returned.
     """
     return f"""
 COALESCE((
@@ -46,9 +44,8 @@ _USAGE_SUMMARY_VERSION_KEY = "_usage_projection"
 def usage_summary_sql(payload: str) -> str:
     """The projection of ``payload`` as an event row stores it.
 
-    It is the read's own SQL, run once when the event is inserted, so the
-    stored value cannot drift from what a read would compute; the version
-    beside it says which projection that was.
+    It is the read's own SQL, so the stored value cannot drift from what a read
+    would compute; the version beside it says which projection that was.
     """
     return (
         f"(({_usage_projection(payload)}) || jsonb_build_object("
@@ -56,12 +53,9 @@ def usage_summary_sql(payload: str) -> str:
     )
 
 
-#: The payload of event ``e`` as a usage read needs it. Events record that
-#: projection when they are stored, and a read takes it from there without
-#: opening the payload: an attempt's rollup reads each of its events this way,
-#: once when it is first reduced and afterwards only the events it has not
-#: seen. A row stored without the projection, or under a projection since
-#: changed, is projected here.
+#: The payload of event ``e`` as a usage read needs it: the projection stored
+#: with the event, or, for a row stored without it or under one since changed,
+#: the projection made here.
 USAGE_EVENT_PAYLOAD_SQL = f"""
 CASE WHEN e.usage_summary ->> '{_USAGE_SUMMARY_VERSION_KEY}' = '{USAGE_SUMMARY_VERSION}'
      THEN e.usage_summary - '{_USAGE_SUMMARY_VERSION_KEY}'

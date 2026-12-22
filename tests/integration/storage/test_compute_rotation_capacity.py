@@ -1,11 +1,4 @@
-"""A replacement node type the provider has no capacity for gives way to the next type.
-
-The real CloudLab adapter sends each create to a synthetic Portal and
-classifies its answer; the real worker, store, scheduler and enrollment run
-the move. Every other cloud and SSH effect is the inert fake of the workflow
-tests. No Portal answer here is a recorded one: each is the shape the adapter
-documents for that outcome.
-"""
+"""A replacement node type the provider has no capacity for gives way to the next type."""
 
 from __future__ import annotations
 
@@ -391,11 +384,7 @@ async def test_a_rejected_credential_stops_the_move_without_another_type(
 async def test_a_capacity_answer_about_a_created_experiment_keeps_that_experiment(
     host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    """The create succeeded; a later read hit the limit with a capacity message.
-
-    The candidate has a provider identity, so the move never gives it up for
-    the message alone and never sends a second create.
-    """
+    """The create succeeded; a later read hit the limit with a capacity message."""
     r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch)
     real_acquire = r.cloud.acquire
 
@@ -443,11 +432,7 @@ async def test_a_capacity_answer_about_a_created_experiment_keeps_that_experimen
 async def test_a_move_whose_types_all_lack_capacity_releases_them_and_stops(
     host_pool_db, host_pool_store, hosts, monkeypatch, node_types, refused_types, stop
 ):
-    """No type waits out the candidate timeout, the last one included.
-
-    Every refused candidate is released as never created; then the move
-    blocks with the reason no further type is tried, and alerts once.
-    """
+    """No type waits out the candidate timeout, the last one included."""
     delivered: list[tuple[str, dict]] = []
 
     async def deliver(event, details):
@@ -540,11 +525,7 @@ async def test_an_ordinary_acquisition_still_tries_its_types_in_one_pass_and_wai
 async def test_a_retry_running_when_the_move_gives_up_is_waited_for(
     host_pool_db, host_pool_store, hosts, monkeypatch, racing_create
 ):
-    """The candidate's own retry was claimed between the move's read and its abandon.
-
-    Nothing is released or requested again while that retry runs. A create it
-    gets through is used; a refusal it gets is given up afterwards, once.
-    """
+    """The candidate's own retry was claimed between the move's read and its abandon."""
     r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch)
     r.cloud.portal["t1"] = NO_CAPACITY
     await move(r)
@@ -607,12 +588,7 @@ async def test_a_retry_running_when_the_move_gives_up_is_waited_for(
 async def test_a_retry_finished_between_the_read_and_the_abandon_is_judged_by_its_result(
     host_pool_db, host_pool_store, hosts, monkeypatch, retry_answer
 ):
-    """The candidate's retry ran to its end after the move read a refusal, before it gave up.
-
-    Giving up is decided on the acquisition as it is when the store stops it:
-    a created node, an unknown outcome or a rate limit keeps the candidate;
-    only a fresh capacity refusal is given up.
-    """
+    """The candidate's retry ran to its end after the move read a refusal, before it gave up."""
     r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch)
     r.cloud.portal["t1"] = NO_CAPACITY
     await move(r)
@@ -699,11 +675,7 @@ async def test_a_retry_finished_between_the_read_and_the_abandon_is_judged_by_it
 async def test_a_move_restarted_after_giving_up_a_candidate_releases_it_once(
     host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    """The process died after the store stopped the candidate, before the move's checkpoint.
-
-    The restarted move still records the original capacity refusal, keeps the
-    one release already queued and asks no type twice.
-    """
+    """The process died after the store stopped the candidate, before the move's checkpoint."""
     r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch)
     r.cloud.portal["t1"] = NO_CAPACITY
     await move(r)
@@ -778,15 +750,7 @@ async def schedule_move(r, db, allocation_id: str) -> dict:
 async def test_two_scheduled_moves_reuse_profiles_and_copy_only_the_current_node(
     host_pool_db, host_pool_store, hosts, monkeypatch
 ):
-    """slot-a → slot-b → slot-a, each move first refused capacity for t1.
-
-    A type without capacity gives way to the next type at once (the moves
-    settle without waiting out the candidate timeout), and the refused
-    candidate's profile is free again for that type. The second move's
-    replacement takes the profile the original node held. It must be filled
-    from the first move's target, where the Host wrote new state, and nothing
-    may copy the original node's old state over that.
-    """
+    """slot-a → slot-b → slot-a, each move first refused capacity for t1."""
     r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch)
     r.cloud.portal["t1"] = NO_CAPACITY
     original = await r.repo.get_allocation(r.allocation_id)

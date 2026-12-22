@@ -1,9 +1,4 @@
-"""Postgres implementation of the native session-fork port.
-
-Lifted verbatim from the single storage class this package replaced: the
-statements, their bound parameters and their transaction ownership are what
-they were, and only the class holding them changed.
-"""
+"""Postgres implementation of the native session-fork port."""
 
 from __future__ import annotations
 
@@ -34,11 +29,11 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     PREPARE_SESSION_FORK_MEMBERS_3_SQL,
     PREPARE_SESSION_FORK_MEMBERS_SQL,
     REAP_STALLED_SESSION_FORKS_GROUP_SQL,
-    REAP_STALLED_SESSION_FORKS_MEMBERS_2_SQL,
-    REAP_STALLED_SESSION_FORKS_MEMBERS_3_SQL,
-    REAP_STALLED_SESSION_FORKS_MEMBERS_SQL,
+    REAP_STALLED_SESSION_FORKS_SOURCE_SQL,
+    REAP_STALLED_SESSION_FORKS_TARGET_SQL,
     RECORD_SESSION_FORK_MATERIALIZED_GROUP_SQL,
     RECORD_SESSION_FORK_MATERIALIZED_MEMBERS_SQL,
+    RELEASE_RESIDENCY_MEMBERS_SQL,
 )
 from cloud_agent.storage.repositories.goals import new_goal_id
 
@@ -48,15 +43,9 @@ if TYPE_CHECKING:
 
     import asyncpg
 
-#: A batch of the turns a Fork copies, in one statement. A turn's activity
-#: trigger runs once its statement is done, so the first copy's works the new
-#: conversation's activity out from every copy in the batch and writes it, and
-#: the rest find it current. A statement a copy moved it, and rewrote the
-#: conversation's row, once a copy in one transaction: 2,000 copies took 3.2 s,
-#: where one statement takes 0.4. The copies keep their order, a microsecond
-#: apart from when the first batch is made, as one statement each stamped them:
-#: that batch returns the time, and every later batch is given it as ``$4``.
-#: ``metadata`` and ``skills`` are sent as the JSON text they were.
+#: A batch of the turns a Fork copies, in one statement: the turns' activity trigger rewrites the new
+#: conversation's row once per statement. The copies keep their order, a microsecond apart from when
+#: the first batch is made; that batch returns the time, and later ones are given it as ``$4``.
 _COPY_TURNS_SQL = """
     WITH made AS MATERIALIZED (
         SELECT coalesce($4::timestamptz, clock_timestamp()) AS at
@@ -86,19 +75,13 @@ _COPY_TURNS_SQL = """
     SELECT at FROM made
 """
 
-#: The most JSON text one batch of copies carries. Postgres holds a statement's
-#: whole parameter at once and caps a ``jsonb`` value at 256 MiB, and a chat has
-#: no limit on its turns, so a Fork whose copies are longer than this copies
-#: them in as many statements as that takes, each writing the new conversation's
-#: row once.
+#: The most JSON text one batch of copies carries. Postgres holds a statement's whole parameter at
+#: once and caps a ``jsonb`` value at 256 MiB, and a chat has no limit on its turns.
 _COPY_BATCH_CHARS = 8 * 1024 * 1024
 
 
 def _copy_batches(copies: list[dict[str, Any]], limit: int) -> Iterator[str]:
-    """``copies`` in order, as JSON arrays of at most ``limit`` characters.
-
-    A copy longer than ``limit`` on its own is a batch by itself.
-    """
+    """``copies`` in order, as JSON arrays of at most ``limit`` characters or of one copy."""
     batch: list[str] = []
     size = 1  # the opening bracket
     for row in copies:
@@ -114,9 +97,7 @@ def _copy_batches(copies: list[dict[str, Any]], limit: int) -> Iterator[str]:
 
 def _anchor_refusal(source: Any) -> str | None:
     """Why a source turn cannot anchor a fork, or None."""
-    # A failed/cancelled platform job is not proof of a completed native
-    # exchange. Historical rewind is anchored only on successful turns;
-    # their ordinal is resolved against the provider transcript later.
+    # A failed or cancelled job is no proof of a completed native exchange.
     if source["state"] != SUCCEEDED:
         return "anchor_not_settled"
     if not source["native_turn_no"]:
@@ -144,9 +125,7 @@ def _revocation_error(refused: str) -> str:
 def _member_refusal(row: Any) -> str | None:
     """Why the source member cannot serve a native fork, or None."""
     if not row["native_fork_capable"]:
-        # The group's host cannot drive a fork at this anchor the way it was
-        # tested (``NATIVE_FORK_CAPABLE``); never degrade it into a fork of the
-        # latest session.
+        # Never degraded into a fork of the latest session.
         return "native_fork_unavailable"
     if row["active_attempt_id"] is not None:
         return "source_busy"
@@ -197,10 +176,8 @@ class PostgresSessionForkRepository(SessionForkRepository):
         """Answer an idempotent retry with the Fork its key already made."""
         result = await self._session_fork_details(conn, str(existing["id"]))
         if result is not None:
-            # Only the request that created the Fork knows the fence
-            # it took. The current one may belong to a start still in
-            # flight, so a replay names none: its run's checkpoint
-            # then never covers the group, which only costs a move.
+            # Only the request that created the Fork knows the fence it took. A replay names
+            # none, so its run's checkpoint never covers the group, which only costs a move.
             result["start_seq"] = None
         if result is not None and existing["source_job_id"] != source_job_id:
             result["error"] = "idempotency_conflict"
@@ -221,15 +198,12 @@ class PostgresSessionForkRepository(SessionForkRepository):
         target_thread_id = new_thread_id()
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn)
-            # A request may race itself across two HTTP workers. Serialize the
-            # unique-key lookup before either can observe a missing row.
+            # Serializes a request racing itself before either can miss the row below.
             await conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
                 json.dumps([user_id, idempotency_key], separators=(",", ":")),
             )
-            # Finalization holds the operation before the source thread. An
-            # idempotent retry must use that same order before checking the
-            # owner-history tombstone, or it could deadlock with finalization.
+            # The operation before the source thread, as finalization holds them.
             existing = await conn.fetchrow(
                 """
                 SELECT * FROM agent_session_forks
@@ -255,8 +229,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
             if existing is not None:
                 return await self._replayed_fork(conn, existing, source_job_id=source_job_id)
 
-            # Replay above may recover a committed child after archival. Only
-            # new operations are refused, under the source thread lock.
+            # A replay above may recover a committed child after archival.
             if (
                 await conn.fetchval(
                     "SELECT archived_at FROM agent_threads WHERE id = $1", thread_id
@@ -303,9 +276,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
             group_error = _group_refusal(row)
             if group_error is not None:
                 return {"error": group_error}
-            # ``native_fork_capable`` read the host before the group's lock was
-            # this fork's, and a revocation may have held that lock. Read again
-            # under it: a fork must not start a revoked host's group.
+            # Read again under the group's lock: a revocation may have held it.
             refused = await refuse_start_on_revoked_host(
                 conn, {"id": row["sandbox_id"], "state": row["sandbox_state"], "host": row["host"]}
             )
@@ -329,16 +300,9 @@ class PostgresSessionForkRepository(SessionForkRepository):
             if slot_error is not None:
                 return {"error": slot_error}
 
-            # A deleted chat keeps its membership as an audit row, so without
-            # this its slot stays occupied forever. The slot is a fixed member
-            # UID: it may serve a new child only once the old member can no
-            # longer act. Stopped/lost is the durable observation that its
-            # process is gone, and nothing restarts a deleted chat; a released
-            # residency means no credential still speaks for it. SKIP LOCKED keeps
-            # this transaction, which already holds the sandbox row, from
-            # waiting on a membership and inverting the membership -> sandbox
-            # order every other writer takes. A member skipped now is
-            # reclaimed by a later Fork.
+            # A deleted chat keeps its membership, and its slot, a fixed member UID, may serve a
+            # new child once the old member can no longer act. SKIP LOCKED: this transaction
+            # already holds the sandbox row, so it must not wait on a membership.
             await conn.execute(
                 PREPARE_SESSION_FORK_MEMBERS_SQL,
                 row["sandbox_id"],
@@ -368,23 +332,16 @@ class PostgresSessionForkRepository(SessionForkRepository):
             if target_slot is None:
                 return {"error": "resident_capacity_exhausted"}
 
-            # The child exists from here on: a thread with no turns, invisible
-            # to every owner-facing list until finalization copies the
-            # history in, and a membership that already owns its resident
-            # slot and can carry the residency the host is about to open.
+            # The child exists from here on: a thread with no turns, invisible to every
+            # owner-facing list until finalization copies the history in.
             source_thread = await conn.fetchrow(
                 "SELECT repo, title, setup_script, execution_profile, plugins, environment_binding_id, "
                 "goal_objective, goal_max_rounds, side_chat_of "
                 "FROM agent_threads WHERE id = $1",
                 source["thread_id"],
             )
-            # A fork inherits the objective, because the work it copies was
-            # work toward that objective. It does not inherit the right to keep
-            # spending on it: a fork is a different conversation exploring a
-            # different branch of the same task, and it starts paused so the
-            # person who made it decides when — and whether — it runs. The
-            # counters start over, so the new conversation gets the whole round
-            # budget and cannot be blocked by rounds its source spent.
+            # A fork inherits the objective, not the right to keep spending on it: its goal
+            # starts paused, with its counters at zero.
             await conn.execute(
                 """
                 INSERT INTO agent_threads
@@ -432,7 +389,6 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 target_thread_id,
                 source["thread_id"],
             )
-            # A Fork belongs to the source's owner, so its SSH selection does too.
             await conn.execute(
                 """
                 INSERT INTO agent_ssh_thread_bindings (thread_id, server_id, enabled)
@@ -485,7 +441,6 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 source["thread_id"],
                 operation_id,
             )
-            # A fork starts the source container if it is stopped.
             await conn.execute(
                 PREPARE_SESSION_FORK_GROUP_SQL,
                 row["sandbox_id"],
@@ -535,9 +490,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 "source": str(operation["source_thread_id"]),
                 "target": str(operation["target_thread_id"]),
             }
-            # The group's machine must still be enrolled: the two credentials
-            # minted from this answer are handed to processes on that host, and
-            # a host whose credential was revoked must not be given fresh ones.
+            # The machine must still be enrolled: it is handed the two credentials minted here.
             sandbox_host = await conn.fetchval(
                 """
                 SELECT g.host FROM agent_sandboxes g
@@ -550,9 +503,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
             )
             if sandbox_host is None:
                 return None
-            # Both members before either, in thread order: the target's id is
-            # as likely to sort first as the source's, and a heartbeat
-            # extending both takes them in that order.
+            # Both members before either, in thread order, as a heartbeat extending both takes them.
             await lock_memberships(conn, list(thread_ids.values()))
             for role, thread_id in thread_ids.items():
                 current = await conn.fetchval(
@@ -566,12 +517,8 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 )
                 if current is None:
                     return None
-                # A retried HTTP fork cannot safely reuse a residency whose
-                # credential may already be inside an unacknowledged host
-                # process: minting over the same generation would relabel that
-                # process as current. Rotate the generation on every PREPARING
-                # attempt, which retires the earlier attempt's credentials, and
-                # make the supervisor restart only these two member processes.
+                # An earlier attempt's credential may already be inside an unacknowledged host process,
+                # so every PREPARING attempt rotates the generation, which retires it.
                 created = await conn.fetchrow(
                     ESTABLISH_SESSION_FORK_RESIDENCIES_MEMBERS_SQL,
                     thread_id,
@@ -610,13 +557,11 @@ class PostgresSessionForkRepository(SessionForkRepository):
                     **common,
                     "thread_id": thread_ids["source"],
                     "generation": generations["source"],
-                    "establishing_attempt_id": f"fork-source:{operation_id}",
                 },
                 "target": {
                     **common,
                     "thread_id": thread_ids["target"],
                     "generation": generations["target"],
-                    "establishing_attempt_id": f"fork-target:{operation_id}",
                 },
             }
 
@@ -803,16 +748,9 @@ class PostgresSessionForkRepository(SessionForkRepository):
             if operation["state"] == "ready":
                 anchor_id = str(operation["target_anchor_job_id"] or "") or None
             elif operation["state"] == "materialized":
-                # Match insert_follow_up's thread -> job -> membership lock
-                # order. Locking the source job first here while a concurrent
-                # follow-up held the thread row produced a real PostgreSQL
-                # deadlock cycle (each transaction then waited for the other).
-                # The two conversations come first, lower id first, as an
-                # owner archiving or deleting both takes them: the target's id
-                # is as likely to sort first as the source's. The source is
-                # locked for update. The copied turns reference the target and
-                # write its activity time, which locks it for that write: take
-                # that lock here.
+                # Thread, job, membership, as insert_follow_up. The two conversations come first, lower
+                # id first, as archiving or deleting both takes them. The copied turns write the target's
+                # activity time, so its row is locked for that write here.
                 target_lock = "SELECT 1 FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE"
                 target_first = operation["target_thread_id"] < operation["source_thread_id"]
                 if target_first:
@@ -830,9 +768,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                     f"{JOB_SELECT} WHERE j.id = $1 FOR UPDATE OF j",
                     operation["source_job_id"],
                 )
-                # Then both members, in thread order, before either: the
-                # target's is written below, and a heartbeat extending both
-                # takes them in that order.
+                # Then both members, in thread order, before either, as a heartbeat takes them.
                 await lock_memberships(
                     conn, [operation["source_thread_id"], operation["target_thread_id"]]
                 )
@@ -1016,10 +952,8 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 )
                 if operation is not None:
                     operations.append(operation)
-            # A failed operation's target is tombstoned below, and a pass may
-            # fail several: their conversations come before any member, in id
-            # order, as an owner archiving or deleting several takes them.
-            # This is the lock the tombstone itself takes, taken earlier.
+            # The conversations a pass tombstones below come before any member, in id order, as
+            # archiving or deleting several takes them.
             targets = [
                 operation["target_thread_id"]
                 for operation in operations
@@ -1031,9 +965,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                     "ORDER BY id FOR NO KEY UPDATE",
                     targets,
                 )
-            # A failed operation's two members are written below, and a pass
-            # may fail several: every one of them, in thread order, before any.
-            # A heartbeat extending several takes them in that order.
+            # Then every member it writes, in thread order, as a heartbeat takes them.
             await lock_memberships(
                 conn,
                 [
@@ -1071,7 +1003,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 if changed is None:
                     continue
                 await conn.execute(
-                    REAP_STALLED_SESSION_FORKS_MEMBERS_SQL,
+                    REAP_STALLED_SESSION_FORKS_SOURCE_SQL,
                     operation["source_thread_id"],
                     operation["id"],
                     changed["last_error"],
@@ -1101,7 +1033,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                     if generation is None:
                         continue
                     residency = await conn.fetchrow(
-                        REAP_STALLED_SESSION_FORKS_MEMBERS_2_SQL,
+                        RELEASE_RESIDENCY_MEMBERS_SQL,
                         operation[thread_column],
                         generation,
                         sandbox_host,
@@ -1110,12 +1042,10 @@ class PostgresSessionForkRepository(SessionForkRepository):
                         member = dict(residency)
                         member["role"] = role
                         cleanup.append(member)
-                # The target existed only as the placeholder preparation made.
-                # No turn ever landed in it, so it is tombstoned the way an
-                # owner's delete tombstones a chat, and its resident slot is
-                # given back to the group.
+                # The target is only preparation's placeholder: tombstoned as an owner's delete does,
+                # which gives its resident slot back.
                 await conn.execute(
-                    REAP_STALLED_SESSION_FORKS_MEMBERS_3_SQL,
+                    REAP_STALLED_SESSION_FORKS_TARGET_SQL,
                     operation["target_thread_id"],
                     operation["id"],
                     changed["last_error"],
@@ -1153,8 +1083,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
         )
         result = dict(operation)
         result["host_receipt"] = load_json(result.get("host_receipt"))
-        # The conversation the child is a side chat of, as the child was made:
-        # a replay keeps it whatever its own request asked for.
+        # As the child was made: a replay keeps it whatever its own request asked for.
         result["target_side_chat_of"] = await conn.fetchval(
             "SELECT side_chat_of FROM agent_threads WHERE id = $1",
             operation["target_thread_id"],
@@ -1166,9 +1095,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 result.setdefault(key, value)
         if source is not None:
             result["source_job"] = job_row_to_dict(source)
-            # Assigned at the native settlement boundary, not inferred from
-            # the final job state. A lease may expire after context settlement
-            # but before job finalization; subsequent successful turns must
-            # still resolve to the provider's correct ordinal.
+            # From the native settlement, not the job's final state: a lease may expire between the
+            # two, and later turns must still resolve to the provider's ordinal.
             result["source_native_turn_no"] = int(source["native_turn_no"] or 0)
         return result

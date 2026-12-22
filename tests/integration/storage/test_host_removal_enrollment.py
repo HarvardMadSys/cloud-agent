@@ -1,17 +1,4 @@
-"""Removing a host ends its name's enrollment, against real Postgres.
-
-An enrollment token is spendable until it expires, and spending one upserts the
-host's row back to ``enrolling``, with a fresh credential and no removal
-pending. Tokens are left over in ordinary use: a second one an administrator
-issued, one per retried server setup, one never spent in a machine's ``.env``.
-While removal left them in place, the removed machine could enrol itself again
-through the public registration route, and from its first heartbeat claim any
-owner's turns. Every removal deletes them now: forced, idle, and one that
-waits for running turns, when it is requested and again when the host is
-revoked. A token issued after the removal still enrols the machine, which is
-how a rebuilt one returns; one issued while a removal waits does until the
-removal completes.
-"""
+"""Removing a host ends its name's enrollment, against real Postgres."""
 
 from __future__ import annotations
 

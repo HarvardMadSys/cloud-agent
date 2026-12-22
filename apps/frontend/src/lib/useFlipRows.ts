@@ -22,7 +22,9 @@ import {
  * project and its tasks): those are followed inside it, so a project that
  * moves carries its tasks and they do not move a second time. Rows that a
  * heading opens and closes together are in an element with `data-flip-group`:
- * however many they are, they fade as one, and the rows below them move.
+ * however many they are, they fade as one, and the rows below them move. A row
+ * that another row folds away names it in `data-flip-under`: what one fold
+ * hides or shows fades too, however many rows that is.
  *
  * The list is watched for changes to its elements, not to React's state: the
  * rows are drawn by several components that read on their own, and whichever
@@ -43,10 +45,11 @@ import {
  */
 export const FLIP_KEY = 'data-flip-key';
 export const FLIP_GROUP = 'data-flip-group';
+export const FLIP_UNDER = 'data-flip-under';
 
 /** More rows than this moving at once is another list, not a change to this one. */
 const MOST_MOVED = 40;
-/** At most this many rows fade in or out in one change, besides a group's. */
+/** At most this many rows fade in or out in one change, besides a group's or a fold's. */
 const MOST_ARRIVING = 3;
 /** A list longer than this is not measured on every change. */
 const MOST_ROWS = 400;
@@ -57,6 +60,8 @@ interface Place extends PlaceIn {
   inside: string | null;
   /** The group that holds this row, if any. */
   group: string | null;
+  /** The row whose fold hides this one, if any. */
+  under: string | null;
   /** From the top of the row that holds it. */
   within: number;
   height: number;
@@ -84,6 +89,7 @@ function placesOf(root: HTMLElement, attribute: string): Places {
       element,
       inside: holder?.getAttribute(FLIP_KEY) ?? null,
       group: group?.getAttribute(FLIP_GROUP) ?? null,
+      under: element.getAttribute(FLIP_UNDER),
       within: at.top - (holderAt?.top ?? 0),
       height: element.offsetHeight,
     });
@@ -145,11 +151,14 @@ function changes(was: Places, now: Places, sliding: Map<HTMLElement, Animation>)
   return { moves, joined };
 }
 
+/** Something that left the list: its key, the element, and where it was. */
+type Left = [key: string, element: HTMLElement, place: Place];
+
 /** What a change took out of the list, by the key in `attribute`, which is nowhere in it now. */
 function gone(records: MutationRecord[], attribute: string, was: Places, now: Places) {
   return records
     .flatMap((record) => [...record.removedNodes])
-    .flatMap((node): [string, HTMLElement, Place][] => {
+    .flatMap((node): Left[] => {
       if (!(node instanceof HTMLElement)) return [];
       const key = node.getAttribute(attribute);
       const place = key === null ? undefined : was.get(key);
@@ -221,6 +230,22 @@ function keepInView(
   }
 }
 
+/**
+ * Whether `places`, some of the rows in `all`, came or went with the fold of
+ * one row: each hangs, through others of them or not, from the same row, and
+ * that one was there and still is.
+ */
+function oneFold(places: Place[], all: Places, was: Reading, now: Reading): boolean {
+  const tops = places.map(({ under }) => {
+    let top = under;
+    while (top !== null && !(was.rows.has(top) && now.rows.has(top))) {
+      top = all.get(top)?.under ?? null;
+    }
+    return top;
+  });
+  return tops.length > 0 && tops[0] !== null && tops.every((top) => top === tops[0]);
+}
+
 /** The rows of `joined` to fade in by themselves: none when another list has come. */
 function arriving(
   joined: Place[],
@@ -231,7 +256,17 @@ function arriving(
   const alone = joined.filter(
     ({ element }) => !open?.some(([, group]) => group.element.contains(element)),
   );
-  return alone.length <= MOST_ARRIVING || fillGroup(alone, was, now) ? alone : [];
+  const together =
+    alone.length <= MOST_ARRIVING ||
+    fillGroup(alone, was, now) ||
+    oneFold(alone, now.rows, was, now);
+  return together ? alone : [];
+}
+
+/** The rows of `left` to fade out by themselves, as `arriving` has it. */
+function departing(left: Left[], was: Reading, now: Reading): Left[] {
+  const places = left.map(([, , place]) => place);
+  return left.length <= MOST_ARRIVING || oneFold(places, was.rows, was, now) ? left : [];
 }
 
 export function useFlipRows(list: RefObject<HTMLElement | null>, enabled = true) {
@@ -292,8 +327,8 @@ export function useFlipRows(list: RefObject<HTMLElement | null>, enabled = true)
         arriveInPlace(element, root, element.getAttribute(FLIP_KEY) ?? '', 0);
       }
       const left = gone(records, FLIP_KEY, was.rows, now.rows);
-      if (left.length <= MOST_ARRIVING) {
-        for (const [key, element, place] of left) leave(key, element, place, pulled);
+      for (const [key, element, place] of departing(left, was, now)) {
+        leave(key, element, place, pulled);
       }
     };
 

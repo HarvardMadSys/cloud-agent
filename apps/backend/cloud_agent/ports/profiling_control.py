@@ -94,10 +94,6 @@ class ProfilingControl(Protocol):
         """Return one experiment manifest with its lifecycle, or ``None``."""
         ...
 
-    async def list_runs(self, *, deployment: str, limit: int = 20) -> list[dict[str, Any]]:
-        """Return the deployment's experiments, most recently started first."""
-        ...
-
 
 __all__ = [
     "ControlCommandResult",

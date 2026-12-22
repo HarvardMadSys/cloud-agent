@@ -163,11 +163,11 @@ def test_every_module_that_stores_job_events_wakes_their_streams():
         if "INSERT INTO agent_job_events" in text:
             inserts.add(relative)
         if relative not in EVENT_HELPERS and re.search(
-            r"\b(insert_events?|append_attempt_events)\(", text
+            r"\b(insert_events|append_attempt_events)\(", text
         ):
             writers.add(relative)
             assert "self._wakes.committed(" in text, f"{relative} stores events and wakes nobody"
-    assert inserts == {"_sql/events.py"}, "an event row is written only by insert_event"
+    assert inserts == {"_sql/events.py"}, "an event row is written only by insert_events"
     assert writers == set(EVENT_WRITERS)
 
 

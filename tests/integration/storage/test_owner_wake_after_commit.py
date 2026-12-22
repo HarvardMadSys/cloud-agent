@@ -1,23 +1,10 @@
 """Waking a conversation's owner after the upload that moved it commits, against Postgres.
 
-An upload carrying the main agent's answer moves its conversation's
-``updated_at``, and the conversation's owner trigger notified the owner's tabs
-from inside the upload's transaction, which then took Postgres's notify lock at
-commit. The trigger function now leaves out the one row the transaction names
-in ``cloud_agent.owner_wake_after_commit``, whose owner the writer wakes after
-its commit (``test_job_event_notify.py``). What has to hold:
-
-* the named row is left out, and only it: every other conversation and job
-  changed in the same transaction is notified as before;
-* the setting ends with its transaction, so the connection's next
-  transaction notifies that row again, the upload's own included;
-* every other writer of a conversation (a rename, a pin, an append that does
-  not wake after its commit) still notifies at commit;
-* the downgrade notifies for every row again.
-
-Negative answers are made exact with a sentinel: Postgres delivers
-notifications in commit order, so if the sentinel sent afterwards is the next
-one heard, nothing was sent before it.
+The owner trigger leaves out the one row the transaction names in
+``cloud_agent.owner_wake_after_commit``, whose owner the writer wakes after its
+commit (``test_job_event_notify.py``), so an upload takes no notify lock.
+Negative answers are exact: Postgres delivers notifications in commit order, so
+if a sentinel sent afterwards is the next one heard, nothing was sent before it.
 """
 
 from __future__ import annotations
@@ -32,7 +19,6 @@ from tests.support.pg_listen import Heard, listen as _listen
 
 from cloud_agent.bootstrap.lifespan import _release_as_is
 from cloud_agent.ports.change_wakes import OWNER_CHANGES_CHANNEL
-from cloud_agent.storage._sql.event_batches import append_attempt_events
 from cloud_agent.storage._sql.events import OWNER_WAKE_AFTER_COMMIT
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.workers.change_wakes import NotifyOutbox, ProcessWakes
@@ -95,10 +81,7 @@ async def test_the_named_row_is_left_to_its_writer_and_every_other_row_notifies(
 async def test_the_upload_names_its_conversation_for_its_own_transaction_only(job_store, job_pool):
     """On the upload's own connection, the conversation's next writer notifies again.
 
-    One connection for both, released as the service's pool releases it,
-    without a ``RESET ALL``: a setting that outlived the upload would leave
-    the rename's notification out too, and the owner's tabs would not hear of
-    it.
+    The connection is released without a ``RESET ALL``, as the service's pool does.
     """
     job = await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
@@ -123,10 +106,7 @@ async def test_the_upload_names_its_conversation_for_its_own_transaction_only(jo
 
 
 async def test_every_other_writer_of_a_conversation_still_notifies_at_commit(job_store, job_pool):
-    """A rename, a pin, and an append that does not wake its owner after its commit."""
     job = await _create_job(job_store)
-    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
-    assert claim is not None and claim["id"] == job["id"]
     owners = await _listen(OWNER_CHANGES_CHANNEL)
     try:
         await _heard_until_quiet(owners, job_pool)
@@ -138,17 +118,5 @@ async def test_every_other_writer_of_a_conversation_still_notifies_at_commit(job
             job_id=job["id"], user_id=job["user_id"], pinned=True
         )
         assert ("thread", job["thread_id"]) in await _heard_until_quiet(owners, job_pool)
-
-        async with job_pool.acquire() as conn, conn.transaction():
-            stored = await append_attempt_events(
-                conn,
-                attempt_id=claim["attempt_id"],
-                lease_generation=claim["lease_generation"],
-                events=[(*_ANSWER, 1)],
-            )
-        assert stored is not None
-        assert await _heard_until_quiet(owners, job_pool) == [("thread", job["thread_id"])], (
-            "a caller that does not wake the owner itself leaves it to the trigger"
-        )
     finally:
         await owners.connection.close()

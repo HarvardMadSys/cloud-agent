@@ -1,15 +1,7 @@
 """End-to-end agent job lifecycle over the real Postgres-backed store.
 
-The API-surface tests use an in-memory stand-in; this one wires the router to
-a real ``Storage`` so the HTTP layer and the fencing SQL are exercised
-together — including the zombie-worker case, where a reaped attempt's token
-still parses but every write must be rejected with 409.
-
-Ported from the gateway with assertions untouched. The schema comes from
-``alembic upgrade head`` rather than ``store.initialize()``, which is a no-op
-here; the model catalog is a fake gateway; and the owner identity is stubbed at
-``authenticate_agent_owner`` — see the fixture for why that is not the same
-override the source wrote.
+The router over a real ``Storage``, so the HTTP layer and the fencing SQL are
+exercised together, a reaped attempt's still-valid token included.
 """
 
 from __future__ import annotations
@@ -22,8 +14,7 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.support.db import assert_pool_idle, db_config, reset_agent_tables
-from tests.support.migrations import apply_migrations
+from tests.support.db import assert_pool_idle, db as db
 from tests.support.model_connections import (
     OWNER_ID,
     use_test_cipher,
@@ -77,38 +68,17 @@ class _FakeOwners:
     async def agent_access(self, user_id: str) -> dict[str, Any]:
         return {"user_id": user_id, "allowed": True, "permissions": ["agent.use"]}
 
-    # No `mcp_registry` here any more. A fake that answers a question the real
-    # client cannot ask is a test passing against an interface nothing has —
-    # and it would have kept this suite green through the whole amendment.
-
 
 @pytest_asyncio.fixture()
-async def api(monkeypatch):
+async def api(monkeypatch, db):
     """Mount the router over a real Storage with auth stubbed."""
-    import asyncpg
-
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "lifecycle-test-secret")
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "lifecycle-sandbox-manager-secret")
-    # The allowlist is empty unless a deployment sets it, and an unentitled
-    # repo is refused at creation, so declare the one repo these tests use.
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "owner/name")
     monkeypatch.setenv("AGENT_MODEL_CONNECTIONS_ENABLED", "true")
     use_test_cipher(monkeypatch)
 
-    config = db_config()
-    try:
-        pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
-    except Exception as exc:
-        pytest.skip(f"PostgreSQL not available: {exc}")
-        return  # unreachable
-
-    store = Storage(pool)
-    # ``initialize()`` is a no-op now — the schema and its backfills are the
-    # baseline migration's, and a deploy applies them the same way.
-    apply_migrations(config)
-    async with pool.acquire() as conn:
-        await reset_agent_tables(conn)
-        await conn.execute("UPDATE agent_runner_policy SET active_host = NULL")
+    store = Storage(db)
     # The owner's verified connection, the one `on_connection` names.
     await verified_connection(
         store,
@@ -133,16 +103,6 @@ async def api(monkeypatch):
     app.dependency_overrides[get_storage] = lambda: store
     app.dependency_overrides[get_owner_directory] = _FakeOwners
     app.dependency_overrides[get_agent_app_credentials] = lambda: None
-    # The source overrode ``verify_api_key`` with ``role: "pro"``, which never
-    # took effect: ``authenticate_agent_owner`` calls that dependency directly,
-    # so FastAPI could not intercept it, and the real one answered with an
-    # anonymous *admin* context because user auth was disabled in that test
-    # environment. Overriding the credential resolver is the override the
-    # source meant. The gateway fake explicitly grants only ``agent.use``;
-    # the profile role has no authority over the lifecycle endpoints.
-    # (``verify_api_key`` no longer exists here — the API-key branch was deleted
-    # on 2026-08-04 — so this paragraph is about the source, not about a
-    # dependency a reader will find.)
     app.dependency_overrides[authenticate_agent_owner] = lambda: {
         "user_id": _OWNER,
         "role": "free",
@@ -156,12 +116,7 @@ async def api(monkeypatch):
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        yield client, store, pool
-
-    async with pool.acquire() as conn:
-        await reset_agent_tables(conn)
-        await conn.execute("UPDATE agent_runner_policy SET active_host = NULL")
-    await pool.close()
+        yield client, store, db
 
 
 async def test_reaped_worker_token_is_rejected_end_to_end(api):

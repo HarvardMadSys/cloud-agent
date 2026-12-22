@@ -1,11 +1,4 @@
-"""Local accounts end to end over HTTP and real Postgres, with mail captured in memory.
-
-The application is the real one with the local identity stand-ins the
-lifespan installs; no outside service is reached. The
-flow is the one a new user and an administrator take: sign up, verify, sign
-in while pending, apply, be approved, use Agent, be suspended, recover the
-password, be restored without access.
-"""
+"""Local accounts end to end over HTTP and real Postgres, with mail captured in memory."""
 
 from __future__ import annotations
 
@@ -125,10 +118,8 @@ async def test_sign_up_answers_the_same_and_never_hands_a_stranger_the_password(
     assert first.json() == again.json() == {"ok": True}
     kinds = [mail.kind for mail in app.state.account_mailer.sent]
     assert kinds == ["verify_email", "account_exists"]
-    # A second sign-up for an address nobody has proven voids the link already
-    # mailed for it: whichever sign-up came first, the earlier link must not
-    # prove the address for whoever made it. The stranger's password never
-    # works, and the owner's works once the mailbox proves the address again.
+    # Another sign-up for an unproven address voids the link already mailed for it:
+    # the earlier link must not prove the address for whoever made it.
     refused = await http.post("/v1/auth/verify-email", json={"token": pending})
     assert refused.status_code == 400
     assert refused.json()["detail"]["error"]["type"] == "invalid_token"
@@ -165,16 +156,11 @@ async def test_sign_in_refusals_say_nothing_about_who_exists(env):
 
 
 async def test_a_verification_link_proves_the_address_only_for_whoever_chose_the_password(env):
-    """AUTH-3: the holder of an address somebody else signed up with proved it for them.
+    """AUTH-3: the holder of an address somebody else signed up with never proves it for them.
 
-    A stranger signed up first with somebody's address and a password of
-    their own; the holder followed the link that arrived, which proved the
-    address for the stranger's account, and the stranger signed in with it
-    (an administrator or domain-listed address then granting them what it
-    grants). The link is now refused in any browser but the one that signed
-    the account up unless the account's password is given, and a refusal
-    spends nothing: the holder resets the password instead, which ends the
-    stranger's.
+    The link is refused in any browser but the one that signed the account up
+    unless the account's password is given, and a refusal spends nothing: the
+    holder resets the password instead, which ends the stranger's.
     """
     stranger, app = env
     mailer = app.state.account_mailer
@@ -236,12 +222,8 @@ async def test_the_account_verifies_in_another_browser_with_its_password(env):
 async def test_a_sign_in_refused_only_for_the_unverified_address_lets_the_link_open_there(env):
     """The right password at sign-in proves what the link would ask for there.
 
-    Signed up in one browser, the owner signs in in another. The sign-in is
-    refused with `email_not_verified`, which sends them to the link, and the
-    verify page told them to open it in the browser they signed in with: that
-    browser asked for the password again, and signing in again was refused
-    again. The refusal now remembers the browser as a sign-up does, so the link
-    opens there with nothing more. A wrong password remembers nothing.
+    A sign-in refused with `email_not_verified` remembers the browser as a
+    sign-up does, so the link opens there. A wrong password remembers nothing.
     """
     http, app = env
     await http.post(

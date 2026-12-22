@@ -28,9 +28,7 @@ CROSS JOIN LATERAL (
     ORDER BY turn_no DESC LIMIT 1
 ) latest
 -- A Fork, an Edit & rewind or a side chat copies the source's turns up to its
--- anchor, each naming the turn it copies. The newest copy names the anchor, so
--- its conversation is the one this one was copied from, while the owner still
--- has it.
+-- anchor; the newest copy names the conversation this one was copied from.
 LEFT JOIN LATERAL (
     SELECT src.id AS job_id, st.id AS thread_id, st.title
     FROM agent_jobs copied

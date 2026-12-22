@@ -1,12 +1,9 @@
 """Erasing a deleted account's Agent data: every owner row, children first.
 
-HybridInference's hard delete removes the user and every row linked to it
-(``hard_delete_user``). Here an account's data is spread over every table
-that has a ``user_id`` column (the same discovery the identity namespace
-guard uses), and over the rows that reference those rows through foreign keys
-without a ``user_id`` of their own (a job's attempts and events, a thread's
-messages). This module deletes all of it in the caller's transaction, walking
-the foreign keys from the catalog so a table added later is covered too:
+An account's data is every table that has a ``user_id`` column, and the rows
+that reference those through foreign keys. This module deletes all of it in the
+caller's transaction, walking the foreign keys from the catalog so a table
+added later is covered too:
 
 - A referencing row is deleted before the row it references. A nullable
   reference that would close a cycle (a job pointing at its current
@@ -18,24 +15,19 @@ the foreign keys from the catalog so a table added later is covered too:
 
 What runs outside the database is the caller's precondition: the account is
 deleted, its termination acknowledged, none of its turns queued, running or
-resident, every sandbox it owns already deleted by the sandbox deletion
-path, so no host still holds its workspace, and every environment run of it
-finished and cleaned up by its host (:func:`require_hosts_clean`): a host
-learns what to clean only from those rows. Sandbox deletion archives are
-immutable objects in the deployment's bucket, which the control plane may
-not delete; their keys are returned for the operator's retention policy.
+resident, every sandbox it owns already deleted, and every environment run of
+it cleaned up by its host (:func:`require_hosts_clean`): a host learns what to
+clean only from those rows. Sandbox deletion archives are objects the control
+plane may not delete; their keys are returned for the operator.
 
 **Teams** (:func:`settle_teams`) are shared, so the walk does not reach them
 by ``user_id``. Before it runs, a team the account owns alone is deleted as
 its owner would delete it; one other members still use stops the erasure
 (``team_transfer_required``) until an administrator hands it to one of them;
 invitations the account issued stop working; and a team environment it
-created stays with its team, recorded as the team owner's. What stays are
-ids in columns that name a person without owning a row: a deleted team's
-``owner_user_id`` and ``created_by_user_id``, team audit events'
-``actor_user_id`` and ``target_user_id``, invitations' ``created_by_user_id``
-and join requests' ``decided_by_user_id``. They name an erased account,
-which nothing can sign in as or resolve to a person again.
+created stays with its team, recorded as the team owner's. What stays are ids
+in team, audit and invitation columns that name a person without owning a row.
+They name an erased account, which nothing can resolve to a person again.
 """
 
 from __future__ import annotations
@@ -159,10 +151,8 @@ async def _delete(
 
 
 #: Environment runs a host has not let go of yet: still queued or running, or
-#: stopped without the cleanup only that host can report
-#: (``list_environment_orphans`` lists exactly the latter). An account's impact
-#: read (``repositories/admin/account_impact.py``) counts the rows of these
-#: pre-checks, so what it shows is what erasure checks.
+#: stopped without the cleanup only that host can report. The account's impact
+#: read counts the rows of these pre-checks too.
 HOST_UNSETTLED_RUNS_SQL = """
 SELECT id, host FROM agent_environment_runs
 WHERE user_id = $1 AND (state IN ('queued', 'running')
@@ -343,18 +333,3 @@ async def retained_archives(conn: Any, account_id: str) -> list[str]:
     """The archive object keys of the account's deleted sandboxes, which stay in the bucket."""
     rows = await conn.fetch(RETAINED_ARCHIVES_SQL, account_id)
     return [row["deletion_archive_key"] for row in rows]
-
-
-__all__ = [
-    "HOST_UNSETTLED_RUNS_SQL",
-    "LIVE_ACTION_RUNS_SQL",
-    "OWNED_TEAMS_SQL",
-    "RETAINED_ARCHIVES_SQL",
-    "UNDELETED_SANDBOXES_SQL",
-    "ErasureBlocked",
-    "erase_owner_rows",
-    "owner_tables",
-    "require_hosts_clean",
-    "retained_archives",
-    "settle_teams",
-]

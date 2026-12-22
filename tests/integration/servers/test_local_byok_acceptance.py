@@ -1,11 +1,7 @@
 """Local accounts and owner-provided inference, through the real app and Postgres.
 
-Account HTTP follows #1030 and model-connection HTTP follows #1029 at
-1440c4874404417f495e07761dd3f45e4481e930. Only mail, DNS and provider transport
-are substituted. Verification still parses a streaming tool-call round trip;
-identity, admission, encryption, model selection and persistence are real.
-These cases stop at task creation, without claiming host or provider E2E or
-separate quota at the upstream account behind an owner's key.
+Only mail, DNS and provider transport are substituted: verification still
+parses a streaming tool-call round trip. These cases stop at task creation.
 """
 
 from __future__ import annotations

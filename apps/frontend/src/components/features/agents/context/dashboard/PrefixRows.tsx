@@ -6,6 +6,7 @@
 
 import { useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { TERM_CLASS } from '@/components/ui/Term';
 import type { MeasuredPrefixApi } from '@/lib/api/agents';
 import { formatTokens } from '@/lib/metricFormat';
@@ -61,9 +62,7 @@ function SystemPromptRow({ prefix, total }: { prefix: MeasuredPrefixApi | null; 
         className="ui-focus-ring flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left [@media(pointer:coarse)]:min-h-11"
       >
         <span className="flex min-w-0 items-center gap-1.5">
-          <span aria-hidden="true" className="text-muted">
-            {open ? '▾' : '▸'}
-          </span>
+          <DisclosureChevron open={open} className="text-muted" />
           <Label category="system_prompt" measured={prefix !== null} />
         </span>
         {prefix ? (
@@ -108,9 +107,7 @@ function ToolSchemasRow({ prefix, total }: { prefix: MeasuredPrefixApi; total: n
         className="ui-focus-ring flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left [@media(pointer:coarse)]:min-h-11"
       >
         <span className="flex min-w-0 items-center gap-1.5">
-          <span aria-hidden="true" className="text-muted">
-            {open ? '▾' : '▸'}
-          </span>
+          <DisclosureChevron open={open} className="text-muted" />
           <Label category="tool_schemas" measured count={count} />
         </span>
         <Size tokens={prefix.tool_tokens} total={total} />

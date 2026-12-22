@@ -88,6 +88,3 @@ class StorageConflict(ValueError):
         # Unpickling passes the plain string back in; normalise it.
         self.code = ConflictCode(code)
         super().__init__(self.code.value)
-
-
-__all__ = ["ConflictCode", "StorageConflict"]

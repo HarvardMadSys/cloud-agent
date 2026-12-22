@@ -1,9 +1,7 @@
 """What a host holds now, for the archive requests it asks the control plane to sign.
 
-Every answer is computed from the live rows when a request arrives, never
-cached, so a host that loses a group, a restore, a snapshot build or a
-deletion lease loses the matching archive access with it. The host itself was
-authenticated by its ``aht.`` credential against its live row just before.
+Every answer is read from the live rows when a request arrives, so a host that loses a group, a
+restore, a snapshot build or a deletion lease loses the matching archive access with it.
 """
 
 from __future__ import annotations

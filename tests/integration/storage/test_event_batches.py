@@ -1,16 +1,6 @@
 """A runner's batch of events, appended in one transaction on Postgres.
 
-The batch endpoint stores what a runner coalesced: one fence check and one
-commit, so one wake-up of the owner's stream, for the whole batch, each event
-stored as a single append stores it. Each of those is a property of the SQL and
-of the transaction around it, which a fake cannot have: the batch is one
-transaction (one notification, and all of it or none), a batch sent again whole
-stores nothing twice, its side effects run in its order, and a lost lease
-stores none of it. Its rows are one statement, which numbers and answers each
-event as one insert after another did. Negative answers are made exact with a sentinel: Postgres
-delivers notifications in commit order, so if the sentinel sent afterwards is
-the next one heard, nothing was sent before it. The answer also says whether
-the job has been asked to stop, as that same transaction read it.
+Negative answers use a sentinel, as in ``test_job_event_notify.py``.
 """
 
 from __future__ import annotations
@@ -261,12 +251,7 @@ async def test_a_batch_answers_whether_its_job_was_asked_to_stop(job_store, job_
 
 
 async def test_a_batch_refreshes_the_thread_stats_read_before_it(job_store, job_pool):
-    """An attempt's stored stats rollup is reduced again once a batch adds to it.
-
-    A thread's stats reuse an attempt's rollup while the attempt's newest
-    sequence is the one it was reduced at. A batch numbers its events as single
-    appends do, past every stored one, so the next read counts them.
-    """
+    """An attempt's stored stats rollup is reduced again once a batch adds to it."""
     job, fence = await _claimed(job_store)
     looking = await job_store.attempt_commands.append_events(
         **fence, events=[("message", {"text": "Looking."}, 1)]
@@ -342,14 +327,7 @@ async def _transcript(pool, job_id: str) -> list[tuple[str, str, int, bool]]:
 
 
 async def test_a_mixed_batch_is_stored_as_one_append_after_another_stored_it(job_store, job_pool):
-    """Rows, numbers, ids and side effects, in order, as the per-row path left them.
-
-    One batch replays a stored number, prepares and then readies the workspace,
-    mirrors an answer and a message the owner sent mid-turn, starts the turn
-    (which tells the sandbox's incidents) and reports usage; one event has no
-    number, as a sandbox incident notice has none. Sent again, stored numbers
-    answer with their ids and set their phases again, and mirror nothing twice.
-    """
+    """Rows, numbers, ids and side effects, in order, as the per-row path left them."""
     job, fence = await _claimed(job_store)
     await job_store.sandbox_incidents.mark_attempt_incidents(
         attempt_id=fence["attempt_id"], thread_id=job["thread_id"], through_id=7

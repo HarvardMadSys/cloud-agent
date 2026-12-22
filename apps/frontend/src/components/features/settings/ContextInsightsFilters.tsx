@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { CloseIcon } from '@/components/ui/DialogCloseButton';
 import { Select } from '@/components/ui/Select';
 import type { ContextInsightsFilters, ContextProject } from '@/lib/api/ownerUsage';
 import {
@@ -110,7 +111,7 @@ export function ContextInsightsFilterBar({
               className="ui-focus-ring inline-flex min-h-7 items-center gap-1.5 rounded-md bg-surface-hover px-2 tabular-nums text-foreground [@media(pointer:coarse)]:min-h-11"
             >
               {t('contextInsights.filters.day', { day: filters.day })}
-              <span aria-hidden="true">×</span>
+              <CloseIcon />
             </button>
           ) : null}
           <button

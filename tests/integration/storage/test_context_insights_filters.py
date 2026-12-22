@@ -1,20 +1,4 @@
-"""Context insights' search, project, day, heatmap and composition, against Postgres.
-
-What only the database can settle:
-
-- **Filters narrow the whole range before it is ranked and paged.** A search
-  matches every conversation of the range, not a loaded page; it combines with
-  one project (or the explicit no-repository bucket), one UTC day, the sort and
-  the keyset.
-- **The heatmap and the project groups see the whole range.** The day filter
-  does not shrink the heatmap it was chosen from, nor the project filter the
-  groups it was chosen from.
-- **Composition counts each stored item once.** A retried attempt's content is
-  replaced by the kept attempt's, while every attempt's reported requests are
-  summed, because they were sent.
-- **Ownership.** Another owner's conversation and a deleted one never appear,
-  whatever the search.
-"""
+"""Context insights' search, project, day, heatmap and composition, against Postgres."""
 
 from __future__ import annotations
 
@@ -157,11 +141,7 @@ async def test_whole_range_composes_each_item_once_and_narrows_by_search_project
         ((BASE + DAY).date(), 1),
         ((BASE + 2 * DAY).date(), 1),
     ]
-    # Each day also carries what its requests reported as input, summed: the
-    # first day's two turns (5,010 + 9,010), the scratch turn (2,010), and the
-    # third day's two attempts (1,010 for the replaced answer + 3,010 for the
-    # retry): a replaced attempt's requests were still sent. A day nobody ran
-    # in is absent from the list, never a zero row.
+    # A replaced attempt's requests were still sent, so they are summed; a day nobody ran in is absent.
     assert [(row["day"], row["prompt_tokens"]) for row in everything["activity"]] == [
         (BASE.date(), 14_020),
         ((BASE + DAY).date(), 2_010),
@@ -417,10 +397,7 @@ def _repeated_thread_scans(node: dict) -> list[dict]:
 
 
 async def test_composition_stays_linear_whatever_the_planner_knows(ledger_db, ledger_store):
-    # A range's runs are often underestimated: freshly written, or one owner's
-    # share of the table. With a row estimate of one, the composition once
-    # joined whole-range sets with a nested loop that rescanned one for every
-    # row of the other; CI timed out when only the attempts had statistics.
+    # With a row estimate of one, the composition once rescanned one whole-range set per row of the other.
     runs = 3_000
     await _bulk_history(ledger_db, ledger_store, user_id=OWNER, runs=runs, span_days=400)
     async with ledger_db.acquire() as conn:
@@ -470,10 +447,8 @@ async def test_composition_stays_linear_whatever_the_planner_knows(ledger_db, le
             ((), (), ()),
             ((), ("agent_attempts", "agent_attempt_context_profiles"), ()),
             ((), tables, ()),
-            # What autovacuum leaves when it counts the profiles while they are
-            # being written: their pages, but none of the uncommitted rows. CI
-            # met it on 2026-11-04, and the profiles, believed empty, were
-            # scanned whole for every attempt and every run (12 M rows).
+            # What autovacuum leaves when it counts the profiles while they are being written: their pages,
+            # but none of the uncommitted rows.
             ((), (), ("agent_attempt_context_profiles",)),
         )
         for vacuumed, known, counted_empty in cases:

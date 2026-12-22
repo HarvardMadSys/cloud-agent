@@ -1,10 +1,4 @@
-"""The admin Overview's counts against real Postgres.
-
-Each count must agree with the list the Overview links to: applications with
-the Users page's Waiting count, failed turns with the admin runs list for
-``state=failed`` over the same window, and the shared token's entries with the
-Audit log's rows for that actor.
-"""
+"""The admin Overview's counts against real Postgres."""
 
 from __future__ import annotations
 
@@ -21,8 +15,8 @@ from tests.support.local_accounts import (
 )
 
 from cloud_agent.accounts import config
+from cloud_agent.domain.admin_tokens import SHARED_ADMIN_TOKEN_ACTOR
 from cloud_agent.schemas.admin_observability import RunFilters
-from cloud_agent.storage.repositories.admin.overview import SHARED_TOKEN_ACTOR
 
 if TYPE_CHECKING:
     import asyncpg
@@ -136,4 +130,4 @@ async def test_shared_token_entries_are_counted_from_the_window_start(
     )
     # The rows the Audit log lists for that actor.
     listed = await storage.audit_log.list_admin_actions(limit=10)
-    assert sum(1 for row in listed if row["actor_id"] == SHARED_TOKEN_ACTOR) == 3
+    assert sum(1 for row in listed if row["actor_id"] == SHARED_ADMIN_TOKEN_ACTOR) == 3

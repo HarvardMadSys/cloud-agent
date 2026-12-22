@@ -1,12 +1,7 @@
 """A turn its owner stopped opens no residency, against real Postgres.
 
-Stop sets the job's ``cancel_requested`` flag and leaves the rest to the host:
-the turn stays ``running``, and its heartbeat keeps renewing the lease while
-the host releases the activation and settles the turn. Establishing a
-residency read the lease and not the flag, so in that window the host could
-still open a residency, or rotate the one it held, and the route that asks for
-one answers with the owner's model key. It reads the flag now, through the
-same live-attempt fence every relay reads.
+Stop only sets ``cancel_requested``: the turn stays ``running`` and its
+heartbeat keeps renewing the lease while the host settles it.
 """
 
 from __future__ import annotations
@@ -34,8 +29,6 @@ async def _establish(store: Storage, job: dict, claim: dict) -> dict | None:
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         host=_HOST,
-        runtime_id="claude-code",
-        runtime_version=None,
         ttl_seconds=60,
     )
 

@@ -1,23 +1,7 @@
 """File Activity chooses its page before pairing it, and answers exactly as before.
 
-The read used to pair every candidate event of the conversation with its result
--- a search of the call's whole attempt for the oldest matching
-``tool_result`` -- before it chose its page of ``$5`` rows, so a long attempt
-was read again for every call, on every page. It now picks the page from the
-rows alone and pairs only that page, reading each attempt the page holds once.
-
-The statement it replaced is kept below, verbatim apart from its name, as the
-oracle. The ledger here is built to break a pairing shortcut: calls with no
-result, several results for one call, results that land after the next call
-or before their own, an id used twice in one attempt, a call re-sent after its
-result, ids that are numbers or missing, rows that are not calls but carry an
-id, results in another attempt of the same turn or in another turn, other
-owners' rows between ours, and many rows recorded at the same instant. Both
-statements must return the same rows, columns, values and order for every
-owner, page size and cursor, the scan's own continuation included; and the
-scan built on them the same operations and counts at every page size and
-bound. The files, pages and cursors a read shows are built from that scan
-alone, so they follow.
+The statement it replaced, which paired every candidate event before choosing its page, is kept
+below as the oracle: both must return the same rows, columns, values and order.
 """
 
 from __future__ import annotations

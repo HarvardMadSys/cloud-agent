@@ -1,10 +1,10 @@
-export function GoalIcon({ className = 'h-[17px] w-[17px] shrink-0' }: { className?: string }) {
+export function GoalIcon({ className = 'h-4 w-4 shrink-0' }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.7}
+      strokeWidth={1.8}
       aria-hidden="true"
       className={className}
     >

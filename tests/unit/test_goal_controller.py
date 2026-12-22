@@ -154,7 +154,6 @@ class FakeWakeups:
     async def claim_wakeups(
         self,
         *,
-        limit: int = 1,
         thread_id: str | None = None,
         max_queued_turns_per_user: int = 0,
     ) -> list[dict[str, Any]]:
@@ -168,7 +167,7 @@ class FakeWakeups:
             and row["waiting_job_id"] is None
             and row["not_before"] <= now
             and (row["lease_expires_at"] is None or row["lease_expires_at"] < now)
-        ][:limit]
+        ]
         for row in due:
             row["attempts"] += 1
             row["lease_expires_at"] = now + 120.0
@@ -208,7 +207,6 @@ class FakeWakeups:
         self,
         *,
         wakeup_id: str,
-        processed: bool = True,
         detail: str | None = None,
         conn: Any | None = None,
         lease_owner: str | None = None,
@@ -217,7 +215,7 @@ class FakeWakeups:
         row = self._row(wakeup_id)
         if lease_owner is not None and not self._live_lease(row, lease_owner):
             return
-        row["state"] = "processed" if processed else "pending"
+        row["state"] = "processed"
         row["lease_expires_at"] = None
         row["lease_owner"] = None
         if detail is not None:
@@ -250,7 +248,7 @@ class FakeGoals:
     def __init__(self, store: FakeStore) -> None:
         self._store = store
 
-    async def get_goal(self, *, thread_id: str, conn: Any | None = None) -> dict[str, Any] | None:
+    async def get_goal(self, *, thread_id: str) -> dict[str, Any] | None:
         return None if self._store.goal is None else dict(self._store.goal)
 
     async def lock_goal_state(self, *, thread_id: str, conn: Any) -> dict[str, Any] | None:
@@ -317,7 +315,6 @@ class FakeConversationCommands:
         thread_id: str,
         goal_id: str,
         revision: int,
-        kind: str,
         round_number: int,
         prompt: str,
         client_request_id: str,
@@ -343,7 +340,7 @@ class FakeConversationCommands:
             state="queued",
             turn_source="goal",
             goal_id=goal_id,
-            round_kind=kind,
+            round_kind="work",
             input_seq_at_create=self._store.input_seq,
             turn_no=len(self._store.turns) + 1,
         )
@@ -512,7 +509,7 @@ class FakeStore:
 
 async def _consume(store: FakeStore) -> str:
     """Claim the next due wakeup and judge the goal, as the consumer loop does."""
-    claimed = await store.goal_wakeups.claim_wakeups(limit=1)
+    claimed = await store.goal_wakeups.claim_wakeups()
     assert claimed, "no wakeup was due"
     return await consume_wakeup(store=store, owners=store.owners, wakeup=claimed[0])
 
@@ -524,9 +521,9 @@ async def test_an_expired_exhausted_worker_cannot_cancel_a_recovered_round():
     store = FakeStore(goal=goal_row(), turns=[turn(id="job-1")])
     row = store.goal_wakeups.arm(trigger="owner", trigger_ref="set:1")
     row["attempts"] = MAX_WAKEUP_ATTEMPTS - 1
-    old = (await store.goal_wakeups.claim_wakeups(limit=1))[0]
+    old = (await store.goal_wakeups.claim_wakeups())[0]
     store.clock += 121
-    current = (await store.goal_wakeups.claim_wakeups(limit=1))[0]
+    current = (await store.goal_wakeups.claim_wakeups())[0]
     assert old["lease_owner"] != current["lease_owner"]
     assert (
         await consume_wakeup(store=store, owners=store.owners, wakeup=current) == "queue_work_round"
@@ -545,9 +542,9 @@ async def test_an_expired_worker_cannot_release_or_finish_the_current_wakeup():
 
     store = FakeStore(goal=goal_row(), turns=[turn(id="job-1")])
     row = store.goal_wakeups.arm(trigger="owner", trigger_ref="set:1")
-    old = (await store.goal_wakeups.claim_wakeups(limit=1))[0]
+    old = (await store.goal_wakeups.claim_wakeups())[0]
     store.clock += 121
-    current = (await store.goal_wakeups.claim_wakeups(limit=1))[0]
+    current = (await store.goal_wakeups.claim_wakeups())[0]
     before = dict(row)
     await _retry_or_pause(store, old)
     # The simple "no goal" path must not mark the new holder's wakeup processed.
@@ -882,7 +879,7 @@ async def test_a_failing_consumer_backs_off_and_then_pauses_with_scheduling_fail
             assert row["lease_expires_at"] is None
             assert store.goal["state"] == "active"
             # The backoff is real: an immediate second pass finds nothing due.
-            assert await store.goal_wakeups.claim_wakeups(limit=1) == []
+            assert await store.goal_wakeups.claim_wakeups() == []
         else:
             assert row["state"] == "processed"
 

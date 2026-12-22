@@ -1,12 +1,4 @@
-"""Each job event stores its usage projection, and the usage reads use it.
-
-A job's usage, pushed each time a model call is counted, and a thread's stats
-are both reduced from each event's payload projected down to a few keys, so an
-event stores that projection when it is inserted and those reductions do not
-open the payload again. Rows stored before the column existed, or under a
-projection changed since, are projected when read, and both ways must give the
-same answer.
-"""
+"""Each job event stores its usage projection, and the usage reads use it."""
 
 from __future__ import annotations
 

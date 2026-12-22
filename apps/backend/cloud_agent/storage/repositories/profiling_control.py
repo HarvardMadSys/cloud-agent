@@ -1,32 +1,9 @@
 """Postgres implementation of the Admin profiling-control port.
 
-The whole feature turns on this file being right about three things, so they are
-stated once here rather than assumed at each caller.
-
-**The control row is locked, not searched.** The migration seeds one row per
-deployment, and every mutation takes ``SELECT ... FOR UPDATE`` on it. A row that
-has to be created on demand is a row two writers can both decide to create, and
-a lock on a row that does not exist protects nothing -- the mistake the design
-calls out by name.
-
-**A Stop is a configuration change, not a withdrawal.** It moves the version and
-records the tombstone; it waits for nothing to acknowledge it and reaches into
-no work that already started. An operation selected before the Stop finishes and
-delivers under the manifest that selected it. Timed runs are also bounded by
-``expires_at``; continuous runs persist until the producer receives the Stop.
-
-**The request is checked before the revision.** A Start whose response was lost
-is retried with the same request id and the same body, and it must return the
-experiment that was already created rather than refusing on a revision that the
-first attempt itself advanced. So the command log is read first, and only a
-request id that has never been seen reaches the revision check.
-
-**Stop writes a tombstone, never an erasure.** ``revision`` advances, the
-deployment's desired state becomes ``off`` and the run it pointed at is recorded
-as stopped with the instant and the reason. The run's configured ``expires_at``
-is not touched: the delivery path compares an arriving manifest against it, so
-rewriting it would refuse every record that was already in flight -- the exact
-``run_conflict`` the design warns about.
+A Stop is a configuration change: it moves the revision and records the tombstone, and reaches
+into no work that already started. It never touches the run's configured ``expires_at``, which
+delivery compares an arriving manifest against. The command log is read before the revision, so a
+Start whose response was lost is answered again rather than refused on the revision it advanced.
 """
 
 from __future__ import annotations
@@ -65,33 +42,11 @@ class PostgresProfilingControlRepository(ProfilingControl):
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
-    # -- control row -------------------------------------------------------
-
     @override
     async def get_control_state(self, *, deployment: str) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn:
-            row = await conn.fetchrow(
-                """
-                SELECT deployment, revision, desired_state, current_run_id,
-                       updated_at, updated_by, last_stop_revision,
-                       last_stopped_at, last_stopped_run_id
-                FROM agent_operation_profiling_control
-                WHERE deployment = $1
-                """,
-                deployment,
-            )
-            if row is None and deployment:
-                row = await conn.fetchrow(
-                    """
-                    SELECT deployment, revision, desired_state, current_run_id,
-                           updated_at, updated_by, last_stop_revision,
-                           last_stopped_at, last_stopped_run_id
-                    FROM agent_operation_profiling_control
-                    WHERE deployment = $1
-                    """,
-                    _FALLBACK_DEPLOYMENT,
-                )
-        return _control_row(row) if row is not None else None
+            row = await conn.fetchrow(_CONTROL_SQL, deployment)
+        return None if row is None else dict(row)
 
     @override
     async def start_run(
@@ -106,36 +61,18 @@ class PostgresProfilingControlRepository(ProfilingControl):
         now: datetime,
     ) -> ControlCommandResult:
         async with self._pool.acquire() as conn, conn.transaction():
-            # Advisory lock on the deployment, taken before the row lock and
-            # released with the transaction. The row lock alone would still let
-            # two Start transactions interleave their idempotency lookups before
-            # either took it, and the loser would surface a unique violation
-            # instead of the refusal this port promises.
-            await conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended($1, 1))",
-                f"profiling-control:{deployment}",
+            answered = await _begin_command(
+                conn,
+                deployment=deployment,
+                request_id=request_id,
+                action="start",
+                fingerprint=fingerprint,
             )
-            replay = await _replay_command(conn, deployment=deployment, request_id=request_id)
-            if replay is not None:
-                if replay["fingerprint"] != fingerprint or replay["action"] != "start":
-                    return _refuse(
-                        CONTROL_REFUSED_CONFLICTING_REQUEST,
-                        revision=await _revision(conn, deployment),
-                        detail="this request id was used for a different command",
-                    )
-                return _result_from_command(replay, CONTROL_OUTCOME_REPLAYED)
-
+            if answered is not None:
+                return answered
             control = await _lock_control(conn, deployment=deployment)
             if control is None:
-                # No control row: this deployment never opted in. Refusing is
-                # the honest answer -- writing a row here would create the
-                # deployment's control state from a request.
-                return ControlCommandResult(
-                    kind=CONTROL_OUTCOME_REFUSED,
-                    revision=0,
-                    reason=CONTROL_REFUSED_UNKNOWN_RUN,
-                    detail="this deployment has no profiling control row",
-                )
+                return _NO_CONTROL_ROW
             if control["desired_state"] == "on" and control["current_run_id"]:
                 return _refuse(
                     CONTROL_REFUSED_ALREADY_ACTIVE,
@@ -144,9 +81,6 @@ class PostgresProfilingControlRepository(ProfilingControl):
                     detail="another experiment is active; stop it first",
                 )
             if int(control["revision"]) != int(expected_revision):
-                # Checked *after* the idempotency lookup, so a retry of a
-                # command that already applied is replayed rather than refused
-                # by the revision it advanced itself.
                 return _refuse(
                     CONTROL_REFUSED_STALE_REVISION,
                     revision=int(control["revision"]),
@@ -176,9 +110,7 @@ class PostgresProfilingControlRepository(ProfilingControl):
                 now,
                 str(run["run_id"]),
             )
-            # Upsert rather than update: the row this deployment locked may be
-            # the shared fallback, and adopting it would name the experiment in
-            # a namespace the deployment does not own.
+            # Not an update: the row locked may be the shared fallback.
             await conn.execute(
                 """
                 INSERT INTO agent_operation_profiling_control (
@@ -209,13 +141,13 @@ class PostgresProfilingControlRepository(ProfilingControl):
                 run_id=str(run["run_id"]),
                 actor_id=actor_id,
             )
-            state = await _read_control(conn, deployment=deployment)
+            state = await conn.fetchrow(_CONTROL_SQL, deployment)
             return ControlCommandResult(
                 kind=CONTROL_OUTCOME_APPLIED,
                 revision=revision,
                 run_id=str(run["run_id"]),
                 expires_at=run["expires_at"],
-                state=state,
+                state=dict(state),
             )
 
     @override
@@ -231,41 +163,28 @@ class PostgresProfilingControlRepository(ProfilingControl):
         reason: str,
     ) -> ControlCommandResult:
         async with self._pool.acquire() as conn, conn.transaction():
-            await conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended($1, 1))",
-                f"profiling-control:{deployment}",
+            answered = await _begin_command(
+                conn,
+                deployment=deployment,
+                request_id=request_id,
+                action="stop",
+                fingerprint=fingerprint,
             )
-            replay = await _replay_command(conn, deployment=deployment, request_id=request_id)
-            if replay is not None:
-                if replay["fingerprint"] != fingerprint or replay["action"] != "stop":
-                    return _refuse(
-                        CONTROL_REFUSED_CONFLICTING_REQUEST,
-                        revision=await _revision(conn, deployment),
-                        detail="this request id was used for a different command",
-                    )
-                return _result_from_command(replay, CONTROL_OUTCOME_REPLAYED)
-
+            if answered is not None:
+                return answered
             control = await _lock_control(conn, deployment=deployment)
             if control is None:
-                return ControlCommandResult(
-                    kind=CONTROL_OUTCOME_REFUSED,
-                    revision=0,
-                    reason=CONTROL_REFUSED_UNKNOWN_RUN,
-                    detail="this deployment has no profiling control row",
-                )
+                return _NO_CONTROL_ROW
             if control["current_run_id"] is None:
-                # Nothing is active. A Stop here is idempotent in the only way
-                # that matters: it does not move the revision, so a double click
-                # cannot make a later Start look stale.
+                # Without moving the revision, or a double click makes a later Start stale.
                 return ControlCommandResult(
                     kind=CONTROL_OUTCOME_REPLAYED,
                     revision=int(control["revision"]),
                     run_id=None,
-                    state=_control_row(control),
+                    state=dict(control),
                 )
             if str(control["current_run_id"]) != run_id:
-                # A page left open on the previous experiment must not be able
-                # to stop the one that replaced it.
+                # A page left open on the previous experiment must not stop its replacement.
                 return _refuse(
                     CONTROL_REFUSED_ALREADY_FINISHED,
                     revision=int(control["revision"]),
@@ -314,13 +233,13 @@ class PostgresProfilingControlRepository(ProfilingControl):
                 run_id=run_id,
                 actor_id=actor_id,
             )
-            state = await _read_control(conn, deployment=deployment)
+            state = await conn.fetchrow(_CONTROL_SQL, deployment)
             return ControlCommandResult(
                 kind=CONTROL_OUTCOME_APPLIED,
                 revision=revision,
                 run_id=run_id,
                 reason=reason,
-                state=state,
+                state=dict(state),
             )
 
     @override
@@ -330,12 +249,7 @@ class PostgresProfilingControlRepository(ProfilingControl):
         async with self._pool.acquire() as conn, conn.transaction():
             control = await _lock_control(conn, deployment=deployment)
             if control is None:
-                return ControlCommandResult(
-                    kind=CONTROL_OUTCOME_REFUSED,
-                    revision=0,
-                    reason=CONTROL_REFUSED_UNKNOWN_RUN,
-                    detail="this deployment has no profiling control row",
-                )
+                return _NO_CONTROL_ROW
             row = await conn.fetchrow(
                 """
                 SELECT run_id, lifecycle, expires_at
@@ -345,15 +259,13 @@ class PostgresProfilingControlRepository(ProfilingControl):
                 run_id,
             )
             if row is None:
-                return ControlCommandResult(
-                    kind=CONTROL_OUTCOME_REFUSED,
+                return _refuse(
+                    CONTROL_REFUSED_UNKNOWN_RUN,
                     revision=int(control["revision"]),
-                    reason=CONTROL_REFUSED_UNKNOWN_RUN,
                     detail="no such experiment",
                 )
             if str(row["lifecycle"] or "") in TERMINAL_LIFECYCLES:
-                # Already terminal: recorded, and recording it again is not a
-                # command and must not advance the revision.
+                # Recorded already, so the revision does not advance.
                 return ControlCommandResult(
                     kind=CONTROL_OUTCOME_REPLAYED,
                     revision=int(control["revision"]),
@@ -396,8 +308,6 @@ class PostgresProfilingControlRepository(ProfilingControl):
                 reason="expired",
             )
 
-    # -- runs --------------------------------------------------------------
-
     @override
     async def count_stored_measurements(self, *, run_id: str) -> int:
         async with self._pool.acquire() as conn:
@@ -416,153 +326,54 @@ class PostgresProfilingControlRepository(ProfilingControl):
     async def get_run(self, *, run_id: str) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
-                """
-                SELECT run_id, operations, target, expires_at, config_version,
-                       admission_instances, created_at, received_at,
-                       source, lifecycle, created_by, control_revision,
-                       started_at, stopped_at, stop_reason, deployment
-                FROM agent_operation_profiling_runs
-                WHERE run_id = $1
-                """,
+                f"SELECT {_RUN_COLUMNS} FROM agent_operation_profiling_runs WHERE run_id = $1",
                 run_id,
             )
         return _run_detail_row(row) if row is not None else None
 
-    @override
-    async def list_runs(self, *, deployment: str, limit: int = 20) -> list[dict[str, Any]]:
-        async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
-                """
-                SELECT run_id, operations, target, expires_at, config_version,
-                       admission_instances, created_at, received_at,
-                       source, lifecycle, created_by, control_revision,
-                       started_at, stopped_at, stop_reason, deployment
-                FROM agent_operation_profiling_runs
-                WHERE deployment = $1
-                ORDER BY COALESCE(started_at, created_at) DESC, run_id DESC
-                LIMIT $2
-                """,
-                deployment,
-                limit,
-            )
-        return [_run_detail_row(row) for row in rows]
 
+_RUN_COLUMNS = """
+    run_id, operations, target, expires_at, config_version, admission_instances,
+    created_at, received_at, source, lifecycle, created_by, control_revision,
+    started_at, stopped_at, stop_reason, deployment
+"""
 
-def _control_row(row: Any) -> dict[str, Any]:
-    """Return one control row as plain data."""
-    return {
-        "deployment": row["deployment"],
-        "revision": int(row["revision"]),
-        "desired_state": row["desired_state"],
-        "current_run_id": row["current_run_id"],
-        "updated_at": row["updated_at"],
-        "updated_by": row["updated_by"],
-        "last_stop_revision": (
-            None if row["last_stop_revision"] is None else int(row["last_stop_revision"])
-        ),
-        "last_stopped_at": row["last_stopped_at"],
-        "last_stopped_run_id": row["last_stopped_run_id"],
-    }
+#: A deployment's control row. The fallback row the migration seeds under the empty name answers
+#: until a deployment's first Start writes its own.
+_CONTROL_SQL = """
+    SELECT deployment, revision, desired_state, current_run_id, updated_at, updated_by,
+           last_stop_revision, last_stopped_at, last_stopped_run_id
+    FROM agent_operation_profiling_control
+    WHERE deployment IN ($1, '')
+    ORDER BY deployment DESC LIMIT 1
+"""
+
+_NO_CONTROL_ROW = ControlCommandResult(
+    kind=CONTROL_OUTCOME_REFUSED,
+    revision=0,
+    reason=CONTROL_REFUSED_UNKNOWN_RUN,
+    detail="this deployment has no profiling control row",
+)
 
 
 def _run_detail_row(row: Any) -> dict[str, Any]:
     """Return one experiment manifest with its lifecycle as plain data."""
     return {
-        "run_id": row["run_id"],
-        "operations": list(row["operations"]),
+        **dict(row),
         "target": json.loads(row["target"]),
-        "expires_at": row["expires_at"],
-        "config_version": int(row["config_version"]),
         "admission_instances": json.loads(row["admission_instances"]),
-        "created_at": row["created_at"],
-        "received_at": row["received_at"],
-        "source": row["source"],
-        "lifecycle": row["lifecycle"],
-        "created_by": row["created_by"],
-        "control_revision": (
-            None if row["control_revision"] is None else int(row["control_revision"])
-        ),
-        "started_at": row["started_at"],
-        "stopped_at": row["stopped_at"],
-        "stop_reason": row["stop_reason"],
-        "deployment": row["deployment"],
     }
 
 
-#: The row that answers for a deployment which has never been commanded under
-#: its own name. The migration seeds it, so naming a deployment does not disable
-#: Admin control until somebody inserts a row by hand.
-_FALLBACK_DEPLOYMENT = ""
-
-
 async def _lock_control(conn: Any, *, deployment: str) -> Any:
-    """Lock and return the deployment's control row, or ``None`` when absent.
-
-    The deployment's own row wins; the fallback row answers when it does not
-    exist yet. A Start under a new name therefore begins from the fallback's
-    revision 0 and writes the deployment's own row from then on -- so the first
-    Start is the thing that creates a namespace, rather than an operator having
-    to create one before the button works.
-    """
-    row = await conn.fetchrow(
-        """
-        SELECT deployment, revision, desired_state, current_run_id,
-               updated_at, updated_by, last_stop_revision,
-               last_stopped_at, last_stopped_run_id
-        FROM agent_operation_profiling_control
-        WHERE deployment = $1
-        FOR UPDATE
-        """,
-        deployment,
-    )
-    if row is not None or not deployment:
-        return row
-    return await conn.fetchrow(
-        """
-        SELECT deployment, revision, desired_state, current_run_id,
-               updated_at, updated_by, last_stop_revision,
-               last_stopped_at, last_stopped_run_id
-        FROM agent_operation_profiling_control
-        WHERE deployment = $1
-        FOR UPDATE
-        """,
-        _FALLBACK_DEPLOYMENT,
-    )
-
-
-async def _revision(conn: Any, deployment: str) -> int:
-    """Return the deployment's current revision, or 0 when it has no row."""
-    value = await conn.fetchval(
-        "SELECT revision FROM agent_operation_profiling_control WHERE deployment = $1",
-        deployment,
-    )
-    return int(value or 0)
-
-
-async def _read_control(conn: Any, *, deployment: str) -> dict[str, Any]:
-    """Return the control row as plain data, read inside the transaction."""
-    row = await conn.fetchrow(
-        """
-        SELECT deployment, revision, desired_state, current_run_id,
-               updated_at, updated_by, last_stop_revision,
-               last_stopped_at, last_stopped_run_id
-        FROM agent_operation_profiling_control
-        WHERE deployment = $1
-        """,
-        deployment,
-    )
-    return _control_row(row) if row is not None else {}
+    """Lock and return the row :data:`_CONTROL_SQL` answers with, or ``None``."""
+    return await conn.fetchrow(_CONTROL_SQL + " FOR UPDATE", deployment)
 
 
 async def _insert_run(
     conn: Any, *, run: Mapping[str, Any], deployment: str, actor_id: str | None, now: Any
 ) -> None:
-    """Write the immutable manifest, without touching an existing catalogue row.
-
-    ``ON CONFLICT DO NOTHING`` because the run id is server-generated and a
-    collision means a retry, not a second experiment; the caller's fingerprint
-    check is what decides whether the retry is the same command.
-    """
+    """Write the immutable manifest; its server-generated id only collides on a retry."""
     await conn.execute(
         """
         INSERT INTO agent_operation_profiling_runs (
@@ -585,6 +396,41 @@ async def _insert_run(
         actor_id,
         int(run.get("control_revision") or 0),
         deployment,
+    )
+
+
+async def _begin_command(
+    conn: Any, *, deployment: str, request_id: str, action: str, fingerprint: str
+) -> ControlCommandResult | None:
+    """Serialize the deployment's commands, and answer one that was already applied.
+
+    The advisory lock comes before the control row's: without it two commands could both miss the
+    log and the loser would raise a unique violation.
+    """
+    await conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 1))", f"profiling-control:{deployment}"
+    )
+    applied = await conn.fetchrow(
+        """
+        SELECT action, fingerprint, revision, run_id FROM agent_operation_profiling_commands
+        WHERE deployment = $1 AND request_id = $2
+        """,
+        deployment,
+        request_id,
+    )
+    if applied is None:
+        return None
+    if applied["fingerprint"] != fingerprint or applied["action"] != action:
+        control = await conn.fetchrow(_CONTROL_SQL, deployment)
+        return _refuse(
+            CONTROL_REFUSED_CONFLICTING_REQUEST,
+            revision=int(control["revision"]),
+            detail="this request id was used for a different command",
+        )
+    return ControlCommandResult(
+        kind=CONTROL_OUTCOME_REPLAYED,
+        revision=int(applied["revision"]),
+        run_id=applied["run_id"],
     )
 
 
@@ -620,31 +466,6 @@ async def _record_command(
     )
 
 
-async def _replay_command(conn: Any, *, deployment: str, request_id: str) -> Any:
-    """Return the recorded command for this request id, if there is one."""
-    return await conn.fetchrow(
-        """
-        SELECT action, fingerprint, revision, run_id, status, result
-        FROM agent_operation_profiling_commands
-        WHERE deployment = $1 AND request_id = $2
-        """,
-        deployment,
-        request_id,
-    )
-
-
-def _result_from_command(row: Any, kind: str) -> ControlCommandResult:
-    """Return the original answer to a command that was already applied."""
-    result = json.loads(row["result"])
-    return ControlCommandResult(
-        kind=kind,
-        revision=int(row["revision"]),
-        run_id=row["run_id"],
-        reason=str(result.get("reason") or ""),
-        detail=str(result.get("detail") or ""),
-    )
-
-
 def _refuse(
     reason: str,
     *,
@@ -652,12 +473,7 @@ def _refuse(
     detail: str,
     run_id: str | None = None,
 ) -> ControlCommandResult:
-    """Return a refusal that still states the revision the deployment is on.
-
-    A refusal is not an exception: the most common one is "somebody else moved
-    this deployment", and the caller needs the number it must re-read before
-    trying again, which an exception would not carry.
-    """
+    """Return a refusal that still states the revision the deployment is on."""
     return ControlCommandResult(
         kind=CONTROL_OUTCOME_REFUSED,
         revision=int(revision),
@@ -665,8 +481,3 @@ def _refuse(
         reason=reason,
         detail=detail,
     )
-
-
-__all__ = [
-    "PostgresProfilingControlRepository",
-]

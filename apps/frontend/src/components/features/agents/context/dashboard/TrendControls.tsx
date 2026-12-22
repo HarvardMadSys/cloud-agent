@@ -5,6 +5,7 @@
 // closer look wait behind Advanced.
 
 import { useLocale } from '@/components/providers';
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { TERM_CLASS } from '@/components/ui/Term';
 import { Toggle } from './DashCard';
 import type { Granularity, Mode } from './trendModel';
@@ -103,9 +104,7 @@ export function TrendControls({
         {!advanced && inUse > 0
           ? t('dashboard.trend.advancedInUse', { count: inUse })
           : t('dashboard.trend.advanced')}
-        <span aria-hidden="true" className="ml-1">
-          {advanced ? '▾' : '▸'}
-        </span>
+        <DisclosureChevron open={advanced} className="ml-1 inline-block align-text-bottom" />
       </button>
     </div>
   );

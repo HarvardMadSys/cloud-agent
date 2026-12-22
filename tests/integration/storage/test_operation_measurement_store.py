@@ -1,19 +1,4 @@
-"""Operation measurements against a real Postgres: identity, idempotence, reads.
-
-Every interesting property of this table is a statement about what the database
-does with a repeated or a conflicting write, and none of them can be tested
-against a fake without testing the fake:
-
-* a retry of the same measurement must be a no-op, not a second sample, which
-  is an ``ON CONFLICT DO NOTHING`` plus a hash comparison;
-* the same id with different contents must be a conflict rather than a silent
-  overwrite, because last-write-wins would replace a sample with a retry that
-  disagrees with it;
-* a keyset page must not skip or repeat a row when two share a timestamp, which
-  is what the ``measurement_id`` tiebreaker is for;
-* and a percentile has to come from the whole experiment rather than whatever
-  page a reader happened to load.
-"""
+"""Operation measurements against a real Postgres: identity, idempotence, reads."""
 
 from __future__ import annotations
 
@@ -21,10 +6,9 @@ import asyncio
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
-import asyncpg
 import pytest
 import pytest_asyncio
-from tests.support.db import backdate_measurement_arrival, db_config, reset_agent_tables
+from tests.support.db import backdate_measurement_arrival, db as db, db_config
 from tests.support.migrations import apply_migrations
 
 from cloud_agent.storage.repositories.operation_measurements import (
@@ -68,28 +52,10 @@ async def test_exact_sharded_counts_ignore_retries_and_rollback(store):
 
 
 @pytest_asyncio.fixture
-async def store():
-    """A repository over the shared test database, left empty afterwards."""
-    config = db_config()
-    try:
-        pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
-    except Exception as exc:  # pragma: no cover - depends on the environment
-        pytest.skip(f"PostgreSQL not available: {exc}")
-        return  # unreachable
-
-    apply_migrations(config)
-
-    async def _reset() -> None:
-        async with pool.acquire() as conn:
-            await reset_agent_tables(conn)
-
-    await _reset()
-    try:
-        yield _Store(PostgresOperationMeasurementRepository(pool), pool)
-    finally:
-        apply_migrations(config)
-        await _reset()
-        await pool.close()
+async def store(db):
+    """A repository over the shared test database, left at head afterwards."""
+    yield _Store(PostgresOperationMeasurementRepository(db), db)
+    apply_migrations(db_config())
 
 
 async def _profiling_run(store, run_id: str) -> dict[str, Any] | None:
@@ -98,12 +64,7 @@ async def _profiling_run(store, run_id: str) -> dict[str, Any] | None:
 
 
 class _Store:
-    """The repository, plus the pool the arrival seam needs.
-
-    The seam is a separate argument rather than an attribute of the repository:
-    a test may reach the pool, but not by walking through the object under
-    test, which is what the storage boundary forbids.
-    """
+    """The repository, plus the pool the arrival seam needs."""
 
     def __init__(self, repository: Any, pool: Any) -> None:
         self.repository = repository
@@ -114,11 +75,7 @@ class _Store:
         return getattr(self.repository, name)
 
 
-#: One experiment's configured expiry, frozen for the whole module but stated
-#: relative to now. A helper that re-derived it per call would be manufacturing
-#: a different experiment every time, so a test of idempotence would have to
-#: loosen the rule it is meant to be checking -- while a calendar literal would
-#: describe an experiment that has already ended.
+#: One experiment's expiry, frozen because it is part of its identity.
 RUN_EXPIRES_AT = datetime.now(UTC).replace(microsecond=0) + timedelta(hours=1)
 
 
@@ -206,10 +163,7 @@ async def test_a_measurement_conflict_does_not_create_a_phantom_run(store):
 async def test_a_page_does_not_skip_a_row_that_shares_a_timestamp(store):
     """Two samples at the same instant are two rows, on two pages if need be.
 
-    The keyset is ``(received_at, measurement_id)``, so the rows have to share
-    ``received_at`` -- their *arrival* -- for the tiebreaker to be what the
-    test exercises. Making only ``observed_at`` equal would leave the page key
-    already unique and the tiebreaker untested.
+    The rows share ``received_at``, the page key, so the tiebreaker decides.
     """
     moment = datetime.now(UTC)
     for index in range(5):
@@ -283,11 +237,7 @@ async def test_the_summary_keeps_incomparable_samples_apart(store):
 
 
 async def test_incomplete_and_failed_samples_are_counted_separately(store):
-    """A reader has to see what was excluded, not only what remained.
-
-    The timings are deliberately far apart: if a failed or partial sample were
-    leaking into the distribution, the percentiles below could not be 100.
-    """
+    """A reader has to see what was excluded, not only what remained."""
     await store.record_operation_measurement(
         measurement=_measurement(measurement_id="msm_ok", payload_hash="h-1", duration_us=100),
         run=_run(),
@@ -318,9 +268,7 @@ async def test_incomplete_and_failed_samples_are_counted_separately(store):
     assert summary[0]["sample_count"] == 3
     assert summary[0]["incomplete_count"] == 1
     assert summary[0]["failed_count"] == 1
-    # Only the eligible sample is in the distribution. Their timings differ by
-    # orders of magnitude, so a p50 that included them could not be 100 -- and
-    # counting failures is not the same as keeping them out of the percentile.
+    # The timings differ by orders of magnitude: a p50 with the others in it is not 100.
     assert summary[0]["eligible_count"] == 1
     assert summary[0]["p50_us"] == 100
     assert summary[0]["p95_us"] == 100
@@ -374,12 +322,7 @@ async def test_catalogue_recency_advances_when_a_new_sample_arrives(store):
 
 
 async def _run_row_version(pool: Any) -> tuple[str, str]:
-    """Return the run row's ``xmin`` and ``xmax``.
-
-    A rewrite of the row gives it a new ``xmin``; a ``SELECT ... FOR UPDATE``
-    stamps the locker in ``xmax``. Together they say whether a write touched the
-    row at all, which no column value can.
-    """
+    """The run row's ``xmin`` and ``xmax``, which tell whether a write or a lock touched it."""
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
             "SELECT xmin::text AS xmin, xmax::text AS xmax "
@@ -391,18 +334,10 @@ async def _run_row_version(pool: Any) -> tuple[str, str]:
 
 
 async def test_a_sample_from_a_listed_instance_neither_locks_nor_rewrites_its_run(store):
-    """A run's samples must not queue behind each other on its catalogue row.
-
-    Regression: every sample took ``FOR UPDATE`` on the run row, rewrote its
-    admission list even when nothing was added, and rewrote it again to bump
-    ``received_at`` -- so all the samples of a run serialized on one row lock
-    held to commit, and each left two dead versions of the row behind.
-    """
+    """A run's samples must not queue behind each other on its catalogue row."""
     first = await store.record_operation_measurement(measurement=_measurement(), run=_run())
     assert first == "stored"
-    # As if recency had just been bumped -- stamped ahead of anything the
-    # samples below can be, however slowly this machine runs them, so the
-    # once-a-second bump cannot be what this test observes.
+    # As if recency had just been bumped, so the once-a-second bump is not what is seen.
     async with store.pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_operation_profiling_runs "
@@ -425,11 +360,7 @@ async def test_a_sample_from_a_listed_instance_neither_locks_nor_rewrites_its_ru
 
 
 async def test_the_four_startup_paths_are_never_averaged_together(store):
-    """A new group and a live reuse are different operations, not one mean.
-
-    Folding them produced a p50 of 500500 µs from a 1 s reuse and a 1 s
-    creation: a number that describes neither.
-    """
+    """A new group and a live reuse are different operations, not one mean."""
     for index, (path, duration) in enumerate(
         (("new_group", 1_000_000), ("reuse_live", 1_000), ("resume_stopped", 2_000))
     ):
@@ -477,13 +408,7 @@ async def test_a_caller_cannot_group_away_a_required_dimension(store):
 
 
 async def test_a_run_that_changed_what_it_selects_is_refused(store):
-    """Every part that says what the experiment is is compared, not only the target.
-
-    A different experiment cannot claim an id the catalogue already defines:
-    accepting a moved deadline would file samples of a day-long experiment
-    under an entry that ends in half an hour, and a budget that changed mid-run
-    is a different experiment, not a merge.
-    """
+    """Every part that says what the experiment is is compared, not only the target."""
     await store.record_operation_measurement(measurement=_measurement(), run=_run())
 
     for changed in (
@@ -499,8 +424,6 @@ async def test_a_run_that_changed_what_it_selects_is_refused(store):
             run=changed,
         )
         assert result == "run_conflict"
-        # The sample was not stored: a record filed under a catalogue entry
-        # that describes something else is worse than a missing sample.
         assert await store.get_operation_measurement("msm_x") is None
 
     run = await _profiling_run(store, "run-1")
@@ -509,8 +432,7 @@ async def test_a_run_that_changed_what_it_selects_is_refused(store):
     assert run["expires_at"] == RUN_EXPIRES_AT
     assert run["admission_instances"] == [{"instance": "cp-1", "max_operations": 200}]
 
-    # The comparison is on the instant, not on its ISO spelling: the same
-    # moment, written with an offset instead of in UTC, is the same experiment.
+    # The comparison is on the instant, not on its ISO spelling.
     shifted = RUN_EXPIRES_AT.astimezone(timezone(timedelta(hours=8)))
     result = await store.record_operation_measurement(
         measurement=_measurement(measurement_id="msm_x", payload_hash="h-x"),
@@ -519,30 +441,15 @@ async def test_a_run_that_changed_what_it_selects_is_refused(store):
     assert result == "stored"
 
 
-# ---------------------------------------------------------------------------
-# Two writers meeting on a run that does not exist yet
-# ---------------------------------------------------------------------------
-
-
 async def _simultaneously(first: Any, second: Any) -> list[Any]:
-    """Run two writes concurrently and return both outcomes.
-
-    Sequential calls cannot show a first-insert race: by the second call the
-    row exists, which is the case ``FOR UPDATE`` already handled. These are two
-    coroutines over one pool, so they take their own connections and reach the
-    insert together.
-    """
+    """Run two writes concurrently, each on its own connection, and return both outcomes."""
     return list(await asyncio.gather(first, second))
 
 
 async def test_two_writers_creating_one_run_at_once_both_succeed(store):
     """Compatible manifests racing to create a run do not raise at each other.
 
-    ``SELECT ... FOR UPDATE`` cannot lock a row that does not exist, so both
-    writers used to read nothing and then race the primary key -- one of them
-    surfacing a UniqueViolation to a caller that had been promised stored,
-    duplicate or a conflict. This is the ordinary case of several producers
-    starting an experiment, not an exotic one.
+    ``SELECT ... FOR UPDATE`` cannot lock a row that does not exist.
     """
     first, second = await _simultaneously(
         store.record_operation_measurement(
@@ -556,7 +463,6 @@ async def test_two_writers_creating_one_run_at_once_both_succeed(store):
     )
 
     assert first == "stored" and second == "stored"
-    # Both samples survive, and the manifest names both admission instances.
     assert await store.get_operation_measurement("msm_a") is not None
     assert await store.get_operation_measurement("msm_b") is not None
     run = await _profiling_run(store, "run-1")
@@ -580,7 +486,6 @@ async def test_two_incompatible_manifests_at_once_admit_exactly_one(store):
     assert sorted(results) == ["run_conflict", "stored"]
     run = await _profiling_run(store, "run-1")
     assert run is not None
-    # The catalogue describes the winner, and it kept exactly its own sample.
     winner = "msm_a" if run["target"] == {"host": "host-a"} else "msm_b"
     loser = "msm_b" if winner == "msm_a" else "msm_a"
     assert await store.get_operation_measurement(winner) is not None

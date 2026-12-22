@@ -105,7 +105,7 @@ export function PluginSelectionDialog({
         tabIndex={-1}
         aria-label={t('plugins.dismiss')}
         onClick={onClose}
-        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50"
+        className="ui-scrim absolute inset-0 cursor-default"
       />
       <div
         ref={panel}

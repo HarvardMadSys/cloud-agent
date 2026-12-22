@@ -1,15 +1,4 @@
-"""File Activity against a real database: the projection, ownership and bounds.
-
-What only Postgres can settle:
-
-- **Ownership is in the query.** A conversation that is not the caller's, or is
-  deleted, reads as absent — never as an empty activity.
-- **The projection reads real JSONB** for every pinned runtime's recorded tool
-  spelling, includes a turn's cwd, and pairs each call with its own result
-  without multiplying it when a result row repeats.
-- **Bounds are reported.** A scan that stops at its event bound says so on its
-  coverage, and the page totals are labelled as the scanned window's.
-"""
+"""File Activity against a real database: the projection, ownership and bounds."""
 
 from __future__ import annotations
 
@@ -526,12 +515,7 @@ async def test_large_history_scan_is_bounded_and_says_so(ledger_db, ledger_store
 async def test_a_capped_scan_keeps_the_newest_operations_and_says_so(
     ledger_db, ledger_store, monkeypatch
 ):
-    """The bound retains recent activity, and coverage reports the window.
-
-    The cap is lowered for this test so a real ledger crosses it; the scanned
-    window must still hold the newest operations, the newest turn's cwd must
-    still resolve its relative paths, and coverage must say it was capped.
-    """
+    """The bound retains recent activity, and coverage reports the window."""
     [job] = await conversation(ledger_db, ledger_store, "fa_cap")
     rows: list[tuple[str, dict]] = [("lifecycle", {"phase": "started", "cwd": "/workspace"})]
     for index in range(40):
@@ -553,10 +537,7 @@ async def test_a_capped_scan_keeps_the_newest_operations_and_says_so(
     # The attempt's cwd was read even though its ``started`` row fell outside
     # the window, so these are absolute rather than bare relative names.
     assert all(path.startswith("/workspace/") for path in paths)
-    # Latest ordering is meaningful precisely because the window is recent: no
-    # file older than the window can appear ahead of one inside it. Ties in
-    # recorded time are broken by path, so only the window's membership is
-    # asserted here rather than one exact first row.
+    # Ties in recorded time are broken by path, so only the window's membership is asserted.
     assert view.files[0].last_at is not None
 
 
@@ -581,11 +562,7 @@ async def _read_result(db, store, thread: str, content: str) -> tuple[int, int]:
 async def test_a_root_content_block_with_source_first_and_huge_data_is_an_image(
     ledger_db, ledger_store
 ):
-    """A base64 body larger than any transport bound still counts.
-
-    ``source``/``data`` precede ``type`` and the payload is 120 kB, so a prefix
-    or size-limited text match could not see the type at all.
-    """
+    """A base64 body larger than any transport bound still counts."""
     content = json.dumps(
         {"source": {"media_type": "image/png", "data": "A" * 120_000}, "type": "image"}
     )
@@ -704,13 +681,7 @@ async def test_a_well_formed_codex_item_with_no_changes_is_not_an_unknown_edit(
 async def test_a_read_blocked_on_the_pool_is_cancelled_and_a_later_read_works(
     ledger_db, ledger_store
 ):
-    """A read that cannot acquire a connection is cancelled by its deadline.
-
-    A pool of one connection is built for this case and that connection is
-    held, so the scoped read has nothing to acquire: it must raise at its
-    deadline instead of queueing forever, and the same read must succeed once
-    the connection is free.
-    """
+    """A read that cannot acquire a connection is cancelled by its deadline."""
     import asyncpg
 
     [job] = await conversation(ledger_db, ledger_store, "fa_blocked")

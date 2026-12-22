@@ -1,11 +1,4 @@
-"""Command executions against a real database.
-
-What only Postgres can settle: the JSONB projection reads every adapter's
-recorded command shape, ownership is in the query (another owner and a deleted
-conversation read as absent), pagination is stable across a page walk, and a
-conversation with more command calls than one bounded read covers reports the
-total rather than presenting a subset as the whole.
-"""
+"""Command executions against a real database."""
 
 from __future__ import annotations
 

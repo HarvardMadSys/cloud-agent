@@ -260,6 +260,7 @@ async def list_agent_conversations(
                 title=item["title"],
                 archived=item["archived"],
                 last_activity_at=_iso(item["last_activity_at"]),
+                forked_from_thread_id=item["forked_from_thread_id"],
             )
             for item in page["conversations"]
         ],

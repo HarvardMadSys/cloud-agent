@@ -1,5 +1,6 @@
 import type { SidebarPreferences } from './sidebarPreferences';
 import { byPinnedThenRecent } from './sidebarSort';
+import { forkTree } from './sidebarTree';
 import type { SidebarConversation } from './useConversationList';
 
 /**
@@ -81,12 +82,13 @@ export function withViewOption(
   if (field !== 'order' || value !== 'manual' || old.manualInitialized)
     return { ...old, [field]: value };
   const rows = [...knownRows.values()].sort(byPinnedThenRecent);
+  // Families stand together in the lists, each where its newest member put it.
+  const unpinned = forkTree(rows.filter((row) => !row.job.pinnedAt)).map(({ row }) => row);
   const tasks: Record<string, string[]> = {
-    flat: rows.filter((row) => !row.job.pinnedAt).map((row) => row.key),
+    flat: unpinned.map((row) => row.key),
     pinned: rows.filter((row) => row.job.pinnedAt).map((row) => row.key),
   };
-  for (const row of rows)
-    if (!row.job.pinnedAt) (tasks[`repo:${row.job.repo}`] ??= []).push(row.key);
+  for (const row of unpinned) (tasks[`repo:${row.job.repo}`] ??= []).push(row.key);
   return {
     ...old,
     order: 'manual',

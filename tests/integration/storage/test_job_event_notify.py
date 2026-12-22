@@ -1,17 +1,7 @@
 """Waking an owner's event streams and change streams, against Postgres.
 
-A job's change of state is notified on ``agent_job_events`` by a trigger, as
-the transaction commits. A stored event is not: the transaction that stores
-it notifies nothing, so it commits without
-Postgres's notify lock. Once it has committed, the store wakes the job's
-streams in its own process at once, and the listening connection of that
-process sends the other processes one notification per job on the same
-channel. A model call's usage reaches the owner's change streams the same way.
-
-A missing wake-up costs a stream its backstop wait; an extra one costs it a
-read. So both directions are asserted. Negative answers are made exact with a
-sentinel: Postgres delivers notifications in commit order, so if the sentinel
-sent afterwards is the next one heard, nothing was sent before it.
+Negative answers are made exact with a sentinel: Postgres delivers notifications in commit order, so
+if the sentinel sent afterwards is the next one heard, nothing was sent before it.
 """
 
 from __future__ import annotations
@@ -190,11 +180,7 @@ async def test_state_changes_notify_at_commit_and_stored_events_after_it(job_sto
 
 
 async def test_an_upload_commits_without_notifying_anyone(job_store, job_pool):
-    """The upload's own transaction sends nothing: no notify lock at its commit.
-
-    The process's notifier holds the wake-ups instead. Here nothing sends
-    them, so whatever is heard was sent by the upload itself.
-    """
+    """The upload's own transaction sends nothing: no notify lock at its commit."""
     job = await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
@@ -236,13 +222,7 @@ async def test_an_upload_commits_without_notifying_anyone(job_store, job_pool):
 async def test_a_stored_event_wakes_this_process_at_once_and_another_through_its_notification(
     job_store, job_pool
 ):
-    """Two listening processes: the one that stored the event, and another.
-
-    The first wakes its streams before the store's call returns, and its own
-    notification, coming back on its listening connection, wakes nobody a
-    second time. The other is woken by that notification, for the job's
-    stream and for the owner's usage.
-    """
+    """Two listening processes: the one that stored the event, and another."""
     job = await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
@@ -305,13 +285,7 @@ async def test_a_stored_event_wakes_this_process_at_once_and_another_through_its
 
 
 async def test_every_writer_of_an_event_wakes_its_job_once_it_has_committed(job_pool):
-    """Uploads, a released claim and the reaper each wake the job they wrote to.
-
-    Each is told once its transaction committed, with the job the store
-    itself names; an upload also wakes the owner of its usage, and of the
-    conversation its answer moved. A write the fence refused wakes nobody.
-    Heartbeat incident notices are in ``test_sandbox_incidents_store.py``.
-    """
+    """Uploads, a released claim and the reaper each wake the job they wrote to."""
     wakes = RecordedWakes()
     store = Storage(job_pool, wakes=wakes)
 

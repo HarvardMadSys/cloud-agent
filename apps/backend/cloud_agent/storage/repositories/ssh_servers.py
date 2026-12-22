@@ -98,6 +98,67 @@ _BINDINGS_SQL = """
 """
 
 
+async def _group_states(conn: Any, origins: list[str]) -> dict[str, dict[str, Any]]:
+    """The SSH state of the group each of ``origins`` belongs to, where any chat selected a server.
+
+    The revision is taken first: a change committed before it is read below, and one committed
+    after sends its own, higher revision.
+    """
+    revisions = await conn.fetch(
+        "SELECT origin, nextval('agent_ssh_access_revision_seq') AS revision "
+        "FROM unnest($1::text[]) AS origins(origin)",
+        origins,
+    )
+    slots: dict[str, dict[str, int | None]] = {origin: {origin: None} for origin in origins}
+    sandboxes: dict[str, str] = {}
+    for member in await conn.fetch(
+        "SELECT mine.thread_id AS origin, member.thread_id, member.sandbox_id, "
+        "member.resident_slot_id FROM agent_thread_sandbox_memberships mine "
+        "JOIN agent_thread_sandbox_memberships member ON member.sandbox_id = mine.sandbox_id "
+        "WHERE mine.thread_id = ANY($1::text[])",
+        origins,
+    ):
+        sandboxes[member["origin"]] = member["sandbox_id"]
+        slots[member["origin"]][member["thread_id"]] = member["resident_slot_id"]
+    rows = await conn.fetch(
+        f"""
+        SELECT b.thread_id AS binding_thread_id, b.enabled AS binding_enabled,
+               t.deleted_at AS thread_deleted_at,
+               {", ".join(f"s.{column.strip()}" for column in _COLUMNS.split(","))}
+        FROM agent_ssh_thread_bindings b
+        JOIN agent_threads t ON t.id = b.thread_id
+        JOIN agent_ssh_servers s ON s.id = b.server_id AND s.user_id = t.user_id
+        WHERE b.thread_id = ANY($1::text[])
+        ORDER BY b.thread_id, s.name
+        """,
+        list({member for members in slots.values() for member in members}),
+    )
+    servers: dict[str, list[dict[str, Any]]] = {row["binding_thread_id"]: [] for row in rows}
+    for row in rows:
+        # A deleted chat keeps its membership and bindings but never runs again, and its owner
+        # can no longer switch them off: it opens nothing.
+        if (
+            row["binding_enabled"]
+            and row["thread_deleted_at"] is None
+            and row["status"] == "ready"
+            and row["archived_at"] is None
+            and row["private_key_ciphertext"] is not None
+        ):
+            servers[row["binding_thread_id"]].append(_server(row))
+    return {
+        origin: {
+            "revision": revision,
+            "sandbox_id": sandboxes.get(origin),
+            "members": [
+                {"thread_id": member, "slot_id": slot, "servers": servers.get(member, [])}
+                for member, slot in slots[origin].items()
+            ],
+        }
+        for origin, revision in revisions
+        if not servers.keys().isdisjoint(slots[origin])
+    }
+
+
 class PostgresSshServerRepository(SshServerRepository):
     """Owners' SSH servers, the chats that enable them, and what they did."""
 
@@ -107,9 +168,6 @@ class PostgresSshServerRepository(SshServerRepository):
 
     @override
     async def create_ssh_server(self, *, user_id: str, values: dict[str, Any]) -> dict[str, Any]:
-        missing = [column for column in _CREATE_COLUMNS if column not in values]
-        if missing:
-            raise ValueError(f"SSH server is missing {missing}")
         async with self._pool.acquire() as conn, conn.transaction():
             try:
                 row = await conn.fetchrow(
@@ -299,10 +357,8 @@ class PostgresSshServerRepository(SshServerRepository):
                     wanted,
                 )
             }
-            # A server must have passed its check to be turned on. One already
-            # on for this chat may stay on while it is being checked again: it
-            # is left out of the chat's state until it is ready, and keeping it
-            # lets the owner change other servers without losing it.
+            # A server must have passed its check to be turned on. One already on may stay on
+            # while it is checked again, so the owner can change others without losing it.
             refused = [
                 server_id
                 for server_id in wanted
@@ -347,8 +403,7 @@ class PostgresSshServerRepository(SshServerRepository):
     @override
     async def ssh_group_state(self, *, thread_id: str) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn:
-            # One query for every claim, so a group that never selected a
-            # server costs nothing more than this.
+            # One query for every claim of a group that never selected a server.
             selected = await conn.fetchval(
                 """
                 SELECT EXISTS (
@@ -367,60 +422,7 @@ class PostgresSshServerRepository(SshServerRepository):
             )
             if not selected:
                 return None
-            # Taken before the state is read: a change committed before this
-            # number is visible below, and one committed after it sends its
-            # own, higher revision.
-            revision = int(await conn.fetchval("SELECT nextval('agent_ssh_access_revision_seq')"))
-            sandbox_id = await conn.fetchval(
-                "SELECT sandbox_id FROM agent_thread_sandbox_memberships WHERE thread_id = $1",
-                thread_id,
-            )
-            slots: dict[str, int | None] = {thread_id: None}
-            if sandbox_id is not None:
-                for member in await conn.fetch(
-                    """
-                    SELECT thread_id, resident_slot_id FROM agent_thread_sandbox_memberships
-                    WHERE sandbox_id = $1
-                    """,
-                    sandbox_id,
-                ):
-                    slots[str(member["thread_id"])] = member["resident_slot_id"]
-            rows = await conn.fetch(
-                f"""
-                SELECT b.thread_id AS binding_thread_id, b.enabled AS binding_enabled,
-                       t.deleted_at AS thread_deleted_at,
-                       {", ".join(f"s.{column.strip()}" for column in _COLUMNS.split(","))}
-                FROM agent_ssh_thread_bindings b
-                JOIN agent_threads t ON t.id = b.thread_id
-                JOIN agent_ssh_servers s ON s.id = b.server_id AND s.user_id = t.user_id
-                WHERE b.thread_id = ANY($1::text[])
-                ORDER BY b.thread_id, s.name
-                """,
-                list(slots),
-            )
-        if not rows:
-            return None
-        servers: dict[str, list[dict[str, Any]]] = {member: [] for member in slots}
-        for row in rows:
-            # A deleted chat, or a failed Fork's placeholder tombstoned like
-            # one, keeps its membership and bindings but never runs again, and
-            # its owner can no longer switch them off: it opens nothing.
-            if (
-                row["binding_enabled"]
-                and row["thread_deleted_at"] is None
-                and row["status"] == "ready"
-                and row["archived_at"] is None
-                and row["private_key_ciphertext"] is not None
-            ):
-                servers[str(row["binding_thread_id"])].append(_server(row))
-        return {
-            "revision": revision,
-            "sandbox_id": sandbox_id,
-            "members": [
-                {"thread_id": member, "slot_id": slot, "servers": servers[member]}
-                for member, slot in slots.items()
-            ],
-        }
+            return (await _group_states(conn, [thread_id])).get(thread_id)
 
     @override
     async def running_groups_for_ssh_change(
@@ -474,54 +476,5 @@ class PostgresSshServerRepository(SshServerRepository):
             return {}
         if len(thread_ids) > 100:
             raise ValueError("SSH group batches may contain at most 100 origins")
-        slots: dict[str, dict[str, int | None]] = {origin: {origin: None} for origin in thread_ids}
-        sandboxes: dict[str, str] = {}
         async with self._pool.acquire() as conn:
-            revisions = await conn.fetch(
-                "SELECT origin, nextval('agent_ssh_access_revision_seq') AS revision "
-                "FROM unnest($1::text[]) AS origins(origin)",
-                thread_ids,
-            )
-            memberships = await conn.fetch(
-                "SELECT mine.thread_id AS origin, member.thread_id, member.sandbox_id, "
-                "member.resident_slot_id FROM agent_thread_sandbox_memberships mine "
-                "JOIN agent_thread_sandbox_memberships member ON member.sandbox_id=mine.sandbox_id "
-                "WHERE mine.thread_id=ANY($1::text[])",
-                thread_ids,
-            )
-            for member in memberships:
-                origin = str(member["origin"])
-                sandboxes[origin] = str(member["sandbox_id"])
-                slots[origin][str(member["thread_id"])] = member["resident_slot_id"]
-            rows = await conn.fetch(
-                f"SELECT b.thread_id AS binding_thread_id, b.enabled AS binding_enabled, "
-                f"t.deleted_at AS thread_deleted_at, "
-                f"{', '.join(f's.{column.strip()}' for column in _COLUMNS.split(','))} "
-                "FROM agent_ssh_thread_bindings b JOIN agent_threads t ON t.id=b.thread_id "
-                "JOIN agent_ssh_servers s ON s.id=b.server_id AND s.user_id=t.user_id "
-                "WHERE b.thread_id=ANY($1::text[]) ORDER BY b.thread_id,s.name",
-                list({member for members in slots.values() for member in members}),
-            )
-        bound_members = {str(row["binding_thread_id"]) for row in rows}
-        servers: dict[str, list[dict[str, Any]]] = {}
-        for row in rows:
-            if (
-                row["binding_enabled"]
-                and row["thread_deleted_at"] is None
-                and row["status"] == "ready"
-                and row["archived_at"] is None
-                and row["private_key_ciphertext"] is not None
-            ):
-                servers.setdefault(str(row["binding_thread_id"]), []).append(_server(row))
-        return {
-            str(row["origin"]): {
-                "revision": int(row["revision"]),
-                "sandbox_id": sandboxes.get(str(row["origin"])),
-                "members": [
-                    {"thread_id": member, "slot_id": slot, "servers": servers.get(member, [])}
-                    for member, slot in slots[str(row["origin"])].items()
-                ],
-            }
-            for row in revisions
-            if not bound_members.isdisjoint(slots[str(row["origin"])])
-        }
+            return await _group_states(conn, thread_ids)

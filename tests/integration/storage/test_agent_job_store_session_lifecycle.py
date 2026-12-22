@@ -58,8 +58,6 @@ async def test_a_starting_turn_cannot_revive_a_deleted_chats_residency(
             lease_generation=claim["lease_generation"],
             host="shared-runner",
             sandbox_id=sandbox["sandbox_id"],
-            runtime_id="claude-code",
-            runtime_version=sandbox["runtime_version"],
             ttl_seconds=1800,
         )
         is None
@@ -237,11 +235,7 @@ async def test_a_cancelled_parent_released_by_the_platform_unblocks_its_queued_c
     job_pool,
     job_store: Storage,
 ):
-    """A platform-side release that lands as ``cancelled`` is a turn boundary too.
-
-    The child is already queued and becomes eligible as soon as the parent's
-    terminal write commits, without waiting for a periodic sweep.
-    """
+    """A platform-side release that lands as ``cancelled`` is a turn boundary too."""
     parent = await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None and claim["id"] == parent["id"]
@@ -290,11 +284,7 @@ async def test_a_follow_up_without_retained_context_never_starts_a_fresh_sandbox
 async def test_a_follow_up_to_a_finished_turn_without_its_sandbox_is_refused(
     job_pool, job_store: Storage, has_group: bool
 ):
-    """A success settles inside its group, so one without a group has no context to continue.
-
-    The follow-up is refused before anything is written, rather than given a
-    fabricated continuity; the same finished turn in its group takes it.
-    """
+    """A success settles inside its group, so one without a group has no context to continue."""
     if has_group:
         parent, claim, sandbox = await _reserve_shared_chat(job_store)
         await _run_turn(job_store, parent, claim, sandbox)
@@ -423,11 +413,7 @@ async def test_conversations_activity_counts_an_earlier_turn_finishing_last(
     job_pool,
     job_store: Storage,
 ):
-    """A cancelled follow-up does not hide the parent's later completion.
-
-    The newest *turn* is the cancelled child; the newest *activity* is the
-    parent succeeding after it. The list must order by the latter.
-    """
+    """A cancelled follow-up does not hide the parent's later completion."""
     parent = await _create_job(job_store, task_prompt="first conversation")
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None and claim["id"] == parent["id"]
@@ -494,13 +480,7 @@ async def test_conversations_activity_counts_a_publication_of_an_earlier_turn(
 async def test_side_chat_follow_up_http_receipt_matches_retained_owner_read(
     job_pool, job_store, monkeypatch
 ):
-    """Pin the browser's receipt contract through the real SQL command and HTTP route.
-
-    The turn a message becomes is written by SQL that returns JOB_SELECT
-    without membership columns. Serializing that row directly used to commit a
-    turn but leave every side-chat send looking like a rejected workspace
-    identity on the client; the receipt has to be the owner read.
-    """
+    """Pin the browser's receipt contract through the real SQL command and HTTP route."""
     from fastapi import FastAPI
     from httpx import ASGITransport, AsyncClient
     from tests.support.model_connections import OWNER_ID, use_test_cipher, verified_connection

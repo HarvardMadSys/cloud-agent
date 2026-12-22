@@ -1,14 +1,9 @@
 """An account route refuses a spoiled text field with a 422 and writes nothing.
 
-Over HTTP and real Postgres, with mail and texts in memory. Sign-up, sign-in,
-recovery, phone codes, the waiting list and the account's own settings take a
-person's text with no admitted session behind it. A NUL in a name or an
-application failed the query that stored it with a 500, after the request
-had already counted against its rate limits or spent its phone code, and a
-password holding NUL was accepted. Now each text field holding NUL, or half a surrogate
-pair, is refused before the route runs: not a row changes, and the same
-request with the field clean then answers as it always did, its token or code
-unspent.
+Over HTTP and real Postgres, with mail and texts in memory. A text field holding
+NUL, or half a surrogate pair, is refused before the route runs: not a row
+changes, and the same request with the field clean answers as ever, its token
+or code unspent.
 """
 
 from __future__ import annotations
@@ -147,8 +142,6 @@ async def _contents(pool: asyncpg.Pool) -> dict[str, str]:
         )
     return {row["name"]: row["digest"] for row in rows}
 
-
-# ── What a request needs first ───────────────────────────────────────────
 
 _Made = dict[str, str]
 

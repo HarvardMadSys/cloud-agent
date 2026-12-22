@@ -6,6 +6,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
+import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import {
   listAgentJobArtifactImages,
@@ -178,14 +179,7 @@ function ScreenshotDialog({
           <h2 id={titleId} className="min-w-0 flex-1 truncate font-mono text-xs text-secondary">
             {image.path}
           </h2>
-          <button
-            type="button"
-            data-close
-            onClick={onClose}
-            className="ui-button ui-button-secondary"
-          >
-            {t('turnScreenshots.close')}
-          </button>
+          <DialogCloseButton label={t('turnScreenshots.close')} data-close onClick={onClose} />
         </div>
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto">
           {/* eslint-disable-next-line @next/next/no-img-element */}

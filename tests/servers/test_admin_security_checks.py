@@ -24,7 +24,7 @@ from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
 from cloud_agent.api import admin_security_checks
 from cloud_agent.api.deps import verify_admin_access
 from cloud_agent.app import install_admin_no_store
-from cloud_agent.storage.repositories.admin.overview import SHARED_TOKEN_ACTOR
+from cloud_agent.domain.admin_tokens import SHARED_ADMIN_TOKEN_ACTOR
 
 PATH = "/admin/agent/overview/security-checks"
 TOKEN = "test-security-checks-admin-token-0123456789"
@@ -428,4 +428,4 @@ async def test_the_counted_actor_is_the_one_the_shared_token_acts_as(monkeypatch
     actor = await verify_admin_access(
         request, authorization=f"Bearer {TOKEN}", owners=None, storage=None
     )
-    assert actor == SHARED_TOKEN_ACTOR
+    assert actor == SHARED_ADMIN_TOKEN_ACTOR

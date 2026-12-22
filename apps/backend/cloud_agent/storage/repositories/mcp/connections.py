@@ -14,47 +14,17 @@ if TYPE_CHECKING:
     import asyncpg
 
 
-_CREATE_REQUIRED = ("user_id", "label", "transport", "location", "auth_kind", "auth_config")
-
-
-_CREATE_OPTIONAL = (
-    "url",
-    "launch_spec",
-    "template",
-    "account_label",
-    "request_timeout_s",
-    "reuse_pending",
-    "access_token_ciphertext",
-    "auth_config_patch",
-    "sealed_launch_spec",
-)
-
-
-def _create_kwargs(item: Mapping[str, Any]) -> dict[str, Any]:
-    """The insert arguments present on one batch draft."""
-    missing = [key for key in _CREATE_REQUIRED if key not in item]
-    if missing:
-        joined = ", ".join(missing)
-        raise TypeError(f"MCP connection draft is missing {joined}")
-    kwargs = {key: item[key] for key in _CREATE_REQUIRED}
-    kwargs.update({key: item[key] for key in _CREATE_OPTIONAL if key in item})
-    return kwargs
-
-
 class ConnectionsMixin(McpRepositoryBase, McpConnectionRepository):
     """Create, read, change and disconnect connections."""
 
     @override
-    async def list_mcp_connections(
-        self, *, user_id: str, include_deleted: bool = False
-    ) -> list[dict[str, Any]]:
-        clause = "" if include_deleted else " AND deleted_at IS NULL"
+    async def list_mcp_connections(self, *, user_id: str) -> list[dict[str, Any]]:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""
                 SELECT {self._MCP_CONNECTION_COLUMNS}
                 FROM agent_mcp_connections
-                WHERE user_id = $1{clause}
+                WHERE user_id = $1 AND deleted_at IS NULL
                 ORDER BY label, id
                 """,
                 user_id,
@@ -81,57 +51,15 @@ class ConnectionsMixin(McpRepositoryBase, McpConnectionRepository):
         return self._mcp_connection(row) if row is not None else None
 
     @override
-    async def create_mcp_connection(
-        self,
-        *,
-        user_id: str,
-        label: str,
-        transport: str,
-        location: str,
-        url: str | None,
-        launch_spec: dict[str, Any] | None,
-        auth_kind: str,
-        auth_config: dict[str, Any],
-        template: str | None = None,
-        account_label: str | None = None,
-        request_timeout_s: float | None = None,
-        reuse_pending: bool = False,
-        access_token_ciphertext: str | None = None,
-        auth_config_patch: Mapping[str, Any] | None = None,
-        sealed_launch_spec: Mapping[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        rows = await self.create_mcp_connections(
-            connections=[
-                {
-                    "user_id": user_id,
-                    "label": label,
-                    "transport": transport,
-                    "location": location,
-                    "url": url,
-                    "launch_spec": launch_spec,
-                    "auth_kind": auth_kind,
-                    "auth_config": auth_config,
-                    "template": template,
-                    "account_label": account_label,
-                    "request_timeout_s": request_timeout_s,
-                    "reuse_pending": reuse_pending,
-                    "access_token_ciphertext": access_token_ciphertext,
-                    "auth_config_patch": auth_config_patch,
-                    "sealed_launch_spec": sealed_launch_spec,
-                }
-            ]
-        )
-        return rows[0]
+    async def create_mcp_connection(self, **draft: Any) -> dict[str, Any]:
+        return (await self.create_mcp_connections(connections=[draft]))[0]
 
     @override
     async def create_mcp_connections(
         self, *, connections: Sequence[Mapping[str, Any]]
     ) -> list[dict[str, Any]]:
         async with self._pool.acquire() as conn, conn.transaction():
-            return [
-                await self._insert_mcp_connection(conn, **_create_kwargs(item))
-                for item in connections
-            ]
+            return [await self._insert_mcp_connection(conn, **draft) for draft in connections]
 
     async def _insert_mcp_connection(
         self,
@@ -165,8 +93,7 @@ class ConnectionsMixin(McpRepositoryBase, McpConnectionRepository):
             and access_token_ciphertext is None
             and sealed_launch_spec is None
         ):
-            # Serialize setup retries across API workers, even before the
-            # first row exists. The owner scope also keeps tenants apart.
+            # Serializes setup retries even before the first row exists.
             await conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended('agent-mcp-setup:' || $1, 0))",
                 user_id,
@@ -194,16 +121,10 @@ class ConnectionsMixin(McpRepositoryBase, McpConnectionRepository):
             )
             if existing is not None:
                 return self._mcp_connection(existing)
-        # Credentials and sealed environment values belong to the INSERT
-        # itself. Besides avoiding an intermediate credential-less row, this
-        # means a database rejection of any part of the draft aborts the whole
-        # batch at its insertion point.
         stored_auth_config = dict(auth_config)
         if access_token_ciphertext is not None:
-            stored_auth_config.update(dict(auth_config_patch or {}))
-        stored_launch_spec = (
-            dict(sealed_launch_spec) if sealed_launch_spec is not None else launch_spec
-        )
+            stored_auth_config.update(auth_config_patch or {})
+        stored_launch_spec = sealed_launch_spec if sealed_launch_spec is not None else launch_spec
         row = await conn.fetchrow(
             f"""
             INSERT INTO agent_mcp_connections
@@ -220,7 +141,7 @@ class ConnectionsMixin(McpRepositoryBase, McpConnectionRepository):
             transport,
             location,
             url,
-            json.dumps(stored_launch_spec) if stored_launch_spec is not None else None,
+            json.dumps(dict(stored_launch_spec)) if stored_launch_spec is not None else None,
             auth_kind,
             json.dumps(stored_auth_config),
             account_label,
@@ -237,100 +158,74 @@ class ConnectionsMixin(McpRepositoryBase, McpConnectionRepository):
         user_id: str,
         expected_config_revision: int,
         label: str | None = None,
-        transport: str | None = None,
-        location: str | None = None,
         url: str | None = None,
         launch_spec: dict[str, Any] | None = None,
         auth_kind: str | None = None,
-        auth_config: dict[str, Any] | None = None,
         account_label: str | None = None,
         request_timeout_s: float | None = None,
-        reset_status: bool = False,
     ) -> dict[str, Any] | None:
-        security_relevant = any(
-            value is not None
-            for value in (transport, location, url, launch_spec, auth_kind, auth_config)
-        )
-        # A credential belongs to the address and the kind of authentication
-        # it was issued for, so an edit that changes either drops it, with the
-        # OAuth issuer, resource, endpoints and client it would be refreshed
-        # and re-authorized through. Compared with the stored value -- SET sees
-        # the row as it was -- so re-saving an unchanged address keeps it.
+        security_relevant = any(value is not None for value in (url, launch_spec, auth_kind))
+        # SET sees the row as it was, so re-saving an unchanged address keeps the credential.
         retargeted = (
-            "(($6::boolean AND url IS DISTINCT FROM $7)"
-            " OR transport IS DISTINCT FROM COALESCE($4, transport)"
-            " OR location IS DISTINCT FROM COALESCE($5, location)"
-            " OR auth_kind IS DISTINCT FROM COALESCE($10, auth_kind))"
+            "(url IS DISTINCT FROM COALESCE($4, url)"
+            " OR auth_kind IS DISTINCT FROM COALESCE($6, auth_kind))"
+        )
+        cleared = ", ".join(
+            f"{column} = CASE WHEN {retargeted} THEN NULL ELSE {column} END"
+            for column in (
+                "access_token_ciphertext",
+                "refresh_token_ciphertext",
+                "client_secret_ciphertext",
+                "expires_at",
+                "scopes",
+                "issuer",
+                "resource",
+                "token_endpoint",
+                "registration_endpoint",
+                "client_auth_method",
+                "registration",
+            )
         )
         async with self._pool.acquire() as conn, conn.transaction():
             row = await conn.fetchrow(
                 f"""
                 UPDATE agent_mcp_connections SET
                     label = COALESCE($3, label),
-                    transport = COALESCE($4, transport),
-                    location = COALESCE($5, location),
-                    url = CASE WHEN $6::boolean THEN $7 ELSE url END,
-                    launch_spec = CASE WHEN $8::boolean THEN $9::jsonb ELSE launch_spec END,
-                    auth_kind = COALESCE($10, auth_kind),
-                    auth_config = CASE
-                        WHEN $11::boolean THEN $12::jsonb
-                        WHEN {retargeted}
-                            THEN auth_config - 'client_id' - 'managed_github_oauth' - 'hint'
+                    url = COALESCE($4, url),
+                    launch_spec = COALESCE($5::jsonb, launch_spec),
+                    auth_kind = COALESCE($6, auth_kind),
+                    auth_config = CASE WHEN {retargeted}
+                        THEN auth_config - 'client_id' - 'managed_github_oauth' - 'hint'
                         ELSE auth_config END,
-                    account_label = COALESCE($13, account_label),
-                    request_timeout_s = COALESCE($17, request_timeout_s),
-                    status = CASE WHEN $14::boolean THEN 'draft' ELSE status END,
-                    error_kind = CASE WHEN $14::boolean THEN 'none' ELSE error_kind END,
-                    error_detail = CASE WHEN $14::boolean THEN NULL ELSE error_detail END,
-                    access_token_ciphertext = CASE
-                        WHEN {retargeted} THEN NULL ELSE access_token_ciphertext END,
-                    refresh_token_ciphertext = CASE
-                        WHEN {retargeted} THEN NULL ELSE refresh_token_ciphertext END,
-                    client_secret_ciphertext = CASE
-                        WHEN {retargeted} THEN NULL ELSE client_secret_ciphertext END,
-                    expires_at = CASE WHEN {retargeted} THEN NULL ELSE expires_at END,
-                    scopes = CASE WHEN {retargeted} THEN NULL ELSE scopes END,
-                    issuer = CASE WHEN {retargeted} THEN NULL ELSE issuer END,
-                    resource = CASE WHEN {retargeted} THEN NULL ELSE resource END,
-                    refresh_rotates = CASE WHEN {retargeted} THEN FALSE ELSE refresh_rotates END,
-                    token_endpoint = CASE WHEN {retargeted} THEN NULL ELSE token_endpoint END,
-                    registration_endpoint = CASE
-                        WHEN {retargeted} THEN NULL ELSE registration_endpoint END,
-                    client_auth_method = CASE
-                        WHEN {retargeted} THEN NULL ELSE client_auth_method END,
-                    registration = CASE WHEN {retargeted} THEN NULL ELSE registration END,
-                    credential_version = credential_version
-                        + CASE WHEN {retargeted} THEN 1 ELSE 0 END,
-                    oauth_generation = oauth_generation
-                        + CASE WHEN {retargeted} THEN 1 ELSE 0 END,
-                    config_revision = config_revision + CASE WHEN $15::boolean THEN 1 ELSE 0 END,
-                    authorization_epoch = authorization_epoch + CASE WHEN $15::boolean THEN 1 ELSE 0 END,
+                    account_label = COALESCE($7, account_label),
+                    request_timeout_s = COALESCE($8, request_timeout_s),
+                    status = CASE WHEN $9::boolean THEN 'draft' ELSE status END,
+                    error_kind = CASE WHEN $9::boolean THEN 'none' ELSE error_kind END,
+                    error_detail = CASE WHEN $9::boolean THEN NULL ELSE error_detail END,
+                    {cleared},
+                    refresh_rotates = refresh_rotates AND NOT {retargeted},
+                    credential_version = credential_version + {retargeted}::int,
+                    oauth_generation = oauth_generation + {retargeted}::int,
+                    config_revision = config_revision + $9::boolean::int,
+                    authorization_epoch = authorization_epoch + $9::boolean::int,
                     updated_at = NOW()
-                WHERE id = $1 AND user_id = $2 AND config_revision = $16 AND deleted_at IS NULL
+                WHERE id = $1 AND user_id = $2 AND config_revision = $10 AND deleted_at IS NULL
                 RETURNING {self._MCP_CONNECTION_COLUMNS}
                 """,
                 connection_id,
                 user_id,
                 label,
-                transport,
-                location,
-                url is not None,
                 url,
-                launch_spec is not None,
                 json.dumps(launch_spec) if launch_spec is not None else None,
                 auth_kind,
-                auth_config is not None,
-                json.dumps(auth_config) if auth_config is not None else None,
                 account_label,
-                reset_status or security_relevant,
+                request_timeout_s,
                 security_relevant,
                 expected_config_revision,
-                request_timeout_s,
             )
             if row is not None and security_relevant:
-                # Keep the connection row locked until old-target state is gone.
-                # New discovery and authorization both lock this row to publish,
-                # so neither can be deleted by cleanup after the edit commits.
+                # Under the connection's row lock, which a new discovery or authorization
+                # takes to publish, so neither is deleted here after the edit commits.
                 await conn.execute(
                     "DELETE FROM agent_mcp_capabilities WHERE connection_id = $1",
                     connection_id,

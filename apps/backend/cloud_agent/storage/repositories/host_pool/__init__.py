@@ -1,12 +1,4 @@
-"""Postgres implementation of the runner-host pool port.
-
-Lifted verbatim from the single storage class this package replaced. The
-statements, their bound parameters and their transaction ownership are what
-they were; only the class holding them changed.
-
-The repository is composed of one mixin per concern. Heartbeats stay in the
-class itself: recording a heartbeat's capacity names the class.
-"""
+"""Postgres implementation of the runner-host pool port, one mixin per concern."""
 
 from __future__ import annotations
 
@@ -87,15 +79,11 @@ class PostgresHostPoolRepository(
         settings_applied: Mapping[str, int | float] | None = None,
         settings_local: Mapping[str, int | float] | None = None,
         sandbox_archive_settings_applied_revision: int | None = None,
-        sandbox_archive_settings_revision_reported: bool = False,
         runtime_downloads: Sequence[Mapping[str, Any]] | None = None,
         config_reports: Mapping[str, str] | None = None,
     ) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn, conn.transaction():
-            # Match the admin writer's lock order: policy before host. A
-            # host's own values are imported at most once and cannot
-            # resurrect an explicitly reset setting. The same read carries
-            # the policy the heartbeat answer is made of.
+            # Policy before host, as the admin writer locks them.
             await lock_runner_policy(conn)
             policy = await conn.fetchrow(
                 f"SELECT {HEARTBEAT_POLICY_COLUMNS} FROM agent_runner_policy WHERE id"
@@ -121,22 +109,17 @@ class PostgresHostPoolRepository(
                     runtime_versions_available =
                         COALESCE($9::jsonb, runtime_versions_available),
                     labels = COALESCE(labels, '{{}}'::jsonb) || $10::jsonb,
-                    -- "" survives COALESCE for the same reason an empty
-                    -- sandbox runtime does: it is the host saying nothing is
-                    -- wrong, which has to be able to clear a stale reason.
+                    -- "" clears a stale reason: the host says nothing is wrong.
                     launch_error = COALESCE($11, launch_error),
                     settings_applied = COALESCE($12::jsonb, settings_applied),
                     settings_local = COALESCE($13::jsonb, settings_local),
-                    sandbox_archive_settings_applied_revision = CASE
-                        WHEN $15 AND ($16::text IS NULL OR credential_hash = $16) THEN $14
-                        ELSE sandbox_archive_settings_applied_revision
-                    END,
-                    runtime_downloads = COALESCE($17::jsonb, runtime_downloads),
-                    config_reports = COALESCE($18::jsonb, config_reports)
+                    sandbox_archive_settings_applied_revision = $14,
+                    runtime_downloads = COALESCE($16::jsonb, runtime_downloads),
+                    config_reports = COALESCE($17::jsonb, config_reports)
                 -- The credential the request authenticated with must still be
                 -- the row's: a beat delayed past a re-enrollment or a removal
                 -- must not mark the new machine online, or a removed one alive.
-                WHERE host = $1 AND ($16::text IS NULL OR credential_hash = $16)
+                WHERE host = $1 AND ($15::text IS NULL OR credential_hash = $15)
                 RETURNING {HOST_COLUMNS}, settings_imported, settings_import_excluded
                 """,
                 host,
@@ -144,8 +127,7 @@ class PostgresHostPoolRepository(
                 runner_version,
                 sandbox_manager_url,
                 None if capabilities is None else json.dumps(normalize_capabilities(capabilities)),
-                # "" survives COALESCE deliberately: an empty runtime is the
-                # host attesting shared-kernel runc, not declining to answer.
+                # "" is the host attesting shared-kernel runc, not declining to answer.
                 sandbox_runtime,
                 sandbox_image_digest,
                 None if runtime_versions is None else json.dumps(runtime_versions),
@@ -159,7 +141,6 @@ class PostgresHostPoolRepository(
                 None if settings_applied is None else json.dumps(dict(settings_applied)),
                 None if settings_local is None else json.dumps(dict(settings_local)),
                 sandbox_archive_settings_applied_revision,
-                sandbox_archive_settings_revision_reported,
                 credential_hash,
                 None
                 if runtime_downloads is None
@@ -174,14 +155,7 @@ class PostgresHostPoolRepository(
                 global_settings=global_settings,
                 global_exclusions=global_exclusions,
             )
-            if plan is not None and (
-                credential_hash is None
-                or await conn.fetchval(
-                    "SELECT credential_hash = $2 FROM agent_runner_hosts WHERE host = $1",
-                    host,
-                    credential_hash,
-                )
-            ):
+            if plan is not None:
                 desired, complete = plan
                 row = await conn.fetchrow(
                     f"""
@@ -219,23 +193,9 @@ class PostgresHostPoolRepository(
     ) -> None:
         """Store a capacity observation without ever risking the heartbeat.
 
-        The two halves of this request share a transaction, and a transaction
-        that has raised is finished: catching the exception in Python would not
-        un-abort it, so the heartbeat's own write would be rolled back with the
-        monitoring field that failed. A nested transaction is a SAVEPOINT,
-        which is the only thing that lets the failure be contained here.
-
-        That matters because the failure modes are the database's, not this
-        code's: a namespace carrying U+0000 passes any string validation and is
-        then refused by JSONB, and a constraint added tomorrow could refuse
-        something else. A host that is alive must be recorded as alive whatever
-        the control plane thinks of its monitoring data.
-
-        An accepted observation is then kept twice: in the host row, which is
-        the current reading the table shows, and in the history table, which is
-        the chart. Both from this request, because this is the only moment the
-        sample is known to exist — the row holds one observation and the next
-        heartbeat overwrites it.
+        In a savepoint: a failed write (a JSONB refusal, a constraint) must not roll back the
+        heartbeat it came with. An accepted one is then added to the history from this same
+        request, the only moment every sample is sure to be seen.
         """
         try:
             async with conn.transaction():
@@ -254,10 +214,7 @@ class PostgresHostPoolRepository(
             )
             return
         if accepted is None:
-            # Refused by one of the write's own conditions: a replay, an
-            # observation older than the stored one, or a credential that has
-            # since been replaced. None of them is a new measurement, so none
-            # of them belongs in the history either.
+            # A replay, an older observation, or a credential since replaced.
             return
         await PostgresHostPoolRepository._keep_capacity_history_isolated(
             conn,
@@ -276,37 +233,12 @@ class PostgresHostPoolRepository(
         sample_age_ms: int,
         accepted: Mapping[str, Any],
     ) -> None:
-        """Add this observation to the chart's history, in a savepoint of its own.
+        """Add an ``accepted`` observation to the chart's history, in a savepoint of its own.
 
-        **Why the write is here and not on a timer.** The host row holds one
-        observation, and every heartbeat replaces it. A task that re-read that
-        row on its own clock could therefore only ever see whichever sample
-        happened to be in it at that instant: every other sample was already
-        gone. At a 30-second report and a 60-second pass the two clocks drift
-        against each other, and each time they crossed, a minute went by whose
-        sample had been overwritten before anything read it. That minute was
-        then missing from the table for good — nothing backfills, by design —
-        and the chart drew a gap no outage had caused. Writing from the request
-        that accepts the sample has no clock to drift against.
-
-        **Why a second savepoint.** The reading an operator sees in the table
-        was just accepted, and it must not be rolled back because another
-        table refused a row. This failure costs one point in a curve; the one
-        it is being kept away from costs the current number for a live machine.
-
-        Args:
-            conn: The heartbeat's connection, inside its transaction.
-            host: The host the observation belongs to.
-            capacity: The block that was accepted.
-            sample_age_ms: How old the observation was when it was sent.
-            accepted: Epoch, instant and identity, as the accepting write
-                returned them.
+        The current reading was just accepted and must stay if the history refuses its row.
         """
         if sample_age_ms > CAPACITY_HISTORY_MAX_AGE_S * 1000:
-            # A sampler that has been stalled for minutes is reporting a
-            # measurement, but not this minute's: it is admitted as the current
-            # reading, where its age is shown beside it, and kept out of a
-            # curve that has no way to say how late it was.
+            # Too late for a curve that cannot say so; the current reading shows its age.
             return
         point = history_point_write_from_block(
             capacity,
@@ -341,28 +273,12 @@ class PostgresHostPoolRepository(
     ) -> Any:
         """Store a capacity observation, iff it is new, newer, and still ours.
 
-        Three conditions, all in the predicate rather than in a prior read:
+        ``credential_hash`` must still match: a re-enrollment has cleared the row, which a
+        delayed request must not refill with the previous machine's numbers. ``sample_id`` must
+        differ and ``sampled_at`` be newer: retries and replicas arrive again and out of order.
+        ``sampled_at`` is the server's ``NOW()`` less the reported age, never the runner's clock.
 
-        * ``credential_hash`` still matches — a re-enrollment between
-          authentication and this write has cleared the row, and the delayed
-          request must not repopulate it with the previous machine's numbers.
-        * ``sample_id`` differs — the same observation arriving again (a
-          retried heartbeat, a second replica replaying a cached block) does
-          not refresh its timestamps and so cannot be made to look fresh.
-        * ``sampled_at`` is newer than what is stored — replicas report
-          independently and out of order, and the older report must not
-          overwrite the younger one merely because it arrived later.
-
-        ``sampled_at`` is derived from the server's own ``NOW()`` minus the
-        reported age. The runner's wall clock is never trusted, and the two
-        timestamps therefore come from one clock that cannot jump.
-
-        Returns:
-            The epoch, instant and identity the row now holds, or ``None`` when
-            one of the three conditions refused the write. The caller keeps the
-            history point from this row rather than from the block it sent, so
-            the point and the snapshot cannot disagree about which observation
-            they are, or about when it was taken.
+        Returns the epoch, instant and identity the row now holds, or None when refused.
         """
         return await conn.fetchrow(
             """

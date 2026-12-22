@@ -35,6 +35,3 @@ class SubscriptionModelRepository(Protocol):
     async def listed_models(self, *, user_id: str) -> dict[str, tuple[str, ...]]:
         """The owner's lists, by runtime; an agent nothing was listed for is absent."""
         ...
-
-
-__all__ = ["SubscriptionModelRepository"]

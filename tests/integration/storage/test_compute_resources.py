@@ -733,9 +733,7 @@ async def test_stopped_retained_group_blocks_release_even_with_zero_slots(
         )
     op = await operation(repo, allocation_id)
     await repo.begin_retirement(allocation_id=allocation_id, operation_id=op["id"])
-    assert await repo.record_inventory(
-        allocation_id=allocation_id, hosts=["machine"], empty=True, **fence(op)
-    )
+    assert await repo.record_inventory(allocation_id=allocation_id, hosts=["machine"], **fence(op))
     impact = await repo.commit_release(allocation_id=allocation_id, **fence(op))
     assert "retained_groups_present" in impact["blocked_reasons"]
     assert not impact["release_committed"]
@@ -895,7 +893,6 @@ async def test_completed_admin_deletion_unblocks_resource_retirement(
     assert await repo.record_inventory(
         allocation_id=allocation_id,
         hosts=["retirement-after-deletion"],
-        empty=True,
         **fence(op),
     )
     committed = await repo.commit_release(allocation_id=allocation_id, **fence(op))
@@ -907,11 +904,7 @@ async def test_completed_admin_deletion_unblocks_resource_retirement(
 async def test_completed_sandbox_deletion_lets_an_unbound_host_be_forgotten(
     host_pool_db, host_pool_store, hosts
 ):
-    """A finished deletion is history, so Forget can drop the pool row.
-
-    The sandbox row keeps the host name. A stopped group, and one whose
-    deletion failed, still blocks. Only ``deletion_state='deleted'`` does not.
-    """
+    """A finished deletion is history, so Forget can drop the pool row."""
     await _enrol(host_pool_store, "retired-host", hosts=hosts)
     origin = await seed(
         host_pool_db, host_pool_store, "retired-host-group", state="stopped", host="retired-host"
@@ -984,12 +977,8 @@ async def test_complete_inventory_and_pin_are_rechecked_at_irreversible_commit(
     assert await hosts.set_active_runner_host(host="machine")
     op = await operation(repo, allocation_id)
     await repo.begin_retirement(allocation_id=allocation_id, operation_id=op["id"])
-    assert not await repo.record_inventory(
-        allocation_id=allocation_id, hosts=[], empty=True, **fence(op)
-    )
-    assert await repo.record_inventory(
-        allocation_id=allocation_id, hosts=["machine"], empty=True, **fence(op)
-    )
+    assert not await repo.record_inventory(allocation_id=allocation_id, hosts=[], **fence(op))
+    assert await repo.record_inventory(allocation_id=allocation_id, hosts=["machine"], **fence(op))
     impact = await repo.commit_release(allocation_id=allocation_id, **fence(op))
     assert impact["blocked_reasons"] == ["placement_pinned"]
     await hosts.set_active_runner_host(host=None)
@@ -1022,7 +1011,6 @@ async def test_release_commit_waits_for_active_deployment_drain(host_pool_store,
     assert await repo.record_inventory(
         allocation_id=allocation_id,
         hosts=["drain-safe-release"],
-        empty=True,
         **fence(op),
     )
     host = await hosts.get_host(host="drain-safe-release")
@@ -1057,14 +1045,11 @@ async def test_failed_bootstrap_can_retire_after_full_trusted_node_scan(host_poo
     allocation_id, node, _ = await resource(host_pool_store, provision=True)
     op = await operation(repo, allocation_id)
     await repo.begin_retirement(allocation_id=allocation_id, operation_id=op["id"])
-    assert not await repo.record_inventory(
-        allocation_id=allocation_id, hosts=[], empty=True, **fence(op)
-    )
+    assert not await repo.record_inventory(allocation_id=allocation_id, hosts=[], **fence(op))
     assert await repo.record_inventory(
         allocation_id=allocation_id,
         hosts=[],
         verified_node_ids=[node["id"]],
-        empty=True,
         **fence(op),
     )
     assert (await repo.commit_release(allocation_id=allocation_id, **fence(op)))[
@@ -1086,11 +1071,7 @@ async def test_server_inventory_reports_legacy_and_managed_actual_distribution(
 
 @pytest.mark.parametrize("renewal_state", ["waiting", "unknown", "running"])
 async def test_recovery_rotation_can_pass_only_a_waiting_extension(host_pool_store, renewal_state):
-    """A lost renewal reply must not prevent moving the Host before expiry.
-
-    An in-flight local call or an unknown internal outcome remains exclusive;
-    retirement also stays blocked by an unresolved provider mutation.
-    """
+    """A lost renewal reply must not prevent moving the Host before expiry."""
     repo = host_pool_store.compute_resources
     allocation_id, _, _ = await resource(host_pool_store)
     renewal = await operation(repo, allocation_id, "extend")
@@ -1477,7 +1458,6 @@ async def test_failed_bootstrap_with_reserved_unregistered_host_can_retire_by_fu
         allocation_id=allocation_id,
         hosts=["never-registered"],
         verified_node_ids=[node["id"]],
-        empty=True,
         **fence(op),
     )
     assert (await repo.commit_release(allocation_id=allocation_id, **fence(op)))[
@@ -1492,9 +1472,7 @@ async def test_forget_cleans_verified_terminated_history_only_after_pending_oper
     allocation_id, _, _ = await resource(host_pool_store, hosts)
     op = await operation(repo, allocation_id)
     await repo.begin_retirement(allocation_id=allocation_id, operation_id=op["id"])
-    await repo.record_inventory(
-        allocation_id=allocation_id, hosts=["machine"], empty=True, **fence(op)
-    )
+    await repo.record_inventory(allocation_id=allocation_id, hosts=["machine"], **fence(op))
     assert (await repo.commit_release(allocation_id=allocation_id, **fence(op)))[
         "release_committed"
     ]
@@ -1713,9 +1691,7 @@ async def test_committed_release_accepts_disappearing_manifest_without_rebinding
     pending = {"observed_state": "pending", "scope_complete": False, "nodes": []}
     with pytest.raises(ValueError, match="resource_identity_changed"):
         await repo.observe_allocation(allocation_id=allocation_id, observation=pending, **fence(op))
-    assert await repo.record_inventory(
-        allocation_id=allocation_id, hosts=["machine"], empty=True, **fence(op)
-    )
+    assert await repo.record_inventory(allocation_id=allocation_id, hosts=["machine"], **fence(op))
     assert (await repo.commit_release(allocation_id=allocation_id, **fence(op)))[
         "release_committed"
     ]
@@ -2062,15 +2038,7 @@ async def test_terminal_observation_fences_running_autoscale_extension(
 async def test_a_terminal_release_takes_its_hosts_attempts_before_their_host_rows(
     host_pool_db, host_pool_store, hosts, release
 ):
-    """Revoking a released server's Host waits for a turn ending there, holding nothing.
-
-    Ending an attempt -- the reaper's pass, a finish, a hand-back -- takes the
-    attempt, writes its group and gives its slot back on the host row last.
-    The provider's terminal answer for an autoscaled server, and a retirement
-    committing once the provider has ended the server, locked the host row
-    first and then brought the Host's attempt leases forward, so a turn the
-    reaper was ending on that Host at the same moment deadlocked with them.
-    """
+    """Revoking a released server's Host waits for a turn ending there, holding nothing."""
     repo = host_pool_store.compute_resources
     allocation_id, _, _ = await resource(host_pool_store, hosts)
     if release == "autoscaled_termination":
@@ -3081,14 +3049,7 @@ async def test_running_autoscale_acquisition_cannot_be_cancelled(host_pool_db, h
 async def test_retiring_an_autoscaled_server_mid_acquisition_frees_its_route(
     host_pool_db, host_pool_store
 ):
-    """An administrator retires an autoscaled server whose Host never heartbeat.
-
-    Its acquisition waits between checks for the deployed Host, and the
-    retirement is claimed in that window. Once the release commits the
-    dispatcher never claims the acquisition again, so it stayed waiting for
-    good, and the route it reserved stayed reserved with it: the autoscaler
-    could not deploy another member there.
-    """
+    """An administrator retires an autoscaled server whose Host never heartbeat."""
     repo = host_pool_store.compute_resources
     allocation_id, acquire = await autoscale_acquisition(
         host_pool_db, host_pool_store, request_id="retired-mid-acquisition", state=None
@@ -3125,7 +3086,6 @@ async def test_retiring_an_autoscaled_server_mid_acquisition_frees_its_route(
     assert await repo.record_inventory(
         allocation_id=allocation_id,
         hosts=[],
-        empty=True,
         verified_node_ids=[node["id"] for node in nodes],
         **fence(retire),
     )
@@ -3160,14 +3120,7 @@ async def test_retiring_an_autoscaled_server_mid_acquisition_frees_its_route(
 async def test_a_server_released_while_its_upgrade_waits_holds_back_no_later_release(
     host_pool_db, host_pool_store
 ):
-    """A release commit cancels the server's waiting upgrade, which nothing can run after it.
-
-    Every control-plane release queues an upgrade for each managed Host, and a
-    retirement does not wait for one that is between its checks. After the
-    commit the dispatcher claims only retirements, inspections and discards,
-    so that upgrade stayed waiting for good, and its deployment profile read as
-    one being installed: no later release moved it.
-    """
+    """A release commit cancels the server's waiting upgrade, which nothing can run after it."""
     repo = host_pool_store.compute_resources
     await repo.save_deployment_profile(
         profile_id="profile-shared",
@@ -3204,7 +3157,6 @@ async def test_a_server_released_while_its_upgrade_waits_holds_back_no_later_rel
     assert await repo.record_inventory(
         allocation_id=retired,
         hosts=[],
-        empty=True,
         verified_node_ids=[node["id"] for node in nodes],
         **fence(retire),
     )
@@ -3461,11 +3413,7 @@ async def test_host_release_moves_shared_profiles_and_live_snapshots(host_pool_s
 async def test_host_release_moves_reserved_routes_with_their_stored_profiles(
     host_pool_db, host_pool_store
 ):
-    """A new pool member is deployed from its route's snapshot, which names the stored bundle.
-
-    The snapshot must keep pinning the bundle its stored profile holds, or the
-    deployment refuses it after the experiment is created.
-    """
+    """A new pool member is deployed from its route's snapshot, which names the stored bundle."""
     repo = host_pool_store.compute_resources
     for profile_id in ("pool-serving", "pool-installing", "pool-spare"):
         await repo.save_deployment_profile(
@@ -3597,7 +3545,6 @@ async def _applies(hosts, host: str, capabilities: list[str], *, register: bool 
         host=host,
         capabilities=capabilities,
         sandbox_archive_settings_applied_revision=1,
-        sandbox_archive_settings_revision_reported=True,
     )
 
 

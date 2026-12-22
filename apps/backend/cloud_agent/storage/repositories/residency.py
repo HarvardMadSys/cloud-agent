@@ -1,9 +1,4 @@
-"""Postgres implementation of the shared-residency port.
-
-Lifted verbatim from the single storage class this package replaced: the
-statements, their bound parameters and their transaction ownership are what
-they were, and only the class holding them changed.
-"""
+"""Postgres implementation of the shared-residency port."""
 
 from __future__ import annotations
 
@@ -42,12 +37,9 @@ class PostgresResidencyRepository(ResidencyRepository):
         attempt_id: int,
         lease_generation: int,
         host: str,
-        runtime_id: str,
-        runtime_version: str | None,
         ttl_seconds: float,
         sandbox_id: str | None = None,
     ) -> dict[str, Any] | None:
-        del runtime_id, runtime_version
         async with self._pool.acquire() as conn, conn.transaction():
             attempt = await conn.fetchrow(
                 f"""
@@ -65,7 +57,7 @@ class PostgresResidencyRepository(ResidencyRepository):
                 return None
             earns = await conn.fetchrow(
                 """
-                SELECT j.id AS job_id, j.user_id, j.model, j.runtime, j.reasoning_effort,
+                SELECT j.user_id, j.model, j.runtime, j.reasoning_effort,
                        j.model_connection_id
                 FROM agent_jobs j
                 WHERE j.id = $1 AND j.thread_id = $2
@@ -81,7 +73,7 @@ class PostgresResidencyRepository(ResidencyRepository):
             # Attempt, then membership: the order every admission writer keeps.
             member = await conn.fetchrow(
                 """
-                SELECT g.host, g.runtime_id, g.runtime_version
+                SELECT 1
                 FROM agent_thread_sandbox_memberships m
                 JOIN agent_sandboxes g ON g.id = m.sandbox_id
                 WHERE m.thread_id = $1 AND g.host = $2
@@ -96,20 +88,10 @@ class PostgresResidencyRepository(ResidencyRepository):
             )
             if member is None:
                 return None
-            # A deleted chat earns nothing, even from a still-live attempt:
-            # the delete released its residency, and a new generation would
-            # be one it never closes. The check lives in this statement, not
-            # the reads above. Owner deletion updates the running job before
-            # releasing the membership, so either it committed before the
-            # job lock above was granted and this fresh snapshot sees the
-            # tombstone, or it waits for this commit and its release then
-            # takes the generation minted here as well. A local account whose
-            # access ended earns nothing either, by the same argument: its
-            # termination updates the running job before releasing. Nor does
-            # a stopped turn: Stop writes the job row share-locked above, so
-            # either it committed first and this statement sees it, or it
-            # waits for this commit, and every relay then refuses the stopped
-            # turn whatever generation this minted.
+            # A deleted chat, a stopped turn or an ended account earns nothing, even from a
+            # live attempt; checked in this statement, not the reads above. Each of those
+            # writes the job row share-locked above before it releases the membership, so
+            # either this fresh snapshot sees it or its release takes this generation too.
             row = await conn.fetchrow(
                 ESTABLISH_RESIDENCY_MEMBERS_SQL,
                 thread_id,
@@ -121,20 +103,7 @@ class PostgresResidencyRepository(ResidencyRepository):
             )
             if row is None:
                 return None
-        result = dict(row)
-        result["host"] = member["host"]
-        result["runtime_id"] = member["runtime_id"]
-        result["runtime_version"] = member["runtime_version"]
-        result["establishing_job_id"] = earns["job_id"]
-        result["establishing_attempt_id"] = attempt["id"]
-        result["user_id"] = earns["user_id"]
-        result["model"] = earns["model"]
-        # What the establishing turn runs on, so the caller hands this
-        # residency the credential of the connection the turn runs on.
-        result["runtime"] = earns["runtime"]
-        result["reasoning_effort"] = earns["reasoning_effort"]
-        result["model_connection_id"] = earns["model_connection_id"]
-        return result
+        return {**dict(row), **dict(earns)}
 
     @override
     async def heartbeat_residencies(

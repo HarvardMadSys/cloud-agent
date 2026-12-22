@@ -11,9 +11,7 @@ if TYPE_CHECKING:
 class McpConnectionRepository(Protocol):
     """Persistence operations needed by the MCP control plane."""
 
-    async def list_mcp_connections(
-        self, *, user_id: str, include_deleted: bool = False
-    ) -> list[dict[str, Any]]:
+    async def list_mcp_connections(self, *, user_id: str) -> list[dict[str, Any]]:
         """Every connection this user owns, newest label order stable."""
         ...
 
@@ -78,24 +76,20 @@ class McpConnectionRepository(Protocol):
         user_id: str,
         expected_config_revision: int,
         label: str | None = None,
-        transport: str | None = None,
-        location: str | None = None,
         url: str | None = None,
         launch_spec: dict[str, Any] | None = None,
         auth_kind: str | None = None,
-        auth_config: dict[str, Any] | None = None,
         account_label: str | None = None,
         request_timeout_s: float | None = None,
-        reset_status: bool = False,
     ) -> dict[str, Any] | None:
         """Apply a configuration edit, refusing a stale revision.
 
-        Every field that decides *what is reached* -- transport, location,
-        endpoint, launch spec, authentication -- moves both the config revision
-        and the authorization epoch, which invalidates the thread bindings that
-        were approved against the previous target. A label edit moves neither:
-        renaming a connection is not a reason to make every session re-approve
-        the tools it already has.
+        Every field that decides *what is reached* -- endpoint, launch spec,
+        authentication -- moves both the config revision and the authorization
+        epoch, which invalidates the thread bindings that were approved against
+        the previous target. A label edit moves neither: renaming a connection
+        is not a reason to make every session re-approve the tools it already
+        has.
 
         Target changes reset diagnosis and remove the old discovery and OAuth
         flows, finished ones included, in the same transaction as the edit. A
@@ -304,7 +298,6 @@ class McpConnectionRepository(Protocol):
         resource_templates: list[dict[str, Any]],
         prompts: list[dict[str, Any]],
         support: dict[str, Any],
-        partial: bool = False,
         expected_authorization_epoch: int | None = None,
         expected_capability_revision: int | None = None,
         expected_credential_version: int | None = None,
@@ -313,10 +306,7 @@ class McpConnectionRepository(Protocol):
 
         The revision is incremented in the same statement that writes the
         snapshot, so a binding's fence can never be checked against a snapshot
-        written by a different discovery. ``partial`` records a discovery that
-        succeeded on some surfaces and failed on others: the connection is
-        usable, and the interface says which part is missing rather than
-        presenting a short catalogue as the whole truth.
+        written by a different discovery.
         """
         ...
 

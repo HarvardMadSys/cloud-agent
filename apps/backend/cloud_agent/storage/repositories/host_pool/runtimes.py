@@ -103,9 +103,7 @@ class RuntimesMixin(HostPoolBase, HostPoolRepository):
                 upgrades.pop(runtime, None)
             elif not (isinstance(record, dict) and record.get("version") == version):
                 upgrades[runtime] = _selection_record(record, version, now.astimezone(UTC))
-            # Upsert for the same reason the host pin is one: against a database
-            # whose singleton row is missing, a bare UPDATE touches nothing and
-            # still reports success.
+            # An upsert: with the policy row missing, an UPDATE would report success.
             await conn.execute(
                 """
                 INSERT INTO agent_runner_policy (id, runtime_versions, runtime_upgrades)

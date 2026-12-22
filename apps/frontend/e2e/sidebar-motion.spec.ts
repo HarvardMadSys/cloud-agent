@@ -1,4 +1,5 @@
 import { type Page } from '@playwright/test';
+import { ago, configure } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 
@@ -205,6 +206,77 @@ test('with reduced motion a project fades and the rows below are simply in place
   expect(places.size).toBe(2);
   expect(frames.some(({ copies }) => copies === 1)).toBe(true);
   expect(frames.at(-1)!.copies).toBe(0);
+});
+
+test('a family folds and unfolds with the rows below moving, and lands as one where it is dragged', async ({
+  page,
+  request,
+}) => {
+  const fork = (title: string, from: string, minutes: number) => ({
+    title,
+    forked_from_job_id: from,
+    updated_at: ago(minutes * 60),
+  });
+  await configure(request, {
+    jobs: {
+      source: { title: 'First task', updated_at: ago(60) },
+      f1: fork('Fork one', 'source', 2),
+      f2: fork('Fork two', 'f1', 3),
+      f3: fork('Fork three', 'source', 4),
+      f4: fork('Fork four', 'source', 5),
+      other: { title: 'Other task', updated_at: ago(3600) },
+    },
+  });
+  await page.goto('/other');
+  const sidebar = page.locator('#agents-sidebar');
+  await expect(sidebar.locator('a[href="/f4"]')).toBeVisible();
+  await settled(sidebar);
+  const fold = '[aria-label="Forks of First task"]';
+  const below = '[data-flip-key]:has(> a[href="/other"])';
+
+  for (const folding of [true, false]) {
+    const frames = await sample(page, fold, [fold, below]);
+    const tops = frames.map((frame) => frame.tops[1]!);
+    expect(new Set(frames.map((frame) => Math.round(frame.tops[0]!))).size).toBe(1);
+    expect(Math.abs(tops.at(-1)! - tops[0])).toBeGreaterThan(130);
+    const between = tops.filter(
+      (top) => Math.abs(top - tops[0]) > 2 && Math.abs(top - tops.at(-1)!) > 2,
+    );
+    expect(between.length).toBeGreaterThan(3);
+    // All four forks fade, more than would in a change that is no fold.
+    expect(Math.max(...frames.map(({ copies }) => copies))).toBe(folding ? 4 : 0);
+    expect(frames.at(-1)!.copies).toBe(0);
+  }
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (let turn = 0; turn < 2; turn += 1) {
+    const frames = await sample(page, fold, [below], { length: 400 });
+    expect(new Set(frames.map(({ tops }) => Math.round(tops[0]!))).size).toBe(2);
+    expect(frames.every(({ copies }) => copies === 0)).toBe(true);
+  }
+  await page.emulateMedia({ reducedMotion: null });
+
+  await sidebar.getByRole('button', { name: 'Search and filter tasks', exact: true }).click();
+  await sidebar.getByRole('button', { name: 'View options' }).click();
+  await page.getByRole('menuitemradio', { name: 'Manual' }).click();
+  await page.keyboard.press('Escape');
+  await settled(sidebar);
+  const order = () =>
+    sidebar
+      .locator('[data-flip-key] > a[href]')
+      .evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+  const family = ['/source', '/f1', '/f2', '/f3', '/f4'];
+  expect(await order()).toEqual([...family, '/other']);
+  const target = sidebar.locator('a[href="/other"]');
+  const { height } = (await target.boundingBox())!;
+  await sidebar
+    .locator('a[href="/source"]')
+    .dragTo(target, { targetPosition: { x: 60, y: height - 4 } });
+  await expect.poll(order).toEqual(['/other', ...family]);
+  await settled(sidebar);
+  // Dropped on the family's last fork, a task lands below the family.
+  await target.dragTo(sidebar.locator('a[href="/f4"]'), { targetPosition: { x: 60, y: 6 } });
+  await expect.poll(order).toEqual([...family, '/other']);
 });
 
 test('the search panel has focus at once, and Escape half way turns it back', async ({ page }) => {

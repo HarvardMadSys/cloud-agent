@@ -86,11 +86,10 @@ class ConversationCommands(Protocol):
     async def create_goal_round(
         self,
         *,
-        conn: Any | None = None,
+        conn: Any,
         thread_id: str,
         goal_id: str,
         revision: int,
-        kind: str,
         round_number: int,
         prompt: str,
         client_request_id: str,
@@ -112,11 +111,6 @@ class ConversationCommands(Protocol):
         rather than starting a second turn, and the identity that makes it find
         it is the turn that triggered the decision. It also returns ``None``
         when the conversation is gone.
-
-        ``conn`` is the caller's transaction, and the controller always passes
-        one: this insert commits with the wakeup's completion. The fallback is
-        for a caller that wants a round on its own, and in that case this method
-        owns the transaction.
 
         Raises ``QueuedTurnLimitReached``, having written nothing, when the
         owner already has ``max_queued_turns_per_user`` queued turns (0: no

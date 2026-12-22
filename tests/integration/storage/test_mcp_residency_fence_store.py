@@ -50,8 +50,6 @@ async def _revoke(db, store, job, attempt, sandbox, revocation):
             attempt_id=attempt["attempt_id"],
             lease_generation=attempt["lease_generation"],
             host="shared-runner",
-            runtime_id="claude-code",
-            runtime_version=sandbox["runtime_version"],
             sandbox_id=sandbox["sandbox_id"],
             ttl_seconds=1800,
         )

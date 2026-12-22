@@ -14,6 +14,8 @@ import {
   MENU_SEARCH_INPUT,
   MENU_SURFACE,
 } from '@/components/ui/menuStyles';
+import { Check } from '@/components/ui/menuParts';
+import { CloseIcon } from '@/components/ui/DialogCloseButton';
 import { useAnchoredPopover, popoverContainer } from '@/components/ui/anchoredPopover';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -172,9 +174,9 @@ export function AddWorkspace({
                 type="button"
                 onClick={close}
                 aria-label={t('sidebar.closeWorkspacePicker')}
-                className="ui-focus-ring rounded px-1.5 text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
+                className="ui-focus-ring rounded p-1 text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
               >
-                ×
+                <CloseIcon />
               </button>
             </div>
             <div className={MENU_SEARCH}>
@@ -222,7 +224,7 @@ export function AddWorkspace({
                     }}
                   >
                     <span className="truncate">{repo}</span>
-                    {existing.includes(repo) && <span aria-hidden="true">✓</span>}
+                    {existing.includes(repo) && <Check />}
                   </button>
                 ))}
               {config && (!config.github_connected || !matches.length) && (
@@ -236,25 +238,27 @@ export function AddWorkspace({
               )}
             </div>
             {config && (
-              <Link
-                href="/settings/integrations"
-                onClick={close}
-                className={`${MENU_FOOTER_ACTION_ACCENT} border-t border-border`}
-              >
-                {t('sidebar.manageRepositories')}
-              </Link>
-            )}
-            {config?.github_connected && (
-              <button
-                type="button"
-                onClick={() => {
-                  close();
-                  setCreatingFor(userId!);
-                }}
-                className={`${menuRowClass({ accent: true })} font-medium`}
-              >
-                {t('repositoryCreate.title')}
-              </button>
+              <div className="shrink-0 border-t border-border p-1.5">
+                <Link
+                  href="/settings/integrations"
+                  onClick={close}
+                  className={MENU_FOOTER_ACTION_ACCENT}
+                >
+                  {t('sidebar.manageRepositories')}
+                </Link>
+                {config.github_connected && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      close();
+                      setCreatingFor(userId!);
+                    }}
+                    className={`${menuRowClass({ accent: true })} font-medium`}
+                  >
+                    {t('repositoryCreate.title')}
+                  </button>
+                )}
+              </div>
             )}
           </div>,
           container ?? document.body,

@@ -1,10 +1,7 @@
 """A password reset cannot leave a session opened with the previous password.
 
-At READ COMMITTED, a locking JOIN may wait on the account row and then return
-the updated account alongside a login row from its older statement snapshot.
-Checking that login's old hash would open a session after reset revoked them.
-The reset and session calls here are real repository methods; PostgreSQL's
-lock state, rather than a delay, decides when the reset may continue.
+A locking JOIN at READ COMMITTED may return the updated account beside a login row from its older
+statement snapshot. PostgreSQL's lock state, not a delay, decides when the reset may continue.
 """
 
 from __future__ import annotations
@@ -136,7 +133,7 @@ async def test_old_password_cannot_open_a_session_while_reset_commits(
         await asyncio.gather(*tasks, return_exceptions=True)
 
     assert reset is not None and reset.account_id == _ACCOUNT_ID
-    login = await accounts.password_login("session-race@example.org")
+    login = await accounts.find_login("email", "session-race@example.org")
     assert login is not None and login.password_hash == _NEW_HASH
     assert await live_session_account(host_pool_db, _EXISTING_SESSION) is None
     assert opened_account is None, "The stale password opened a session after reset revoked all"

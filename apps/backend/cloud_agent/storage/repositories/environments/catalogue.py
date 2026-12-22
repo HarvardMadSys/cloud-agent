@@ -8,8 +8,8 @@ from cloud_agent.environments.environments import EnvironmentEncryptionError
 from cloud_agent.ports.environments import EnvironmentConfigurationRepository
 from cloud_agent.storage._sql import environment_catalogue
 from cloud_agent.storage.repositories.environments._common import (
+    EnvironmentCipher,
     EnvironmentRepositoryBase,
-    _cipher,
     _json,
 )
 from cloud_agent.storage.repositories.environments.installations import optional_setup_fingerprint
@@ -74,7 +74,7 @@ class CatalogueMixin(EnvironmentRepositoryBase, EnvironmentConfigurationReposito
                         row,
                         versions.get(row["id"]),
                         variables.get(versions.get(row["id"], {}).get("id", ""), []),
-                        _cipher,
+                        EnvironmentCipher,
                     ),
                     "is_default": bool(row["is_default"]),
                     "default_revision": row["default_revision"],
@@ -89,11 +89,7 @@ class CatalogueMixin(EnvironmentRepositoryBase, EnvironmentConfigurationReposito
     ) -> dict[str, str | None]:
         result: dict[str, str | None] = {}
         async with self._pool.acquire() as conn:
-            global_id = await conn.fetchval(
-                "SELECT v.id FROM agent_environments e JOIN agent_environment_versions v "
-                "ON v.environment_id=e.id AND v.revision=e.revision WHERE e.user_id=$1 AND e.repo IS NULL",
-                user_id,
-            )
+            global_id = await self._global_version_id(conn, user_id)
             rows = await conn.fetch(
                 _ACCESSIBLE_ENVIRONMENTS
                 + "SELECT e.id,e.team_id,v.id AS version_id,v.document FROM accessible e "
@@ -115,7 +111,7 @@ class CatalogueMixin(EnvironmentRepositoryBase, EnvironmentConfigurationReposito
                 [row["version_id"] for row in missing] + ([global_id] if needs_globals else []),
             )
             global_values: list[EnvironmentVariable] | None = []
-            if needs_globals:
+            if needs_globals and global_id is not None:
                 try:
                     global_values = self._environment_decode(variables.get(global_id, []))
                 except EnvironmentEncryptionError:

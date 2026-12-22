@@ -1,15 +1,8 @@
-"""The runner policy lock, against Postgres.
+"""The runner policy's advisory lock, against Postgres.
 
-A claim acts on the policy it read, so a change to the policy waits for the
-claims in flight, and a claim waits for a change in flight and then reads it.
-That exclusion was a ``FOR SHARE`` lock on the policy row; every share lock
-taken while another was held wrote a new MultiXact to the row, and a fleet's
-claims and heartbeats overlap all the time. It is an advisory lock now
-(``lock_runner_policy``), which writes nothing to the row.
-
-Both directions are asserted with the real claim and the real pin change, each
-stopped mid-transaction at the compute topology fence, the lock each takes just
-after the policy's.
+A change to the policy waits for the claims in flight, and a claim waits for a
+change in flight and then reads it. Each is stopped mid-transaction at the
+compute topology fence, the lock taken just after the policy's.
 """
 
 from __future__ import annotations

@@ -161,7 +161,6 @@ async def test_archive_policy_revision_is_part_of_queue_health_serving_capacity(
         credential_hash="test",
         capabilities=[*_SHARED_HOST_CAPABILITIES],
         sandbox_archive_settings_applied_revision=1,
-        sandbox_archive_settings_revision_reported=True,
     )
     assert (
         await job_store.host_pool.queue_health(
@@ -187,7 +186,6 @@ async def test_archive_policy_revision_is_part_of_queue_health_serving_capacity(
         host="runner-a",
         credential_hash="test",
         sandbox_archive_settings_applied_revision=2,
-        sandbox_archive_settings_revision_reported=True,
     )
     assert (
         await job_store.host_pool.queue_health(
@@ -300,7 +298,6 @@ async def test_autoscaling_counts_a_host_that_applied_a_policy_with_an_access_ke
         host="runner-a",
         credential_hash="test",
         sandbox_archive_settings_applied_revision=1,
-        sandbox_archive_settings_revision_reported=True,
     )
     applied = await job_store.host_pool.autoscaling_observation(
         expected_deployment_sha="test-deployment"

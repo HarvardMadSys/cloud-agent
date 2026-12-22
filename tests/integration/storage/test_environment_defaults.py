@@ -1,13 +1,4 @@
-"""A repository's default environment, as its owner's environments come and go.
-
-The first personal environment saved for a repository becomes its default, and
-"Make default" moves it. Removing the default hands it to the first created of
-the owner's remaining personal environments for the repository. With none left
-the repository has no default, and the next personal environment created for it
-becomes the default, as the first one did. Removing a team's environment clears
-the defaults that name it: the team never chooses for its members. A personal
-copy is saved for the first time too, and follows the same rule.
-"""
+"""A repository's default environment, as its owner's environments come and go."""
 
 from __future__ import annotations
 

@@ -1,10 +1,4 @@
-"""Local accounts against real Postgres: races, replay, versions and revocation.
-
-Each case here is one only a real database settles: two transactions racing
-for an address or a token, a sign-in that waited on a password reset or a
-suspension, two administrators acting on one version, and counters shared
-by separate pools as separate workers would hold them.
-"""
+"""Local accounts against real Postgres: races, replay, versions and revocation."""
 
 from __future__ import annotations
 
@@ -42,7 +36,7 @@ def _secret(monkeypatch):
 
 
 async def _login_hash(storage: Storage, email: str) -> str:
-    login = await storage.local_accounts.password_login(email)
+    login = await storage.local_accounts.find_login("email", email)
     assert login is not None
     return login.password_hash
 
@@ -57,9 +51,6 @@ async def _open_session(storage: Storage, account_id: str, password_hash: str):
         password_hash=password_hash,
     )
     return token, record
-
-
-# ── Sign-up and emailed tokens ──────────────────────────────────────────
 
 
 async def test_concurrent_sign_ups_for_one_address_create_exactly_one_account(storage, pool):
@@ -172,9 +163,6 @@ async def test_an_expired_token_is_refused(storage, pool):
     )
 
 
-# ── Sessions ────────────────────────────────────────────────────────────
-
-
 async def test_a_reset_ends_every_session_and_every_open_link(storage, pool):
     account_id = await make_account(storage, "reset@example.org")
     old_hash = await _login_hash(storage, "reset@example.org")
@@ -220,9 +208,6 @@ async def test_suspension_and_sign_in_racing_leave_no_live_session(storage, pool
                 account_id,
             )
         assert live == 0
-
-
-# ── The waiting list and administration ─────────────────────────────────
 
 
 async def test_applying_bumps_the_version_once_and_is_idempotent(storage):
@@ -378,9 +363,6 @@ async def test_concurrent_reopens_and_a_stale_close_never_lose_an_intent(storage
     assert await accounts.open_terminations(limit=10) == [(account_id, generation)]
 
 
-# ── The termination lock ────────────────────────────────────────────────
-
-
 async def _lock_is_free(account_id: str) -> bool:
     """Whether a fresh session can take the account's termination lock right now."""
     from cloud_agent.storage.repositories.accounts import termination_lock_key
@@ -472,9 +454,6 @@ async def test_passes_for_many_accounts_cannot_exhaust_a_small_pool():
     finally:
         await small.close()
     assert results == [True] * 6
-
-
-# ── Abuse counters shared across workers ────────────────────────────────
 
 
 async def test_counters_are_shared_by_separate_pools(storage):

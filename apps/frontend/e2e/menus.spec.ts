@@ -221,6 +221,30 @@ for (const variant of variants) {
   });
 }
 
+test('a menu’s descriptions leave no word alone on their last line', async ({ page }) => {
+  await page.goto('/source');
+  await page.getByRole('button', { name: /^Activity: / }).click();
+  const description = page
+    .getByRole('menu')
+    .getByText('Show each step with inputs and outputs collapsed.');
+  await expect(description).toBeVisible();
+  const wordsOnLastLine = () =>
+    description.evaluate((element) => {
+      const text = element.firstChild as Text;
+      const tops = [...text.data.matchAll(/\S+/g)].map((word) => {
+        const range = document.createRange();
+        range.setStart(text, word.index);
+        range.setEnd(text, word.index + word[0].length);
+        return range.getBoundingClientRect().top;
+      });
+      return tops.filter((top) => top === tops.at(-1)).length;
+    });
+  expect(await wordsOnLastLine()).toBeGreaterThan(1);
+  // Without the shared rule the last word does stand alone, so this measures it.
+  await description.evaluate((element) => element.style.setProperty('text-wrap-style', 'auto'));
+  expect(await wordsOnLastLine()).toBe(1);
+});
+
 test('a long repository list scrolls inside its bounded panel above the footer', async ({
   page,
 }) => {
@@ -574,6 +598,56 @@ test('action rows keep a common inset and open from trigger arrows', async ({ pa
   await expect(menu.getByRole('menuitem').last()).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(actions).toBeFocused();
+});
+
+/** Where each row's words start: the end of its 16px icon slot and the gap. */
+async function labelEdges(rows: import('@playwright/test').Locator) {
+  return rows.evaluateAll((elements) =>
+    elements.map((element) => {
+      const words = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, (node) =>
+        /\w/.test(node.textContent ?? '') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP,
+      );
+      const range = document.createRange();
+      range.selectNodeContents(words.nextNode()!);
+      return Math.round(range.getBoundingClientRect().left);
+    }),
+  );
+}
+
+test('the rows of one menu start their words at one edge', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await settled(page.locator('main'));
+
+  await page.getByRole('button', { name: /^Project:/ }).click();
+  const project = page.getByRole('dialog', { name: 'Project', exact: true });
+  await expect(project).toBeVisible();
+  const edges = [
+    ...(await labelEdges(project.locator('[data-repository-option]'))),
+    ...(await labelEdges(project.getByRole('button', { name: 'Create repository' }))),
+    ...(await labelEdges(project.getByRole('link', { name: /^Create on GitHub/ }))),
+  ];
+  expect(edges.length).toBeGreaterThan(3);
+  expect(new Set(edges).size).toBe(1);
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Prompt options' }).click();
+  const options = page.getByRole('dialog', { name: 'Prompt options' });
+  const controls = [
+    ...(await labelEdges(options.getByRole('button', { name: 'Improve prompt' }))),
+    ...(await labelEdges(options.locator('label'))),
+  ];
+  expect(new Set(controls).size).toBe(1);
+  await page.keyboard.press('Escape');
+
+  await page
+    .getByRole('button', { name: /^More actions/ })
+    .first()
+    .click();
+  const actions = page.getByRole('menu', { name: /^More actions/ }).getByRole('menuitem');
+  await expect(actions).toHaveCount(3);
+  expect(new Set(await labelEdges(actions)).size).toBe(1);
 });
 
 test('the embedded SSH list draws one card, unlike the outer add menu', async ({ page }) => {

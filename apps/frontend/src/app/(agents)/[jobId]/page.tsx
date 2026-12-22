@@ -13,6 +13,7 @@ import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/si
 import { showTurn } from '@/components/features/agents/conversation/turnAddress';
 import { TaskOpeningView } from '@/components/features/agents/job-detail/TaskOpeningView';
 import { useShownTaskOpening, type TaskOpening } from '@/components/features/agents/taskOpening';
+import { isUnknownTaskAddress } from '@/components/features/agents/taskAddress';
 import { useAgentJob } from '@/components/features/agents/useAgentJob';
 import { useSkeleton } from '@/lib/useSkeleton';
 
@@ -24,6 +25,21 @@ export default function AgentJobPage() {
   const { state } = useAuth();
   const userId = state.user?.id;
   return <AgentJobContent key={userId ?? 'signed-out'} jobId={jobId} userId={userId} />;
+}
+
+/** An address no task can have, such as a mistyped `/pricing`: the page is missing, not a task. */
+function NoSuchPage() {
+  const t = useT();
+  useDocumentTitle({ key: 'notFound.title' });
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3">
+      <h1 className="text-xl font-semibold text-foreground">{t('notFound.title')}</h1>
+      <p className="max-w-md text-center text-sm text-secondary">{t('notFound.body')}</p>
+      <Link href="/" className="text-sm font-medium ui-link">
+        {t('notFound.home')}
+      </Link>
+    </div>
+  );
 }
 
 /**
@@ -86,7 +102,9 @@ function AgentJobView({
   read: ReturnType<typeof useAgentJob>;
 }) {
   const t = useT();
-  if (error && (!job || job.id !== jobId)) {
+  const failed = error && (!job || job.id !== jobId);
+  if ((failed || !job) && isUnknownTaskAddress(`/${jobId}`)) return <NoSuchPage />;
+  if (failed) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">
         <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">

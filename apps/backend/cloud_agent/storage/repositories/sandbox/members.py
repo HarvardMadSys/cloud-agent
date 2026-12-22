@@ -1,9 +1,4 @@
-"""One member's activation in its sandbox group.
-
-Reservation of the group and the member under the attempt fence, the
-confirmed start, the CLI process and residency, prompt admission, and the
-settle or abandon that closes the turn.
-"""
+"""One member's activation in its sandbox group: reserve, start, admit, settle or abandon."""
 
 from __future__ import annotations
 
@@ -66,11 +61,8 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
     ) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn)
-            # The attempt, then the conversation, then the turn. A first
-            # reservation creates the group and membership, whose foreign keys
-            # share-lock the conversation: taken only then, after the turn, it
-            # crossed a cancel, which holds the conversation and waits for the
-            # turn.
+            # The attempt, then the conversation, then the turn: a first reservation's foreign
+            # keys share-lock the conversation, and a cancel holds it while waiting for the turn.
             await conn.execute("SELECT id FROM agent_attempts WHERE id = $1 FOR SHARE", attempt_id)
             await conn.execute(
                 "SELECT id FROM agent_threads WHERE id = $1 FOR KEY SHARE", thread_id
@@ -93,9 +85,6 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
             )
             if earns is None or not await attempt_lease_is_live(conn, attempt_id):
                 return None
-            # Claiming is fenced by the worker's shared-sandbox-v1
-            # attestation. Every reservation therefore creates or reuses a
-            # shared group; there is no one-to-one fallback.
             return await self._reserve_shared_thread_sandbox(
                 conn,
                 thread_id=thread_id,
@@ -173,8 +162,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
             if shared is None:
                 return None
             if locked_group["state"] == "restoring" and locked_group["restore_checkpoint_id"]:
-                # A host recreated this exact container from the checkpoint and
-                # Docker started it: the object was there, whole, and loadable.
+                # A host recreated this exact container from the checkpoint: it is loadable.
                 await conn.execute(
                     "UPDATE agent_sandbox_checkpoints SET state = 'verified' "
                     "WHERE id = $1 AND state = 'reported'",
@@ -241,9 +229,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         residency_generation: int,
     ) -> bool:
         async with self._pool.acquire() as conn, conn.transaction():
-            # The attempt before the membership, the order terminal transitions
-            # and the reaper keep, held so the live-attempt fence stays stable
-            # through the write.
+            # The attempt before the membership, as terminal transitions and the reaper.
             if not await lock_running_attempt(conn, attempt_id, lease_generation, LockMode.SHARE):
                 return False
             locked_membership = await conn.fetchval(
@@ -286,8 +272,6 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         residency_generation: int,
     ) -> bool:
         async with self._pool.acquire() as conn, conn.transaction():
-            # The attempt before the membership, as recording a residency and
-            # finishing an attempt take them.
             if not await lock_running_attempt(conn, attempt_id, lease_generation, LockMode.SHARE):
                 return False
             locked_membership = await conn.fetchval(
@@ -307,9 +291,8 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                 conn, attempt_id, thread_id
             ):
                 return False
-            # Released residency already refuses a deleted chat; the tombstone
-            # is checked here too, in this statement's own snapshot, so no
-            # prompt is delivered to a chat its owner has deleted.
+            # This statement checks the tombstone in its own snapshot, so no prompt reaches a
+            # chat its owner has deleted.
             shared = await conn.fetchval(
                 ADMIT_THREAD_SANDBOX_TURN_MEMBERS_SQL,
                 thread_id,
@@ -344,16 +327,10 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         idle_timeout_seconds: float,
         base_sha: str | None = None,
     ) -> dict[str, Any] | None:
-        # The runner canonicalizes observed locators the same way. Repeat it at
-        # the repository boundary for non-HTTP callers and rolling clients.
-        native_session_id = (
-            native_session_id.strip() if native_session_id is not None else None
-        ) or None
+        native_session_id = (native_session_id or "").strip() or None
         async with self._pool.acquire() as conn, conn.transaction():
-            # Attempt first, then thread -> job -> membership. Terminal
-            # transition and the reaper use the same outer order; taking the
-            # membership first while a concurrent send held the job produced a
-            # real PostgreSQL deadlock cycle.
+            # Attempt, thread, job, membership: the order terminal transitions and the reaper
+            # keep.
             locked_attempt = await conn.fetchval(
                 "SELECT id FROM agent_attempts WHERE id = $1 AND lease_generation = $2 FOR SHARE",
                 attempt_id,
@@ -374,16 +351,8 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
             )
             if locked_job is None:
                 return None
-            # A committed settlement can lose only its HTTP acknowledgement.
-            # Return that same boundary without incrementing workspace_epoch or
-            # creating another snapshot. Exact attempt, lease, job, activation,
-            # residency, and settled-boundary fences prevent a retry from
-            # acknowledging a superseding activation. The attempt clock may
-            # have expired after the settlement committed, so this read-only
-            # replay deliberately does not require a currently live lease.
-            # No sandbox-mode predicate: the rewritten schema has no ``mode``
-            # column, and the retained shared-session topology is unconditional,
-            # so every sandbox row is a shared-live one.
+            # A committed settlement can lose its HTTP acknowledgement: answer the same boundary
+            # without advancing it. Read-only, so the attempt's lease may have lapsed since.
             replay = await conn.fetchval(
                 """
                 SELECT m.thread_id
@@ -489,8 +458,6 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                     "SELECT base_sha FROM agent_jobs WHERE id = $1",
                     job_id,
                 )
-            # A turn boundary publishes nothing: the platform never pushes.
-            # Whatever reaches GitHub, the agent pushed through the GitHub relay.
             group = await conn.fetchrow(
                 SETTLE_THREAD_SANDBOX_GROUP_SQL,
                 shared["sandbox_id"],
@@ -520,17 +487,13 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
     ) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn, conn.transaction():
             if lost:
-                # Marking the attempt's context lost writes the attempt, so it
-                # is taken before its membership and group, as the reaper,
-                # reservation and residency take it.
+                # Marking its context lost writes the attempt, so it comes before its
+                # membership and group, as the reaper takes it.
                 await conn.execute(
                     "SELECT id FROM agent_attempts WHERE id = $1 FOR NO KEY UPDATE", attempt_id
                 )
-                # Then the conversation: losing the context fails the turns
-                # queued behind this one, after the membership below, and
-                # deleting the conversation holds those turns while it waits
-                # for that membership. Deletion starts here, so the two
-                # serialize instead of each holding what the other needs.
+                # Then the conversation: failing the queued turns after the membership would
+                # cross a deletion, which holds those turns while it waits for the membership.
                 await conn.execute(
                     "SELECT id FROM agent_threads WHERE id = $1 FOR UPDATE", thread_id
                 )
@@ -538,18 +501,11 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                 if not await lock_running_attempt(
                     conn, attempt_id, lease_generation, LockMode.SHARE
                 ) or not await attempt_lease_is_live(conn, attempt_id):
-                    # Releasing an activation as intact is its runner's word
-                    # that the context is as the last turn left it, and only a
-                    # live lease can give that word. Once the lease lapses the
-                    # reaper decides, and it fails an expired activation
-                    # closed. The attempt is taken first, as the reaper takes
-                    # it, so the two never both decide.
+                    # Releasing an activation as intact is its runner's word, which only a live
+                    # lease can give; the reaper fails an expired activation closed.
                     return None
-                # Then the conversation, as above: when the group's restores
-                # have run out, the turns queued behind this one fail below,
-                # after the group, and failing a turn writes its
-                # conversation's activity time. ``NO KEY``, so a foreign-key
-                # check of the conversation never waits for it.
+                # Then the conversation, as above: failing a queued turn writes its activity
+                # time. ``NO KEY`` never blocks a foreign-key check of it.
                 await conn.execute(
                     "SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE", thread_id
                 )
@@ -574,8 +530,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                 thread_id,
             )
             if group_state == "lost" and not lost:
-                # Restore attempts ran out. The queued turns behind this one
-                # can never run; answer them now instead of leaving them queued.
+                # Restore attempts ran out, so the queued turns behind this one can never run.
                 await fail_unrunnable_follow_ups(conn, thread_id=thread_id)
             if lost:
                 await conn.execute(
@@ -631,8 +586,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
             raise ValueError("sandbox disk limit must be an integer between 0 and 16777216 MiB")
         if not 2 <= resident_slot_capacity <= 128:
             raise ValueError("shared sandbox resident slot capacity must be between 2 and 128")
-        # Lock membership first everywhere; Docker reconciliation uses the
-        # same order before it fences the shared group row.
+        # Membership before group, as Docker reconciliation locks them.
         await conn.fetchval(
             """
             SELECT thread_id
@@ -706,9 +660,8 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         )
         if group is None:
             return None
-        # The image's fork helper version is written once, with the group, and is not
-        # compared here: only the runner creating the container reads it off
-        # the image, so a follow-up's reservation does not carry it.
+        # Without the image's fork helper version: only the runner creating the container reads
+        # it off the image, so a follow-up's reservation does not carry it.
         immutable = {
             "id": sandbox_id,
             "host": host,
@@ -725,8 +678,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         if any(group[key] != value for key, value in immutable.items()):
             raise ValueError("shared sandbox immutable identity or runtime changed")
         if (
-            # A cold group has no container anywhere. Only the claim that
-            # rehomes it (cold -> restoring) may reserve it.
+            # Only the claim that rehomes a cold group (cold -> restoring) may reserve it.
             group["state"] in {"lost", "stopping", "cold"}
             or group["stop_requested_at"] is not None
             or group["deletion_state"] in DELETED_GROUP_STATES
@@ -734,10 +686,8 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         ):
             return None
         if membership["fork_operation_id"] is not None:
-            # The dequeue query carries the same fence, but admission is a
-            # separate transaction and may race a Fork request that wins after
-            # claim. Never append a turn to the source session while its
-            # settled prefix is being materialized.
+            # A Fork may win between the claim and this. Never append a turn to the source
+            # session while its settled prefix is being materialized.
             return None
         active_attempt = membership["active_attempt_id"]
         if active_attempt is not None and active_attempt != attempt_id:
@@ -749,9 +699,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
             "starting",
             "running",
         }
-        # The membership/group locks above may have waited until after the
-        # attempt lease expired.  Evaluate wall time only after those waits and
-        # immediately before granting this attempt control of the member.
+        # Only now: the waits above may have outlasted the attempt's lease.
         if not await attempt_lease_is_live(conn, attempt_id):
             return None
         activation_generation = int(membership["activation_generation"])
@@ -765,11 +713,8 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
             activation_generation,
             context_status,
         )
-        # Activation starts this member's process, not the group's container:
-        # an idle retained group is already running until Docker says otherwise.
-        # Newly created and stopped groups still await the startup confirmation.
-        # A restoring group stays restoring until its recreated container is
-        # confirmed, and keeps the checkpoint it is recreated from.
+        # Activation starts this member's process, not the group's container. A restoring group
+        # stays restoring, and keeps its checkpoint, until its container is confirmed.
         await conn.execute(
             RESERVE_ACTIVATE_GROUP_SQL,
             group["id"],

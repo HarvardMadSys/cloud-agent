@@ -24,8 +24,7 @@ SELECT count(*) >= $2::bigint FROM (
 async def queued_turn_limit_reached(conn: Any, *, user_id: str, limit: int) -> bool:
     """Whether the owner has ``limit`` queued turns now; always False for 0.
 
-    Takes no lock, so the answer may be stale at once: it saves work that the
-    insert would refuse, and :func:`require_queue_room` decides.
+    Takes no lock, so it only saves work; :func:`require_queue_room` decides.
     """
     return limit > 0 and bool(await conn.fetchval(_AT_LIMIT_SQL, user_id, limit))
 
@@ -35,10 +34,9 @@ async def require_queue_room(conn: Any, *, user_id: str, limit: int) -> None:
 
     Call it immediately before the insert, with every other row the transaction
     needs already locked: the owner's advisory lock is the last in the lock
-    order (:mod:`cloud_agent.storage`). It is held to the end of the
-    transaction, so a second submission counts the turn this one writes. The
-    count is a statement of its own, and so sees what committed while the lock
-    was waited for. With a limit of 0 this runs no statement.
+    order (:mod:`cloud_agent.storage`), held to the end of the transaction. The
+    count is a statement of its own, so it sees what committed while the lock
+    was waited for.
     """
     if limit <= 0:
         return

@@ -338,7 +338,8 @@ export function createFixture() {
           job: item,
           title: item.title,
           archived: false,
-          last_activity_at: timestamp,
+          last_activity_at: item.updated_at,
+          forked_from_thread_id: state.jobs.get(item.forked_from_job_id)?.thread_id ?? null,
         })),
         next_cursor: null,
       });

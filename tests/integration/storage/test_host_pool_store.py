@@ -1,15 +1,4 @@
-"""The host pool against a real Postgres: capacity, capability, and the reaper.
-
-Everything here needs the database to mean anything. A slot counter that never
-goes negative is a statement about two transactions racing; an atomic
-single-use token is a statement about an UPDATE's predicate; "capabilities
-superset" is a jsonb containment operator. None of those can be tested against
-a fake without testing the fake.
-
-The ``host_pool_db`` fixture applies Alembic exactly as a deploy does, so a
-migration that produces a nearly-right schema fails here rather than at
-cutover.
-"""
+"""The host pool against a real Postgres: capacity, capability, and the reaper."""
 
 from __future__ import annotations
 
@@ -117,19 +106,10 @@ def _kata_attestation(**overrides) -> dict:
     return stamp
 
 
-# ── Enrollment tokens ──────────────────────────────────────────────────
-
-
 async def test_two_machines_racing_one_token_produce_one_winner(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
-    """The single-use property is the UPDATE's predicate, not a read-then-write.
-
-    A token pasted into two consoles at once is exactly how a fleet gets
-    enrolled from one credential, and a check-then-set would let both through.
-    Every racer claims the name the token names, so what is under test is the
-    predicate on ``consumed_at`` rather than the one on ``host``.
-    """
+    """The single-use property is the UPDATE's predicate, not a read-then-write."""
     await hosts.issue_enroll_token(token_hash=hash_secret("t"), host="runner-a", ttl_seconds=900)
 
     results = await asyncio.gather(
@@ -189,14 +169,7 @@ async def test_enrollment_token_expiry_is_rechecked_after_a_plain_row_lock(
 async def test_a_typo_cannot_revoke_a_live_hosts_credential(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
-    """The name is the token's, not the registering machine's.
-
-    ``register_host`` upserts, so spending a token under a live host's name
-    revokes that host's credential and resets its row — a typo during a setup
-    took a working machine out of the pool. The name therefore comes from the
-    token an admin issued, as a predicate rather than a check: a typo is
-    retried, not re-issued.
-    """
+    """The name is the token's, not the registering machine's."""
     await _enrol(host_pool_store, "runner-a", slots_total=4, hosts=hosts)
     await hosts.issue_enroll_token(token_hash=hash_secret("t"), host="runner-b", ttl_seconds=900)
 
@@ -210,9 +183,6 @@ async def test_a_typo_cannot_revoke_a_live_hosts_credential(
         host="runner-a", credential_hash=hash_secret("cred-runner-a")
     )
     assert await hosts.consume_enroll_token(token_hash=hash_secret("t"), host="runner-b")
-
-
-# ── Registration, authentication, heartbeat ────────────────────────────
 
 
 async def test_registration_stores_what_the_host_declared(
@@ -277,11 +247,7 @@ async def test_the_first_heartbeat_promotes_and_records(
 async def test_re_registration_recounts_slots_rather_than_zeroing_them(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
-    """A machine rebuilt mid-job must not be told it is empty.
-
-    Zeroing would over-subscribe it while the old attempts still hold leases;
-    counting is right whether the machine was rebuilt or merely re-registered.
-    """
+    """A machine rebuilt mid-job must not be told it is empty."""
     await _enrol(host_pool_store, "runner-a", slots_total=4, hosts=hosts)
     await _create_job(host_pool_store)
     await _claim(host_pool_store, worker_id="w1", lease_ttl_seconds=60, host="runner-a")
@@ -290,9 +256,6 @@ async def test_re_registration_recounts_slots_rather_than_zeroing_them(
     await hosts.register_host(host="runner-a", credential_hash=hash_secret("new"), slots_total=4)
 
     assert (await hosts.get_host(host="runner-a"))["slots_used"] == 1
-
-
-# ── The status machine and the reaper ──────────────────────────────────
 
 
 async def test_an_illegal_transition_is_refused_by_the_store(
@@ -682,16 +645,7 @@ async def test_the_reaper_marks_only_silent_enrolled_hosts_offline(
 async def test_a_drained_host_stays_drained_when_it_goes_quiet_and_returns(
     host_pool_db, host_pool_store, hosts: PostgresHostPoolRepository
 ):
-    """The operator's instruction must survive the machine's absence.
-
-    This failed before: the reaper moved ``draining -> offline``, and the next
-    heartbeat moved ``offline -> online``, because a machine returning from a
-    partition is meant to come back without an operator. Composed, that made a
-    drained host rejoin the claim pool by disappearing and coming back —
-    quietly taking the work the operator had just decided it must not take.
-
-    Drain is an instruction, not an observation. Nothing overwrites it.
-    """
+    """The operator's instruction must survive the machine's absence."""
     await _enrol(host_pool_store, "runner-a", hosts=hosts)
     await hosts.set_host_status(host="runner-a", status=HOST_DRAINING)
     await _age_heartbeat(host_pool_db, host_pool_store, "runner-a", seconds=600)
@@ -702,9 +656,6 @@ async def test_a_drained_host_stays_drained_when_it_goes_quiet_and_returns(
     # And the return does not promote it either.
     await hosts.record_host_heartbeat(host="runner-a")
     assert (await hosts.get_host(host="runner-a"))["status"] == HOST_DRAINING
-
-
-# ── Host-aware claiming ────────────────────────────────────────────────
 
 
 async def test_a_claim_takes_a_slot_and_stamps_the_attempt(
@@ -1222,7 +1173,7 @@ async def test_archive_policy_missing_singleton_reads_and_recreates_cleanly(
     assert restored["updated_at"] is not None
 
 
-async def test_archive_revision_heartbeat_is_tristate_and_credential_fenced(
+async def test_each_heartbeat_replaces_the_archive_revision_and_is_credential_fenced(
     hosts: PostgresHostPoolRepository,
 ):
     old_hash = hash_secret("old")
@@ -1232,19 +1183,14 @@ async def test_archive_revision_heartbeat_is_tristate_and_credential_fenced(
         host="runner-a",
         credential_hash=old_hash,
         sandbox_archive_settings_applied_revision=5,
-        sandbox_archive_settings_revision_reported=True,
     )
     assert reported is not None
     assert reported["sandbox_archive_settings_applied_revision"] == 5
 
-    omitted = await hosts.record_host_heartbeat(host="runner-a", credential_hash=old_hash)
-    assert omitted is not None
-    assert omitted["sandbox_archive_settings_applied_revision"] == 5
     cleared = await hosts.record_host_heartbeat(
         host="runner-a",
         credential_hash=old_hash,
         sandbox_archive_settings_applied_revision=None,
-        sandbox_archive_settings_revision_reported=True,
     )
     assert cleared is not None
     assert cleared["sandbox_archive_settings_applied_revision"] is None
@@ -1253,7 +1199,6 @@ async def test_archive_revision_heartbeat_is_tristate_and_credential_fenced(
         host="runner-a",
         credential_hash=old_hash,
         sandbox_archive_settings_applied_revision=6,
-        sandbox_archive_settings_revision_reported=True,
     )
     reenrolled = await hosts.register_host(host="runner-a", credential_hash=new_hash)
     assert reenrolled["sandbox_archive_settings_applied_revision"] is None
@@ -1264,7 +1209,6 @@ async def test_archive_revision_heartbeat_is_tristate_and_credential_fenced(
         host="runner-a",
         credential_hash=old_hash,
         sandbox_archive_settings_applied_revision=7,
-        sandbox_archive_settings_revision_reported=True,
     )
     assert stale is None
     row = await hosts.get_host(host="runner-a")
@@ -1275,7 +1219,6 @@ async def test_archive_revision_heartbeat_is_tristate_and_credential_fenced(
         host="runner-a",
         credential_hash=new_hash,
         sandbox_archive_settings_applied_revision=7,
-        sandbox_archive_settings_revision_reported=True,
     )
     assert current is not None
     assert current["sandbox_archive_settings_applied_revision"] == 7
@@ -1284,12 +1227,7 @@ async def test_archive_revision_heartbeat_is_tristate_and_credential_fenced(
 async def test_a_beat_that_authenticated_before_a_removal_changes_nothing(
     hosts: PostgresHostPoolRepository,
 ):
-    """Authentication and the write are two statements; the write re-checks.
-
-    The beat below authenticated while the credential was live and reached
-    the store after the removal committed. It must not stamp the removed row
-    with liveness, a sandbox manager address or capabilities.
-    """
+    """Authentication and the write are two statements; the write re-checks."""
     digest = hash_secret("cred-runner-a")
     await hosts.register_host(
         host="runner-a", credential_hash=digest, sandbox_manager_url="http://runner-a:8787"
@@ -1370,12 +1308,7 @@ async def test_server_settings_survive_re_enrollment_and_the_report_does_not(
 async def test_a_host_reports_why_it_is_not_claiming_and_can_clear_it(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
-    """A machine with room and no work needs a reason on the page, not a guess.
-
-    ``""`` is the host saying nothing is wrong and has to be able to clear a
-    stale reason; omitting the field is a host that does not report this at
-    all and must leave what is stored alone.
-    """
+    """A machine with room and no work needs a reason on the page, not a guess."""
     await _enrol(host_pool_store, "runner-a", slots_total=3, hosts=hosts)
 
     await hosts.record_host_heartbeat(host="runner-a", launch_error="3 turns in a row failed")
@@ -1486,15 +1419,7 @@ async def test_reaping_and_finishing_the_same_attempt_releases_one_slot(
 async def test_slots_never_go_negative_under_concurrent_release(
     host_pool_db, host_pool_store, hosts: PostgresHostPoolRepository
 ):
-    """The invariant, hammered.
-
-    A counter that drifts below zero makes a host look permanently
-    over-committed and quietly stops it claiming, with nothing in the logs to
-    say why. Guarded three times over — the release fires only on the UPDATE
-    that actually closed the attempt, the decrement has a ``slots_used > 0``
-    predicate, and the column carries a CHECK — so this asserts on the outcome
-    of all three together.
-    """
+    """The invariant, hammered."""
     await _enrol(host_pool_store, "runner-a", slots_total=4, hosts=hosts)
     claims = []
     for _ in range(4):
@@ -1537,11 +1462,7 @@ async def test_slots_never_go_negative_under_concurrent_release(
 async def test_concurrent_claims_never_oversubscribe_a_host(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
-    """Capacity is decided by the UPDATE, not by the read that preceded it.
-
-    Eight runners polling a two-slot host at once is the ordinary steady state
-    of a replica set, and a check-then-increment hands out eight.
-    """
+    """Capacity is decided by the UPDATE, not by the read that preceded it."""
     await _enrol(host_pool_store, "runner-a", slots_total=2, hosts=hosts)
     for _ in range(8):
         await _create_job(host_pool_store)
@@ -1561,18 +1482,7 @@ async def test_concurrent_claims_never_oversubscribe_a_host(
 async def test_the_release_helper_refuses_to_decrement_past_zero(
     host_pool_store, host_pool_db, hosts: PostgresHostPoolRepository
 ):
-    """Tested directly, because nothing above can currently reach it twice.
-
-    The job-level fence in ``transition`` already makes a second terminal
-    transition impossible, so a test driving the public API cannot distinguish
-    a guarded release from an unguarded one — and the guard would rot unnoticed
-    until some future caller released a slot on a path the fence does not
-    cover. Calling it straight is the only way to assert what it promises.
-
-    It is called as a statement rather than as a method because that is what it
-    now is: it writes ``agent_runner_hosts`` but every caller is an attempt
-    leaving ``running``, so it belongs to the host tables and to no capability.
-    """
+    """Tested directly, because nothing above can currently reach it twice."""
     await _enrol(host_pool_store, "runner-a", slots_total=2, hosts=hosts)
     await _create_job(host_pool_store)
     await _claim(host_pool_store, worker_id="w1", lease_ttl_seconds=60, host="runner-a")
@@ -1589,11 +1499,7 @@ async def test_the_release_helper_refuses_to_decrement_past_zero(
 async def test_the_schema_itself_refuses_what_no_writer_may_store(
     host_pool_db, host_pool_store, hosts
 ):
-    """The last line of defence, asserted directly.
-
-    If a future writer forgets the ``slots_used > 0`` predicate, this is what
-    turns a silently-stuck host into a loud failure at the write that caused it.
-    """
+    """The last line of defence, asserted directly."""
     import asyncpg
 
     await _enrol(host_pool_store, "runner-a", slots_total=3, hosts=hosts)
@@ -1624,9 +1530,6 @@ async def test_the_schema_itself_refuses_what_no_writer_may_store(
             )
         with pytest.raises(asyncpg.CheckViolationError):
             await conn.execute("UPDATE agent_runner_policy SET host_settings = '1'::jsonb")
-
-
-# ── The #1158 interaction ──────────────────────────────────────────────
 
 
 async def test_removing_keeps_the_row_and_forgetting_drops_it(
@@ -1726,14 +1629,7 @@ async def test_re_enrolling_a_removing_host_starts_it_afresh(
 async def test_a_forced_removal_ends_the_work_the_host_was_holding(
     host_pool_db, host_pool_store, hosts: PostgresHostPoolRepository
 ):
-    """Revoking the credential also ends what the host's worker tokens open.
-
-    Those tokens name the attempt, never the machine, so before the removal
-    expired the leases a removed host kept heartbeating them, and with the
-    lease alive it could establish fresh residencies. From the commit on,
-    none of that succeeds, and the reaper's next pass (residencies, then
-    attempts) ends the work.
-    """
+    """Revoking the credential also ends what the host's worker tokens open."""
     await _enrol(host_pool_store, "runner-a", hosts=hosts)
     job, claim, _sandbox = await _resident_chat(host_pool_store, "runner-a", hosts=hosts)
     fence = {"attempt_id": claim["attempt_id"], "lease_generation": claim["lease_generation"]}
@@ -1741,8 +1637,6 @@ async def test_a_forced_removal_ends_the_work_the_host_was_holding(
         thread_id=job["thread_id"],
         **fence,
         host="runner-a",
-        runtime_id="claude-code",
-        runtime_version=None,
         ttl_seconds=600,
     )
     assert residency is not None
@@ -1762,8 +1656,6 @@ async def test_a_forced_removal_ends_the_work_the_host_was_holding(
             thread_id=job["thread_id"],
             **fence,
             host="runner-a",
-            runtime_id="claude-code",
-            runtime_version=None,
             ttl_seconds=600,
         )
         is None
@@ -1779,12 +1671,7 @@ async def test_a_forced_removal_ends_the_work_the_host_was_holding(
 async def test_a_disabled_host_can_no_longer_extend_or_earn(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
-    """The live-host predicate on its own, without the revocation's expiry.
-
-    ``disabled`` reached through the status table keeps the credential and
-    leaves every lease where it was. Neither the lease nor the residency may
-    be kept going from that machine, whatever its worker token still proves.
-    """
+    """The live-host predicate on its own, without the revocation's expiry."""
     await _enrol(host_pool_store, "runner-a", hosts=hosts)
     job, claim, _sandbox = await _resident_chat(host_pool_store, "runner-a", hosts=hosts)
     fence = {"attempt_id": claim["attempt_id"], "lease_generation": claim["lease_generation"]}
@@ -1802,8 +1689,6 @@ async def test_a_disabled_host_can_no_longer_extend_or_earn(
             thread_id=job["thread_id"],
             **fence,
             host="runner-a",
-            runtime_id="claude-code",
-            runtime_version=None,
             ttl_seconds=60,
         )
         is None
@@ -1813,11 +1698,7 @@ async def test_a_disabled_host_can_no_longer_extend_or_earn(
 async def test_forgetting_a_host_does_not_break_its_attempts(
     host_pool_db, host_pool_store, hosts: PostgresHostPoolRepository
 ):
-    """The FK is ON DELETE SET NULL, so history survives its machine.
-
-    A RESTRICT here would make #1158's housekeeping start failing on any
-    machine that had ever run anything — which is every machine.
-    """
+    """The FK is ON DELETE SET NULL, so history survives its machine."""
     await _enrol(host_pool_store, "runner-a", slots_total=2, hosts=hosts)
     await _create_job(host_pool_store)
     claim = await _claim(host_pool_store, worker_id="w1", lease_ttl_seconds=60, host="runner-a")
@@ -1837,11 +1718,7 @@ async def test_forgetting_a_host_does_not_break_its_attempts(
 async def test_the_pin_and_the_pool_both_have_to_agree(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
-    """They compose: the pin says which host, the pool says whether it can.
-
-    The pool lifecycle leaves the pin alone, and a pinned host that has been
-    drained still claims nothing — otherwise draining would silently unpin.
-    """
+    """They compose: the pin says which host, the pool says whether it can."""
     await _enrol(host_pool_store, "runner-a", slots_total=2, hosts=hosts)
     await _enrol(host_pool_store, "runner-b", slots_total=2, hosts=hosts)
     await _create_job(host_pool_store)
@@ -1854,9 +1731,6 @@ async def test_the_pin_and_the_pool_both_have_to_agree(
     assert (
         await _claim(host_pool_store, worker_id="w1", lease_ttl_seconds=60, host="runner-a") is None
     )
-
-
-# ── Thread residency ───────────────────────────────────────────────────
 
 
 async def _reclaim_resident_chat(
@@ -1919,8 +1793,6 @@ async def test_residency_is_earned_by_the_running_attempt_only(
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
             host="runner-b",
-            runtime_id="claude-code",
-            runtime_version=None,
             ttl_seconds=60,
         )
         is None
@@ -1931,8 +1803,6 @@ async def test_residency_is_earned_by_the_running_attempt_only(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         host="runner-a",
-        runtime_id="claude-code",
-        runtime_version=None,
         ttl_seconds=60,
     )
     assert row is not None and row["generation"] == 1
@@ -1940,8 +1810,6 @@ async def test_residency_is_earned_by_the_running_attempt_only(
     # (the establishing claim's user, model and attempt), so the row carries all three.
     assert row["user_id"] == "u1"
     assert row["model"] == "glm-5.1"
-    assert row["establishing_job_id"] == job["id"]
-    assert row["establishing_attempt_id"] == claim["attempt_id"]
 
     # A finished attempt: nothing — even before any reaper pass.
     await _settled(host_pool_db, host_pool_store, job["id"])
@@ -1958,8 +1826,6 @@ async def test_residency_is_earned_by_the_running_attempt_only(
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
             host="runner-a",
-            runtime_id="claude-code",
-            runtime_version=None,
             ttl_seconds=60,
         )
         is None
@@ -1986,8 +1852,6 @@ async def test_lock_wait_cannot_outlive_the_attempt_lease(host_pool_db, host_poo
                 attempt_id=claim["attempt_id"],
                 lease_generation=claim["lease_generation"],
                 host="runner-a",
-                runtime_id="claude-code",
-                runtime_version=None,
                 ttl_seconds=60,
                 sandbox_id=sandbox["sandbox_id"],
             )
@@ -2021,12 +1885,7 @@ async def test_lock_wait_cannot_outlive_the_attempt_lease(host_pool_db, host_poo
 async def test_a_takeover_bumps_the_generation_and_the_old_one_is_dead(
     host_pool_db, host_pool_store, hosts
 ):
-    """Contract tests 10 and 13: one winner, and late writers change nothing.
-
-    A retained chat is never taken over by another machine — its writable
-    layer lives on one host — so the rotation happens on the host that owns
-    it, and the dead generation stays dead there.
-    """
+    """Contract tests 10 and 13: one winner, and late writers change nothing."""
     await _enrol(host_pool_store, "runner-a", hosts=hosts)
     job, claim, sandbox = await _resident_chat(host_pool_store, "runner-a", hosts=hosts)
     first = await host_pool_store.residency.establish_residency(
@@ -2034,8 +1893,6 @@ async def test_a_takeover_bumps_the_generation_and_the_old_one_is_dead(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         host="runner-a",
-        runtime_id="claude-code",
-        runtime_version=None,
         ttl_seconds=60,
     )
     assert (first["generation"], first["status"]) == (1, "hot")
@@ -2050,8 +1907,6 @@ async def test_a_takeover_bumps_the_generation_and_the_old_one_is_dead(
         attempt_id=reclaim["attempt_id"],
         lease_generation=reclaim["lease_generation"],
         host="runner-a",
-        runtime_id="claude-code",
-        runtime_version=None,
         ttl_seconds=60,
     )
     assert second["generation"] == 2
@@ -2083,8 +1938,6 @@ async def test_stale_attempt_cannot_rotate_the_current_residency(
         attempt_id=current["attempt_id"],
         lease_generation=current["lease_generation"],
         host="runner-a",
-        runtime_id="claude-code",
-        runtime_version=None,
         ttl_seconds=60,
         sandbox_id=current_sandbox["sandbox_id"],
     )
@@ -2096,8 +1949,6 @@ async def test_stale_attempt_cannot_rotate_the_current_residency(
         attempt_id=stale["attempt_id"],
         lease_generation=stale["lease_generation"],
         host="runner-a",
-        runtime_id="claude-code",
-        runtime_version=None,
         ttl_seconds=60,
         sandbox_id=sandbox["sandbox_id"],
     )
@@ -2118,8 +1969,6 @@ async def test_residency_writes_are_scoped_to_the_holding_host(host_pool_store, 
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         host="runner-a",
-        runtime_id="claude-code",
-        runtime_version=None,
         ttl_seconds=60,
     )
     generation = row["generation"]
@@ -2152,8 +2001,6 @@ async def test_residency_reaping_pages_and_skips_locked_members(
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
             host="runner-a",
-            runtime_id="claude-code",
-            runtime_version=None,
             ttl_seconds=-1,
         )
     async with host_pool_db.acquire() as conn, conn.transaction():
@@ -2181,8 +2028,6 @@ async def test_the_reaper_lapses_expired_residencies_without_resetting_generatio
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         host="runner-a",
-        runtime_id="claude-code",
-        runtime_version=None,
         ttl_seconds=-1,
     )
 
@@ -2196,8 +2041,6 @@ async def test_the_reaper_lapses_expired_residencies_without_resetting_generatio
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         host="runner-a",
-        runtime_id="claude-code",
-        runtime_version=None,
         ttl_seconds=60,
     )
     assert revived["generation"] == 2
@@ -2211,12 +2054,7 @@ async def test_the_reaper_lapses_expired_residencies_without_resetting_generatio
 async def test_a_live_lease_heartbeats_and_links_and_an_expired_lease_does_not(
     host_pool_db, host_pool_store, hosts
 ):
-    """The clock ends a generation's authority before the reaper runs.
-
-    A live lease still heartbeats. The same generation, once the lease is in
-    the past and the row is still hot, cannot extend itself. Reaping and an
-    explicit release of that expired row stay available.
-    """
+    """The clock ends a generation's authority before the reaper runs."""
     await _enrol(host_pool_store, "runner-a", hosts=hosts)
     job, claim, _sandbox = await _resident_chat(host_pool_store, "runner-a", hosts=hosts)
     await host_pool_store.residency.establish_residency(
@@ -2224,8 +2062,6 @@ async def test_a_live_lease_heartbeats_and_links_and_an_expired_lease_does_not(
         host="runner-a",
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        runtime_id="claude-code",
-        runtime_version=None,
         ttl_seconds=60,
     )
 
@@ -2256,8 +2092,6 @@ async def test_a_live_lease_heartbeats_and_links_and_an_expired_lease_does_not(
         host="runner-a",
         attempt_id=expired_claim["attempt_id"],
         lease_generation=expired_claim["lease_generation"],
-        runtime_id="claude-code",
-        runtime_version=None,
         ttl_seconds=-1,
     )
     assert await _resident_host(host_pool_db, expired_job["thread_id"]) is None
@@ -2269,9 +2103,6 @@ async def test_a_live_lease_heartbeats_and_links_and_an_expired_lease_does_not(
         is True
     )
     assert await host_pool_store.residency.reap_expired_residencies() == []
-
-
-# ── Choosing which version the pool runs ─────────────────────────────────
 
 
 #: The image these tests' host holds: default first, then the extra.
@@ -2355,14 +2186,7 @@ async def test_a_version_no_host_offers_is_refused(
 async def test_a_selection_the_image_lost_falls_back_instead_of_parking(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
-    """The drift the fallback exists for, reachable in exactly this order.
-
-    A selection is only accepted while some host offers it — but the image can
-    be rebuilt with a shorter menu afterwards, and then the stored choice names
-    a version nothing installs. Refusing the claim there would park the queue
-    on a configuration change nobody would connect to it; running the
-    default is the smaller wrong, and the claim logs which it did.
-    """
+    """The drift the fallback exists for, reachable in exactly this order."""
     await _menu_host(host_pool_store, "runner-a", hosts=hosts)
     assert await hosts.set_runtime_version(runtime="claude-code", version="2.1.235")
 
@@ -2406,9 +2230,6 @@ async def test_physical_server_grouping_preserves_deployment_identity_and_labels
         await hosts.authenticate_host(host="gpu-box", credential_hash=hash_secret("gpu-box-kata"))
         is None
     )
-
-
-# ── agent updates from the admin Settings page ───────────────────────────
 
 
 async def _offering(
