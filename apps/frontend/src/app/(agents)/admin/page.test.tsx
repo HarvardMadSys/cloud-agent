@@ -303,7 +303,7 @@ describe('the admin Overview', () => {
     render(<AdminOverviewPage />);
     const pending = card('Waiting for approval');
     expect(await within(pending).findByText('3')).toBeInTheDocument();
-    expect(pending).toHaveTextContent('The oldest has waited 10 days.');
+    expect(pending).toHaveTextContent('The oldest has waited10 days');
     expect(
       within(pending).getByRole('link', { name: 'Review: Waiting for approval' }),
     ).toHaveAttribute('href', '/admin/users?status=pending');
@@ -330,7 +330,7 @@ describe('the admin Overview', () => {
   it('shows which servers are not online and the leases that end first', async () => {
     render(<AdminOverviewPage />);
     const servers = card('Servers');
-    const headline = (await within(servers).findByText(/of 3 online/)).closest('p');
+    const headline = (await within(servers).findByText(/of 3 online/)).closest('dd');
     expect(headline).toHaveTextContent('2 of 3 online');
     const down = within(servers).getByRole('list', { name: 'Servers not online' });
     expect(
@@ -446,6 +446,91 @@ describe('the admin Overview', () => {
     ]);
     expect(checklist).toHaveTextContent('1 failed · 1 warning · 4 passed');
     expect(getSecurityChecks).toHaveBeenCalledTimes(1);
+  });
+
+  it('lists first what needs an administrator, each line opening where it is resolved', async () => {
+    render(<AdminOverviewPage />);
+    const attention = card('Needs attention');
+    await within(attention).findByText(/security check failed/);
+    await within(attention).findByText(/servers not online/);
+    expect(
+      within(attention)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      '3 applications waiting for review, the oldest for 10 daysReview',
+      '4 turns created in the last 24 hours failedOpen in Activity',
+      '1 of 3 servers not online: cloudlab-b (Offline)Open Servers',
+      '1 security check failed: CaptchaSee the checks',
+      '1 security check has a warning: Public sign-upSee the checks',
+    ]);
+    expect(
+      within(attention).getByRole('link', { name: 'Review: Waiting for approval' }),
+    ).toHaveAttribute('href', '/admin/users?status=pending');
+    // The lines about checks open the checklist on this page.
+    const checks = within(attention).getAllByRole('link', {
+      name: 'See the checks: Security checklist',
+    });
+    expect(checks[0]).toHaveAttribute('href', '#overview-security');
+    expect(
+      within(card('Security checklist')).getByRole('heading', { name: 'Security checklist' }),
+    ).toHaveAttribute('id', 'overview-security');
+  });
+
+  it('shows the headline figures in one strip, each opening the page of its area', async () => {
+    render(<AdminOverviewPage />);
+    const strip = screen.getByLabelText('Headline figures');
+    const figure = (name: string) => within(strip).findByRole('link', { name });
+    expect(await figure('Waiting for approval: 3')).toHaveAttribute(
+      'href',
+      '/admin/users?status=pending',
+    );
+    expect((await figure('Failed turns: 4')).getAttribute('href')).toContain('state=failed');
+    expect(await figure('Servers online: 2 of 3')).toHaveAttribute('href', '/admin/hosts');
+    expect(await figure('Turns: 12')).toHaveAttribute('href', usageLink(NOW - 7 * DAY, NOW));
+    expect(await figure('Tokens: 1.2M')).toHaveAttribute('title', '1,200,000 tokens');
+    expect(await figure('Security checks passed: 4 of 6')).toHaveAttribute(
+      'href',
+      '#overview-security',
+    );
+  });
+
+  it('says in one line when nothing needs attention', async () => {
+    vi.mocked(getAdminOverview).mockResolvedValue(
+      overview({
+        pending_applications: { count: 0, oldest_submitted_at: null },
+        failed_turns: { count: 0, since: iso(NOW - 24 * HOUR), until: iso(NOW) },
+      }),
+    );
+    vi.mocked(getComputeServers).mockResolvedValue({
+      allocations: [],
+      hosts: [],
+      active_host: null,
+      observed_at: iso(NOW),
+    });
+    const calm = securityChecks();
+    vi.mocked(getSecurityChecks).mockResolvedValue({
+      ...calm,
+      checks: calm.checks.map((check) => ({ ...check, status: 'passed' })),
+    } as AdminSecurityChecks);
+    render(<AdminOverviewPage />);
+    const attention = card('Needs attention');
+    expect(await within(attention).findByText('Nothing needs attention.')).toBeInTheDocument();
+    expect(within(attention).queryByRole('listitem')).toBeNull();
+  });
+
+  it('says what it could not check when a read failed, and does not call the rest clear', async () => {
+    vi.mocked(getComputeServers).mockRejectedValue(new Error('Inventory unavailable'));
+    render(<AdminOverviewPage />);
+    const attention = card('Needs attention');
+    expect(
+      await within(attention).findByText(
+        'Not checked, because the read failed: servers. Retry is in the section below.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(attention).queryByText('Nothing needs attention.')).toBeNull();
+    const strip = screen.getByLabelText('Headline figures');
+    expect(within(strip).getByText('Could not load')).toBeInTheDocument();
   });
 
   it('says so when there is nothing to show', async () => {

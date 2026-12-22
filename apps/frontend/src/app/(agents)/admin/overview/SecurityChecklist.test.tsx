@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AdminSecurityChecks } from '@/lib/api/adminOverview';
 
-import { SecurityChecklistCard } from './SecurityChecklistCard';
+import { SecurityChecklist } from './SecurityChecklist';
 
 const NOW = Date.UTC(2026, 11, 21, 12);
 const iso = (time: number) => new Date(time).toISOString();
@@ -87,7 +87,7 @@ function show(
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   render(
-    <SecurityChecklistCard
+    <SecurityChecklist
       read={{ data, error: over.error ?? null, loading: false }}
       onRetry={over.onRetry ?? vi.fn()}
     />,

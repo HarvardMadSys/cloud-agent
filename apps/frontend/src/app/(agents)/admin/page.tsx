@@ -1,9 +1,10 @@
 'use client';
 
 // Admin → Overview, what `/admin` and the account menu's Admin item open: what may
-// need an administrator now, each card linking to the page where they act.
+// need an administrator now, each area linking to the page where they act.
+// First what needs attention, then the headline figures, then each area.
 //
-// Each card reads on its own, so one that fails says so and offers Retry
+// Each area reads on its own, so one that fails says so and offers Retry
 // while the rest still show. The waiting applications, the failed turns and
 // the sensitive actions come from one route (`GET /admin/agent/overview`),
 // which counts what no other read counts. The top token users come from
@@ -26,17 +27,20 @@ import { getComputeServers } from '@/lib/api/compute';
 
 import { AdminNavigation } from './AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from './AdminPageHeader';
+import { DETAIL_COLUMN } from './console';
 import { serverInventory } from './hosts/format';
 import { currentServers } from './hosts/serverStatus';
 import { useAdminRead } from './measurements/useAdminRead';
+import { Attention } from './overview/Attention';
+import { Figures } from './overview/Figures';
 import {
-  FailedTurnsCard,
-  PendingApplicationsCard,
-  SensitiveActionsCard,
-  ServersCard,
-  TopUsersCard,
-} from './overview/cards';
-import { SecurityChecklistCard } from './overview/SecurityChecklistCard';
+  FailedTurnsSection,
+  PendingApplicationsSection,
+  SensitiveActionsSection,
+  ServersSection,
+  TopUsersSection,
+} from './overview/sections';
+import { SecurityChecklist } from './overview/SecurityChecklist';
 import { AdminRequired } from './shared';
 
 const ADMINS_ONLY = 'The overview is visible to admins only.';
@@ -53,8 +57,8 @@ async function readServers(signal: AbortSignal) {
   };
 }
 
-/** One card's read, with its own Retry. */
-function useCardRead<T>(read: (signal: AbortSignal) => Promise<T>, onDenied: () => void) {
+/** One area's read, with its own Retry. */
+function useAreaRead<T>(read: (signal: AbortSignal) => Promise<T>, onDenied: () => void) {
   const [nonce, setNonce] = useState(0);
   const state = useAdminRead(read, nonce, onDenied);
   const retry = useCallback(() => setNonce((value) => value + 1), []);
@@ -72,12 +76,13 @@ export default function AdminOverviewPage() {
 function OverviewView({ userId }: { userId: string | null }) {
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
-  const [overview, retryOverview] = useCardRead(getAdminOverview, onDenied);
-  const [servers, retryServers] = useCardRead(readServers, onDenied);
-  const [topUsers, retryTopUsers] = useCardRead(getAdminOverviewTopUsers, onDenied);
-  const [security, retrySecurity] = useCardRead(getSecurityChecks, onDenied);
+  const [overview, retryOverview] = useAreaRead(getAdminOverview, onDenied);
+  const [servers, retryServers] = useAreaRead(readServers, onDenied);
+  const [topUsers, retryTopUsers] = useAreaRead(getAdminOverviewTopUsers, onDenied);
+  const [security, retrySecurity] = useAreaRead(getSecurityChecks, onDenied);
 
   if (denied) return <AdminRequired message={ADMINS_ONLY} />;
+  const serverList = { ...servers, data: servers.data?.servers ?? null };
 
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
@@ -88,17 +93,23 @@ function OverviewView({ userId }: { userId: string | null }) {
           details="Each is linked to the page where you act on it."
         />
         <AdminNavigation current="overview" />
-        {/* Two columns where each is at least 18rem wide, one column otherwise. */}
-        <div className="mt-6 grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(18rem,calc((100%_-_1rem)/2))),1fr))] gap-4">
-          <PendingApplicationsCard read={overview} onRetry={retryOverview} />
-          <FailedTurnsCard read={overview} onRetry={retryOverview} />
-          <ServersCard
-            read={{ ...servers, data: servers.data?.servers ?? null }}
-            onRetry={retryServers}
+        <div className={`mt-6 ${DETAIL_COLUMN}`}>
+          <Attention overview={overview} servers={serverList} security={security} />
+          <Figures
+            overview={overview}
+            servers={serverList}
+            topUsers={topUsers}
+            security={security}
           />
-          <TopUsersCard read={topUsers} onRetry={retryTopUsers} />
-          <SecurityChecklistCard read={security} onRetry={retrySecurity} />
-          <SensitiveActionsCard
+          {/* Two abreast where each is at least 18rem wide, one under another otherwise. */}
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(18rem,calc((100%_-_3rem)/2))),1fr))] gap-x-12 gap-y-9">
+            <PendingApplicationsSection read={overview} onRetry={retryOverview} />
+            <FailedTurnsSection read={overview} onRetry={retryOverview} />
+            <ServersSection read={serverList} onRetry={retryServers} />
+            <TopUsersSection read={topUsers} onRetry={retryTopUsers} />
+          </div>
+          <SecurityChecklist read={security} onRetry={retrySecurity} />
+          <SensitiveActionsSection
             read={overview}
             onRetry={retryOverview}
             userId={userId}
