@@ -9,7 +9,8 @@ import { accessDenied } from '../shared';
 /** What a read answered, and which read and `nonce` it answers. */
 interface Answer<T> {
   read: (signal: AbortSignal) => Promise<T>;
-  nonce: number;
+  /** Null once the read has been paused and asked for again: the answer is kept, not current. */
+  nonce: number | null;
   data: T | null;
   error: string | null;
 }
@@ -18,7 +19,8 @@ interface Answer<T> {
  * One admin read. `nonce` is what Refresh changes. A failed refresh keeps the previous answer; a
  * new `read`, or a refused session, drops it, so one selection's records never sit under another's.
  * That holds from the render that brings the new `read`: an effect would drop the old answer only
- * after it had been drawn once more.
+ * after it had been drawn once more. It holds for a selection gone back to as well, which is read
+ * afresh.
  */
 export function useAdminRead<T>(
   read: (signal: AbortSignal) => Promise<T>,
@@ -34,6 +36,12 @@ export function useAdminRead<T>(
   answered: boolean;
 } {
   const [answer, setAnswer] = useState<Answer<T> | null>(null);
+  const [asked, setAsked] = useState({ read, enabled });
+  if (asked.read !== read || asked.enabled !== enabled) {
+    setAsked({ read, enabled });
+    if (asked.read !== read) setAnswer(null);
+    else if (enabled) setAnswer((last) => last && { ...last, nonce: null });
+  }
 
   useEffect(() => {
     if (!enabled) return;
