@@ -8,7 +8,6 @@ from typing import Any
 import pytest
 import pytest_asyncio
 from tests.support.agent_jobs import claim_job, create_job
-from tests.support.db import db as db
 from tests.support.job_stream_frames import PAYLOADS, assert_one_event_as_before
 
 from cloud_agent.api import threads

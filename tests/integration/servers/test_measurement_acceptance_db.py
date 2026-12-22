@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 import pytest_asyncio
-from tests.support.db import db as db, db_config
+from tests.support.db import db_config
 from tests.support.local_accounts import LOCAL_SECRET, PASSWORD, make_account
 from tests.support.process_state import (
     forget_measured_interactions,

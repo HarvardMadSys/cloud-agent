@@ -10,8 +10,6 @@ from tests.support.agent_jobs import create_job
 from tests.support.local_accounts import (
     LOCAL_SECRET,
     make_account,
-    pool as pool,
-    storage as storage,
 )
 
 from cloud_agent.accounts import config

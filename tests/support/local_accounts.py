@@ -1,8 +1,8 @@
 """Shared setup for local-account database tests: a pool and ready-made accounts.
 
-The ``pool`` fixture is :func:`open_pool` for one test, closed by
-:func:`close_pool`; ``storage`` is the assembly over it. Unlike
-``tests.support.db.db``, a database out of reach fails the test.
+:func:`open_pool` opens a pool over the emptied per-worker database and
+:func:`close_pool` empties and closes it; the integration tests' ``pool``
+fixture is the two around one test.
 
 :func:`finish_termination` runs the real termination pass until an account's
 open record closes, and :func:`termination_open` says whether one still
@@ -15,16 +15,14 @@ from typing import TYPE_CHECKING, Any
 
 import asyncpg
 import pytest
-import pytest_asyncio
 from tests.support.db import db_config, reset_agent_tables
 from tests.support.migrations import apply_migrations
 
 from cloud_agent.accounts import tokens
 from cloud_agent.accounts.passwords import hash_password
-from cloud_agent.storage.assembly import Storage
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from cloud_agent.storage.assembly import Storage
 
 LOCAL_SECRET = "local-session-secret-for-tests-0123456789"
 PASSWORD = "Correct1Horse"
@@ -52,22 +50,6 @@ async def close_pool(pool: asyncpg.Pool) -> None:
     async with pool.acquire() as conn:
         await reset_agent_tables(conn)
     await pool.close()
-
-
-@pytest_asyncio.fixture
-async def pool() -> AsyncIterator[asyncpg.Pool]:
-    """A pool over the emptied per-worker database at head, for one test."""
-    created = await open_pool()
-    try:
-        yield created
-    finally:
-        await close_pool(created)
-
-
-@pytest_asyncio.fixture
-async def storage(pool: asyncpg.Pool) -> Storage:
-    """The storage assembly over ``pool``."""
-    return Storage(pool)
 
 
 async def make_account(

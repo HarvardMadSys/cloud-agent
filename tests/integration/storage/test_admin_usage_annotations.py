@@ -9,8 +9,6 @@ from tests.support.local_accounts import (
     LOCAL_SECRET,
     act,
     make_account,
-    pool as pool,
-    storage as storage,
 )
 
 from cloud_agent.accounts import config

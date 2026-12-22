@@ -8,8 +8,6 @@ from tests.support.local_accounts import (
     act,
     finish_termination as _stopped,
     make_account,
-    pool as pool,
-    storage as storage,
 )
 
 from cloud_agent.accounts import config

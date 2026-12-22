@@ -16,7 +16,6 @@ from httpx import ASGITransport, AsyncClient
 from tests.integration.servers.test_pending_message_queue import (
     _OWNER,
     _REPO,
-    pool as pool,
 )
 from tests.support.model_connections import verified_connection
 from tests.support.owners import CONNECTION_ID, CONNECTION_MODELS, FakeOwners, on_connection

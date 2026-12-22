@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-from tests.support.db import db as db
 from tests.support.heavy_owner import (
     HEAVY_OWNER as _HEAVY_OWNER,
     seed_one_heavy_owner as _seed_one_heavy_owner,

@@ -11,7 +11,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from tests.integration.servers.test_pending_message_queue import api as api, pool as pool
+from tests.integration.servers.test_pending_message_queue import api as api
 
 from cloud_agent_host import control_plane_client
 from cloud_agent_shared.event_payloads import FLATTENING_NOTICE, MAX_EVENT_PAYLOAD_DEPTH

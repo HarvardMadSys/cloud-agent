@@ -10,8 +10,6 @@ import pytest
 from tests.support.local_accounts import (
     LOCAL_SECRET,
     make_account,
-    pool as pool,
-    storage as storage,
 )
 from tests.support.model_connections import use_test_cipher, verified_connection
 

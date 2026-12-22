@@ -14,8 +14,6 @@ from tests.support.local_accounts import (
     act,
     db_config,
     make_account,
-    pool as pool,
-    storage as storage,
 )
 
 from cloud_agent.accounts import config, tokens

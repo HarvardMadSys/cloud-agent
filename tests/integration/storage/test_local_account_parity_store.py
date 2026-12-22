@@ -15,8 +15,6 @@ from tests.support.local_accounts import (
     act,
     finish_termination as _stopped,
     make_account,
-    pool as pool,
-    storage as storage,
     termination_open as _termination_open,
 )
 

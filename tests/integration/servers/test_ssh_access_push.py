@@ -22,7 +22,6 @@ from tests.integration.servers.test_pending_message_queue import (
     _OWNER,
     _claim_body,
     api as api,
-    pool as pool,
 )
 from tests.support.ssh_keys import host_key, private_key
 

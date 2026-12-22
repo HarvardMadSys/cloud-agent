@@ -8,7 +8,6 @@ import pytest
 from tests.integration.servers.test_pending_message_queue import (
     _claim_body,
     api as api,
-    pool as pool,
 )
 
 from cloud_agent.api import environments

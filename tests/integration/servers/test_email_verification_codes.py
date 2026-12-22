@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from tests.support.local_accounts import LOCAL_SECRET, pool as pool
+from tests.support.local_accounts import LOCAL_SECRET
 
 from cloud_agent.accounts import config, tokens
 from cloud_agent.accounts.directory import LocalOwnerDirectory

@@ -13,7 +13,7 @@ from itertools import pairwise
 import pytest
 import pytest_asyncio
 from tests.support.agent_jobs import claim_job as _claim, create_job as _create_job
-from tests.support.db import db as db, db_config
+from tests.support.db import db_config
 from tests.support.execution_queries import (
     MeasuredPool as _MeasuredPool,
     new_measurements as _new_measurements,

@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 import pytest_asyncio
-from tests.support.db import db as db, db_config, wait_for_lock_wait as _wait_for_lock_wait
+from tests.support.db import db_config, wait_for_lock_wait as _wait_for_lock_wait
 
 import cloud_agent.source_control.source_control as source_control
 from cloud_agent.source_control.source_control import (
