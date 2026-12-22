@@ -3,8 +3,8 @@ import { overlaps, state } from './fixture';
 import { expect, test } from './network-change';
 
 // Every popover opens under the box, on its control's side, where the box has 160px of room under
-// it or the popover is shorter than the room; above it otherwise. The run settings panel asks for
-// room for 180px of models.
+// it or the popover is shorter than the room; above it otherwise. On a phone the run settings panel
+// asks for room for 180px of models.
 
 const DESKTOP = { width: 1440, height: 900 };
 const LAPTOP = { width: 1084, height: 685 };

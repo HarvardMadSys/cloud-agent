@@ -7,7 +7,7 @@ import { MENU_POSITIONED, MENU_SURFACE } from '@/components/ui/menuStyles';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import type { AgentConfigApi, ModelEffortOfferApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
-import { useComposerPlacement } from './composerFrame';
+import { USABLE_HEIGHT, useComposerPlacement } from './composerFrame';
 import { TOOLBAR_CONTROL } from './composerMenuStyles';
 import { useDismissOutside } from './Picker';
 import { ToolbarChevron } from './ToolbarChevron';
@@ -42,19 +42,22 @@ function runSettingsSummary(
 /** Wide enough for the agents' names beside a model's id, its tag and its figures. */
 const PANEL_PLACEMENT = { width: 520, maxHeight: 480 } as const;
 
-/** The room the models are owed: a few of them, each with its line of figures. */
+/** The room the models are owed where the agents are a row over them. */
 const MODELS_ROOM = 180;
 /** The reasoning row's height, and the agents' row's where they are one. */
 const ROW_HEIGHT = 48;
 
 /**
- * The room the panel asks for under the composer; with less on both sides, as in a phone's short
- * window, it opens against the chip, over the composer.
+ * The room the panel asks for under the composer. Beside the agents it asks for what any composer
+ * popover does (`USABLE_HEIGHT`), so in a laptop's window it stays under the box when a notice or
+ * a plan's text makes the box taller. Where the agents are a row over the models, it asks for the
+ * models' room and both rows'; with less on both sides, as in a phone's short window, it opens
+ * against the chip, over the composer.
  */
 function roomNeeded(): number {
   const stacked =
     typeof window.matchMedia === 'function' && !window.matchMedia('(min-width: 640px)').matches;
-  return MODELS_ROOM + ROW_HEIGHT * (stacked ? 2 : 1);
+  return stacked ? MODELS_ROOM + ROW_HEIGHT * 2 : USABLE_HEIGHT;
 }
 
 /**

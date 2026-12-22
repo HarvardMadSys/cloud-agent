@@ -382,13 +382,14 @@ test('scrolling keeps a fixed picker beside its trigger without overshoot', asyn
     );
     const dialog = document.querySelector<HTMLElement>(`[role="dialog"][aria-label="${name}"]`);
     const main = document.querySelector('main');
-    if (!model || !dialog || !main) throw new Error('Menu or trigger missing');
+    const composer = model?.closest('.ui-composer');
+    if (!model || !dialog || !main || !composer) throw new Error('Menu or trigger missing');
     const gaps: number[] = [];
     let stop = false;
-    // A positive gap is how far outside its trigger's nearest edge the panel sits; above 8px is an
-    // overshoot.
+    // The panel is under the composer and stays there as the page scrolls. A positive gap is how
+    // far outside the composer's nearest edge the panel sits; above 8px is an overshoot.
     const sample = () => {
-      const trigger = model.getBoundingClientRect();
+      const trigger = composer.getBoundingClientRect();
       const box = dialog.getBoundingClientRect();
       gaps.push(
         Math.round(box.top >= trigger.bottom ? box.top - trigger.bottom : trigger.top - box.bottom),
