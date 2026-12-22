@@ -1,6 +1,6 @@
 // Which jobs this tab holds an event stream open for, and each event those
 // streams deliver. `streamAgentJob` reports both. A view that needs to know only
-// *that* a turn's events arrived (the conversation totals under the composer)
+// *that* a turn's events arrived (the conversation totals on the composer)
 // listens here instead of reading on a clock, and keeps a slow clock only for
 // while no stream is open.
 

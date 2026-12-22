@@ -3,12 +3,12 @@
 // The time breakdown's numbers, for the overview's full card and its strip.
 //
 // They are the attempts `attemptTimings` reads, written by `attemptTotal`, so
-// they say what the line under the composer says. Elapsed is the one length of
+// they say what the status line on the composer says. Elapsed is the one length of
 // the runs; Using tools and Other work are its two parts, which the card draws
 // as shares of one bar and the strip names in its tooltip. While an attempt
 // runs, Elapsed counts its time up from the attempt's recorded start, read
 // again every second, rather than leaving the attempt out until it ends
-// (`liveAttempts`). On a conversation page the line under the composer has
+// (`liveAttempts`). On a conversation page the status line on the composer has
 // counted the same attempts, so they are taken from there and the two show the
 // same second.
 
@@ -59,7 +59,7 @@ export function elapsedNote(elapsed: string, leftOut: boolean): TranslationKey |
 }
 
 export function useTimeBreakdown(jobs: AgentJobApi[]): TimeBreakdown {
-  // On a conversation page the line under the composer has read these turns'
+  // On a conversation page the status line on the composer has read these turns'
   // timing already; reading it here too would send every request twice.
   const conversation = useConversationAttempts();
   const shared = conversation?.jobs === jobs ? conversation : null;

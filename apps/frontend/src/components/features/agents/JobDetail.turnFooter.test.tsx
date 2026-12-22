@@ -278,7 +278,9 @@ describe('the footer every turn ends with', () => {
     );
     const footer = footerOf('newest-turn');
     await waitFor(() =>
-      expect(within(footer).getByRole('button', { name: '3 tool calls' })).toBeInTheDocument(),
+      expect(
+        within(footer).getByRole('button', { name: 'Tool call measurements' }),
+      ).toBeInTheDocument(),
     );
     // One line says what the agent is doing: the transcript's, which names the
     // newest call still running. The footer does not say it a second time.
@@ -288,7 +290,7 @@ describe('the footer every turn ends with', () => {
     expect(within(footer).queryByText('In progress')).not.toBeInTheDocument();
     expect(within(footer).getAllByRole('button').at(-1)).toHaveAccessibleName('View execution');
     // Not a box around the count alone: the count is a line of the footer.
-    const count = within(footer).getByRole('button', { name: '3 tool calls' });
+    const count = within(footer).getByRole('button', { name: 'Tool call measurements' });
     expect(count.closest('section')).not.toHaveClass('border');
     expect(count).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(count);
@@ -330,7 +332,7 @@ describe('the footer every turn ends with', () => {
       />,
     );
     const count = await within(footerOf('newest-turn')).findByRole('button', {
-      name: '3 tool calls',
+      name: 'Tool call measurements',
     });
     count.focus();
     fireEvent.click(count);

@@ -24,7 +24,12 @@ export function NewTaskSkeleton() {
   );
 }
 
-/** The avatar beside the heading, and the line under it. */
+/**
+ * The avatar beside the heading, and on a first visit the line under it that
+ * says what a task becomes. A returning reader knows, so the heading stands
+ * alone, keeping the line's 28px below it: the box starts where it does on a
+ * first visit, and on a laptop screen the + menu still fits whole above it.
+ */
 export function NewTaskHeading({
   view,
   temporary,
@@ -36,20 +41,18 @@ export function NewTaskHeading({
 }) {
   const t = useT();
   return (
-    <div className="ui-welcome-enter">
+    <div className={firstVisit ? 'ui-welcome-enter' : 'ui-welcome-enter pb-7'}>
       <div className="flex items-center justify-center gap-3">
         <UserAvatar view={view} />
         <h1 className="min-w-0 text-balance text-2xl font-semibold leading-tight tracking-[-0.02em] text-foreground sm:text-[1.75rem]">
           {t('composer.heading')}
         </h1>
       </div>
-      <p className="mx-auto mt-2 max-w-md text-balance text-center text-sm leading-5 text-muted">
-        {temporary && firstVisit
-          ? t('composer.subheadingTemporary')
-          : firstVisit
-            ? t('composer.subheadingFirstVisit')
-            : t('composer.subheading')}
-      </p>
+      {firstVisit ? (
+        <p className="mx-auto mt-2 max-w-md text-balance text-center text-sm leading-5 text-muted">
+          {t(temporary ? 'composer.subheadingTemporary' : 'composer.subheadingFirstVisit')}
+        </p>
+      ) : null}
     </div>
   );
 }

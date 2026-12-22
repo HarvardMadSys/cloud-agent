@@ -10,7 +10,7 @@ import type { JobDetailPanels } from './useJobDetailPanels';
 /**
  * What the conversation page hands everything inside it: transcript links
  * open workspace files, one read of the conversation's context serves the
- * main Context view, which `/context` opens, the line under the composer
+ * main Context view, which `/context` opens, the status line on the composer
  * gets the conversation's elapsed time and tool-call count, which the
  * Trajectory's time breakdown shares, and one read of the shown turn's usage
  * serves Chat's note under its reply and the Context view's token line.
