@@ -19,14 +19,7 @@ from cloud_agent_shared.profiling import export, policy
 
 def forget_measurement_deliveries() -> None:
     """Forget what this process delivered and queued, and its delivery counters."""
-    with measurement_sender._DELIVERY_STATE_LOCK:
-        measurement_sender._DELIVERED_MEASUREMENT_IDS.clear()
-        measurement_sender._IN_FLIGHT_DELIVERIES.clear()
-        measurement_sender._STARTING_DELIVERIES.clear()
-        measurement_sender._DELIVERY_SIZES.clear()
-        measurement_sender._DELIVERY_DROPPED_COUNT = 0
-        measurement_sender._DELIVERY_DRAIN_TIMEOUTS = 0
-        measurement_sender._DELIVERY_PENDING_BYTES = 0
+    measurement_sender.DELIVERIES = measurement_sender.MeasurementDeliveries()
 
 
 def forget_applied_profiling_policy() -> None:

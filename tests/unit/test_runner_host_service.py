@@ -1358,7 +1358,7 @@ def test_a_parent_side_handover_failure_delivers_its_measurement(monkeypatch, ou
     queued: list[Any] = []
     monkeypatch.setattr(
         host_service,
-        "_enqueue_delivery",
+        "enqueue_delivery",
         lambda selected, **_kwargs: queued.append(selected),
     )
 
@@ -1398,7 +1398,7 @@ def test_an_expired_selection_is_delivered_by_the_parent_before_handoff(monkeypa
     handed: list[dict[str, Any]] = []
     monkeypatch.setattr(
         host_service,
-        "_enqueue_delivery",
+        "enqueue_delivery",
         lambda selected, **_kwargs: queued.append(selected),
     )
 
@@ -1780,9 +1780,13 @@ def test_runtime_delivery_does_not_require_the_optional_jsonl_sink(monkeypatch):
     assert measurement is not None
     operation_profiling.finish(measurement, outcome="dispatched")
     control = _StubControl([(200, {"result": "stored"})])
-    monkeypatch.setattr(measurement_sender, "ControlPlane", lambda *_args, **_kwargs: control)
+    monkeypatch.setattr(
+        measurement_sender,
+        "DELIVERIES",
+        measurement_sender.MeasurementDeliveries(connect=lambda *_args, **_kwargs: control),
+    )
 
-    measurement_sender._enqueue_delivery(
+    measurement_sender.enqueue_delivery(
         measurement,
         job=_claimed(),
         base_url="http://control",
@@ -1861,18 +1865,18 @@ def test_a_later_caller_waits_for_the_send_already_running(
         thread.start()
         return thread
 
-    monkeypatch.setattr(measurement_sender, "_deliver_in_background", _slow_send)
+    monkeypatch.setattr(measurement_sender.DELIVERIES, "_start", _slow_send)
     measurement = startup_measurement
     job = _claimed()
     try:
-        measurement_sender._enqueue_delivery(
+        measurement_sender.enqueue_delivery(
             measurement, job=job, base_url="http://control", drain_s=0.05
         )
         assert started.wait(timeout=5), "the first enqueue must start a send"
         assert not finished.is_set()
 
         # The handoff's short bound returns while the send is still in flight.
-        measurement_sender._enqueue_delivery(
+        measurement_sender.enqueue_delivery(
             measurement, job=job, base_url="http://control", drain_s=0.05
         )
         assert not finished.is_set(), "the handoff's short bound must not wait it out"
@@ -1880,7 +1884,7 @@ def test_a_later_caller_waits_for_the_send_already_running(
         # The exit's longer bound waits for the same in-flight send rather than
         # declining to try, which is the whole point of leaving it running.
         release.set()
-        measurement_sender._enqueue_delivery(
+        measurement_sender.enqueue_delivery(
             measurement, job=job, base_url="http://control", drain_s=5.0
         )
         assert finished.is_set(), "the exit sweep waited for the send already running"
@@ -1909,10 +1913,10 @@ def test_prompt_handoff_starts_delivery_without_waiting(startup_measurement, mon
         sends.append(thread)
         return thread
 
-    monkeypatch.setattr(measurement_sender, "_deliver_in_background", _slow_send)
+    monkeypatch.setattr(measurement_sender.DELIVERIES, "_start", _slow_send)
     try:
         started = time.perf_counter()
-        measurement_sender._enqueue_delivery(
+        measurement_sender.enqueue_delivery(
             startup_measurement,
             job=_claimed(),
             base_url="http://control",
@@ -1943,9 +1947,9 @@ def test_concurrent_enqueues_start_only_one_delivery(startup_measurement, monkey
         thread.start()
         return thread
 
-    monkeypatch.setattr(measurement_sender, "_deliver_in_background", _slow_start)
+    monkeypatch.setattr(measurement_sender.DELIVERIES, "_start", _slow_start)
     first = threading.Thread(
-        target=lambda: measurement_sender._enqueue_delivery(
+        target=lambda: measurement_sender.enqueue_delivery(
             startup_measurement,
             job=_claimed(),
             base_url="http://control",
@@ -1954,7 +1958,7 @@ def test_concurrent_enqueues_start_only_one_delivery(startup_measurement, monkey
     )
     first.start()
     assert entered.wait(timeout=1)
-    measurement_sender._enqueue_delivery(
+    measurement_sender.enqueue_delivery(
         startup_measurement,
         job=_claimed(),
         base_url="http://control",
@@ -1969,14 +1973,11 @@ def test_concurrent_enqueues_start_only_one_delivery(startup_measurement, monkey
 def test_delivery_byte_budget_drops_before_starting_a_thread(startup_measurement, monkeypatch):
     """The count bound cannot hide an oversized in-memory delivery set."""
     starts: list[str] = []
-    monkeypatch.setattr(measurement_sender, "DELIVERY_BYTES_MAX", 1)
-    monkeypatch.setattr(
-        measurement_sender,
-        "_deliver_in_background",
-        lambda **_kwargs: starts.append("started"),
-    )
+    deliveries = measurement_sender.MeasurementDeliveries(bytes_max=1)
+    monkeypatch.setattr(measurement_sender, "DELIVERIES", deliveries)
+    monkeypatch.setattr(deliveries, "_start", lambda **_kwargs: starts.append("started"))
 
-    measurement_sender._enqueue_delivery(
+    measurement_sender.enqueue_delivery(
         startup_measurement,
         job=_claimed(),
         base_url="http://control",
@@ -1984,8 +1985,8 @@ def test_delivery_byte_budget_drops_before_starting_a_thread(startup_measurement
     )
 
     assert starts == []
-    assert measurement_sender._DELIVERY_DROPPED_COUNT == 1
-    assert measurement_sender._DELIVERY_PENDING_BYTES == 0
+    assert measurement_sender.DELIVERIES.dropped == 1
+    assert measurement_sender.DELIVERIES.pending_bytes == 0
 
 
 def test_a_full_delivery_set_drops_before_starting_a_thread(startup_measurement, monkeypatch):
@@ -1993,20 +1994,13 @@ def test_a_full_delivery_set_drops_before_starting_a_thread(startup_measurement,
     import threading
 
     starts: list[str] = []
-    monkeypatch.setattr(measurement_sender, "DELIVERY_QUEUE_MAX", 1)
-    monkeypatch.setattr(
-        measurement_sender,
-        "_deliver_in_background",
-        lambda **_kwargs: starts.append("started"),
-    )
+    deliveries = measurement_sender.MeasurementDeliveries(queue_max=1)
+    monkeypatch.setattr(measurement_sender, "DELIVERIES", deliveries)
+    monkeypatch.setattr(deliveries, "_start", lambda **_kwargs: starts.append("started"))
     # One earlier send still in flight fills the set.
-    monkeypatch.setitem(
-        measurement_sender._IN_FLIGHT_DELIVERIES,
-        "msm_earlier",
-        threading.Thread(target=lambda: None),
-    )
+    deliveries.in_flight["msm_earlier"] = threading.Thread(target=lambda: None)
 
-    measurement_sender._enqueue_delivery(
+    measurement_sender.enqueue_delivery(
         startup_measurement,
         job=_claimed(),
         base_url="http://control",
@@ -2014,9 +2008,9 @@ def test_a_full_delivery_set_drops_before_starting_a_thread(startup_measurement,
     )
 
     assert starts == []
-    assert measurement_sender._DELIVERY_DROPPED_COUNT == 1
-    assert measurement_sender._DELIVERY_PENDING_BYTES == 0
-    assert startup_measurement.measurement_id in measurement_sender._DELIVERED_MEASUREMENT_IDS
+    assert measurement_sender.DELIVERIES.dropped == 1
+    assert measurement_sender.DELIVERIES.pending_bytes == 0
+    assert startup_measurement.measurement_id in measurement_sender.DELIVERIES.decided
 
 
 def test_delivery_client_startup_failure_releases_its_queue_bytes(startup_measurement, monkeypatch):
@@ -2025,16 +2019,18 @@ def test_delivery_client_startup_failure_releases_its_queue_bytes(startup_measur
     def _fail(*_args: Any, **_kwargs: Any) -> Any:
         raise RuntimeError("client unavailable")
 
-    monkeypatch.setattr(measurement_sender, "ControlPlane", _fail)
-    measurement_sender._enqueue_delivery(
+    monkeypatch.setattr(
+        measurement_sender, "DELIVERIES", measurement_sender.MeasurementDeliveries(connect=_fail)
+    )
+    measurement_sender.enqueue_delivery(
         startup_measurement,
         job=_claimed(),
         base_url="http://control",
         drain_s=1,
     )
 
-    assert measurement_sender._DELIVERY_PENDING_BYTES == 0
-    assert measurement_sender._IN_FLIGHT_DELIVERIES == {}
+    assert measurement_sender.DELIVERIES.pending_bytes == 0
+    assert measurement_sender.DELIVERIES.in_flight == {}
 
 
 def test_a_send_that_never_started_is_retried_by_the_next_caller(
@@ -2049,10 +2045,10 @@ def test_a_send_that_never_started_is_retried_by_the_next_caller(
         attempts.append("tried")
         return None  # as a failed thread start reports itself
 
-    monkeypatch.setattr(measurement_sender, "_deliver_in_background", _refuse)
+    monkeypatch.setattr(measurement_sender.DELIVERIES, "_start", _refuse)
 
     for _ in range(2):
-        measurement_sender._enqueue_delivery(
+        measurement_sender.enqueue_delivery(
             measurement, job=_claimed(), base_url="http://control", drain_s=0.05
         )
 
@@ -2076,12 +2072,12 @@ def test_the_first_enqueue_also_waits_its_bound(startup_measurement, monkeypatch
         thread.start()
         return thread
 
-    monkeypatch.setattr(measurement_sender, "_deliver_in_background", _slow_send)
+    monkeypatch.setattr(measurement_sender.DELIVERIES, "_start", _slow_send)
     try:
         # Released only from another thread, so the waiting call is the one
         # being measured: with no wait it returns while `_run` is still going.
         threading.Timer(0.2, release.set).start()
-        measurement_sender._enqueue_delivery(
+        measurement_sender.enqueue_delivery(
             startup_measurement,
             job=_claimed(),
             base_url="http://control",
@@ -2144,7 +2140,11 @@ def test_the_startup_record_is_delivered_while_the_turn_is_still_running(monkeyp
     )
     assert measurement is not None
     stream_control = _StubControl([])
-    monkeypatch.setattr(measurement_sender, "ControlPlane", lambda *_a, **_k: _Recorder())
+    monkeypatch.setattr(
+        measurement_sender,
+        "DELIVERIES",
+        measurement_sender.MeasurementDeliveries(connect=lambda *_a, **_k: _Recorder()),
+    )
     try:
         turn = threading.Thread(
             target=lambda: turn_stream._stream_shared_agent_turn(
@@ -2155,7 +2155,7 @@ def test_the_startup_record_is_delivered_while_the_turn_is_still_running(monkeyp
                 lease_token="lease",
                 timeout_s=10.0,
                 measurement=measurement,
-                on_frozen=lambda frozen: measurement_sender._enqueue_delivery(
+                on_frozen=lambda frozen: measurement_sender.enqueue_delivery(
                     frozen,
                     job=_claimed(),
                     base_url="http://control",

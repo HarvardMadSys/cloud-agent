@@ -46,7 +46,7 @@ from cloud_agent_host.service.attempt_lease import (
     _retry_lifecycle_receipt,
 )
 from cloud_agent_host.service.local_settings import _chat_idle_timeout_s
-from cloud_agent_host.service.measurement_sender import _enqueue_delivery
+from cloud_agent_host.service.measurement_sender import enqueue_delivery
 from cloud_agent_host.setup import run_setup
 from cloud_agent_host.turn import prepared_workspace
 from cloud_agent_host.turn.acquire_retry import (
@@ -999,7 +999,7 @@ class _SharedLiveAttempt:
             operation_profiling.mark(self.measurement, "prompt_dispatch")
 
             def frozen(sample: operation_profiling.Measurement) -> None:
-                _enqueue_delivery(
+                enqueue_delivery(
                     sample, job=job, base_url=control._base, drain_s=DELIVERY_HANDOFF_DRAIN_S
                 )
 
