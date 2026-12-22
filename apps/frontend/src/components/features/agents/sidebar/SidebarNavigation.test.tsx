@@ -48,7 +48,7 @@ vi.mock('./AccountMenu', () => ({ AccountMenu: () => <div data-testid="account-m
 vi.mock('next/navigation', () => ({
   usePathname: () => api.pathname,
   useSearchParams: () => new URLSearchParams(api.params),
-  useRouter: () => ({ replace: api.replace }),
+  useRouter: () => ({ replace: api.replace, prefetch: vi.fn() }),
 }));
 vi.mock('@/components/providers', async () => {
   const { translate } = await import('@/lib/i18n/translate');

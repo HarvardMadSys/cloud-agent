@@ -5,7 +5,6 @@ import {
   ago,
   configure,
   emit,
-  fromEnd,
   noUnknownCalls,
   pill,
   release,
@@ -244,6 +243,17 @@ async function watch(page: Page) {
   );
 }
 
+/**
+ * How far from the end a scroll there leaves the transcript, once drawn. A row just opened holds
+ * its place through the next layout change, which can undo a scroll no reader made.
+ */
+const scrolledToEnd = (page: Page) =>
+  view(page).evaluate(async (region) => {
+    region.scrollTo({ top: region.scrollHeight });
+    for (let frame = 0; frame < 2; frame += 1) await new Promise(requestAnimationFrame);
+    return region.scrollHeight - region.clientHeight - region.scrollTop;
+  });
+
 /** Lets the page draw what it has, and look at it. */
 const drawn = (page: Page) =>
   page.evaluate(async () => {
@@ -282,8 +292,7 @@ for (const [turns, turn] of [
     }
     // Only the first turn lists its sandbox's setup.
     await expect(view(page).locator(SETUP_ROW)).toHaveText(SETUP);
-    await view(page).evaluate((region) => region.scrollTo({ top: region.scrollHeight }));
-    await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(1);
+    await expect.poll(() => scrolledToEnd(page)).toBeLessThanOrEqual(1);
     // Reaching the end takes the button away, which the browser counts as a shift of its own.
     await expect(page.getByTitle('Back to bottom')).toHaveCount(0);
     const footer = finished.locator(`[data-block-key="${shown}:footer"]`);

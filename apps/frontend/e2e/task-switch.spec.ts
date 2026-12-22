@@ -12,7 +12,9 @@ test('a task opened from the sidebar replaces the one on screen at the click', a
   const thread = hold(page, (url) => url.pathname === '/api/v1/agent/jobs/other/thread');
   const routes: string[] = [];
   page.on('request', (request) => {
-    if (new URL(request.url()).searchParams.has('_rsc')) routes.push(request.url());
+    // New task's is read ahead by its link, whatever is opened.
+    const { pathname, searchParams } = new URL(request.url());
+    if (searchParams.has('_rsc') && pathname !== '/') routes.push(request.url());
   });
 
   const sidebar = page.locator('#agents-sidebar');

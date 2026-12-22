@@ -122,6 +122,12 @@ export const taskHeader = (page: Page) =>
   page.locator('header.agent-conversation-header:not([inert])');
 export const messageBox = (page: Page) => page.locator('.ui-composer:not([aria-hidden])');
 
+/** Enter on New task, once it runs: it does nothing until the project's environment is read. */
+export async function runNewTask(page: Page) {
+  await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled();
+  await page.locator('#new-task-prompt').press('Enter');
+}
+
 /**
  * Waits until no loading outline lies over the task just opened. One that was drawn stays for at
  * least 300 ms (`lib/useSkeleton.ts`) and takes the pointer until it fades. A locator's click waits

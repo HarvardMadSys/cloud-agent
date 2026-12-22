@@ -23,7 +23,7 @@ vi.mock('./AccountMenu', () => ({ AccountMenu: () => <div data-testid="account-m
 vi.mock('next/navigation', () => ({
   usePathname: () => '/',
   useSearchParams: () => new URLSearchParams(),
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn(), prefetch: vi.fn() }),
 }));
 
 vi.mock('@/components/providers', async () => {

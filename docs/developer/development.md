@@ -212,9 +212,14 @@ control plane, database or hosts.
 
 A test whose failed attempt saw `net::ERR_NETWORK_CHANGED` runs once more and
 is reported as flaky; shared CI runners change addresses as other jobs start
-containers. Any other failure fails at once (`apps/frontend/e2e/network-change.ts`).
-Failures keep screenshots and traces in `apps/frontend/test-results/` and an
-HTML report in `apps/frontend/playwright-report/`. After a successful build,
+containers. Any other failure stays a failure
+(`apps/frontend/e2e/network-change.ts`). Failures keep screenshots and traces in
+`apps/frontend/test-results/` and an HTML report in
+`apps/frontend/playwright-report/`. A local run traces every test and keeps the
+traces of the failed ones. CI traces none, because that took a quarter of the
+suite's time, and runs the first ten failed tests again only to record a trace.
+That trace is of the second attempt, so for a test that fails now and then it
+may show a passing one. After a successful build,
 `CLOUD_AGENT_E2E_SKIP_BUILD=1 npm run test:browser` reruns the specs without
 rebuilding; rebuild after app changes. `node e2e/server.mjs --build-only`
 builds and verifies the root variant without starting it. It builds without a

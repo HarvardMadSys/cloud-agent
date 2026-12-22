@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { configure, noUnknownCalls, release, state } from './fixture';
+import { configure, noUnknownCalls, release, runNewTask, state } from './fixture';
 import { expect, test } from './network-change';
 import { signedInState } from './session';
 
@@ -9,9 +9,8 @@ async function newTask(page: Page) {
   await expect(page.locator('#new-task-prompt')).toBeVisible();
 }
 async function send(page: Page, prompt: string) {
-  const input = page.locator('#new-task-prompt');
-  await input.fill(prompt);
-  await input.press('Enter');
+  await page.locator('#new-task-prompt').fill(prompt);
+  await runNewTask(page);
 }
 async function openFork(page: Page) {
   await page.getByRole('button', { name: 'Task actions', exact: true }).click();
@@ -121,7 +120,7 @@ test('a late creation response preserves the newer task receipt across a lost re
   await expect(page.locator('#new-task-prompt')).toHaveValue('Task B');
   await page.reload();
   await expect(page.locator('#new-task-prompt')).toHaveValue('Task B');
-  await page.locator('#new-task-prompt').press('Enter');
+  await runNewTask(page);
   await expect(page).toHaveURL(/\/created-2$/);
   expect((await state(request)).creates).toHaveLength(2);
 });
@@ -139,7 +138,7 @@ test('going offline keeps the draft and retry creates exactly one task after rec
   expect((await state(request)).creates).toHaveLength(0);
   await expect(page.locator('#new-task-prompt')).toHaveValue('Offline draft');
   await context.setOffline(false);
-  await page.locator('#new-task-prompt').press('Enter');
+  await runNewTask(page);
   await expect(page).toHaveURL(/\/created-1$/);
   expect((await state(request)).creates).toHaveLength(1);
 });

@@ -1,4 +1,4 @@
-import { noUnknownCalls } from './fixture';
+import { noUnknownCalls, runNewTask } from './fixture';
 import { expect, test } from './network-change';
 import { agentConfig, offers } from './modelConnectionFixtures';
 
@@ -79,7 +79,7 @@ for (const unavailable of [false, true]) {
     }
 
     await expect(chip).toContainText(personalLabel);
-    await page.locator('#new-task-prompt').press('Enter');
+    await runNewTask(page);
     await expect.poll(() => submitted.length).toBe(1);
     expect(submitted[0]).toMatchObject({
       model: 'fixture-model',
