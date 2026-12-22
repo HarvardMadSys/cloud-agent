@@ -119,6 +119,11 @@
     background: rgb(var(--ui-accent) / 0.18);
   }
 
+  /* The text caret is the brand's crimson wherever something is typed. */
+  :where(input, textarea, [contenteditable]) {
+    caret-color: rgb(var(--ui-accent));
+  }
+
   /* Native controls take the theme's accent rather than the browser's blue. */
   :where(input[type='checkbox'], input[type='radio'], input[type='range'], progress) {
     accent-color: rgb(var(--ui-accent));
@@ -308,10 +313,10 @@
     border-bottom-color: rgb(var(--ui-border-strong) / 0.45);
   }
 
-  /* The current tab is marked in the foreground ink: the accent is kept for
-     the brand and the primary action. */
+  /* The current tab reads in the foreground ink over a rule in the brand's
+     crimson, as the admin's section tabs are marked. */
   .ui-tab[aria-selected='true'] {
-    @apply border-foreground text-foreground;
+    @apply border-accent text-foreground;
   }
 
   /* Tabs sit in a scrolling strip; keep their focus indicator inside it. */

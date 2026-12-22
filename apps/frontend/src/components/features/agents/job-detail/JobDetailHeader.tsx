@@ -163,7 +163,7 @@ export function JobDetailHeader({
                 // boxed buttons read as controls, and these are places.
                 className={`ui-focus-ring relative min-h-9 rounded-sm capitalize transition-colors after:absolute after:inset-x-0 after:bottom-0.5 after:h-[1.5px] after:rounded-full after:transition-colors [@media(pointer:coarse)]:min-h-11 ${
                   tab === view
-                    ? 'font-medium text-foreground after:bg-foreground'
+                    ? 'font-medium text-foreground after:bg-accent'
                     : 'text-muted after:bg-transparent hover:text-foreground'
                 }`}
               >
