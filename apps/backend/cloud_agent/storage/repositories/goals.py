@@ -15,12 +15,13 @@ next turn exists" in which a crash used to lose a goal forever.
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.goals.models import (
     MAX_REASON_CHARS,
     GoalConflict,
 )
+from cloud_agent.ports.goals import GoalRepository
 from cloud_agent.storage._sql.goals import (
     CANCEL_QUEUED_GOAL_ROUNDS_SQL,
     EDITED_WHILE_PAUSED_DETAIL,
@@ -94,7 +95,7 @@ def goal_row_to_dict(row: Any) -> dict[str, Any] | None:
     return thread_goal(row)
 
 
-class PostgresGoalRepository:
+class PostgresGoalRepository(GoalRepository):
     """Conversation goals: identities, revisions, and the rounds they own."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
@@ -102,13 +103,8 @@ class PostgresGoalRepository:
         self._pool = pool
 
     # -- reads --------------------------------------------------------------
+    @override
     async def get_goal(self, *, thread_id: str, conn: Any | None = None) -> dict[str, Any] | None:
-        """The conversation's goal row, or ``None`` when it has none.
-
-        ``conn`` runs the read inside a transaction the caller already owns,
-        which is what lets a decision re-read the goal under the same lock it
-        writes under.
-        """
         if conn is not None:
             row = await conn.fetchrow(
                 f"SELECT {_GOAL_READ_COLUMNS} FROM agent_threads t WHERE t.id = $1",
@@ -122,16 +118,16 @@ class PostgresGoalRepository:
             )
         return None if row is None else goal_row_to_dict(row)
 
+    @override
     async def lock_goal_state(self, *, thread_id: str, conn: Any) -> dict[str, Any] | None:
-        """Read the goal inside the caller's transaction, taking its row lock."""
         row = await conn.fetchrow(
             f"SELECT {_GOAL_READ_COLUMNS} FROM agent_threads t WHERE t.id = $1 FOR UPDATE OF t",
             thread_id,
         )
         return None if row is None else goal_row_to_dict(row)
 
+    @override
     async def live_turn_id(self, *, thread_id: str, conn: Any | None = None) -> str | None:
-        """The id of the turn that is queued or running right now, if any."""
         sql = (
             "SELECT id FROM agent_jobs WHERE thread_id = $1 "
             "AND state IN ('queued', 'running') "
@@ -142,13 +138,8 @@ class PostgresGoalRepository:
         async with self._pool.acquire() as acquired:
             return await acquired.fetchval(sql, thread_id)
 
+    @override
     async def get_thread_goal_state(self, *, user_id: str, thread_id: str) -> dict[str, Any] | None:
-        """A conversation's goal *and* its control version, owner-checked.
-
-        ``None`` when the conversation is not this owner's. A conversation with
-        no goal answers with ``goal=None`` and the revision it is at, because
-        the next write has to be compared against something.
-        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
@@ -163,8 +154,8 @@ class PostgresGoalRepository:
             return None
         return {"goal": goal_row_to_dict(row), "revision": int(row["goal_revision"] or 0)}
 
+    @override
     async def has_pending_turn(self, *, thread_id: str, conn: Any | None = None) -> bool:
-        """Is any turn of this conversation queued or running right now?"""
         sql = (
             "SELECT EXISTS (SELECT 1 FROM agent_jobs "
             "WHERE thread_id = $1 AND state IN ('queued', 'running'))"
@@ -175,6 +166,7 @@ class PostgresGoalRepository:
             return bool(await acquired.fetchval(sql, thread_id))
 
     # -- owner writes -------------------------------------------------------
+    @override
     async def set_goal(
         self,
         *,
@@ -183,20 +175,6 @@ class PostgresGoalRepository:
         goal: GoalInput,
         expected_revision: int | None = None,
     ) -> dict[str, Any] | None:
-        """Create, replace or edit the goal, returning it or ``None`` if not owned.
-
-        Raises ``GoalConflict`` when ``expected_revision`` no longer matches.
-        Replacing the objective mints a new ``goal_id`` and starts the round
-        count over; editing only the bound keeps both. A completed goal set again
-        is a new authorization and mints a new identity even when the text is
-        identical. A paused goal that is edited stays paused.
-
-        ``goal.max_rounds`` is tri-state: omitted leaves whatever bound the goal
-        already carries untouched, a number sets one, and an explicit ``null``
-        lifts one. A writer reads :attr:`GoalInput.states_max_rounds` rather than
-        the field, or an edit that only rewrites the objective would delete a
-        limit its owner stated.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             current = await conn.fetchrow(
                 f"""
@@ -257,6 +235,7 @@ class PostgresGoalRepository:
                 )
         return goal_row_to_dict(written)
 
+    @override
     async def pause_goal(
         self,
         *,
@@ -265,11 +244,6 @@ class PostgresGoalRepository:
         reason: GoalPauseReason,
         detail: str | None = None,
     ) -> dict[str, Any] | None:
-        """``active`` → ``paused``, cancelling queued automatic rounds with it.
-
-        A pause never interrupts a turn that is already running: the owner's
-        "stop this" is the stop button, and this is "do not start another one".
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             written = await conn.fetchrow(
                 """
@@ -304,30 +278,10 @@ class PostgresGoalRepository:
             )
         return goal_row_to_dict(row)
 
+    @override
     async def resume_goal(
         self, *, thread_id: str, user_id: str, revision: int
     ) -> dict[str, Any] | None:
-        """``paused`` → ``active``, and record the obligation to schedule.
-
-        Returns the goal as written, or ``None`` when the revision moved under
-        the caller or the conversation has been deleted. The owner's
-        authorization is the trigger: no model report is needed to start
-        working again.
-
-        **Resuming releases a bound that has been spent.** A goal is only ever
-        bounded because the owner stated a number, and a goal sitting at that
-        number cannot be started again while it still applies — the very next
-        decision would read the same fact and pause it straight back, which
-        makes the only Resume control in the product a no-op. There is no other
-        way out: the round bound has no configuration surface. So the owner's
-        own "continue" is what lifts it, the new bound travels back in the
-        response, and the goal continues unbounded until it finishes or stops
-        for one of the reasons that still apply.
-
-        A bound that has *not* been reached is left exactly as it was: this is
-        not a general amnesty, and an owner who said "at most fifty" and paused
-        at three still gets fifty.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             # The tombstone is checked here, in the write, and not only by the
             # caller's read before it. A delete that commits in between pauses
@@ -382,14 +336,10 @@ class PostgresGoalRepository:
             )
         return goal_row_to_dict(row)
 
+    @override
     async def clear_goal(
         self, *, thread_id: str, user_id: str, expected_revision: int | None = None
     ) -> bool:
-        """Remove the goal entirely, cancelling any queued automatic round.
-
-        Raises ``GoalConflict`` when ``expected_revision`` no longer matches, so a
-        clear confirmed against one goal never removes a newer one.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             if expected_revision is not None:
                 current = await conn.fetchrow(
@@ -432,6 +382,7 @@ class PostgresGoalRepository:
         return True
 
     # -- the decision's write ----------------------------------------------
+    @override
     async def apply_action(
         self,
         *,
@@ -443,12 +394,6 @@ class PostgresGoalRepository:
         completed_by_job_id: str | None = None,
         conn: Any | None = None,
     ) -> dict[str, Any] | None:
-        """Write what the decision returned, if the goal has not moved since.
-
-        Returns the goal as written, or ``None`` when the revision changed — the
-        owner edited, paused or cleared the goal while this turn was finishing,
-        and their write is the one that stands.
-        """
         state, reason, detail, basis, completed_by = _action_columns(
             action, pause_reason, pause_detail, completed_by_job_id
         )
@@ -529,27 +474,10 @@ class PostgresGoalRepository:
 
     # -- the finished turn's report ----------------------------------------
     # -- recovery -----------------------------------------------------------
+    @override
     async def sweep_goal_scheduling(
         self, *, arm_after_seconds: float, stalled_after_seconds: float
     ) -> dict[str, list[str]]:
-        """Recover goals whose scheduling obligation was lost, and pause the rest.
-
-        Three shapes are looked for, in this order:
-
-        * ``rearmed`` — an ``active`` goal whose parked wakeup is no longer
-          waiting on anything, or whose conversation has gone idle with no
-          wakeup at all. The decision is made again.
-        * ``stalled`` — an ``active`` goal with nothing queued, running or
-          pending for longer than ``stalled_after_seconds``. No path can
-          explain it, so it is paused and said so.
-
-        ``arm_after_seconds`` is how recent an idle goal's last write must be
-        for it to be re-armed rather than left to the stall check. The caller
-        reads both from the ``goals.arm_after_seconds`` and
-        ``goals.stalled_after_seconds`` settings.
-
-        Returns the thread ids by shape, for the caller's log line.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             # A wakeup parked behind a turn that has since settled is due, and
             # may never have been released: registering the wait is a second
