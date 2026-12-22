@@ -31,6 +31,64 @@ _WAKEUP_COLUMNS = (
 )
 
 
+_CLAIM_SQL = f"""
+UPDATE agent_goal_wakeups
+SET lease_owner = $1, lease_expires_at = clock_timestamp() + make_interval(secs => $2),
+    attempts = attempts + 1, updated_at = NOW()
+WHERE id IN (
+    SELECT id FROM agent_goal_wakeups
+    WHERE state = 'pending'
+      AND waiting_job_id IS NULL
+      AND not_before <= NOW()
+      AND (lease_expires_at IS NULL OR lease_expires_at < clock_timestamp())
+      AND ($4::text IS NULL OR thread_id = $4)
+    ORDER BY created_at
+    LIMIT $3
+    FOR UPDATE SKIP LOCKED
+)
+RETURNING {_WAKEUP_COLUMNS}
+"""
+
+# The deployment's claim while queued turns per user are limited. An owner's due
+# wakeups are numbered, and only as many as they have room for are candidates:
+# taken and put back, the others would fill every pass. The order is by when a
+# wakeup is due, not made, so that one a failure put back does not keep its
+# owner's only place either. The conditions are asked again of the locked row,
+# which another claim may have taken since the numbering.
+_CLAIM_WITHIN_LIMIT_SQL = f"""
+WITH due AS (
+    SELECT w.id, t.user_id,
+           row_number() OVER (PARTITION BY t.user_id ORDER BY w.not_before, w.created_at) AS nth
+    FROM agent_goal_wakeups w
+    LEFT JOIN agent_threads t ON t.id = w.thread_id
+    WHERE w.state = 'pending'
+      AND w.waiting_job_id IS NULL
+      AND w.not_before <= NOW()
+      AND (w.lease_expires_at IS NULL OR w.lease_expires_at < clock_timestamp())
+), queued AS (
+    SELECT user_id, count(*) AS turns FROM agent_jobs WHERE state = 'queued' GROUP BY user_id
+), taken AS MATERIALIZED (
+    SELECT w.id
+    FROM due
+    JOIN agent_goal_wakeups w ON w.id = due.id
+    LEFT JOIN queued ON queued.user_id = due.user_id
+    WHERE due.nth <= $4::bigint - COALESCE(queued.turns, 0)
+      AND w.state = 'pending'
+      AND w.waiting_job_id IS NULL
+      AND w.not_before <= NOW()
+      AND (w.lease_expires_at IS NULL OR w.lease_expires_at < clock_timestamp())
+    ORDER BY w.not_before, w.created_at
+    LIMIT $3
+    FOR UPDATE OF w SKIP LOCKED
+)
+UPDATE agent_goal_wakeups
+SET lease_owner = $1, lease_expires_at = clock_timestamp() + make_interval(secs => $2),
+    attempts = attempts + 1, updated_at = NOW()
+WHERE id IN (SELECT id FROM taken)
+RETURNING {_WAKEUP_COLUMNS}
+"""
+
+
 async def _lock_live_wakeup(conn: Any, wakeup_id: str, lease_owner: str) -> bool:
     """Lock first so expiry is evaluated after any row-lock wait."""
     locked = await conn.fetchval(
@@ -73,7 +131,11 @@ class PostgresGoalWakeupRepository:
             yield conn
 
     async def claim_wakeups(
-        self, *, limit: int = 1, thread_id: str | None = None
+        self,
+        *,
+        limit: int = 1,
+        thread_id: str | None = None,
+        max_queued_turns_per_user: int = 0,
     ) -> list[dict[str, Any]]:
         """Lease up to ``limit`` due wakeups, oldest first, and return them.
 
@@ -84,31 +146,19 @@ class PostgresGoalWakeupRepository:
         whether the owner and the repository still allow the work, so a lease
         can be held across network calls. Each claim spends one attempt, which
         stays spent only if the consumer backs off or its lease expires.
+
+        With ``max_queued_turns_per_user`` (0: no limit) the deployment's pass
+        takes no more of an owner's wakeups than they may still queue turns,
+        and none of an owner's at the limit. The rest wait where they are, so
+        they never take the place of another owner's. Those taken are the
+        longest due, one put back by a backoff counting from its retry time.
         """
+        lease = (uuid.uuid4().hex, 120.0, limit)
         async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
-                f"""
-                UPDATE agent_goal_wakeups
-                SET lease_owner = $1, lease_expires_at = clock_timestamp() + make_interval(secs => $2),
-                    attempts = attempts + 1, updated_at = NOW()
-                WHERE id IN (
-                    SELECT id FROM agent_goal_wakeups
-                    WHERE state = 'pending'
-                      AND waiting_job_id IS NULL
-                      AND not_before <= NOW()
-                      AND (lease_expires_at IS NULL OR lease_expires_at < clock_timestamp())
-                      AND ($4::text IS NULL OR thread_id = $4)
-                    ORDER BY created_at
-                    LIMIT $3
-                    FOR UPDATE SKIP LOCKED
-                )
-                RETURNING {_WAKEUP_COLUMNS}
-                """,
-                uuid.uuid4().hex,
-                120.0,
-                limit,
-                thread_id,
-            )
+            if max_queued_turns_per_user > 0 and thread_id is None:
+                rows = await conn.fetch(_CLAIM_WITHIN_LIMIT_SQL, *lease, max_queued_turns_per_user)
+            else:
+                rows = await conn.fetch(_CLAIM_SQL, *lease, thread_id)
         return [dict(row) for row in rows]
 
     async def release_wakeup(

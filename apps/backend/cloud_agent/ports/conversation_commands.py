@@ -46,6 +46,7 @@ class ConversationCommands(Protocol):
         client_request_id: str | None = None,
         client_request_fingerprint: str | None = None,
         ssh_server_ids: list[str] | None = None,
+        max_queued_turns_per_user: int = 0,
     ) -> dict[str, Any]:
         """Create a queued job and return it.
 
@@ -73,6 +74,10 @@ class ConversationCommands(Protocol):
         the first send created; the same key with a different fingerprint
         returns ``{"error": "client_request_conflict"}`` instead of someone
         else's task. Both or neither.
+
+        ``max_queued_turns_per_user`` is how many turns the owner may have
+        queued, 0 for no limit. At the limit this raises
+        ``QueuedTurnLimitReached`` and creates nothing.
         """
         ...
 
@@ -89,6 +94,7 @@ class ConversationCommands(Protocol):
         client_request_id: str,
         client_request_fingerprint: str,
         wakeup_id: str | None = None,
+        max_queued_turns_per_user: int = 0,
     ) -> dict[str, Any] | None:
         """Append one automatic round inside the caller's transaction.
 
@@ -109,6 +115,10 @@ class ConversationCommands(Protocol):
         one: this insert commits with the wakeup's completion. The fallback is
         for a caller that wants a round on its own, and in that case this method
         owns the transaction.
+
+        Raises ``QueuedTurnLimitReached``, having written nothing, when the
+        owner already has ``max_queued_turns_per_user`` queued turns (0: no
+        limit). The caller's transaction stays usable.
         """
         ...
 

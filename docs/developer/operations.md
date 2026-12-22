@@ -2393,6 +2393,37 @@ never runs twice. Consecutive launch failures pause claims with backoff and show
 on the Servers page. Run one runner container per host: scaling it would enroll
 the host twice. The queue is global FIFO with no per-user fairness or quota.
 
+#### Queued turns per user
+
+**Admin → Settings → Operations → Queued turns per user**
+(`turns.max_queued_per_user`) is how many turns of one user, administrators
+included, may wait to start at the same time. The default, `0`, sets no limit. A
+change applies to the next turn created, within about five seconds. Lowering the
+limit removes no waiting turn.
+
+At the limit, a new chat, or a message that would start a turn at once, is
+refused with `429` and the error type `queued_turn_limit`, and nothing is
+created. The web app shows the reason and keeps the draft. Running turns do not
+count. A turn that goes back to the queue because its host was lost counts, but
+is not refused.
+
+Work that starts without its owner waits instead:
+
+- A message left waiting in a chat stays in line, unchanged, when its turn could
+  start but its owner is at the limit. A message sent behind a running turn is
+  accepted at the limit, for it is not a turn yet.
+- A goal waits with its next automatic round. The wait uses none of the goal's
+  retries and never pauses it. The owner's waiting message still goes before the
+  round.
+
+The control plane looks for work that can start every 30 seconds, and leaves out
+the chats of owners at the limit, so that they never delay another owner's. Once
+an owner has room, their waiting work starts in one of the next passes, as much
+as there is room for: goals longest waiting first, and the messages of one chat
+in order.
+
+A Fork is never refused: it copies turns that have ended and queues none.
+
 ### The idle clock and safety watchdogs
 
 `AGENT_CHAT_IDLE_TIMEOUT_S` (default **1800 seconds**) is a group's only

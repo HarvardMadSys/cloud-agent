@@ -709,5 +709,6 @@ router.add_api_route(
     methods=["POST"],
     response_model=AgentJobResponse,
     status_code=201,
+    responses={429: {"description": "The owner has as many turns waiting to start as allowed."}},
     route_class_override=EnvironmentSensitiveRoute,
 )

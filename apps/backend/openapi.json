@@ -43025,6 +43025,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "The owner has as many turns waiting to start as allowed."
           }
         },
         "summary": "Create Agent Job"
@@ -52227,7 +52230,7 @@
         "summary": "Get Thread Queue"
       },
       "post": {
-        "description": "Send a message: the next turn now if nothing is running, otherwise queued.\n\nEvery message goes through here. It is checked against the conversation's\nnewest turn — the same checks a follow-up always passed — and put at the end\nof the thread's queue; the queue is then settled, which on an idle\nconversation makes it the next turn before this returns (``job``). With a\nturn running it waits (``pending``) and is sent, in order, when that turn\nends. Sending on an idle conversation whose queue was paused is the owner\ncontinuing: older waiting messages go first.\n\nAn ``Idempotency-Key`` names this one submission. A resend answers with what\nthe first send made — the turn if it has become one, the waiting message if\nnot — and the same key under different content is a 409\n``idempotency_conflict``.\n\n``require_idle`` binds a fresh action to ``expected_latest_job_id`` and\nrefuses it with ``conversation_changed`` if any chat sharing the workspace\nhas a live turn or waiting message or a Fork is active at the locked write.\nAn accepted idle-only\naction creates its turn in that same transaction without entering the\npending queue.",
+        "description": "Send a message: the next turn now if nothing is running, otherwise queued.\n\nEvery message goes through here. It is checked against the conversation's\nnewest turn — the same checks a follow-up always passed — and put at the end\nof the thread's queue; the queue is then settled, which on an idle\nconversation makes it the next turn before this returns (``job``). With a\nturn running it waits (``pending``) and is sent, in order, when that turn\nends. Sending on an idle conversation whose queue was paused is the owner\ncontinuing: older waiting messages go first.\n\nAn ``Idempotency-Key`` names this one submission. A resend answers with what\nthe first send made — the turn if it has become one, the waiting message if\nnot — and the same key under different content is a 409\n``idempotency_conflict``.\n\n``require_idle`` binds a fresh action to ``expected_latest_job_id`` and\nrefuses it with ``conversation_changed`` if any chat sharing the workspace\nhas a live turn or waiting message or a Fork is active at the locked write.\nAn accepted idle-only\naction creates its turn in that same transaction without entering the\npending queue.\n\nA message that would become a turn now is refused with 429\n``queued_turn_limit`` while the owner has as many turns waiting to start as\nthe deployment allows. One that waits behind a turn or another message is\naccepted, and is sent once there is room.",
         "operationId": "submit_thread_message_v1_agent_threads__thread_id__messages_post",
         "parameters": [
           {
@@ -52303,6 +52306,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "The owner has as many turns waiting to start as allowed."
           }
         },
         "summary": "Submit Thread Message"

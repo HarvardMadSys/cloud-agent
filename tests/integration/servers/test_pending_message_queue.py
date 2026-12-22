@@ -36,6 +36,7 @@ from tests.support.model_connections import (
 )
 from tests.support.owners import CONNECTION_ID, CONNECTION_MODELS, FakeOwners, on_connection
 
+from cloud_agent import settings
 from cloud_agent.api import errors, routes, uploads, worker
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory, get_storage
@@ -1777,3 +1778,171 @@ async def test_deleting_the_conversation_removes_its_waiting_messages_and_their_
             )
             == 0
         )
+
+
+# -- the limit on the owner's queued turns -------------------------------------
+
+
+@pytest.fixture
+def limit_queued_turns(monkeypatch):
+    """Save ``turns.max_queued_per_user`` as the settings page does, for this test."""
+    read = settings.get_setting
+
+    def save(limit: int) -> None:
+        def get_setting(key: str, fallback: Any = None) -> Any:
+            return limit if key == "turns.max_queued_per_user" else read(key, fallback)
+
+        monkeypatch.setattr(settings, "get_setting", get_setting)
+
+    return save
+
+
+def _refused_at_the_limit(response: Any) -> None:
+    assert response.status_code == 429, response.text
+    assert response.json()["detail"]["error"]["type"] == "queued_turn_limit"
+
+
+async def _wakeups_are_due(api: Api) -> None:
+    await api.pool.execute("UPDATE agent_goal_wakeups SET not_before = NOW()")
+
+
+async def test_an_owner_at_the_limit_is_refused_and_nothing_is_written(
+    api: Api, limit_queued_turns
+):
+    idle = await api.create(prompt="done")
+    await api.run(idle)
+    busy = await api.create(prompt="busy")
+    await api.start(busy)
+    limit_queued_turns(1)
+    body = {
+        "repo": _REPO,
+        "task_prompt": "waits",
+        "model": "glm-5.1",
+        "model_connection_id": api.connection["id"],
+        "base_sha": "a" * 40,
+    }
+    keyed = {"Idempotency-Key": "waits-key"}
+    waits = await api.client.post("/v1/agent/jobs", json=body, headers=keyed)
+    assert waits.status_code == 201, waits.text
+
+    _refused_at_the_limit(await api.client.post("/v1/agent/jobs", json=body))
+    _refused_at_the_limit(await api.send(idle["thread_id"], "next"))
+    _refused_at_the_limit(
+        await api.send(
+            idle["thread_id"], "watch it", require_idle=True, expected_latest_job_id=idle["id"]
+        )
+    )
+    assert len(await api.turns(idle["thread_id"])) == 1
+    assert (await api.queue(idle["thread_id"]))["messages"] == []
+
+    # A resend still finds its turn, and a message behind a running turn waits.
+    again = await api.client.post("/v1/agent/jobs", json=body, headers=keyed)
+    assert again.status_code == 201 and again.json()["id"] == waits.json()["id"]
+    behind = await api.send(busy["thread_id"], "after this")
+    assert behind.status_code == 201 and behind.json()["pending"]["state"] == "queued"
+
+    # The waiting turn starts, and there is room again.
+    await api.start(waits.json())
+    sent = await api.send(idle["thread_id"], "next")
+    assert sent.status_code == 201 and sent.json()["job"]["state"] == "queued"
+
+
+async def test_a_waiting_message_stays_in_line_at_the_limit_and_goes_once_there_is_room(
+    api: Api, limit_queued_turns
+):
+    job = await api.create()
+    thread_id = job["thread_id"]
+    running = await api.start(job)
+    upload = await _stage(api, "notes.txt")
+    await api.send(thread_id, "then this", attachment_ids=[upload["id"]])
+    before = (await api.queue(thread_id))["messages"]
+    other = await api.create(prompt="takes the place")
+    limit_queued_turns(1)
+
+    await api.finish(running)
+    for _ in range(3):
+        await settle_waiting_queues(api.store, owners=api.owners, github_app=None)
+
+    queue = await api.queue(thread_id)
+    assert queue["messages"] == before and queue["queue_paused_reason"] is None
+    assert len(await api.turns(thread_id)) == 1
+
+    await api.start(other)
+    await settle_waiting_queues(api.store, owners=api.owners, github_app=None)
+    assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == ["fix it", "then this"]
+    assert (await api.queue(thread_id))["messages"] == []
+
+
+async def test_a_message_that_loses_the_last_place_after_its_check_waits(
+    api: Api, limit_queued_turns, monkeypatch
+):
+    """The limit is reached between accepting a message and making it a turn."""
+    job = await api.create()
+    await api.run(job)
+    limit_queued_turns(1)
+    submit = api.store.pending_messages.submit_message
+
+    async def submit_then_lose_the_place(**kwargs: Any) -> Any:
+        accepted = await submit(**kwargs)
+        await api.create(prompt="takes the place")
+        return accepted
+
+    monkeypatch.setattr(api.store.pending_messages, "submit_message", submit_then_lose_the_place)
+    sent = await api.send(job["thread_id"], "next")
+
+    assert sent.status_code == 201, sent.text
+    assert sent.json()["job"] is None and sent.json()["pending"]["state"] == "queued"
+    assert len(await api.turns(job["thread_id"])) == 1
+
+
+@pytest.mark.parametrize("message", [None, "use CSV, not JSON"])
+async def test_a_goal_waits_at_the_limit_and_continues_once_there_is_room(
+    api: Api, limit_queued_turns, message: str | None
+):
+    job = await api.create(prompt="ship the export", goal={"objective": "the export works"})
+    thread_id = job["thread_id"]
+    running = await api.start(job)
+    if message is not None:
+        await api.send(thread_id, message)
+    other = await api.create(prompt="takes the place")
+    limit_queued_turns(1)
+
+    await api.finish(running)
+    for _ in range(integer_setting("goals.max_wakeup_attempts") + 2):
+        await _wakeups_are_due(api)
+        # The deployment's pass leaves the goal alone; its own chat's pass, which
+        # a finished turn runs, takes the wakeup and puts it back.
+        assert await run_goal_wakeups(store=api.store, owners=api.owners) == 0
+        own_pass = run_goal_wakeups(store=api.store, owners=api.owners, thread_id=thread_id)
+        assert await own_pass == 1
+
+    assert len(await api.turns(thread_id)) == 1
+    goal = await api.store.goals.get_goal(thread_id=thread_id)
+    assert goal is not None and goal["state"] == "active"
+    wakeup = await api.pool.fetchrow(
+        "SELECT attempts, not_before > NOW() AS later FROM agent_goal_wakeups "
+        "WHERE thread_id = $1 AND state = 'pending'",
+        thread_id,
+    )
+    assert dict(wakeup) == {"attempts": 0, "later": True}
+
+    await api.start(other)
+    await _wakeups_are_due(api)
+    await run_goal_wakeups(store=api.store, owners=api.owners)
+    turns = await api.turns(thread_id)
+    # The owner's waiting message goes before the round.
+    assert [turn["turn_source"] for turn in turns] == [
+        "human",
+        "goal" if message is None else "human",
+    ]
+
+
+async def test_a_fork_at_the_limit_is_not_refused_and_queues_nothing(api: Api, limit_queued_turns):
+    job = await api.create()
+    await api.run(job)
+    await api.create(prompt="takes the place")
+    limit_queued_turns(1)
+
+    child = await api.fork(job)
+
+    assert [turn["state"] for turn in await api.turns(child["thread_id"])] == ["succeeded"]

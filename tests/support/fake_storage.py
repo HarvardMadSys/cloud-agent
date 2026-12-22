@@ -112,7 +112,11 @@ class FakeGoalWakeups:
         return row["id"]
 
     async def claim_wakeups(
-        self, *, limit: int = 1, thread_id: str | None = None
+        self,
+        *,
+        limit: int = 1,
+        thread_id: str | None = None,
+        max_queued_turns_per_user: int = 0,
     ) -> list[dict[str, Any]]:
         """Nothing is consumed here; the decision's own tests own that path."""
         return []
@@ -567,6 +571,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
     # -- owner surface --
     async def create_job(self, **kwargs: Any) -> dict[str, Any]:
         kwargs.pop("attachments", None)
+        kwargs.pop("max_queued_turns_per_user", None)
         # Admission writes every turn with its connection; a fixture written
         # straight to the store is the same kind of turn.
         kwargs.setdefault("model_connection_id", CONNECTION_ID)
@@ -903,6 +908,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         skills: list[dict[str, Any]] | None = None,
         attachments: list[dict[str, Any]] | None = None,
         model_connection_id: str | None = None,
+        max_queued_turns_per_user: int = 0,
     ) -> dict[str, Any]:
         turns = self._thread_turns(thread_id)
         if not turns or turns[-1]["user_id"] != user_id:
@@ -988,7 +994,9 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "messages": [dict(row) for row in self._waiting(thread_id)],
         }
 
-    async def settle_queue(self, *, thread_id: str, prepared: Any = None) -> SettleOutcome:
+    async def settle_queue(
+        self, *, thread_id: str, prepared: Any = None, max_queued_turns_per_user: int = 0
+    ) -> SettleOutcome:
         """Mirrors the store's settlement, sending through ``insert_follow_up``."""
         turns = self._thread_turns(thread_id)
         if not turns or self._thread_live(thread_id):

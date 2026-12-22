@@ -78,10 +78,12 @@ class SettleOutcome:
     when it would have, but the message has not been checked for that turn yet:
     the caller prepares it and settles again. All four are ``None`` when there
     was nothing to do — a turn still running, a paused or empty queue, or a
-    first message that is held.
+    first message that is held. ``over_limit`` says the first message could go
+    but its owner has as many queued turns as allowed, so it still waits.
     """
 
     job: dict[str, Any] | None = None
     message_id: str | None = None
     head: dict[str, Any] | None = None
     parent_job_id: str | None = None
+    over_limit: bool = False

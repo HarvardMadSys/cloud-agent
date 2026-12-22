@@ -28,6 +28,7 @@ from cloud_agent.domain.execution_profiles import (
     default_execution_profile,
 )
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
+from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING
 from cloud_agent.domain.requests import request_fingerprint
 from cloud_agent.domain.ssh_servers import SshServerUnavailable
 from cloud_agent.logging_utils import get_logger
@@ -38,6 +39,7 @@ from cloud_agent.schemas import (
     BASE_REF_METADATA_KEY,
     RESET_REASONING_EFFORT,
 )
+from cloud_agent.settings import integer_setting
 from cloud_agent.skills.models import SkillError
 from cloud_agent.skills.selection import resolve_skills
 from cloud_agent.source_control.entitlement import RepoNotAllowed, require_entitled_repo
@@ -561,6 +563,7 @@ async def create_job_as(
             # unique index cannot disagree about what was sent.
             client_request_fingerprint=fingerprint,
             ssh_server_ids=body.ssh_server_ids,
+            max_queued_turns_per_user=integer_setting(MAX_QUEUED_TURNS_SETTING),
         )
     except SshServerUnavailable as exc:
         raise Refused(
