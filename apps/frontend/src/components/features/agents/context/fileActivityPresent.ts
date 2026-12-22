@@ -50,16 +50,16 @@ export const STATUS_LABEL: Record<FileOperationStatus, TranslationKey> = {
 
 /**
  * The colour of an operation's status word. A failed, running or unanswered
- * call is marked amber; an edit with nothing to change or a call stopped on
- * purpose did not fail, so it keeps the row's grey.
+ * call is marked in the warning colour, an amber; an edit with nothing to
+ * change or a call stopped on purpose did not fail, so it keeps the row's grey.
  */
 export const STATUS_TONE: Record<FileOperationStatus, string> = {
   succeeded: '',
-  failed: 'text-amber-600 dark:text-amber-400',
+  failed: 'text-status-warning',
   skipped: '',
   cancelled: '',
-  pending: 'text-amber-600 dark:text-amber-400',
-  not_recorded: 'text-amber-600 dark:text-amber-400',
+  pending: 'text-status-warning',
+  not_recorded: 'text-status-warning',
 };
 
 export const BASIS_LABEL: Record<FilePathBasis, TranslationKey> = {

@@ -240,7 +240,7 @@ function CommandDetails({
               </button>
             ) : null}
             {failed ? (
-              <p role="alert" className="mt-1 text-[12px] text-rose-600 dark:text-rose-400">
+              <p role="alert" className="mt-1 text-[12px] text-status-error">
                 {t('executions.details.loadFailed')}
               </p>
             ) : null}

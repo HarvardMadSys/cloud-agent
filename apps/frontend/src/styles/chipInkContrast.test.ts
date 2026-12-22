@@ -104,3 +104,48 @@ describe('inks on a tint', () => {
     expect(at('bg-gray-50/60 text-gray-500')).toEqual([]);
   });
 });
+
+/**
+ * A status word or mark in the Context view: a warning's amber, yellow or
+ * orange, a failure's rose, or a status token, read on the fills its
+ * expression sets or, with none, on every surface. Red and green are read
+ * across the app by their own tests. What fell short before, in light mode:
+ * the file activity's amber-600 status words, its "!" on a file with
+ * unsettled operations and its capped-scan note (2.8:1 to 3.2:1), and the
+ * command list's rose-600 failed figure, failed mark and load error (4.43:1
+ * on the muted tile, 4.13:1 on a hovered row). They now take the warning and
+ * error tokens. The rest of the app's amber and rose text is not read here
+ * yet: many class expressions elsewhere, the admin pages' among them, still
+ * fall short, and are left to a change of their own.
+ */
+const STATUS_INK = /^text-((?:(?:amber|yellow|orange|rose)-\d+|status-[a-z]+)(?:\/.+)?)$/;
+/** The Context view's sections, where status words are read. */
+const CONTEXT = 'components/features/agents/context/';
+
+describe('status words in the Context view', () => {
+  it('reads every status ink at AA on the grounds it is set on, in both themes', () => {
+    const context = inkExpressions(STATUS_INK).filter(({ where }) => where.startsWith(CONTEXT));
+    // The file activity's and the commands' status words, and the dashboard's.
+    expect(context.length).toBeGreaterThan(8);
+    expect(
+      context.flatMap(({ where, classes }) =>
+        inksUnderAA(classes, STATUS_INK).map((failure) => `${where} ${failure}`),
+      ),
+    ).toEqual([]);
+  });
+
+  it('finds the status words that fell short before', () => {
+    const at = (classes: string) => inksUnderAA(classes.split(' '), STATUS_INK);
+    expect(at('text-amber-600 dark:text-amber-400')).toEqual([
+      'light: text-amber-600 on surface, 3.19:1',
+      'light: text-amber-600 on surface-raised, 3.19:1',
+      'light: text-amber-600 on surface-muted, 3.00:1',
+      'light: text-amber-600 on surface-hover, 2.80:1',
+    ]);
+    expect(at('bg-surface-muted text-rose-600 dark:text-rose-400')).toEqual([
+      'light: text-rose-600 on bg-surface-muted, 4.43:1',
+    ]);
+    expect(at('text-status-warning')).toEqual([]);
+    expect(at('bg-surface-muted text-status-error')).toEqual([]);
+  });
+});

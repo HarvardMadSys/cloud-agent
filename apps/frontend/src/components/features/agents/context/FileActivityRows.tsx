@@ -138,7 +138,7 @@ function RowSummary({
     <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
       {rowHasUnsettled(row) ? (
         <span
-          className="text-amber-600 dark:text-amber-400"
+          className="text-status-warning"
           title={
             row.failed > 0
               ? t('files.row.failed', { count: row.failed })

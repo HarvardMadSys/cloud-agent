@@ -84,7 +84,7 @@ function Fact({
 }) {
   const colour =
     tone === 'danger'
-      ? 'text-rose-600 dark:text-rose-400'
+      ? 'text-status-error'
       : tone === 'time'
         ? 'text-sky-700 dark:text-sky-300'
         : tone === 'background'

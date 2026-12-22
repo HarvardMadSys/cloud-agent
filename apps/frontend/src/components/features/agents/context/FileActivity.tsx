@@ -542,9 +542,7 @@ function Coverage({ view }: { view: FileActivityApi }) {
   return (
     <p className="flex flex-wrap items-center gap-x-2 border-t border-border px-3 py-1 text-[12px] text-muted">
       {coverage.events_capped ? (
-        <span className="text-amber-600 dark:text-amber-400">
-          {t('files.coverage.cappedShort')}
-        </span>
+        <span className="text-status-warning">{t('files.coverage.cappedShort')}</span>
       ) : null}
       <span title={`${detail} ${t('files.coverage.notGit')}`}>
         {t('files.coverage.short', { events: compactCount(coverage.events_scanned) })}
