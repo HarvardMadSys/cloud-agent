@@ -2,13 +2,13 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 import { inTimeZone } from '@/test/timeZone';
 import { APIError } from '@/lib/utils/errors';
 
-import { accessDenied, AdminRequired, ago, number, RetryAlert } from './shared';
+import { accessDenied, AdminRequired, ago, number, RetryAlert, timeTitle } from './shared';
 
 afterEach(cleanup);
 
@@ -32,6 +32,39 @@ describe('list row helpers', () => {
     expect((1_234_567).toLocaleString()).toBe('1.234.567');
     expect(number(1_234_567)).toBe('1,234,567');
     expect(number(-1_234.5)).toBe('-1,234.5');
+  });
+});
+
+describe('a time per row', () => {
+  inTimeZone('America/New_York');
+  const instant = '2026-09-28T12:00:00Z';
+  const inNewYork = 'Sep 28, 2026, 8:00:00 AM EDT\nSep 28, 2026, 12:00:00 PM UTC';
+
+  it('formats a list with one formatter per zone, not one per row', () => {
+    const Native = Intl.DateTimeFormat;
+    function make(locale?: Intl.LocalesArgument, options?: Intl.DateTimeFormatOptions) {
+      return new Native(locale, options);
+    }
+    const makes = [
+      vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(make as typeof Intl.DateTimeFormat),
+      // These make one on every call.
+      vi.spyOn(Date.prototype, 'toLocaleString'),
+      vi.spyOn(Date.prototype, 'toLocaleDateString'),
+    ];
+    onTestFinished(() => makes.forEach((spy) => spy.mockRestore()));
+    const titles = Array.from({ length: 50 }, () => timeTitle(instant));
+    expect(new Set(titles)).toEqual(new Set([inNewYork]));
+    expect(makes.reduce((sum, spy) => sum + spy.mock.calls.length, 0)).toBe(2);
+  });
+
+  it("follows the viewer's time zone when it changes", async () => {
+    expect(timeTitle(instant)).toBe(inNewYork);
+    await Promise.resolve();
+    process.env.TZ = 'Asia/Shanghai';
+    onTestFinished(() => {
+      process.env.TZ = 'America/New_York';
+    });
+    expect(timeTitle(instant)).toMatch(/^Sep 28, 2026, 8:00:00 PM GMT\+8\n/);
   });
 });
 

@@ -26,6 +26,10 @@ interface CursorPagesOptions<Page extends CursorPage> {
   merge: (previous: Page, next: Page) => Page;
   /** Called when a read is refused for lack of admin access. Memoize it, as `first`. */
   onDenied: () => void;
+  /**
+   * Told with the change itself, so a parent that keeps it renders once with the rows, not again
+   * after them. Memoize it, as `first`.
+   */
   onLoading?: (loading: boolean) => void;
 }
 
@@ -48,7 +52,9 @@ export function useCursorPages<Page extends CursorPage>({
   const [revision, setRevision] = useState(0);
   const moreRequest = useRef<AbortController | null>(null);
 
-  useEffect(() => onLoading?.(loading), [loading, onLoading]);
+  useEffect(() => {
+    if (unreadable) onLoading?.(false);
+  }, [unreadable, onLoading]);
 
   useEffect(() => {
     if (unreadable) return;
@@ -57,6 +63,7 @@ export function useCursorPages<Page extends CursorPage>({
     setMoreLoading(false);
     setPage(null);
     setLoading(true);
+    onLoading?.(true);
     setError(null);
     first(controller.signal)
       .then((firstPage) => {
@@ -69,13 +76,15 @@ export function useCursorPages<Page extends CursorPage>({
         }
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (controller.signal.aborted) return;
+        setLoading(false);
+        onLoading?.(false);
       });
     return () => {
       controller.abort();
       moreRequest.current?.abort();
     };
-  }, [first, unreadable, revision, onDenied]);
+  }, [first, unreadable, revision, onDenied, onLoading]);
 
   async function loadMore() {
     if (page?.next_cursor == null || moreLoading) return;

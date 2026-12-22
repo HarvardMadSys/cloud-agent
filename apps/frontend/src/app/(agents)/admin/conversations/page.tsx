@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
@@ -21,6 +21,7 @@ import {
 import { ActivityFilters } from './ActivityFilters';
 import { queryFromSelection, selectionFromQuery, type ActivitySelection } from './filters';
 
+import { useAccounts } from '../accountNames';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
 import {
@@ -34,6 +35,7 @@ import {
   TABLE_SCROLL,
   VIEW_TABS,
 } from '../console';
+import { RowRoom, useRowSteps } from '../rowSteps';
 import { TurnResults } from '../runs/AllRuns';
 import { RunStatus } from '../runs/RunStatus';
 import { UserCell } from '../runs/UserCell';
@@ -343,7 +345,9 @@ function ConversationsTable({
   filters: AdminRunFilters;
   onUser: (userId: string) => void;
 }) {
-  const now = Date.now();
+  const drawn = useRowSteps(page.conversations.length);
+  // Every row's user in one lookup, with the rows still to be drawn.
+  useAccounts(page.conversations.map((conversation) => conversation.user_id));
   return (
     <div
       role="region"
@@ -378,57 +382,87 @@ function ConversationsTable({
           </tr>
         </thead>
         <tbody>
-          {page.conversations.map((conversation) => (
-            <tr key={conversation.thread_id} className={DATA_ROW}>
-              <th scope="row" className={`${DATA_TD} font-normal`}>
-                <Link
-                  href={conversationHref(conversation.thread_id, {
-                    ...filters,
-                    since: page.since,
-                    until: page.until,
-                  })}
-                  className="ui-focus-ring block truncate rounded-sm font-medium text-foreground hover:underline"
-                  title={conversation.thread_id}
-                >
-                  {conversation.title ?? conversation.thread_id}
-                </Link>
-                {/* The repository is the session's second line, with what became of it. */}
-                <span className="flex min-w-0 gap-2 text-xs text-secondary">
-                  <span className="min-w-0 truncate" title={conversation.repo ?? 'Scratch'}>
-                    {repoName(conversation.repo)}
-                  </span>
-                  {(conversation.deleted_at || conversation.archived_at) && (
-                    <span className="shrink-0">
-                      {conversation.deleted_at ? 'Deleted by user' : 'Archived'}
-                    </span>
-                  )}
-                </span>
-                <LatestAgent conversation={conversation} className={NARROW_LINE} />
-              </th>
-              <td className={DATA_TD}>
-                <UserCell
-                  userId={conversation.user_id}
-                  filtered={filters.user_id}
-                  onUser={onUser}
-                />
-              </td>
-              <td className={`${DATA_TD} overflow-hidden whitespace-nowrap`}>
-                <RunStatus state={conversation.state} />
-              </td>
-              <td className={`${DATA_TD} ${WIDE_CELL}`}>
-                <LatestAgent conversation={conversation} />
-              </td>
-              <td className={`${DATA_TD} ${NUMERIC}`}>{conversation.turn_count}</td>
-              <td
-                className={`${DATA_TD} ${NUMERIC} whitespace-nowrap text-muted`}
-                title={timeTitle(conversation.last_activity_at)}
-              >
-                {ago(conversation.last_activity_at, now)}
-              </td>
-            </tr>
+          {page.conversations.map((conversation, index) => (
+            <SessionRow
+              key={conversation.thread_id}
+              drawn={index < drawn}
+              conversation={conversation}
+              filters={filters}
+              since={page.since}
+              until={page.until}
+              onUser={onUser}
+            />
           ))}
         </tbody>
       </table>
     </div>
   );
 }
+
+function SessionRowView({
+  drawn,
+  conversation,
+  filters,
+  since,
+  until,
+  onUser,
+}: {
+  drawn: boolean;
+  conversation: AdminConversationMatch;
+  filters: AdminRunFilters;
+  since: string;
+  until: string;
+  onUser: (userId: string) => void;
+}) {
+  if (!drawn) {
+    return (
+      <tr className={DATA_ROW}>
+        <RowRoom third={NARROW_LINE} />
+      </tr>
+    );
+  }
+  return (
+    <tr className={DATA_ROW}>
+      <th scope="row" className={`${DATA_TD} font-normal`}>
+        <Link
+          href={conversationHref(conversation.thread_id, { ...filters, since, until })}
+          className="ui-focus-ring block truncate rounded-sm font-medium text-foreground hover:underline"
+          title={conversation.thread_id}
+        >
+          {conversation.title ?? conversation.thread_id}
+        </Link>
+        {/* The repository is the session's second line, with what became of it. */}
+        <span className="flex min-w-0 gap-2 text-xs text-secondary">
+          <span className="min-w-0 truncate" title={conversation.repo ?? 'Scratch'}>
+            {repoName(conversation.repo)}
+          </span>
+          {(conversation.deleted_at || conversation.archived_at) && (
+            <span className="shrink-0">
+              {conversation.deleted_at ? 'Deleted by user' : 'Archived'}
+            </span>
+          )}
+        </span>
+        <LatestAgent conversation={conversation} className={NARROW_LINE} />
+      </th>
+      <td className={DATA_TD}>
+        <UserCell userId={conversation.user_id} filtered={filters.user_id} onUser={onUser} />
+      </td>
+      <td className={`${DATA_TD} overflow-hidden whitespace-nowrap`}>
+        <RunStatus state={conversation.state} />
+      </td>
+      <td className={`${DATA_TD} ${WIDE_CELL}`}>
+        <LatestAgent conversation={conversation} />
+      </td>
+      <td className={`${DATA_TD} ${NUMERIC}`}>{conversation.turn_count}</td>
+      <td
+        className={`${DATA_TD} ${NUMERIC} whitespace-nowrap text-muted`}
+        title={timeTitle(conversation.last_activity_at)}
+      >
+        {ago(conversation.last_activity_at)}
+      </td>
+    </tr>
+  );
+}
+
+/** Memoized for `useRowSteps`: a step draws only the rows it adds. */
+const SessionRow = memo(SessionRowView);

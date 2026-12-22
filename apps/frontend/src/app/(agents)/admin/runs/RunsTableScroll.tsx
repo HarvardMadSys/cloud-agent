@@ -1,6 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 
 import styles from './RunsTableScroll.module.css';
 
@@ -21,7 +29,8 @@ export function RunsTableScroll({ children }: { children: ReactNode }) {
     );
   }, []);
 
-  useEffect(() => {
+  // Before the first paint, so the scrollbar does not push down a table already on screen.
+  useLayoutEffect(() => {
     const element = viewport.current;
     if (!element) return;
     measure();

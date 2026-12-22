@@ -16,6 +16,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { holdFrames } from '@/test/heldFrames';
 import type { AgentAccessApi } from '@/lib/api/session';
 import type { AdminRun, AdminRunsPage, RunResourceSummaryApi } from '@/lib/api/adminRuns';
 import { APIError } from '@/lib/utils/errors';
@@ -142,6 +143,22 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('turn level', () => {
+  it('draws a long page a screenful first, in a table of full length', async () => {
+    const runs = Array.from({ length: 50 }, (_, index) =>
+      run({ id: `job-${index}`, turn_no: index }),
+    );
+    vi.mocked(getAdminRuns).mockResolvedValue(page(runs));
+    const nextFrame = holdFrames();
+    render(<SessionsPage />);
+    await screen.findByTitle('job-0');
+    const drawn = () => screen.queryAllByRole('link', { name: /^Turn \d+$/ }).length;
+    expect(drawn()).toBe(20);
+    const inTable = screen.getAllByRole('row');
+    expect(inTable).toHaveLength(51);
+    while (drawn() < 50) await nextFrame();
+    expect(screen.getAllByRole('row')).toEqual(inTable);
+  });
+
   it('displays physical hosts and counts machines instead of runner deployments', async () => {
     vi.mocked(getAdminRuns).mockResolvedValue(
       page([run({ hosts: ['gpu-box', 'gpu-box-kata'], physical_hosts: ['gpu-box'] })]),

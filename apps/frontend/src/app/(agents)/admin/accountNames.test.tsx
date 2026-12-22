@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AccountEntry, AccountIdentity } from '@/lib/api/accounts';
 import { lookupAccounts } from '@/lib/api/accountLookup';
+import { deferred } from '@/test/deferred';
 import { CLOSE_DELAY_MS, OPEN_DELAY_MS } from './AccountAnchor';
 import { AccountName, accountIdOf, rememberAccounts, sameNameKey } from './accountNames';
 
@@ -85,6 +86,22 @@ describe('AccountName (#1719)', () => {
     render(<AccountName id="01BOB" />);
     expect(await screen.findByRole('link', { name: 'bob@example.edu' })).toBeInTheDocument();
     expect(vi.mocked(lookupAccounts).mock.lastCall?.[0]).toEqual(['01BOB']);
+  });
+
+  it('does not ask again for an id whose lookup has not answered', async () => {
+    vi.mocked(lookupAccounts).mockClear();
+    const answer = deferred<Awaited<ReturnType<typeof lookupAccounts>>>();
+    vi.mocked(lookupAccounts).mockReturnValueOnce(answer.promise);
+    render(<AccountName id="01CAROL" />);
+    await waitFor(() => expect(lookupAccounts).toHaveBeenCalledTimes(1));
+    // A row drawn meanwhile.
+    render(<AccountName id="01CAROL" />);
+    await act(async () => {});
+    expect(lookupAccounts).toHaveBeenCalledTimes(1);
+    await act(async () =>
+      answer.resolve({ accounts: [account('01CAROL', { email: 'carol@example.edu' })] }),
+    );
+    expect(screen.getAllByRole('link', { name: 'carol@example.edu' })).toHaveLength(2);
   });
 
   it('reads an admin actor as its account', () => {

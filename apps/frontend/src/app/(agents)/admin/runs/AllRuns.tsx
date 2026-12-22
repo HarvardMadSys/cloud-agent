@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback } from 'react';
+import { memo, useCallback } from 'react';
 
 import { getAdminRuns, type AdminRunFilters, type AdminRunsPage } from '@/lib/api/adminRuns';
 
@@ -13,8 +13,10 @@ import {
   type ResourceCompleteness,
   type TurnResourceCells,
 } from './presentTurnResources';
+import { useAccounts } from '../accountNames';
 import { serverTitle } from '../serverName';
 import { DATA_TABLE, DATA_TD, DATA_TH, NUMERIC, Status, type StatusTone } from '../console';
+import { RowRoom, useRowSteps } from '../rowSteps';
 import { ago, BUTTON, ErrorNotice, number, timeTitle } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 
@@ -144,7 +146,9 @@ function RunsTable({
   user: string | undefined;
   onUser: (userId: string) => void;
 }) {
-  const now = Date.now();
+  const drawn = useRowSteps(runs.length);
+  // Every row's user in one lookup, with the rows still to be drawn.
+  useAccounts(runs.map((run) => run.user_id));
   return (
     <RunsTableScroll>
       <table className={`${DATA_TABLE} table-fixed`} style={{ minWidth: TABLE_WIDTH }}>
@@ -169,83 +173,104 @@ function RunsTable({
           </tr>
         </thead>
         <tbody>
-          {runs.map((run) => {
-            // Derived from this row's own summary, never from a previous
-            // row's: a cell cannot survive a filter or page change.
-            const cells = runResourceCells(run.resource_summary);
-            return (
-              <tr key={run.id} className={`group ${ROW_HOVER}`}>
-                <th scope="row" className={`${DATA_TD} font-normal ${STICKY_CELL}`}>
-                  <Link
-                    href={`/admin/runs/${encodeURIComponent(run.id)}`}
-                    title={run.id}
-                    className="ui-focus-ring rounded-sm font-medium text-foreground hover:underline"
-                  >
-                    Turn {run.turn_no}
-                  </Link>
-                  {/* The session's title and repository are the turn's second line. */}
-                  <span className="flex min-w-0 items-baseline gap-2 text-xs text-secondary">
-                    {run.title ? (
-                      <span className="min-w-0 truncate" title={run.title}>
-                        {run.title}
-                      </span>
-                    ) : (
-                      <span className="min-w-0 truncate" title={UNTITLED}>
-                        Untitled
-                      </span>
-                    )}
-                    {/* The repository gives way first, so a narrow table keeps titles. */}
-                    <span className="min-w-0 shrink-[4] truncate" title={run.repo ?? 'Scratch'}>
-                      {repoName(run.repo)}
-                    </span>
-                  </span>
-                </th>
-                <td className={DATA_TD}>
-                  <UserCell userId={run.user_id} filtered={user} onUser={onUser} />
-                </td>
-                <td className={`${DATA_TD} overflow-hidden whitespace-nowrap`}>
-                  <RunStatus state={run.state} />
-                </td>
-                <td className={DATA_TD}>
-                  <span
-                    className="block truncate text-secondary"
-                    title={`${run.runtime} · ${run.model}`}
-                  >
-                    {run.runtime} · {run.model}
-                  </span>
-                </td>
-                <td className={DATA_TD}>
-                  <RunHosts names={run.physical_hosts} hosts={run.hosts} />
-                </td>
-                <td className={`${DATA_TD} ${NUMERIC}`}>
-                  <span className="block truncate" title={number(run.tool_calls)}>
-                    {number(run.tool_calls)}
-                  </span>
-                </td>
-                {[cells.cpu, cells.memory].map((cell, index) => (
-                  <td key={COLUMNS[index + 6].label} className={`${DATA_TD} ${NUMERIC}`}>
-                    <span className="block truncate" title={cell.title ?? cell.text}>
-                      {cell.text}
-                    </span>
-                  </td>
-                ))}
-                <td className={`${DATA_TD} overflow-hidden whitespace-nowrap`}>
-                  <RunResourceState cells={cells} />
-                </td>
-                <td
-                  className={`${DATA_TD} ${NUMERIC} whitespace-nowrap text-muted`}
-                  title={timeTitle(run.created_at)}
-                >
-                  {ago(run.created_at, now)}
-                </td>
-              </tr>
-            );
-          })}
+          {runs.map((run, index) => (
+            <TurnRow key={run.id} drawn={index < drawn} run={run} user={user} onUser={onUser} />
+          ))}
         </tbody>
       </table>
     </RunsTableScroll>
   );
 }
+
+function TurnRowView({
+  drawn,
+  run,
+  user,
+  onUser,
+}: {
+  drawn: boolean;
+  run: AdminRunsPage['runs'][number];
+  user: string | undefined;
+  onUser: (userId: string) => void;
+}) {
+  if (!drawn) {
+    return (
+      <tr className={`group ${ROW_HOVER}`}>
+        <RowRoom />
+      </tr>
+    );
+  }
+  // Derived from this row's own summary, never from a previous row's: a cell cannot survive a
+  // filter or page change.
+  const cells = runResourceCells(run.resource_summary);
+  return (
+    <tr className={`group ${ROW_HOVER}`}>
+      <th scope="row" className={`${DATA_TD} font-normal ${STICKY_CELL}`}>
+        <Link
+          href={`/admin/runs/${encodeURIComponent(run.id)}`}
+          title={run.id}
+          className="ui-focus-ring rounded-sm font-medium text-foreground hover:underline"
+        >
+          Turn {run.turn_no}
+        </Link>
+        {/* The session's title and repository are the turn's second line. */}
+        <span className="flex min-w-0 items-baseline gap-2 text-xs text-secondary">
+          {run.title ? (
+            <span className="min-w-0 truncate" title={run.title}>
+              {run.title}
+            </span>
+          ) : (
+            <span className="min-w-0 truncate" title={UNTITLED}>
+              Untitled
+            </span>
+          )}
+          {/* The repository gives way first, so a narrow table keeps titles. */}
+          <span className="min-w-0 shrink-[4] truncate" title={run.repo ?? 'Scratch'}>
+            {repoName(run.repo)}
+          </span>
+        </span>
+      </th>
+      <td className={DATA_TD}>
+        <UserCell userId={run.user_id} filtered={user} onUser={onUser} />
+      </td>
+      <td className={`${DATA_TD} overflow-hidden whitespace-nowrap`}>
+        <RunStatus state={run.state} />
+      </td>
+      <td className={DATA_TD}>
+        <span className="block truncate text-secondary" title={`${run.runtime} · ${run.model}`}>
+          {run.runtime} · {run.model}
+        </span>
+      </td>
+      <td className={DATA_TD}>
+        <RunHosts names={run.physical_hosts} hosts={run.hosts} />
+      </td>
+      <td className={`${DATA_TD} ${NUMERIC}`}>
+        <span className="block truncate" title={number(run.tool_calls)}>
+          {number(run.tool_calls)}
+        </span>
+      </td>
+      {[cells.cpu, cells.memory].map((cell, index) => (
+        <td key={COLUMNS[index + 6].label} className={`${DATA_TD} ${NUMERIC}`}>
+          <span className="block truncate" title={cell.title ?? cell.text}>
+            {cell.text}
+          </span>
+        </td>
+      ))}
+      <td className={`${DATA_TD} overflow-hidden whitespace-nowrap`}>
+        <RunResourceState cells={cells} />
+      </td>
+      <td
+        className={`${DATA_TD} ${NUMERIC} whitespace-nowrap text-muted`}
+        title={timeTitle(run.created_at)}
+      >
+        {ago(run.created_at)}
+      </td>
+    </tr>
+  );
+}
+
+/** Memoized for `useRowSteps`: a step draws only the rows it adds. */
+const TurnRow = memo(TurnRowView);
 
 //: One dot per resource completeness, before the word, like the status
 //: column. "Not collected" keeps its word rather than a dash: a dash reads as

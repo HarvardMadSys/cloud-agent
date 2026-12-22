@@ -19,6 +19,8 @@ const BATCH = 200;
 /** `null`: no account has the id. A failed lookup records nothing. */
 const known = new Map<string, AccountEntry | null>();
 const queued = new Set<string>();
+/** Asked for, and not answered yet. */
+const asking = new Set<string>();
 const listeners = new Set<() => void>();
 let version = 0;
 let flushing = false;
@@ -37,6 +39,7 @@ async function flush() {
   flushing = false;
   const ids = [...queued];
   queued.clear();
+  for (const id of ids) asking.add(id);
   let learned = false;
   for (let start = 0; start < ids.length; start += BATCH) {
     const chunk = ids.slice(start, start + BATCH);
@@ -47,6 +50,8 @@ async function flush() {
       learned = true;
     } catch {
       // The ids stay as they were, and the next page that shows them asks again.
+    } finally {
+      for (const id of chunk) asking.delete(id);
     }
   }
   if (learned) changed();
@@ -55,7 +60,7 @@ async function flush() {
 function request(ids: Iterable<string>) {
   let added = false;
   for (const id of ids) {
-    if (!id || known.has(id) || queued.has(id)) continue;
+    if (!id || known.has(id) || queued.has(id) || asking.has(id)) continue;
     queued.add(id);
     added = true;
   }
@@ -74,6 +79,7 @@ function subscribe(listener: () => void) {
 export function resetAccountNames() {
   known.clear();
   queued.clear();
+  asking.clear();
   flushing = false;
   changed();
 }
