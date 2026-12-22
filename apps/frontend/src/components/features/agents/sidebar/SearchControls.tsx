@@ -1,8 +1,42 @@
-import type { KeyboardEventHandler, ReactNode, Ref } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  type KeyboardEventHandler,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+} from 'react';
 import { useT } from '@/components/providers';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { CONVERSATION_SEARCH_MAX_CHARS } from '@/lib/api/agents/threads';
+import { arriveInPlace, leaveInPlace, placeIn } from '@/lib/inPlace';
+import { UI_SHIFT_SM_PX } from '@/lib/motion';
 import { projectTitle } from './conversations';
+
+/**
+ * The panel settles into the room the list makes for it, and leaves it fading
+ * as the list closes up (`useFlipRows` moves the list). Its field has focus
+ * from the first frame. Closed half way it turns back from where it is, and
+ * so does one opened again while it leaves.
+ */
+function useSearchPanel(panel: RefObject<HTMLDivElement>) {
+  useLayoutEffect(() => {
+    const element = panel.current;
+    const list = element?.offsetParent;
+    element?.querySelector('input')?.focus();
+    if (!element || !(list instanceof HTMLElement)) return;
+    arriveInPlace(element, list, 'search', -2 * UI_SHIFT_SM_PX);
+    return () => {
+      const place = placeIn(list, element);
+      queueMicrotask(() => {
+        // Gone with the list, or not gone at all: a development build runs
+        // every cleanup once on mount.
+        if (!place || element.isConnected || !list.isConnected) return;
+        leaveInPlace(element, list, 'search', { place, shift: -UI_SHIFT_SM_PX });
+      });
+    };
+  }, [panel]);
+}
 
 export function SearchControls({
   inputRef,
@@ -30,6 +64,8 @@ export function SearchControls({
   viewMenu: ReactNode;
 }) {
   const t = useT();
+  const panel = useRef<HTMLDivElement>(null);
+  useSearchPanel(panel);
   const currentOnly = scope === 'current';
   const chipClass = (selected: boolean) =>
     `ui-focus-ring ui-press inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-xs disabled:cursor-default ${
@@ -39,6 +75,7 @@ export function SearchControls({
     }`;
   return (
     <div
+      ref={panel}
       className="mb-3 space-y-1.5 px-1"
       onKeyDown={(event) => {
         if (event.key === 'Escape') {

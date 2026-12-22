@@ -1,39 +1,25 @@
 """Signing in, and linking an account, with the configured identity provider.
 
-:func:`begin` issues a single-use state with a PKCE verifier only this service
-holds (encrypted in ``agent_oauth_states``, ten minutes) and answers the
-provider's authorization page, with the callback, the state and the S256
-challenge. A sign-in's state is bound to the browser that asked, through a
-random value in an ``HttpOnly`` cookie (:func:`browser_binding`), so a code
-cannot be finished in another browser and nobody can sign a victim's browser
-in to an account of their own. A link's state is bound to the account that
-asked, once its owner confirmed it. :func:`consume` spends the state for that
-browser or that account, and :func:`identify` exchanges the code and the
-verifier for the provider's identity token, checks it with the keys the
-provider publishes and keeps the subject alone: the token is never stored or
-logged.
+:func:`begin` issues a single-use state with a PKCE verifier only this service holds.
+A sign-in's state is bound to the browser that asked, through an ``HttpOnly`` cookie,
+so nobody can sign a victim's browser in to an account of their own; a link's is bound
+to the account that asked. :func:`identify` exchanges the code for the provider's
+identity token, checks it with the keys the provider publishes and keeps the subject
+alone: the token is never stored or logged.
 
-:func:`sign_in_linked`, :func:`create_linked_account` and :func:`link` then
-use that subject. A link is made only by signing in with the provider account
-it names, never by matching an email or any other attribute
-(``docs/agents/specs/2026-12-06-provider-sign-in.md``).
-
-The exchange and the key fetch are the only calls to the provider, made from
-the control plane to the address the egress policy checked, without
-redirects, and bounded in time and size. Nothing here runs during a turn.
+A link is made only by signing in with the provider account it names, never by matching
+an email or any other attribute.
 """
 
 from __future__ import annotations
 
 import asyncio
 import hashlib
-import json
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlencode
 
-import httpx
 import jwt
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 
@@ -45,8 +31,7 @@ from cloud_agent.accounts.config import (
     session_cookie_is_secure,
 )
 from cloud_agent.application.accounts import SignedIn, refuse_unusable_account
-from cloud_agent.application.model_connection_check import CheckStop, guard_base_url
-from cloud_agent.application.model_sign_in import pkce_pair
+from cloud_agent.application.model_sign_in import NoAnswer, bounded_request, pkce_pair
 from cloud_agent.domain.accounts import IdentifierTaken
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.sign_in_provider import (
@@ -58,8 +43,6 @@ from cloud_agent.domain.sign_in_provider import (
     configured_provider,
 )
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
-from cloud_agent.mcp.transports import pinned_transport
 from cloud_agent.settings import boolean_setting, text_setting
 from cloud_agent.source_control.source_control import (
     OAuthStateError,
@@ -71,6 +54,8 @@ from cloud_agent.source_control.source_control import (
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable
+
+    import httpx
 
     from cloud_agent.application.accounts import LocalAccountFlows
     from cloud_agent.domain.accounts import AccountRecord
@@ -84,12 +69,11 @@ Flow = Literal["sign_in", "link"]
 STATE_PROVIDERS: dict[Flow, str] = {"sign_in": "provider-sign-in", "link": "provider-link"}
 #: The audit actor of an approval that ``approve_new_accounts`` gives.
 PROVIDER_ACTOR = "sign-in-provider"
-#: How many links one account may start in an hour. Each that comes back makes
-#: this service exchange a code, so one account cannot spend the provider's
-#: patience with this address for everyone.
+#: How many links one account may start in an hour, so that it cannot spend the
+#: provider's patience with this address for everyone.
 LINKS_PER_HOUR = 5
-#: Seconds the provider's keys are kept, and the least between two fetches
-#: for a kid the kept keys lack.
+#: How long the provider's keys are kept, and the least between two fetches for an
+#: unknown kid.
 KEYS_TTL_S = 300.0
 KEYS_REFETCH_S = 30.0
 #: Seconds of clock difference allowed with the provider on ``iat`` and ``exp``.
@@ -97,17 +81,11 @@ LEEWAY_S = 60
 
 _VERIFIER_DOMAIN = b"cloud-agent/provider-sign-in-verifier/v1"
 _BROWSER_PREFIX = "browser:"
-_TIMEOUT = httpx.Timeout(15.0, connect=10.0)
-#: A token answer and a key set are each one short JSON object.
-_MAX_ANSWER_BYTES = 64 * 1024
 _MAX_TOKEN_CHARS = 8 * 1024
 _MAX_CODE_CHARS = 2048
 _MAX_KID_CHARS = 256
 _MIN_KEY_BITS = 2048
 _HOUR_SECONDS = 3600
-
-
-# ── Configuration ────────────────────────────────────────────────────────
 
 
 def sign_in_provider() -> IdentityProvider | None:
@@ -152,9 +130,6 @@ def ready_provider() -> tuple[IdentityProvider, str]:
 def approves_new_accounts() -> bool:
     """Whether an account the provider's sign-in creates is approved at once."""
     return boolean_setting(KEY_APPROVE)
-
-
-# ── The authorization request ────────────────────────────────────────────
 
 
 def browser_binding(value: str) -> str:
@@ -248,8 +223,8 @@ async def consume(
 ) -> tuple[Flow, str]:
     """Spend the state of this browser's sign-in or this account's link: which, and its verifier.
 
-    A state that belongs to neither is left as it was and refused as an
-    expired one is, so the answer never tells which part did not match.
+    A state that belongs to neither is refused as an expired one is, so the answer never
+    tells which part did not match.
     """
     cipher = _verifier_cipher()
     bindings: list[tuple[Flow, str]] = []
@@ -276,9 +251,6 @@ async def consume(
     raise _expired()
 
 
-# ── The provider's answer ────────────────────────────────────────────────
-
-
 async def _request(
     provider: IdentityProvider,
     method: str,
@@ -288,41 +260,10 @@ async def _request(
     resolve: Callable[[str, int], Awaitable[Iterable[str]]] | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> tuple[int, Any]:
-    """One request to the provider, dialled to the address the egress policy checked.
-
-    Its status and its JSON body (``None`` when it is not JSON). No redirect is
-    followed and the body is read up to a bound; anything that fails on the
-    way is an outage.
-    """
     try:
-        await guard_base_url(url, resolve=resolve)
-    except CheckStop:
+        return await bounded_request(method, url, body=body, resolve=resolve, transport=transport)
+    except NoAnswer:
         raise _down(provider) from None
-    chunks: list[bytes] = []
-    try:
-        async with (
-            httpx.AsyncClient(
-                transport=transport or pinned_transport(),
-                follow_redirects=False,
-                trust_env=False,
-                timeout=_TIMEOUT,
-                headers=IDENTITY_ENCODING_HEADERS,
-            ) as client,
-            client.stream(method, url, json=body) as response,
-        ):
-            status = response.status_code
-            total = 0
-            async for chunk in iter_response_bytes(response):
-                total += len(chunk)
-                if total > _MAX_ANSWER_BYTES:
-                    raise _down(provider)
-                chunks.append(chunk)
-    except (httpx.HTTPError, OSError):
-        raise _down(provider) from None
-    try:
-        return status, json.loads(b"".join(chunks))
-    except ValueError:
-        return status, None
 
 
 async def exchange_code(
@@ -371,11 +312,7 @@ async def exchange_code(
 
 
 def public_keys(answer: Any) -> dict[str, RSAPublicKey]:
-    """The RS256 verification keys of a JWKS answer, by kid; what is not one is left out.
-
-    Only RSA public keys of at least 2048 bits, published for signatures,
-    count: a private key, another algorithm or a weak key verifies nothing.
-    """
+    """The RS256 verification keys of a JWKS answer, by kid; what is not one is left out."""
     entries = answer.get("keys") if isinstance(answer, dict) else None
     keys: dict[str, RSAPublicKey] = {}
     for entry in entries if isinstance(entries, list) else []:
@@ -405,13 +342,11 @@ class _KeySet:
 class ProviderKeys:
     """The provider's published keys, kept :data:`KEYS_TTL_S` seconds.
 
-    A rotation is seen at once: a token whose kid the kept keys lack fetches
-    them again, though at most once every :data:`KEYS_REFETCH_S` seconds, so a
-    run of made-up kids costs the provider one request each half minute.
+    An unknown kid fetches them again, so a rotation is seen at once, but at most once
+    every :data:`KEYS_REFETCH_S` seconds.
     """
 
     def __init__(self, *, clock: Callable[[], float] = time.monotonic) -> None:
-        """Start empty; ``clock`` is for tests."""
         self._clock = clock
         self._held: _KeySet | None = None
         self._lock = asyncio.Lock()
@@ -470,7 +405,6 @@ class ProviderKeys:
         return held
 
 
-#: The keys every request shares.
 PROVIDER_KEYS = ProviderKeys()
 
 
@@ -499,12 +433,7 @@ def _usable_subject(value: Any) -> bool:
 
 
 def subject_of(provider: IdentityProvider, token: str, key: RSAPublicKey) -> str:
-    """The subject of an identity token ``key`` signed for this deployment, or the refusal.
-
-    RS256 only, with the configured issuer, the client id as audience, and
-    ``sub``, ``iat`` and ``exp`` present, allowing :data:`LEEWAY_S` seconds of
-    clock difference.
-    """
+    """The subject of an identity token ``key`` signed for this deployment, or the refusal."""
     try:
         claims = jwt.decode(
             token,
@@ -552,9 +481,6 @@ async def identify(
     return subject_of(provider, token, key)
 
 
-# ── Accounts ─────────────────────────────────────────────────────────────
-
-
 def _changed() -> Refused:
     return Refused(
         "conflict",
@@ -568,8 +494,7 @@ async def sign_in_linked(
 ) -> SignedIn:
     """Open a session on the account linked to the provider account.
 
-    The session is opened only while the account is still linked to it: the
-    link is the proof, re-read under the account's lock as a password is.
+    The link is the proof, re-read under the account's lock as a password is.
 
     Raises:
         AccountDeleted, AccountSuspended: The account cannot sign in.
@@ -597,9 +522,7 @@ async def create_linked_account(
 ) -> AccountRecord | None:
     """Create an account linked to the provider account, admitted as the settings say.
 
-    Approved at once, by :data:`PROVIDER_ACTOR`, while ``approve_new_accounts``
-    is on; otherwise as the sign-up policy approves an account without an
-    email. ``None`` when another request linked the provider account first.
+    ``None`` when another request linked the provider account first.
     """
     account_id = tokens.new_account_id()
     if not await flows.accounts.create_provider_account(
@@ -651,33 +574,3 @@ def already_linked(provider: IdentityProvider) -> Refused:
         "provider_already_linked",
         f"This account is already linked to a {provider.name} account. Unlink it first.",
     )
-
-
-__all__ = [
-    "KEYS_REFETCH_S",
-    "KEYS_TTL_S",
-    "LEEWAY_S",
-    "LINKS_PER_HOUR",
-    "PROVIDER_ACTOR",
-    "PROVIDER_KEYS",
-    "STATE_PROVIDERS",
-    "Flow",
-    "ProviderKeys",
-    "already_linked",
-    "approves_new_accounts",
-    "begin",
-    "browser_binding",
-    "callback_url",
-    "consume",
-    "create_linked_account",
-    "exchange_code",
-    "identify",
-    "link",
-    "links_started",
-    "offered_provider",
-    "public_keys",
-    "ready_provider",
-    "sign_in_linked",
-    "sign_in_provider",
-    "subject_of",
-]

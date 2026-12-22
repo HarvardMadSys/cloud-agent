@@ -1,12 +1,4 @@
-"""The wakeup consumer: what the platform writes after it judges a goal.
-
-The decision itself is pure and tested on its own. This module is everything
-around it — reading the facts a decision needs, running it, and writing the
-answer *together with* the wakeup's completion. The store below is a small,
-stateful model of the four repositories the consumer reaches, so each case can
-assert on the rows it actually wrote: the round that was queued, the goal that
-was paused, the wakeup that was finished or parked.
-"""
+"""The wakeup consumer: what the platform writes after it judges a goal."""
 
 from __future__ import annotations
 
@@ -45,7 +37,6 @@ def goal_row(
     # about a stated bound passes one explicitly.
     max_rounds: int | None = None,
     rounds_used: int = 0,
-    repairs_used: int = 0,
     pause_reason: str | None = None,
     pause_detail: str | None = None,
 ) -> dict[str, Any]:
@@ -57,7 +48,6 @@ def goal_row(
         "revision": revision,
         "max_rounds": max_rounds,
         "rounds_used": rounds_used,
-        "repairs_used": repairs_used,
         "pause_reason": pause_reason,
         "pause_detail": pause_detail,
         "completion_basis": None,
@@ -82,13 +72,7 @@ def turn(
     archived_at: str | None = None,
     runtime: str = "claude-code",
 ) -> dict[str, Any]:
-    """One turn of the conversation, with only the fields a decision reads.
-
-    ``input_seq_at_create`` is the person-message counter this turn was created
-    at, which is what ``_has_newer_input`` compares against the thread's. A
-    person's turn lands on the value it produced; an automatic round carries
-    the value it saw when the platform created it.
-    """
+    """One turn of the conversation, with only the fields a decision reads."""
     return {
         "id": id,
         "thread_id": THREAD_ID,
@@ -174,10 +158,7 @@ class FakeWakeups:
         thread_id: str | None = None,
         max_queued_turns_per_user: int = 0,
     ) -> list[dict[str, Any]]:
-        """Lease what is due, oldest first: pending, unparked, past any backoff, unleased.
-
-        ``thread_id`` narrows it to one conversation, as the store does.
-        """
+        """Lease what is due, oldest first: pending, unparked, past any backoff, unleased."""
         now = self._store.clock
         due = [
             row
@@ -397,11 +378,7 @@ class FakeConversationQueries:
         return None
 
     async def get_job_for_update(self, *, conn: Any, job_id: str) -> dict[str, Any] | None:
-        """The same read, under the caller's transaction.
-
-        A real one takes the turn's row lock; this fake is single-threaded, so
-        obeying ``conn`` and answering the same row is the whole of it.
-        """
+        """The same read, under the caller's transaction."""
         assert conn is not None
         return await self.get_job(job_id)
 
@@ -418,11 +395,7 @@ class FakeSourceControl:
 
 
 class FakeOwners:
-    """The Gateway's Agent access decision for the conversation's owner.
-
-    Allowed unless a case withdraws it. ``unavailable`` makes the lookup fail
-    the way an unreachable Gateway does, which is not an answer at all.
-    """
+    """The Gateway's Agent access decision for the conversation's owner."""
 
     def __init__(self) -> None:
         self.allowed = True
@@ -443,12 +416,7 @@ class FakeOwners:
 
 
 class FakePendingMessages:
-    """The owner's waiting messages: none, unless a case puts one in line.
-
-    Settling sends the first one as a person's turn when nothing is running,
-    which is all the consumer needs of the real settlement: whether it just
-    started a turn the goal has to wait behind.
-    """
+    """The owner's waiting messages: none, unless a case puts one in line."""
 
     def __init__(self, store: FakeStore) -> None:
         self._store = store
@@ -639,12 +607,7 @@ def _finished_round_store() -> tuple[FakeStore, dict[str, Any]]:
 
 
 async def test_a_withdrawn_agent_access_pauses_the_goal_instead_of_queueing(monkeypatch):
-    """An automatic round has no request of the owner's to be refused at.
-
-    Without asking here, an unbounded goal would keep queueing rounds for an
-    owner the Gateway no longer admits. The pause says why, and the repository
-    is not even looked up for an owner who may not use Agent at all.
-    """
+    """An automatic round has no request of the owner's to be refused at."""
     from unittest.mock import AsyncMock
 
     lookup = AsyncMock()
@@ -688,13 +651,7 @@ async def test_a_consumer_with_no_directory_queues_nothing():
 
 
 async def test_an_unbounded_goal_queues_round_fifty_one():
-    """The ten- and fifty-round defaults are gone from the scheduling path too.
-
-    A goal the owner never bounded has to keep producing rounds however many it
-    has run. This is the same regression the decision test pins, asserted one
-    layer up so that a reader that clamped or defaulted the column would fail
-    here rather than only there.
-    """
+    """The ten- and fifty-round defaults are gone from the scheduling path too."""
     store = FakeStore(
         goal=goal_row(rounds_used=50),
         turns=[
@@ -856,12 +813,7 @@ async def test_a_live_turn_parks_the_wakeup_instead_of_queueing_behind_it():
 
 
 async def test_a_waiting_message_goes_before_the_round_the_goal_would_add():
-    """The owner's queued message is the next turn; the goal waits behind it.
-
-    A round just finished and the goal would continue, but the owner wrote
-    something while it ran. That message is sent first — the decision parks
-    behind the turn it became — and the goal is judged again once it ends.
-    """
+    """The owner's queued message is the next turn; the goal waits behind it."""
     store = FakeStore(
         goal=goal_row(rounds_used=1),
         turns=[
@@ -945,7 +897,6 @@ async def _finish_drain(store: FakeStore) -> int:
     )
 
 
-@pytest.mark.parametrize("drain", [_finish_drain], ids=["finish"])
 @pytest.mark.parametrize(
     ("current_goal", "trigger_ref", "detail"),
     [
@@ -963,15 +914,8 @@ async def test_an_exhausted_scheduling_failure_preserves_a_new_goal_authorizatio
     current_goal: dict[str, Any],
     trigger_ref: str,
     detail: str,
-    drain: Any,
 ):
-    """A failure belongs to the goal revision that was being scheduled.
-
-    The owner's replacement or pause/resume can commit while a scheduling
-    attempt fails. Its new round and wakeup must survive the old attempt's
-    exhausted retry handler, whether the reaper's pass or the conversation's
-    own finish drain was consuming it.
-    """
+    """A failure belongs to the goal revision that was being scheduled."""
     store = FakeStore(goal=goal_row(), turns=[turn(id="job-1", input_seq_at_create=1)], input_seq=1)
     failed_wakeup = store.goal_wakeups.arm(trigger="owner", trigger_ref="set:1")
     failed_wakeup["attempts"] = MAX_WAKEUP_ATTEMPTS - 1
@@ -1000,7 +944,7 @@ async def test_an_exhausted_scheduling_failure_preserves_a_new_goal_authorizatio
 
     monkeypatch.setattr(store.conversation_commands, "create_goal_round", fail_after_owner_write)
 
-    assert await drain(store) == 1
+    assert await _finish_drain(store) == 1
 
     assert store.goal == current_goal
     assert [row["id"] for row in store.queued_rounds()] == ["current-round"]
@@ -1019,14 +963,7 @@ async def test_an_exhausted_scheduling_failure_preserves_a_new_goal_authorizatio
 
 
 async def test_an_unloaded_github_app_leaves_the_wakeup_unclaimed_until_it_loads():
-    """Issue #47: a deployment fault must not spend the goal's attempts.
-
-    Claiming charges the wakeup an attempt, and without credentials the
-    entitlement check sees only the allowlist and pauses the goal as
-    ``access_denied``. So a GitHub App this process cannot load stops the pass
-    before the claim — for more passes than a real failure is allowed — and the
-    same wakeup is consumed once the App loads.
-    """
+    """Issue #47: a deployment fault must not spend the goal's attempts."""
     from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable
 
     store = FakeStore(goal=goal_row(), turns=[turn(id="job-1", input_seq_at_create=1)], input_seq=1)
@@ -1057,13 +994,7 @@ async def test_an_unloaded_github_app_leaves_the_wakeup_unclaimed_until_it_loads
 
 
 async def test_a_finish_drains_its_own_conversation_and_no_one_elses():
-    """The finish request decides this conversation's goal and leaves the rest queued.
-
-    The claim used to take the deployment's oldest due wakeups, so a finish
-    decided up to eight other conversations' goals, each with its own Gateway
-    and GitHub calls, inside its runner's request; with that many waiting,
-    this turn's own wakeup was not even among them. Theirs are the reaper's.
-    """
+    """The finish request decides this conversation's goal and leaves the rest queued."""
     store, own = _finished_round_store()
     others = [
         store.goal_wakeups.arm(
@@ -1107,12 +1038,7 @@ async def test_a_finish_without_a_conversation_drains_nothing():
 
 
 async def test_an_owner_wakeup_does_not_re_judge_the_turn_that_paused_the_goal():
-    """The Resume button has to start work, not read the round that stopped it.
-
-    A pause cancels the queued automatic round, so the newest turn of a paused
-    goal is a *cancelled* one. Judging that on resume paused the goal straight
-    back, which made the only Resume control in the product a no-op.
-    """
+    """The Resume button has to start work, not read the round that stopped it."""
     store = FakeStore(
         goal=goal_row(),
         turns=[
@@ -1138,14 +1064,7 @@ async def test_an_owner_wakeup_does_not_re_judge_the_turn_that_paused_the_goal()
 
 
 async def test_a_wakeup_is_not_parked_behind_a_turn_that_already_finished():
-    """The registration can lose its race, and the loss must not be permanent.
-
-    Parking is a second write: the consumer reads "still running", the turn
-    finishes, its finish finds nothing parked to release, and the wait would be
-    attached to a job that has already ended. The consumer re-reads before it
-    registers the wait, so the wakeup is left due instead — and the sweep
-    repairs the same shape if it ever gets through.
-    """
+    """The registration can lose its race, and the loss must not be permanent."""
     store = FakeStore(
         goal=goal_row(),
         turns=[
@@ -1166,13 +1085,7 @@ async def test_a_wakeup_is_not_parked_behind_a_turn_that_already_finished():
 
 
 async def test_a_completion_is_refused_when_a_person_spoke_while_it_was_decided():
-    """A message does not move the goal's revision, so it is checked separately.
-
-    The decision is made outside the transaction that applies it. An owner's
-    message accepted in between leaves the goal exactly where it was — same
-    identity, same revision, still active — and only the conversation's own
-    input counter shows that the round being completed is no longer current.
-    """
+    """A message does not move the goal's revision, so it is checked separately."""
     store = FakeStore(
         goal=goal_row(rounds_used=1),
         turns=[
@@ -1199,12 +1112,7 @@ async def test_a_completion_is_refused_when_a_person_spoke_while_it_was_decided(
 
 
 async def test_a_completion_overtaken_by_a_message_waits_behind_its_turn(monkeypatch):
-    """The overtaken completion's wakeup is the goal's only obligation; it is kept.
-
-    A message accepted while the decision runs arms no wakeup of its own,
-    because this one is still pending. Marking this one processed left an
-    active goal that nothing looked at again after the message's turn.
-    """
+    """The overtaken completion's wakeup is the goal's only obligation; it is kept."""
     store = FakeStore(
         goal=goal_row(rounds_used=1),
         turns=[
@@ -1250,13 +1158,7 @@ async def test_a_completion_overtaken_by_a_message_waits_behind_its_turn(monkeyp
 
 
 async def test_an_owner_wakeup_on_an_archived_conversation_pauses_and_says_so():
-    """Resume is authorized by the owner, not by "the conversation is fine".
-
-    Ignoring the last turn's *result* must not become ignoring the conversation:
-    an archived task, a lost session and a repository the owner can no longer
-    reach all stop a resume too, and leaving the goal silently active would show
-    a green badge over work nothing will ever run.
-    """
+    """Resume is authorized by the owner, not by "the conversation is fine"."""
     store = FakeStore(
         goal=goal_row(state="paused", pause_reason="user", pause_detail="paused by the user"),
         turns=[turn(id="job-1", input_seq_at_create=1, archived_at="2026-09-20T00:00:00Z")],
@@ -1271,13 +1173,7 @@ async def test_an_owner_wakeup_on_an_archived_conversation_pauses_and_says_so():
 
 
 async def test_an_owner_wakeup_ignores_the_result_but_keeps_the_runtime():
-    """The turn's outcome is neutralised; the conversation's runtime is not.
-
-    A goal round can only run where its report can be read, and that is a fact
-    about the runtime rather than about how the last turn ended — so a resume on
-    a conversation whose runtime cannot deliver a report still pauses instead of
-    queueing a round nobody can hear from.
-    """
+    """The turn's outcome is neutralised; the conversation's runtime is not."""
     store = FakeStore(
         goal=goal_row(),
         turns=[
@@ -1292,13 +1188,7 @@ async def test_an_owner_wakeup_ignores_the_result_but_keeps_the_runtime():
 
 
 async def test_a_truncated_final_message_is_unreadable_rather_than_absent():
-    """A clipped message is not a message that chose to say nothing.
-
-    The report block is at the *end* of a final message and the runtime's text
-    bound is what removes it, so reading a clipped message as "absent" would
-    keep a goal working forever on a turn that may have reported completion.
-    The runtime records that it clipped, and the reader has to consume it.
-    """
+    """A clipped message is not a message that chose to say nothing."""
     store = FakeStore(
         goal=goal_row(rounds_used=1),
         turns=[
@@ -1323,15 +1213,7 @@ async def test_a_truncated_final_message_is_unreadable_rather_than_absent():
 
 
 async def test_an_owner_wakeup_after_a_failed_round_schedules_instead_of_pausing():
-    """A failed round is a result, and a resume is not a verdict on it.
-
-    The failed-turn rule turns a turn that did not finish saying what it meant
-    into an unreadable report, so the platform stops rather than looping. That
-    is right for a decision made *from* the turn, and wrong for an owner trigger,
-    which is authorized by the owner instead — otherwise resuming a goal paused
-    by a failure pauses it straight back, one failure mode over from the
-    cancelled turn this rule was already excluded for.
-    """
+    """A failed round is a result, and a resume is not a verdict on it."""
     failed = turn(
         id="failed-round",
         state="failed",

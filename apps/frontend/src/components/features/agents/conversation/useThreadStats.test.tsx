@@ -370,7 +370,7 @@ describe('useThreadStats live totals', () => {
 
     expect(screen.getByText('1 turn · 15 tool calls')).toBeInTheDocument();
     expect(screen.getByText('Model 30s · Tools 5s')).toBeInTheDocument();
-    expect(screen.getByText('Input 384.8k (0 cache read) · Output 1.5k')).toBeInTheDocument();
+    expect(screen.getByText('Input 384.8K (0 cache read) · Output 1.5K')).toBeInTheDocument();
   });
 
   it('refreshes while the job is queued', async () => {

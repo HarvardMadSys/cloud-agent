@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
@@ -124,10 +124,10 @@ def setup(monkeypatch, *, state="pending"):
 
 
 async def run(store, archives):
-    return await worker.delete_one_archived_sandbox(
-        store,
-        archive_factory=AsyncMock(return_value=archives),
-    )
+    with patch.object(
+        worker.S3SandboxArchiveStore, "for_deployment", AsyncMock(return_value=archives)
+    ):
+        return await worker.delete_one_archived_sandbox(store)
 
 
 @pytest.mark.asyncio

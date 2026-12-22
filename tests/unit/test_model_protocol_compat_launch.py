@@ -1,13 +1,4 @@
-"""A translated member's launch: behind the helper, holding a token, never the provider key.
-
-Codex (Responses) or Claude Code (Anthropic Messages) on a Chat Completions
-connection: the adapters prefix the CLI with the helper's launcher, point it at
-the loopback origin the launcher binds, and hand the provider URL and key only
-to the launcher's environment. The token the CLI holds is the one the control
-plane issued for its member, carried in the claim and the launch, part of the
-process's reuse identity and masked by the runner like the key. A direct
-plan's launch is unchanged.
-"""
+"""A translated member's launch: behind the helper, holding a token, never the provider key."""
 
 from __future__ import annotations
 
@@ -318,8 +309,9 @@ class _Manager:
         self.copied: list[bytes] = []
         self.commands: list[list[str]] = []
         self.backend = SimpleNamespace(docker_binary="docker")
-        self._proven = ProvenContainers()
-        self.proven = SimpleNamespace(container_id="container-1")
+        self.container = SimpleNamespace(container_id="container-1")
+        self.proven = ProvenContainers()
+        self.proven.get = lambda spec: self.container  # type: ignore[method-assign]
 
     @property
     def exact(self):
@@ -328,15 +320,6 @@ class _Manager:
 
     def require(self, spec):
         return SimpleNamespace(container_id="container-1")
-
-    def proven_container(self, spec):
-        return self.proven
-
-    def holds_helper(self, proven, key):
-        return self._proven.holds_helper(proven, key)
-
-    def note_helper(self, proven, key):
-        self._proven.note_helper(proven, key)
 
     def exec_capture(self, spec, argv, **kwargs):
         self.commands.append(argv)
@@ -394,6 +377,6 @@ def test_the_helper_is_looked_for_once_per_container():
     install_compat_helper(manager, spec)
     install_compat_helper(manager, spec)
     assert len(manager.commands) == 1
-    manager.proven = SimpleNamespace(container_id="container-2")
+    manager.container = SimpleNamespace(container_id="container-2")
     install_compat_helper(manager, spec)
     assert len(manager.commands) == 2

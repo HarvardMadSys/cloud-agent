@@ -268,7 +268,6 @@ export interface AgentGoal {
 /** An automatic goal round, and what it said about the goal. */
 export interface GoalTurn {
   round?: number;
-  kind?: 'work' | 'repair';
   reportParse?: GoalReportParse;
   /** Set only when the parse was valid. */
   reportOutcome?: GoalReportOutcome;

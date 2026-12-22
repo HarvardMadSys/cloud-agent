@@ -1,31 +1,9 @@
 """Pinning a pasted command's package to the release that is current now.
 
-A sandbox server runs one exactly pinned package (``launch._check_sandbox``):
-``npx some-server`` would install whatever the registry publishes next, in a
-sandbox where the server holds its keys. Almost no configuration anyone copies
-names a version, though. READMEs say ``npx -y @scope/server`` or
-``@scope/server@latest``, so refusing those made the most common paste fail.
-
-An import therefore asks the registry, once, which release the pasted package
-means today (no version, or a tag such as ``latest``) and writes that exact
-version into the command the owner confirms and the platform stores. The
-version is still decided once, when it is saved, and shown before it is: it
-changes only when the owner edits the connection.
-
-What it cannot pin stays as pasted, with a warning that says what to do, and
-saving it is refused as before: a range (``^1.2``), a package or tag the
-registry does not know, or a registry that cannot be reached.
-
-What one import asks is bounded, whatever the paste holds. A release found
-recently is answered from the cache. Each other package is looked up once,
-however many servers name it, a few at a time, at most :data:`MAX_LOOKUPS`
-of them. Each step of a lookup (connecting, the TLS handshake, each read)
-waits at most the time left until a deadline, and a lookup still running a
-little after it is stopped. A package not looked up is treated as one whose
-lookup failed.
-
-The registries are the public ones the sandbox's ``npx`` and ``uvx`` install
-from.
+A sandbox runs only an exactly pinned package, and almost no configuration
+anyone copies names one. So an import asks the public registry, once, which
+release a bare name or tag means and writes it into the command the owner
+confirms. What it cannot pin stays as pasted, with a warning.
 """
 
 from __future__ import annotations
@@ -40,10 +18,15 @@ from urllib.parse import quote
 import httpx
 
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.launch import LaunchPlanError, is_exact_release, split_package_reference
+from cloud_agent.mcp.launch import (
+    LaunchPlanError,
+    is_exact_release,
+    package_index,
+    split_package_reference,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping
 
     from cloud_agent.mcp.config_import import ImportDraft, ImportResult
 
@@ -52,36 +35,19 @@ logger = get_logger(__name__)
 NPM_REGISTRY = "https://registry.npmjs.org"
 PYPI_JSON_API = "https://pypi.org/pypi"
 LOOKUP_TIMEOUT_S = 5.0
-#: How long a release a registry named is reused. A preview runs on each edit
-#: of the paste, and saving it asks again.
+#: A preview runs on each edit of the paste, and saving it asks again.
 CACHE_S = 600.0
 MAX_CACHED = 1024
-#: How many lookups one import runs at once.
 CONCURRENT_LOOKUPS = 4
-#: How long one import's lookups may take, all together. The MCP catalog's
-#: timeout for one request to its registry is a setting whose default is 15 s
-#: (``mcp_catalog_request_timeout_s``), and 15 s is three rounds of lookups
-#: that each wait their whole :data:`LOOKUP_TIMEOUT_S`. Each step of a lookup
-#: (connecting, the TLS handshake, each read) waits at most the time left, so
-#: a stalled step normally ends through its own timeout, which closes its
-#: connection. A package not looked up by then keeps what was pasted, with
-#: the warning a failed lookup gives.
+#: For one import's lookups together; each step of a lookup waits at most the time left.
 LOOKUP_DEADLINE_S = 15.0
-#: How much later an import stops a lookup still running. Its steps each wait
-#: at most the time left, but together they can take longer: an answer that
-#: keeps arriving, too slowly for a read timeout to end it, is the usual case.
+#: When a lookup still running is stopped: an answer that keeps trickling in ends no read timeout.
 LOOKUP_BACKSTOP_S = 1.0
-#: The most packages one import asks a registry about; a release found
-#: recently is answered from the cache and does not count. Four times the
-#: servers one sandbox runs (``MAX_SANDBOX_MCP_SERVERS``), and a small part of
-#: the cache (:data:`MAX_CACHED`), so one import does not fill it. The rest
-#: keep what was pasted, as a package not looked up in time does.
+#: The most packages one import asks a registry about, a small part of the cache.
 MAX_LOOKUPS = 64
 
 _RUNNERS = {"npx": "npm", "uvx": "pypi"}
-#: A name npm publishes under: ASCII only, as npm takes no name that URL encoding
-#: changes, and at most 214 characters, scope included. A longer name, or one
-#: with a letter outside ASCII, is not looked up.
+#: ASCII only, as npm takes no name that URL encoding changes, and at most 214 characters.
 _NPM_NAME = re.compile(r"^(?=.{1,214}\Z)(?:@[A-Za-z0-9][\w.~-]*/)?[A-Za-z0-9][\w.~-]*\Z", re.ASCII)
 _PYPI_NAME = re.compile(
     r"^(?P<name>[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)(?:\[[A-Za-z0-9._,-]+\])?$"
@@ -147,19 +113,14 @@ class Releases:
     async def current(
         self, ecosystem: str, name: str, tag: str, *, timeout: float = LOOKUP_TIMEOUT_S
     ) -> str | None:
-        """The exact version ``tag`` names for ``name``, or ``None``. Never raises.
-
-        ``timeout`` bounds each step of a lookup: connecting, the TLS
-        handshake, and each write and read.
-        """
+        """The exact version ``tag`` names for ``name``, or ``None``. Never raises."""
         key = (ecosystem, name, tag)
         cached = self.cached(*key)
         if cached is not None:
             return cached
         try:
             version = await self._lookup(ecosystem, name, tag, timeout)
-        # A RecursionError is an answer nested deeper than the parser reads:
-        # unreadable, like any other answer that is not JSON.
+        # A RecursionError is an answer nested deeper than the parser reads.
         except (httpx.HTTPError, httpx.InvalidURL, ValueError, RecursionError) as exc:
             logger.info(
                 "agent_mcp_package_lookup_failed",
@@ -197,12 +158,11 @@ class Releases:
         return value if isinstance(value, str) and is_exact_release(value) else None
 
 
-#: The lookups imports use. Unit tests replace it, so none reaches a registry.
+#: Unit tests replace it, so none reaches a registry.
 releases = Releases()
 
 
 def _package(ecosystem: str, reference: str) -> _Package | None:
-    """The package ``reference`` names, or ``None`` for one this cannot read."""
     try:
         written, version = split_package_reference(reference)
     except LaunchPlanError:
@@ -225,9 +185,7 @@ def _target(draft: ImportDraft) -> tuple[int, _Package] | None:
     if launch is None:
         return None
     ecosystem = _RUNNERS.get(launch.command.replace("\\", "/").rsplit("/", 1)[-1].lower())
-    # The package is the first argument that is not a flag, as the launch
-    # plan reads it (``launch._install_for``).
-    index = next((i for i, arg in enumerate(launch.args) if not arg.startswith("-")), None)
+    index = package_index(launch.args)
     if ecosystem is None or index is None:
         return None
     package = _package(ecosystem, launch.args[index])
@@ -242,11 +200,7 @@ def _given(package: _Package) -> str | None:
 
 
 def _query(package: _Package) -> _Query | None:
-    """The lookup that pins ``package``, or ``None`` when none should be made.
-
-    No lookup is made for a release the paste names itself, or for what no
-    lookup turns into one release: a range, or a tag on PyPI, which has none.
-    """
+    """The lookup that pins ``package``, or ``None`` for a named release, a range, or a tag on PyPI."""
     tag = package.version or "latest"
     if _given(package) is not None or package.ranged or not _TAG.match(tag):
         return None
@@ -254,19 +208,11 @@ def _query(package: _Package) -> _Query | None:
         if tag != "latest":
             return None
         return "pypi", _pypi_name(package.name), tag
-    return package.ecosystem, package.name, tag
+    return "npm", package.name, tag
 
 
 async def _look_up(queries: Iterable[_Query | None]) -> dict[_Query, str | None]:
-    """What each distinct lookup found, each asked once, all by the deadline.
-
-    A release found recently is answered from the cache. Of the rest, at most
-    :data:`MAX_LOOKUPS` are asked, :data:`CONCURRENT_LOOKUPS` at a time, none
-    after :data:`LOOKUP_DEADLINE_S`, and each waiting at most the time left
-    then. A lookup still running :data:`LOOKUP_BACKSTOP_S` later is stopped.
-    A lookup missing from the result was not made in time, and reads as one
-    that failed.
-    """
+    """What each distinct lookup found; one missing from the result was not made in time."""
     wanted = dict.fromkeys(query for query in queries if query is not None)
     found: dict[_Query, str | None] = {
         query: version for query in wanted if (version := releases.cached(*query)) is not None
@@ -332,7 +278,6 @@ def _pinned(
     target: tuple[int, _Package] | None,
     found: Mapping[_Query, str | None],
 ) -> ImportDraft:
-    """``draft`` with its package pinned to one release, or as pasted with a warning."""
     if target is None or draft.launch is None or target[1].exact:
         return draft
     index, package = target
@@ -345,27 +290,9 @@ def _pinned(
     return replace(draft, launch=replace(draft.launch, args=tuple(args)), warnings=warnings)
 
 
-async def _pin(drafts: Sequence[ImportDraft]) -> tuple[ImportDraft, ...]:
-    """``drafts`` with each command's package pinned where it can be."""
-    targets = [_target(draft) for draft in drafts]
-    found = await _look_up(_query(target[1]) for target in targets if target is not None)
-    pairs = zip(drafts, targets, strict=True)
-    return tuple(_pinned(draft, target, found) for draft, target in pairs)
-
-
-async def pin_draft(draft: ImportDraft) -> ImportDraft:
-    """``draft`` with its package pinned to one release, or as pasted with a warning."""
-    (pinned,) = await _pin((draft,))
-    return pinned
-
-
 async def pin_import(result: ImportResult) -> ImportResult:
-    """``result`` with each command's package pinned where it can be.
-
-    Each package is looked up once, however many servers name it, and every
-    lookup by one deadline (:func:`_look_up`).
-    """
-    return replace(result, drafts=await _pin(result.drafts))
-
-
-__all__ = ["Releases", "pin_draft", "pin_import", "releases"]
+    """``result`` with each command's package pinned to one release where it can be."""
+    targets = [_target(draft) for draft in result.drafts]
+    found = await _look_up(_query(target[1]) for target in targets if target is not None)
+    pairs = zip(result.drafts, targets, strict=True)
+    return replace(result, drafts=tuple(_pinned(draft, target, found) for draft, target in pairs))

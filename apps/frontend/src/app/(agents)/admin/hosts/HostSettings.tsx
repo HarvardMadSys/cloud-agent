@@ -50,11 +50,10 @@ export interface NamedHost {
 }
 
 const INPUT_CLASS =
-  'ui-input min-h-11 w-24 shrink-0 px-2 tabular-nums disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-status-error';
-const UNIT_CLASS =
-  'ui-input min-h-11 w-20 shrink-0 px-2 disabled:cursor-not-allowed disabled:opacity-50';
-const BUTTON_CLASS = 'ui-button ui-button-primary min-h-11 min-w-16';
-const CLEAR_CLASS = 'ui-button ui-button-ghost min-h-11 text-xs';
+  'ui-input w-24 shrink-0 px-2 tabular-nums disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-status-error';
+const UNIT_CLASS = 'ui-input w-20 shrink-0 px-2 disabled:cursor-not-allowed disabled:opacity-50';
+const BUTTON_CLASS = 'ui-button ui-button-primary min-w-16';
+const CLEAR_CLASS = 'ui-button ui-button-ghost text-xs';
 
 /** The group a sandbox setting is listed in. */
 function settingGroup(key: string): string {

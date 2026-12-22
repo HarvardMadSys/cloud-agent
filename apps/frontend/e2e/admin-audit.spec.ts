@@ -1,4 +1,5 @@
 import { type Page } from '@playwright/test';
+import { hintRoom } from './hintRoom';
 import { expect, test } from './network-change';
 
 function entry(id: number, over: Record<string, unknown> = {}) {
@@ -115,6 +116,13 @@ async function asAdministrator(page: Page, asked: URL[]) {
   });
 }
 
+/** The height of every field and button of the filter form, and of the row its tick box is in. */
+const filterHeights = (page: Page) =>
+  page
+    .getByRole('search', { name: 'Filter the audit log' })
+    .locator('.ui-input, .ui-button, label:has(input[type="checkbox"])')
+    .evaluateAll((controls) => controls.map((control) => control.getBoundingClientRect().height));
+
 test.describe('at the width an administrator reads it', () => {
   test.use({ viewport: { width: 1100, height: 760 } });
 
@@ -155,10 +163,64 @@ test.describe('at the width an administrator reads it', () => {
     expect(exported.get('actor')).toBe('lead');
     expect(exported.get('limit')).toBe('100');
   });
+
+  test('the filters are as tall as fields and buttons are in the rest of the app', async ({
+    page,
+  }) => {
+    await asAdministrator(page, []);
+    await page.goto('/admin/audit?q=runner');
+    await expect(page.getByRole('button', { name: 'Clear filters' })).toBeVisible();
+    // Search, Action, By, Acted on, From, To, Apply, Clear and the tick box's row.
+    expect(await filterHeights(page)).toEqual(Array(9).fill(32));
+  });
+});
+
+test.describe('beside the sidebar at 1,000px, where the log is wider than its box', () => {
+  test.use({ viewport: { width: 1000, height: 760 } });
+
+  test('the columns past the box fade, a button scrolls to them, and the search shows its hint', async ({
+    page,
+  }) => {
+    await asAdministrator(page, []);
+    await page.goto('/admin/audit');
+    const when = page.getByRole('columnheader', { name: 'When' });
+    await expect(when).toBeAttached();
+    const scroller = page.locator('table').locator('..');
+    const inView = async () => {
+      const box = (await scroller.boundingBox())!;
+      const header = (await when.boundingBox())!;
+      // A pixel of slack for the fractions of one a layout leaves.
+      return header.x + header.width <= box.x + box.width + 1;
+    };
+    expect(await inView()).toBe(false);
+    await expect(page.getByTestId('more-columns-fade')).toBeVisible();
+    await page.getByRole('button', { name: 'Show the remaining columns' }).click();
+    await expect.poll(inView).toBe(true);
+    await expect(page.getByTestId('more-columns-fade')).toBeHidden();
+
+    // The hint names every field the search covers, so it is read whole.
+    const search = page.getByRole('searchbox', { name: 'Search' });
+    expect(await hintRoom(search)).toBeGreaterThanOrEqual(0);
+  });
 });
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 404, height: 760 }, isMobile: true, hasTouch: true });
+
+  test('every filter is a touch-sized target', async ({ page }) => {
+    await asAdministrator(page, []);
+    await page.goto('/admin/audit?q=runner');
+    await expect(page.getByRole('button', { name: 'Clear filters' })).toBeVisible();
+    const kinds = page.getByRole('group', { name: 'Show', exact: true }).getByRole('button');
+    const heights = [
+      ...(await filterHeights(page)),
+      ...(await kinds.evaluateAll((chips) =>
+        chips.map((chip) => chip.getBoundingClientRect().height),
+      )),
+    ];
+    expect(heights.length).toBeGreaterThan(9);
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
+  });
 
   test('the filters and an open change fit the screen', async ({ page }) => {
     await asAdministrator(page, []);
@@ -177,9 +239,10 @@ test.describe('on a phone', () => {
         workspace: workspace.scrollWidth - workspace.clientWidth,
         formRight: form.right - window.innerWidth,
         boxRight: box.getBoundingClientRect().right - window.innerWidth,
+        fade: !!document.querySelector('[data-testid="more-columns-fade"]'),
         logScrolls: box.scrollWidth > box.clientWidth,
         changesLeft: changes.getBoundingClientRect().left,
-        changesRight: changes.getBoundingClientRect().right - window.innerWidth,
+        changesRight: changes.getBoundingClientRect().right - box.getBoundingClientRect().right,
       };
     });
     expect(overflow.page).toBeLessThanOrEqual(0);
@@ -187,6 +250,7 @@ test.describe('on a phone', () => {
     expect(overflow.formRight).toBeLessThanOrEqual(0);
     expect(overflow.boxRight).toBeLessThanOrEqual(0);
     expect(overflow.logScrolls).toBe(true);
+    expect(overflow.fade).toBe(true);
     expect(overflow.changesLeft).toBeGreaterThanOrEqual(0);
     expect(overflow.changesRight).toBeLessThanOrEqual(0);
   });

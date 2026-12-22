@@ -16,7 +16,6 @@ import {
   type ReactNode,
 } from 'react';
 import { ComposerCommandMenu } from '../composer/ComposerCommandMenu';
-import { ComposerDialogLoading } from '../composer/ComposerDialogLoading';
 import { ComposerFrame } from '../composer/composerFrame';
 import { ComposerPlusMenu } from '../composer/ComposerPlusMenu';
 import { ComposerMessageActions, ComposerTextarea } from '../composer/ConversationComposer';
@@ -55,8 +54,10 @@ import {
 import type { usePendingMessages } from '../composer/usePendingMessages';
 import { ComposerOptionsButton, ComposerOptionsPanel, useComposerOptions } from './ComposerOptions';
 import { ComposerStatusLine, type ComposerTodosControl } from './ComposerStatusLine';
+import { ComposerMorph } from './ComposerMorph';
 import { composerBox, restingView, useComposerRest } from './composerRest';
 import { FollowUpContextBar } from './FollowUpContextBar';
+import { SkillSelectionLoading } from '../skills/SkillSelectionFrame';
 import { SkillSelectionDialog } from './LazyPanels';
 import { ContinueInNewTask, SandboxAsleepNote } from './TaskContinuity';
 import type { useJobComposerSettings } from './useJobComposerSettings';
@@ -184,7 +185,7 @@ export function JobComposer({
   /** The commands that act on the task (`useJobCommandActions`); this box adds `/model`. */
   commands?: ComposerActions;
   run: RunState;
-  /** Shown on the top edge, where the turn rail does not show. */
+  /** Back to bottom on the top edge, for a Chat with no room beside it (`ComposerBackToBottom`). */
   backToBottom?: ReactNode;
 }) {
   const t = useT();
@@ -293,6 +294,7 @@ export function JobComposer({
           onFocus={rest.onFocus}
           onBlur={rest.onBlur}
         >
+          <ComposerMorph resting={rest.resting} frame={composerFrame} />
           <ComposerFrame.Provider value={composerFrame}>
             {job.goal ? (
               <GoalBar
@@ -301,10 +303,7 @@ export function JobComposer({
                 threadId={threadId}
                 goal={job.goal}
                 limits={config?.goal_limits}
-                state={{
-                  live: hasLiveWork(job),
-                  repairing: job.goalTurn?.kind === 'repair' && isActive,
-                }}
+                state={{ live: hasLiveWork(job) }}
                 onChanged={() => {
                   onReload?.();
                 }}
@@ -541,8 +540,7 @@ export function JobComposer({
         {skillsOpen ? (
           <Suspense
             fallback={
-              <ComposerDialogLoading
-                title={t('skills.title')}
+              <SkillSelectionLoading
                 onClose={() => setSkillsOpen(false)}
                 returnFocus={followUpBox}
               />

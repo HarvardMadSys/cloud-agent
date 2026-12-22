@@ -13,7 +13,7 @@ from tests.servers.test_admin_compute import (
 )
 
 from cloud_agent.ports.external.compute_provider import ProviderError
-from cloud_agent.providers.compute.cloudlab_errors import TOKEN_USER_GONE
+from cloud_agent.providers.compute.cloudlab import TOKEN_USER_GONE
 
 pytestmark = pytest.mark.asyncio
 

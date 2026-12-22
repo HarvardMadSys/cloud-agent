@@ -1,19 +1,9 @@
 """Find, and pin, the sandbox image the release pipeline published for one commit.
 
-An automatically configured Host pulls this image instead of building one,
-so the groups it creates record a registry digest that any other Host can
-fetch: the precondition for restoring them elsewhere from a checkpoint. The
-publish workflow tags every published sandbox image ``sandbox-<commit>`` and
-attests its build provenance. A tag is only a name, which anyone who can write
-to the package can point at other bytes, so a digest read from one is kept
-only once :mod:`.sandbox_provenance` proves the publish workflow built it from
-that commit, and a Host is handed the digest, never the tag.
-
-Only anonymous registry access is attempted. :func:`find_published_sandbox_image`
-answers ``None`` for a private or unreachable registry, a commit that was never
-published, or an image nothing proves, and the Host builds its image as
-before. :func:`pin_sandbox_image`, which names the image a Host deploys, refuses
-instead.
+The publish workflow tags every sandbox image ``sandbox-<commit>`` and attests
+its build provenance. A digest read from a tag is kept only once
+:mod:`.sandbox_provenance` proves it, and a Host is handed the digest, never the
+tag. Only anonymous registry access is attempted.
 """
 
 from __future__ import annotations
@@ -49,8 +39,7 @@ _ACCEPT: Final = ", ".join(
         "application/vnd.docker.distribution.manifest.v2+json",
     )
 )
-#: One per process: a digest proven for one Host's deploy is not looked up
-#: again for the next Host of the same release.
+#: One per process: a digest is proven once for all Hosts of a release.
 _PROVENANCE: Final = SandboxProvenance()
 
 
@@ -79,8 +68,7 @@ async def _anonymous_token(client: httpx.AsyncClient, challenge: str) -> str:
         body = token.json()
     except ValueError:
         body = None
-    # An answer that is not the documented object is refused, not retried:
-    # asking again would get the same one.
+    # Not retryable: asking again would get the same answer.
     bearer = (body.get("token") or body.get("access_token")) if isinstance(body, dict) else None
     if not isinstance(bearer, str) or not bearer:
         raise ProvenanceRefused("The registry offers no anonymous access to the image")
@@ -132,11 +120,7 @@ async def find_published_sandbox_image(
     transport: httpx.AsyncBaseTransport | None = None,
     provenance: SandboxProvenance | None = None,
 ) -> str | None:
-    """Return ``<repository>@<digest>`` for ``sandbox-<commit>`` once proven, or ``None``.
-
-    The digest pins exactly the image that was published; a later push to the
-    tag cannot change what a Host created from this setup runs.
-    """
+    """Return ``<repository>@<digest>`` for ``sandbox-<commit>`` once proven, or ``None``."""
     repository = sandbox_image_repository() if repository is None else repository
     if (
         not repository
@@ -168,15 +152,10 @@ async def pin_sandbox_image(
 ) -> str:
     """The ``<repository>@<digest>`` a Host pulls for ``reference`` while deploying ``commit``.
 
-    ``reference`` is ``<repository>:<tag>``, as a deployment template writes
-    it, or names its digest. A tag is resolved once, here; the digest is
-    returned only when its provenance names ``commit``, so the Host runs the
-    bytes this process proved, whatever the tag names by the time it pulls.
-    Raises :class:`ProvenanceRefused` for anything else.
+    Raises :class:`ProvenanceRefused` for an image nothing proves.
     """
     matched = _REFERENCE_RE.fullmatch(reference)
-    # Checked before any request: a Host pulls only from a registry with a
-    # hostname, as `pullable_image` defines one.
+    # A Host pulls only from a registry with a hostname.
     if matched is None or not pullable_image(f"{matched['repository']}@sha256:{'0' * 64}"):
         raise ProvenanceRefused("The sandbox image is not an image in a registry Hosts can reach")
     repository, tag, digest = matched.group("repository", "tag", "digest")

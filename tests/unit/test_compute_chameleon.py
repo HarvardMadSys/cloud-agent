@@ -662,7 +662,6 @@ _NEWER = {"created_at": "2099-01-01T00:00:00Z"}
 
 
 def _booted_with(site: Site, ref: ResourceRef) -> dict[str, str]:
-    """The image, tenant network and floating-IP network the lease and boot use."""
     floating = site.leases[ref.external_id]["body"]["reservations"][1]
     return {
         "image": ref.config["image_id"],
@@ -796,7 +795,7 @@ async def test_only_a_bad_floating_ip_is_reported_as_one(site, provider):
     next(iter(site.servers.values()))["status"] = "ACTIVE"
     assert await provider.advance(ref, registration=_mint) is True
     site.floating["floating_ip_address"] = "129.114.1.5; reboot"
-    with pytest.raises(ProviderError, match="invalid floating IP") as refused:
+    with pytest.raises(ProviderError, match="invalid SSH address") as refused:
         await provider.inspect(ref)
     assert refused.value.code == "invalid_response"
 

@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Any
 from fastapi import HTTPException
 from fastapi.responses import StreamingResponse  # noqa: TC002 — FastAPI resolves it.
 
-from cloud_agent_host import question_change_signals
 from cloud_agent_host.bounded_output import STDERR_TAIL_BYTES, OutputPump, utf8_tail
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
@@ -41,42 +40,22 @@ from cloud_agent_host.supervisor.member_sessions import SharedTurnBoundaryError,
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Generator, Iterator
 
+    from cloud_agent_host.drivers import HarnessTurn
     from cloud_agent_host.manager_api.context import ManagerContext
-    from cloud_agent_host.resident_transport import ResidentTurn
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
-# The sandbox manager's own logger: one line per turn's tool marks keeps its name.
 logger = get_logger("cloud_agent_host.sandbox_manager")
 
 
 def build_turn_resources(
-    value: Any,
-    tool_windows: ToolWindowTracker,
-    *,
-    thread_id: str | None = None,
+    telemetry: SharedTurnTelemetry | None, tool_windows: ToolWindowTracker, *, thread_id: str
 ) -> dict[str, Any]:
-    """The resource object one finished shared turn reports.
-
-    Named and module-level so the frame a turn actually emits can be built by a
-    test. The contract between this producer and the runner that reads it lived
-    in two closures either side of an HTTP hop, and a hand-written frame in the
-    runner's test hid a nesting change that made every real turn report
-    nothing.
-    """
-    telemetry = (
-        value
-        if isinstance(value, SharedTurnTelemetry)
-        else SharedTurnTelemetry(
-            observation=(
-                value
-                if isinstance(value, GuestObservation)
-                else GuestObservation.unavailable("shared turn returned no process telemetry")
-            )
+    """The resource object one finished shared turn reports."""
+    if telemetry is None:
+        telemetry = SharedTurnTelemetry(
+            observation=GuestObservation.unavailable("shared turn returned no process telemetry")
         )
-    )
     marks = tool_windows.apply_marks(telemetry.tool_marks)
-    # One line per turn: every call's pairing, lag and reason, so mark
-    # adoption can be checked from the sandbox manager log without a database read.
     logger.info("tool marks thread=%s %s", thread_id, marks.describe())
     windows = tool_windows.windows()
     resources: dict[str, Any] = shared_member_resource_rollup()
@@ -102,10 +81,6 @@ def build_turn_resources(
             "processes": processes,
         }
     )
-    # The whole-turn member execution window travels beside the member
-    # resource rollup rather than inside it: it is a different measurement
-    # with its own endpoint, and folding it into this dict would make the
-    # shared-member guard's terms ambiguous.
     if telemetry.turn_resources is not None:
         resources["turn_resources"] = telemetry.turn_resources
     return resources
@@ -114,16 +89,11 @@ def build_turn_resources(
 def _take_reported_checkpoint(
     supervisor: SharedChatSessionSupervisor,
     member_thread_id: str,
-    member_turn: ResidentTurn[Any],
+    member_turn: HarnessTurn[Any],
 ) -> dict[str, Any] | None:
     """Collect a checkpoint the sampler thread has already produced for this turn.
 
-    The sampler runs on its own clock, so a turn that emits nothing for
-    a minute still gets its uploads; this only forwards what is waiting.
-    A stream that outlived its turn takes nothing from the member's next
-    one. Best effort by construction: a checkpoint exists so a crash
-    keeps the work already measured, and a failure to forward one must
-    not reach the turn's own event stream as an error.
+    Best effort: failing to forward one must not reach the turn's own event stream.
     """
     try:
         return supervisor.take_reported_checkpoint(member_thread_id, member_turn)
@@ -146,7 +116,7 @@ def _failed_turn_telemetry(
     owner: SharedChatSessionSupervisor,
     thread_id: str,
     token: str,
-    turn: ResidentTurn[Any],
+    turn: HarnessTurn[Any],
     boundary: _TurnBoundary,
 ) -> SharedTurnTelemetry | None:
     """Close a failed turn's boundary, if it is still open, and return its telemetry."""
@@ -169,43 +139,33 @@ def _turn_frames(
     owner: SharedChatSessionSupervisor,
     thread_id: str,
     token: str,
-    turn: ResidentTurn[Any],
+    turn: HarnessTurn[Any],
     boundary: _TurnBoundary,
 ) -> Generator[str, None, None]:
     """The turn's frames: its checkpoints and events, then one result or error."""
     tool_windows = ToolWindowTracker()
     resources: dict[str, Any] | None = None
 
-    def close_resources(value: Any) -> dict[str, Any]:
-        nonlocal resources
-        if resources is not None:
-            return resources
-        resources = build_turn_resources(value, tool_windows, thread_id=thread_id)
-        return resources
-
     def observed_events() -> Iterator[Any]:
         for event in turn.lines():
-            # Timestamp at the native read boundary, before queueing:
-            # backpressure must not move a tool's message window past
-            # the trusted guest hook marks collected within it.
+            # At the native read boundary: backpressure must not move a tool's message window
+            # past the trusted guest hook marks collected within it.
             tool_windows.observe(event.event_type, event.payload, mono=time.monotonic())
             yield event
 
     events = OutputPump(observed_events(), name="shared-turn-events")
     try:
         while True:
-            # Sampling and forwarding must both proceed while the CLI
-            # is silent. A crash should retain its latest closed
-            # checkpoint even during one long tool invocation.
+            # Forwarded while the CLI is silent too, so a crash keeps the latest one.
             checkpoint = _take_reported_checkpoint(owner, thread_id, turn)
             if checkpoint is not None:
                 yield _frame({"kind": "resource_checkpoint", "turn_resources": checkpoint})
-            yield from question_change_signals.question_change_frames(turn)
+            if turn.take_question_change():
+                yield _frame({"kind": "question_changed"})
             try:
                 event = events.get(timeout=0.25)
             except queue.Empty:
-                # Not a frame: while the CLI is quiet, this is where the
-                # thread pulling the frames learns that its stream ended.
+                # Not a frame: here the thread pulling the frames learns that its stream ended.
                 yield ""
                 continue
             if event is None:
@@ -215,9 +175,7 @@ def _turn_frames(
                     "kind": "event",
                     "event_type": event.event_type,
                     "payload": event.payload,
-                    # The runner keeps only a tail of the raw lines (its
-                    # ``TextTail``), so no line's bytes before its last
-                    # ``STDERR_TAIL_BYTES`` can reach it: they are not sent.
+                    # The runner keeps only this much of the raw lines.
                     "raw_line": (
                         None
                         if event.raw_line is None
@@ -226,25 +184,19 @@ def _turn_frames(
                 }
             )
         result = turn.wait()
-        # The activation boundary is part of success, not cleanup
-        # after success. It reaps escaped background processes and
-        # normalizes shared writes; if either fails the runner must
-        # receive an error frame instead of a result followed by an
-        # opaque settle failure.
+        # The activation boundary is part of success: it reaps escaped background processes
+        # and normalizes shared writes, and if either fails the runner must see an error frame.
         telemetry: SharedTurnTelemetry | None = owner.complete_turn(thread_id, token, turn)
         boundary.closed = True
-        resources = close_resources(telemetry)
+        resources = build_turn_resources(telemetry, tool_windows, thread_id=thread_id)
         yield _frame(
             {
                 "kind": "result",
                 "status": result.status,
                 "final_output": result.final_output,
                 "exit_code": result.exit_code,
-                "usage": result.usage,
-                "raw": result.raw,
                 "native_turn_settled": result.native_turn_settled,
-                # All the process kept (``STDERR_TAIL_BYTES``): the runner
-                # masks it before it keeps its own tail, so a value the cut
+                # Whole: the runner masks it before it keeps its own tail, so a value the cut
                 # would split is masked first.
                 "stderr": turn.stderr_text(),
                 "resources": resources,
@@ -255,9 +207,9 @@ def _turn_frames(
         yield _frame(
             {
                 "kind": "error",
-                # Whole, for the same reason: the runner masks, then cuts.
-                "detail": str(exc),
-                "resources": close_resources(telemetry),
+                "detail": str(exc),  # Whole, for the same reason.
+                "resources": resources
+                or build_turn_resources(telemetry, tool_windows, thread_id=thread_id),
             }
         )
     finally:
@@ -274,15 +226,8 @@ _Fed = str | Exception | None
 class _TurnFeed:
     """A turn's frames, pulled on a thread of their own and awaited on the event loop.
 
-    The frames block: on the CLI for up to a quarter of a second at a time,
-    and on the supervisor at the turn's end. Pulled through anyio's thread
-    pool, an idle turn held one of its forty tokens nearly all the time, and
-    every request that needed one, each request's token check among them,
-    queued behind the open streams. This thread hands each frame to the loop
-    instead, and an idle turn borrows nothing.
-
-    It pulls as the pool did, one frame each time the response asks for one,
-    so a turn computes no checkpoint, event or result ahead of its reader.
+    Pulled through anyio's thread pool, an idle turn would hold one of its forty tokens nearly
+    all the time. This thread pulls one frame each time the response asks for one.
     """
 
     def __init__(self, frames: Generator[str, None, None]) -> None:
@@ -313,8 +258,6 @@ class _TurnFeed:
                     raise item
                 yield item
         finally:
-            # However the response stopped reading -- its reader went, its
-            # task was cancelled, or the frames ended -- the thread stops.
             self._stop()
 
     def end(self) -> None:
@@ -344,8 +287,7 @@ class _TurnFeed:
             outcome = exc
         finally:
             try:
-                # Closing frames left unfinished runs their own cleanup,
-                # which aborts a turn they started and did not close.
+                # Aborts a turn the frames started and did not close.
                 self._frames.close()
             finally:
                 self._post(loop, fed, outcome)
@@ -365,7 +307,6 @@ class _TurnFeed:
 
     @staticmethod
     def _post(loop: asyncio.AbstractEventLoop, fed: asyncio.Queue[_Fed], item: _Fed) -> None:
-        # A closed loop has no reader left to hand anything to.
         with contextlib.suppress(RuntimeError):
             loop.call_soon_threadsafe(fed.put_nowait, item)
 
@@ -395,19 +336,16 @@ class TurnRoutes:
         feed = _TurnFeed(_turn_frames(owner, thread_id, body.token, turn, boundary))
 
         def end_stream() -> None:
-            # Ending the feed closes the frames, which aborts a turn they
-            # started and did not close; a reader gone before they started
-            # leaves it to this.
+            # Closing the frames aborts a turn they started; a reader gone before they
+            # started leaves it to this.
             feed.end()
             if not boundary.closed:
                 with contextlib.suppress(Exception):
                     owner.abort_turn(thread_id, body.token, turn)
 
         async def ended() -> None:
-            # However the response ended -- the runner's process may have
-            # died -- the member's turn, lease and lock must not wait for a
-            # collector. Shutdown owns the call, as it owns every lifecycle
-            # call, and once sealed it closes the supervisor itself.
+            # The member's turn, lease and lock must not wait for a collector. Once sealed,
+            # shutdown closes the supervisor itself.
             with contextlib.suppress(HTTPException):
                 await endpoint_calls.run(end_stream)
 
@@ -417,6 +355,3 @@ class TurnRoutes:
             media_type="application/x-ndjson",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )
-
-
-__all__ = ["TurnRoutes", "build_turn_resources"]

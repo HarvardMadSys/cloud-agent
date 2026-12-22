@@ -151,7 +151,7 @@ async def test_anthropic_check_cannot_certify_an_incomplete_or_uncorrelated_answ
         transport=httpx.MockTransport(respond),
     )
     assert (result.status == "supported") is (fault == "valid")
-    assert _KEY not in json.dumps(result.as_dict())
+    assert _KEY not in str(result)
 
 
 @pytest.mark.asyncio

@@ -80,6 +80,7 @@ function ThreadTurnBody({
   message,
   busy,
   onFork,
+  endsTurn,
   onRewind,
   footer,
   blockKey,
@@ -88,6 +89,8 @@ function ThreadTurnBody({
 }: {
   message: AgentThreadMessage;
   footer?: ReactNode;
+  /** The reply an ended turn finished with (`AssistantMessage`). */
+  endsTurn?: boolean;
   busy?: boolean;
   onFork?: () => void;
   onRewind?: (content?: string) => void;
@@ -101,6 +104,7 @@ function ThreadTurnBody({
       <AssistantMessage
         text={message.content}
         footer={footer}
+        endsTurn={endsTurn}
         blockKey={blockKey}
         extraActions={
           onFork ? (
@@ -125,9 +129,7 @@ function ThreadTurnBody({
           <summary className="flex cursor-pointer list-none items-center gap-2 text-xs text-secondary">
             <GoalIcon className="h-3.5 w-3.5 shrink-0" />
             <span className="min-w-0 flex-1 truncate">
-              {goalTurn.kind === 'repair'
-                ? t('goal.turnRepair')
-                : t('goal.turnWork', { round: goalTurn.round ?? 1 })}
+              {t('goal.turnWork', { round: goalTurn.round ?? 1 })}
             </span>
             {report ? (
               <span className="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[12px] dark:bg-white/10">

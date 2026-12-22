@@ -1,12 +1,4 @@
-"""Real-git tests: the broker's Git runs none of the commands a workspace names.
-
-The Git view and the base-bundle import run Git as the group UID against a
-repository whose ``.git/config`` any member can write. These tests plant each
-config-driven command Git would otherwise run and prove the broker still reads
-the workspace correctly without running any of them. The same file cannot
-change the patch's form either: the browser reads its file names from the
-``a/`` and ``b/`` headers.
-"""
+"""Real-git tests: the broker's Git runs none of the commands a workspace names."""
 
 from __future__ import annotations
 
@@ -21,11 +13,14 @@ from cloud_agent_host.container import chat_sandbox_workspace
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.sandbox import ContainerBackend, ProcessBackend, SandboxError
 from cloud_agent_host.manager_api.workspace_commands import (
-    _run_git,
-    _run_git_metadata,
     _run_sandbox,
 )
-from cloud_agent_host.workspace_git import GIT_VIEW_ENV, NEUTRALIZE_GIT_FILTERS
+from cloud_agent_host.workspace_git import (
+    GIT_VIEW_ENV,
+    NEUTRALIZE_GIT_FILTERS,
+    run_git,
+    run_git_metadata,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -121,8 +116,8 @@ def test_git_view_runs_no_command_the_workspace_config_names(backend, tmp_path):
     (repo / "a.txt").write_text("two\n")
     (repo / "new.txt").write_text("new\n")
 
-    metadata = _run_git_metadata(backend, repo)
-    view = _run_git(backend, repo)
+    metadata = run_git_metadata(backend, repo)
+    view = run_git(backend, repo)
 
     ran = [m.name for m in (fsmonitor_ran, hook_ran, clean_ran, gpg_ran) if m.exists()]
     assert ran == []
@@ -140,23 +135,23 @@ def test_git_metadata_reports_a_rename_destination_as_a_readable_path(backend, t
     repo = _repo(tmp_path / "ws")
     _git("mv", "a.txt", "renamed file.txt", cwd=repo)
 
-    metadata = _run_git_metadata(backend, repo)
+    metadata = run_git_metadata(backend, repo)
 
     assert metadata["changes"] == [{"code": "R ", "path": "renamed file.txt"}]
 
 
 def test_git_metadata_revision_changes_without_constructing_a_patch(backend, tmp_path):
     repo = _repo(tmp_path / "ws")
-    clean = _run_git_metadata(backend, repo)
+    clean = run_git_metadata(backend, repo)
     (repo / "a.txt").write_text("two\n")
     (repo / "new.txt").write_text("new\n")
-    first = _run_git_metadata(backend, repo)
+    first = run_git_metadata(backend, repo)
     # Keep the same status rows and byte sizes. The revision still follows the
     # workspace content-sensitive filesystem fingerprint.
     (repo / "a.txt").write_text("six\n")
     (repo / "new.txt").write_text("old\n")
-    second = _run_git_metadata(backend, repo)
-    full = _run_git(backend, repo)
+    second = run_git_metadata(backend, repo)
+    full = run_git(backend, repo)
 
     assert len({clean["revision"], first["revision"], second["revision"]}) == 3
     assert first["changes"] == second["changes"] == full["changes"]
@@ -174,8 +169,8 @@ def test_git_metadata_reports_clean_committed_changes_from_the_pinned_base(backe
     _git("commit", "-q", "-m", "second", cwd=repo)
     assert _git("status", "--porcelain", cwd=repo) == ""
 
-    metadata = _run_git_metadata(backend, repo, base)
-    full = _run_git(backend, repo, base)
+    metadata = run_git_metadata(backend, repo, base)
+    full = run_git(backend, repo, base)
 
     assert metadata["changes"] == [
         {"code": "M ", "path": "a.txt"},
@@ -192,14 +187,14 @@ def test_git_metadata_revision_changes_when_same_tree_history_is_rewritten(backe
     repo = _repo(tmp_path / "ws")
     before_head = _git("rev-parse", "HEAD", cwd=repo).strip()
     before_tree = _git("rev-parse", "HEAD^{tree}", cwd=repo).strip()
-    before = _run_git_metadata(backend, repo)
+    before = run_git_metadata(backend, repo)
 
     _git("commit", "--amend", "-q", "-m", "rewritten first", cwd=repo)
 
     after_head = _git("rev-parse", "HEAD", cwd=repo).strip()
     after_tree = _git("rev-parse", "HEAD^{tree}", cwd=repo).strip()
-    after = _run_git_metadata(backend, repo)
-    full = _run_git(backend, repo)
+    after = run_git_metadata(backend, repo)
+    full = run_git(backend, repo)
 
     assert before_head != after_head
     assert before_tree == after_tree
@@ -225,7 +220,7 @@ def test_git_view_never_lazily_fetches_through_a_planted_promisor(backend, tmp_p
         _git("config", key, value, cwd=repo)
 
     with pytest.raises(HTTPException) as refused:
-        _run_git(backend, repo, "1" * 40)
+        run_git(backend, repo, "1" * 40)
 
     assert refused.value.status_code == 502
     assert not upload_pack_ran.exists()
@@ -243,7 +238,7 @@ def test_git_view_does_not_run_git_under_a_submodule_s_own_config(backend, tmp_p
     # Same size, so Git has to read the file (through the filter) to compare.
     (sub / "a.txt").write_text("two\n")
 
-    view = _run_git(backend, repo)
+    view = run_git(backend, repo)
 
     assert not clean_ran.exists()
     assert [commit["subject"] for commit in view["commits"]] == ["add sub", "first"]
@@ -308,7 +303,7 @@ def test_git_view_patch_still_carries_every_kind_of_change(backend, tmp_path):
     (repo / ":(glob)*").write_text("magic\n")
     (repo / "line\nbreak").write_text("odd\n")
 
-    view = _run_git(backend, repo)
+    view = run_git(backend, repo)
 
     headers = [line for line in view["patch"].splitlines() if line.startswith("diff --git")]
     assert headers == [
@@ -328,8 +323,8 @@ def test_git_view_patch_still_carries_every_kind_of_change(backend, tmp_path):
     ("scope", "key", "capture"),
     [
         ("repository", "noPrefix", "view"),
-        ("repository", "mnemonicPrefix", "snapshot"),
-        ("global", "noPrefix", "snapshot"),
+        ("repository", "mnemonicPrefix", "against_base"),
+        ("global", "noPrefix", "against_base"),
         ("global", "mnemonicPrefix", "view"),
     ],
 )
@@ -347,11 +342,7 @@ def test_git_patch_names_files_a_and_b_whatever_the_prefix_config(
     (repo / "src").mkdir()
     (repo / "src" / "new.txt").write_text("new\n")
 
-    view = (
-        _run_git(backend, repo, base, exact_patch=True)
-        if capture == "snapshot"
-        else _run_git(backend, repo)
-    )
+    view = run_git(backend, repo, base) if capture == "against_base" else run_git(backend, repo)
 
     names = [
         line
@@ -368,18 +359,14 @@ def test_git_patch_names_files_a_and_b_whatever_the_prefix_config(
     ]
 
 
-@pytest.mark.parametrize(("key", "capture"), [("color.ui", "view"), ("color.diff", "snapshot")])
+@pytest.mark.parametrize(("key", "capture"), [("color.ui", "view"), ("color.diff", "against_base")])
 def test_git_patch_carries_no_colour_whatever_the_colour_config(backend, tmp_path, key, capture):
     repo = _repo(tmp_path / "ws")
     base = _git("rev-parse", "HEAD", cwd=repo).strip()
     _git("config", key, "always", cwd=repo)
     (repo / "a.txt").write_text("two\n")
 
-    view = (
-        _run_git(backend, repo, base, exact_patch=True)
-        if capture == "snapshot"
-        else _run_git(backend, repo)
-    )
+    view = run_git(backend, repo, base) if capture == "against_base" else run_git(backend, repo)
 
     assert view["patch"].startswith("diff --git a/a.txt b/a.txt\nindex ")
     assert view["patch"].endswith("\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n")
@@ -398,8 +385,8 @@ def test_the_git_view_keeps_its_context_under_diff_context_zero(backend, tmp_pat
     (workspace / "a.txt").write_text("one\ntwo\nTHREE\nfour\nfive\n")
 
     hunk = "@@ -1,5 +1,5 @@\n one\n two\n-three\n+THREE\n four\n five\n"
-    assert _run_git(backend, workspace, base, exact_patch=True)["patch"].endswith(hunk)
-    assert _run_git(backend, workspace)["patch"].endswith(hunk)
+    assert run_git(backend, workspace, base)["patch"].endswith(hunk)
+    assert run_git(backend, workspace)["patch"].endswith(hunk)
 
 
 def test_base_bundle_import_never_lazily_fetches_a_missing_prerequisite(tmp_path, monkeypatch):

@@ -1023,7 +1023,10 @@ def test_a_read_back_on_the_helper_that_installed_sees_the_kernel_change_since(l
     nft.table("inet", guard.network.table)["rules"]["from_group"] = 0  # a flushed chain
 
     with pytest.raises(NetworkGuardError, match="from_group"):
-        guard._verify(render_ruleset(guard.network))
+        guard._verify(
+            render_ruleset(guard.network),
+            listings=guard._list_many(guard._verification_reads()),
+        )
 
     assert steps.kinds() == ["long-lived", "long-lived"]
     assert len(started) == 1
@@ -1788,7 +1791,8 @@ def test_only_a_rules_check_that_asks_warms_the_helper(monkeypatch, long_lived) 
     guard.ensure(max_age_s=network_guard.GUARD_RENEW_S)
 
     assert len(started) == 1, "a check that stood started a helper unasked"
-    guard.ensure(warm=True)
+    guard.ensure()
+    guard.warm()
     assert len(started) == 2 and started[1].requests == []
     assert steps.kinds() == ["long-lived"], "a check that stood ran a step"
 

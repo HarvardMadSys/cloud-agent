@@ -5,6 +5,7 @@
 import { translate, type Translator } from '@/lib/i18n/translate';
 
 import { toolCallRowText } from '../conversation/toolCallReading';
+import { withoutCodeMarks } from './inlineCode';
 import { outcomeDetail } from './runOutcome';
 import { taskStepText } from './taskStepText';
 import { stepReading } from './toolStepReading';
@@ -45,6 +46,11 @@ export function stepDetail(t: Translator, step: TrajectoryStep): string {
   return step.runOutcome ? outcomeDetail(t, step.runOutcome) : step.detail;
 }
 
+/** A message is prose; a call's arguments and a platform record are data, shown as recorded. */
+export function isProse(step: TrajectoryStep): boolean {
+  return step.kind === 'user' || step.kind === 'assistant';
+}
+
 export function stepKind(t: Translator, kind: StepKind): string {
   return t(`trajectory.kind.${kind}`);
 }
@@ -70,6 +76,8 @@ export function filterSteps(
 export function stepSearchText(step: TrajectoryStep, t: Translator): string {
   // A call the row reads, such as `$ command`, is found by what its row shows.
   const reading = stepReading(step);
-  const shown = reading ? toolCallRowText(t, reading) : (taskStepText(t, step) ?? '');
-  return `${stepLabel(t, step)} ${stepDetail(t, step)} ${shown} ${stepKind(t, step.kind)} ${step.result?.text ?? step.outputPreview ?? ''}`.toLowerCase();
+  const task = reading ? null : taskStepText(t, step);
+  const detail = isProse(step) ? withoutCodeMarks(stepDetail(t, step)) : stepDetail(t, step);
+  const shown = reading ? toolCallRowText(t, reading) : withoutCodeMarks(task ?? '');
+  return `${stepLabel(t, step)} ${detail} ${shown} ${stepKind(t, step.kind)} ${step.result?.text ?? step.outputPreview ?? ''}`.toLowerCase();
 }

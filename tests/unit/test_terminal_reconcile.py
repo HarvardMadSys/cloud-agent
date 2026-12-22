@@ -1,21 +1,4 @@
-"""Replaying settled-terminal recovery markers after a restart.
-
-Ported from the gateway's ``tests/servers/test_bootstrap.py`` at H4, where this
-reconciler lived before the control plane became its own service. The sweep
-that removed the gateway's agent tests checked each one against this repository
-rather than assuming the move had carried it, and this property was not covered
-here: a sandbox manager that is *down* must leave the marker set, so the next pass tries
-again.
-
-That is the whole point of a durable marker. Marking complete on a failed
-resume loses the terminal silently — the job looks recovered, the user opens it,
-and there is nothing there. It is worth a test precisely because the failure is
-invisible from every side.
-
-The owning host and shared manifest are selected per job, not from a global
-environment fallback. These tests inject the same validated host-client
-factory used by the replay's narrow routing projection.
-"""
+"""Replaying settled-terminal recovery markers after a restart."""
 
 from __future__ import annotations
 
@@ -29,7 +12,8 @@ import pytest
 from tests.support.storage import OneFake
 
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
-from cloud_agent.workers.attempts import _reconcile_settled_terminals, reap_expired_attempts
+from cloud_agent.workers.attempts import reap_expired_attempts
+from cloud_agent.workers.terminal_replay import ReplayCursor, _reconcile_settled_terminals
 
 pytestmark = pytest.mark.asyncio
 
@@ -71,10 +55,10 @@ async def test_a_settled_terminal_resume_retries_until_the_sandbox_manager_confi
         Mock(return_value=sandbox_manager),
     )
 
-    await _reconcile_settled_terminals(store)
+    await _reconcile_settled_terminals(store, cursor=ReplayCursor())
     store.mark_terminal_resume_complete.assert_not_awaited()
 
-    await _reconcile_settled_terminals(store)
+    await _reconcile_settled_terminals(store, cursor=ReplayCursor())
     store.mark_terminal_resume_complete.assert_awaited_once_with(job_id="ajob_test")
     assert sandbox_manager.resume_settled_terminals.await_count == 2
     sandbox_manager.resume_settled_terminals.assert_awaited_with(
@@ -92,7 +76,7 @@ async def test_a_missing_owner_sandbox_manager_keeps_the_marker_for_retry(
         Mock(return_value=None),
     )
 
-    await _reconcile_settled_terminals(store)
+    await _reconcile_settled_terminals(store, cursor=ReplayCursor())
 
     store.mark_terminal_resume_complete.assert_not_awaited()
 
@@ -115,7 +99,7 @@ async def test_a_cancelled_pre_claim_job_has_no_workspace_to_resume(
         sandbox_manager,
     )
 
-    await _reconcile_settled_terminals(store)
+    await _reconcile_settled_terminals(store, cursor=ReplayCursor())
 
     sandbox_manager.assert_not_called()
     store.mark_terminal_resume_complete.assert_awaited_once_with(job_id="ajob_test")
@@ -153,7 +137,7 @@ async def test_one_broken_host_does_not_skip_other_terminal_markers(
         Mock(side_effect=[broken, ready]),
     )
 
-    await _reconcile_settled_terminals(store)
+    await _reconcile_settled_terminals(store, cursor=ReplayCursor())
 
     store.mark_terminal_resume_complete.assert_awaited_once_with(job_id="ajob_ready")
     ready.resume_settled_terminals.assert_awaited_once_with(
@@ -165,12 +149,7 @@ async def test_one_broken_host_does_not_skip_other_terminal_markers(
 async def test_a_sandbox_manager_that_never_answers_does_not_hold_up_the_reaper(
     monkeypatch, store: SimpleNamespace
 ) -> None:
-    """Replay runs beside the reaper's pass, so a silent host delays only its markers.
-
-    A host that drops packets costs each of its markers a full request timeout,
-    and its markers stay set, so inside the pass that wait came back on every
-    pass -- before any lease was reaped.
-    """
+    """Replay runs beside the reaper's pass, so a silent host delays only its markers."""
     replay_started = asyncio.Event()
     replay_cancelled = asyncio.Event()
 

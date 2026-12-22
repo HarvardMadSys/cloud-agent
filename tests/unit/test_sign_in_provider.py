@@ -1,9 +1,4 @@
-"""Signing in with an identity provider: its settings, its answers, its keys, and the proof.
-
-The provider is an ``httpx.MockTransport`` whose name resolves to a public
-address, so nothing leaves the process. Its tokens are signed here, with keys
-made for the test, as the provider would sign them.
-"""
+"""Signing in with an identity provider: its settings, its answers, its keys, and the proof."""
 
 from __future__ import annotations
 

@@ -1,11 +1,4 @@
-"""Answer an environment boot that is already prepared, without a start or a proof.
-
-Every turn with an environment binding asks the supervisor to prepare it, and
-so does every terminal, action and Fork that requires it. For a running group
-whose receipt already says this exact boot is prepared, the full path starts
-nothing, but still proves the group network and, under Kata, rewrites the
-guest's network files, all to return that receipt.
-"""
+"""Answer an environment boot that is already prepared, without a start or a proof."""
 
 from __future__ import annotations
 
@@ -17,7 +10,7 @@ from cloud_agent_host.session_lifecycle import SessionBusy
 from cloud_agent_host.supervisor.group_lifecycle import Operation
 
 if TYPE_CHECKING:
-    from cloud_agent_host.supervisor.shared_session_state import SharedSessionState
+    from cloud_agent_host.supervisor.shared_session_state import SharedSessionState, _Group
 
 
 def ready_boot(
@@ -27,19 +20,14 @@ def ready_boot(
     preparer: Any,
     activation_owner: str | None,
 ) -> dict[str, Any] | None:
-    """This exact boot's ready receipt, or ``None`` to prepare as before.
+    """This exact boot's ready receipt, or ``None`` to prepare in full.
 
-    A ready receipt runs nothing in the guest, and whatever runs there next
-    proves the network itself: a turn's CLI after the runner's own proof, a
-    terminal or an action at its admission, a Fork at its own start. So this
-    answer needs neither the start nor the proof of the full path. It needs
-    the group's exact container, running the boot the receipt prepared, read
-    after the receipt, while the group's own inspection, the member, its
-    activation's lease and the group's lifecycle are the ones the reads began
-    under. A start finishing meanwhile replaces that inspection without a new
-    lifecycle generation, and its boot is then the one to prepare. Pending
-    lifecycle work, or anything unreadable, takes the full path, which then
-    answers or fails as it always has.
+    Whatever runs in the guest next proves the network itself, so this needs
+    neither the start nor the proof of the full path. It needs the group's exact
+    container, running the boot the receipt prepared, read after the receipt,
+    while the group's inspection, member, lease and lifecycle are the ones the
+    reads began under: a start finishing meanwhile replaces that inspection
+    without a new lifecycle generation, and its boot is then the one to prepare.
     """
     with state.lock:
         group, member = state.member(thread_id)
@@ -50,7 +38,6 @@ def ready_boot(
     try:
         backend = RetainedChatBackend(state.manager, group.spec)
         receipt = preparer.status(backend, environment.binding_id)
-        # Docker is asked only once the receipt could answer.
         if not receipt.get("ready") or receipt.get("container_id") != observed.container_id:
             return None
         current = state.manager.inspect(group.spec.container_name)
@@ -73,7 +60,7 @@ def ready_boot(
     return receipt
 
 
-def _admitted(group: Any) -> bool:
+def _admitted(group: _Group) -> bool:
     """Whether the group is still its container's, started cleanly, and open to mutations."""
     if group.life.container_lost or group.life.last_start_failed:
         return False

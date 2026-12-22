@@ -19,7 +19,7 @@ export const modelSourcesEn = {
   'modelSource.context': '{size} context',
   'modelSource.price': '{input} in / {output} out per 1M tokens',
   'modelSource.factsNote':
-    'For included models, context sizes and prices are the provider’s listed values, and this deployment pays. An agent may use a smaller window on these models: Claude Code uses at most 200k.',
+    'For included models, context sizes and prices are the provider’s listed values, and this deployment pays. An agent may use a smaller window on these models: Claude Code uses at most 200K.',
   'modelSource.personal': '{model} · {name}',
   'modelSource.personalUnknown': '{model} · personal connection',
   'modelSource.providedUnknown': '{model} · provided by this deployment',

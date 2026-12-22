@@ -39,8 +39,8 @@ GoalPauseReason = Literal[
 
 GoalReportOutcome = Literal["complete", "needs_input"]
 #: ``absent`` and ``valid`` are the two answers the platform acts on directly.
-#: ``invalid`` earns one repair round; ``unavailable`` pauses, because a report
-#: that could not be read is not the same fact as a report that was not made.
+#: ``invalid`` and ``unavailable`` pause: a report that could not be read is not
+#: the same fact as a report that was not made.
 GoalReportParse = Literal["absent", "valid", "invalid", "unavailable"]
 
 
@@ -59,9 +59,7 @@ class ParsedGoalReport:
 
     result: GoalReportParse
     report: GoalReport | None = None
-    #: Machine-readable, one of
-    #: :data:`cloud_agent.goals.report.REPORT_INVALID_REASONS`. Only set when
-    #: ``result`` is ``invalid``.
+    #: Machine-readable reason a report was refused or could not be read.
     detail: str | None = None
 
 
@@ -108,7 +106,7 @@ class GoalReportEnvelope:
 #: What the platform does next. ``none`` covers every state that is not
 #: ``active``, every case where another turn already owns the outcome, and
 #: "yield to the message a person already queued".
-GoalActionKind = Literal["none", "queue_work_round", "queue_repair_round", "complete", "pause"]
+GoalActionKind = Literal["none", "queue_work_round", "complete", "pause"]
 
 
 @dataclass(frozen=True)

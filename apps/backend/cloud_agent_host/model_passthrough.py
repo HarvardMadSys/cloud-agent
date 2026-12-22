@@ -1,46 +1,21 @@
 """The member's request meter on a direct plan: its CLI's requests, forwarded unchanged.
 
-On a direct plan the CLI speaks its provider's own protocol with its owner's
-own key. The member's launcher (:mod:`cloud_agent_host.protocol_translator`)
-still starts the member's loopback service in front of it, in *passthrough*,
-only so that each model request can be measured
-(:mod:`cloud_agent_shared.request_prefix`): what it sends ahead of the
-conversation, its system prompt and tool schemas, which no CLI reports.
+The CLI speaks its provider's own protocol with its owner's key; the launcher
+(:mod:`cloud_agent_host.protocol_translator`) puts this service in front of it only so
+that each model request can be measured (:mod:`cloud_agent_shared.request_prefix`).
 
-The service is bound at launch to one upstream origin, ``https://<authority>``
-(or, for a member on a connection the deployment provides, the host's model
-relay at ``http://<authority>`` on the group's own bridge), and a request
-cannot choose another. Its CLI is told
-``http://127.0.0.1:<port>/<authority><path>``: the provider's authority stays in
-the URL the CLI reads, so a CLI that recognizes its provider from the URL's
-text still does, and the service answers only paths under ``/<authority>``,
-forwarding the rest of each path to the origin.
+The service is bound at launch to one upstream origin, and a request cannot choose
+another. Its CLI is told ``http://127.0.0.1:<port>/<authority><path>``, so a CLI that
+recognizes its provider from the URL's text still does; only paths under ``/<authority>``
+are answered. It holds no key and issues no token: a sibling that reaches the port can do
+nothing through it that the public egress does not already allow, except add a record on
+this member's stderr, which the platform never acts on.
 
-It holds no key and issues no token. The CLI's own credentials pass through in
-its own headers, so a sibling member that reaches the port can do nothing
-through it that it cannot already do over the public egress; what it could add
-is a record on this member's stderr, and records are sizes the owner reads,
-never anything the platform acts on.
-
-Requests and answers pass unchanged but for what a hop owns: hop-by-hop
-headers, ``Host``, and the body's framing (a chunked request is forwarded with
-its length; an answer without one is relayed chunked). An answer streams as it
-arrives, the provider's errors and their bodies included, since a CLI decides
-its retries and its compaction from them. A model request's body is measured
-after it has been sent, while the provider works on it, and a body the meter
-cannot read is forwarded all the same. Each CLI connection keeps its own
-upstream connection between requests, as the CLI's direct connection would;
-one the provider closed while idle is replaced before it is used.
-
-An answer that ends before the length it declared closes the CLI's connection
-at once, as the provider's own short answer would have, so the CLI sees the
-error and retries rather than waiting for bytes that will never come.
-
-As for the translator: HTTPS with the system trust store, no proxy read from
-the environment, no redirect followed (a 3xx is relayed for the CLI to handle;
-a ``Location`` on the origin's own path is pointed back under ``/<authority>``,
-where the CLI's URL resolves it), a request the CLI closes is closed upstream
-at once, and the service exits with its CLI.
+Requests and answers pass unchanged but for what a hop owns, the provider's errors and
+redirects included, since a CLI decides its retries and its compaction from them. A body
+is measured after it has been sent, and one the meter cannot read is forwarded all the
+same. Each CLI connection keeps its own upstream connection. An answer that ends short of
+its declared length closes the CLI's connection at once, so the CLI retries.
 """
 
 from __future__ import annotations
@@ -52,7 +27,7 @@ import ssl
 import sys
 import threading
 from dataclasses import dataclass
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
@@ -60,6 +35,7 @@ from cloud_agent_host.protocol_translator import (
     CONNECT_TIMEOUT_S,
     IDLE_TIMEOUT_S,
     LaunchError,
+    LoopbackServer,
     PrefixMeter,
     closed_while_idle,
     emit_record,
@@ -83,15 +59,13 @@ from cloud_agent_shared.request_prefix import MAX_MEASURED_BODY_BYTES, protocol_
 if TYPE_CHECKING:
     import socket
     from collections.abc import Callable, MutableMapping
+    from http.server import ThreadingHTTPServer
 
-#: The largest request body forwarded; a provider refuses far smaller ones.
 MAX_FORWARD_BODY_BYTES = 128 * 1024 * 1024
-#: What one read of an answer relays at most; an event stream relays sooner.
+#: What one read of an answer relays at most.
 RELAY_CHUNK_BYTES = 64 * 1024
-#: A chunked request's size line, extensions included.
 MAX_CHUNK_LINE_BYTES = 4096
-#: Headers that belong to one hop (RFC 9110 section 7.6.1), and those this hop
-#: writes itself.
+#: Headers that belong to one hop (RFC 9110 section 7.6.1), or that this hop writes itself.
 _HOP_HEADERS = frozenset(
     {
         "connection",
@@ -109,15 +83,11 @@ _HOP_HEADERS = frozenset(
         "expect",
     }
 )
-#: Methods whose request always carries a length, even an empty one.
 _BODY_METHODS = frozenset({"POST", "PUT", "PATCH"})
 
-#: How the service opens an upstream connection. Production always uses
-#: ``HTTPSConnection`` with the system trust store; only in-process test code
-#: replaces this, never a launch variable or a request.
+#: Replaced only by in-process test code, never by a launch variable or a request.
 UPSTREAM_CONNECTION: Callable[..., http.client.HTTPConnection] = http.client.HTTPSConnection
-#: How the service reaches the host's model relay, the one upstream it speaks
-#: to in the clear. Replaced only by in-process test code, like the above.
+#: The host's model relay is the one upstream reached in the clear.
 RELAY_CONNECTION: Callable[..., http.client.HTTPConnection] = http.client.HTTPConnection
 
 
@@ -182,12 +152,7 @@ class PassthroughBinding:
         return rest if rest.startswith("/") else "/" + rest
 
     def client_location(self, location: str) -> str:
-        """A redirect's ``Location`` as the CLI must read it to reach the same place.
-
-        The CLI resolves a path against the loopback origin, so a path on the
-        origin (``/v2/messages``) gets the binding's prefix back. A full URL
-        and a relative reference already name the same place for the CLI.
-        """
+        """A redirect's ``Location`` as the CLI must read it, resolving against loopback."""
         if location.startswith("/") and not location.startswith("//"):
             return "/" + self.authority + location
         return location
@@ -241,8 +206,6 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
 
     do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = do_GET
 
-    # -- answers of its own ----------------------------------------------------
-
     def _refuse(self, status: int, message: str) -> None:
         data = json.dumps({"error": {"type": "api_error", "message": message}}).encode()
         self.send_response_only(status)
@@ -260,8 +223,6 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
             self.wfile.flush()
         except OSError as exc:
             raise _ClientGone from exc
-
-    # -- request ---------------------------------------------------------------
 
     def _read_body(self) -> bytes:
         if "chunked" in (self.headers.get("transfer-encoding") or "").lower():
@@ -354,18 +315,16 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
         """Record what a model request sends ahead of the conversation; never fail it."""
         protocol = protocol_for_path(path) if self.command == "POST" else None
         encoding = (self.headers.get("content-encoding") or "identity").strip().lower()
-        if protocol is None or encoding != "identity" or not body:
-            return
-        if len(body) > MAX_MEASURED_BODY_BYTES:
+        if (
+            protocol is None
+            or encoding != "identity"
+            or not 0 < len(body) <= MAX_MEASURED_BODY_BYTES
+        ):
             return
         try:
             self.server.meter.report(protocol, json.loads(body), emit_record)
         except Exception:
-            # A measurement is diagnostic: whatever a body holds, the request
-            # it describes was already sent, and its answer is still relayed.
             return
-
-    # -- upstream --------------------------------------------------------------
 
     def _connection(self) -> http.client.HTTPConnection:
         if self._upstream is not None and closed_while_idle(self._upstream.sock):
@@ -410,8 +369,7 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
         """Relay ``response`` whole; whether its upstream connection can be used again."""
         bodiless = self.command == "HEAD" or response.status in {204, 304} or response.status < 200
         unframed = not bodiless and response.length is None
-        # An HTTP/1.0 client cannot read a chunked answer: it gets one that
-        # ends when the connection does.
+        # An HTTP/1.0 client cannot read a chunked answer: its ends with the connection.
         chunked = unframed and self.request_version != "HTTP/1.0"
         own = _HOP_HEADERS | _connection_tokens(response.getheader("connection"))
         self.send_response_only(response.status, response.reason)
@@ -442,8 +400,6 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
             try:
                 data = response.read1(RELAY_CHUNK_BYTES)
             except (OSError, http.client.HTTPException, ValueError):
-                # The answer broke off: the CLI sees it end unfinished, as it
-                # would have from the provider itself.
                 _log("the provider's answer broke off")
                 self.close_connection = True
                 return False
@@ -451,9 +407,7 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
                 break
             self._write(b"%x\r\n%s\r\n" % (len(data), data) if chunked else data)
         if response.length:
-            # The provider closed before the length it declared (``read1``
-            # reports that as an end, not an error): end the CLI's answer short
-            # too, now, rather than leave it waiting for the rest.
+            # ``read1`` reports a close before the declared length as an end, not an error.
             _log("the provider's answer broke off")
             self.close_connection = True
             return False
@@ -462,23 +416,11 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
         return True
 
 
-class _PassthroughServer(ThreadingHTTPServer):
+class _PassthroughServer(LoopbackServer):
     """The member's loopback service in passthrough, on the socket the launcher bound."""
 
-    daemon_threads = True
-
-    def handle_error(self, request: Any, client_address: Any) -> None:
-        """A request that failed past its own handling -- usually a closed client: one line."""
-        del request, client_address
-        _log("a request ended early")
-
     def __init__(self, sock: socket.socket, binding: PassthroughBinding) -> None:
-        """Serve on ``sock`` for ``binding``; nothing is bound here."""
-        super().__init__(("127.0.0.1", 0), _PassthroughHandler, bind_and_activate=False)
-        self.socket.close()
-        self.socket = sock
-        self.server_address = sock.getsockname()
-        self.server_name, self.server_port = "127.0.0.1", self.server_address[1]
+        super().__init__(sock, _PassthroughHandler, _log)
         self.binding = binding
         self.meter = PrefixMeter(mode="passthrough")
         self.tls = ssl.create_default_context()
@@ -487,10 +429,3 @@ class _PassthroughServer(ThreadingHTTPServer):
 def server(sock: socket.socket, binding: PassthroughBinding) -> ThreadingHTTPServer:
     """The service that answers the CLI on ``sock``, ready to serve."""
     return _PassthroughServer(sock, binding)
-
-
-__all__ = [
-    "MAX_FORWARD_BODY_BYTES",
-    "PassthroughBinding",
-    "server",
-]

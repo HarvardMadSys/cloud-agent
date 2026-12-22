@@ -90,7 +90,7 @@ export function RowToggle({
       aria-label={`${open ? 'Hide details for' : 'Show details for'} ${name}`}
       aria-controls={panelId}
       onClick={onClick}
-      className="ui-button ui-button-secondary min-h-9 gap-1.5 px-3 py-1.5 text-xs [@media(pointer:coarse)]:min-h-11"
+      className="ui-button ui-button-secondary gap-1.5 px-3 py-1.5 text-xs"
     >
       <svg
         viewBox="0 0 12 12"

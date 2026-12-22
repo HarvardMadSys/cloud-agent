@@ -6,6 +6,8 @@ export interface ViewportMetrics {
   readingHeight: number;
   /** Height the sticky composer covers at the foot of the viewport. */
   composerHeight: number;
+  /** The root font size, in px: Chat's column is sized in rem. */
+  rem: number;
 }
 
 interface ConversationScrollViewport extends ViewportMetrics {

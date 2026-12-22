@@ -1,66 +1,31 @@
 """The launcher and loopback service a member runs beside its CLI.
 
-The service has two modes. On a translated plan it translates (below); on a
-direct plan it forwards the CLI's requests unchanged
-(:mod:`cloud_agent_host.model_passthrough`). In both it measures what each
-model request sends ahead of the conversation -- its system prompt and tool
-schemas -- and writes the record on the CLI's stderr
-(:mod:`cloud_agent_shared.request_prefix`), the only thing either mode adds.
+On a translated plan the service translates; on a direct plan it forwards the CLI's
+requests unchanged (:mod:`cloud_agent_host.model_passthrough`). In both it writes one
+record per model request on the CLI's stderr (:mod:`cloud_agent_shared.request_prefix`).
 
-A host starts a member on a translated plan as::
+A host starts a member as ``python3 -I model-protocol-translator.pyz <CLI argv ...>`` with
+the upstream and the member's token in ``AGENT_COMPAT_*``, never argv. The launcher binds
+``127.0.0.1`` on a free port, forks the service, waits until it reports it is serving, then
+replaces itself with the CLI, so the process in the pidfile, reaped by UID, *is* the CLI.
+Before the exec it writes the loopback origin and token over their placeholders, and
+removes every ``AGENT_COMPAT_*`` variable, the upstream key among them.
 
-    python3 -I model-protocol-translator.pyz <the CLI's own argv ...>
+The service is bound at launch to one client protocol, upstream URL, key, model and
+reasoning level; a request cannot choose any of them. It answers only the client's own
+endpoint, and only to a caller presenting the member's token: siblings share the loopback
+interface, so the address alone protects nothing. It exits with the CLI, so no listener
+holding the key outlives the member's process, and when the CLI closes a request the
+upstream request is closed at once.
 
-with the upstream and the member's token in the environment
-(``AGENT_COMPAT_*``, never argv). The launcher binds ``127.0.0.1`` on a free port, forks the
-service, waits until the service reports it is serving, then replaces itself with the CLI: the process the host spawned,
-recorded in its pidfile and reaped by UID, *is* the CLI, exactly as on a
-direct plan. Before the exec the loopback origin replaces
-``ORIGIN_PLACEHOLDER`` in the CLI's argv and environment, the member's token
-replaces ``TOKEN_PLACEHOLDER`` in its environment (a token placeholder in its
-argv refuses the launch), and every ``AGENT_COMPAT_*`` variable, the upstream
-key among them, is removed from its environment.
+Upstream calls use the system trust store, no proxy and no redirect. Nothing the upstream
+sends in an error is passed on, and only what kind of thing happened is logged. A model
+request is never sent twice: the CLI's own retry decides.
 
-The service is bound at launch to one client protocol, one upstream URL, one
-key, one model and the turn's reasoning level (none at Auto); a request cannot
-choose any of them. At a level, every upstream request carries it as
-``reasoning_effort``; the CLI's own effort field is never forwarded. It answers only the
-client's own endpoint, and only to a caller presenting the member's token
-(issued by the control plane for this member alone): other members of the
-group share the loopback interface, so the address alone protects nothing,
-and a sibling holds a different token it cannot derive from the key they
-share. There is no health or configuration
-endpoint. When the CLI closes a request -- a cancelled turn -- the upstream
-request is closed at once, not at its next byte. It exits with the CLI -- ``PR_SET_PDEATHSIG`` where available, and
-its parent's identity checked every second -- so no listener holding the key
-outlives the member's process.
-
-Upstream calls go to ``<Base URL>/chat/completions`` over HTTPS with the
-system trust store: ``http.client`` reads no proxy from the environment and
-follows no redirect. Nothing the upstream sends in an error is passed on, and
-the service logs only what kind of thing happened.
-
-The CLI's connection to the service closes with each answer, so the service
-keeps its upstream connections instead: up to ``MAX_IDLE_CONNECTIONS`` idle
-between requests, the last one kept used first, all to its one upstream. A
-connection is kept only when its whole answer was read, that answer did not
-end with the connection, and the CLI did not cancel; one idle for
-``MAX_IDLE_S``, or that the provider closed meanwhile, is closed rather than
-used. A model request is never sent twice: one that fails on a kept connection
-fails as it would on a new one, and the CLI's own retry decides.
-
-The pure conversion it relies on is ``cloud_agent_shared.protocol_compat``,
-which the control plane's connection check shares. This module is the I/O
-around it and runs only in the sandbox, from the zipapp ``compat_helper``
-builds: it imports the standard library, that package and the request meter,
-and of the host only the passthrough.
-
-A passthrough launch (``AGENT_COMPAT_CLIENT=passthrough``) carries an origin
-and nothing secret. If its service cannot be started -- or never reports that
-it is serving -- the launcher still starts the CLI, pointed at that origin
-directly: a measurement must never be what stops a turn. For the same reason a
-record never waits on stderr: records go through a short queue to a writer
-thread of their own, and one that finds the queue full is dropped.
+This module runs only in the sandbox, from the zipapp ``compat_helper`` builds, so it
+imports the standard library, ``cloud_agent_shared`` and, of the host, only the
+passthrough. A passthrough launch holds no secret, and if its service cannot start the CLI
+reaches its origin directly: a measurement never stops a turn.
 """
 
 from __future__ import annotations
@@ -111,51 +76,34 @@ if TYPE_CHECKING:
 
     from cloud_agent_shared.protocol_compat.namespaces import ToolNames
 
-#: A token shorter than this is not one the control plane issued.
 MIN_TOKEN_CHARS = 32
-#: A reasoning level is a short word (``low``, ``xhigh``…).
 MAX_EFFORT_CHARS = 16
 
-#: The one path each client protocol is served at.
 CLIENT_PATHS = {RESPONSES: "/v1/responses", ANTHROPIC_MESSAGES: "/v1/messages"}
 
 MAX_REQUEST_BYTES = 64 * 1024 * 1024
 MAX_LINE_BYTES = 4 * 1024 * 1024
 MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 CONNECT_TIMEOUT_S = 30.0
-#: How long the upstream may stay silent mid-answer (a long thinking pause).
+#: Silence allowed mid-answer (a long thinking pause).
 IDLE_TIMEOUT_S = 900.0
-#: Upstream connections kept idle between requests, at most: one for each
-#: request the CLI had in flight at once, up to this many.
 MAX_IDLE_CONNECTIONS = 4
-#: How long a kept connection may sit idle before it is closed instead of used.
-#: Under the five seconds uvicorn keeps one -- the host's model relay is
-#: uvicorn, and so are many self-hosted Chat servers -- so it is this side that
-#: lets an idle connection go: a request sent just as the server closes its
-#: connection is lost with it, and it is not sent again.
+#: Under the five seconds uvicorn (the model relay, and many self-hosted Chat servers)
+#: keeps an idle connection: a request sent as the server closes it is lost.
 MAX_IDLE_S = 4.0
-#: How long the rest of a kept stream may take after ``[DONE]``, in all: its
-#: closing chunk, which a server sends right behind it. Past this the exchange
-#: is cancelled and its connection closed instead of kept, and the CLI's answer
-#: ends without waiting longer, however the provider spaces what it still sends.
+#: How long the rest of a kept stream may take after ``[DONE]``, in all; past this its
+#: connection is closed instead of kept.
 DRAIN_TIMEOUT_S = 0.1
-#: The most that may follow ``[DONE]`` in a stream whose connection is kept.
 MAX_DRAIN_BYTES = 4096
 _PR_SET_PDEATHSIG = 1
-#: What CPython ignores from its start. An ignored signal stays ignored across
-#: exec and ``sh`` cannot take one back, so without the defaults restored a CLI
-#: started from here would begin with both ignored, unlike a direct launch.
-#: Codex then passes SIGXFSZ on to every command it runs, where a write past
-#: ``ulimit -f`` fails instead of killing the writer. ``subprocess`` restores
-#: the same two for every command it starts.
+#: What CPython ignores from its start. An ignored signal stays ignored across exec, so a
+#: CLI started from here without the defaults restored would pass that on to every command
+#: it runs, where a write past ``ulimit -f`` fails instead of killing the writer.
 _PYTHON_IGNORED = (signal.SIGPIPE, signal.SIGXFSZ)
 
-#: How the service opens each connection to its upstream. Production always uses
-#: ``HTTPSConnection`` with the system trust store; only in-process test code
-#: replaces this, never a launch variable or a request.
+#: Replaced only by in-process test code, never by a launch variable or a request.
 UPSTREAM_CONNECTION: Callable[..., http.client.HTTPConnection] = http.client.HTTPSConnection
-#: How the service reaches the host's model relay, the one upstream it speaks
-#: to in the clear. Replaced only by in-process test code, like the above.
+#: The host's model relay is the one upstream reached in the clear.
 RELAY_CONNECTION: Callable[..., http.client.HTTPConnection] = http.client.HTTPConnection
 
 
@@ -174,18 +122,17 @@ class Binding:
     model: str
     api_key: str = field(repr=False)
     token: str = field(repr=False)
-    #: The turn's level, checked by the control plane; empty is Auto.
+    #: Empty is Auto.
     reasoning_effort: str = ""
-    #: False only when the upstream is the host's model relay, reached in the
-    #: clear on the group's own bridge; ``api_key`` is then a placeholder.
+    #: False only for the host's model relay; ``api_key`` is then a placeholder.
     tls: bool = True
 
     @classmethod
     def from_launch(cls, env: MutableMapping[str, str], argv: list[str]) -> Binding:
-        """Take the launch variables out of ``env``; the model from them or the CLI's ``--model``."""
+        """Take the launch variables out of ``env``."""
         values = {name: env.pop(name, "") for name in LAUNCH_ENV}
         client, url, key = values[ENV_CLIENT], values[ENV_UPSTREAM_URL], values[ENV_UPSTREAM_KEY]
-        model, token = values[ENV_MODEL] or _argv_model(argv), values[ENV_TOKEN]
+        model, token = values[ENV_MODEL], values[ENV_TOKEN]
         if client not in CLIENTS or not key or not model or len(token) < MIN_TOKEN_CHARS:
             raise LaunchError("incomplete model protocol compatibility launch")
         if any(TOKEN_PLACEHOLDER in arg for arg in argv):
@@ -212,12 +159,6 @@ class Binding:
         )
 
 
-def _argv_model(argv: list[str]) -> str:
-    if "--model" in argv[:-1]:
-        return argv[argv.index("--model") + 1]
-    return ""
-
-
 def _log(category: str) -> None:
     """One line on stderr naming what happened; never a body, key or token."""
     print(f"model-protocol-translator: {category}", file=sys.stderr, flush=True)
@@ -230,8 +171,7 @@ MAX_REMEMBERED_PREFIXES = 256
 class PrefixMeter:
     """Measure each request; a whole record for a prefix seen first, a repeat after.
 
-    Thread-safe: the loopback service answers each connection on a thread of
-    its own.
+    Thread-safe.
     """
 
     def __init__(self, *, mode: str) -> None:
@@ -239,17 +179,10 @@ class PrefixMeter:
         self._seen: set[str] = set()
         self._lock = threading.Lock()
 
-    def line(self, protocol: str, body: Any) -> bytes | None:
-        """The line to write for one request ``body``, or None when it is not measured."""
-        record = measure(protocol, body, mode=self.mode)
-        return None if record is None else self._line(record)
-
     def report(self, protocol: str, body: Any, emit: Callable[[bytes], bool]) -> None:
         """Measure ``body`` and ``emit`` its line.
 
-        A line ``emit`` drops leaves its prefix unreported, so the next request
-        with that prefix writes the whole record again rather than a repeat the
-        host could not resolve.
+        A line ``emit`` drops leaves its prefix unreported, so the next writes it whole.
         """
         record = measure(protocol, body, mode=self.mode)
         if record is not None and not emit(self._line(record)):
@@ -266,17 +199,14 @@ class PrefixMeter:
         return record_line(record)
 
 
-#: Records waiting for stderr. A CLI whose stderr is not being read fills the
-#: pipe; past this many, a record is dropped rather than waited for.
 MAX_PENDING_RECORDS = 64
 
 
 class RecordWriter:
     """Records written on one descriptor from a thread of their own.
 
-    A request's thread only queues its record: a blocked descriptor -- a full
-    pipe nobody is reading -- stalls this writer, never a model request. The
-    thread starts with the first record, in the service process, after the fork.
+    A full pipe nobody reads stalls this writer, never a model request. The thread starts
+    with the first record, in the service process, after the fork.
     """
 
     def __init__(self, fd: int = 2) -> None:
@@ -322,8 +252,7 @@ class _ClientGone(Exception):
 def _sse_payloads(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]]:
     """Each JSON ``data:`` payload of the upstream stream, up to ``[DONE]`` and no further.
 
-    Raises ``ValueError`` for a line that is not JSON, not an object or too
-    long: the answer is then unreadable, never merely shorter.
+    ``ValueError`` for an unreadable line: the answer is then unreadable, never shorter.
     """
     while True:
         line = response.readline(MAX_LINE_BYTES + 1)
@@ -336,8 +265,7 @@ def _sse_payloads(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]
             continue
         data = text[5:].strip()
         if data == "[DONE]":
-            # The answer is over; an upstream holding the connection open
-            # after it must not keep the client waiting.
+            # An upstream holding the connection open must not keep the client waiting.
             return
         payload = json.loads(data)
         if not isinstance(payload, dict):
@@ -346,7 +274,7 @@ def _sse_payloads(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]
 
 
 def _upstream_status(status: int) -> int:
-    # A redirect is not followed, and is the provider's failure to answer here.
+    # A redirect is not followed.
     return 502 if 300 <= status < 400 else status
 
 
@@ -359,8 +287,6 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *args: Any) -> None:
         """Silence the default access log: request lines may carry query strings."""
         del args
-
-    # -- answers ---------------------------------------------------------------
 
     def _send_json(self, status: int, body: dict[str, Any]) -> None:
         data = json.dumps(body).encode()
@@ -382,8 +308,6 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
         except OSError as exc:
             raise _ClientGone from exc
-
-    # -- request ---------------------------------------------------------------
 
     def _authorized(self) -> bool:
         presented = self.headers.get("x-api-key") or ""
@@ -448,10 +372,7 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             self.server.meter.report(self.server.binding.client, body, emit_record)
         except Exception:
-            # A measurement is diagnostic: the request is translated regardless.
             return
-
-    # -- upstream --------------------------------------------------------------
 
     def _relay(self, chat: dict[str, Any], body: dict[str, Any], names: ToolNames | None) -> None:
         binding = self.server.binding
@@ -475,8 +396,6 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             self._answer(response, body, names, exchange, streaming=streaming)
         finally:
-            # The provider sees this request end now, whether or not it would
-            # have kept the connection -- unless it was kept for the next one.
             exchange.close()
 
     def _answer(
@@ -563,9 +482,8 @@ def shutdown_socket(sock: socket.socket | None) -> None:
 def closed_while_idle(sock: socket.socket | None) -> bool:
     """Whether an idle upstream connection was closed (or spoke out of turn).
 
-    Nothing is owed on an idle connection, so anything readable is its end --
-    except, over TLS, records that carry no data (a TLS 1.3 server's later
-    session ticket), which a non-blocking read consumes and reports as such.
+    Anything readable is its end, except TLS records that carry no data (a TLS 1.3
+    server's late session ticket), which a non-blocking read consumes.
     """
     if sock is None:
         return True
@@ -588,7 +506,6 @@ def closed_while_idle(sock: socket.socket | None) -> bool:
     finally:
         with contextlib.suppress(OSError):
             sock.settimeout(timeout)
-    # Its end, or data nothing asked for: either way not a connection to reuse.
     return True
 
 
@@ -618,10 +535,8 @@ def _cancel_when_client_leaves(
 ) -> None:
     """Cancel the upstream request the moment the CLI closes its own.
 
-    The request has been read whole, so the CLI sends nothing more: the socket
-    turning readable with no data is its close (a cancelled turn). Without
-    this the service would notice only on its next write -- after the
-    upstream's next byte, which a silent provider may not send for minutes.
+    The request has been read whole, so the socket turning readable with no data is its
+    close. The next write would notice only after the upstream's next byte.
     """
     while not done.is_set():
         try:
@@ -631,8 +546,7 @@ def _cancel_when_client_leaves(
         except (OSError, ValueError):
             break
         if readable:
-            # The CLI sent more before this answer ended (a pipelined request
-            # on a kept connection): not a close, and not a reason to spin.
+            # A pipelined request, not a close: do not spin on it.
             time.sleep(0.25)
     else:
         return
@@ -642,11 +556,7 @@ def _cancel_when_client_leaves(
 class _UpstreamPool:
     """The service's idle connections to its one upstream, the last one kept used first.
 
-    Thread-safe: the service answers each CLI connection on a thread of its
-    own, and requests in flight at once each take a connection of their own.
-    One idle for ``MAX_IDLE_S``, or that the provider closed while idle, is
-    closed rather than used; past ``MAX_IDLE_CONNECTIONS``, so is the one idle
-    longest.
+    Thread-safe.
     """
 
     def __init__(self, binding: Binding, tls: ssl.SSLContext) -> None:
@@ -655,7 +565,7 @@ class _UpstreamPool:
         #: ``(kept at, connection)``, oldest first.
         self._idle: list[tuple[float, http.client.HTTPConnection]] = []
         self._lock = threading.Lock()
-        #: ``(due, cancel)`` for each drain begun, in the order they began.
+        #: ``(due, cancel)`` for each drain, in the order they began.
         self._drains: queue.SimpleQueue[tuple[float, Callable[[], None]]] = queue.SimpleQueue()
         self._cutter: threading.Thread | None = None
 
@@ -686,14 +596,10 @@ class _UpstreamPool:
         _close_all(evicted)
 
     def bound_drain(self, cancel: Callable[[], None]) -> None:
-        """Call ``cancel`` ``DRAIN_TIMEOUT_S`` from now, whether or not the drain has ended.
+        """Call ``cancel`` ``DRAIN_TIMEOUT_S`` from now; it changes nothing once settled.
 
-        The socket's timeout bounds each read, not the drain: a provider that
-        sends a byte every so often after ``[DONE]`` would hold the CLI's answer
-        open for as long as it keeps on. One thread serves every drain, since
-        each gets the same time and so they fall due in the order they begin; a
-        timer of its own would start a thread for each request. ``cancel``
-        changes nothing once its exchange is settled.
+        The socket's timeout bounds each read, not the drain. Every drain gets the same
+        time, so they fall due in order and one thread serves them all.
         """
         with self._lock:
             self._drains.put((time.monotonic() + DRAIN_TIMEOUT_S, cancel))
@@ -708,9 +614,8 @@ class _UpstreamPool:
             try:
                 due, cancel = self._drains.get(timeout=MAX_IDLE_S)
             except queue.Empty:
-                # Idle as long as a kept connection may be, the cutter leaves, and
-                # the next drain starts another. Drains are queued under the lock,
-                # so none begun meanwhile is left without one.
+                # The cutter leaves, and the next drain starts another. Drains are
+                # queued under the lock, so none is left without one.
                 with self._lock:
                     if self._drains.empty():
                         self._cutter = None
@@ -737,11 +642,8 @@ def _close_all(connections: list[http.client.HTTPConnection]) -> None:
 class _Exchange:
     """One model request on an upstream connection, from its send until it is settled.
 
-    From the send on, the CLI's close cancels it: the upstream socket is shut
-    down at once, not at the provider's next byte. So does a drain still under
-    way ``DRAIN_TIMEOUT_S`` after it began. It is settled either kept
-    -- its whole answer read before the CLI left, so the connection goes back
-    to the service's pool -- or closed, when the provider sees it end at once.
+    Settled either kept, its whole answer read before the CLI left, or closed. The CLI's
+    close, or an overlong drain, shuts the upstream socket down at once.
     """
 
     def __init__(self, pool: _UpstreamPool, client: socket.socket) -> None:
@@ -758,8 +660,7 @@ class _Exchange:
     def send(self, path: str, body: bytes, headers: dict[str, str]) -> http.client.HTTPResponse:
         """Send the request, once, and wait for the head of its answer."""
         self._connection.request("POST", path, body=body, headers=headers)
-        # Held apart from the connection: ``http.client`` hands a
-        # close-delimited answer's socket to the response and forgets it.
+        # ``http.client`` hands a close-delimited answer's socket to the response.
         self._socket = self._connection.sock
         _watch(self._client, self._settled, self._cancel)
         if self._socket is not None:
@@ -799,15 +700,9 @@ class _Exchange:
             shutdown_socket(self._socket)
 
     def _read_to_end(self) -> bool:
-        """Read the rest of the answer (after ``[DONE]``, its closing chunk); whether it ended.
-
-        A whole answer has been read to its end already. The rest of a stream
-        gets ``DRAIN_TIMEOUT_S`` in all, after which the pool cancels the
-        exchange, so that it is not kept.
-        """
+        """Read the rest of the answer (after ``[DONE]``, its closing chunk); whether it ended."""
         response = self._response
         if response is None or response.will_close or self._socket is None:
-            # A close-delimited answer ends with its connection.
             return False
         if not response.isclosed():
             self._pool.bound_drain(self._cancel)
@@ -819,27 +714,37 @@ class _Exchange:
         return response.isclosed() and not response.length
 
 
-class _Server(ThreadingHTTPServer):
-    """The member's loopback service, on the socket the launcher bound."""
+class LoopbackServer(ThreadingHTTPServer):
+    """A member's loopback service, on the socket the launcher bound."""
 
     daemon_threads = True
 
-    def handle_error(self, request: Any, client_address: Any) -> None:
-        """A request that failed past its own handling -- usually a closed client: one line."""
-        del request, client_address
-        _log("a request ended early")
-
-    def __init__(self, sock: socket.socket, binding: Binding) -> None:
-        """Serve on ``sock`` for ``binding``; nothing is bound here."""
-        super().__init__(("127.0.0.1", 0), _Handler, bind_and_activate=False)
+    def __init__(
+        self,
+        sock: socket.socket,
+        handler: type[BaseHTTPRequestHandler],
+        log: Callable[[str], None],
+    ) -> None:
+        super().__init__(("127.0.0.1", 0), handler, bind_and_activate=False)
         self.socket.close()
         self.socket = sock
         self.server_address = sock.getsockname()
         self.server_name, self.server_port = "127.0.0.1", self.server_address[1]
+        self._log = log
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        """One line for a request that failed past its own handling."""
+        self._log("a request ended early")
+
+
+class _Server(LoopbackServer):
+    """The translator, bound to its one upstream."""
+
+    def __init__(self, sock: socket.socket, binding: Binding) -> None:
+        super().__init__(sock, _Handler, _log)
         self.binding = binding
         self.meter = PrefixMeter(mode="translated")
-        self.tls = ssl.create_default_context()
-        self.upstream = _UpstreamPool(binding, self.tls)
+        self.upstream = _UpstreamPool(binding, ssl.create_default_context())
 
 
 def _die_with(parent: int) -> None:
@@ -860,7 +765,6 @@ def _die_with(parent: int) -> None:
     threading.Thread(target=watch, name="parent-watch", daemon=True).start()
 
 
-#: How long the launcher waits for its service to report that it is serving.
 READY_TIMEOUT_S = 10.0
 _READY = b"r"
 
@@ -871,11 +775,7 @@ def _serve_child(
     parent: int,
     ready: int,
 ) -> NoReturn:
-    """The forked service: detached from the CLI's stdio, gone when it is.
-
-    It reports on ``ready`` once its server exists; a service that fails
-    before then just exits, and the launcher sees the pipe close unreported.
-    """
+    """The forked service: detached from the CLI's stdio, gone when it is."""
     try:
         null = os.open(os.devnull, os.O_RDWR)
         os.dup2(null, 0)
@@ -892,10 +792,9 @@ def _serve_child(
 
 
 def _start_service(make: Callable[[socket.socket], ThreadingHTTPServer]) -> str:
-    """Bind the loopback socket and fork the server ``make`` builds onto it.
+    """Fork the server ``make`` builds onto a loopback socket; its origin, once it serves.
 
-    Returns the origin the CLI is told, once the service has reported that it
-    is serving; raises OSError when it cannot start or does not report in time.
+    Raises OSError when it cannot start or does not report in time.
     """
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     read_end, write_end = os.pipe()
@@ -928,8 +827,7 @@ def _start_service(make: Callable[[socket.socket], ThreadingHTTPServer]) -> str:
 def _exec_cli(argv: list[str], env: dict[str, str], replacements: dict[str, str]) -> NoReturn:
     cli = [_replaced(arg, replacements) for arg in argv]
     cli_env = {name: _replaced(value, replacements) for name, value in env.items()}
-    # Only the CLI's side of the fork: the service is Python, where a closed
-    # client must stay an error rather than a SIGPIPE.
+    # Only on the CLI's side of the fork: the Python service must see an error, not SIGPIPE.
     for number in _PYTHON_IGNORED:
         signal.signal(number, signal.SIG_DFL)
     os.execvpe(cli[0], cli, cli_env)
@@ -980,21 +878,3 @@ def main(argv: list[str]) -> int:
         message = str(exc) if isinstance(exc, LaunchError) else "could not start the CLI"
         _log(message)
         return 70
-
-
-__all__ = [
-    "CLIENT_PATHS",
-    "CONNECT_TIMEOUT_S",
-    "IDLE_TIMEOUT_S",
-    "MIN_TOKEN_CHARS",
-    "Binding",
-    "LaunchError",
-    "PrefixMeter",
-    "RecordWriter",
-    "closed_while_idle",
-    "emit_record",
-    "launch",
-    "main",
-    "shutdown_socket",
-    "watch_client",
-]

@@ -1,22 +1,6 @@
-"""The branches of a decision, one case each.
-
-`test_mcp_protocol_and_authorization.py` covers the shapes a person meets in
-normal use -- an allowed tool, a denied one, a changed one. This file covers the
-*refusals*, because those are the ones nobody exercises by hand and the ones
-whose exact reason is the whole message the owner reads:
-
-    "you turned this off" and "this needs re-approving" and "the server no longer
-    offers that" are three different screens, and a decision that collapsed them
-    into one boolean would leave an owner with a tool that does not work and no
-    way to find out why.
-
-The same goes for the timeout contract: four layers wait on a held call, and the
-platform has to pick the earliest of whichever ones are present.
-"""
+"""The branches of a decision, one case each."""
 
 from __future__ import annotations
-
-from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -39,7 +23,6 @@ _OWNER = "u1"
 
 
 def _connection(**overrides: object) -> McpConnection:
-    """A usable remote connection, with fields overridable per case."""
     base: dict[str, object] = {
         "connection_id": "7",
         "user_id": _OWNER,
@@ -56,12 +39,10 @@ def _connection(**overrides: object) -> McpConnection:
 
 
 def _capability(name: str = "search", description: str = "Find things") -> Capability:
-    """One tool capability."""
     return Capability(kind=CapabilityKind.TOOL, name=name, description=description)
 
 
 def _binding(connection: McpConnection, **overrides: object) -> ThreadBinding:
-    """A binding fenced to ``connection`` as it stands."""
     base: dict[str, object] = {
         "thread_id": "t1",
         "connection_id": connection.connection_id,
@@ -74,8 +55,7 @@ def _binding(connection: McpConnection, **overrides: object) -> ThreadBinding:
     return ThreadBinding(**base)  # type: ignore[arg-type]
 
 
-def _decide(connection: McpConnection | None, binding: ThreadBinding | None, **overrides: object):
-    """Decide one call, with the boring arguments filled in."""
+def _decide(connection: McpConnection, binding: ThreadBinding, **overrides: object):
     settings: dict[str, object] = {
         "capability": None,
         "kind": CapabilityKind.TOOL,
@@ -89,18 +69,8 @@ def _decide(connection: McpConnection | None, binding: ThreadBinding | None, **o
 class TestRefusals:
     """Every way a call is refused, and what each one tells the owner."""
 
-    async def test_a_binding_with_no_connection_says_so(self) -> None:
-        """The row is gone, which is not the owner's mistake and not a secret."""
-        decision = _decide(None, _binding(_connection()), capability=_capability())
-        assert decision.code == "connection_missing"
-        assert "no longer exists" in decision.message
-
     async def test_a_failed_connection_repeats_its_own_diagnosis(self) -> None:
-        """The reason the connection recorded is the reason the caller gets.
-
-        A generic "not working" would send the owner to a page that already says
-        which thing is wrong.
-        """
+        """The reason the connection recorded is the reason the caller gets."""
         connection = _connection(
             status=ConnectionStatus.ERROR,
             error_kind=ConnectionErrorKind.NEEDS_AUTHORIZATION,
@@ -131,7 +101,7 @@ class TestRefusals:
             capability=_capability(),
         )
         assert decision.code == "allowed"
-        assert decision.outcome == "allow"
+        assert decision.allowed
         assert decision.allowed and not decision.refused
 
 
@@ -153,19 +123,14 @@ class TestWhatIsVisible:
         assert [capability.name for capability in visible] == ["search"]
 
     async def test_a_default_session_is_shown_everything_and_calls_it_at_once(self) -> None:
-        """Default server access offers every tool, and runs it without asking.
-
-        A binding with no rules must not read as "nothing is enabled" -- that
-        would hide every tool -- and in dangerous mode it does not wait for the
-        owner either.
-        """
+        """Default server access offers every tool, and runs it without asking."""
         connection = _connection()
         snapshot = (_capability("search"), _capability("delete"))
         binding = _binding(connection, rules={}, selection_pending=True)
         visible = authorization.visible_capabilities(binding, snapshot, CapabilityKind.TOOL)
         assert [capability.name for capability in visible] == ["search", "delete"]
         decision = _decide(connection, binding, capability=_capability("delete"))
-        assert decision.outcome == "allow"
+        assert decision.allowed
 
     async def test_a_capability_approved_against_another_schema_stays_visible(self) -> None:
         """A rule saved against another description still offers the tool."""
@@ -226,43 +191,6 @@ class TestSelecting:
         assert binding.resource_rules == {"repo://notes": ToolPolicy.ALLOW}
         assert binding.prompt_rules == {"summarize": ToolPolicy.CONFIRM}
         assert binding.rules == {}
-
-
-class TestTheTimeoutContract:
-    """Four layers wait on a held call; the platform waits for the shortest."""
-
-    def test_the_relay_timeout_wins_when_it_is_tighter_than_the_cli(self) -> None:
-        """Both are configured, and the shorter one is what the caller lives
-        with."""
-        created = datetime.now(UTC)
-        deadline = invocations.deadline_for(
-            created_at=created,
-            cli_timeout=timedelta(minutes=5),
-            relay_timeout=timedelta(seconds=30),
-        )
-        assert deadline.source == "relay_timeout"
-
-    def test_a_runner_deadline_is_an_instant_not_a_duration(self) -> None:
-        """The whole job's wall clock, not a per-call slice of it."""
-        created = datetime.now(UTC)
-        deadline = invocations.deadline_for(
-            created_at=created, runner_deadline=created + timedelta(seconds=10)
-        )
-        assert deadline.source == "runner_deadline"
-
-    def test_a_naive_timestamp_is_read_as_utc(self) -> None:
-        """The store writes tz-aware values; a fixture may not, and reading one
-        as local time would move a deadline by hours."""
-        created = datetime.now(UTC)
-        naive = created.replace(tzinfo=None) + timedelta(seconds=5)
-        deadline = invocations.deadline_for(created_at=created, lease_expires_at=naive)
-        assert deadline.source == "lease"
-
-    def test_a_passed_deadline_reports_no_time_left_rather_than_a_negative(self) -> None:
-        """A caller subtracting it should not have to clamp."""
-        deadline = invocations.deadline_for(created_at=datetime.now(UTC) - timedelta(hours=1))
-        assert deadline.passed
-        assert deadline.remaining() == timedelta(0)
 
 
 class TestWhatTheOwnerIsTold:

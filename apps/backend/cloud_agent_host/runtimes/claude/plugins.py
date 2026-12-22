@@ -1,8 +1,7 @@
 """Install native Claude Code marketplace plugins in a private member's config.
 
-Claude Code's ``plugin marketplace add`` and ``plugin install --scope user``
-maintain its own marketplace snapshots and enabled-plugin settings in the
-member's ``CLAUDE_CONFIG_DIR``, which the resident session reads on startup.
+``plugin marketplace add`` and ``plugin install --scope user`` keep Claude Code's own
+marketplace snapshots and enabled-plugin settings in the member's ``CLAUDE_CONFIG_DIR``.
 """
 
 from __future__ import annotations
@@ -64,6 +63,3 @@ def install_claude_plugins(
         env=install_env,
         slot_id=slot_id,
     )
-
-
-__all__ = ["install_claude_plugins"]

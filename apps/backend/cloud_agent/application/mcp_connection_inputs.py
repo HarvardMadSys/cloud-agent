@@ -1,19 +1,8 @@
 """What an owner may save as an MCP connection, checked before anything is written.
 
-A connection arrives three ways -- added by hand, imported from a pasted
-configuration, or edited -- and each passes the same checks here: a transport
-and run location the platform can carry, an address the egress policy admits
-or a command that builds a launch plan, a header the platform would send, and
-credentials encrypted before the row that holds them exists. Nothing here
-writes a connection; the routes do, with what these checks rendered.
-
-Secrets are write-only. A static credential is reduced to a two-and-two hint
-before it is stored, and a program's keys (its launch's ``secret://NAME``
-values) are sealed under the MCP key domain; a new key too short to be masked
-is refused (``sandbox_servers.short_key_refusal``).
-
-Refusals are ``Refused`` and ``Unavailable`` in the words the routes always
-answered with; the API maps them onto HTTP (``cloud_agent.api.errors``).
+A connection added by hand, imported or edited passes the same checks here. Secrets are
+write-only: a static credential is encrypted and keeps a two-and-two hint, and a
+program's keys (its launch's ``secret://NAME`` values) are sealed.
 """
 
 from __future__ import annotations
@@ -21,12 +10,13 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import replace
+from enum import Enum
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.mcp import config_import, launch, sandbox_servers as sandbox
-from cloud_agent.mcp.launch import LaunchPlanError, build_launch_plan
+from cloud_agent.mcp.launch import LaunchPlanError, check_launch
 from cloud_agent.mcp.models import (
     AuthKind,
     ExecutionLocation,
@@ -43,40 +33,34 @@ if TYPE_CHECKING:
 
 
 def _invalid(message: str) -> Refused:
-    """A request whose input cannot be turned into a connection."""
     return Refused("invalid", "invalid_request_error", message)
 
 
 def _no_encryption_key() -> Unavailable:
-    """The deployment cannot hold a credential at all."""
     return Unavailable("server_error", "this deployment has no MCP encryption key configured")
+
+
+def _parse[E: Enum](kind: type[E], value: str, what: str) -> E:
+    try:
+        return kind(value)
+    except ValueError as exc:
+        allowed = ", ".join(str(item.value) for item in kind)
+        raise _invalid(f"unknown {what} {value!r}; use one of: {allowed}") from exc
 
 
 def parse_transport(value: str) -> Transport:
     """Read a transport name."""
-    try:
-        return Transport(value)
-    except ValueError as exc:
-        allowed = ", ".join(item.value for item in Transport)
-        raise _invalid(f"unknown transport {value!r}; use one of: {allowed}") from exc
+    return _parse(Transport, value, "transport")
 
 
 def parse_location(value: str) -> ExecutionLocation:
     """Read an execution location name."""
-    try:
-        return ExecutionLocation(value)
-    except ValueError as exc:
-        allowed = ", ".join(item.value for item in ExecutionLocation)
-        raise _invalid(f"unknown run location {value!r}; use one of: {allowed}") from exc
+    return _parse(ExecutionLocation, value, "run location")
 
 
 def parse_auth_kind(value: str) -> AuthKind:
     """Read an authentication kind."""
-    try:
-        return AuthKind(value)
-    except ValueError as exc:
-        allowed = ", ".join(item.value for item in AuthKind)
-        raise _invalid(f"unknown auth kind {value!r}; use one of: {allowed}") from exc
+    return _parse(AuthKind, value, "auth kind")
 
 
 def build_auth(
@@ -91,15 +75,11 @@ def build_auth(
             if header_scheme is not None
             else ("Bearer" if name.lower() == "authorization" else "")
         ).strip()
-        # Validated here rather than at dispatch time, so a header the platform
-        # would refuse is reported while the user is still on the form.
         try:
             HeaderAuth(header_name=name, scheme=scheme).render("x")
         except EndpointRejected as exc:
             raise _invalid(str(exc)) from exc
         return kind, {"header_name": name, "scheme": scheme}
-    if kind is AuthKind.OAUTH:
-        return kind, {}
     return kind, {}
 
 
@@ -110,19 +90,14 @@ def validate_target(
     url: str | None,
     launch: Mapping[str, Any] | None,
 ) -> tuple[str | None, dict[str, Any] | None]:
-    """Check a connection's target and return its storable form.
-
-    A submitted launch document's own ``mounts`` are never read: the sandbox
-    takes none.
-    """
+    """Check a connection's target and return its storable form."""
     if location is ExecutionLocation.REMOTE:
         if transport is Transport.STDIO:
             raise _invalid("a remote connection cannot use the stdio transport")
         if not url:
             raise _invalid("a remote connection needs a URL")
         try:
-            # The relay host dials under exactly the policy this validates
-            # against: two doors, one policy.
+            # The policy the relay host dials under.
             endpoint = validate_endpoint(url, policy_from_environment())
         except EndpointRejected as exc:
             raise _invalid(str(exc)) from exc
@@ -135,40 +110,28 @@ def validate_target(
     command, args, env, cwd = _launch_fields(launch)
     try:
         spec = LaunchSpec(command=command, args=args, env=env, cwd=cwd)
-        build_launch_plan(spec, connection_id="draft", location=location)
+        check_launch(spec)
     except InvalidEnvironmentName as exc:
-        # An environment name no process can take (empty, or holding "="). Its
-        # reason repeats the name whole, so the name is shown as the other
-        # refused launch fields here are: short.
+        # Its reason repeats the name whole, so show it short.
         raise _invalid(f"invalid environment variable name: {_shown(exc.name)}") from exc
     except ValueError as exc:
-        # LaunchSpec refuses a blank command with a plain ValueError, not a
-        # LaunchPlanError.
         raise _invalid(str(exc)) from exc
     rendered: dict[str, Any] = {
         "command": spec.command,
         "args": list(spec.args),
         "env": dict(spec.env),
         "cwd": spec.cwd,
-        # Every stored launch has the key, and a launch sent back unchanged
-        # has to compare equal to it (edited_launch_spec).
+        # A launch sent back unchanged must equal the stored one (edited_launch_spec).
         "mounts": [],
     }
     return None, rendered
 
 
-#: Characters of a refused value a refusal shows, as the import shows a key.
 _SHOWN_VALUE = 64
 
 
 def _shown(value: Any) -> str:
-    """A refused launch value as its refusal shows it: in JSON's spelling, short, never walked into.
-
-    The body is JSON, so ``null`` and ``true`` read as written, not as Python
-    names them. A character that does not print is shown as its JSON escape and
-    any other as it is, so a value in any language stays readable. A string is
-    cut before it is escaped, so an escape is never cut in two.
-    """
+    """A refused launch value as its refusal shows it: as JSON, short, never walked into."""
     if isinstance(value, Mapping):
         return "an object"
     if isinstance(value, list):
@@ -176,7 +139,6 @@ def _shown(value: Any) -> str:
     if isinstance(value, str):
         text = json.dumps(value[:_SHOWN_VALUE], ensure_ascii=False)
         text = "".join(char if char.isprintable() else json.dumps(char)[1:-1] for char in text)
-        # The closing quote goes with the cut: the string goes on.
         return text if len(value) <= _SHOWN_VALUE else text[:-1] + "\u2026"
     text = json.dumps(value)
     return text if len(text) <= _SHOWN_VALUE else text[:_SHOWN_VALUE] + "\u2026"
@@ -185,12 +147,7 @@ def _shown(value: Any) -> str:
 def _launch_fields(
     launch: Mapping[str, Any],
 ) -> tuple[str, tuple[str, ...], dict[str, str], str | None]:
-    """A submitted launch's command, arguments, environment and directory, as text.
-
-    The body is JSON, so each field may hold any value. Each is refused unless it
-    has the shape a launch spec takes: a number for the arguments answered 500,
-    and an object as an environment value was stored as Python writes it out.
-    """
+    """A submitted launch's command, arguments, environment and directory, as text."""
     command = launch["command"]
     if not isinstance(command, str):
         raise _invalid(f"the command must be a string, not {_shown(command)}")
@@ -227,8 +184,7 @@ def static_credential(
         HeaderAuth(header_name=config["header_name"], scheme=config["scheme"]).render(secret)
     except EndpointRejected as exc:
         raise _invalid(str(exc)) from exc
-    # Two characters and two more, so a person can tell *which* credential is
-    # stored without the page ever holding one it could be made to render.
+    # Enough to tell which credential is stored, never a usable value.
     config["hint"] = f"{secret[:2]}{secret[-2:]}" if len(secret) > 4 else ""
     try:
         ciphertext = mcp_cipher().encrypt(secret)
@@ -238,11 +194,7 @@ def static_credential(
 
 
 def render_secret_hint(stored: Any) -> str | None:
-    """A stored two-and-two hint as ``ab****yz``, or ``None`` when there is none.
-
-    Rendering it is what lets somebody recognise *which* credential is stored;
-    the page never holds a usable value.
-    """
+    """A stored two-and-two hint as ``ab****yz``, or ``None`` when there is none."""
     if not isinstance(stored, str) or len(stored) < 4:
         return None
     return f"{stored[:2]}{'*' * 4}{stored[-2:]}"
@@ -275,15 +227,12 @@ def sealed_launch_spec(
 ) -> dict[str, Any] | None:
     """Copy a launch spec with its ``secret://`` values encrypted.
 
-    The reference stays ``secret://NAME``; the value lives as ciphertext under
-    the same name. ``None`` means the spec declares nothing to seal. A missing
-    encryption key, and a program's key too short to be masked, are refused
-    here, before a connection row exists; ``label`` names an imported draft in
-    the refusal.
+    The value lives as ciphertext under the reference's name; ``None`` means the spec
+    declares nothing to seal. ``label`` names an imported draft in a refusal.
     """
     spec = dict(launch_spec) if isinstance(launch_spec, Mapping) else {}
     env = {str(key): str(value) for key, value in (spec.get("env") or {}).items()}
-    wanted = launch.declared_secret_names(env, {})
+    wanted = launch.declared_secret_names(env)
     if not wanted:
         return None
     sealing = {name: secrets[name] for name in wanted if name in secrets}
@@ -311,11 +260,8 @@ def edited_launch_spec(
 ) -> dict[str, Any] | None:
     """The launch an edit stores: the submitted one, or the stored one, with its keys.
 
-    Checked as create checks it; only the form it renders is stored, with the
-    keys ``launch.edited_secret_env`` keeps and sets, the ones set sealed here.
-    ``None`` when that is the stored launch unchanged, so an edit that changes
-    nothing (blank keys, names the launch does not use, the same launch sent
-    back) does not count as a new target that every chat must approve again.
+    ``None`` when it equals the stored launch, so an edit that changes nothing does not
+    count as a new target that every chat must approve again.
     """
     launch_spec = None
     if submitted is not None:
@@ -336,12 +282,7 @@ def edited_launch_spec(
 def without_short_keys(
     result: config_import.ImportResult, locations: dict[str, str]
 ) -> config_import.ImportResult:
-    """The paste, with each program whose pasted key is too short moved to ``rejected``.
-
-    Reported with the other entries that could not become a draft, in the
-    preview as at the save, so the owner sees it before anything is stored. A
-    key the owner types in later is checked when it is sealed.
-    """
+    """The paste, with each program whose pasted key is too short moved to ``rejected``."""
     drafts: list[config_import.ImportDraft] = []
     rejected = list(result.rejected)
     for draft in result.drafts:
@@ -393,9 +334,6 @@ def prepare_import_draft(
             "env": dict(draft.launch.env),
             "cwd": draft.launch.cwd,
         }
-    # The checks create applies, and only the form they render is stored: the
-    # location must fit the transport, an address must pass the egress policy
-    # and a command must pass the sandbox's launch plan.
     url, launch_spec = validate_target(
         transport=draft.transport,
         location=parsed_location,
@@ -480,22 +418,3 @@ def header_of(row: Mapping[str, Any]) -> str:
     config = row.get("auth_config")
     settings = config if isinstance(config, Mapping) else {}
     return str(settings.get("header_name") or "Authorization")
-
-
-__all__ = [
-    "build_auth",
-    "edited_launch_spec",
-    "header_of",
-    "import_secrets",
-    "optional_static_credential",
-    "parse_auth_kind",
-    "parse_location",
-    "parse_transport",
-    "prepare_import_draft",
-    "render_secret_hint",
-    "sealed_launch_spec",
-    "static_credential",
-    "store_static_secret",
-    "validate_target",
-    "without_short_keys",
-]

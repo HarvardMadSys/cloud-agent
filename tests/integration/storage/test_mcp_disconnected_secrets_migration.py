@@ -1,8 +1,4 @@
-"""The migration 0166: the secrets disconnected MCP connections left are deleted, and only those.
-
-The upgrade notes repeat its statements for an operator to run by hand, so the
-same test runs both, and the two are compared.
-"""
+"""The migration 0166: the secrets disconnected MCP connections left are deleted, and only those."""
 
 from __future__ import annotations
 
@@ -61,7 +57,6 @@ _GONE: dict[str, tuple[Any, Any, Any, Any]] = {
 
 
 def _note_sql() -> str:
-    """The SQL block of this revision's upgrade note, as an operator would paste it."""
     notes = (REPO / "docs" / "developer" / "upgrade-notes.md").read_text(encoding="utf-8")
     section = notes.split(_HEADING, 1)[1].split("\n### ", 1)[0]
     assert section.count("```sql\n") == 1
@@ -93,7 +88,6 @@ async def _insert(
     enabled: bool,
     deleted: bool,
 ) -> None:
-    """One connection, with a finished and an unfinished OAuth sign-in."""
     connection_id = await conn.fetchval(
         """
         INSERT INTO agent_mcp_connections
@@ -129,10 +123,6 @@ async def _insert(
 
 
 async def _snapshot(conn: asyncpg.Connection) -> dict[str, tuple[Any, ...]]:
-    """Every connection by label and sign-in by state: its whole row and stored version.
-
-    ``xmin`` and ``ctid`` move whenever a row is written, even with equal values.
-    """
     rows = await conn.fetch(
         "SELECT label AS name, c::text AS whole, xmin::text AS written, ctid::text AS place "
         "FROM agent_mcp_connections c UNION ALL "

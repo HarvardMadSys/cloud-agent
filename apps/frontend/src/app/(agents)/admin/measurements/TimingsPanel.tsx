@@ -49,7 +49,7 @@ export function TimingsPanel({
           <label className="flex items-center gap-2 text-xs text-secondary">
             Run
             <Select
-              className={`${INPUT} w-64 py-1.5`}
+              className={`${INPUT} w-64`}
               value={runId}
               onValueChange={onPick}
               options={[

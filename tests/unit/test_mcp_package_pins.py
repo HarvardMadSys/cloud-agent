@@ -10,20 +10,18 @@ import httpx
 import pytest
 
 from cloud_agent.mcp import package_pins
-from cloud_agent.mcp.config_import import parse_import
-from cloud_agent.mcp.launch import build_launch_plan
-from cloud_agent.mcp.models import ExecutionLocation
+from cloud_agent.mcp.config_import import ImportResult, parse_import
+from cloud_agent.mcp.launch import check_launch
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from cloud_agent.mcp.config_import import ImportDraft, ImportResult
+    from cloud_agent.mcp.config_import import ImportDraft
 
 
 def _registry(
     monkeypatch: pytest.MonkeyPatch, answer: Callable[[httpx.Request], httpx.Response]
 ) -> list[str]:
-    """Serve lookups with ``answer``; the URLs asked for, in order."""
     asked: list[str] = []
 
     def serve(request: httpx.Request) -> httpx.Response:
@@ -49,8 +47,13 @@ def _draft(command: str, *args: str) -> ImportDraft:
     return draft
 
 
+async def _pin(draft: ImportDraft) -> ImportDraft:
+    (pinned,) = (await package_pins.pin_import(ImportResult(drafts=(draft,)))).drafts
+    return pinned
+
+
 async def _pinned(command: str, *args: str) -> ImportDraft:
-    return await package_pins.pin_draft(_draft(command, *args))
+    return await _pin(_draft(command, *args))
 
 
 @pytest.mark.parametrize("reference", ["@playwright/mcp"], ids=["bare"])
@@ -65,7 +68,7 @@ async def test_a_bare_npm_name_is_pinned_to_its_current_release(
     assert asked == ["https://registry.npmjs.org/@playwright/mcp/latest"]
     assert "pinned to @playwright/mcp 0.0.83, its current release" in draft.warnings
     # What is stored is what the sandbox will accept.
-    build_launch_plan(draft.launch, connection_id="draft", location=ExecutionLocation.SANDBOX)
+    check_launch(draft.launch)
 
 
 async def test_an_npm_tag_is_looked_up_as_that_tag(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -97,7 +100,7 @@ async def test_a_bare_pypi_name_is_pinned_with_double_equals(
     assert draft.launch is not None
     assert pinned in draft.launch.args
     assert asked == [f"https://pypi.org/pypi/{url}/json"]
-    build_launch_plan(draft.launch, connection_id="draft", location=ExecutionLocation.SANDBOX)
+    check_launch(draft.launch)
 
 
 async def test_uv_at_syntax_is_rewritten_without_a_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -120,7 +123,7 @@ async def test_an_exact_release_or_a_plain_program_is_left_alone(
     asked = _registry(monkeypatch, _npm("9.9.9"))
     draft = _draft(command, *args)
 
-    assert await package_pins.pin_draft(draft) == draft
+    assert await _pin(draft) == draft
     assert asked == []
 
 
@@ -242,7 +245,6 @@ async def test_an_import_pins_each_command_and_leaves_an_address(
 
 
 def _servers(count: int, *args: str) -> dict[str, Any]:
-    """A paste of ``count`` servers, each starting its own package."""
     return {
         "mcpServers": {
             f"server-{i:02d}": {"command": "npx", "args": [*args, f"package-{i:02d}"]}
@@ -345,7 +347,6 @@ async def test_a_release_found_recently_is_answered_before_any_bound(
     asked.clear()
 
     def pinned(result: ImportResult) -> set[str]:
-        """The servers pinned; every other one keeps what was pasted and says why."""
         found: set[str] = set()
         for draft in result.drafts:
             package = draft.label.replace("server", "package")

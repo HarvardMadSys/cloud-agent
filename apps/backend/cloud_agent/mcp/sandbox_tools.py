@@ -1,23 +1,8 @@
-"""The tools a sandbox MCP server listed, as its sandbox reports them.
+"""The tools a sandbox MCP server listed, as its sandbox's gateway reports them.
 
-The control plane cannot reach a server that runs in a chat's sandbox, so it
-cannot discover its tools the way it discovers a remote server's. The
-sandbox's MCP gateway reports them instead, the first time a chat's CLI lists
-them and whenever they change (``deploy/sandbox/cloud-agent-mcp``), so the
-owner's settings show the same tools the agent sees.
-
-The report is one more JSON-RPC method on the relay's own endpoint, not a
-route of its own: the relay listener serves the bare relay and nothing beneath
-it (``tests/unit/test_mcp_listener_isolation.py``). It arrives already
-authenticated, with the member's own MCP credential, which the gateway
-forwards from the CLI's request, and it is applied only to the chat that
-credential is running a turn for, and only to that chat's enabled bindings of
-the owner's own sandbox connections. It can write a tool list and nothing
-else: no policy, no approval, no other connection.
-
-A report is stored only when it differs from what is stored. Storing a list
-moves the connection's capability revision, and that marks every binding
-approved against the earlier revision stale, so an unchanged list must not.
+The report is a JSON-RPC method on the relay's own endpoint, authenticated with
+the member's MCP credential. It writes only the tool lists of that chat's enabled
+bindings of the owner's own sandbox connections: no policy and no approval.
 """
 
 from __future__ import annotations
@@ -37,8 +22,7 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-#: The relay method the sandbox's gateway reports with. Namespaced, so no MCP
-#: method can ever mean it.
+#: Namespaced, so no MCP method can ever mean it.
 METHOD = "cloud_agent/sandbox_tools"
 MAX_TOOLS = 500
 
@@ -152,6 +136,3 @@ async def reply(payload: dict[str, Any], identity: dict[str, Any], store: Any) -
         return {"jsonrpc": "2.0", "id": request_id, "error": error}
     stored = await store_report(report, identity, store)
     return {"jsonrpc": "2.0", "id": request_id, "result": {"stored": stored}}
-
-
-__all__ = ["METHOD", "SandboxToolReport", "reply", "store_report"]

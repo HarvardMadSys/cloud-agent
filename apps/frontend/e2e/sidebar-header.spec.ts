@@ -1,4 +1,5 @@
 import { noUnknownCalls } from './fixture';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 
 test.use({ viewport: { width: 1084, height: 685 } });
@@ -39,6 +40,9 @@ test('the sidebar’s icon buttons are one size, and Search shows its shortcut i
   await expect(sidebar.getByRole('button', { name: 'View options', exact: true })).toHaveCount(0);
   await search.click();
   const view = sidebar.getByRole('button', { name: 'View options', exact: true });
+  // The panel slides into place: both boxes are read once it is there.
+  await expect(view).toBeVisible();
+  await settled(sidebar);
   const viewBox = (await view.boundingBox())!;
   expect([viewBox.width, viewBox.height]).toEqual([32, 32]);
   const field = (await sidebar.getByRole('textbox', { name: 'Search tasks' }).boundingBox())!;

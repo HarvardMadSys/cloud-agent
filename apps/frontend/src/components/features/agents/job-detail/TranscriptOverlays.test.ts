@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ConversationTurnNavigationEntry } from '../conversation/conversationTurnNavigation';
-import { chatColumnPadding, showsTurnRail } from './TranscriptOverlays';
+import { backToBottomBeside, chatColumnPadding, showsTurnRail } from './TranscriptOverlays';
 
 type RailInputs = Parameters<typeof showsTurnRail>[0];
 
@@ -41,6 +41,19 @@ describe('showsTurnRail', () => {
     expect(showsTurnRail(inputs({}, { width: 719 }))).toBe(false);
     expect(showsTurnRail(inputs({}, { readingHeight: 199 }))).toBe(false);
     expect(showsTurnRail(inputs({}, { finePointer: false }))).toBe(false);
+  });
+});
+
+describe('backToBottomBeside', () => {
+  it('puts Back to bottom beside the text with the rail, or with 2.5rem free beside the column', () => {
+    expect(backToBottomBeside(true, { width: 720, rem: 16 })).toBe(true);
+    expect(backToBottomBeside(false, { width: 53 * 16, rem: 16 })).toBe(true);
+    expect(backToBottomBeside(false, { width: 53 * 16 - 1, rem: 16 })).toBe(false);
+  });
+
+  it('follows the root font size, as the column does', () => {
+    expect(backToBottomBeside(false, { width: 900, rem: 20 })).toBe(false);
+    expect(backToBottomBeside(false, { width: 53 * 20, rem: 20 })).toBe(true);
   });
 });
 

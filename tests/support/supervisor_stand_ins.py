@@ -294,8 +294,13 @@ class StandInManager:
     def warm_guest_observer(self, spec: ChatSandboxSpec, container_id: str) -> None:
         """A runc container has no guest observer to start."""
 
+    @property
+    def proven(self) -> StandInManager:
+        """The stand-in is its own store of proofs, and keeps none."""
+        return self
+
     def standing_proof(self, spec: ChatSandboxSpec) -> None:
-        """The stand-in, its own identity gate, keeps no network proof to stand on."""
+        """No network proof to stand on."""
 
     def tool_mark_reader(self, spec: ChatSandboxSpec) -> None:
         """The stand-in's members leave no hook marks to read."""

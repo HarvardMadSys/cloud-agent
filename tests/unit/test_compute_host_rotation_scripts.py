@@ -1,9 +1,4 @@
-"""The remote steps of a Host move, run locally against a fake machine.
-
-Each script runs as it would on a node, with the system paths it touches moved
-into a temporary directory and every external command recorded instead of
-executed. Assertions are on the commands a real node would receive.
-"""
+"""The remote steps of a Host move, run locally against a fake machine."""
 
 from __future__ import annotations
 
@@ -945,7 +940,6 @@ RSYNC_SERVER_COMMANDS = [
 
 
 def _receive(monkeypatch, original_command: str | None) -> list[str] | None:
-    """Run the forced command as sshd would; return what it executed, if anything."""
     executed: list[list[str]] = []
 
     def execvp(program, argv):

@@ -26,8 +26,8 @@ import {
 } from './adminTokenText';
 import { ExitGhost } from '@/lib/exitGhost';
 
-const INPUT = 'ui-input mt-1 block min-h-11 w-full rounded-lg';
-const SECONDARY = 'ui-button ui-button-secondary min-h-11';
+const INPUT = 'ui-input mt-1 block w-full rounded-lg';
+const SECONDARY = 'ui-button ui-button-secondary';
 
 function Dialog({
   title,
@@ -231,11 +231,7 @@ export function CreateAdminTokenDialog({
           <button type="button" className={SECONDARY} disabled={busy} onClick={onClose}>
             Cancel
           </button>
-          <button
-            type="submit"
-            className="ui-button ui-button-primary min-h-11"
-            disabled={!ready || busy}
-          >
+          <button type="submit" className="ui-button ui-button-primary" disabled={!ready || busy}>
             {busy ? 'Creating…' : 'Create token'}
           </button>
         </div>
@@ -298,7 +294,7 @@ export function AdminTokenSecretDialog({
         </p>
       )}
       <div className="mt-6 flex justify-end">
-        <button type="button" className="ui-button ui-button-primary min-h-11" onClick={onClose}>
+        <button type="button" className="ui-button ui-button-primary" onClick={onClose}>
           Done
         </button>
       </div>
@@ -349,7 +345,7 @@ export function RevokeAdminTokenDialog({
         </button>
         <button
           type="button"
-          className="ui-button min-h-11 bg-status-error text-white hover:opacity-90"
+          className="ui-button bg-status-error text-white hover:opacity-90"
           disabled={busy}
           onClick={onConfirm}
         >

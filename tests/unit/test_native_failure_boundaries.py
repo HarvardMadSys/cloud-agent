@@ -76,7 +76,7 @@ def test_pi_reports_terminal_error_and_allows_a_recovered_final_assistant(tmp_pa
 
     error = {"role": "assistant", "stopReason": "error", "errorMessage": "API rejected"}
     failed = {"type": "agent_end", "messages": [error]}
-    assert PiRuntime().parse_event(json.dumps(failed)).event_type == "error"
+    assert [e.event_type for e in PiRuntime().parse_events(json.dumps(failed))] == ["error"]
     recovered = {
         "type": "agent_end",
         "messages": [error, {"role": "assistant", "stopReason": "stop"}],

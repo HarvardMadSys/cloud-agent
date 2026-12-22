@@ -1,12 +1,4 @@
-"""A connection's keys survive an edit of its launch and go with a disconnect.
-
-Through the real routes and PostgreSQL.
-
-A program's keys are stored sealed inside its ``launch_spec`` column, which an
-edit of the launch replaces whole. The route tests pin what the code hands the
-store; this pins the row the database is left with, read back the way a claim
-reads it.
-"""
+"""A connection's keys survive an edit of its launch and go with a disconnect."""
 
 from __future__ import annotations
 
@@ -48,7 +40,6 @@ def _client(store) -> AsyncClient:
 
 
 async def _opened_keys(store, connection_id: int) -> dict[str, str] | None:
-    """The keys a claim would hand the sandbox, or ``None`` if it would refuse the program."""
     row = await store.mcp.get_mcp_connection(connection_id=connection_id, user_id=_OWNER)
     server = sandbox_servers.sandbox_mcp_server(connection_from_row(row), "search")
     return None if server is None else dict(server.secret_env)

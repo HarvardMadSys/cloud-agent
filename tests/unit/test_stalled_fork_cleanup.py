@@ -1,11 +1,4 @@
-"""A Fork the reaper failed has its processes stopped, one by one.
-
-``reap_stalled_session_forks`` fails a stalled ``preparing`` operation and
-closes its residencies in its own commit, and it never returns that operation
-again. The reaper's cleanup of what it hands back is therefore the only one
-those processes get, so an error on one operation must not skip the operations
-after it.
-"""
+"""A Fork the reaper failed has its processes stopped, one by one."""
 
 from __future__ import annotations
 

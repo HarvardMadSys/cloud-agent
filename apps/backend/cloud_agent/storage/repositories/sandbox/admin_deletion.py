@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 from uuid import uuid4
 
 import asyncpg
@@ -25,7 +25,7 @@ from cloud_agent.domain.sandbox_group import (
     DeletionState,
     GroupState,
 )
-from cloud_agent.ports.sandbox import DeletionFailureDecision
+from cloud_agent.ports.sandbox import DeletionFailureDecision, SandboxRepository
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 from cloud_agent.storage._sql.admin_audit import insert_audit_row, report_final_outcome
 from cloud_agent.storage._sql.hosts import GONE_HOST_SQL, RECLAIMED_HOST_SQL
@@ -85,9 +85,10 @@ _RETIRE_CHECKPOINTS_SQL = """
 """
 
 
-class AdminDeletionMixin(SandboxRepositoryBase):
+class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
     """Archive, delete and discard a sandbox group for an admin."""
 
+    @override
     async def set_admin_archived(
         self,
         *,
@@ -100,14 +101,6 @@ class AdminDeletionMixin(SandboxRepositoryBase):
         admin_ip: str,
         allow_stale_host: bool = False,
     ) -> str:
-        """Audit a reviewed inventory removal or restore without deleting state.
-
-        Stopped, quiescent groups may be hidden. An explicit stale-host
-        removal also permits quiescent groups whose host has no fresh
-        heartbeat, without changing their lifecycle or native state. A new
-        turn or running host observation makes a removed group visible again
-        automatically. Containers, native sessions and ledger rows survive.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute("SET LOCAL statement_timeout = '5s'")
             # Admission, Fork and reconciliation lock memberships before the
@@ -195,6 +188,7 @@ class AdminDeletionMixin(SandboxRepositoryBase):
             )
         return "accepted"
 
+    @override
     async def request_admin_delete(
         self,
         *,
@@ -209,22 +203,6 @@ class AdminDeletionMixin(SandboxRepositoryBase):
         discard: bool = False,
         source: str = "admin",
     ) -> str:
-        """Fence an idle stopped sandbox for deletion.
-
-        A durable request closes admission before the host removes Docker. The
-        default path exports and verifies an S3 archive first. ``discard``
-        removes the exact stopped or dead container without uploading it. No native
-        state or ledger row is removed until the host confirms that removal.
-        A stale RUNNING row may be repaired only after the API proves the exact
-        host container is stopped or dead, and idle. ``source`` is ``system`` when
-        the request removes the sandbox of chats their owner deleted.
-
-        A ``cold`` group has no container to archive (``checkpoint_only``). A
-        discard deletes it immediately once its host is gone, without asking any
-        host (:meth:`_discard_cold_group`); its ``container_id`` may be
-        ``None``. Every other deletion names the exact container its host
-        removes (``no_container`` otherwise).
-        """
         async with self._pool.acquire() as conn:
             # Read without a lock only to choose the path: each path checks the
             # group again under its own locks.
@@ -468,10 +446,10 @@ class AdminDeletionMixin(SandboxRepositoryBase):
             )
         return "accepted"
 
+    @override
     async def claim_due_admin_sandbox_deletion(
         self, *, ttl_seconds: float
     ) -> dict[str, Any] | None:
-        """Lease one deletion while enforcing its persisted automatic retry budget."""
         if ttl_seconds <= 0:
             raise ValueError("deletion claim TTL must be positive")
         async with self._pool.acquire() as conn, conn.transaction():
@@ -580,6 +558,7 @@ class AdminDeletionMixin(SandboxRepositoryBase):
             "deletion_attempt_number": attempt_number,
         }
 
+    @override
     async def update_admin_sandbox_deletion_attempt_stage(
         self,
         *,
@@ -588,7 +567,6 @@ class AdminDeletionMixin(SandboxRepositoryBase):
         sandbox_manager_status: int | None = None,
         cleanup_outcome: str | None = None,
     ) -> bool:
-        """Best-effort telemetry update; it never participates in deletion fencing."""
         allowed_stages = {
             "sandbox_manager_resolution",
             "stop_verification",
@@ -601,7 +579,6 @@ class AdminDeletionMixin(SandboxRepositoryBase):
             "database_finalization",
             "discard_container_removal",
             "discard_receipt_validation",
-            "cleanup_claim_renewal",
             "cleanup_abort",
         }
         allowed_cleanup = {None, "not_required", "pending", "acknowledged", "unconfirmed"}
@@ -633,6 +610,7 @@ class AdminDeletionMixin(SandboxRepositoryBase):
             )
             return False
 
+    @override
     async def finish_admin_sandbox_deletion_attempt(
         self,
         *,
@@ -644,7 +622,6 @@ class AdminDeletionMixin(SandboxRepositoryBase):
         retry_scheduled: bool | None = None,
         cleanup_outcome: str = "not_required",
     ) -> bool:
-        """Best-effort attempt result written after the deletion decision commits."""
         if outcome not in {"retrying", "succeeded", "failed", "lease_expired"}:
             return False
         if failure_code is not None and not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", failure_code):
@@ -688,6 +665,7 @@ class AdminDeletionMixin(SandboxRepositoryBase):
             )
             return False
 
+    @override
     async def record_admin_sandbox_archive(
         self,
         *,
@@ -701,7 +679,6 @@ class AdminDeletionMixin(SandboxRepositoryBase):
         size_bytes: int,
         archive_version_id: str | None = None,
     ) -> bool:
-        """Checkpoint an independently verified S3 receipt under the live worker lease."""
         if not archive_key.startswith("s3://") or not re.fullmatch(r"[0-9a-f]{64}", sha256):
             raise ValueError("verified archive requires an S3 location and SHA256 digest")
         if size_bytes <= 0:
@@ -749,6 +726,7 @@ class AdminDeletionMixin(SandboxRepositoryBase):
             )
         return True
 
+    @override
     async def renew_admin_sandbox_deletion_claim(
         self,
         *,
@@ -761,7 +739,6 @@ class AdminDeletionMixin(SandboxRepositoryBase):
         for_cleanup: bool = False,
         cleanup_archive_key: str | None = None,
     ) -> bool:
-        """Extend an unexpired exact worker claim before bounded host cleanup."""
         if ttl_seconds <= 0:
             raise ValueError("deletion claim TTL must be positive")
         if for_cleanup and not cleanup_archive_key:
@@ -838,6 +815,7 @@ class AdminDeletionMixin(SandboxRepositoryBase):
                 extra={"correlation_id": correlation_id},
             )
 
+    @override
     async def complete_admin_sandbox_deletion(
         self,
         *,
@@ -848,7 +826,6 @@ class AdminDeletionMixin(SandboxRepositoryBase):
         container_id: str,
         attempt_correlation_id: str | None = None,
     ) -> bool:
-        """Retain the archive and ledger after an exact host deletion acknowledgement."""
         async with self._pool.acquire() as conn, conn.transaction():
             # Follow-up creation takes thread -> latest job -> membership.
             # Take the thread fence first before failing queued member jobs,
@@ -913,6 +890,7 @@ class AdminDeletionMixin(SandboxRepositoryBase):
             )
         return True
 
+    @override
     async def complete_admin_sandbox_discard(
         self,
         *,
@@ -924,15 +902,6 @@ class AdminDeletionMixin(SandboxRepositoryBase):
         attempt_correlation_id: str | None = None,
         reclaimed_quiet_seconds: float | None = None,
     ) -> bool:
-        """Mark native context lost after the host removes a container with no archive.
-
-        With ``reclaimed_quiet_seconds`` the discard finishes without that
-        host, which can never confirm it: only when its provider confirmed the
-        machine it ran on terminated and it has been silent that long
-        (``RECLAIMED_HOST_SQL``). The container went with the machine.
-        Otherwise this returns ``False`` and changes nothing. The optional
-        attempt id closes the external attempt in the same fenced transition.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.fetch(
                 "SELECT t.id FROM agent_threads t "
@@ -970,16 +939,10 @@ class AdminDeletionMixin(SandboxRepositoryBase):
             )
         return True
 
+    @override
     async def recover_reclaimed_admin_sandbox_discard(
         self, *, reclaimed_quiet_seconds: float
     ) -> bool:
-        """Finish one provider-confirmed discard without spending another host attempt.
-
-        The provider state and quiet-host interval are checked again under the
-        sandbox row lock. This recovery remains available after automatic
-        retries stop, whether the bounded budget is exhausted or the failure
-        requires operator action.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             candidate = await conn.fetchrow(
                 f"""
@@ -1121,6 +1084,7 @@ class AdminDeletionMixin(SandboxRepositoryBase):
             reported_by=actor_id,
         )
 
+    @override
     async def fail_admin_sandbox_deletion(
         self,
         *,
@@ -1137,7 +1101,6 @@ class AdminDeletionMixin(SandboxRepositoryBase):
         retry_class: str | None = None,
         cleanup_outcome: str = "not_required",
     ) -> DeletionFailureDecision:
-        """Apply a fenced failure and return the database's retry disposition."""
         async with self._pool.acquire() as conn, conn.transaction():
             group = await self._locked_admin_deletion(
                 conn, sandbox_id, request_id, claim_token, generation, container_id

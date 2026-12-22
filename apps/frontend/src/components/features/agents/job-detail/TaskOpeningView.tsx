@@ -27,7 +27,7 @@ export function TaskOpeningView({ opening }: { opening: TaskOpening | null }) {
       <header
         ref={headerRef}
         data-rows={oneRow ? 'one' : 'two'}
-        className="agent-conversation-header relative z-20 shrink-0 border-b border-border bg-surface px-3 sm:px-4"
+        className="agent-conversation-header relative z-20 shrink-0 border-b border-border bg-surface px-4"
       >
         <span
           ref={probeRef}

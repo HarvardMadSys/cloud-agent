@@ -28,7 +28,7 @@ const IDENTITY = [
 ];
 
 /** A copy larger than this is not worth making for a 170ms fade. */
-const MAX_NODES = 1500;
+export const MAX_COPY_NODES = 1500;
 
 function strip(element: Element) {
   for (const name of IDENTITY) element.removeAttribute(name);
@@ -145,7 +145,7 @@ export function leaveGhost(element: HTMLElement, options: GhostOptions = {}): vo
   const from = standing(element, options.arrived);
   if (!from) return;
   const inside = [...element.querySelectorAll('*')];
-  if (inside.length > MAX_NODES) return;
+  if (inside.length > MAX_COPY_NODES) return;
 
   const scrolled: [number, Scroll][] = [];
   [element, ...inside].forEach((part, index) => {

@@ -189,9 +189,11 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
     top: number;
     transformOrigin: string;
   } | null>(null);
-  const [submenuPosition, setSubmenuPosition] = useState<{ left: number; top: number } | null>(
-    null,
-  );
+  const [submenuPosition, setSubmenuPosition] = useState<{
+    left: number;
+    top: number;
+    transformOrigin: string;
+  } | null>(null);
   const showAbout = useOpenAbout(trigger);
 
   const { label, signedInAs } = accountNames(profile, state.user?.identity);
@@ -254,7 +256,14 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
     if (left + width > window.innerWidth - EDGE) left = panel.left - width - 4;
     if (left < EDGE) left = Math.max(EDGE, window.innerWidth - width - EDGE);
     const top = Math.max(EDGE, Math.min(item.top - 6, window.innerHeight - height - EDGE));
-    setSubmenuPosition({ left, top });
+    // It grows from its parent row (`ui-pop`): from the edge beside the menu,
+    // at the row's middle, or from the row itself where it covers the menu.
+    const originX = Math.max(
+      0,
+      Math.min((left > panel.left ? panel.right : panel.left) - left, width),
+    );
+    const originY = Math.max(0, Math.min(item.top + item.height / 2 - top, height));
+    setSubmenuPosition({ left, top, transformOrigin: `${originX}px ${originY}px` });
     if (focusSubmenu.current) {
       focusSubmenu.current = false;
       focusIntoSubmenu();
@@ -521,6 +530,8 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
             </div>
             {submenu ? (
               <div
+                // Each submenu is its own panel: one closes as the next opens.
+                key={submenu}
                 ref={submenuPanel}
                 role="menu"
                 aria-label={
@@ -536,9 +547,8 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
                   maxWidth: Math.min(SUBMENU_MAX_WIDTH, window.innerWidth - EDGE * 2),
                   ...(submenuPosition ?? { left: -9999, top: -9999 }),
                 }}
-                // Opacity only: it is placed from the rects of the panel and
-                // of itself, which a transform would change.
-                className={`${PANEL} ui-enter`}
+                // Placed from its own layout size, which its growing does not change.
+                className={`${PANEL} ui-pop`}
                 onKeyDown={(event) => {
                   if (event.key === 'Escape' || event.key === 'ArrowLeft') {
                     event.preventDefault();
@@ -603,6 +613,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
                     />
                   </>
                 ) : null}
+                <ExitGhost />
               </div>
             ) : null}
           </>,

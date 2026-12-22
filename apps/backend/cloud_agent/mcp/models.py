@@ -1,59 +1,32 @@
 """The records a generic MCP connection is made of.
 
-The design keeps a deliberate split between what a person *configured* and what
-the platform *observed*, because the two change for different reasons and only
-one of them may widen what an agent can reach:
-
-- A **connection** is the user's configuration: where the server is, how to
-  authenticate, where it runs. Editing it is a ``config_revision`` bump, and a
-  security-relevant edit also bumps the ``authorization_epoch`` so that
-  sessions bound to the old target stop working until their owner re-approves.
-- A **capability snapshot** is what the server said it offers, pinned to the
-  ``config_revision`` it was discovered under. A tool that appears in a later
-  release therefore cannot inherit an earlier approval; it arrives as a new
-  capability revision and is unknown until the owner allows it.
-- A **thread binding** is one conversation's use of one connection, holding the
-  authorization versions it was granted under together with the exact
-  capability names allowed. Narrowing it takes effect immediately, which is why
-  the checks read the binding rather than a job's creation-time copy.
-
-Every identifier here is opaque and immutable. Labels are for display only and
-never resolve anything: two connections to the same service under different
-accounts are distinguished by connection id, not by name.
+A connection is what its owner configured, a capability snapshot what the server
+said it offers under one ``config_revision``, and a thread binding one
+conversation's use of one connection. Labels never resolve anything.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from datetime import datetime
 
-# --------------------------------------------------------------------------
-# Enumerations. Stored as text; the values are the database's check constraints.
-# --------------------------------------------------------------------------
-
 
 class Transport(StrEnum):
     """How the platform speaks to one MCP server."""
 
-    #: One endpoint that answers JSON or SSE per request. The current spec.
     STREAMABLE_HTTP = "streamable-http"
-    #: A child process speaking JSON-RPC on stdin/stdout.
     STDIO = "stdio"
 
 
 class ExecutionLocation(StrEnum):
-    """Where a server runs: decided by what was added, never chosen."""
+    """Where a server runs, decided by what was added: a URL, or a program for the task's sandbox."""
 
-    #: An HTTP endpoint reached directly. Only valid with an HTTP transport.
     REMOTE = "remote"
-    #: Inside the task's own sandbox, next to the agent, behind the sandbox's
-    #: MCP gateway: it sees the task's ``localhost``, files and browser. Pinned
-    #: packages only, and no secrets (cloud_agent_shared.sandbox_mcp).
     SANDBOX = "sandbox"
 
 
@@ -81,12 +54,7 @@ class ConnectionStatus(StrEnum):
 
 
 class ConnectionErrorKind(StrEnum):
-    """Why a connection is not usable, at the granularity a user can act on.
-
-    One value per thing the owner can actually do about it, rather than one per
-    failure: "needs login" and "your network cannot reach it" call for
-    different actions, while two different TLS errors do not.
-    """
+    """Why a connection is not usable, one value per thing its owner can do about it."""
 
     NONE = "none"
     #: The address did not answer, or the name did not resolve.
@@ -108,11 +76,9 @@ class ConnectionErrorKind(StrEnum):
 class ToolPolicy(StrEnum):
     """What happens when an agent calls one tool on one connection."""
 
-    #: Refused before anything leaves the platform.
     DENY = "deny"
-    #: Held as a pending invocation until the owner decides.
+    #: Stored before calls stopped waiting for approval; runs as ``allow``.
     CONFIRM = "confirm"
-    #: Dispatched without asking, for the life of the binding.
     ALLOW = "allow"
 
 
@@ -126,8 +92,7 @@ class InvocationStatus(StrEnum):
     DISPATCHING = "dispatching"
     COMPLETED = "completed"
     FAILED = "failed"
-    #: Dispatch began and the outcome cannot be observed reliably. Never
-    #: retried automatically: an external side effect may already have landed.
+    #: Dispatch began and the outcome is unknown. Never retried: it may have landed.
     OUTCOME_UNKNOWN = "outcome_unknown"
 
 
@@ -140,61 +105,29 @@ class CapabilityKind(StrEnum):
     PROMPT = "prompt"
 
 
-#: The characters an alias may contain. It becomes a URL path segment on the
-#: relay and a prefix on every tool name the connection contributes, so the
-#: grammar is the intersection of the two rather than whatever a client sends:
-#: a slash would break the path, and anything outside this set would be mangled
-#: in a tool name the model then cannot call.
+#: It becomes a URL path segment on the relay and a prefix on every tool name.
 ALIAS_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$"
 
-#: The most characters a connection's label may have, however the server is
-#: named: added or edited by hand, or imported from a pasted configuration.
 MAX_LABEL_CHARS = 120
 
-#: Version negotiation outcome for one optional capability.
-SupportState = Literal["native", "platform-bridge", "unsupported"]
-
-#: The protocol revisions this platform implements, newest first. The relay
-#: negotiates down this list; a server that supports none of them is diagnosed
-#: rather than driven with a guessed header.
-#:
-#: ``2026-07-28`` is a different shape rather than a newer number: it removed
-#: the ``initialize`` handshake, protocol sessions, the GET stream and SSE
-#: resumability, and carries the version and the client's capabilities in
-#: ``_meta`` on every request. A client that speaks only the older shape cannot
-#: talk to a server that speaks only the newer one, so the era is detected
-#: rather than assumed.
+#: The protocol revisions this platform implements, newest first. ``2026-07-28`` has no
+#: ``initialize`` handshake and no session: each request carries the version and the client's
+#: capabilities.
 SUPPORTED_PROTOCOL_VERSIONS: tuple[str, ...] = (
     "2026-07-28",
     "2025-11-25",
     "2025-06-18",
 )
 
-#: The revision the platform prefers when the server does not choose.
 PREFERRED_PROTOCOL_VERSION = "2026-07-28"
-
-#: Revisions that use the per-request metadata shape. Membership is what makes
-#: "is this modern" a question with one answer.
-STATELESS_PROTOCOL_VERSIONS: frozenset[str] = frozenset({"2026-07-28"})
-
-
-# --------------------------------------------------------------------------
-# Value objects
-# --------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class HeaderAuth:
-    """A static credential injected as one HTTP header.
-
-    The secret itself is never here: it lives encrypted in the credential row
-    and is attached at dispatch time, so a connection read by a request handler
-    cannot leak it.
-    """
+    """A static credential injected as one HTTP header; the secret itself is never here."""
 
     header_name: str = "Authorization"
-    #: Rendered as ``f"{scheme} {secret}"`` when non-empty, otherwise the
-    #: secret is the whole header value.
+    #: Empty when the secret is the whole header value.
     scheme: str = "Bearer"
 
     def render(self, secret: str) -> dict[str, str]:
@@ -207,24 +140,12 @@ class HeaderAuth:
 
 @dataclass(frozen=True)
 class OAuthProfile:
-    """The OAuth facts that must survive between requests.
-
-    Everything a flow needs to be *resumed* is here rather than in the flow
-    row, because a refresh happens without any browser involved and must not
-    depend on a flow that has long been consumed.
-    """
+    """The OAuth facts of a stored credential."""
 
     issuer: str | None = None
-    #: The protected resource the token is bound to. Sent on both the
-    #: authorization and token requests for servers that require it.
+    #: The protected resource the token is bound to.
     resource: str | None = None
     scopes: tuple[str, ...] = ()
-    client_id: str | None = None
-    #: Set when the authorization server issued us a secret (a confidential
-    #: client). Public clients leave it empty.
-    client_auth_method: str = "none"
-    #: Where the client registration came from, for diagnostics.
-    registration: Literal["preregistered", "cimd", "dcr"] = "dcr"
 
 
 @dataclass(frozen=True)
@@ -244,48 +165,29 @@ class AuthProfile:
 
 
 class InvalidEnvironmentName(ValueError):
-    """An environment variable name no process can be started with: empty, or holding ``=``.
-
-    The message repeats the name whole. ``name`` carries it, so a caller can
-    show it short, as its other refusals show a value.
-    """
+    """An environment variable name no process can be started with; ``name`` carries it."""
 
     def __init__(self, name: str) -> None:
-        """Record the refused name alongside the message."""
         super().__init__(f"invalid environment variable name: {name!r}")
         self.name = name
 
 
 @dataclass(frozen=True)
 class LaunchSpec:
-    """How to start a stdio server, as data rather than as a shell string.
-
-    ``argv`` is executed directly, never through a shell, so a package name
-    containing ``;`` is a package name. ``env`` carries *references* to secrets
-    (``secret://NAME``), not values: they are opened only for the claim that
-    starts the server, which is what keeps another connection's secret and
-    the control plane's own credentials out of reach.
-    """
+    """How to start a stdio server, as an argument vector; ``env`` holds ``secret://NAME`` references."""
 
     command: str
     args: tuple[str, ...] = ()
     env: Mapping[str, str] = field(default_factory=dict)
-    #: As stored. The sandbox runs a server in the workspace and refuses a
-    #: launch that names one.
+    #: The sandbox refuses a launch that names one.
     cwd: str | None = None
-    #: The resolved package and version, once a dependency plan exists.
-    pinned_package: str | None = None
-    pinned_version: str | None = None
-    #: ``secret://NAME`` values as stored, sealed: ciphertext by name. Opened
-    #: only where a launch is about to run (a sandbox server's claim).
+    #: ``secret://NAME`` values, sealed: ciphertext by name, opened only for a claim.
     sealed_env: Mapping[str, str] = field(default_factory=dict, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         """Refuse a launch spec that would be ambiguous or unsafe to run."""
         if not self.command.strip():
             raise ValueError("a stdio launch spec needs a command")
-        if any(not arg for arg in self.args if arg is None):
-            raise ValueError("a stdio launch spec cannot carry an empty argument")
         for name in self.env:
             if not name or "=" in name:
                 raise InvalidEnvironmentName(name)
@@ -297,12 +199,7 @@ class LaunchSpec:
 
 @dataclass(frozen=True)
 class ConnectionConfig:
-    """The parts of a connection that define *what is being reached*.
-
-    Kept as one value object because every field here participates in the
-    ``config_revision`` fingerprint: editing any of them invalidates the
-    approvals that were made against the previous target.
-    """
+    """What is being reached; editing any of it bumps the ``config_revision``."""
 
     transport: Transport
     location: ExecutionLocation
@@ -325,20 +222,13 @@ class ConnectionConfig:
 
 @dataclass(frozen=True)
 class McpConnection:
-    """One user's saved configuration for one MCP server.
-
-    ``connection_id`` is immutable and is what a thread binding names, so
-    renaming a connection or connecting the same service twice under different
-    accounts cannot move a running session onto a different target.
-    """
+    """One user's saved configuration for one MCP server."""
 
     connection_id: str
     user_id: str
     label: str
     config: ConnectionConfig
     auth: AuthProfile = field(default_factory=AuthProfile)
-    #: A catalogue template this was created from, when one was used. Never
-    #: required: a connection with no template is a first-class connection.
     template: str | None = None
     status: ConnectionStatus = ConnectionStatus.DRAFT
     enabled: bool = True
@@ -349,39 +239,23 @@ class McpConnection:
     oauth_generation: int = 0
     credential_version: int = 1
     capability_revision: int = 1
-    #: How long one call to this server may take, in seconds. ``None`` means the
-    #: platform's default. Per connection because a repository search and a
-    #: single-record fetch are not the same wait, and the design is explicit
-    #: that one service's patience must not be every service's limit.
+    #: ``None`` means the platform's default.
     request_timeout_s: float | None = None
-    created_at: datetime | None = None
-    updated_at: datetime | None = None
-
-    @property
-    def usable(self) -> bool:
-        """Whether this connection may currently authorize anything."""
-        return self.enabled and self.status in (ConnectionStatus.ACTIVE, ConnectionStatus.DRAFT)
 
 
 @dataclass(frozen=True)
 class Capability:
-    """One thing a server offers, with the schema it was advertised under.
-
-    The description and schema are stored verbatim: they are what the model
-    reads, and a change to either is a reason to stop trusting an earlier
-    approval rather than a cosmetic update.
-    """
+    """One thing a server offers, with the schema it was advertised under."""
 
     kind: CapabilityKind
     name: str
     description: str = ""
     input_schema: Mapping[str, Any] | None = None
-    #: Server-supplied hints. Recorded for display only: the specification is
-    #: explicit that they are untrusted, so they never decide authorization.
+    #: Untrusted, so for display only.
     annotations: Mapping[str, Any] = field(default_factory=dict)
 
     def fingerprint(self) -> str:
-        """A stable digest of what an approval is bound to."""
+        """A stable digest of what the server advertised."""
         import hashlib
         import json
 
@@ -413,39 +287,20 @@ class CapabilitySnapshot:
     resources: tuple[Capability, ...] = ()
     resource_templates: tuple[Capability, ...] = ()
     prompts: tuple[Capability, ...] = ()
-    support: Mapping[str, SupportState] = field(default_factory=dict)
-    discovered_at: datetime | None = None
+    support: Mapping[str, str] = field(default_factory=dict)
 
     def all_capabilities(self) -> tuple[Capability, ...]:
-        """Every capability across the three surfaces."""
+        """Every capability across the surfaces."""
         return (*self.tools, *self.resources, *self.resource_templates, *self.prompts)
-
-    def names(self, kind: CapabilityKind) -> list[str]:
-        """Advertised names on one surface, sorted."""
-        return sorted(capability.name for capability in self.of_kind(kind))
 
     def of_kind(self, kind: CapabilityKind) -> tuple[Capability, ...]:
         """Every capability of one kind."""
-        match kind:
-            case CapabilityKind.TOOL:
-                return self.tools
-            case CapabilityKind.RESOURCE:
-                return self.resources
-            case CapabilityKind.RESOURCE_TEMPLATE:
-                return self.resource_templates
-            case CapabilityKind.PROMPT:
-                return self.prompts
+        return tuple(item for item in self.all_capabilities() if item.kind is kind)
 
 
 @dataclass(frozen=True)
 class ToolRule:
-    """The decision for one capability name on one binding.
-
-    ``fingerprint`` is the capability's digest at the moment it was decided. A
-    rule whose fingerprint no longer matches is not an approval that has aged:
-    the tool's schema or description changed, and what the owner agreed to is
-    not what the server now offers, so the call goes back to them.
-    """
+    """The decision for one capability name, and the capability's digest when it was decided."""
 
     name: str
     policy: ToolPolicy
@@ -454,31 +309,21 @@ class ToolRule:
 
 @dataclass(frozen=True)
 class ThreadBinding:
-    """One conversation's use of one connection.
-
-    Explicit capability rules override the server's default. Automatically
-    connected servers ask before each call; manually restricted selections
-    deny omitted capabilities. Neither mode silently approves a new tool.
-    """
+    """One conversation's use of one connection."""
 
     thread_id: str
     connection_id: str
     alias: str
-    #: Versions this binding was approved under. A call is refused when the
-    #: connection has moved past any of them.
     config_revision: int
     authorization_epoch: int
     capability_revision: int
     policy_revision: int = 1
     enabled: bool = True
-    #: Use the default policy: advertise discovered capabilities and ask before
-    #: each call. Explicit per-capability choices override this default.
+    #: Advertise and allow every capability without a rule, rather than none.
     selection_pending: bool = False
     rules: Mapping[str, ToolRule] = field(default_factory=dict)
     resource_rules: Mapping[str, ToolPolicy] = field(default_factory=dict)
     prompt_rules: Mapping[str, ToolPolicy] = field(default_factory=dict)
-    created_at: datetime | None = None
-    updated_at: datetime | None = None
 
     def rule_for(self, kind: CapabilityKind, name: str) -> ToolRule | None:
         """The stored rule for one capability, if the owner enabled it."""
@@ -490,25 +335,10 @@ class ThreadBinding:
             return ToolRule(name=name, policy=policy) if policy is not None else None
         return self.rules.get(name)
 
-    def fenced_by(self, connection: McpConnection) -> bool:
-        """Whether this binding is still valid for ``connection``.
-
-        The check is deliberately one-directional and total: any movement in a
-        version the binding recorded invalidates it, including movement that
-        might be harmless. Re-approving is cheap; discovering after the fact
-        that a session spent a credential against a target its owner did not
-        approve is not.
-        """
-        return (
-            self.config_revision == connection.config_revision
-            and self.authorization_epoch == connection.authorization_epoch
-            and self.capability_revision == connection.capability_revision
-        )
-
 
 @dataclass(frozen=True)
 class Invocation:
-    """One tool call that the platform may need to hold for a decision."""
+    """One tool call held for a decision."""
 
     invocation_id: str
     job_id: str
@@ -517,15 +347,13 @@ class Invocation:
     thread_id: str
     connection_id: str
     capability_name: str
-    #: Digest of the arguments, for binding a decision to what was shown.
     arguments_digest: str
     status: InvocationStatus = InvocationStatus.PENDING
     config_revision: int = 1
     authorization_epoch: int = 1
     capability_revision: int = 1
     policy_revision: int = 1
-    #: Bumped when the dispatcher claims the call, so a superseded worker
-    #: cannot send after a takeover.
+    #: Bumped when the dispatcher claims the call, so a superseded worker cannot send it.
     dispatch_generation: int = 0
     created_at: datetime | None = None
     expires_at: datetime | None = None
@@ -537,75 +365,3 @@ class Invocation:
     def open(self) -> bool:
         """Whether the call is still waiting for its owner."""
         return self.status is InvocationStatus.PENDING
-
-
-@dataclass(frozen=True)
-class McpServer:
-    """A fully resolved server a job may reach through the relay.
-
-    This is what the registry hands the relay: the endpoint and credential are
-    present here and nowhere else, and :meth:`public` is the only rendering a
-    sandbox ever sees.
-    """
-
-    name: str
-    url: str | None
-    connection_id: str
-    transport: Transport
-    headers: Mapping[str, str] = field(default_factory=dict)
-    tools: frozenset[str] = frozenset()
-    #: The resource URIs and prompt names this session enabled. Kept beside the
-    #: tools rather than derived from them, because the design gives the three
-    #: surfaces their own scopes: a session that turned a resource off must not
-    #: reach it just because the tools beside it are reachable.
-    resources: frozenset[str] = frozenset()
-    prompts: frozenset[str] = frozenset()
-    description: str = ""
-    protocol_version: str = PREFERRED_PROTOCOL_VERSION
-    #: The bound on one call, in seconds, or ``None`` for the relay's default.
-    request_timeout_s: float | None = None
-    #: Where a stdio server runs, for the relay's routing decision.
-    location: ExecutionLocation = ExecutionLocation.REMOTE
-    launch: LaunchSpec | None = None
-
-    def public(self) -> dict[str, Any]:
-        """Render what a job owner may see: never the URL or the headers."""
-        return {
-            "connection_id": self.connection_id,
-            "name": self.name,
-            "description": self.description,
-            "tools": sorted(self.tools),
-            "transport": self.transport.value,
-            "location": self.location.value,
-        }
-
-
-__all__ = [
-    "ALIAS_PATTERN",
-    "MAX_LABEL_CHARS",
-    "PREFERRED_PROTOCOL_VERSION",
-    "STATELESS_PROTOCOL_VERSIONS",
-    "SUPPORTED_PROTOCOL_VERSIONS",
-    "AuthKind",
-    "AuthProfile",
-    "Capability",
-    "CapabilityKind",
-    "CapabilitySnapshot",
-    "ConnectionConfig",
-    "ConnectionErrorKind",
-    "ConnectionStatus",
-    "ExecutionLocation",
-    "HeaderAuth",
-    "InvalidEnvironmentName",
-    "Invocation",
-    "InvocationStatus",
-    "LaunchSpec",
-    "McpConnection",
-    "McpServer",
-    "OAuthProfile",
-    "SupportState",
-    "ThreadBinding",
-    "ToolPolicy",
-    "ToolRule",
-    "Transport",
-]

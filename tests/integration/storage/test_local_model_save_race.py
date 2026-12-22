@@ -17,7 +17,6 @@ import pytest_asyncio
 from tests.support.local_accounts import LOCAL_SECRET, close_pool, make_account, open_pool
 from tests.support.model_connections import CHAT_COMPLETIONS_ONLY as _WORKS
 from tests.unit.test_model_connection_anthropic_check import _KEY as ROTATED_PROVIDER_KEY
-from tests.unit.test_model_connection_compat_check import _KEY as PROVIDER_KEY
 
 from cloud_agent.application.model_connections import model_connection_cipher
 from cloud_agent.domain.model_connections import ModelConnectionAccessEnded
@@ -30,6 +29,7 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _CONNECTION_ID = "mconn_" + "a" * 32
 _MODEL = "same-model"
+PROVIDER_KEY = "fixture-chat-key-0123456789"
 
 
 @pytest_asyncio.fixture

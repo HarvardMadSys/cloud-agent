@@ -1,32 +1,19 @@
 """S3 archive requests the control plane signs, sent to S3 from the sandbox manager.
 
-The sandbox manager holds no S3 credential. For each call the uploader in
-:mod:`cloud_agent_host.archive.sandbox_archive_s3` makes, this client asks the
-control plane, through this host's archive relay
-(:mod:`cloud_agent_host.archive_relay`), for one presigned request: that exact
-operation on one object. The control plane checks it against what this host
-holds at that moment, signs it with its own S3 identity, and answers with the
-URL and the headers its signature covers. The request goes to S3 from here
-with exactly those headers, and with nothing added that S3 would need signed.
+The sandbox manager holds no S3 credential. For each call the uploader
+(:mod:`cloud_agent_host.archive.sandbox_archive_s3`) makes, this client asks the control plane,
+through this host's archive relay (:mod:`cloud_agent_host.archive_relay`), for one presigned
+request: that exact operation on one object. The request goes to S3 from here with exactly the
+headers the signature covers.
 
-It is called as boto3's S3 client is: the same methods and keyword arguments,
-answered with the same keys. S3's own refusals are raised with boto3's error
-shape (``response["Error"]["Code"]`` and
-``response["ResponseMetadata"]["HTTPStatusCode"]``), so the uploader reads a
-missing object, a failed condition and a write conflict unchanged. A refusal
-or an outage on the way to the control plane is an :class:`ArchiveSigningError`,
-which has no such shape: it is not S3's answer, and must never read as a
-conflict that trying again settles.
+It is called as boto3's S3 client is, and raises S3's own refusals in boto3's error shape. A refusal
+or outage on the way to the control plane is an :class:`ArchiveSigningError`, which has no such
+shape: it must never read as a conflict that trying again settles.
 
-**Windows.** Calls named ahead with :meth:`PresignedS3ArchiveClient.planned`,
-such as the parts of one upload or the ranges of one download, are signed
-together when the first of them is made: up to :data:`SIGNING_WINDOW` of one
-object's calls in one request, so a refusal for one object never fails
-another's. A request signed ahead is sent only while at least
-:data:`FRESH_MARGIN_S` of its validity remains, and signed again otherwise.
+Calls named ahead with :meth:`PresignedS3ArchiveClient.planned` are signed together when the first
+of them is made: up to :data:`SIGNING_WINDOW` of one object's calls in one request, so a refusal for
+one object never fails another's.
 
-Transfers keep the SDK's bounds: five seconds to connect, thirty for each
-read, and one more attempt after a connection failure or a server error.
 Redirects are not followed: each URL is signed for one endpoint.
 """
 
@@ -54,20 +41,16 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
-#: Where this host's archive relay listens: a service on the host stack's
-#: private network, which no sandbox reaches.
+#: A service on the host stack's private network, which no sandbox reaches.
 ARCHIVE_RELAY_PORT: Final = 8093
 ARCHIVE_RELAY_PATH: Final = "/archive-requests"
 ARCHIVE_RELAY_URL: Final = f"http://archive-relay:{ARCHIVE_RELAY_PORT}{ARCHIVE_RELAY_PATH}"
-#: The header the relay reads the sandbox manager's token from, the one the
-#: sandbox manager's own routes read it from.
+#: The header the sandbox manager's own routes read its token from.
 MANAGER_TOKEN_HEADER: Final = "X-Agent-Workspace-Token"
 
-#: The most operations the control plane signs in one request, and the longest
-#: a signed request is valid for: **mirrors** of ``MAX_ARCHIVE_OPERATIONS`` and
-#: ``ARCHIVE_REQUEST_EXPIRES_S`` in ``cloud_agent.schemas.archive_requests``.
-#: This package runs on hosts, which have no control-plane code;
-#: ``test_sandbox_archive_presigned.py`` checks that the two agree.
+#: **Mirrors** of ``MAX_ARCHIVE_OPERATIONS`` and ``ARCHIVE_REQUEST_EXPIRES_S`` in
+#: ``cloud_agent.schemas.archive_requests``: this package runs on hosts, which have no control-plane
+#: code. ``test_sandbox_archive_presigned.py`` checks that the two agree.
 MAX_SIGNED_OPERATIONS: Final = 128
 MAX_SIGNED_EXPIRES_S: Final = 300
 #: The most of one object's calls signed in one request.
@@ -75,17 +58,17 @@ SIGNING_WINDOW: Final = 32
 #: A request signed ahead is sent only while at least this much of it remains.
 FRESH_MARGIN_S: Final = 60.0
 
-#: The largest answer read from the relay: 128 signed requests, with room.
+#: 128 signed requests, with room.
 _ANSWER_MAX_BYTES: Final = 4 * 1024 * 1024
-#: The largest S3 result or error read: S3's are a few hundred bytes.
+#: S3's results and errors are a few hundred bytes.
 _S3_XML_MAX_BYTES: Final = 64 * 1024
 #: The control plane may ask S3 about the bucket's versioning before it signs.
 _SIGNING_TIMEOUT: Final = httpx.Timeout(65.0, connect=5.0)
 _S3_TIMEOUT: Final = httpx.Timeout(float(S3_READ_TIMEOUT_S), connect=float(S3_CONNECT_TIMEOUT_S))
 #: Requests in flight to S3 at once: several uploads' parts and a restore's ranges.
 _S3_CONNECTIONS: Final = 32
-#: How long a call waits for a window another call is having signed: two
-#: signing attempts, then it asks for its own.
+#: How long a call waits for a window another call is having signed, before it asks for its own: two
+#: signing attempts.
 _WINDOW_WAIT_S: Final = 135.0
 _RETRY_STATUSES: Final = frozenset({500, 502, 503, 504})
 _RETRY_CODES: Final = frozenset(
@@ -141,12 +124,11 @@ _FIELDS: Final[dict[str, dict[str, str]]] = {
     "abort_multipart_upload": {"Key": "key", "UploadId": "upload_id"},
     "delete_object": {"Key": "key", "VersionId": "version_id"},
 }
-#: Parameters the control plane sets from its own policy. A call may name them,
-#: as boto3's would; they are not sent.
+#: Parameters the control plane sets from its own policy; they are not sent.
 _POLICY_PARAMETERS: Final = frozenset(
     {"Bucket", "ExpectedBucketOwner", "ServerSideEncryption", "SSEKMSKeyId", "ChecksumAlgorithm"}
 )
-#: What a call carries that is not signed: a body, and a completion's part list.
+#: What a call carries that is not signed.
 _UNSIGNED: Final[dict[str, frozenset[str]]] = {
     "put_object": frozenset({"Body"}),
     "upload_part": frozenset({"Body"}),
@@ -167,10 +149,8 @@ _ANSWER_HEADERS: Final = (
 class ArchiveSigningError(RuntimeError):
     """The control plane did not sign an archive request, or could not be asked.
 
-    It is not S3's answer, so it has no ``response``: a refusal or an outage
-    here never reads as a write conflict, a missing object or a failed
-    condition. ``status`` is the answer's HTTP status when one came, and
-    ``error_type`` the control plane's or the relay's name for the refusal.
+    ``status`` is the answer's HTTP status when one came, and ``error_type`` the name it gave the
+    refusal.
     """
 
     def __init__(
@@ -208,7 +188,7 @@ class S3ArchiveUnreachable(RuntimeError):
 
 @dataclass(frozen=True)
 class SignedArchiveRequest:
-    """One presigned request: send it as it is, with exactly these headers."""
+    """One presigned request, sent with exactly these headers."""
 
     method: str
     url: str
@@ -217,7 +197,7 @@ class SignedArchiveRequest:
 
 
 class ArchiveRequestSigner(Protocol):
-    """Has archive operations signed: by the control plane, through the relay."""
+    """Has archive operations signed."""
 
     def sign(
         self, bucket: str, operations: Sequence[Mapping[str, Any]]
@@ -300,12 +280,10 @@ class PresignedS3ArchiveClient:
         *,
         transport: httpx.BaseTransport | None = None,
         clock: Callable[[], float] = time.monotonic,
-        allow_http: bool = False,
     ) -> None:
-        """Send S3 requests over ``transport``; ``allow_http`` only for a local test endpoint."""
+        """Send S3 requests over ``transport``."""
         self._signer = signer
         self._clock = clock
-        self._allow_http = allow_http
         self._http = httpx.Client(
             transport=transport,
             timeout=_S3_TIMEOUT,
@@ -365,8 +343,8 @@ class PresignedS3ArchiveClient:
     def planned(self, calls: Iterable[tuple[str, Mapping[str, Any]]]) -> Iterator[None]:
         """Name calls about to be made, so each object's are signed a window at a time.
 
-        Each is ``(method, keyword arguments)``, as it will be called, a body
-        aside. What the block leaves unmade is forgotten when it ends.
+        Each is ``(method, keyword arguments)``, as it will be called, a body aside. What the block
+        leaves unmade is forgotten when it ends.
         """
         operations = [_operation(action, call) for action, call in calls]
         with self._lock:
@@ -411,7 +389,6 @@ class PresignedS3ArchiveClient:
         return self._clock() - signed_at < signed.expires_in - FRESH_MARGIN_S
 
     def _request_for(self, operation: _Operation) -> tuple[SignedArchiveRequest, float]:
-        """The call's request: signed ahead, or signed now with its window."""
         while True:
             with self._lock:
                 ready = self._signed.pop(operation.identity, None)
@@ -466,10 +443,7 @@ class PresignedS3ArchiveClient:
                 done.set()
 
     def _check(self, operation: _Operation, request: SignedArchiveRequest) -> None:
-        scheme = urlsplit(request.url).scheme
-        if request.method != _METHODS[operation.action] or not (
-            scheme == "https" or (self._allow_http and scheme == "http")
-        ):
+        if request.method != _METHODS[operation.action] or urlsplit(request.url).scheme != "https":
             raise ArchiveSigningError(
                 f"the control plane signed another request than {operation.action}"
             )
@@ -483,12 +457,12 @@ class PresignedS3ArchiveClient:
 
 
 class _StreamingBody:
-    """A GET's body, read as boto3's ``StreamingBody`` is: ``read(n)`` and ``close()``."""
+    """A GET's body, read as boto3's ``StreamingBody`` is."""
 
     def __init__(self, response: httpx.Response) -> None:
         self._response = response
-        # Decoded, should anything on the way have compressed it: the bytes
-        # are checked against the object's digest either way.
+        # Decoded, should anything on the way have compressed it: the object's digest is checked
+        # either way.
         self._chunks = response.iter_bytes()
         self._pending = b""
 
@@ -521,9 +495,7 @@ class _StreamingBody:
 def _operation(action: str, call: Mapping[str, Any]) -> _Operation:
     """The operation one call asks the control plane to sign.
 
-    Raises:
-        TypeError: The call names a parameter a signed request cannot carry,
-            or a value the control plane never signs.
+    Raises ``TypeError`` for a parameter or value a signed request cannot carry.
     """
     fields = _FIELDS[action]
     unknown = set(call) - set(fields) - _POLICY_PARAMETERS - _UNSIGNED.get(action, frozenset())
@@ -549,7 +521,6 @@ def _operation(action: str, call: Mapping[str, Any]) -> _Operation:
 
 
 def _body(action: str, call: Mapping[str, Any]) -> bytes | None:
-    """The request body: the bytes a write sends, or a completion's part list."""
     if action == "complete_multipart_upload":
         return _completion(call["MultipartUpload"]["Parts"])
     if action not in ("put_object", "upload_part"):
@@ -618,11 +589,13 @@ def _answer_headers(response: httpx.Response, *, of_object: bool) -> dict[str, A
 
 
 def _result(action: str, payload: bytes) -> dict[str, Any]:
-    """The fields of a multipart result; an error inside a 200 is S3's server error."""
+    """The fields of a multipart result.
+
+    S3 may answer a completion with an error in a 200, or break off its answer: like boto3, either
+    reads as a server error, worth one more try.
+    """
     root = _xml(payload)
     if root is None or _local(root.tag) == "Error":
-        # S3 may answer a completion with an error in a 200, or break off its
-        # answer: boto3 reads either as a server error, worth one more try.
         code = _child_text(root, "Code") if root is not None else None
         message = _child_text(root, "Message") if root is not None else None
         raise S3ArchiveError(action, 500, code or "InternalError", message or "")
@@ -725,22 +698,3 @@ def _signed_request(entry: object) -> SignedArchiveRequest:
     ):
         raise ArchiveSigningError("the control plane answered with a malformed signed request")
     return SignedArchiveRequest(method=method, url=url, headers=headers, expires_in=expires_in)
-
-
-__all__ = [
-    "ARCHIVE_RELAY_PATH",
-    "ARCHIVE_RELAY_PORT",
-    "ARCHIVE_RELAY_URL",
-    "FRESH_MARGIN_S",
-    "MANAGER_TOKEN_HEADER",
-    "MAX_SIGNED_EXPIRES_S",
-    "MAX_SIGNED_OPERATIONS",
-    "SIGNING_WINDOW",
-    "ArchiveRequestSigner",
-    "ArchiveSigningError",
-    "PresignedS3ArchiveClient",
-    "RelayArchiveSigner",
-    "S3ArchiveError",
-    "S3ArchiveUnreachable",
-    "SignedArchiveRequest",
-]

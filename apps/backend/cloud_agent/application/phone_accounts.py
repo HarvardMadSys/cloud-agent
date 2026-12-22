@@ -1,25 +1,11 @@
 """Phone sign-up, sign-in and binding with one-time codes.
 
-Adapted from HybridInference ``phone_auth_routes.py`` and ``utils/phone_auth.py``
-at ``8b49872d1dcbed5c4bc8132b026b6740c3437aa7`` (MIT License, Copyright (c)
-2026 Harvard SEAS), as it actually behaves:
+Adapted from HybridInference at ``8b49872d1dcbed5c4bc8132b026b6740c3437aa7`` (MIT
+License, Copyright (c) 2026 Harvard SEAS).
 
-- A code is bound to a purpose (``signup``, ``login``, ``bind``, and the owner
-  confirmations ``delete_account``, ``bind_email``, ``set_password``,
-  ``link_provider``, ``unlink_provider``, ``remove_phone``), to the number and
-  to the account it concerns. It is reserved before the message is sent and
-  usable only once the provider accepted it.
-- Asking for a code never says whether the number has an account: a code is
-  sent only where it can be used (a login code to a registered number, a
-  sign-up code to a free one, an owner code to the account's own number),
-  and every request answers the same.
-- Binding adds a number to an account without one, once its owner is
-  confirmed as for any change of how the account signs in. HybridInference
-  has no way to remove or replace a bound number; here the owner removes it,
-  confirmed the same way, while another way in remains, and may then bind
-  another.
-- A phone-only account has no password; it signs in with a code, and gives a
-  ``set_password`` code to choose a first one.
+A code is bound to a purpose, the number and the account it concerns, and is usable
+only once the provider accepted it. Asking for one never says whether the number has
+an account: it is sent only where it can be used, and every request answers the same.
 """
 
 from __future__ import annotations
@@ -45,7 +31,7 @@ if TYPE_CHECKING:
     from cloud_agent.accounts.sms import SmsSender
     from cloud_agent.application.accounts import LocalAccountFlows
 
-#: Purposes that confirm a signed-in owner; their codes go only to its own number.
+#: Confirm a signed-in owner; their codes go only to its own number.
 OWNER_PURPOSES = frozenset(
     {
         "delete_account",
@@ -76,7 +62,6 @@ class PhoneCooldown(Exception):
     """Too many codes asked for; ``retry_after`` seconds to wait."""
 
     def __init__(self, retry_after: int) -> None:
-        """Remember the wait."""
         super().__init__("Too many code requests. Please try again later.")
         self.retry_after = retry_after
 
@@ -202,10 +187,7 @@ class PhoneFlows:
     async def sign_up(
         self, phone: str, code: str, *, user_name: str | None, use_case: str | None
     ) -> SignUpOutcome:
-        """Create a verified phone account from a sign-up code.
-
-        A phone sign-up is its application, as in HybridInference. The
-        policy approves it at once only while the domain list is empty.
+        """Create a verified phone account from a sign-up code, which is its application.
 
         Raises:
             InvalidPhoneCode: The code does not verify.
@@ -268,17 +250,3 @@ class PhoneFlows:
         await self.verify(phone, "bind", account_id, code)
         if not await self._accounts.bind_phone(account_id=account_id, phone=phone):
             raise IdentifierTaken
-
-
-__all__ = [
-    "ACCOUNT_PURPOSES",
-    "OWNER_PURPOSES",
-    "InvalidPhone",
-    "InvalidPhoneCode",
-    "PhoneCooldown",
-    "PhoneFlows",
-    "PhoneSendFailed",
-    "PhoneUnavailable",
-    "normalize_phone",
-    "valid_code",
-]

@@ -1,14 +1,9 @@
 """Install Codex's system MCP allowlist inside the retained sandbox.
 
-The host supplies the deployment relay address before starting an agent. The
-guest root writes only system policy; member credentials stay in the private
-launch environment. No host mount or additional container capability is needed.
-
-The allowlist names two servers: the relay, as ``session``, and the sandbox's
-own MCP gateway, as ``sandbox`` (cloud_agent_shared.sandbox_mcp). The gateway's
-address is the same in every sandbox, so naming it never changes a policy a
-sibling Codex member is running against; the gateway itself decides, per
-member credential, what a request may reach.
+The guest root writes only system policy; member credentials stay in the private launch
+environment. The allowlist names the relay, as ``session``, and the sandbox's MCP gateway,
+as ``sandbox``, whose address is the same in every sandbox: naming it never changes a
+policy a sibling Codex member runs against.
 """
 
 from __future__ import annotations
@@ -35,17 +30,13 @@ def relay_endpoint(base_url: str) -> str:
 
 
 def install_policy_argv(endpoint: str, python: str = "/usr/bin/python3") -> list[str]:
-    """The guest-root command that installs the policy for ``endpoint``.
-
-    The one place that knows what the script takes, so a caller cannot run it
-    with a different set of arguments than the host does.
-    """
+    """The guest-root command that installs the policy for ``endpoint``."""
     return [python, "-I", "-c", INSTALL_POLICY, endpoint, SANDBOX_MCP_URL]
 
 
-# Executed as guest root by the trusted host, never through repository code.
-# Both directories and an existing policy must be root-owned and unwritable by
-# members. Atomic replacement also makes simultaneous member launches safe.
+# Run as guest root by the trusted host, never through repository code. The directories and
+# the policy must be root-owned and unwritable by members, and the replacement is atomic,
+# so simultaneous member launches are safe.
 INSTALL_POLICY = r"""
 import json
 import os
@@ -92,9 +83,7 @@ def identity_url(servers, name):
 
 
 def platform_relay_policy(document):
-    # What this script writes: `session` naming one relay URL, and `sandbox`
-    # naming the gateway's fixed address. Returns the relay URL, or None for
-    # any other shape.
+    # The relay URL of a policy this script wrote, or None for any other shape.
     servers = document.get("mcp_servers")
     if set(document) != {"mcp_servers"} or not isinstance(servers, dict):
         return None
@@ -106,8 +95,7 @@ def platform_relay_policy(document):
 
 
 def codex_running():
-    # The launching member's own processes are reaped before this runs, so a
-    # Codex process left in the guest belongs to a sibling member.
+    # The launching member's own processes are reaped already: this is a sibling's.
     for entry in os.listdir(PROCESSES):
         if not entry.isdigit():
             continue
@@ -123,11 +111,9 @@ def codex_running():
     return False
 
 
-# The image ships an empty allowlist. A nonempty one is replaced only when it
-# is this script's own policy, and either names the same relay or names a relay
-# the deployment no longer uses that no sibling Codex member is still running
-# against. Anything else -- another server, another shape -- is never widened
-# or replaced.
+# The image ships an empty allowlist. Another is replaced only when it is this script's own
+# and names the same relay, or one no running sibling Codex member still uses. Anything
+# else is never widened or replaced.
 document = tomllib.loads(existing)
 if document.get("mcp_servers"):
     relay = platform_relay_policy(document)

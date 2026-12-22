@@ -1,11 +1,4 @@
-"""A pasted configuration nested too deeply to read is refused as a 400.
-
-Neither JSON nor TOML bounds how deeply a document nests, and ``json.loads`` and
-``tomllib`` follow each level with a call of their own: on CPython 3.12 the first
-stops near 10,000 levels and the second near 500. A deeper paste raised
-``RecursionError``, which the import route answered as a 500, for a preview and a
-save alike. It is refused like any other paste the import cannot read.
-"""
+"""A pasted configuration nested too deeply to read is refused as a 400."""
 
 from __future__ import annotations
 
@@ -30,7 +23,6 @@ DOCUMENTS = [
 
 @pytest.fixture(autouse=True)
 def _key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give the deployment a key, so a save can seal what it needs to."""
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _ENCRYPTION_KEY)
 
 

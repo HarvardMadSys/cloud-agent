@@ -33,7 +33,7 @@ const CHART_METRICS: { metric: UsageMetric; label: string }[] = [
 
 // Its underline is one rule that slides between the metrics (`useSlidingIndicator`), and the tab's
 // own until that is placed.
-const METRIC_TAB = `${VIEW_TAB} aria-pressed:border-foreground aria-pressed:font-medium aria-pressed:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus group-data-[sliding]/strip:aria-pressed:border-b-transparent`;
+const METRIC_TAB = `${VIEW_TAB} aria-pressed:border-accent aria-pressed:font-medium aria-pressed:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus group-data-[sliding]/strip:aria-pressed:border-b-transparent`;
 
 export function DailyChart({
   days,
@@ -76,7 +76,7 @@ export function DailyChart({
           <span
             ref={rule.indicator}
             aria-hidden="true"
-            className={`${SLIDING_INDICATOR} -mt-0.5 h-0.5 bg-foreground`}
+            className={`${SLIDING_INDICATOR} -mt-0.5 h-0.5 bg-accent`}
           />
         </div>
         <p className="ml-auto py-2 text-xs leading-5 tabular-nums text-foreground">
@@ -134,7 +134,7 @@ export function DailyChart({
           ticks.has(index) ? (
             <span
               key={day.date}
-              className="absolute top-0 whitespace-nowrap"
+              className="absolute top-0 whitespace-nowrap text-center"
               style={tickPosition(index, days.length)}
             >
               {shortDay(day.date)}
@@ -150,9 +150,11 @@ export function DailyChart({
   );
 }
 
+/** At both ends the label's box is as wide as its day, so a wider label stays inside the chart. */
 function tickPosition(index: number, total: number): React.CSSProperties {
-  if (index === 0) return { left: 0 };
-  if (index === total - 1) return { right: 0 };
+  const minWidth = `${100 / total}%`;
+  if (index === 0) return { left: 0, minWidth };
+  if (index === total - 1) return { right: 0, minWidth };
   return { left: `${((index + 0.5) / total) * 100}%`, transform: 'translateX(-50%)' };
 }
 

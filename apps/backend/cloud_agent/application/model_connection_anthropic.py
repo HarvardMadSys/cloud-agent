@@ -1,25 +1,12 @@
 """The Anthropic Messages half of a connection check, read natively.
 
-Claude Code is the runtime that speaks Messages to a connection, so the check
-asks exactly what the CLI will: ``POST /v1/messages?beta=true`` under the
-connection's ``anthropic_base_url``, authenticated with ``x-api-key`` and
-naming ``anthropic-version`` -- the headers the pinned CLI sends when it is
-given ``ANTHROPIC_API_KEY``. Nothing is translated to or from another
-protocol.
+The check asks exactly what the pinned Claude Code sends when given
+``ANTHROPIC_API_KEY``, and reads the framed stream as strictly: one that ends short of
+``message_stop``, a delta its block cannot take, content after the ``message_delta`` or
+a stop reason that is not a finished answer refuses it.
 
-A Messages stream is framed: ``message_start``, then each content block's
-``content_block_start``, deltas and ``content_block_stop``, then a
-``message_delta`` carrying the stop reason and a final ``message_stop``. The
-CLI treats a stream that ends anywhere short of that as a dropped connection,
-and so does this reader. An ``error`` event, a delta for a block that was never
-started or of a type that block cannot take, content after the
-``message_delta``, a stop reason that is not a finished answer
-(``max_tokens``, ``refusal``, ``pause_turn``) and a block left open all
-refuse the answer.
-
-The assistant's content goes back in the continuation exactly as it came,
-signed thinking included: a model that thought before calling the tool
-refuses a tool result whose thinking was dropped.
+The assistant's content goes back in the continuation exactly as it came, signed
+thinking included: a model that thought before the call refuses the result without it.
 """
 
 from __future__ import annotations
@@ -42,7 +29,6 @@ if TYPE_CHECKING:
 _MAX_TOKENS = 1024
 _FINISHED = frozenset({"end_turn", "tool_use", "stop_sequence"})
 #: Each delta type, the block type it may extend, and the field it appends to.
-#: A delta of any other type, or for another kind of block, is malformed.
 _DELTAS: dict[str, tuple[str, str]] = {
     "text_delta": ("text", "text"),
     "input_json_delta": ("tool_use", "partial_json"),
@@ -55,16 +41,12 @@ _DELTAS: dict[str, tuple[str, str]] = {
 class MessagesTurn(StreamedTurn):
     """A Messages answer: its content blocks in order, and its framing."""
 
-    #: Every content block by index, as the continuation must carry it back.
     blocks: dict[int, dict[str, Any]] = field(default_factory=dict)
-    #: The partial JSON of each tool_use block's input, by index.
     inputs: dict[int, str] = field(default_factory=dict)
-    #: Blocks started and not yet stopped.
     open: set[int] = field(default_factory=set)
     started: bool = False
-    #: A ``message_delta`` arrived; no content block may follow it.
+    #: No content block may follow a ``message_delta``.
     delta_seen: bool = False
-    #: That ``message_delta`` named a finished answer's stop reason.
     stop_reason_ok: bool = False
     stopped: bool = False
 
@@ -260,14 +242,3 @@ def messages_requests(
         }
 
     return first, second
-
-
-__all__ = [
-    "MessagesTurn",
-    "anthropic_headers",
-    "messages_event",
-    "messages_requests",
-    "messages_url",
-    "models_url",
-    "settle_messages",
-]

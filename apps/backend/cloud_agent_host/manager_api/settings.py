@@ -36,31 +36,14 @@ class SettingsRoutes:
 
     @route("POST", "/profiling-policy")
     def profiling_policy(self, body: dict[str, Any]) -> dict[str, Any]:
-        """Accept the profiling policy this host's runner pushes.
-
-        Reached over the sandbox manager's own shared-token channel and nowhere else.
-        The sandbox manager holds no host credential and must not be given one -- the
-        design keeps that out of the sandbox side entirely -- so the runner,
-        which does hold one, is what tells it what the deployment is collecting
-        for. Applying the policy through the same store the collector reads is
-        what makes a fragment possible at all: a sandbox manager with no policy refuses
-        every selection, however well-formed the header that carried it.
-        """
+        """Accept the profiling policy this host's runner pushes."""
         return sandbox_manager_profiling_policy.apply_received_policy(body)
 
     @route("POST", "/host-settings")
     def host_settings(self, body: dict[str, Any]) -> dict[str, Any]:
         """Apply the complete admin configuration, with defaults for missing keys.
 
-        The runner sends them after every heartbeat, over the same
-        shared-token channel the profiling policy uses: the sandbox manager holds no
-        host credential and must not be given one. The whole set every time,
-        so a cleared or unsupported value uses the shared built-in default.
-        The sandbox manager's environment values cannot override a reset from
-        the admin page.
-
-        Answers with what it now applies and what its own would be, which the
-        runner reports to the control plane as this host's confirmation.
+        Answers with what it now applies and what its own would be, this host's confirmation.
         """
         settings = self._context.settings
         admin = {
@@ -87,10 +70,7 @@ class SettingsRoutes:
     async def sandbox_archive_settings(self, body: dict[str, Any]) -> dict[str, object]:
         """Apply one complete DB policy and confirm its exact revision.
 
-        This authenticated runner-to-sandbox-manager channel carries the policy
-        alone, without an access key: the sandbox manager uses no S3 credential,
-        and the control plane signs each of its S3 requests, asked through this
-        host's archive relay. The policy names the bucket; the prefix stays fixed.
+        The policy carries no access key: the control plane signs each S3 request.
         """
         controller = self._context.archive_controller
         if controller is None:
@@ -106,8 +86,7 @@ class SettingsRoutes:
 
         def apply_and_start() -> dict[str, object]:
             status = controller.apply(body["settings"])
-            # Apply first: reconciliation may immediately stop and archive an
-            # orphaned retained container through this controller.
+            # Apply first: reconciliation may at once archive an orphaned container.
             self._context.supervisor_start()
             return status
 
@@ -133,11 +112,6 @@ class SettingsRoutes:
 
     def _archive_health(self) -> dict[str, Any]:
         context = self._context
-        if context.archive_service is not None:
-            return {
-                **context.archive_service.status(),
-                "shutdown_candidates": (context.supervisor.shutdown_archive_candidate_count()),
-            }
         if context.archive_controller is None:
             return {"enabled": False}
         return {
@@ -149,6 +123,3 @@ class SettingsRoutes:
                 else 0
             ),
         }
-
-
-__all__ = ["SettingsRoutes"]

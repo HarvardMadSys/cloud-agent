@@ -1,27 +1,11 @@
-"""Driver → Session → Turn: the platform's handle on an Agent CLI.
+"""Driver → Session → Turn: the contract the supervisor drives an Agent CLI through.
 
-This is the object model used by the retained native-session design
-("Sandbox groups and Fork" in ``docs/developer/context-recall.md``),
-layered over the dialect adapters in :mod:`cloud_agent_host.runtimes`:
+Each CLI's package under **runtimes/** is its dialect layer and holds the live session
+that speaks its protocol; :mod:`cloud_agent_host.runtimes.live` maps each CLI to its
+session. This module holds the contract and the base classes the sessions share.
 
-- each CLI's package under **runtimes/** is its *dialect* layer — how the CLI
-  is invoked and how one line of its output maps onto normalized events — and
-  holds the live session that speaks its protocol (``runtimes/<cli>/session``).
-- **drivers.py** is the *contract* layer the supervisor drives: launch a live
-  session, ``start_turn`` on it, iterate its events, ``wait`` for a
-  :class:`TurnResult` whose guarantees the platform can lean on. It holds the
-  contract and the base classes the sessions share, and no CLI's protocol;
-  :mod:`cloud_agent_host.runtimes.live` maps each CLI to its session.
-
-Every supported CLI persists native session data inside its retained Docker
-layer and can resume from an explicit session locator. A live process is kept
-while the group is active; after ``docker stop`` the replacement process must
-resume that exact locator from the same container layer.
-
-Synchronous by design: the runner is threaded, while the resident transport
-keeps each CLI's live input channel open and multiplexes turn events back into
-this contract. The design document uses async-shaped pseudocode; these methods
-provide the same lifecycle guarantees to the threaded host runner.
+Synchronous by design: the runner is threaded, while the resident transport keeps each
+CLI's live input channel open and multiplexes turn events back into this contract.
 """
 
 from __future__ import annotations
@@ -31,11 +15,10 @@ import copy
 import json
 import threading
 import uuid
-from collections.abc import Callable
+from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar
 
-from cloud_agent_host import question_change_signals
 from cloud_agent_host.container.sandbox import STATE_MOUNT_TARGET
 from cloud_agent_host.driver_errors import (
     DriverError,
@@ -45,11 +28,13 @@ from cloud_agent_host.driver_errors import (
 from cloud_agent_host.harness_event import LINE, HarnessEvent
 from cloud_agent_host.line_guard import events_or_raw_line
 from cloud_agent_host.native_process_input import NativeProcessInput
+from cloud_agent_host.request_prefixes import TurnPrefixes
 from cloud_agent_host.runtimes import (
     EMPTY_RUNTIME_MCP_CONFIG,
     ERROR,
     LIFECYCLE,
     MESSAGE,
+    ExactBaseUrl,
     NormalizedEvent,
     ReplyPreview,
     RuntimeMCPConfig,
@@ -59,7 +44,6 @@ from cloud_agent_host.runtimes import (
 from cloud_agent_host.runtimes.unreadable import unreadable_text
 from cloud_agent_host.stream_deltas import DeltaBatcher, StreamDelta
 from cloud_agent_shared.event_payloads import parsed_cli_line, subagent_owned
-from cloud_agent_shared.runtime_catalog import runtime_forks
 from cloud_agent_shared.secret_redaction import SecretRedactor
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
@@ -77,12 +61,7 @@ if TYPE_CHECKING:
 
 
 class DialectRuntime(Protocol):
-    """The dialect surface the driver, session and turn layers actually use.
-
-    Narrower than :class:`AgentRuntime` on purpose: a runtime that speaks a
-    dialect but cannot hold a resident live process stays describable without
-    being typed as one that can.
-    """
+    """The dialect surface the driver, session and turn layers actually use."""
 
     name: str
 
@@ -92,12 +71,10 @@ class DialectRuntime(Protocol):
 
 
 class ResidentLiveRuntime(DialectRuntime, Protocol):
-    """The narrow live contract the four JSON-resident runtimes share.
+    """The live contract the JSON-resident runtimes share.
 
-    Claude is absent deliberately: its ``prepare_live`` takes ``config_dir``
-    where Codex, pi, OpenCode and Kilo take ``session_state_dir`` and
-    ``activation_dir``, so Claude's sessions name :class:`ClaudeCodeRuntime`
-    directly rather than pretending the signatures are the same.
+    Claude's ``prepare_live`` has a different signature, so its sessions name
+    :class:`ClaudeCodeRuntime` directly.
     """
 
     session_id: str | None
@@ -107,13 +84,12 @@ class ResidentLiveRuntime(DialectRuntime, Protocol):
         *,
         workdir: str,
         model: str,
-        model_base_url: str,
+        model_base_url: ExactBaseUrl,
         credential: str,
-        provides_isolation: bool = False,
         mcp_config: RuntimeMCPConfig = EMPTY_RUNTIME_MCP_CONFIG,
         reasoning_effort: str | None = None,
         session_state_dir: str | None = None,
-        resume_session_id: str | None = None,
+        resume_session_id: str | None,
         activation_dir: str | None = None,
     ) -> tuple[list[str], dict[str, str]]:
         """Build the argv and environment a resident live process starts with."""
@@ -124,10 +100,7 @@ _RuntimeT = TypeVar("_RuntimeT", bound=DialectRuntime)
 _RuntimeT_co = TypeVar("_RuntimeT_co", bound=DialectRuntime, covariant=True)
 _LiveRuntimeT = TypeVar("_LiveRuntimeT", bound=ResidentLiveRuntime)
 
-# Floor events: the minimum any driver must yield around a turn,
-# synthesized here so a dialect adapter cannot forget them. They are the
-# runner's control-flow signal, not stream rows — the platform's stored
-# vocabulary stays the runtimes/events.py kinds.
+# Floor events around every turn: the runner's control-flow signal, not stream rows.
 TURN_STARTED = "turn_started"
 TURN_COMPLETED = "turn_completed"
 TURN_FAILED = "turn_failed"
@@ -138,12 +111,7 @@ STDERR_DIAGNOSTIC_CHARS = 500
 
 
 def stderr_diagnostic(stderr: str, secrets: Mapping[str, str]) -> str:
-    """The end of ``stderr`` on one line, with ``secrets`` masked first.
-
-    A diagnostic crosses the sandbox manager boundary, where the runner masks
-    only whole values: a value the cut split would keep a part, so the
-    member's own values are masked before the text is cut.
-    """
+    """The end of ``stderr`` on one line, masked first: a cut could keep part of a secret."""
     return " ".join(SecretRedactor(secrets).text(stderr).split())[-STDERR_DIAGNOSTIC_CHARS:]
 
 
@@ -152,35 +120,10 @@ class SessionStateUnavailable(DriverError):
 
 
 @dataclass(frozen=True)
-class HarnessCapabilities:
-    """What this harness can do, in the design's semantic vocabulary.
-
-    Values state what is *implemented and wired*, never what the upstream CLI
-    could theoretically do.
-    """
-
-    continuity: Literal["resume"] = "resume"
-    #: ``mid_turn``: :meth:`HarnessTurn.inject` hands a message to the running
-    #: turn and the host advertises it; ``none``: a message waits for the turn.
-    steering: Literal["mid_turn", "queue_only", "none"] = "none"
-    fork: Literal["at_anchor", "none"] = "none"
-    #: Whether the host supervisor, rather than an individual runner turn,
-    #: can own one bidirectional CLI transport across several messages.
-    resident_transport: Literal["supervisor_live", "none"] = "none"
-    #: A conformance claim, not an upstream marketing claim: two separately
-    #: credentialed resident processes may safely operate in one workspace.
-    concurrent_shared_workspace: bool = False
-    # A live process must rotate when a session changes model configuration.
-    model_switch: Literal["restart", "none"] = "restart"
-
-
-@dataclass(frozen=True)
 class InputOutcome:
-    """Whether a running turn has a message, and if not, which shared word says why.
+    """Whether a running turn holds a message, and if not, which shared word says why.
 
-    Accepted means the turn holds it: it will be put in front of the model at
-    the runtime's next chance, and the turn's stream says so with a
-    ``USER_MESSAGE_EVENT`` when it is. A turn that ends first never took it.
+    Once the model is shown it, the turn's stream carries a ``USER_MESSAGE_EVENT``.
     """
 
     accepted: bool
@@ -197,26 +140,45 @@ class PendingInput:
 
 @dataclass(frozen=True)
 class _PendingQuestion:
-    """One private native responder and its public question snapshot."""
+    """One native request's private responder and its public question snapshot."""
 
+    native_key: str
     snapshot: dict[str, Any]
-    respond: Callable[[dict[str, list[str]], bool], None]
-    respond_with_admission: (
-        Callable[[dict[str, list[str]], bool, Callable[[], bool]], None] | None
-    ) = None
+    #: Writes ``(answers, reject)`` once the callable, asked under the process's writer
+    #: lock, still admits it.
+    respond: Callable[[dict[str, list[str]], bool, Callable[[], bool]], None]
+
+    @property
+    def request_id(self) -> str:
+        return self.snapshot["request_id"]
 
 
 @dataclass(frozen=True)
 class _QuestionAnswerClaim:
     """A one-shot reservation removed from the public question set before I/O."""
 
-    owner: object
     token: object
-    request_id: str
-    native_key: str
     pending: _PendingQuestion
     answers: dict[str, list[str]]
     reject: bool
+
+
+def _valid_answers(questions: list[dict[str, Any]], answers: dict[str, list[str]]) -> bool:
+    if set(answers) != {question["id"] for question in questions}:
+        return False
+    for question in questions:
+        selected = answers[question["id"]]
+        if (
+            not selected
+            or len(selected) > (20 if question["multiple"] else 1)
+            or len(set(selected)) != len(selected)
+            or any(not value.strip() or len(value) > 10_000 for value in selected)
+        ):
+            return False
+        labels = {option["label"] for option in question["options"]}
+        if not question["allow_custom"] and not labels.issuperset(selected):
+            return False
+    return True
 
 
 def question_choices(value: Any, *, dialect: str) -> list[dict[str, Any]]:
@@ -280,7 +242,7 @@ def question_choices(value: Any, *, dialect: str) -> list[dict[str, Any]]:
     return questions
 
 
-def user_message_event(pending: PendingInput, *, raw_line: str | None = None) -> HarnessEvent:
+def user_message_event(pending: PendingInput, *, raw_line: str) -> HarnessEvent:
     """The stream event saying the turn took ``pending`` at this point."""
     return HarnessEvent(
         USER_MESSAGE_EVENT,
@@ -289,9 +251,8 @@ def user_message_event(pending: PendingInput, *, raw_line: str | None = None) ->
     )
 
 
-#: Prefix of the request id a Codex steer is sent under. A reply that arrives
-#: after its turn has settled is recognised by it and dropped, rather than being
-#: read by the next turn as that turn's own protocol error.
+#: Prefix of the request id a Codex steer is sent under: a reply arriving after its turn
+#: settled is recognised by it and dropped, not read as the next turn's protocol error.
 STEER_REQUEST_PREFIX = "steer"
 
 
@@ -301,12 +262,7 @@ class TurnInput:
 
     prompt: str
     model: str
-    #: ``None`` is Auto — no flag, whatever the CLI and model do by default.
-    #: A value has been checked against both halves of the pair by the control
-    #: plane; the runtime refuses anything it cannot express rather than
-    #: dropping it.
-    #: Fixed at spawn like the model is, so a resident session changing it
-    #: restarts (see :class:`ClaudeCodeLiveSession`).
+    #: ``None`` is Auto. Fixed at spawn like the model, so changing it restarts the session.
     reasoning_effort: str | None = None
 
 
@@ -314,20 +270,13 @@ class TurnInput:
 class TurnResult:
     """The platform-facing outcome of one turn.
 
-    The hard guarantee: ``status == "completed"`` implies ``final_output`` is
-    non-empty. A harness that produced only tool activity still yields a
-    displayable line — synthesized by the driver — because an empty thread
-    after a successful run is the pi-blank-thread bug, and this dataclass is
-    where that class of bug is made unrepresentable.
+    ``status == "completed"`` guarantees a non-empty ``final_output``.
     """
 
     status: Literal["completed", "failed", "cancelled"]
     final_output: str
     exit_code: int
-    usage: dict[str, Any] | None = None
-    raw: dict[str, Any] | None = None
     # The CLI returned a native turn boundary, even if the request failed.
-    # False for unproven process/transport failures and unsupported dialects.
     native_turn_settled: bool = False
 
     def __post_init__(self) -> None:
@@ -337,62 +286,37 @@ class TurnResult:
 
 @dataclass(frozen=True)
 class LaunchContext:
-    """Everything a session needs that is not the turn itself.
-
-    ``spawn`` is the sandbox boundary made explicit: the *platform* places the
-    process inside the sandbox (no driver may create a harness process
-    anywhere else), and the driver owns everything that flows over the
-    returned handle's transport.
-    """
+    """Everything a session needs that is not the turn itself."""
 
     workdir: str
-    model_base_url: str
+    model_base_url: ExactBaseUrl
     credential: str
-    provides_isolation: bool
     base_env: dict[str, str] = field(default_factory=dict)
     mcp_config: RuntimeMCPConfig = EMPTY_RUNTIME_MCP_CONFIG
-    #: Stable provider-state root inside the retained container. ``None`` is
-    #: accepted only for non-resident dialect tests and setup operations.
+    #: Provider-state root inside the retained container.
     state_dir: str | None = None
-    #: Provider-compatible member-private state root inside the same container.
     session_state_dir: str = STATE_MOUNT_TARGET
-    #: Spawns with a live stdin (SandboxSpec.live_input). ``None`` means this
-    #: caller does not offer residency; ``launch_live`` refuses without it.
+    #: The platform's spawn into the sandbox, with a live stdin.
     spawn_live: Callable[[list[str], dict[str, str]], SandboxProcess] | None = None
-    #: Private per-membership tmpfs root for generated provider configuration.
-    #: It is never the durable native session store.
+    #: Member-private tmpfs root for generated provider configuration.
     activation_dir: str | None = None
-    #: Retained containers own their state inside Docker rather than at a host
-    #: path. They provide this trusted writer so Claude's passive hooks are
-    #: installed in the filesystem the CLI will actually read.
+    #: Installs Claude's passive hooks in the filesystem the CLI will read.
     install_tool_hooks: Callable[[dict[str, Any]], None] | None = None
     #: The member-private directory the CLI keeps its launch settings in
-    #: (``MemberLaunch.config_dir``): Claude Code's config dir, whose native
-    #: project history alone is linked to the group's shared store, and the
-    #: home of Grok Build, Muse Code or Antigravity. ``None`` for a CLI without one.
+    #: (``MemberLaunch.config_dir``); ``None`` for a CLI without one.
     member_config_dir: str | None = None
-    #: The platform's instructions for this member, for a CLI that takes them
-    #: in its live protocol (Grok Build's and Antigravity's ``session/new``,
-    #: Muse Code's first prompt) rather than in its argv
-    #: (``MemberLaunch.place_instructions``). ``""`` for none.
+    #: For a CLI that takes them in its live protocol rather than its argv.
     platform_instructions: str = ""
-    #: Where a member on its owner's own vendor sign-in keeps that login, on
-    #: its tmpfs (``subscription_sign_in.member_login_dir``), for a CLI that is
-    #: told so by a flag rather than a variable (Antigravity's
-    #: ``--gemini-dir``). ``None`` for a member on a model connection.
+    #: Where a member on its owner's own vendor sign-in keeps that login; ``None`` for a
+    #: member on a model connection.
     member_login_dir: str | None = None
-    #: The CLI version this member runs: the one its attempt is stamped with,
-    #: which a retained chat keeps from its first turn
-    #: (``resolve_runtime_version``) after the image moves on. ``None`` when
-    #: no host reported one. A launch passes a flag only some versions know
-    #: by it.
+    #: The CLI version this member runs, which decides the flags a launch may pass.
     runtime_version: str | None = None
-    #: Every value this member's launch brings into the sandbox
-    #: (``launch_secrets``), masked in what its diagnostics quote.
+    #: Every value this launch brings into the sandbox, masked in quoted diagnostics.
     secrets: dict[str, str] = field(default_factory=dict, repr=False)
 
 
-class HarnessTurn(question_change_signals.QuestionChangeTrackable, Generic[_RuntimeT]):
+class HarnessTurn(Generic[_RuntimeT]):
     """One executing turn: its event stream, cancellation, and result."""
 
     def __init__(self, session: HarnessSession[_RuntimeT], process: SandboxProcess) -> None:
@@ -404,60 +328,54 @@ class HarnessTurn(question_change_signals.QuestionChangeTrackable, Generic[_Runt
         self._final_messages: list[str] = []
         self._result: TurnResult | None = None
         self._questions_lock = threading.Lock()
-        self._answer_claim_owner = object()
         self._answer_claims: set[object] = set()
-        self._questions: dict[str, _PendingQuestion] = question_change_signals.ChangeTrackedDict()
+        # The requests offered to the owner, by request id; those a claim or the CLI's
+        # own acknowledgement still concerns, by native key; and every key ever seen.
+        self._questions: dict[str, _PendingQuestion] = {}
         self._question_records: dict[str, _PendingQuestion] = {}
-        self._question_keys: dict[str, str] = {}
+        self._question_keys: set[str] = set()
         self._questions_closed = False
+        self._questions_changed = False
 
     def remember_question(
         self,
         native_key: str,
         questions: list[dict[str, Any]],
-        respond: Callable[[dict[str, list[str]], bool], None],
-        *,
-        respond_with_admission: Callable[[dict[str, list[str]], bool, Callable[[], bool]], None]
-        | None = None,
+        respond: Callable[[dict[str, list[str]], bool, Callable[[], bool]], None],
     ) -> None:
         """Register a request while the stream keeps reading the active turn."""
         with self._questions_lock:
             if self._questions_closed or self._cancelled or native_key in self._question_keys:
                 return
-            request_id = uuid.uuid4().hex
-            self._question_keys[native_key] = request_id
-            pending = _PendingQuestion(
-                {"request_id": request_id, "questions": questions},
-                respond,
-                respond_with_admission,
+            self._question_keys.add(native_key)
+            self._offer_question_locked(
+                _PendingQuestion(native_key, {"questions": questions}, respond)
             )
-            self._questions[request_id] = pending
-            self._question_records[native_key] = pending
+
+    def _offer_question_locked(self, pending: _PendingQuestion) -> None:
+        """Offer ``pending`` under a fresh request id."""
+        request_id = uuid.uuid4().hex
+        offered = replace(pending, snapshot={**pending.snapshot, "request_id": request_id})
+        self._question_records[pending.native_key] = offered
+        self._questions[request_id] = offered
+        self._questions_changed = True
+
+    def take_question_change(self) -> bool:
+        """Whether the offered questions changed since the last call."""
+        with self._questions_lock:
+            changed, self._questions_changed = self._questions_changed, False
+            return changed
 
     def _clear_questions(self, *, invalidate_activation: bool = True) -> None:
         with self._questions_lock:
             self._questions_closed = True
-            self._discard_questions_locked()
-        self._discard_question_commands()
+            self._questions_changed = self._questions_changed or bool(self._questions)
+            self._questions.clear()
+            self._question_records.clear()
+            self._question_keys.clear()
+            self._answer_claims.clear()
         if invalidate_activation:
-            end_activation = getattr(self._session, "end_activation", None)
-            if callable(end_activation):
-                end_activation(self)
-
-    def _discard_questions_locked(self) -> None:
-        """Clear pending question identity while the question lock is held."""
-        self._questions.clear()
-        self._question_records.clear()
-        self._question_keys.clear()
-        self._answer_claims.clear()
-
-    def _discard_question_commands(self) -> None:
-        """Forget bridge acknowledgements that must not restore a result-boundary request."""
-        replies_lock = getattr(self, "_replies_lock", None)
-        question_commands = getattr(self, "_question_commands", None)
-        if replies_lock is not None and question_commands is not None:
-            with replies_lock:
-                question_commands.clear()
+            self._session.end_activation(self)
 
     def _begin_cancel(self) -> bool:
         """Claim the one cancellation attempt without holding a lock over I/O."""
@@ -470,34 +388,18 @@ class HarnessTurn(question_change_signals.QuestionChangeTrackable, Generic[_Runt
     def forget_question(self, native_key: str, *, expected: _PendingQuestion | None = None) -> None:
         """Drop the request the CLI resolved or withdrew itself."""
         with self._questions_lock:
-            if expected is not None and self._question_records.get(native_key) is not expected:
+            pending = self._question_records.get(native_key)
+            if pending is None or (expected is not None and pending is not expected):
                 return
-            request_id = self._question_keys.get(native_key)
-            if request_id is not None:
-                self._questions.pop(request_id, None)
-            self._question_records.pop(native_key, None)
+            del self._question_records[native_key]
+            if self._questions.pop(pending.request_id, None) is not None:
+                self._questions_changed = True
 
-    def _restore_question(
-        self, native_key: str, *, expected: _PendingQuestion | None = None
-    ) -> None:
+    def _restore_question(self, pending: _PendingQuestion) -> None:
         """A bridge POST failed: offer a fresh token unless the CLI resolved it meanwhile."""
         with self._questions_lock:
-            pending = self._question_records.get(native_key)
-            if (
-                self._questions_closed
-                or pending is None
-                or (expected is not None and pending is not expected)
-            ):
-                return
-            request_id = uuid.uuid4().hex
-            restored = _PendingQuestion(
-                {**pending.snapshot, "request_id": request_id},
-                pending.respond,
-                pending.respond_with_admission,
-            )
-            self._question_keys[native_key] = request_id
-            self._question_records[native_key] = restored
-            self._questions[request_id] = restored
+            if self._question_records.get(pending.native_key) is pending:
+                self._offer_question_locked(pending)
 
     def pending_questions(self) -> list[dict[str, Any]]:
         """Read this turn's unanswered requests; snapshots cannot mutate the CLI input."""
@@ -523,117 +425,83 @@ class HarnessTurn(question_change_signals.QuestionChangeTrackable, Generic[_Runt
             pending = self._questions.get(request_id)
             if pending is None:
                 return InputOutcome(False, INPUT_REFUSED)
-            questions = pending.snapshot["questions"]
-            if not reject:
-                if not isinstance(answers, dict) or set(answers) != {q["id"] for q in questions}:
-                    return InputOutcome(False, INPUT_REFUSED)
-                for question in questions:
-                    selected = answers[question["id"]]
-                    if (
-                        not isinstance(selected, list)
-                        or not selected
-                        or len(selected) > 20
-                        or (not question["multiple"] and len(selected) != 1)
-                        or any(
-                            not isinstance(value, str) or not value.strip() or len(value) > 10_000
-                            for value in selected
-                        )
-                        or len(set(selected)) != len(selected)
-                        or (
-                            not question["allow_custom"]
-                            and any(
-                                value not in {option["label"] for option in question["options"]}
-                                for value in selected
-                            )
-                        )
-                    ):
-                        return InputOutcome(False, INPUT_REFUSED)
-            native_key = next(
-                (key for key, question in self._question_records.items() if question is pending),
-                None,
-            )
-            if (
-                not isinstance(native_key, str)
-                or not native_key
-                or self._question_keys.get(native_key) != request_id
-            ):
+            if not reject and not _valid_answers(pending.snapshot["questions"], answers):
                 return InputOutcome(False, INPUT_REFUSED)
-            self._questions.pop(request_id)
+            del self._questions[request_id]
+            self._questions_changed = True
             token = object()
             self._answer_claims.add(token)
-            return _QuestionAnswerClaim(
-                self._answer_claim_owner,
-                token,
-                request_id,
-                native_key,
-                pending,
-                copy.deepcopy(answers),
-                reject,
-            )
+            return _QuestionAnswerClaim(token, pending, copy.deepcopy(answers), reject)
 
     def deliver_question_answer(self, claim: _QuestionAnswerClaim) -> InputOutcome:
         """Write a claimed answer with no supervisor or question-state lock held."""
+        pending = claim.pending
         with self._questions_lock:
             if (
-                claim.owner is not self._answer_claim_owner
-                or claim.token not in self._answer_claims
-                or self._questions_closed
+                claim.token not in self._answer_claims
                 or self._cancelled
                 or self._result is not None
             ):
                 return InputOutcome(False, INPUT_TURN_ENDED)
-            if self._question_records.get(claim.native_key) is not claim.pending:
-                self._answer_claims.remove(claim.token)
-                return InputOutcome(False, INPUT_REFUSED)
 
         def admit() -> bool:
-            # Called only after the shared process writer lock is acquired.
-            # The exact pending object and public request token prevent a
-            # withdrawn/restored/replaced question from authorizing this write.
+            # Called under the process's writer lock: a question withdrawn, restored or
+            # replaced meanwhile must not authorize this write.
             with self._questions_lock:
                 valid = (
-                    claim.owner is self._answer_claim_owner
-                    and claim.token in self._answer_claims
-                    and not self._questions_closed
+                    claim.token in self._answer_claims
                     and not self._cancelled
                     and self._result is None
-                    and self._question_records.get(claim.native_key) is claim.pending
-                    and self._question_keys.get(claim.native_key) == claim.request_id
+                    and self._question_records.get(pending.native_key) is pending
                 )
-                if valid:
-                    self._answer_claims.remove(claim.token)
-                else:
-                    self._answer_claims.discard(claim.token)
+                self._answer_claims.discard(claim.token)
                 return valid
 
         try:
-            if claim.pending.respond_with_admission is not None:
-                claim.pending.respond_with_admission(claim.answers, claim.reject, admit)
-            else:
-                if not admit():
-                    return InputOutcome(False, INPUT_REFUSED)
-                claim.pending.respond(claim.answers, claim.reject)
+            pending.respond(claim.answers, claim.reject, admit)
         except StaleActivationWrite:
             return InputOutcome(False, INPUT_TURN_ENDED)
         except QuestionWriteRefused:
             return InputOutcome(False, INPUT_REFUSED)
         except (DriverError, OSError):
-            # A write can fail after the kernel accepted a prefix. Keep this
-            # request consumed; automatically offering it again could deliver
-            # the answer twice.
+            # The kernel may have accepted a prefix, so the request stays consumed:
+            # offering it again could deliver the answer twice.
             return InputOutcome(False, INPUT_PROCESS_GONE)
         finally:
             with self._questions_lock:
                 self._answer_claims.discard(claim.token)
-        # Keep the private native-key record until the runtime confirms it was
-        # answered or explicitly reports a known pre-delivery failure. Bridge
-        # protocols use that acknowledgement to restore eligibility safely;
-        # other protocols use it to suppress a duplicate native request.
+        # The native-key record stays until the runtime acknowledges the answer or reports
+        # a pre-delivery failure, and suppresses a duplicate native request meanwhile.
         return InputOutcome(True)
 
+    def lines(self) -> Iterator[HarnessEvent]:
+        """Yield this turn's events up to its boundary, for the sandbox manager.
+
+        Ahead of each line's events, the prefixes the member's request meter measured since
+        the line before: a record is written as its request is sent, before any answer.
+        """
+        prefixes = TurnPrefixes()
+        yield from self.opening_events()
+        try:
+            for line in self.raw_lines():
+                yield from prefixes.events(self.request_prefixes())
+                yield from self.events_for_line(line)
+        except Exception:
+            yield from self.flush_events()
+            raise
+        yield from prefixes.events(self.request_prefixes())
+
     def iter_events(self) -> Iterator[HarnessEvent]:
-        """Yield floor and dialect events as the harness produces them."""
-        raise NotImplementedError
+        """Yield the turn's events between its floor events."""
+        yield HarnessEvent(TURN_STARTED)
+        yield from self.opening_events()
+        try:
+            for line in self.raw_lines():
+                yield from self.events_for_line(line)
+        except Exception:
+            yield from self.flush_events()
+            raise
+        yield self.finish_event()
 
     def opening_events(self) -> list[HarnessEvent]:
         """What the session learned before this turn's first line: the models its CLI listed."""
@@ -671,7 +539,7 @@ class HarnessTurn(question_change_signals.QuestionChangeTrackable, Generic[_Runt
         """The member request meter's records this turn's process read since the last call."""
         return self._process.request_prefixes()
 
-    def cancel(self) -> None:
+    def interrupt(self) -> None:
         """Stop this turn now."""
         raise NotImplementedError
 
@@ -700,9 +568,7 @@ class HarnessTurn(question_change_signals.QuestionChangeTrackable, Generic[_Runt
             return TurnResult(status="failed", final_output="", exit_code=exit_code)
         final = "\n\n".join(self._final_messages).strip()
         if not final:
-            # Tool-only runs still owe the owner a displayable line. This
-            # text is deliberately explicit about being synthesized — a driver
-            # must never put words in the agent's mouth.
+            # A tool-only run still owes the owner a line, explicit about being synthesized.
             final = "(the agent finished without a closing message)"
         return TurnResult(status="completed", final_output=final, exit_code=exit_code)
 
@@ -714,9 +580,11 @@ class HarnessSession(Generic[_RuntimeT]):
         self._driver = driver
         self._context = context
         self._closed = False
+        self._process: SandboxProcess | None = None
+        # Turns, interrupts and mid-turn messages write from different threads.
+        self._input_writer: NativeProcessInput | None = None
         self.retire_after_turn = False
-        # The models the owner's own sign-in offers, as the CLI listed them
-        # when its process started; reported once, by the turn after.
+        # What the owner's sign-in offers, as the CLI listed it at start; reported once.
         self._listed_models: tuple[str, ...] = ()
 
     @property
@@ -727,8 +595,7 @@ class HarnessSession(Generic[_RuntimeT]):
     def list_models(self, values: list[object]) -> None:
         """Keep the models the CLI just listed, for the next turn to report.
 
-        Only on a subscription: on a model connection the CLI lists what the
-        platform gave it, which the control plane already knows.
+        On a model connection the CLI lists only what the platform gave it.
         """
         if self.on_subscription:
             self._listed_models = listed_models(values)
@@ -760,7 +627,6 @@ class HarnessSession(Generic[_RuntimeT]):
 
     def turn_finished(self) -> None:
         """A settled turn leaves the live session ready for another turn."""
-        return
 
     def end_activation(self, turn: HarnessTurn[Any]) -> None:
         """Fence future native writes from one completed activation."""
@@ -783,8 +649,14 @@ class HarnessSession(Generic[_RuntimeT]):
         raise NotImplementedError
 
     def process_alive(self) -> bool:
-        """Whether a resident process this session owns still runs."""
-        return False
+        """Whether the resident process is still running and the session open."""
+        return (
+            not self._closed
+            and self._process is not None
+            and self._process.poll() is None
+            and self._input_writer is not None
+            and not self._input_writer.retired
+        )
 
     def start_turn(self, turn_input: TurnInput) -> HarnessTurn[_RuntimeT]:
         """Send one prompt to this already-open native session."""
@@ -808,34 +680,20 @@ class SessionType(Protocol):
 class LiveDriver(Generic[_RuntimeT_co]):
     """The live transport of one registered Agent CLI, owned by the host supervisor.
 
-    Every CLI holds one resident process per member: it resumes natively,
-    forks at an anchor, restarts on a model change, and runs beside its
-    siblings in one workspace. CLIs differ only in the session class that
-    speaks their protocol, and in whether a message reaches a running turn
-    (:meth:`HarnessTurn.inject`). :mod:`cloud_agent_host.runtimes.live` records both.
+    CLIs differ only in the session class that speaks their protocol, and in whether a
+    message reaches a running turn (:meth:`HarnessTurn.inject`).
     """
 
     def __init__(self, runtime: _RuntimeT_co, *, session_type: SessionType, mid_turn: bool) -> None:
         self._runtime = runtime
         self._session_type = session_type
-        self._mid_turn = mid_turn
+        #: Whether :meth:`HarnessTurn.inject` hands a message to the running turn.
+        self.mid_turn = mid_turn
 
     @property
     def runtime(self) -> _RuntimeT_co:
         """The dialect adapter this driver speaks through."""
         return self._runtime
-
-    def capabilities(self) -> HarnessCapabilities:
-        """The semantic capability row for this live harness."""
-        return HarnessCapabilities(
-            continuity="resume",
-            steering="mid_turn" if self._mid_turn else "none",
-            # Every live protocol forks at a turn but ACP (Grok Build, Muse Code, Antigravity).
-            fork="at_anchor" if runtime_forks(self.runtime.name) else "none",
-            model_switch="restart",
-            resident_transport="supervisor_live",
-            concurrent_shared_workspace=True,
-        )
 
     def launch_live(self, context: LaunchContext) -> HarnessSession[Any]:
         """Open a new persistent session."""
@@ -868,33 +726,6 @@ class _ProtocolReply:
         return self._value if self._settled.wait(timeout) else None
 
 
-class _InputReceipt:
-    """One turn-local message-ID receipt shared by concurrent sandbox manager retries."""
-
-    def __init__(self) -> None:
-        self._settled = threading.Event()
-        self._outcome: InputOutcome | None = None
-        self._error: BaseException | None = None
-
-    def settle(self, outcome: InputOutcome) -> None:
-        self._outcome = outcome
-        self._settled.set()
-
-    def fail(self, error: BaseException) -> None:
-        """Replay an uncertain native failure to every concurrent waiter."""
-        self._error = error
-        self._settled.set()
-
-    def wait(self) -> InputOutcome:
-        """Wait for the one native write attempt and replay its answer."""
-        self._settled.wait()
-        if self._error is not None:
-            raise self._error
-        if self._outcome is None:  # pragma: no cover - settle writes before set
-            raise DriverError("input receipt settled without an outcome")
-        return self._outcome
-
-
 class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
     """One framed activation on a process whose stdout survives the turn."""
 
@@ -906,30 +737,29 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
         self._saw_result = False
         self._saw_native_result = False
         self._protocol_failed = False
-        #: Whether a line that may have held some of the answer could not be read.
         self._answer_unreadable = False
         self.protocol_turn_id: str | None = None
-        # Several native protocols publish mutable updates for one tool item.
-        # Keep this turn-scoped: item identifiers may be reused on later turns.
+        # Turn-scoped: item identifiers may be reused on later turns.
         self.reported_tools: set[str] = set()
-        #: Batches the answer text the model is writing, for the same reason.
         self.preview = ReplyPreview()
-        #: Merges the other per-token streams, which are stored rather than
-        #: previewed: reasoning text and command output.
+        #: Merges the per-token streams that are stored rather than previewed.
         self.deltas = DeltaBatcher()
-        # Answers to requests sent while the turn runs. Only the stream reads
-        # stdout, so it hands each one over instead of the sender reading it.
+        # Answers to mid-turn requests: only the stream reads stdout, and hands them over.
         self._replies: dict[str, _ProtocolReply] = {}
-        # The message each steer carries, kept after its sender stops waiting:
-        # the stream reports the message taken whenever its answer arrives.
+        # Kept after its sender stops waiting: the stream reports the message taken
+        # whenever its answer arrives.
         self._steers: dict[str, PendingInput] = {}
         self._replies_lock = threading.Lock()
-        # The control plane may lose the sandbox manager's accepted response and replay
-        # the same durable handoff after its lease expires.  One message ID is
-        # one native steer for this exact turn, including concurrent retries.
-        self._input_receipts: dict[str, _InputReceipt] = {}
+        # The control plane may replay a handoff whose accepted answer it lost, so one
+        # message id is one native steer, concurrent retries included.
+        self._input_receipts: dict[str, Future[InputOutcome]] = {}
         self._input_receipts_lock = threading.Lock()
-        self._question_commands: dict[str, tuple[str, _PendingQuestion]] = {}
+        self._question_commands: dict[str, _PendingQuestion] = {}
+
+    def _clear_questions(self, *, invalidate_activation: bool = True) -> None:
+        super()._clear_questions(invalidate_activation=invalidate_activation)
+        with self._replies_lock:
+            self._question_commands.clear()
 
     def track_question_reply(self, command_id: str, native_key: str) -> None:
         """Remember a bridge command whose failure makes its question retryable."""
@@ -938,20 +768,20 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
         if pending is None:
             return
         with self._replies_lock:
-            self._question_commands[command_id] = (native_key, pending)
+            self._question_commands[command_id] = pending
 
     def settle_question_reply(self, value: dict[str, Any]) -> None:
         """Resolve bridge acknowledgements without waiting inside either turn lock."""
         if not one_of(value.get("bridge"), {"question_answered", "command_error"}):
             return
         with self._replies_lock:
-            reply = self._question_commands.pop(str(value.get("id") or ""), None)
-        if reply is not None:
-            native_key, pending = reply
-            if value.get("bridge") == "command_error":
-                self._restore_question(native_key, expected=pending)
-            else:
-                self.forget_question(native_key, expected=pending)
+            pending = self._question_commands.pop(str(value.get("id") or ""), None)
+        if pending is None:
+            return
+        if value.get("bridge") == "command_error":
+            self._restore_question(pending)
+        else:
+            self.forget_question(pending.native_key, expected=pending)
 
     def raw_lines(self) -> Iterator[str]:
         """Yield this activation's protocol lines through its settling one."""
@@ -966,18 +796,6 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
                 self._protocol_failed = failed
                 self._process.poll()
                 return
-
-    def iter_events(self) -> Iterator[HarnessEvent]:
-        """Yield the turn's events between its floor events."""
-        yield HarnessEvent(TURN_STARTED)
-        yield from self.opening_events()
-        try:
-            for line in self.raw_lines():
-                yield from self.events_for_line(line)
-        except Exception:
-            yield from self.flush_events()
-            raise
-        yield self.finish_event()
 
     def events_for_line(self, line: str) -> list[HarnessEvent]:
         """Map one protocol line to the events it yields, batching stream deltas."""
@@ -1042,8 +860,7 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
     def _reply_event(self, line: str) -> HarnessEvent | None:
         """What ``line`` is if it answers a request sent mid-turn, else ``None``.
 
-        An answer is not an event of its own, except the one that accepts a
-        steer: that is where the turn took the owner's message.
+        Only the answer that accepts a steer is an event: the turn took the message there.
         """
         value = self._session.read_line(line)
         if value is None or "method" in value or ("result" not in value and "error" not in value):
@@ -1064,54 +881,46 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
             and not request_id.startswith(f"{STEER_REQUEST_PREFIX}-")
         ):
             return None
-        # Answered after its turn settled, or a refusal: not this turn's error,
-        # and not something anyone is still waiting for.
+        # A refusal, or an answer after its turn settled: nobody waits for it.
         return HarnessEvent(LINE, raw_line=line)
 
     def inject(self, text: str, *, message_id: str) -> InputOutcome:
         """Hand ``text`` to the running turn through the session's native seam."""
         with self._input_receipts_lock:
             receipt = self._input_receipts.get(message_id)
+            owner = receipt is None
             if receipt is None:
                 if self._cancelled or self._saw_result or self._result is not None:
                     return InputOutcome(False, INPUT_TURN_ENDED)
-                receipt = _InputReceipt()
-                self._input_receipts[message_id] = receipt
-                owner = True
-            else:
-                owner = False
+                receipt = self._input_receipts[message_id] = Future()
         if not owner:
-            return receipt.wait()
+            return receipt.result()
         try:
             outcome = self._session.inject_input(self, PendingInput(message_id, text))
         except BaseException as exc:
-            # The native call may have taken the message before failing. Every
-            # concurrent duplicate must preserve that uncertainty rather than
-            # turn it into an explicit refusal that the control plane requeues.
-            receipt.fail(exc)
+            # The native call may have taken the message first: every waiter must see that
+            # uncertainty, not a refusal the control plane would requeue.
+            receipt.set_exception(exc)
             with self._input_receipts_lock:
                 self._input_receipts.pop(message_id, None)
             raise
-        receipt.settle(outcome)
+        receipt.set_result(outcome)
         if not outcome.accepted:
             with self._input_receipts_lock:
                 self._input_receipts.pop(message_id, None)
         return outcome
 
-    def cancel(self) -> None:
+    def interrupt(self) -> None:
         """Use the exact native interrupt; preserve the resident transport."""
         if not self._begin_cancel():
             return
         self._clear_questions(invalidate_activation=False)
         try:
-            # A successor already owns stdin; do not route this cancellation
-            # into it or expose the stale-writer fence as an API exception.
+            # A successor may already own stdin.
             with contextlib.suppress(StaleActivationWrite):
                 self._session.interrupt_turn(self)
         finally:
-            end_activation = getattr(self._session, "end_activation", None)
-            if callable(end_activation):
-                end_activation(self)
+            self._session.end_activation(self)
 
     def wait(self) -> TurnResult:
         """Drain the activation to its settling line and return its result."""
@@ -1147,7 +956,6 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
         if context.state_dir is None:
             raise DriverError("a resident session needs a state mount")
         self._resume_session_id = resume_session_id
-        self._process: SandboxProcess | None = None
         self._lines: Iterator[str] | None = None
         self._model: str | None = None
         self._reasoning_effort: str | None = None
@@ -1156,12 +964,10 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
         self._prefetched: list[str] = []
         # The last line of a turn's stream read, and its value: see ``read_line``.
         self._last_read: tuple[str, dict[str, Any] | None] | None = None
-        # A mid-turn message is written from the sandbox manager's request thread while
-        # the turn's own thread may be interrupting: one line at a time.
+        # Request threads write mid-turn messages while the turn's thread interrupts.
         self._request_lock = threading.Lock()
-        self._input_writer: NativeProcessInput | None = None
 
-    def _request_id(self, prefix: str = "req") -> str:
+    def _request_id(self, prefix: str) -> str:
         with self._request_lock:
             self._request_sequence += 1
             return f"{prefix}-{self._request_sequence}"
@@ -1209,19 +1015,12 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
             return next(self._lines)
         except StopIteration as exc:
             code = self._process.wait() if self._process is not None else 1
-            # Keep enough local diagnostics to distinguish a protocol crash
-            # from an ordinary EOF.  The sandbox process already retains only
-            # a bounded stderr tail; cap it again here because this exception
-            # crosses the sandbox manager boundary.  Agent credentials are supplied in
-            # environment variables, never in the CLI's argv; the host's
-            # ``docker exec`` names them without their values, which reach
-            # the Docker client through its environment, not its argv (see
-            # ``ChatSandboxManager.build_exec_command``). Avoid reflecting
-            # arbitrary multiline CLI output to an API caller all the same,
-            # and mask the launch's values before the tail is cut from it.
-            diagnostic = ""
-            if self._process is not None:
-                diagnostic = stderr_diagnostic(self._process.stderr_text(), self._context.secrets)
+            # This crosses the sandbox manager boundary: bounded, one line, secrets masked.
+            diagnostic = (
+                stderr_diagnostic(self._process.stderr_text(), self._context.secrets)
+                if self._process is not None
+                else ""
+            )
             detail = f"resident process exited unexpectedly ({code})"
             if diagnostic:
                 detail += f": {diagnostic}"
@@ -1236,12 +1035,7 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
         return value if isinstance(value, dict) else None
 
     def read_line(self, line: str) -> dict[str, Any] | None:
-        """The object a line of the turn's stream holds, parsed once.
-
-        The turn settles on a line, then turns it into events in several
-        steps: all read the same line object, so each after the first reuses
-        its value. None of them may change it.
-        """
+        """The object a line of the turn's stream holds, parsed once and never changed."""
         if self._last_read is None or self._last_read[0] is not line:
             self._last_read = (line, self._object(line))
         return self._last_read[1]
@@ -1262,7 +1056,6 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
             model=model,
             model_base_url=self._context.model_base_url,
             credential=self._context.credential,
-            provides_isolation=self._context.provides_isolation,
             mcp_config=self._context.mcp_config,
             reasoning_effort=reasoning_effort,
             session_state_dir=self._context.session_state_dir,
@@ -1358,39 +1151,23 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
     ) -> str | None:
         """What keeps ``value``, which may hold some of the answer, from being read.
 
-        Such a line is not read at all, and fails the turn once the CLI ends it.
-        A line that may be that end raises instead, from :meth:`line_settles_turn`
-        (:mod:`cloud_agent_host.runtimes.unreadable`).
+        Such a line fails the turn once the CLI ends it. One that may be that end raises
+        instead, from :meth:`line_settles_turn`.
         """
         return None
 
     def line_only_reports(self, value: dict[str, Any]) -> bool:
         """Whether a turn goes on the same without the line ``value``, were it unreadable.
 
-        True only of a kind that neither ends the turn, asks, answers or
-        resolves anything, names the session, nor carries any of the answer,
-        and whose parser writes nothing to the process
-        (:mod:`cloud_agent_host.line_guard`). Each CLI's session lists its own.
+        True only of a kind that neither ends the turn, asks, answers or resolves
+        anything, names the session, nor carries any of the answer, and whose parser
+        writes nothing to the process.
         """
         return False
 
     def interrupt_turn(self, turn: JsonResidentTurn[_LiveRuntimeT]) -> None:
         """Interrupt ``turn`` through the CLI's native seam; each CLI's session defines it."""
         raise NotImplementedError
-
-    def turn_finished(self) -> None:
-        """Hook run once an activation has settled; nothing by default."""
-        return
-
-    def process_alive(self) -> bool:
-        """Whether the resident process is still running and the session open."""
-        return (
-            not self._closed
-            and self._process is not None
-            and self._process.poll() is None
-            and self._input_writer is not None
-            and not self._input_writer.retired
-        )
 
     def stderr_text(self) -> str:
         """Return the resident process's retained stderr tail."""
@@ -1403,10 +1180,7 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
     def close(self) -> None:
         """Close the session and end its resident process."""
         self._closed = True
-        if self._process is not None:
-            if self._input_writer is not None:
-                self._input_writer.close_input(self._process.close_stdin)
-            else:
-                self._process.close_stdin()
+        if self._process is not None and self._input_writer is not None:
+            self._input_writer.close_input(self._process.close_stdin)
             self._process.kill()
             self._process.wait()

@@ -32,11 +32,11 @@ from cloud_agent.mcp.models import AuthKind, AuthProfile
 from cloud_agent.mcp.net_policy import EgressPolicy, normalize_url
 from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent.mcp.transports import (
-    HttpMetadataFetcher,
     RemoteTransportConfig,
     TransportError,
     _PinnedNetworkBackend,
     build_client,
+    fetch_metadata,
 )
 from cloud_agent.sandbox_manager import sandbox_manager_client
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
@@ -138,8 +138,6 @@ def _config() -> RemoteTransportConfig:
         auth=AuthProfile(kind=AuthKind.NONE),
         policy=EgressPolicy(),
         secret=None,
-        headers={},
-        protocol_version="",
     )
 
 
@@ -184,8 +182,8 @@ def resolver(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return asked
 
 
-async def _fetch(port: int) -> tuple[Any, Any]:
-    return await HttpMetadataFetcher().fetch_json(
+async def _fetch(port: int) -> Any:
+    return await fetch_metadata(
         f"https://{_HOST}:{port}/.well-known/oauth-authorization-server",
         policy=EgressPolicy(allow_private=True),
     )
@@ -306,7 +304,7 @@ async def test_the_checked_name_is_dialled_at_its_pinned_address_and_verified_by
     monkeypatch.setattr(transports, "pinned_transport", recording)
     served: list[str] = []
     async with _tls_server(tls_files.checked, served) as port:
-        document, _ = await _fetch(port)
+        document = await _fetch(port)
 
     assert document == {"issuer": "https://pinned.test"}
     assert served == ["GET /.well-known/oauth-authorization-server HTTP/1.1"]

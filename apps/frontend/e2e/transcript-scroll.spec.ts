@@ -131,9 +131,9 @@ async function expectInGutter(page: Page, transcript: Locator) {
 }
 
 /**
- * Without the rail it sits at the right end of the composer's top edge, in a band of the page's
- * surface, so the text scrolls under the band and never under the button. The composer's top edge
- * is its status line, 28px on the box.
+ * With no room beside the text it sits at the right end of the composer's top edge, over the
+ * transcript, whose text shows and takes the pointer beside it. The composer's top edge is its
+ * status line, 28px on the box.
  */
 async function expectOnComposer(page: Page, transcript: Locator) {
   const found = await back(page).evaluate((button) => {
@@ -144,6 +144,7 @@ async function expectOnComposer(page: Page, transcript: Locator) {
     const field = composer.querySelector('.ui-composer')!;
     const box = rect(field);
     const line = rect(field.previousElementSibling!);
+    // What a press reaches beside the button, and on it.
     const beside = document.elementFromPoint(strip.left + 24, mine.top + mine.height / 2);
     const on = document.elementFromPoint(mine.left + mine.width / 2, mine.top + mine.height / 2);
     return {
@@ -152,16 +153,16 @@ async function expectOnComposer(page: Page, transcript: Locator) {
       sticky: { top: sticky.top, left: sticky.left, right: sticky.right },
       composer: { top: line.height > 0 ? line.top : box.top, right: box.right },
       line: { height: line.height, bottom: line.bottom, box: box.top },
-      paint: [getComputedStyle(band).backgroundColor, getComputedStyle(composer).backgroundColor],
-      beside: beside === band,
+      paint: getComputedStyle(band).backgroundColor,
+      beside:
+        beside !== null && !composer.contains(beside) && beside.closest('[role="region"]') !== null,
       on: on !== null && button.contains(on),
     };
   });
   expect(found.band.bottom).toBeCloseTo(found.sticky.top, 0);
   expect(found.band.left).toBeCloseTo(found.sticky.left, 0);
   expect(found.band.right).toBeCloseTo(found.sticky.right, 0);
-  expect(found.paint[0]).toBe(found.paint[1]);
-  expect(found.paint[0]).not.toBe('rgba(0, 0, 0, 0)');
+  expect(found.paint).toBe('rgba(0, 0, 0, 0)');
   expect(found.button.top).toBeGreaterThanOrEqual(found.band.top);
   expect(found.button.bottom).toBeLessThanOrEqual(found.band.bottom + 0.5);
   expect(found.button.right).toBeCloseTo(found.composer.right, 0);
@@ -244,7 +245,7 @@ test.describe('at 1084x685', () => {
     await expect(transcript.getByText(/part3 line 12/).first()).toBeVisible();
   });
 
-  test('without the rail, Back to bottom sits on the composer, over no text', async ({
+  test('without the rail, Back to bottom sits on the composer and hides no band of text', async ({
     page,
     request,
   }) => {
@@ -305,7 +306,10 @@ for (const width of [404, 320]) {
   test.describe(`at ${width}x685`, () => {
     test.use({ viewport: { width, height: 685 } });
 
-    test('Back to bottom sits on the composer, over no text', async ({ page, request }) => {
+    test('Back to bottom sits on the composer and hides no band of text', async ({
+      page,
+      request,
+    }) => {
       const transcript = await oneTurn(page, request);
       await page.mouse.move(width / 2, 300);
       await page.mouse.wheel(0, -200);

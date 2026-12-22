@@ -53,7 +53,6 @@ from cloud_agent_host.runtimes import (
     MessagesBaseUrl,
     MessagesViaChatUrl,
     ResponsesViaChatUrl,
-    compat_effort_env,
 )
 from cloud_agent_host.runtimes.codex.adapter import NATIVE_LAUNCHER
 from cloud_agent_shared.model_connections import PROTOCOLS
@@ -233,24 +232,14 @@ def _claude_translated(tmp_path: Path, effort: str | None) -> list[dict[str, Any
     config = home / ".claude"
     config.mkdir(parents=True)
     runtime = ClaudeCodeRuntime()
-    # As the resident driver builds it: a template at Auto with no model,
-    # then the model slot, the level beside it and the helper told the level.
     argv, env = runtime.prepare_live(
         workdir=str(tmp_path / "work"),
-        model="",
+        model=_MODEL,
         model_base_url=MessagesViaChatUrl(_UPSTREAM),
         credential=_KEY,
+        reasoning_effort=effort,
         config_dir=str(config),
     )
-    slot = argv.index("--model") + 1
-    argv[slot] = _MODEL
-    argv[slot + 1 : slot + 1] = runtime.effort_args(effort)
-    env.update(
-        ANTHROPIC_MODEL=_MODEL,
-        ANTHROPIC_SMALL_FAST_MODEL=_MODEL,
-        CLAUDE_CODE_SUBAGENT_MODEL=_MODEL,
-    )
-    env = compat_effort_env(env, effort)
     process = _launch(argv, env, binary, tmp_path, upstream.port, home)
     try:
         lines = _Lines(process)

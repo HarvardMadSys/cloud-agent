@@ -1,20 +1,4 @@
-"""A sandbox group's lifecycle is assigned only by its own transitions.
-
-``GroupLifecycleState`` (``supervisor/group_lifecycle_state.py``) is changed
-only through its ``*_locked`` transitions, which check each change against
-the A2 spec's preconditions and invariants. An assignment anywhere else would
-skip those checks, so this scan of ``apps/backend/cloud_agent_host`` allows
-none outside the two lifecycle modules: no assignment (plain, augmented or
-annotated) and no ``setattr`` of
-
-* a field of the state, through a group's ``life`` or a name ``life``;
-* a group's ``life`` itself;
-* any attribute under one of the flag names the state replaced, whatever
-  object it is on;
-
-and no ``_Group(...)`` keyword under one of those flag names. Constructing a
-state (``GroupLifecycleState(...)``) is not an assignment and stays allowed.
-"""
+"""A sandbox group's lifecycle is assigned only by its own transitions."""
 
 from __future__ import annotations
 

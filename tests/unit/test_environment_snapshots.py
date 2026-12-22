@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,11 +22,8 @@ from tests.unit.test_sandbox_restore import _inspection
 from tests.unit.test_shared_session_supervisor import _Manager, _members, _spec
 
 from cloud_agent_host.archive.sandbox_checkpoints import CheckpointArchiveInvalid
-from cloud_agent_host.container.chat_sandbox import (
-    CHAT_ENVIRONMENT_SNAPSHOT_LABEL,
-    ENVIRONMENT_TEST_LABEL,
-    ChatSandboxManager,
-)
+from cloud_agent_host.container.chat_sandbox import ENVIRONMENT_TEST_LABEL, ChatSandboxManager
+from cloud_agent_host.container.chat_sandbox_models import CHAT_ENVIRONMENT_SNAPSHOT_LABEL
 from cloud_agent_host.container.sandbox import (
     SANDBOX_GID,
     SANDBOX_UID,
@@ -449,12 +447,7 @@ def _files(root) -> list[str]:
 
 
 class _SnapshotContainer:
-    """An environment run's container for ``_save_snapshot``, over a directory here.
-
-    Its exec runs in ``workspace`` for ``/workspace``. With ``as_user`` it first
-    takes the exec's user and group, as ``docker exec --user`` does: only root
-    can.
-    """
+    """An environment run's container for ``_save_snapshot``, over a directory here."""
 
     def __init__(self, workspace, *, as_user: bool = False) -> None:
         self.workspace = workspace
@@ -523,14 +516,7 @@ def test_removing_the_repository_runs_nothing_its_setup_configured(monkeypatch, 
 
 @pytest.fixture
 def imported_checkout():
-    """A set-up checkout owned as in the container, and the sandbox user's home beside it.
-
-    The import is the sandbox user's, opened to its group as
-    ``prepare_shared_workspace`` opens it; the installer is in that group. The
-    home is the sandbox user's own, which the group can read but not change.
-    Both are where the installer can reach them, as in the container: pytest's
-    own temporary directories are private to root.
-    """
+    """A set-up checkout owned as in the container, and the sandbox user's home beside it."""
     if os.geteuid() != 0 or shutil.which("setpriv") is None:
         pytest.skip("switching to the sandbox user and the installer needs root and setpriv")
     base = Path(tempfile.mkdtemp(prefix="snapshot-removal-"))
@@ -563,12 +549,7 @@ def test_the_installer_removes_an_imported_repository(monkeypatch, imported_chec
 def test_a_tracked_directory_swapped_for_a_link_reaches_nothing_beyond_the_installer(
     monkeypatch, imported_checkout
 ):
-    """``rm`` follows a link among a tracked path's directories.
-
-    A setup script that swaps a tracked directory for a link to the sandbox
-    user's home has the removal reach into it. As the installer, the removal
-    can delete nothing there, so the snapshot is refused and the home kept.
-    """
+    """``rm`` follows a link among a tracked path's directories."""
     workspace, home = imported_checkout
     shutil.rmtree(workspace / "dotfiles")
     (workspace / "dotfiles").symlink_to("../agent")
@@ -655,6 +636,7 @@ def _execute(monkeypatch, tmp_path, **run_fields: Any) -> tuple[list[str], dict[
         backend=SimpleNamespace(
             uid=1000, gid=1000, version_stamp=lambda: {"sandbox_image_digest": IMAGE}
         ),
+        stop=threading.Event(),
     )
     return events, reports[-1]
 

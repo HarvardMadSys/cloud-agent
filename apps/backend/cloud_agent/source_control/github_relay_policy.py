@@ -1,30 +1,12 @@
-"""What the GitHub relay lets a conversation do as its owner.
+"""What the GitHub relay lets a conversation do as its owner. Pure decisions, no I/O.
 
-Pure decisions, no I/O, so every rule is testable on its own. The relay
-(:mod:`cloud_agent.api.github_relay`) asks :func:`decide` about each request and
-:func:`check_push_commands` about each push.
-
-**Three outcomes, and only one of them speaks as the user.** A request that
-targets the conversation's own repository and is allowed is sent with the
-owner's GitHub token (``CREDENTIAL``), as are the reads of ``/user`` and
-``/rate_limit`` that ``gh`` makes first (``_ACCOUNT_READS``). A request that is
-not about that repository is forwarded with no credential at all
-(``ANONYMOUS``), so an agent can still read public repositories and pages, but
-as nobody. GraphQL, which can name any repository, is refused (``REFUSE``), and
-so is a request about the conversation's repository that is not allowed:
-deleting a branch or a tag, or pushing or creating any ref but a branch
-(:func:`check_push_commands`, :func:`check_ref_creation`); an API write the
-allowlist does not hold (``_WRITE_ALLOWLIST``), or one whose body the relay
-checks sent with a query string; a read of the repository's administration and
-secrets, or of its security alerts and advisories, or a comparison with
-another repository (``_DENIED_READS``); an API path with an empty or a dot
-segment, also as a router that trims a segment or drops its ``;`` parameters
-would read it, or a backslash, and any path with a control character, which
-GitHub could route differently from these rules; and anything but git's smart
-HTTP protocol at its Git address.
-
-The repository check is the whole reason the user's token may be used here.
-GitHub cannot narrow a user token to one repository, so this module does.
+GitHub cannot narrow a user token to one repository, so this module does. A
+request about the conversation's own repository that is allowed is sent with
+the owner's token (``CREDENTIAL``), as are the reads ``gh`` makes first
+(``_ACCOUNT_READS``). A request about anything else is forwarded with no
+credential (``ANONYMOUS``). GraphQL, which can name any repository, and
+everything not allowed on the conversation's repository are refused
+(``REFUSE``), including any path GitHub could route differently from these rules.
 """
 
 from __future__ import annotations

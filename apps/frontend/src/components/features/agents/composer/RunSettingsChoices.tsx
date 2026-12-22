@@ -16,9 +16,12 @@ import type { NewModels } from './useNewModels';
  * the last new model is added, focus that was on its section comes to the list or its search field.
  */
 export function ModelChoices({
+  agent,
   picker,
   newModels,
 }: {
+  /** The agent these models are for. */
+  agent: string;
   picker: ReturnType<typeof useComposerModel>['picker'];
   newModels: Pick<NewModels, 'offers' | 'onAdded' | 'markSeen'>;
 }) {
@@ -42,6 +45,7 @@ export function ModelChoices({
     <div ref={wrapper} className="flex min-h-0 flex-1 flex-col">
       <PickerList
         id={id}
+        of={agent}
         label={t('composer.model')}
         value={value}
         options={options}

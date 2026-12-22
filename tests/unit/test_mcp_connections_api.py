@@ -1,17 +1,4 @@
-"""The generic MCP connection API: routing, validation and secret handling.
-
-Two properties here are worth a test each rather than a comment.
-
-**Routing.** The relay answers at ``/v1/agent/mcp`` and the management surface
-lives beneath the same prefix, on a different application. A management request
-answered as a relay call would be one mounting mistake away, so the separation
-is asserted rather than assumed.
-
-**Secrets are write-only.** A request may carry a credential; no response may
-contain one. The response models have no field for it, and this checks the
-serialized body rather than the model, because a future edit could add one to a
-dictionary that the model then spreads.
-"""
+"""The generic MCP connection API: routing, validation and secret handling."""
 
 from __future__ import annotations
 
@@ -52,7 +39,6 @@ _ENCRYPTION_KEY = "mcp-api-test-encryption-key"
 
 @pytest.fixture(autouse=True)
 def _key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give the deployment a key, so a credential can be stored at all."""
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _ENCRYPTION_KEY)
 
 
@@ -60,7 +46,6 @@ class FakeStore(AllCapabilities):
     """The store surface the MCP API actually calls, in memory."""
 
     def __init__(self) -> None:
-        """Start empty, with connection ids handed out in order."""
         self.local_accounts = SESSIONS
         self.connections: dict[int, dict[str, Any]] = {}
         self.capabilities: dict[int, dict[str, Any]] = {}
@@ -77,7 +62,6 @@ class FakeStore(AllCapabilities):
         self._next = 1
 
     def _row(self, connection_id: int) -> dict[str, Any]:
-        """The stored row, with the shape the API reads."""
         return dict(self.connections[connection_id])
 
     async def list_mcp_connections(
@@ -440,12 +424,6 @@ class FakeStore(AllCapabilities):
 
 
 def _client(store: FakeStore, *, user_id: str = _OWNER) -> TestClient:
-    """Build a client whose owner guard is satisfied by ``user_id``.
-
-    The OAuth callback reads the session itself rather than through the owner
-    guard, so it is answered as ``user_id`` too: the browser returning from a
-    provider is the one that started the flow.
-    """
     app = FastAPI()
     # Management alone, as ``create_app`` mounts it: the relay's tool routes
     # are served by the MCP-only listener and nowhere else.
@@ -457,7 +435,6 @@ def _client(store: FakeStore, *, user_id: str = _OWNER) -> TestClient:
 
 
 def _seed(store: FakeStore, **overrides: Any) -> int:
-    """Insert a connection row directly, bypassing the API."""
     connection_id = store._next
     store._next += 1
     row = {
@@ -731,13 +708,7 @@ class TestConnectionManagement:
             )
 
     def test_an_address_is_checked_when_it_is_dialled_not_when_it_is_saved(self) -> None:
-        """Creation validates syntax; resolution is deferred to the connection test.
-
-        Deliberate: the check costs a DNS lookup, and doing it while a user is
-        typing would make saving depend on a resolver. The consequence is that
-        a loopback address is accepted here and refused by the egress policy
-        when the connection is tested, which is where the reason is shown.
-        """
+        """Creation validates syntax; resolution is deferred to the connection test."""
         store = FakeStore()
         with _client(store) as client:
             response = client.post(
@@ -848,7 +819,7 @@ class TestConnectionManagement:
         "launch,reason",
         [
             ({"command": "npx", "args": ["-y", "@scope/server"]}, "pin"),
-            ({"command": "sh", "args": ["-c", "server"]}, "shell"),
+            ({"command": "sh", "args": ["-c", "server"]}, "npx or uvx"),
             ({"args": ["server"]}, "command"),
         ],
     )
@@ -1165,9 +1136,7 @@ class TestAuthorization:
         assert callback.status_code == 302
         assert parse_qs(urlsplit(callback.headers["location"]).query)["mcp_authorized"] == ["1"]
         register.assert_not_awaited()
-        assert discover.call_args.kwargs["preregistered_issuer"] == (
-            issuer if stored_resource else None
-        )
+        assert discover.call_args.kwargs["issuer"] == (issuer if stored_resource else None)
         request = exchange.call_args.args[0]
         assert request.client.client_id == "service-test-client"
         assert request.client.client_secret == "service-test-secret"
@@ -1242,7 +1211,7 @@ class TestAuthorization:
             query = parse_qs(urlsplit(response.json()["authorization_url"]).query)
             assert query["redirect_uri"] == [expected]
             assert query["code_challenge_method"] == ["S256"]
-            assert register.call_args.args[2]["redirect_uris"] == [expected]
+            assert register.call_args.args[1]["redirect_uris"] == [expected]
             callback = client.get(
                 f"/v1/agent/mcp/oauth/callback/{connection_id}",
                 params={"state": query["state"][0], "code": "authorization-code"},
@@ -1288,13 +1257,7 @@ class TestAuthorization:
         assert "shh" not in json.dumps(config)
 
     def test_only_the_account_that_started_a_flow_can_finish_it(self, monkeypatch) -> None:
-        """A consent approved in somebody else's browser stores nothing anywhere.
-
-        The callback reads the real session cookie here rather than an
-        override. A browser signed in as another account, and one with no
-        usable session, are both refused before the code is exchanged, and the
-        flow is left for the account that started it, which can still finish.
-        """
+        """A consent approved in somebody else's browser stores nothing anywhere."""
         from cloud_agent.mcp import oauth
 
         use_session_secret(monkeypatch)
@@ -1379,15 +1342,7 @@ class TestAuthorization:
 
 
 class TestTheDynamicClientIdentity:
-    """What the callback does with the client the flow authorized as.
-
-    A dynamic registration is decided while the browser is being sent away, so
-    until the code comes back the client id exists only in the flow row. A
-    connection that stops there holds a token it cannot renew: the first refresh
-    presents an empty client id, and the authorization server refuses a grant it
-    never issued to "nobody". The identity is therefore written with the
-    credential it belongs to, under the same fence.
-    """
+    """What the callback does with the client the flow authorized as."""
 
     _STATE = "the-authorization-state"
 
@@ -1413,7 +1368,6 @@ class TestTheDynamicClientIdentity:
         client_id: str,
         secret_ciphertext: str | None,
     ) -> dict[str, Any]:
-        """One pending flow, as ``consume_mcp_oauth_flow`` returns it."""
         from cloud_agent.mcp.registry import oauth_cipher
 
         return {
@@ -1439,7 +1393,6 @@ class TestTheDynamicClientIdentity:
     async def _complete(
         self, store: FakeStore, connection_id: int, monkeypatch: pytest.MonkeyPatch
     ) -> str:
-        """Drive the real callback with a stub token exchange, and return its target."""
         from cloud_agent.mcp import oauth
 
         store.oauth_state_hash = oauth.state_hash(self._STATE)
@@ -1538,11 +1491,7 @@ class TestTheDynamicClientIdentity:
 
 
 class TestATokenStaysWithItsResource:
-    """An OAuth token is sent only to an address its resource covers.
-
-    Editing a connection's address used to keep its token, so rows edited before
-    edits cleared credentials still hold one minted for the old server.
-    """
+    """An OAuth token is sent only to an address its resource covers."""
 
     def test_a_token_for_the_old_address_is_not_sent_to_the_new_one(
         self, monkeypatch: pytest.MonkeyPatch
@@ -1595,7 +1544,6 @@ class TestATokenStaysWithItsResource:
 
 
 def _binding(connection_id: int) -> Any:
-    """A default selection for one connection, as a new conversation gets."""
     from cloud_agent.mcp.registry import binding_from_row
 
     return binding_from_row(
@@ -1796,19 +1744,13 @@ class TestImport:
             ({"url": "https://wiki.example.com/mcp"}, {"wiki": "sandbox"}, "stdio"),
             ({"command": "npx", "args": ["-y", "@scope/wiki@1.0.0"]}, {"wiki": "remote"}, "stdio"),
             ({"command": "npx", "args": ["-y", "@scope/wiki"]}, {}, "pin"),
-            ({"command": "bash", "args": ["-c", "npx -y @scope/wiki@1.0.0"]}, {}, "shell"),
+            ({"command": "bash", "args": ["-c", "npx -y @scope/wiki@1.0.0"]}, {}, "npx or uvx"),
         ],
     )
     def test_a_draft_that_create_would_refuse_saves_nothing(
         self, entry: dict[str, Any], locations: dict[str, str], refusal: str
     ) -> None:
-        """Saving checks each draft the way adding one by hand does.
-
-        The import used to store whatever the paste and the chosen locations
-        said -- a cleartext address, an address saved as a process, an unpinned
-        package, a shell, a location nothing runs -- which are rows the
-        connection form refuses and a runner would trust.
-        """
+        """Saving checks each draft the way adding one by hand does."""
         store = FakeStore()
         paste = {"mcpServers": {"public": {"url": "https://public.example.com/mcp"}, "wiki": entry}}
         with _client(store) as client:
@@ -1875,7 +1817,6 @@ class TestBindings:
         assert "thread-1" not in store.bindings
 
     def _with_capabilities(self, store: FakeStore, connection_id: int) -> None:
-        """Seed a discovery result with one tool and one prompt."""
         store.capabilities[connection_id] = {
             "connection_id": connection_id,
             "capability_revision": 1,
@@ -1947,12 +1888,7 @@ class TestBindings:
         assert store.bindings["thread-1"][0]["enabled"] is False
 
     def test_an_alias_that_cannot_be_a_url_segment_is_refused(self) -> None:
-        """The alias is a relay path segment and a tool-name prefix at once.
-
-        A slash would produce a path the relay cannot match, and anything
-        outside the grammar would be mangled into a tool name the model cannot
-        call -- both of which read to the agent as a broken server.
-        """
+        """The alias is a relay path segment and a tool-name prefix at once."""
         store = FakeStore()
         connection_id = _seed(store)
         self._with_capabilities(store, connection_id)
@@ -2000,7 +1936,6 @@ class TestInvocationDecisions:
     """Approving and denying a held call."""
 
     def _pending(self, store: FakeStore, connection_id: int) -> int:
-        """Seed one pending invocation."""
         invocation_id = 1
         store.invocations[invocation_id] = {
             "id": invocation_id,
@@ -2286,7 +2221,6 @@ class TestInvocationDecisions:
         assert store.get_thread.await_count == 2
 
     def _catalogue(self, store: FakeStore, connection_id: int, revision: int) -> None:
-        """Store a discovered catalogue under ``revision``."""
         store.capabilities[connection_id] = {
             "connection_id": connection_id,
             "capability_revision": revision,
@@ -2409,7 +2343,6 @@ class _CountingBody(httpx.AsyncByteStream):
 
 
 def _answer_with(monkeypatch: pytest.MonkeyPatch, stream: Any) -> None:
-    """Make the next ``httpx.AsyncClient`` answer with ``stream`` as its body."""
     import httpx
 
     real_client = httpx.AsyncClient
@@ -2429,14 +2362,7 @@ def _answer_with(monkeypatch: pytest.MonkeyPatch, stream: Any) -> None:
 
 
 class TestTheOAuthPostsAreBounded:
-    """The two posts whose replies this service reads and keeps itself.
-
-    Registration returns a client secret and the token endpoint returns the
-    access and refresh tokens. Both are served by the authorization server --
-    the one input in the OAuth path the user did not choose -- so the size of
-    the body has to be decided here, while it arrives, rather than after it is
-    already in memory.
-    """
+    """The two posts whose replies this service reads and keeps itself."""
 
     async def test_a_registration_reply_is_refused_while_it_is_still_arriving(
         self, monkeypatch: pytest.MonkeyPatch
@@ -2450,7 +2376,6 @@ class TestTheOAuthPostsAreBounded:
 
         with raises_http():
             await oauth_authorization.post_json(
-                None,
                 "https://127.0.0.1:9/register",
                 {"client_name": "cloud-agent"},
                 policy=EgressPolicy(allow_private=True),

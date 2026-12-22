@@ -1,18 +1,10 @@
 """A member's request-meter records, read from its CLI's stderr and reported per turn.
 
-The member's loopback service writes one record per model request on the
-CLI's stderr (:mod:`cloud_agent_shared.request_prefix`): a whole one the first
-time it sees a prefix, a repeat naming its fingerprint after that. Here
-:class:`PrefixRecords` takes those lines out of what the host keeps as the
-CLI's diagnostic stderr -- so they never push a real error out of the tail --
-and resolves each repeat to the whole record it repeats. :class:`TurnPrefixes`
-then reports each prefix once per turn, as a ``request_prefix`` lifecycle
-event, so every attempt says what its requests sent ahead of the
-conversation however long ago the CLI first sent it.
+The member's loopback service writes them (:mod:`cloud_agent_shared.request_prefix`).
+:class:`PrefixRecords` takes those lines out of the diagnostic stderr, so they never push a
+real error out of its tail. :class:`TurnPrefixes` reports each prefix once per turn.
 
-Everything is bounded and best effort. A record that fails its checks, a
-repeat whose record was never read, and a record past the queue's bound are
-counted and dropped; a measurement never fails a turn.
+Bounded and best effort: an unusable record is counted and dropped, and never fails a turn.
 """
 
 from __future__ import annotations
@@ -24,27 +16,17 @@ from typing import Any
 from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_shared.request_prefix import MAX_RECORD_BYTES, RECORD_MARKER, read_record
 
-#: ``cloud_agent_host.runtimes.events.LIFECYCLE``, named here rather than
-#: imported: the sandbox process base imports this module, and the runtimes
-#: import the sandbox.
+#: ``runtimes.events.LIFECYCLE``, which would be a circular import.
 LIFECYCLE = "lifecycle"
 
-#: Records waiting for the turn to report them.
 MAX_PENDING_RECORDS = 64
-#: Whole records kept so a repeat can be resolved.
 MAX_KNOWN_PREFIXES = 256
-#: Distinct prefixes one turn reports; a turn that sends more is unusual.
 MAX_TURN_PREFIXES = 20
-#: The lifecycle phase a reported prefix is stored under.
 PREFIX_PHASE = "request_prefix"
 
 
 class PrefixRecords:
-    """One member CLI's stderr, split into its meter's records and everything else.
-
-    :meth:`feed` is called from the thread draining stderr; :meth:`take` from
-    the turn's reader.
-    """
+    """One member CLI's stderr, split into its meter's records and everything else."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -75,7 +57,7 @@ class PrefixRecords:
             end = data.find("\n")
             if end < 0:
                 if len(data.encode("utf-8", "replace")) > MAX_RECORD_BYTES:
-                    # Too long for a record: whatever it is, it is the CLI's.
+                    # Too long for a record: it is the CLI's.
                     text.append(data)
                     self._in_text = True
                 else:
@@ -122,6 +104,3 @@ class TurnPrefixes:
             self._reported.add(record["fp"])
             events.append(HarnessEvent(LIFECYCLE, {"phase": PREFIX_PHASE, "prefix": dict(record)}))
         return events
-
-
-__all__ = ["PREFIX_PHASE", "PrefixRecords", "TurnPrefixes"]

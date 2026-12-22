@@ -1,52 +1,30 @@
 """Download the agent CLI versions an admin updated to, and check each one.
 
-Every heartbeat answer carries the control plane's *targets*: exact versions,
-at most two per runtime — the one an update moves new chats to and the one it
-replaced, which Roll back returns to after the switch
-(``cloud_agent_shared.runtime_downloads``). This runner keeps each one
-installed as a local image (``runtime_images``) built on the sandbox image it
-runs, and reports how far it has got on the next beat. The control plane
+Every heartbeat answer carries the control plane's *targets*, at most two exact versions
+per runtime. This runner keeps each installed as a local image (``runtime_images``) built
+on its sandbox image, and reports its progress on the next beat; the control plane
 switches new chats to a version once every online host reports it ready.
 
-Installing a version is four steps, each in a container of its own with every
-capability dropped, and only the first has a network:
+Each step runs in a container of its own with every capability dropped, and only the
+first has a network:
 
-1. **Fetch.** ``npm install --ignore-scripts``: npm — part of the reviewed
-   image — downloads and unpacks the package and its dependencies, checking
-   each against the registry's integrity hash, and runs nothing else: a script
-   npm would run all the same, as it does a git dependency's ``prepare``, fails
-   the fetch instead (``_FETCH``). On Docker's default bridge the fetch runs
-   under the sandboxes' runtime, as the steps after it do. A network a host
-   names for it may be one a Kata guest cannot use, so on one it runs on
-   Docker's default runtime, as it can with no package code in it.
-   ``--before`` pins dependency resolution to the moment the admin asked, so
-   every host installs the same tree.
-2. **Install scripts, offline.** ``npm rebuild`` runs the packages' own install
-   scripts (Claude Code's puts its native binary in place) with no network,
-   under the sandboxes' runtime, then the binary must report exactly the
-   version asked for. The finished tree is copied onto a fresh container of
-   the sandbox image, so the image kept is one layer holding the tree once,
-   not the fetch and the scripts' changes stacked.
-3. **Check.** One real turn through this release's driver against a model on
-   loopback (``runtime_probe``), under the sandboxes' runtime too.
-4. **Keep.** Only a version that passed is tagged where hosts look for it.
+1. **Fetch** (``_FETCH``): npm unpacks the package and its dependencies, checking each
+   against the registry's integrity hash, and runs no script. ``--before`` pins dependency
+   resolution to the moment the admin asked, so every host installs the same tree.
+2. **Install scripts, offline**: ``npm rebuild`` under the sandboxes' runtime, then the
+   binary must report exactly the version asked for. The finished tree is copied onto a
+   fresh container of the sandbox image, so the image kept is one layer.
+3. **Check**: one real turn through this release's driver against a model on loopback
+   (``runtime_probe``), under the sandboxes' runtime too.
+4. **Keep**: only a version that passed is tagged where hosts look for it.
 
-The sandbox image's own ``docker build`` runs those install scripts as root
-with a network; this is the stricter of the two.
+An agent no image may carry (``runtime_catalog.release_runtimes``) is the vendor's own
+release instead, pinned in the catalog by digest for each architecture
+(``_FETCH_RELEASE``). It runs only on its owner's own vendor sign-in, which no host holds,
+so its check is a session the CLI must refuse for want of one.
 
-An agent no image may carry (``runtime_catalog.release_runtimes``) is the
-vendor's own release instead, pinned in the catalog by digest for each
-architecture. Its fetch downloads that one file with the image's ``curl``,
-over HTTPS only and no larger than the catalog says, and keeps it only if its
-SHA-256 is the one the catalog pins (``_FETCH_RELEASE``); nothing from it
-runs there. The second step runs only its ``--version``, offline. Such an
-agent runs only on its owner's own vendor sign-in, which no host holds, so its
-check is a session the CLI must refuse for want of one (``runtime_probe``).
-
-A version is removed again once nothing here needs it: no heartbeat answer
-names it, and no chat container or checkpoint image of this deployment runs it.
-A chat runs its own copy of the files (``runtime_install``), so removing one
-never touches a chat, and the menu this host reports stays short.
+A version is removed once no heartbeat answer names it and no chat container or checkpoint
+image runs it.
 """
 
 from __future__ import annotations
@@ -56,7 +34,6 @@ import logging
 import subprocess
 import threading
 import time
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.container.sandbox import runtime_bin_dir
@@ -100,63 +77,47 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: The Docker network the fetch step runs on: it needs the registry and
-#: nothing else. Docker's default bridge unless a host names another.
+#: The Docker network the fetch step runs on.
 ENV_RUNTIME_DOWNLOAD_NETWORK = "AGENT_RUNTIME_DOWNLOAD_NETWORK"
-#: Docker's default bridge, which a Kata guest can use: the one network the
-#: fetch keeps the sandboxes' runtime on.
+#: Docker's default bridge: the one network the fetch keeps the sandboxes' runtime on.
 DEFAULT_DOWNLOAD_NETWORK = "bridge"
 #: The npm registry to download from; empty is the public one.
 ENV_RUNTIME_REGISTRY_URL = "AGENT_RUNTIME_REGISTRY_URL"
 
-#: Fetching a few hundred megabytes over a slow link is the long step.
 FETCH_TIMEOUT_S = 900.0
 SCRIPTS_TIMEOUT_S = 600.0
 _DOCKER_TIMEOUT_S = 120.0
 
-#: How long a version must go unneeded before it is removed. A new chat is
-#: given its version when it is claimed, but holds it (by its container's
-#: label) only once that container exists, which loading an environment
-#: snapshot can make a while. The version a switch has just replaced can be
-#: the one such a chat was given.
+#: How long a version must go unneeded before it is removed. A new chat is given its version
+#: when claimed, but holds it by its container's label only once that container exists.
 UNNEEDED_GRACE_S = 600.0
-#: How long unresolved work waits before checking for a new sandbox image or
-#: a chat that stopped using a retired version.
+#: How long unresolved work waits before looking again.
 _POLL_S = 60.0
-#: A READY host has no work between target changes. The sandbox image has no
-#: change notification, so retain this infrequent audit as the upper bound for
-#: noticing a new base image without polling Docker every minute.
+#: The same on a host whose targets are all ready: only a new sandbox image, which has no
+#: change notification, is left to notice.
 _SETTLED_AUDIT_S = 15 * 60.0
-#: How old a chat's copy source must be before it counts as left behind, as
-#: Docker's ``until`` filter reads it (on the daemon's own clock). A copy
-#: streams for at most a few minutes (``runtime_install``).
+#: How old a chat's copy source must be before it counts as left behind (Docker's ``until``
+#: filter); a copy streams for at most a few minutes.
 LEFT_BEHIND_SOURCE_AGE = "1h"
 
-#: Reported while each step runs. The admin page eases between them, so the
-#: bar keeps moving through a long fetch without this host inventing numbers.
+#: Reported while each step runs; the admin page eases between them.
 _PROGRESS_FETCH = 5
 _PROGRESS_SCRIPTS = 55
 _PROGRESS_CHECK = 75
 _PROGRESS_DONE = 100
 
-#: ``--ignore-scripts`` skips the packages' lifecycle scripts, but npm (10, as
-#: the image ships it) still runs a git dependency's ``prepare``, both while it
-#: packs the clone and in the install it starts there. Every script npm runs
-#: goes through its script shell, so with ``/bin/false`` as that shell such a
-#: script fails the fetch rather than run in it.
+#: npm still runs a git dependency's ``prepare`` under ``--ignore-scripts``. Every script
+#: goes through its script shell, so ``/bin/false`` there fails the fetch instead.
 _FETCH = (
     'set -e; npm install --global --prefix "$1" --ignore-scripts --script-shell=/bin/false '
     '--no-audit --no-fund --before "$2" "$3"; rm -rf /tmp/npm-cache'
 )
 _SCRIPTS = 'set -e; npm rebuild --global --prefix "$1"; "$1/bin/$2" --version'
-#: A vendor's release: the prefix, the file's URL, its pinned SHA-256 and size,
-#: the binary's name, and the member of a tarball that is the binary (empty
-#: when the file is the binary itself). HTTPS only, redirects included; a
-#: larger file is refused; and nothing of the file is used until its digest
-#: matches. It downloads beside the binary and is renamed, not copied, to it: a
-#: release can be hundreds of megabytes. From a tarball only that one member is
-#: taken, streamed to a name this script chooses, never one the tarball names,
-#: and it replaces the tarball before it becomes the binary.
+#: Arguments: the prefix, the file's URL, its pinned SHA-256 and size, the binary's name,
+#: and the tarball member that is the binary (empty when the file is). HTTPS only,
+#: redirects included, and nothing of the file is used until its digest matches. It
+#: downloads beside the binary and is renamed to it, as a release can be hundreds of
+#: megabytes. Only that one member leaves a tarball, streamed to a name this script chooses.
 _FETCH_RELEASE = (
     'set -eu; mkdir -p "$1/bin"; part="$1/bin/.$5.part"; '
     'curl --fail --silent --show-error --location --proto "=https" --proto-redir "=https" '
@@ -173,9 +134,9 @@ class _StepError(Exception):
     """One install step failed; the message is what the admin page shows."""
 
 
-def _tail(text: str, limit: int = 200) -> str:
+def _tail(text: str) -> str:
     lines = [line.strip() for line in text.splitlines() if line.strip()]
-    return " | ".join(lines[-3:])[-limit:]
+    return " | ".join(lines[-3:])[-200:]
 
 
 #: A target's identity on this host: one runtime, one version.
@@ -186,21 +147,12 @@ def _key(target: DownloadTarget) -> _Key:
     return (target.runtime, target.version)
 
 
-@dataclass
-class _Job:
-    target: DownloadTarget
-    base_id: str
-
-
 class RuntimeDownloads:
     """Keep this host's downloaded versions in step with the control plane.
 
-    ``apply`` and ``report`` are called from the heartbeat thread; the work
-    runs on a thread of its own, one version at a time, so a long fetch never
-    delays a beat. ``on_change`` is called when a report changes, or a version
-    is removed, so the heartbeat can carry it now rather than an interval later.
-    ``sandbox_settings`` reads the settings this host's next sandbox is sized
-    by; without it, the host's own values (its environment, or the defaults).
+    ``apply`` and ``report`` are called from the heartbeat thread; the work runs on a thread
+    of its own, one version at a time, so a long fetch never delays a beat. ``on_change`` is
+    called when a report changes or a version is removed, so the heartbeat can carry it now.
     """
 
     def __init__(
@@ -238,30 +190,21 @@ class RuntimeDownloads:
         #: (nonce, base) last attempted per target: a failure is not retried
         #: until the admin asks again or a new sandbox image arrives.
         self._attempted: dict[_Key, tuple[str, str]] = {}
-        #: Every version the latest answer named; ``None`` until the first
-        #: answer. Nothing is removed while it is ``None``.
+        #: Every version the latest answer named. Nothing is removed until the first one.
         self._named: frozenset[_Key] | None = None
-        #: Every version an answer named since a cleanup pass last looked,
-        #: though a later answer may have dropped it again. A chat claimed on
-        #: it meanwhile may not run it yet, so its grace period starts afresh.
+        #: Every version an answer named since a cleanup last looked, dropped again or not:
+        #: a chat claimed on it may not run it yet, so its grace period starts afresh.
         self._named_meanwhile: set[_Key] = set()
-        #: Whether a cleanup is owed though there is nothing to download: the
-        #: list changed, a version is still waiting out its grace period, or a
-        #: chat still runs a version no answer names.
+        #: Whether a cleanup is owed though there is nothing to download.
         self._cleanup_due = False
         #: When each held version was first seen unneeded; worker thread only.
         self._unneeded_since: dict[_Key, float] = {}
         self._thread: threading.Thread | None = None
 
-    # ── heartbeat side ──────────────────────────────────────────────────
-
     def set_registry(self, registry: str) -> bool:
-        """Adopt the control plane's registry for every download that starts later.
+        """Adopt the control plane's registry for later downloads; whether it changed.
 
-        Every heartbeat answer carries it; until the first one, the environment
-        value this host started with stays. ``""`` is the public registry. A
-        download already running finishes from where it started. Returns
-        whether the registry changed.
+        ``""`` is the public registry. Until the first answer, the host's own value stays.
         """
         adopted = registry.strip().rstrip("/") or None
         with self._lock:
@@ -275,11 +218,7 @@ class RuntimeDownloads:
             return {"runtime_registry_url": self._registry or ""}
 
     def apply(self, targets: list[Any]) -> None:
-        """Adopt the targets from one heartbeat answer.
-
-        Until the first answer nothing is removed: any version may be what new
-        chats use there.
-        """
+        """Adopt the targets from one heartbeat answer."""
         adopted: dict[_Key, DownloadTarget] = {}
         per_runtime: dict[str, int] = {}
         for raw in targets:
@@ -291,8 +230,7 @@ class RuntimeDownloads:
                     continue
                 per_runtime[target.runtime] = per_runtime.get(target.runtime, 0) + 1
             adopted[_key(target)] = target
-        # Read or not: a target this host cannot use may still name a version
-        # it holds, and that one is not for this host to remove.
+        # A target this host cannot use may still name a version it holds.
         named = frozenset(
             (raw["runtime"], raw["version"])
             for raw in targets
@@ -325,14 +263,8 @@ class RuntimeDownloads:
         with self._lock:
             return frozenset(self._targets) | (self._named or frozenset())
 
-    # ── lifecycle ───────────────────────────────────────────────────────
-
     def start(self) -> None:
-        """Start working, on a thread of its own.
-
-        The thread first clears what a stopped predecessor left, so a runner
-        does not wait on Docker before its first beat.
-        """
+        """Start working, on a thread of its own."""
         self._thread = threading.Thread(target=self._run, daemon=True, name="runtime-downloads")
         self._thread.start()
 
@@ -342,8 +274,6 @@ class RuntimeDownloads:
         self._wake.set()
         if self._thread is not None:
             self._thread.join(timeout=5.0)
-
-    # ── the work ────────────────────────────────────────────────────────
 
     def _set(
         self, target: DownloadTarget, state: str, progress: int, error: str | None = None
@@ -370,14 +300,10 @@ class RuntimeDownloads:
             with contextlib.suppress(Exception):
                 self._on_change()
 
-    def _next(self, base_id: str, inventory: list[RuntimeImage] | None = None) -> _Job | None:
+    def _next(self, base_id: str, inventory: list[RuntimeImage]) -> DownloadTarget | None:
         """The first target this host does not yet hold, settling the rest."""
         installed = {
-            (image.runtime, image.version)
-            for image in (
-                discover(self._docker, self._namespace) if inventory is None else inventory
-            )
-            if image.base == short_id(base_id)
+            (image.runtime, image.version) for image in inventory if image.base == short_id(base_id)
         }
         menu = self._image_menu()
         with self._lock:
@@ -388,11 +314,10 @@ class RuntimeDownloads:
                 continue
             if self._attempted.get(_key(target)) == (target.nonce, base_id):
                 continue
-            return _Job(target, base_id)
+            return target
         return None
 
     def _poll_interval(self) -> float:
-        """Return the next audit bound without delaying unresolved work."""
         with self._lock:
             settled = (
                 bool(self._targets)
@@ -409,35 +334,23 @@ class RuntimeDownloads:
         with self._lock:
             idle = not self._targets and not self._cleanup_due
         if idle:
-            # Target changes and stop wake the thread early; otherwise it
-            # looks again after the usual interval.
             return _POLL_S
-
         base_id = image_id(self._docker, self._image)
-        job = None
-        inventory: list[RuntimeImage] | None = None
-        inventory_fresh = False
+        inventory = discover_or_none(self._docker, self._namespace)
+        target = None
         if base_id is None:
             with self._lock:
                 targets = list(self._targets.values())
-            for target in targets:
-                self._set(target, FAILED, 0, f"sandbox image {self._image} is not on this host")
+            for missing in targets:
+                self._set(missing, FAILED, 0, f"sandbox image {self._image} is not on this host")
         else:
-            # This one listing settles targets and decides cleanup. A failed
-            # listing still has the old conservative meanings in each path:
-            # downloads see nothing installed; cleanup removes nothing.
-            inventory = discover_or_none(self._docker, self._namespace)
-            inventory_fresh = True
-            job = self._next(base_id, inventory or [])
-        if job is not None:
-            self._attempted[_key(job.target)] = (job.target.nonce, job.base_id)
-            self._download(job)
-            # A download changed the inventory, so cleanup must read it again.
-            self._clean_up()
-            return 0.0
-
-        self._clean_up(inventory, inventory_fresh=inventory_fresh)
-        return self._poll_interval()
+            target = self._next(base_id, inventory or [])
+            if target is not None:
+                self._attempted[_key(target)] = (target.nonce, base_id)
+                self._download(target, base_id)
+                inventory = discover_or_none(self._docker, self._namespace)
+        self._clean_up(inventory)
+        return self._poll_interval() if target is None else 0.0
 
     def _run(self) -> None:
         try:
@@ -456,17 +369,16 @@ class RuntimeDownloads:
                 logger.exception(
                     "runtime download loop failed", extra={"event": "runtime_download_loop_error"}
                 )
-                self._clean_up()
+                self._clean_up(discover_or_none(self._docker, self._namespace))
             if delay > 0:
                 self._wake.wait(delay)
 
-    def _download(self, job: _Job) -> None:
-        target = job.target
+    def _download(self, target: DownloadTarget, base_id: str) -> None:
         log = {"runtime": target.runtime, "version": target.version}
         logger.info("runtime download started", extra={"event": "runtime_download_started", **log})
         self._set(target, DOWNLOADING, _PROGRESS_FETCH)
         try:
-            self._install(job)
+            self._install(target, base_id)
         except _StepError as exc:
             logger.warning(
                 "runtime download failed",
@@ -498,13 +410,9 @@ class RuntimeDownloads:
             raise _StepError(f"docker {args[0]} timed out after {int(timeout)}s") from exc
 
     def _bounds(self) -> ContainerBounds:
-        """What package code may use here: the size of this host's next sandbox.
+        """What package code may use here: a sandbox's bounds as set now.
 
-        Install scripts and the check are a package's and its dependencies'
-        code, so they get a sandbox's bounds, not the host's: the memory and
-        CPU an admin set for this host's sandboxes, as a turn would create one
-        now. Never more CPUs than Docker counts, though, since it refuses to
-        create a container that asks for more.
+        Never more CPUs than Docker counts, since it refuses to create such a container.
         """
         settings = {} if self._sandbox_settings is None else self._sandbox_settings()
         try:
@@ -512,8 +420,6 @@ class RuntimeDownloads:
             millicores = sandbox_resource_setting("sandbox_cpu_millicores", settings)
         except ValueError as exc:
             raise _StepError(str(exc)) from exc
-        # A daemon that cannot say leaves the size as set, and answers for
-        # itself when the container is created.
         counted = self._docker_run(["info", "--format", "{{.NCPU}}"])
         try:
             cpus = int(counted.stdout) if counted.returncode == 0 else 0
@@ -535,14 +441,10 @@ class RuntimeDownloads:
         created = self._docker_run(
             [
                 "create",
-                # The sandboxes' runtime where one is given: on a Kata host
-                # the root of the scripts, and of a fetch on the default
-                # bridge, is a guest kernel's, not the host's.
                 *(["--runtime", runtime] if runtime else []),
                 "--network",
                 network,
-                # Root, so the tree is owned by root, but a root with nothing
-                # beyond owning its files: the scripts are a package's code.
+                # Root, so the tree is owned by root, but with every capability dropped.
                 "--user",
                 "0:0",
                 "--cap-drop",
@@ -553,7 +455,7 @@ class RuntimeDownloads:
                 "1024",
                 "--memory",
                 bounds.memory,
-                # No swap beyond it: the memory limit is the whole allowance.
+                # No swap beyond the memory limit.
                 "--memory-swap",
                 bounds.memory,
                 "--cpus",
@@ -587,12 +489,11 @@ class RuntimeDownloads:
             self._docker_run(["rm", "-f", container])
             raise
 
-    def _install(self, job: _Job) -> None:
-        target = job.target
+    def _install(self, target: DownloadTarget, base_id: str) -> None:
         definition = downloadable_runtimes()[target.runtime]
         prefix = runtime_bin_dir(target.runtime, target.version).removesuffix("/bin")
         name = f"{target.runtime} {target.version}"
-        final = image_ref(self._namespace, target.runtime, target.version, job.base_id)
+        final = image_ref(self._namespace, target.runtime, target.version, base_id)
         candidate = final.replace(
             repository(self._namespace), f"{repository(self._namespace)}-candidate", 1
         )
@@ -602,8 +503,8 @@ class RuntimeDownloads:
         self._set(target, DOWNLOADING, _PROGRESS_SCRIPTS)
         scripts: str | None = None
         try:
-            # Inside the try: a container Docker refuses to create, as on a
-            # full disk, must not strand the fetched tree below.
+            # Inside the try: a container Docker refuses to create must not strand the
+            # fetched tree below.
             scripts = self._container(
                 fetched_image,
                 "none",
@@ -616,8 +517,7 @@ class RuntimeDownloads:
             ran = self._attach(scripts, SCRIPTS_TIMEOUT_S)
             if ran.returncode != 0:
                 raise _StepError(f"{name} did not install: {_tail(ran.stdout + ran.stderr)}")
-            # Either stream, as the probe reads it: pi before 0.84.0 prints its
-            # version to stderr, so stdout ends with npm's own last line.
+            # Either stream: pi before 0.84.0 prints its version to stderr.
             if not (
                 reports_version(ran.stdout, target.version)
                 or reports_version(ran.stderr, target.version)
@@ -629,8 +529,7 @@ class RuntimeDownloads:
         finally:
             if scripts is not None:
                 self._docker_run(["rm", "-f", scripts])
-            # Unreferenced once the tree is copied out; removing it frees the
-            # fetch's layer, which held every file a second time.
+            # Frees the fetch's layer, which held every file a second time.
             self._docker_run(["rmi", fetched_image])
 
         try:
@@ -650,9 +549,8 @@ class RuntimeDownloads:
             if tagged.returncode != 0:
                 raise _StepError(f"could not keep {name}: {_tail(tagged.stderr)}")
         finally:
-            # The tag goes either way; the final image keeps the layers alive.
             self._docker_run(["rmi", candidate])
-        self._forget_other_bases(target, job.base_id)
+        self._forget_other_bases(target, base_id)
 
     def _fetch(self, target: DownloadTarget, prefix: str, bounds: ContainerBounds) -> str:
         """Download ``target`` into ``prefix`` on the sandbox image; the image saved from it."""
@@ -663,12 +561,8 @@ class RuntimeDownloads:
         else:
             script = _FETCH
             args = (prefix, target.before, f"{definition.npm_package}@{target.version}")
-        # The sandboxes' runtime on Docker's default bridge: npm's own code
-        # still unpacks what the registry sent. A network a host names for the
-        # fetch may be the host's own, or one whose names only Docker's
-        # 127.0.0.11 resolves, neither of which a Kata guest has; there the
-        # fetch runs on Docker's default runtime, as it can with no package
-        # code in it.
+        # A network a host names for the fetch may be one a Kata guest cannot use, so there
+        # it runs on Docker's default runtime, as it can with no package code in it.
         fetch = self._container(
             self._image,
             self._network,
@@ -759,13 +653,9 @@ class RuntimeDownloads:
             labelled = self._docker_run(
                 [
                     "commit",
-                    # The container is install work, so a restarted runner
-                    # removes it; the version kept must not be. ``docker
-                    # commit`` keeps a container's labels, and every container
-                    # made from the image would inherit this one, among them
-                    # the one a chat copies the CLI from (``runtime_install``).
-                    # Docker cannot unset a label, but the leftover filter
-                    # names the namespace and does not match an empty value.
+                    # ``docker commit`` keeps the container's labels, and every container
+                    # made from the image would inherit this one. Docker cannot unset a
+                    # label, but the leftover filter does not match an empty value.
                     "--change",
                     f"LABEL {WORK_LABEL}=",
                     "--change",
@@ -784,11 +674,7 @@ class RuntimeDownloads:
             self._docker_run(["rm", "-f", clean])
 
     def _forget_other_bases(self, target: DownloadTarget, base_id: str) -> None:
-        """Drop this version's builds on older sandbox images.
-
-        No chat depends on them: a chat carries its own copy of the files, and
-        a host that holds this version on today's image offers it all the same.
-        """
+        """Drop this version's builds on older sandbox images: a chat has its own copy."""
         for image in discover(self._docker, self._namespace):
             if (image.runtime, image.version) == (
                 target.runtime,
@@ -796,16 +682,14 @@ class RuntimeDownloads:
             ) and image.base != short_id(base_id):
                 self._docker_run(["rmi", image.ref])
 
-    def _clean_up(
-        self,
-        inventory: list[RuntimeImage] | None = None,
-        *,
-        inventory_fresh: bool = False,
-    ) -> None:
-        """Remove what nothing needs; a failure is logged, never raised."""
+    def _clean_up(self, inventory: list[RuntimeImage] | None) -> None:
+        """Remove what nothing needs; a failure is logged, never raised.
+
+        ``inventory`` is ``None`` when Docker could not say what this host holds.
+        """
         try:
             self._remove_left_behind_sources()
-            self._remove_unneeded(inventory, inventory_fresh=inventory_fresh)
+            self._remove_unneeded(inventory)
         except Exception:
             with self._lock:
                 self._cleanup_due = True
@@ -817,10 +701,8 @@ class RuntimeDownloads:
     def _remove_left_behind_sources(self) -> None:
         """Remove the copy sources chats' processes died before removing.
 
-        Each keeps its version's image from being removed. Only old ones go:
-        a young one may belong to a copy still running. ``container prune``
-        removes every container that is not running, and a source is never
-        started; ``until`` keeps the ones made in the last hour.
+        Each pins its version's image. ``container prune`` removes only containers that are
+        not running, and ``until`` keeps the young ones, whose copy may still run.
         """
         self._docker_run(
             [
@@ -834,20 +716,12 @@ class RuntimeDownloads:
             ]
         )
 
-    def _remove_unneeded(
-        self,
-        inventory: list[RuntimeImage] | None = None,
-        *,
-        inventory_fresh: bool = False,
-    ) -> None:
-        """Remove the versions held here that nothing needs any more.
+    def _remove_unneeded(self, inventory: list[RuntimeImage] | None) -> None:
+        """Remove the versions held here that nothing has needed for the grace period.
 
-        A version is needed while the latest answer names it, or a chat
-        container or checkpoint image of this deployment runs it, and for
-        :data:`UNNEEDED_GRACE_S` after. That time starts afresh whenever an
-        answer names the version again. Builds on older sandbox images go by
-        the same rule: the version a chat ran at a release stays on the old
-        image, and would be offered for good once that chat is gone.
+        A version is needed while the latest answer names it, or a chat container or
+        checkpoint image of this deployment runs it. Builds on older sandbox images go by
+        the same rule.
         """
         with self._lock:
             self._cleanup_due = False
@@ -859,20 +733,16 @@ class RuntimeDownloads:
             # Time unneeded counts only while answers say what is needed.
             self._unneeded_since.clear()
             return
-        listed = inventory if inventory_fresh else discover_or_none(self._docker, self._namespace)
-        if listed is None:
-            # Docker could not say what this host holds, which is not holding
-            # nothing: look again, though there may be nothing to download.
+        if inventory is None:
             with self._lock:
                 self._cleanup_due = True
             return
-        held = [image for image in listed if (image.runtime, image.version) not in named]
+        held = [image for image in inventory if (image.runtime, image.version) not in named]
         if not held:
             self._unneeded_since.clear()
             return
         in_use = chat_versions(self._docker, self._namespace)
         if in_use is None:
-            # Docker could not say what chats run: any of these may be.
             with self._lock:
                 self._cleanup_due = True
             return
@@ -883,24 +753,18 @@ class RuntimeDownloads:
         for image in held:
             key = (image.runtime, image.version)
             if key not in unneeded:
-                # A chat still runs it. Nothing tells this worker when that
-                # chat is deleted, so the check stays owed: a host with
-                # nothing to download would otherwise never look again.
+                # Nothing tells this worker when that chat is deleted: look again.
                 waiting = True
                 continue
             if now - self._unneeded_since[key] < UNNEEDED_GRACE_S:
                 waiting = True
                 continue
-            # An answer may have named it since this pass read the list: an
-            # admin can select a version this host still offers, and the
-            # control plane takes it on that word. Even if a later answer
-            # dropped it again, the next pass gives it a fresh grace period.
+            # An answer may have named it since this pass began.
             with self._lock:
                 if self._named is None or key in self._named or key in self._named_meanwhile:
                     continue
-            # Never forced: Docker refuses an image a container still uses,
-            # such as the source a chat is copying this version from, and the
-            # next cleanup tries again.
+            # Never forced: Docker refuses an image a container still uses, such as the
+            # source a chat is copying from, and the next cleanup tries again.
             if self._docker_run(["rmi", image.ref]).returncode != 0:
                 waiting = True
                 continue

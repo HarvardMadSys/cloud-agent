@@ -1,11 +1,4 @@
-"""Giving the owner's message to a running turn ("send now"), on the host side.
-
-The drivers are driven with their real dialect adapters over a fake live
-process whose stdout is fed line by line, exactly as the sandbox manager's stream thread
-feeds a turn; the message arrives from another thread, as it does in the sandbox manager.
-The rule under test: the model gets the message before its next tool call, and
-a turn that answers without another tool call never gets it.
-"""
+"""Giving the owner's message to a running turn ("send now"), on the host side."""
 
 from __future__ import annotations
 
@@ -13,10 +6,12 @@ import json
 import queue
 import threading
 import time
+from concurrent.futures import Future
 from types import SimpleNamespace
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from tests.support.model_urls import connection_url
 
 from cloud_agent_host import drivers
 from cloud_agent_host.container.sandbox import ProcessBackend
@@ -99,12 +94,11 @@ class _StreamingProcess(_LiveProcess):
             yield self._stdout.get()
 
 
-def _context(process: _LiveProcess, tmp_path) -> LaunchContext:
+def _context(process: _LiveProcess, tmp_path, runtime_id: str) -> LaunchContext:
     return LaunchContext(
         workdir="/w",
-        model_base_url="http://gw",
+        model_base_url=connection_url(runtime_id),
         credential="agr",
-        provides_isolation=True,
         mcp_config=EMPTY_RUNTIME_MCP_CONFIG,
         state_dir=str(tmp_path),
         spawn_live=lambda _argv, _env: process,
@@ -149,7 +143,9 @@ _RESULT = {"type": "result", "subtype": "success", "result": "done"}
 
 def _claude_turn(tmp_path, process: _LiveProcess | None = None):
     process = process or _LiveProcess()
-    session = driver_for(ClaudeCodeRuntime()).launch_live(_context(process, tmp_path))
+    session = driver_for(ClaudeCodeRuntime()).launch_live(
+        _context(process, tmp_path, "claude-code")
+    )
     turn = session.start_turn(TurnInput(prompt="fix it", model="m"))
     events = turn.iter_events()
     next(events)  # turn started
@@ -336,7 +332,7 @@ def _codex_turn(tmp_path):
         {"id": "initialize-1", "result": {"userAgent": "codex"}},
         {"id": "thread-2", "result": {"thread": {"id": "thread-a"}}},
     )
-    session = driver_for(CodexRuntime()).launch_live(_context(process, tmp_path))
+    session = driver_for(CodexRuntime()).launch_live(_context(process, tmp_path, "codex"))
     session.ensure_started(model="gpt", reasoning_effort=None)
     process.feed = _lines({"id": "turn-3", "result": {"turn": {"id": "turn-a"}}})
     turn = session.start_turn(TurnInput(prompt="run it", model="gpt"))
@@ -405,14 +401,14 @@ def test_codex_replays_an_uncertain_native_failure_to_concurrent_duplicates(tmp_
         assert release.wait(5)
         raise drivers.DriverError("native response lost")
 
-    original_wait = drivers._InputReceipt.wait
+    original_wait = Future.result
 
-    def mark_waiting(receipt):
+    def mark_waiting(receipt, timeout=None):
         waiter_started.set()
-        return original_wait(receipt)
+        return original_wait(receipt, timeout)
 
     monkeypatch.setattr(turn._session, "inject_input", lose_native_response)
-    monkeypatch.setattr(drivers._InputReceipt, "wait", mark_waiting)
+    monkeypatch.setattr(Future, "result", mark_waiting)
     errors: list[BaseException] = []
 
     def inject() -> None:
@@ -507,7 +503,7 @@ def test_a_driver_without_the_seam_declines(tmp_path):
             "data": {"sessionId": "pi-a", "sessionFile": "/agent-state/pi-a.jsonl"},
         }
     )
-    session = driver_for(PiRuntime()).launch_live(_context(process, tmp_path))
+    session = driver_for(PiRuntime()).launch_live(_context(process, tmp_path, "pi"))
     session.ensure_started(model="m", reasoning_effort=None)
     turn = session.start_turn(TurnInput(prompt="hello", model="m"))
     sent = len(process.sent)
@@ -516,9 +512,9 @@ def test_a_driver_without_the_seam_declines(tmp_path):
     assert len(process.sent) == sent
 
 
-def test_only_the_drivers_that_wire_it_declare_mid_turn_steering():
+def test_only_the_drivers_that_wire_it_take_a_message_mid_turn():
     declared = {
-        runtime.name: driver_for(runtime).capabilities().steering
+        runtime.name: driver_for(runtime).mid_turn
         for runtime in (
             ClaudeCodeRuntime(),
             CodexRuntime(),
@@ -529,11 +525,11 @@ def test_only_the_drivers_that_wire_it_declare_mid_turn_steering():
     }
 
     assert declared == {
-        "claude-code": "mid_turn",
-        "codex": "mid_turn",
-        "pi": "none",
-        "opencode": "none",
-        "kilo": "none",
+        "claude-code": True,
+        "codex": True,
+        "pi": False,
+        "opencode": False,
+        "kilo": False,
     }
 
 

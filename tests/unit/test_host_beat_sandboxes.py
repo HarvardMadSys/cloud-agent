@@ -1,9 +1,4 @@
-"""The host beat's view of this host's retained sandboxes, and its residency cleanup.
-
-Both run on the host-heartbeat thread, so a sandbox manager that is slow or
-gone costs a beat its observation or its cleanup, never the beat itself. Both
-use the thread's one client, which lasts as long as the host service does.
-"""
+"""The host beat's view of this host's retained sandboxes, and its residency cleanup."""
 
 from __future__ import annotations
 
@@ -135,13 +130,7 @@ def test_retained_heartbeat_passes_group_resources_and_terminal_count(
 def test_a_sandbox_manager_that_never_answers_costs_the_host_beat_only_its_observation(
     monkeypatch, beat_client
 ):
-    """The observation runs on the host-heartbeat thread, ahead of the beat itself.
-
-    It used the sandbox manager client's 180-second ceiling, so a sandbox
-    manager that accepted the request and never answered held the beat for
-    three minutes -- twice the silence after which the control plane counts
-    the host offline and refuses its claims.
-    """
+    """The observation runs on the host-heartbeat thread, ahead of the beat itself."""
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     # Connections complete in the backlog and are never read or answered.
@@ -167,12 +156,7 @@ def test_a_sandbox_manager_that_never_answers_costs_the_host_beat_only_its_obser
 def test_residency_cleanup_waits_on_a_silent_sandbox_manager_no_longer_than_the_beat(
     monkeypatch, beat_client
 ):
-    """The cleanup a beat's answer asks for runs on the same heartbeat thread.
-
-    It still used the 180-second sandbox manager client, so a sandbox manager
-    that never answered held the next beat for three minutes and the host went
-    offline.
-    """
+    """The cleanup a beat's answer asks for runs on the same heartbeat thread."""
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     listener.listen(8)
@@ -195,13 +179,7 @@ def test_residency_cleanup_waits_on_a_silent_sandbox_manager_no_longer_than_the_
 def test_residency_cleanup_leaves_the_rest_to_a_later_beat_once_its_time_is_spent(
     monkeypatch, beat_client
 ):
-    """A slow sandbox manager gets one call per beat, not one ceiling per lost member.
-
-    Each verdict is named again by every beat while the sandbox manager still
-    reports the member live, so nothing is lost by stopping; waiting out one
-    ceiling per member would hold the next beat past the host's offline
-    threshold.
-    """
+    """A slow sandbox manager gets one call per beat, not one ceiling per lost member."""
     clock = SimpleNamespace(now=0.0)
     monkeypatch.setattr(time, "monotonic", lambda: clock.now)
     members = [{"thread_id": f"athr_{index}"} for index in range(3)]
@@ -412,7 +390,7 @@ def test_the_host_service_closes_its_beat_client_as_it_stops(service, monkeypatc
         def start(self) -> None:
             super().start()
             for _ in range(2):
-                assert self.kwargs["retained_sandbox_beats"]() == []
+                assert self.kwargs["report"]()["retained_sandboxes"] == []
             self.kwargs["on_residencies_lost"]([{"thread_id": "athr_1", "generation": 1}])
 
     monkeypatch.setattr(host_service, "sandbox_manager_from_env", sandbox_manager)

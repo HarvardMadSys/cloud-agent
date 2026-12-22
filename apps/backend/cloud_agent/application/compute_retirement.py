@@ -1,11 +1,4 @@
-"""Retire a server: wait out its dependencies, prove its Hosts empty, commit the release.
-
-Split from :mod:`cloud_agent.application.compute_reconcile`. This is the local
-half of a retirement: the retention checks, the removal of containers moved
-groups left behind, the inventory proof and the durable release commit. Once
-that commit stands, :class:`~cloud_agent.application.compute_release.ComputeRelease`
-releases the provider resource.
-"""
+"""Retire a server: wait out its dependencies, prove its Hosts empty, commit the release."""
 
 from __future__ import annotations
 
@@ -25,7 +18,6 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_
 if TYPE_CHECKING:
     from cloud_agent.application.compute_reconcile import ComputeReconciler
 
-# The reconciler's own logger: these events kept their name when the step moved.
 logger = get_logger("cloud_agent.application.compute_reconcile")
 
 
@@ -81,17 +73,14 @@ class ComputeRetirement:
                 if code not in {"inventory_unverified", "host_observation_stale"}
             ]
             if meaningful:
-                await self.reconciler._finish(
+                await self.reconciler._wait(
                     operation,
-                    "waiting",
                     "waiting_for_retention",
                     "Resource release is waiting for its dependencies to be cleared.",
                     result={"blocked_reasons": meaningful, "external_pending": False},
-                    retry=30,
                 )
                 return
-            # An empty node list cannot pass the inventory scan: that scan
-            # refuses to call zero nodes "empty". There is no machine to scan.
+            # The inventory scan refuses to call zero nodes empty: with no machine, skip it.
             if not provider_resource_absent(allocation):
                 await self.verify_empty_inventory(operation, allocation)
             committed = await self.repository.commit_release(
@@ -102,13 +91,11 @@ class ComputeRetirement:
                     {"code": code, "message": code.replace("_", " ")}
                     for code in committed["blocked_reasons"]
                 ]
-                await self.reconciler._finish(
+                await self.reconciler._wait(
                     operation,
-                    "waiting",
                     "waiting_for_retention",
                     "Resource dependencies changed during the release checks.",
                     result={"blocked_reasons": reasons, "external_pending": False},
-                    retry=30,
                 )
                 return
             allocation = await self.reconciler._allocation(allocation["id"])
@@ -122,19 +109,11 @@ class ComputeRetirement:
     ) -> list[dict[str, Any]]:
         """Remove the containers this Host's groups left behind; return what it still holds.
 
-        A group handed over by its checkpoint, or restored elsewhere since,
-        leaves its stopped container here, and release refuses a Host that
-        holds one. Only those the control plane proves superseded go
-        (``SUPERSEDED_CONTAINER_SQL``), whether or not the group's chats ever
-        run again, and only once that proof is recorded under the group's row
-        lock (``authorize_superseded_removals``): a group that became ``lost``
-        first keeps its container. Each goes by its exact id through the
-        Sandbox Manager's discard, which requires it stopped and idle under
-        the reported generation, and records the request before Docker
-        removes it. A retry sends what was authorized under the same request
-        id, and one that finds the container gone completes. So does a removal
-        the Host carried out but whose answer was lost: the container no
-        longer shows, and its receipt is fetched again before release goes on.
+        A group handed over or restored elsewhere leaves its stopped container here, and
+        release refuses a Host that holds one. Only those the control plane proves
+        superseded go, each by its exact id and only once that proof is recorded under the
+        group's row lock: a group that became ``lost`` first keeps its container. The
+        request id is kept, so a retry after a lost answer fetches the same receipt.
         """
         held = await sandbox_manager.list_sandboxes()
         stopped = [
@@ -198,11 +177,7 @@ class ComputeRetirement:
         return await sandbox_manager.list_sandboxes()
 
     async def count_superseded(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
-        """Report how many left-behind containers this machine's Hosts confirmed removed.
-
-        Read from the durable record, so a pass that stopped after some
-        removals were confirmed loses none of them.
-        """
+        """Report how many left-behind containers this machine's Hosts confirmed removed."""
         hosts = [str(host["host"]) for host in allocation.get("hosts", [])]
         removed = await self.repository.superseded_removals(hosts=hosts)
         if removed and operation.get("result", {}).get("superseded_removed") != removed:
@@ -235,10 +210,8 @@ class ComputeRetirement:
                     "retained_groups_present",
                     "The sandbox manager still reports retained sandbox state",
                 )
-        # This control plane reaches a registering node only through the key
-        # its registration supplied, and binds a Host only after pinning it.
-        # A node that never registered, with no key and no Host, never ran
-        # anything of ours, and without a trusted key it cannot be scanned.
+        # A node that never registered, with no key and no Host, never ran anything of
+        # ours, and without a trusted key it cannot be scanned.
         never_registered = False
         if registers_host_keys(allocation):
             registration = await self.repository.node_registration(allocation_id=allocation["id"])

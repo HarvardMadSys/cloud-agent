@@ -1,16 +1,4 @@
-"""Saving takes exactly the verified host-key lines OpenSSH reads.
-
-Saving read each known_hosts line with cryptography, which decodes base64
-leniently, splits fields at any whitespace and loads key types OpenSSH 10 no
-longer reads, and it let any marker through. So a pasted key with a stray
-character, a non-breaking space copied from a web page, an unknown marker, a
-DSA key or an RSA key under 1024 bits was saved, yet OpenSSH, which setup and
-every server connection run, skipped the line: it verified no machine. Each
-verdict below is OpenSSH 10.0p2's, the client in the control-plane image, as
-``ssh-keygen -l -F`` reported it for the line's host and a line of the same kind.
-A few lines OpenSSH reads are still refused, because cryptography, which loads
-the keys, refuses them: the refusal says so, rather than blaming the line.
-"""
+"""Saving takes exactly the verified host-key lines OpenSSH reads."""
 
 from __future__ import annotations
 
@@ -52,7 +40,6 @@ def _mpint(value: int) -> bytes:
 
 
 def _key(key_type: str, *fields: bytes) -> str:
-    """An OpenSSH public key built field by field, as its blob holds them."""
     blob = _string(key_type.encode()) + b"".join(fields)
     return f"{key_type} {base64.b64encode(blob).decode()}"
 
@@ -62,7 +49,6 @@ def _rsa(bits: int) -> str:
 
 
 def _padding_bit_set(text: str) -> str:
-    """Base64 text with a bit set among the unused ones before its ``=``."""
     last = text.index("=") - 1
     return text[:last] + BASE64[BASE64.index(text[last]) ^ 1] + text[last + 1 :]
 
@@ -111,7 +97,6 @@ CA = ed25519.Ed25519PrivateKey.generate()
 
 
 def _certificate(public_key) -> str:
-    """A host certificate for HOST, signed by CA as ``ssh-keygen -s`` signs one."""
     return (
         SSHCertificateBuilder()
         .public_key(public_key)
@@ -135,7 +120,6 @@ def _signature_broken(certificate: str) -> str:
 
 
 def _hand_signed(key_type: str, key: bytes, ca: bytes, sign) -> str:
-    """A host certificate for HOST built field by field: key's fields, signed by sign as ca."""
     body = (
         _string(key_type.encode())
         + _string(bytes(32))  # nonce
@@ -154,7 +138,6 @@ SECURITY_CA = ed25519.Ed25519PrivateKey.generate()
 
 
 def _security_key_signature(body: bytes) -> bytes:
-    """How a security key signs: its application's and the body's SHA-256, flags and a counter."""
     flags_counter = b"\x01" + struct.pack(">I", 7)
     signed = hashlib.sha256(b"ssh:").digest() + flags_counter + hashlib.sha256(body).digest()
     signature = _string(SECURITY_CA.sign(signed)) + flags_counter

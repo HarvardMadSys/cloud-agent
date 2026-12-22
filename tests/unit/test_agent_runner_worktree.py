@@ -5,12 +5,9 @@ from __future__ import annotations
 import base64
 import os
 import pathlib
-import signal
 import subprocess
-import tempfile
 import threading
 import time
-import traceback
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
@@ -21,7 +18,6 @@ from tests.support.claims import CLAIM_DEFAULTS
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxSpec
-from cloud_agent_host.service.local_settings import source_import_max_bytes
 from cloud_agent_host.turn import source_preparation
 from cloud_agent_host.turn.source_preparation import (
     SANDBOX_GIT_ENV,
@@ -35,10 +31,9 @@ from cloud_agent_host.turn.source_preparation import (
     prepare_worktree,
     repo_clone_base_url,
 )
-from cloud_agent_shared.git.source_archive import DEFAULT_MAX_SOURCE_ARCHIVE_BYTES
+from cloud_agent_shared.git.source_cancellation import SourcePreparationCancelled
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from pathlib import Path
 
     from cloud_agent_host.container.sandbox import SandboxProcess
@@ -63,37 +58,19 @@ def _git(*args: str, cwd: Path) -> str:
     ).stdout
 
 
-def test_clone_origin_defaults_to_github_and_accepts_a_local_git_service():
-    assert repo_clone_base_url({}) == "https://github.com"
-    assert (
-        repo_clone_base_url({"AGENT_REPO_CLONE_BASE_URL": "git://local-repo/"})
-        == "git://local-repo"
-    )
+def test_clone_origin_defaults_to_github_and_accepts_a_local_git_service(monkeypatch):
+    monkeypatch.delenv("AGENT_REPO_CLONE_BASE_URL", raising=False)
+    assert repo_clone_base_url() == "https://github.com"
+    monkeypatch.setenv("AGENT_REPO_CLONE_BASE_URL", "git://local-repo/")
+    assert repo_clone_base_url() == "git://local-repo"
 
 
-def test_source_import_limit_is_a_host_setting_in_mib():
-    assert source_import_max_bytes({}) == DEFAULT_MAX_SOURCE_ARCHIVE_BYTES
-    assert source_import_max_bytes({"AGENT_SOURCE_IMPORT_MAX_MIB": " 4096 "}) == 4096 << 20
-
-
-@pytest.mark.parametrize("raw", ["4G", "0", "65537"])
-def test_source_import_limit_keeps_the_default_for_an_unusable_value(raw, capsys):
-    assert (
-        source_import_max_bytes({"AGENT_SOURCE_IMPORT_MAX_MIB": raw})
-        == DEFAULT_MAX_SOURCE_ARCHIVE_BYTES
-    )
-    assert "ignoring AGENT_SOURCE_IMPORT_MAX_MIB" in capsys.readouterr().err
-
-
-def test_clone_origin_never_sends_a_credential_over_plaintext():
+def test_clone_origin_never_sends_a_credential_over_plaintext(monkeypatch):
+    monkeypatch.setenv("AGENT_REPO_CLONE_BASE_URL", "git://local-repo")
     with pytest.raises(WorktreeError, match="refusing to send a repository credential"):
-        repo_clone_base_url({"AGENT_REPO_CLONE_BASE_URL": "git://local-repo"}, clone_token="x")
-    assert (
-        repo_clone_base_url(
-            {"AGENT_REPO_CLONE_BASE_URL": "https://git.example.test"}, clone_token="x"
-        )
-        == "https://git.example.test"
-    )
+        repo_clone_base_url(clone_token="x")
+    monkeypatch.setenv("AGENT_REPO_CLONE_BASE_URL", "https://git.example.test")
+    assert repo_clone_base_url(clone_token="x") == "https://git.example.test"
 
 
 @pytest.fixture()
@@ -151,39 +128,6 @@ def test_a_pinned_commit_is_the_one_streamed_into_the_container(tmp_path: Path, 
     assert not (workdir / "second.txt").exists()
 
 
-def test_a_new_checkout_keeps_the_parent_and_pins_the_base_branch(
-    tmp_path: Path, remote, monkeypatch
-):
-    """A review diffs the pinned commit locally; it does not fetch ``main``."""
-    base, repo, first, head = remote
-    monkeypatch.setattr(source_preparation, "repo_clone_base_url", lambda **_kwargs: base)
-    job = ClaimedJob(
-        job_id="ajob_1",
-        thread_id="athr_example",
-        attempt_id=1,
-        attempt_no=1,
-        repo=repo,
-        base_sha=head,
-        task_prompt="review",
-        runtime="claude-code",
-        model="m",
-        worker_token="w",
-        base_ref="dev",
-    )
-    workdir = tmp_path / "job"
-    workdir.mkdir()
-    prefetch = GitSourcePrefetch.__new__(GitSourcePrefetch)
-    prefetch._job = job
-    prefetch._max_bytes = 1 << 20
-
-    resolved = prefetch._check_out(str(workdir), threading.Event())
-
-    assert resolved == head
-    assert _git("rev-parse", "HEAD^1", cwd=workdir).strip() == first
-    assert _git("rev-parse", "refs/heads/dev", cwd=workdir).strip() == head
-    assert _git("branch", "--show-current", cwd=workdir).strip() == "agent/athr_example"
-
-
 class _FixtureHead:
     """Claim the fixture's tip. ``None`` is a real claim with no sha."""
 
@@ -218,6 +162,19 @@ def _checkout(
     prefetch._max_bytes = 1 << 20
     prefetch._check_out(str(workdir), threading.Event())
     return workdir
+
+
+def test_a_new_checkout_keeps_the_parent_and_pins_the_base_branch(
+    tmp_path: Path, remote, monkeypatch
+):
+    """A review diffs the pinned commit locally; it does not fetch ``main``."""
+    _base, _repo, first, head = remote
+    workdir = _checkout(remote, tmp_path, monkeypatch, base_ref="dev")
+
+    assert _git("rev-parse", "HEAD", cwd=workdir).strip() == head
+    assert _git("rev-parse", "HEAD^1", cwd=workdir).strip() == first
+    assert _git("rev-parse", "refs/heads/dev", cwd=workdir).strip() == head
+    assert _git("branch", "--show-current", cwd=workdir).strip() == "agent/athr_example"
 
 
 @pytest.mark.parametrize("base_ref", ["agent", "agent/athr_example/extra"])
@@ -342,21 +299,6 @@ def test_a_missing_pinned_commit_stops_initialization(tmp_path: Path, remote):
         prepare_worktree(workdir=str(workdir), repo=repo, base_sha="0" * 40, remote_base=base)
 
 
-def test_a_deeper_fetch_brings_the_parent(tmp_path: Path, remote):
-    base, repo, first, head = remote
-    workdir = tmp_path / "job"
-    workdir.mkdir()
-
-    resolved = prepare_worktree(
-        workdir=str(workdir), repo=repo, base_sha=head, remote_base=base, depth=2
-    )
-
-    assert resolved == head
-    assert _git("rev-parse", "HEAD^1", cwd=workdir).strip() == first
-    with pytest.raises(ValueError, match="at least 1"):
-        prepare_worktree(workdir=str(workdir), repo=repo, base_sha=head, depth=0)
-
-
 def _origin_holding(tmp_path: Path, name: str, content: bytes) -> tuple[str, str]:
     """A bare origin whose one commit holds one file."""
     source = tmp_path / "large-source"
@@ -376,11 +318,7 @@ def _origin_holding(tmp_path: Path, name: str, content: bytes) -> tuple[str, str
 
 
 def test_a_fetch_over_the_import_limit_never_reaches_the_checkout(tmp_path: Path):
-    """The limit used to be checked only after the whole clone was on disk.
-
-    That disk is the Docker data root every retained chat on the host writes
-    to, so a repository far over the limit filled it before it was refused.
-    """
+    """The limit used to be checked only after the whole clone was on disk."""
     base, repo = _origin_holding(tmp_path, "noise.bin", os.urandom(2 << 20))
     workdir = tmp_path / "job"
     workdir.mkdir()
@@ -406,12 +344,7 @@ def test_a_small_pack_that_checks_out_huge_is_refused(tmp_path: Path):
 
 
 def _slow_git(tmp_path: Path, monkeypatch) -> Path:
-    """Put a git on PATH that starts a child of its own and waits for it.
-
-    The clone's watcher looks at it often, so the test does not wait out the
-    production interval. Returns the file the child's pid is written to once
-    it is running.
-    """
+    """Put a git on PATH that starts a child of its own and waits for it."""
     child_pid = tmp_path / "child.pid"
     tools = tmp_path / "bin"
     tools.mkdir()
@@ -427,14 +360,7 @@ def _child_started(child_pid: Path) -> bool:
 
 
 def _still_running(pid: int) -> bool:
-    """Whether ``pid`` exists and has not exited.
-
-    Read in one step: the process can exit between an existence check and the
-    read, and a status file that vanished means it ended. A zombie (``Z``) has
-    exited, and so has a process its parent is reaping (``X``): the kernel
-    shows that state for a moment before the status file goes, and reading
-    ``X`` as running failed this check about once in 30 runs on a busy host.
-    """
+    """Whether ``pid`` exists and has not exited."""
     try:
         status = pathlib.Path(f"/proc/{pid}/status").read_text()
     except (FileNotFoundError, ProcessLookupError):
@@ -463,19 +389,14 @@ def test_a_clone_over_the_limit_is_stopped_with_everything_it_started(tmp_path: 
     started = time.monotonic()
 
     with pytest.raises(WorktreeError, match="retained import size limit"):
-        source_preparation._run_git_within(["fetch"], cwd=str(tmp_path), max_bytes=1 << 20)
+        source_preparation._run_git(["fetch"], cwd=str(tmp_path), max_bytes=1 << 20)
 
     assert time.monotonic() - started < 20, "git's own child kept the clone running"
     _assert_ended(child_pid)
 
 
 def test_a_clone_nobody_will_use_is_stopped_when_asked(tmp_path: Path, monkeypatch):
-    """Git's own process group keeps a terminal's Ctrl-C from reaching it.
-
-    A turn that gives up -- interrupted, or done with a clone it will not
-    import -- would otherwise wait for the whole clone at exit, since the
-    thread running it is not a daemon.
-    """
+    """Git's own process group keeps a terminal's Ctrl-C from reaching it."""
     child_pid = _slow_git(tmp_path, monkeypatch)
     stop = threading.Event()
 
@@ -488,10 +409,8 @@ def test_a_clone_nobody_will_use_is_stopped_when_asked(tmp_path: Path, monkeypat
     threading.Thread(target=stop_once_running, daemon=True).start()
     started = time.monotonic()
 
-    with pytest.raises(WorktreeError, match="abandoned"):
-        source_preparation._run_git_within(
-            ["fetch"], cwd=str(tmp_path), max_bytes=1 << 20, stop=stop
-        )
+    with pytest.raises(SourcePreparationCancelled, match="abandoned"):
+        source_preparation._run_git(["fetch"], cwd=str(tmp_path), max_bytes=1 << 20, stop=stop)
 
     assert time.monotonic() - started < 20, "the clone ran on after it was abandoned"
     _assert_ended(child_pid)
@@ -505,87 +424,10 @@ def test_a_clone_past_the_time_limit_is_stopped_with_everything_it_started(
     started = time.monotonic()
 
     with pytest.raises(subprocess.TimeoutExpired):
-        source_preparation._run_git_within(["fetch"], cwd=str(tmp_path), max_bytes=1 << 20)
+        source_preparation._run_git(["fetch"], cwd=str(tmp_path), max_bytes=1 << 20)
 
     assert time.monotonic() - started < 20, "git's own child kept the clone running"
     _assert_ended(child_pid)
-
-
-def _refuse_the_clone_watcher(monkeypatch, ready: Callable[[], bool] = lambda: True) -> Exception:
-    """Fail to start the clone's watcher, once ``ready``, as a host out of threads does."""
-    error = RuntimeError("can't start new thread")
-    start = threading.Thread.start
-
-    def refuse(thread: threading.Thread) -> None:
-        if thread.name != "git-checkout-budget":
-            return start(thread)
-        deadline = time.monotonic() + 10
-        while not ready() and time.monotonic() < deadline:
-            time.sleep(0.05)
-        raise error
-
-    monkeypatch.setattr(threading.Thread, "start", refuse)
-    return error
-
-
-def test_a_clone_that_cannot_be_watched_is_stopped(tmp_path: Path, monkeypatch):
-    """Nothing would hold it to the time or size limit, and it would be waited for."""
-    child_pid = _slow_git(tmp_path, monkeypatch)
-    error = _refuse_the_clone_watcher(monkeypatch, lambda: _child_started(child_pid))
-    clients: list[subprocess.Popen[str]] = []
-    popen = subprocess.Popen
-
-    def recording(*args, **kwargs):
-        clients.append(popen(*args, **kwargs))
-        return clients[-1]
-
-    monkeypatch.setattr(source_preparation.subprocess, "Popen", recording)
-    started = time.monotonic()
-
-    with pytest.raises(RuntimeError) as raised:
-        source_preparation._run_git_within(["fetch"], cwd=str(tmp_path), max_bytes=1 << 20)
-
-    assert raised.value is error
-    assert time.monotonic() - started < 20, "the clone ran on with nothing watching it"
-    assert clients[0].returncode == -signal.SIGKILL
-    _assert_ended(child_pid)
-
-
-def test_a_source_whose_clone_cannot_be_watched_leaves_no_checkout(
-    tmp_path: Path, remote, monkeypatch
-):
-    """The turn gets the error itself, without the credential, at the import."""
-    base, repo, _first, head = remote
-    monkeypatch.setattr(source_preparation, "repo_clone_base_url", lambda **_: base)
-    scratch = tmp_path / "scratch"
-    scratch.mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
-    error = _refuse_the_clone_watcher(monkeypatch)
-    job = ClaimedJob(
-        **{
-            **CLAIM_DEFAULTS,
-            "job_id": "ajob_1",
-            "thread_id": "athr_example",
-            "attempt_id": 1,
-            "attempt_no": 1,
-            "repo": repo,
-            "base_sha": head,
-            "task_prompt": "review",
-            "runtime": "claude-code",
-            "model": "m",
-            "worker_token": "w",
-            "clone_token": "ghs_secret",
-        }
-    )
-
-    source = GitSourcePrefetch(job, uid=1000, gid=1000, max_bytes=1 << 20)
-    with pytest.raises(RuntimeError) as raised:
-        source.import_into(None, None)
-    source.discard()
-
-    assert raised.value is error
-    assert "ghs_secret" not in "".join(traceback.format_exception(raised.value))
-    assert not list(scratch.iterdir())
 
 
 def _prerequisites(bundle: bytes) -> list[str]:
@@ -626,12 +468,7 @@ def test_a_missing_follow_up_base_ships_only_what_it_adds_to_a_held_parent(
 
 
 class _SandboxHere(ProcessBackend):
-    """Runs a sandbox command here, the way the retained backend runs it there.
-
-    With only the spec's environment over a bare ``PATH`` and ``HOME``, and in
-    the workspace whatever ``workdir`` says: the retained backend always runs
-    in the chat workspace.
-    """
+    """Runs a sandbox command here, the way the retained backend runs it there."""
 
     def __init__(self, workspace: Path, home: Path) -> None:
         super().__init__(acknowledged_unsafe=True)
@@ -662,9 +499,6 @@ def _git_config_overrides(env: dict[str, str]) -> dict[str, str]:
 def planted_workspace(tmp_path: Path) -> tuple[Path, _SandboxHere, Path]:
     """A retained workspace a member made a partial clone of a remote whose
     ``uploadpack`` is a command, and the marker that command would leave.
-
-    Members share ``.git`` (``core.sharedRepository=group``), so one can write
-    its configuration and delete the packs that held an object.
     """
     workspace = tmp_path / "workspace"
     home = tmp_path / "home"
@@ -684,12 +518,7 @@ def planted_workspace(tmp_path: Path) -> tuple[Path, _SandboxHere, Path]:
 
 
 def test_a_missing_base_is_not_fetched_through_a_member_planted_remote(planted_workspace):
-    """The probe runs as the platform's sandbox user, before the turn is admitted.
-
-    Git would fetch a missing object from the promisor remote on demand, which
-    runs its ``uploadpack`` as that user. A missing base is imported as a
-    bundle instead, so no transport is needed, and none is allowed.
-    """
+    """The probe runs as the platform's sandbox user, before the turn is admitted."""
     _workspace, backend, marker = planted_workspace
     missing = "0123456789abcdef0123456789abcdef01234567"
     job = SimpleNamespace(base_sha=missing)

@@ -172,6 +172,9 @@ export function MemoryScopePanel({
   const clearTitle = repo
     ? t('settings.projectMemory.confirmTitle', { repo })
     : t('settings.memory.confirmTitle');
+  // Clear deletes archived and waiting memories too. Its question, once open, can always be closed.
+  const nothingToClear =
+    !confirmClear && !scope.memories.length && !scope.archived.length && !scope.pending?.length;
   const closeClear = () => {
     setConfirmClear(false);
     setRefocus('clear');
@@ -188,10 +191,11 @@ export function MemoryScopePanel({
             type="button"
             aria-expanded={confirmClear}
             onClick={() => {
-              if (!pending) setConfirmClear((current) => !current);
+              if (!pending && !nothingToClear) setConfirmClear((current) => !current);
             }}
-            aria-disabled={pending}
-            className={`ui-button ui-button-ghost ${ROW_BUTTON} aria-expanded:bg-surface-hover aria-expanded:text-foreground ${BUSY}`}
+            // Marked, not disabled: focus comes back here once the scope is cleared.
+            aria-disabled={pending || nothingToClear}
+            className={`ui-button ui-button-ghost ui-ghost-end ${ROW_BUTTON} aria-expanded:bg-surface-hover aria-expanded:text-foreground ${BUSY}`}
           >
             {t('settings.memory.clear')}
           </button>

@@ -156,7 +156,7 @@ function ReportedRates({ stats }: { stats: AgentThreadStatsApi | null }) {
           className="text-[12px] tabular-nums text-foreground"
           title={t('dashboard.tokens.cacheHitTip')}
         >
-          {t('dashboard.tokens.cacheHit', { pct: `${Math.round(hit * 100)}%` })}
+          {t('dashboard.tokens.cacheHit', { pct: shareText(hit, 1) })}
         </span>
       ) : null}
       {typeof rate === 'number' ? (

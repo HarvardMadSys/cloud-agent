@@ -16,6 +16,7 @@ import {
   DATA_TD,
   DATA_TH,
   NUMERIC,
+  RemoveIcon,
   SECTION_HEADING,
   Status,
   TABLE_SCROLL,
@@ -141,7 +142,7 @@ export function SamplesPanel({
         </h3>
         <Select
           aria-label="Operation"
-          className="ui-input min-h-11 w-52 shrink-0 py-1.5"
+          className="ui-input w-52 shrink-0"
           value={operationValue}
           onValueChange={(value) => {
             if (value === SEVERAL) return;
@@ -172,11 +173,11 @@ export function SamplesPanel({
               <span className="truncate">{chip.label}</span>
               <button
                 type="button"
-                className="rounded-full px-1 text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
+                className="rounded-full p-0.5 text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
                 aria-label={`Remove filter: ${chip.label}`}
                 onClick={() => update({ ...chip.clear, measurement: null })}
               >
-                ×
+                <RemoveIcon />
               </button>
             </span>
           ))}

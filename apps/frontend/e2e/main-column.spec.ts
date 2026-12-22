@@ -204,6 +204,7 @@ for (const width of [1084, 1024]) {
       await page.getByRole('button', { name: /^Changes/ }).click();
       const pane = page.locator('#job-workspace-pane');
       await expect(pane).toBeVisible();
+      await settled(page.locator('body'));
       const narrow = await box(column);
       const beside = await box(pane);
       expect(narrow.width).toBeLessThan(wide.width - 300);
@@ -219,6 +220,29 @@ for (const width of [1084, 1024]) {
     });
   });
 }
+
+test('on a phone the composer stays at the bottom while Context loads', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await routeContext(page);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route('**/api/v1/agent/jobs/source/thread/context', async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.goto('/source');
+  await page.getByRole('button', { name: 'context', exact: true }).click();
+  await expect(page.getByText('Loading context…')).toBeVisible();
+  const dock = page.locator('[data-composer-dock]');
+  const loading = await box(dock);
+  expect(loading.y + loading.height).toBeCloseTo(844, 0);
+  answer();
+  await expect(page.getByText('Loading context…')).toBeHidden();
+  const loaded = await box(dock);
+  expect(loaded.y).toBeCloseTo(loading.y, 0);
+});
 
 test.describe('the to-dos and subagents pane', () => {
   test('beside the conversation it opens when asked, narrows the column, and starts closed on the next load', async ({
@@ -237,6 +261,8 @@ test.describe('the to-dos and subagents pane', () => {
     await page.getByRole('button', { name: 'Show to-dos' }).click();
     await expect(pane).toBeVisible();
     await expect(pane).toHaveAttribute('role', 'region');
+    // The pane slides in, and the column slides aside.
+    await settled(page.locator('body'));
     const narrow = await box(column);
     const beside = await box(pane);
     expect(narrow.width).toBeLessThan(wide.width - 250);

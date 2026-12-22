@@ -1,16 +1,4 @@
-"""Credential refresh: the claim, the rotation contract, and the disconnect.
-
-Two failures here are worth more than the happy path, because both destroy a
-working connection rather than producing an error:
-
-- a second refresher calling the token endpoint with a refresh token the first
-  one already rotated away;
-- keeping an old refresh token after an issuer that rotates sent none, which
-  looks like success until the next refresh hours later.
-
-The third is a race with a disconnect: the owner removed the credential, and a
-refresh that started before that must not put it back.
-"""
+"""Credential refresh: the claim, the rotation contract, and the disconnect."""
 
 from __future__ import annotations
 
@@ -28,12 +16,10 @@ _KEY = "refresh-test-encryption-key"
 
 @pytest.fixture(autouse=True)
 def _key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give the deployment a key, so a credential can be encrypted at all."""
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _KEY)
 
 
 def _row(**overrides: Any) -> dict[str, Any]:
-    """A connection with a credential that is already due for a refresh."""
     cipher = mcp_cipher(_KEY)
     row: dict[str, Any] = {
         "id": 7,
@@ -66,16 +52,9 @@ def _row(**overrides: Any) -> dict[str, Any]:
 
 
 class FakeStore:
-    """A store whose claim is a real lease, and whose write is fenced on it.
-
-    The lease is modelled here rather than asserted against, so the cases below
-    exercise ``refresh``'s handling of it: contended, released, superseded. The
-    SQL that implements the same contract is pinned against a real database in
-    ``tests/integration/storage/test_mcp_connection_store.py``.
-    """
+    """A store whose claim is a real lease, and whose write is fenced on it."""
 
     def __init__(self, row: dict[str, Any]) -> None:
-        """Hold one row, count the claims, and remember which leases are held."""
         self.row = row
         self.claims = 0
         self.writes: list[dict[str, Any]] = []
@@ -141,10 +120,9 @@ class FakeStore:
 
 
 def _patch_token_response(monkeypatch: pytest.MonkeyPatch, payload: dict[str, Any]) -> list[Any]:
-    """Answer the token endpoint with ``payload``, recording each request."""
     seen: list[Any] = []
 
-    async def fake_post(request: Any, *, policy: Any, fetcher: Any) -> dict[str, Any]:
+    async def fake_post(request: Any, *, policy: Any) -> dict[str, Any]:
         seen.append(request)
         return payload
 
@@ -153,12 +131,6 @@ def _patch_token_response(monkeypatch: pytest.MonkeyPatch, payload: dict[str, An
 
 
 def _client_that_fails(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
-    """Make the *real* ``_post`` meet a transport failure.
-
-    ``_post`` is deliberately not stubbed here: what these cases are about is
-    the half the rest of the suite replaces -- what the network layer raises and
-    what the refresh does with the lease as a result.
-    """
     import httpx
 
     real_client = httpx.AsyncClient
@@ -176,7 +148,6 @@ def _client_that_fails(monkeypatch: pytest.MonkeyPatch, error: Exception) -> Non
 
 
 def _client_that_answers(monkeypatch: pytest.MonkeyPatch, *, status_code: int, text: str) -> None:
-    """Make the *real* ``_post`` receive an answer of this shape."""
     import httpx
 
     real_client = httpx.AsyncClient
@@ -224,21 +195,12 @@ class TestRefresh:
 
     @pytest.mark.asyncio
     async def test_a_second_refresher_is_refused_while_the_lease_is_held(self, monkeypatch) -> None:
-        """The race the credential version could not see.
-
-        A second worker arrives while the first is on the network with the
-        refresh token. It reads the row *after* the first claimed it, so the
-        version it sees is the version it claims -- a claim no longer moves that
-        column, which is exactly why it could not be the lock. Only the lease
-        tells it that somebody is already spending the token both of them read,
-        and a rotating issuer invalidates that token the moment it is used
-        twice.
-        """
+        """The race the credential version could not see."""
         store = FakeStore(_row())
         nested: list[Any] = []
         arrived = False
 
-        async def post_that_races(request: Any, *, policy: Any, fetcher: Any) -> dict[str, Any]:
+        async def post_that_races(request: Any, *, policy: Any) -> dict[str, Any]:
             nonlocal arrived
             if not arrived:
                 arrived = True
@@ -266,14 +228,7 @@ class TestRefresh:
     async def test_a_confidential_client_reads_its_secret_under_the_oauth_domain(
         self, monkeypatch
     ) -> None:
-        """The client secret and the tokens are wrapped under different domains.
-
-        Reading the secret with the token cipher is not a subtly wrong value: it
-        fails at decryption, so every confidential client reported a credential
-        that "could not be read" and never reached the token endpoint at all.
-        The secret here is wrapped exactly where the authorization flow leaves
-        it, which is the part a test that hands in its own cipher cannot show.
-        """
+        """The client secret and the tokens are wrapped under different domains."""
         import base64
 
         from cloud_agent.mcp.registry import oauth_cipher
@@ -302,15 +257,7 @@ class TestRefresh:
 
     @pytest.mark.asyncio
     async def test_a_refresh_fences_its_write_on_what_it_claimed(self, monkeypatch) -> None:
-        """The callback fence, seen from the other side.
-
-        A refresh spends the same time on the network as an authorization-code
-        exchange, and the owner can start a new authorization inside that
-        window. Both writes carry the epoch, because re-authorizing is not a
-        change of target, so the generation the flow began under is what tells
-        them apart -- without it the slower write wins and the owner's newer
-        account is replaced by an answer computed from the older one.
-        """
+        """The callback fence, seen from the other side."""
         store = FakeStore(_row(oauth_generation=3, config_revision=5))
         _patch_token_response(monkeypatch, {"access_token": "new-access", "expires_in": 3600})
         outcome = await refresh.refresh_credential(
@@ -329,9 +276,7 @@ class TestRefresh:
 
         store = FakeStore(_row(oauth_generation=3, config_revision=5))
 
-        async def post_that_reauthorizes(
-            request: Any, *, policy: Any, fetcher: Any
-        ) -> dict[str, Any]:
+        async def post_that_reauthorizes(request: Any, *, policy: Any) -> dict[str, Any]:
             # A newer flow finishes while this refresh is still on the network.
             store.row["oauth_generation"] = 4
             return {"access_token": "stale-access", "expires_in": 3600}
@@ -349,18 +294,11 @@ class TestRefresh:
     async def test_a_refresh_does_not_overwrite_a_callback_that_lands_first(
         self, monkeypatch
     ) -> None:
-        """A flow already started when the refresh claimed shares its generation.
-
-        Its callback can then write the new account's tokens while the refresh
-        is on the network. That write moves only the credential version, so the
-        version the refresh claimed is what keeps the old grant's answer out.
-        """
+        """A flow already started when the refresh claimed shares its generation."""
         store = FakeStore(_row(oauth_generation=3, config_revision=5))
         cipher = mcp_cipher(_KEY)
 
-        async def post_while_a_callback_lands(
-            request: Any, *, policy: Any, fetcher: Any
-        ) -> dict[str, Any]:
+        async def post_while_a_callback_lands(request: Any, *, policy: Any) -> dict[str, Any]:
             store.row["access_token_ciphertext"] = cipher.encrypt("callback-access")
             store.row["credential_version"] = int(store.row["credential_version"]) + 1
             return {"access_token": "stale-access", "expires_in": 3600}
@@ -378,14 +316,7 @@ class TestRefresh:
     async def test_an_issuer_that_rotates_once_keeps_the_stored_token_when_none_arrives(
         self, monkeypatch
     ) -> None:
-        """An omission is "keep the one you have", not "it is dead".
-
-        RFC 6749 §6 lets an issuer rotate on one refresh and omit the field on
-        another, so an omission carries no information about the stored token.
-        Refusing here reconnected a working connection; an issuer that really
-        did invalidate it refuses the next refresh by name, which is an answer
-        the owner can act on.
-        """
+        """An omission is "keep the one you have", not "it is dead"."""
         store = FakeStore(_row(refresh_rotates=True))
         _patch_token_response(monkeypatch, {"access_token": "new"})
         outcome = await refresh.refresh_credential(
@@ -403,9 +334,7 @@ class TestRefresh:
         """The owner removed the credential; their decision wins."""
         store = FakeStore(_row())
 
-        async def post_while_the_owner_disconnects(
-            request: Any, *, policy: Any, fetcher: Any
-        ) -> dict[str, Any]:
+        async def post_while_the_owner_disconnects(request: Any, *, policy: Any) -> dict[str, Any]:
             # A disconnect clears the tokens and moves the epoch the refresh claimed.
             store.row.update(
                 access_token_ciphertext=None,
@@ -449,14 +378,7 @@ class TestRefresh:
 
 
 class TestTheLeaseAfterANetworkFailure:
-    """What a transport failure does to the claim, through the real ``_post``.
-
-    A raw ``httpx`` exception used to leave this function -- no diagnosis for
-    the caller, and a lease nobody released, so the next attempt was told
-    "somebody else is refreshing" for the rest of the minute and then failed the
-    same way. The distinction that decides the lease is whether the request
-    could have reached the authorization server at all.
-    """
+    """What a transport failure does to the claim, through the real ``_post``."""
 
     @pytest.mark.asyncio
     async def test_a_connection_that_never_opened_releases_the_lease(self, monkeypatch) -> None:
@@ -474,13 +396,7 @@ class TestTheLeaseAfterANetworkFailure:
 
     @pytest.mark.asyncio
     async def test_a_timeout_after_the_request_left_keeps_the_lease(self, monkeypatch) -> None:
-        """The token may already have rotated, so nobody retries at once.
-
-        Holding the lease is what makes the retry *wait*: a second attempt with
-        the refresh token still in hand is what a rotating issuer's reuse
-        detection reads as a stolen grant, and the wait is bounded by the lease
-        rather than by anybody noticing.
-        """
+        """The token may already have rotated, so nobody retries at once."""
         import httpx
 
         store = FakeStore(_row(token_endpoint=_LOOPBACK_TOKEN_ENDPOINT))
@@ -496,14 +412,7 @@ class TestTheLeaseAfterANetworkFailure:
 
     @pytest.mark.asyncio
     async def test_an_answer_that_trickles_ends_while_the_lease_is_held(self, monkeypatch) -> None:
-        """httpx's timeout is per read, so a trickled answer never trips it.
-
-        An exchange that outlived the lease would let a second caller claim it
-        and present the same rotating refresh token while the first request was
-        still in flight -- the reuse a rotating issuer revokes the grant for.
-        The exchange ends inside the lease instead, and keeps it, because the
-        request was on the wire.
-        """
+        """httpx's timeout is per read, so a trickled answer never trips it."""
         import asyncio
 
         import httpx
@@ -516,7 +425,7 @@ class TestTheLeaseAfterANetworkFailure:
                     yield b"x"
 
             async def aclose(self) -> None:
-                """Nothing to release."""
+                pass
 
         real_client = httpx.AsyncClient
 
@@ -569,12 +478,7 @@ class TestTheLeaseAfterANetworkFailure:
 
     @pytest.mark.asyncio
     async def test_an_answered_refusal_releases_the_lease(self, monkeypatch) -> None:
-        """The other side of the line: the endpoint answered, and said no.
-
-        A named OAuth error is the authorization server itself declining to
-        exchange the grant, which is the one thing a response can prove. That is
-        what makes it safe to retry at once.
-        """
+        """The other side of the line: the endpoint answered, and said no."""
         store = FakeStore(_row(token_endpoint=_LOOPBACK_TOKEN_ENDPOINT))
         _client_that_answers(monkeypatch, status_code=400, text='{"error": "invalid_grant"}')
         with pytest.raises(refresh.RefreshRefused) as raised:
@@ -607,17 +511,7 @@ class TestTheLeaseAfterANetworkFailure:
     async def test_a_response_that_proves_nothing_keeps_the_lease(
         self, status: int, body: str, monkeypatch
     ) -> None:
-        """A status code is not a refusal, and an answer is not a credential.
-
-        A 502 or 504 is produced by whatever sits in front of the issuer --
-        RFC 9110 describes both as the upstream failing to answer in time, not
-        as it declining to act -- and the issuer may have rotated the refresh
-        token before that gateway gave up. A 2xx that carries no usable token
-        response may likewise be an exchange that completed and an answer that
-        was mangled on the way. Releasing the lease on any of these replays the
-        token immediately, which is what a rotating issuer's reuse detection
-        reads as a stolen grant.
-        """
+        """A status code is not a refusal, and an answer is not a credential."""
         store = FakeStore(_row(token_endpoint=_LOOPBACK_TOKEN_ENDPOINT))
         _client_that_answers(monkeypatch, status_code=status, text=body)
         with pytest.raises(refresh.RefreshRefused) as raised:

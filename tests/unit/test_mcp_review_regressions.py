@@ -1,24 +1,4 @@
-"""Regressions for the review findings on PR #190.
-
-Each case here failed before its fix, and each is written against the *shown*
-behaviour rather than the internal helper, because the findings were all of the
-same shape: a check that existed, in the wrong place, or for one surface only.
-
-- the invocation listing trusted the caller's ``job_id`` and decrypted the
-  arguments it found;
-- the per-connection relay authorized ``tools/call`` and forwarded everything
-  else, so a resource the session had turned off was readable by asking the
-  other endpoint;
-- the relay dialled whatever URL the registry held, so the egress policy the
-  transports enforce was not in the call path at all;
-- an approval was matched on job, connection and arguments, and its versions
-  were written down but never compared, so a v1 approval authorized a v2 target;
-- ``set_mcp_credential`` wrote NULL over a refresh token it had just been given;
-- every adapter pointed its CLI at the per-connection relay rather than the
-  merged host, so a connection only the host can drive -- a stateless-era
-  server above all -- was reached by a route that forwards the protocol instead
-  of speaking it.
-"""
+"""Regressions for the review findings on PR #190."""
 
 from __future__ import annotations
 
@@ -26,6 +6,7 @@ import json
 from typing import Any
 
 import pytest
+from tests.support.model_urls import connection_url
 
 from cloud_agent.mcp import oauth
 
@@ -71,17 +52,7 @@ class TestClientAuthentication:
 
 
 class TestTheRuntimeRelayEntry:
-    """Which endpoint the adapters point a CLI at.
-
-    Every adapter published one entry per connection, at the relay's
-    since-retired per-connection route. That route forwarded one connection's
-    protocol untouched, so it could only serve a server that already speaks the
-    shape the CLI speaks: a stateless-era server refuses the CLI's
-    ``initialize``, and one that replies to a call with ``InputRequiredResult``
-    is a protocol error the CLI has no way to continue. The merged endpoint is where the platform speaks
-    the protocol itself, opening each session in whichever era its server turned
-    out to speak, and it answers for every connection of the job.
-    """
+    """Which endpoint the adapters point a CLI at."""
 
     _BASE = "http://agent-mcp:8000"
 
@@ -97,7 +68,7 @@ class TestTheRuntimeRelayEntry:
         argv, _env = ClaudeCodeRuntime().prepare_live(
             workdir="/w",
             model="glm-5.1",
-            model_base_url="http://backend:8080",
+            model_base_url=connection_url("claude-code"),
             credential="agr-credential",
             mcp_config=self._config(("github", "docs")),
         )
@@ -120,7 +91,7 @@ class TestTheRuntimeRelayEntry:
         _argv, env = runtime.prepare_live(
             workdir="/w",
             model="glm-5.1",
-            model_base_url="http://backend:8080",
+            model_base_url=connection_url(runtime.name),
             credential="agr-credential",
             mcp_config=self._config(("github", "docs")),
         )
@@ -135,7 +106,7 @@ class TestTheRuntimeRelayEntry:
         argv, _env = ClaudeCodeRuntime().prepare_live(
             workdir="/w",
             model="glm-5.1",
-            model_base_url="http://backend:8080",
+            model_base_url=connection_url("claude-code"),
             credential="agr-credential",
             mcp_config=self._config(()),
         )

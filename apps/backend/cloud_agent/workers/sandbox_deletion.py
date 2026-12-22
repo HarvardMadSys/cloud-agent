@@ -7,7 +7,7 @@ import contextlib
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Protocol, TypedDict
+from typing import TYPE_CHECKING, Any, TypedDict
 from urllib.parse import urlparse
 
 import httpx
@@ -32,28 +32,20 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable
 
-    from cloud_agent.ports import HostPoolRepository, SandboxRepository
     from cloud_agent.ports.sandbox import DeletionFailureDecision
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 CLAIM_TTL_SECONDS = 3900
 POLL_SECONDS = 5.0
 ATTEMPT_TELEMETRY_TIMEOUT_SECONDS = 0.25
-#: How often to look for sandboxes whose every chat was deleted, and how many
-#: to act on per pass. Neither is urgent: the chats are already hidden.
+#: Neither is urgent: the chats are already hidden.
 DELETED_SESSIONS_SWEEP_SECONDS = 60.0
 DELETED_SESSIONS_BATCH = 20
 #: Who stops and deletes those sandboxes, in their trajectory and audit rows.
 DELETED_SESSIONS_ACTOR = "user-deletion-sweeper"
-
-
-class _DeletionStorage(Protocol):
-    """Keep destructive orchestration on the narrow host and sandbox ports."""
-
-    host_pool: HostPoolRepository
-    sandbox: SandboxRepository
 
 
 class _DeletionFence(TypedDict):
@@ -73,9 +65,7 @@ def _validate_receipt(receipt: dict[str, Any], expected: dict[str, Any]) -> None
 def _host_away_reason(host: dict[str, Any] | None) -> str:
     """Name the absent host a discard waits for, and what ends the wait.
 
-    Only that host can remove the container it may still hold. Empty while the
-    host reports as usual, when an unreachable sandbox manager is a connection
-    problem instead.
+    Empty while the host reports as usual: then it is a connection problem.
     """
     if host is None:
         return ""
@@ -83,11 +73,8 @@ def _host_away_reason(host: dict[str, Any] | None) -> str:
         state, ends = "was removed from the pool", "if that host is enrolled again"
     else:
         beat = host.get("last_heartbeat_at")
-        if not isinstance(beat, datetime):
+        if beat is None or (datetime.now(UTC) - beat).total_seconds() <= FRESH_AFTER_SECONDS:
             return ""
-        if beat.tzinfo is None:
-            beat = beat.replace(tzinfo=UTC)
-        if (datetime.now(UTC) - beat).total_seconds() <= FRESH_AFTER_SECONDS:
             return ""
         state, ends = "is offline", "when the host reconnects"
     if host.get("compute_node_id") is not None:
@@ -97,12 +84,26 @@ def _host_away_reason(host: dict[str, Any] | None) -> str:
     )
 
 
-def _discard_failure_reason(cause: BaseException, host: dict[str, Any] | None = None) -> str:
-    """Classify sandbox manager failures without persisting their text or request URLs.
+_DISCARD_REFUSALS = {
+    **dict.fromkeys(
+        (401, 403),
+        "The owning host rejected the sandbox manager credential. "
+        "Check that the control plane and host use the same credential.",
+    ),
+    404: "The owning host could not find the sandbox or deletion endpoint. "
+    "Check its container inventory and sandbox manager version.",
+    409: "The owning host refused deletion of the reviewed container. "
+    "Confirm that the exact container is stopped and idle.",
+    410: "The owning host could not recover the retained sandbox. "
+    "Check the reviewed container on that host.",
+    422: "The owning host rejected the deletion request. "
+    "Check that its sandbox manager is up to date.",
+    429: "The owning host's sandbox manager is busy.",
+}
 
-    A host the request cannot reach because it is offline or was removed is
-    named as what the deletion waits for.
-    """
+
+def _discard_failure_reason(cause: BaseException, host: dict[str, Any] | None) -> str:
+    """Classify sandbox manager failures without persisting their text or request URLs."""
     transport = cause.__cause__ if isinstance(cause, SandboxManagerError) else cause
     if isinstance(transport, httpx.TransportError) and (away := _host_away_reason(host)):
         return away
@@ -112,63 +113,37 @@ def _discard_failure_reason(cause: BaseException, host: dict[str, Any] | None = 
         return "The owning host's sandbox manager could not be reached. Check its connectivity."
     if not isinstance(cause, SandboxManagerError):
         return ""
-    if cause.status_code in {401, 403}:
-        return (
-            "The owning host rejected the sandbox manager credential. "
-            "Check that the control plane and host use the same credential."
-        )
-    if cause.status_code == 404:
-        return (
-            "The owning host could not find the sandbox or deletion endpoint. "
-            "Check its container inventory and sandbox manager version."
-        )
-    if cause.status_code == 409:
-        return (
-            "The owning host refused deletion of the reviewed container. "
-            "Confirm that the exact container is stopped and idle."
-        )
-    if cause.status_code == 410:
-        return (
-            "The owning host could not recover the retained sandbox. "
-            "Check the reviewed container on that host."
-        )
-    if cause.status_code == 422:
-        return (
-            "The owning host rejected the deletion request. "
-            "Check that its sandbox manager is up to date."
-        )
-    if cause.status_code == 429:
-        return "The owning host's sandbox manager is busy."
     if cause.status_code >= 500:
         return (
             "The owning host's sandbox manager failed while processing deletion. "
             "Check its sandbox manager logs."
         )
-    return "The owning host rejected the deletion request."
+    return _DISCARD_REFUSALS.get(
+        cause.status_code, "The owning host rejected the deletion request."
+    )
 
 
 def _deletion_failure_details(stage: str, cause: BaseException) -> tuple[str, int | None, str]:
     """Map a failure to bounded diagnostics without persisting provider text."""
-    status = cause.status_code if isinstance(cause, SandboxManagerError) else None
     if isinstance(cause, SandboxManagerError):
-        if status in {408, 425, 429} or (status is not None and status >= 500):
+        status = cause.status_code
+        if status in {408, 425, 429} or status >= 500:
             return "sandbox_manager_unavailable", status, "transient"
         if status in {401, 403, 404, 409, 410}:
             return "sandbox_manager_precondition", status, "operator_action"
-        if status in {400, 422}:
-            return "sandbox_manager_rejected", status, "permanent"
-        return "sandbox_manager_rejected", status, "operator_action"
+        retry_class = "permanent" if status in {400, 422} else "operator_action"
+        return "sandbox_manager_rejected", status, retry_class
     if isinstance(cause, SandboxArchiveUnavailable):
-        return "archive_not_configured", status, "operator_action"
+        return "archive_not_configured", None, "operator_action"
     if isinstance(cause, SandboxArchiveVerificationError):
-        return "archive_verification_failed", status, "operator_action"
+        return "archive_verification_failed", None, "operator_action"
     if isinstance(cause, SandboxArchiveError):
-        return "archive_service_failed", status, "transient"
+        return "archive_service_failed", None, "transient"
     if isinstance(cause, (asyncio.TimeoutError, httpx.TimeoutException)):
-        return f"{stage}_timeout", status, "transient"
+        return f"{stage}_timeout", None, "transient"
     if isinstance(cause, ValueError):
-        return f"{stage}_rejected", status, "operator_action"
-    return f"{stage}_failed", status, "transient"
+        return f"{stage}_rejected", None, "operator_action"
+    return f"{stage}_failed", None, "transient"
 
 
 def _prearchive_failure_is_retryable(cause: BaseException) -> bool:
@@ -184,13 +159,7 @@ def _prearchive_failure_is_retryable(cause: BaseException) -> bool:
 
 
 def _verify_stopped_status(status: dict[str, Any], expected: dict[str, Any]) -> None:
-    """Require live host proof that this exact container is stopped or dead, and idle.
-
-    Dead is accepted as the host's archive export and the force-delete review
-    accept it: Docker's dead state is terminal and not running. Refusing it
-    here would leave a force-deleted dead container undeletable, since the
-    refusal needs an operator and resuming it meets the same refusal.
-    """
+    """Require live host proof that this exact container is stopped or dead, and idle."""
     identity = {
         "thread_id": expected["thread_id"],
         "origin_thread_id": expected["thread_id"],
@@ -200,10 +169,7 @@ def _verify_stopped_status(status: dict[str, Any], expected: dict[str, Any]) -> 
     }
     if any(status.get(key) != value for key, value in identity.items()):
         raise ValueError("The owning host reported a different sandbox identity.")
-    if status.get("running") is not False or status.get("docker_status") not in {
-        "stopped",
-        "dead",
-    }:
+    if status.get("running") is not False or status.get("docker_status") not in {"stopped", "dead"}:
         raise ValueError("The owning host did not prove that the sandbox is stopped.")
     terminal_count = status.get("terminal_count")
     operation_count = status.get("operation_count")
@@ -224,77 +190,11 @@ def _verify_stopped_status(status: dict[str, Any], expected: dict[str, Any]) -> 
         raise ValueError("The owning host reports active sandbox work.")
 
 
-async def _record_attempt_stage(
-    store: _DeletionStorage,
-    *,
-    correlation_id: str | None,
-    stage: str,
-    sandbox_manager_status: int | None = None,
-    cleanup_outcome: str | None = None,
-) -> None:
-    """Write optional telemetry without gating or fencing deletion work."""
-    if correlation_id is None:
-        return
-    try:
-        await asyncio.wait_for(
-            store.sandbox.update_admin_sandbox_deletion_attempt_stage(
-                correlation_id=correlation_id,
-                stage=stage,
-                sandbox_manager_status=sandbox_manager_status,
-                cleanup_outcome=cleanup_outcome,
-            ),
-            timeout=ATTEMPT_TELEMETRY_TIMEOUT_SECONDS,
-        )
-    except Exception:
-        logger.warning(
-            "Sandbox deletion attempt telemetry update failed",
-            extra={"correlation_id": correlation_id},
-        )
-
-
-async def _finish_attempt(
-    store: _DeletionStorage,
-    *,
-    correlation_id: str | None,
-    outcome: str,
-    failure_code: str | None = None,
-    sandbox_manager_status: int | None = None,
-    retry_class: str | None = None,
-    retry_scheduled: bool | None = None,
-    cleanup_outcome: str = "not_required",
-) -> None:
-    """Persist sanitized attempt results after the existing policy has run."""
-    if correlation_id is None:
-        return
-    try:
-        await asyncio.wait_for(
-            store.sandbox.finish_admin_sandbox_deletion_attempt(
-                correlation_id=correlation_id,
-                outcome=outcome,
-                failure_code=failure_code,
-                sandbox_manager_status=sandbox_manager_status,
-                retry_class=retry_class,
-                retry_scheduled=retry_scheduled,
-                cleanup_outcome=cleanup_outcome,
-            ),
-            timeout=ATTEMPT_TELEMETRY_TIMEOUT_SECONDS,
-        )
-    except Exception:
-        logger.warning(
-            "Sandbox deletion attempt result could not be recorded",
-            extra={"correlation_id": correlation_id},
-        )
-
-
 @dataclass
 class _Attempt:
-    """One claimed deletion request, and how far this attempt at it got.
+    """One claimed deletion request, and how far this attempt at it got."""
 
-    The failure path reads all of it: what the host may still hold, whether
-    an archive is safe, and what to retry.
-    """
-
-    store: _DeletionStorage
+    store: Storage
     claim: dict[str, Any]
     fence: _DeletionFence
     correlation_id: str | None
@@ -306,12 +206,11 @@ class _Attempt:
     host: dict[str, Any] | None = None
     configuration_error: str | None = None
     prepare_started: bool = False
-    #: An archive of this request is verified in S3, by this attempt or an
-    #: earlier one.
+    #: By this attempt or an earlier one.
     archive_verified: bool = False
 
     @classmethod
-    def claimed(cls, store: _DeletionStorage, claim: dict[str, Any]) -> _Attempt:
+    def claimed(cls, store: Storage, claim: dict[str, Any]) -> _Attempt:
         """Start an attempt at the request this worker just claimed."""
         correlation_id = claim.get("deletion_attempt_correlation_id")
         return cls(
@@ -333,28 +232,55 @@ class _Attempt:
         """Whether the request removes the container without an archive."""
         return bool(self.claim.get("deletion_discard"))
 
-    async def reach(self, stage: str, *, cleanup_outcome: str | None = None) -> None:
+    async def reach(self, stage: str) -> None:
         """Note the stage this attempt has reached, in its telemetry too."""
         self.stage = stage
-        await _record_attempt_stage(
-            self.store,
-            correlation_id=self.correlation_id,
-            stage=stage,
-            cleanup_outcome=cleanup_outcome,
-        )
+        await self.record()
+
+    async def record(self, sandbox_manager_status: int | None = None) -> None:
+        """Write the attempt's telemetry."""
+        if self.correlation_id is not None:
+            await self._write_telemetry(
+                self.store.sandbox.update_admin_sandbox_deletion_attempt_stage(
+                    correlation_id=self.correlation_id,
+                    stage=self.stage,
+                    sandbox_manager_status=sandbox_manager_status,
+                    cleanup_outcome=self.cleanup_outcome,
+                ),
+                "Sandbox deletion attempt telemetry update failed",
+            )
+
+    async def lease_expired(
+        self, failure_code: str, sandbox_manager_status: int | None, retry_class: str
+    ) -> None:
+        """Close the telemetry of an attempt whose failure lost its claim."""
+        if self.correlation_id is not None:
+            await self._write_telemetry(
+                self.store.sandbox.finish_admin_sandbox_deletion_attempt(
+                    correlation_id=self.correlation_id,
+                    outcome="lease_expired",
+                    failure_code=failure_code,
+                    sandbox_manager_status=sandbox_manager_status,
+                    retry_class=retry_class,
+                    retry_scheduled=None,
+                    cleanup_outcome=self.cleanup_outcome,
+                ),
+                "Sandbox deletion attempt result could not be recorded",
+            )
+
+    async def _write_telemetry(self, write: Awaitable[Any], failure: str) -> None:
+        """Bounded and never raised: telemetry does not gate deletion."""
+        try:
+            await asyncio.wait_for(write, timeout=ATTEMPT_TELEMETRY_TIMEOUT_SECONDS)
+        except Exception:
+            logger.warning(failure, extra={"correlation_id": self.correlation_id})
 
 
-async def delete_one_archived_sandbox(
-    store: _DeletionStorage,
-    *,
-    archive_factory: Callable[[], Awaitable[S3SandboxArchiveStore]] | None = None,
-) -> bool:
+async def delete_one_archived_sandbox(store: Storage) -> bool:
     """Process one fenced request, retaining archives across interrupted deletion.
 
-    The database receipt commits before the sandbox manager receives permission to
-    remove Docker. Once that checkpoint exists, an error keeps admission
-    blocked and retries the same deletion; it never reopens a possibly removed
-    native session. A verified object is checked again on every retry.
+    The archive's receipt commits before the host may remove the container. From
+    then on an error keeps admission blocked and retries the same deletion.
     """
     if await store.sandbox.recover_reclaimed_admin_sandbox_discard(
         reclaimed_quiet_seconds=RECLAIMED_QUIET_SECONDS
@@ -369,10 +295,7 @@ async def delete_one_archived_sandbox(
         if attempt.discarding:
             await _discard(attempt)
         else:
-            await _archive_and_delete(
-                attempt,
-                archive_factory or (lambda: S3SandboxArchiveStore.for_deployment(store.host_pool)),
-            )
+            await _archive_and_delete(attempt)
     except BaseException as cause:
         await _record_failure(attempt, cause)
         if not isinstance(cause, Exception):
@@ -391,8 +314,7 @@ async def _discard(attempt: _Attempt) -> None:
             attempt_correlation_id=attempt.correlation_id,
             reclaimed_quiet_seconds=RECLAIMED_QUIET_SECONDS,
         ):
-            # Its provider reclaimed the machine, and the container
-            # with it: the host this would wait for never answers.
+            # Its provider reclaimed the machine, and the container with it.
             return
         attempt.request_phase = "resolve_sandbox_manager"
     sandbox_manager = attempt.sandbox_manager = (
@@ -432,9 +354,7 @@ async def _discard(attempt: _Attempt) -> None:
         raise ValueError("Container deletion lost its durable request fence.")
 
 
-async def _archive_and_delete(
-    attempt: _Attempt, archive_factory: Callable[[], Awaitable[S3SandboxArchiveStore]]
-) -> None:
+async def _archive_and_delete(attempt: _Attempt) -> None:
     """Archive the container to S3, verify and record the archive, then delete it."""
     store, claim, fence = attempt.store, attempt.claim, attempt.fence
     host = attempt.host = await store.host_pool.get_host(host=str(claim["host"]))
@@ -451,12 +371,11 @@ async def _archive_and_delete(
             "expected_container_id": fence["container_id"],
             "archive_key": str(claim["deletion_cleanup_archive_key"]),
         }
-        # A timed-out abort may still be running on the host. Never start
-        # another export for this request until cleanup is acknowledged.
+        # A timed-out abort may still run on the host: no export before it is acknowledged.
         attempt.cleanup_outcome = "pending"
-        await attempt.reach("cleanup_abort", cleanup_outcome=attempt.cleanup_outcome)
+        await attempt.reach("cleanup_abort")
         raise ValueError("Sandbox archive cleanup is waiting for the host.")
-    archives = await archive_factory()
+    archives = await S3SandboxArchiveStore.for_deployment(store.host_pool)
     if not archives.available:
         raise ValueError("Sandbox archives are not enabled.")
     verified = claim["deletion_state"] == "archived"
@@ -579,8 +498,7 @@ async def _upload_archive(
 async def _record_failure(attempt: _Attempt, cause: BaseException) -> None:
     """Abort what the host started, decide whether to retry, and record why.
 
-    Upload URLs are credentials. Never persist arbitrary SDK/HTTP errors
-    containing request URLs in user-visible state or operational logs.
+    Upload URLs are credentials: persist or log no SDK or HTTP error's text.
     """
     store, claim, fence = attempt.store, attempt.claim, attempt.fence
     correlation_id = attempt.correlation_id
@@ -588,12 +506,7 @@ async def _record_failure(attempt: _Attempt, cause: BaseException) -> None:
     failure_code, sandbox_manager_status, retry_class = _deletion_failure_details(
         failure_stage, cause
     )
-    await _record_attempt_stage(
-        store,
-        correlation_id=correlation_id,
-        stage=failure_stage,
-        sandbox_manager_status=sandbox_manager_status,
-    )
+    await attempt.record(sandbox_manager_status)
     abort_acknowledged = False
     if (
         not attempt.discarding
@@ -603,16 +516,9 @@ async def _record_failure(attempt: _Attempt, cause: BaseException) -> None:
         and (attempt.prepare_started or claim.get("deletion_cleanup_required"))
     ):
         attempt.cleanup_outcome = "pending"
-        await _record_attempt_stage(
-            store,
-            correlation_id=correlation_id,
-            stage=failure_stage,
-            sandbox_manager_status=sandbox_manager_status,
-            cleanup_outcome=attempt.cleanup_outcome,
-        )
+        await attempt.record(sandbox_manager_status)
         try:
-            # Renew before touching the host barrier. An expired claimant
-            # must not abort a newer worker's operation for this request.
+            # An expired claimant must not abort a newer worker's operation.
             owned = await store.sandbox.renew_admin_sandbox_deletion_claim(
                 **fence,
                 ttl_seconds=300,
@@ -620,13 +526,6 @@ async def _record_failure(attempt: _Attempt, cause: BaseException) -> None:
                 cleanup_archive_key=str(attempt.payload["archive_key"]),
             )
             if owned:
-                await _record_attempt_stage(
-                    store,
-                    correlation_id=correlation_id,
-                    stage=failure_stage,
-                    sandbox_manager_status=sandbox_manager_status,
-                    cleanup_outcome=attempt.cleanup_outcome,
-                )
                 aborted = await attempt.sandbox_manager.abort_sandbox_deletion(
                     str(claim["origin_thread_id"]), attempt.payload
                 )
@@ -644,24 +543,15 @@ async def _record_failure(attempt: _Attempt, cause: BaseException) -> None:
                 attempt.cleanup_outcome = "unconfirmed"
         except Exception:
             attempt.cleanup_outcome = "unconfirmed"
-        await _record_attempt_stage(
-            store,
-            correlation_id=correlation_id,
-            stage=failure_stage,
-            sandbox_manager_status=sandbox_manager_status,
-            cleanup_outcome=attempt.cleanup_outcome,
-        )
+        await attempt.record(sandbox_manager_status)
     elif (
         not attempt.discarding
         and not attempt.prepare_started
         and not claim.get("deletion_cleanup_required")
     ):
-        # Before prepare begins there is no host archive barrier to abort.
-        # A permanent precondition can be released for operator review;
-        # transient host or archive-service failures remain retryable.
+        # Nothing to abort yet: release a permanent precondition for operator review.
         abort_acknowledged = not _prearchive_failure_is_retryable(cause)
-    # A discard may already have removed Docker. Retry that exact request
-    # instead of aborting it or starting an archive for a missing container.
+    # A discard may already have removed the container: retry that exact request.
     retain_pending = attempt.discarding or attempt.archive_verified or not abort_acknowledged
     if attempt.discarding:
         reason = attempt.configuration_error or _discard_failure_reason(cause, attempt.host)
@@ -681,9 +571,8 @@ async def _record_failure(attempt: _Attempt, cause: BaseException) -> None:
             )
         )
     failure_decision: DeletionFailureDecision | None = None
-    # A failed database response leaves the business transition uncertain.
-    # Keep the attempt open so a later claim can classify an actually
-    # expired lease instead of reporting one speculatively.
+    # A failed write leaves the transition uncertain, so the attempt stays open for
+    # a later claim to classify.
     with contextlib.suppress(Exception):
         failure_decision = await store.sandbox.fail_admin_sandbox_deletion(
             **fence,
@@ -696,19 +585,9 @@ async def _record_failure(attempt: _Attempt, cause: BaseException) -> None:
             cleanup_outcome=attempt.cleanup_outcome,
         )
     if failure_decision is not None and not failure_decision.recorded:
-        await _finish_attempt(
-            store,
-            correlation_id=correlation_id,
-            outcome="lease_expired",
-            failure_code=failure_code,
-            sandbox_manager_status=sandbox_manager_status,
-            retry_class=retry_class,
-            retry_scheduled=None,
-            cleanup_outcome=attempt.cleanup_outcome,
-        )
+        await attempt.lease_expired(failure_code, sandbox_manager_status, retry_class)
     if not isinstance(cause, Exception):
-        # Cancellation, and the like, is raised again by the caller, unlogged.
-        return
+        return  # Cancellation, raised again by the caller.
     logger.warning(
         "Sandbox archive/delete request did not complete",
         extra={
@@ -740,33 +619,18 @@ async def _record_failure(attempt: _Attempt, cause: BaseException) -> None:
     )
 
 
-async def retire_deleted_session_sandboxes(
-    store: _DeletionStorage,
-    *,
-    archive_available: Callable[[], Awaitable[bool]] | None = None,
-    limit: int = DELETED_SESSIONS_BATCH,
-) -> int:
+async def retire_deleted_session_sandboxes(store: Storage) -> int:
     """Stop, then queue deletion of, each sandbox whose every chat was deleted.
 
-    A running sandbox is asked to stop first; a later pass finds it stopped.
-    Deletion then takes the administrator's path: archived to S3 first when
-    this deployment's sandbox archives are enabled, discarded otherwise.
-    Database records are kept either way. Returns how many requests were
-    accepted.
+    A later pass finds a stopped one and deletes it, archived first where archives
+    are enabled. Returns how many requests were accepted.
     """
     accepted = 0
-    if archive_available is None:
-        # Read the policy here, not through ``for_deployment``: that reports a
-        # policy that cannot be read as unavailable, which this sweep would
-        # take for "disabled" and discard without an archive. Unreadable
-        # raises instead, so the pass is skipped and the next one tries again.
-        policy = await store.host_pool.sandbox_archive_policy()
-        discard = not S3SandboxArchiveStore(
-            SandboxArchiveConfiguration.from_policy(policy)
-        ).available
-    else:
-        discard = not await archive_available()
-    for row in await store.sandbox.sandboxes_of_deleted_sessions(limit=limit):
+    # Not ``for_deployment``: an unreadable policy must raise and skip this pass,
+    # not read as "disabled" and discard without an archive.
+    policy = await store.host_pool.sandbox_archive_policy()
+    discard = not SandboxArchiveConfiguration.from_policy(policy).bucket
+    for row in await store.sandbox.sandboxes_of_deleted_sessions(limit=DELETED_SESSIONS_BATCH):
         if row["state"] == "running":
             result = await store.sandbox.request_deleted_sessions_stop(
                 sandbox_id=str(row["sandbox_id"]),
@@ -791,20 +655,16 @@ async def retire_deleted_session_sandboxes(
 
 
 async def coordinate_sandbox_deletions(
-    store: _DeletionStorage,
+    store: Storage,
     *,
     interval_seconds: float = POLL_SECONDS,
     deleted_sessions_interval_seconds: float = DELETED_SESSIONS_SWEEP_SECONDS,
 ) -> None:
-    """Retry durable deletion requests independently of host heartbeats.
+    """Retry durable deletion requests and sweep sandboxes whose chats were all deleted.
 
-    Less often, also request the stop and deletion of sandboxes whose chats
-    were all deleted; those requests then flow through the same retries.
-    Requests that keep failing can keep the queue from ever emptying, so the
-    sweep does not wait for it to.
+    Requests that keep failing can keep the queue from emptying, so the sweep does
+    not wait for it to.
     """
-    if interval_seconds <= 0:
-        raise ValueError("Sandbox deletion interval must be positive.")
     loop = asyncio.get_running_loop()
     next_sweep = loop.time()
     while True:

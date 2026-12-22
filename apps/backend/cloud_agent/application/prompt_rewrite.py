@@ -1,38 +1,8 @@
 """Rewriting a draft with one model call, on the connection its owner chose.
 
-An owner presses Improve prompt in the composer. The draft goes, once, to the
-model the composer has selected, with an instruction to return either
-clarification questions or a complete prompt, and the answer goes back to the
-composer for the owner to review. Nothing is sent to an agent: no job, attempt or
-conversation message is created, and the draft is not stored or logged.
-
-**Which model.** The one named, on the connection named, and no other. An
-owner's own connection is read scoped to that owner; a connection the
-deployment provides is every admitted owner's. The model must be listed and
-verified at the connection's current revision, the same facts a turn needs
-(``domain.model_connections``), and the call uses the first native API its
-verification found. Nothing falls back to another model or connection.
-
-**The key.** The call is made by the control plane, the way a verification
-is (``application.model_connection_check.streamed_answer``): the Base URL is
-guarded and the dial pinned, no redirect is followed, and the answer is
-bounded. The key is decrypted here for that one call. It is the third place
-an owner's key is decrypted for, after a turn of theirs and their own
-verification or listing, and like those it happens only on the owner's own
-request. A provided connection's key is decrypted the same way and never
-leaves the control plane.
-
-**What it costs.** A rewrite on the owner's own connection is billed by the
-owner's provider and recorded nowhere. One on a provided connection is
-reported to the caller (:class:`RewriteUse`), which records it in the owner's
-use of that connection, as the model relay records a turn's request.
-
-**How many.** Each owner may start :data:`REWRITES_PER_HOUR` rewrites an hour
-and run one at a time (:class:`RewriteLimiter`). The count is kept per process:
-with several replicas an owner may reach that number on each. It bounds a
-runaway client; the provider's own limits on the key bound spending.
-
-See "Improve prompt" in ``docs/developer/web-app.md``.
+No job, attempt or message is created, and the draft is neither stored nor logged.
+Nothing falls back to another model or connection. See "Improve prompt" in
+``docs/developer/web-app.md``.
 """
 
 from __future__ import annotations
@@ -173,11 +143,7 @@ class RewriteLimiter:
 
     @contextmanager
     def slot(self, user_id: str) -> Iterator[None]:
-        """Hold ``user_id``'s one running rewrite, counted against the hour; or refuse.
-
-        A rewrite that is cancelled or fails after this still counts, as a
-        check does: the provider may have been called.
-        """
+        """Hold ``user_id``'s one running rewrite, counted against the hour; or refuse."""
         now = self._clock()
         self._forget(now)
         if user_id in self._running:
@@ -344,9 +310,8 @@ async def rewrite_prompt(
 ) -> PromptRewriteQuestions | PromptRewritePrompt:
     """Ask the chosen model for questions or a rewrite of ``body.prompt``.
 
-    ``record`` is given what a served call on a provided connection used,
-    whether or not its answer could be used. ``resolve`` and ``transport``
-    replace the name lookup and the pinned dial in a test.
+    ``record`` is given what a served call on a provided connection used, whether
+    or not its answer could be used.
 
     Raises:
         PromptRewriteError: For every refusal and failure, with a sentence for the owner.
@@ -430,14 +395,3 @@ async def rewrite_prompt(
                         )
                     )
                 )
-
-
-__all__ = [
-    "REWRITES_PER_HOUR",
-    "PromptRewriteError",
-    "RewriteLimiter",
-    "RewriteStorage",
-    "RewriteUse",
-    "parse_rewrite",
-    "rewrite_prompt",
-]

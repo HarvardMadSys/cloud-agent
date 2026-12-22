@@ -36,7 +36,7 @@ from tests.support.local_accounts import (
 from cloud_agent import settings
 from cloud_agent.accounts import config
 from cloud_agent.accounts.directory import LocalOwnerDirectory
-from cloud_agent.application import sign_in_provider as flow
+from cloud_agent.application import model_sign_in, sign_in_provider as flow
 from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -140,8 +140,10 @@ def provider(signing_key, monkeypatch) -> Provider:
     async def public(url, *, resolve=None):
         return None
 
-    monkeypatch.setattr(flow, "guard_base_url", public)
-    monkeypatch.setattr(flow, "pinned_transport", lambda: httpx.MockTransport(fake.handler))
+    monkeypatch.setattr(model_sign_in, "guard_base_url", public)
+    monkeypatch.setattr(
+        model_sign_in, "pinned_transport", lambda: httpx.MockTransport(fake.handler)
+    )
     monkeypatch.setattr(flow, "PROVIDER_KEYS", flow.ProviderKeys())
     return fake
 

@@ -1,11 +1,9 @@
 """Reconcile the host's shared containers with the supervisor's groups, and observe them.
 
-Reconciliation adopts a shared container this process has not seen and
-finishes, from its durable marker, a final archive an earlier process left
-pending. Each group's slow recovery runs under its own lifecycle reservation,
-in the request or queued to :class:`SharedSessionRecovery`. The observations
-here inspect Docker without the metadata lock and never replace an observation
-that a lifecycle call made meanwhile.
+Each group's slow recovery runs under its own lifecycle reservation, in the
+request or queued to :class:`SharedSessionRecovery`. The observations here
+inspect Docker without the metadata lock and never replace an observation that
+a lifecycle call made meanwhile.
 """
 
 from __future__ import annotations
@@ -19,12 +17,12 @@ from cloud_agent_host.archive.archive_failure_diagnostics import (
     _archive_failure_diagnostic,
 )
 from cloud_agent_host.container.chat_sandbox import (
-    CHAT_SHARED_LABEL,
     ChatSandboxInspection,
     ChatSandboxSpec,
     ChatSandboxStatus,
     RetainedChatLost,
 )
+from cloud_agent_host.container.chat_sandbox_models import CHAT_SHARED_LABEL
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.network.guarded_workloads import (
     sandbox_spec_from_inspection,
@@ -55,8 +53,6 @@ if TYPE_CHECKING:
     from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
     from cloud_agent_host.supervisor.group_lifecycle_state import Hold
 
-# The supervisor's operational log names are stable: this component logs
-# under the supervisor's logger, as it did before it was split out.
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
 
 
@@ -99,12 +95,7 @@ class GroupReconciler:
         self._archive = state.archive
         self._archives_finals = state.archives_finals
         self._lifecycle = lifecycle
-        self._recovery = SharedSessionRecovery(state, self.reconcile_checked_group)
-
-    @property
-    def recovery(self) -> SharedSessionRecovery:
-        """The owned recovery that runs queued reconciliations off request workers."""
-        return self._recovery
+        self.recovery = SharedSessionRecovery(state, self.reconcile_checked_group)
 
     def reconcile(
         self, *, background_recovery: bool = False
@@ -157,9 +148,7 @@ class GroupReconciler:
                             raise SandboxError("shared sandbox immutable labels changed")
                         self._state.accept_inspection_locked(group, inspection)
                     except SandboxError as exc:
-                        # A lost or changed group keeps its last observation and
-                        # is reported as it stands; it must not cost every other
-                        # group on this host its listing.
+                        # One changed group must not cost every other group its listing.
                         logger.warning(
                             "shared sandbox group was not reconciled",
                             extra={
@@ -193,7 +182,7 @@ class GroupReconciler:
                     found.extend(self._state.descriptors(group))
                     continue
                 check = self._state.begin_lifecycle_check_locked(group)
-            reconciled = self._recovery.reconcile(
+            reconciled = self.recovery.reconcile(
                 check,
                 inspection,
                 discovered=discovered,
@@ -220,7 +209,7 @@ class GroupReconciler:
         discovered: bool,
         read_marker: bool,
     ) -> builtins.list[SharedSessionDescriptor]:
-        """Classify and recover the reserved exact group without holding the global lock.
+        """Classify and recover the reserved exact group.
 
         The marker is read first, outside the lock; what to do is decided under
         it; and the stop, the marker write and the archive run after it.
@@ -240,9 +229,6 @@ class GroupReconciler:
         elif plan.blocked:
             return self._stop_blocked(group, spec, inspection, plan)
         elif plan.retry or plan.finalize:
-            # Docker stop, compression, and S3 upload may take minutes. The
-            # per-group ``stopping`` barrier rejects competing activation while
-            # allowing unrelated groups' status and lifecycle calls to proceed.
             self._finish_final_archive(group, spec, inspection, plan)
         with self._state.lock:
             return [*self._state.descriptors(group)]
@@ -252,14 +238,35 @@ class GroupReconciler:
     ) -> _MarkerRead:
         """Read the final marker, or prepare one for a markerless final, keeping any error."""
         payload = None
+        prepared = False
         try:
             payload = self._lifecycle.read_final_marker(spec, inspection)
             if payload is None and _may_hold_unflushed_history(inspection, bridge):
                 prepared = self._lifecycle.prepare_markerless_final(spec, inspection)
-                return _MarkerRead(payload=payload, prepared=prepared)
         except BaseException as exc:
             return _MarkerRead(payload=payload, error=exc)
-        return _MarkerRead(payload=payload)
+        return _MarkerRead(payload=payload, prepared=prepared)
+
+    def _marker_payload_locked(
+        self, group: _Group, marker: _MarkerRead, plan: _ReconcilePlan
+    ) -> bytes | None:
+        """The marker's bytes; an unreadable marker keeps the group fenced instead."""
+        try:
+            return self._lifecycle.marker_result(marker.payload, marker.error)
+        except BaseException:
+            # A marker read is an authority check, but one damaged orphan must
+            # not keep healthy groups from the network guard.
+            group.life.owe_orphan_locked(marker_unreadable=True)
+            plan.marker_unreadable = True
+            logger.exception(
+                "sandbox final archive marker could not be classified",
+                extra={
+                    "event": "sandbox_archive_marker_unreadable",
+                    "sandbox_id": group.spec.sandbox_id,
+                    "generation": group.spec.generation,
+                },
+            )
+            return None
 
     def _classify_marker(
         self,
@@ -268,11 +275,7 @@ class GroupReconciler:
         inspection: ChatSandboxInspection,
         bridge: str,
     ) -> tuple[bool, bool]:
-        """Whether a final marker stands, and whether unflushed history is unknown.
-
-        A markerless final prepared before the lock counts as a marker only for
-        a group that may still hold history: one that runs or keeps its bridge.
-        """
+        """Whether a final marker stands, and whether unflushed history is unknown."""
         live = _may_hold_unflushed_history(inspection, bridge)
         present = payload is not None or (live and marker.prepared)
         return present, self._archives_finals and not present and live
@@ -285,26 +288,10 @@ class GroupReconciler:
         bridge: str,
     ) -> _ReconcilePlan:
         """Decide what to do with a group this runner has just adopted."""
-        group, spec = check.group, check.spec
+        group = check.group
         plan = _ReconcilePlan()
-        try:
-            payload = self._lifecycle.marker_result(marker.payload, marker.error)
-        except BaseException:
-            # A marker read is an authority check, not optional
-            # observability. Keep the adopted group fenced if its
-            # sandbox-manager-private lifecycle record is unreadable, but do
-            # not let one damaged orphan prevent healthy groups from
-            # reconciling and receiving the network guard.
-            group.life.owe_orphan_locked(marker_unreadable=True)
-            plan.marker_unreadable = True
-            logger.exception(
-                "sandbox final archive marker could not be classified",
-                extra={
-                    "event": "sandbox_archive_marker_unreadable",
-                    "sandbox_id": spec.sandbox_id,
-                    "generation": spec.generation,
-                },
-            )
+        payload = self._marker_payload_locked(group, marker, plan)
+        if plan.marker_unreadable:
             return plan
         present, unknown_unflushed = self._classify_marker(payload, marker, inspection, bridge)
         if unknown_unflushed:
@@ -316,8 +303,7 @@ class GroupReconciler:
             plan.blocked = True
             return plan
         # With a marker, its original policy and phase are authoritative even
-        # if an external actor removed the bridge. Without archive hooks, a
-        # group that still runs or holds its bridge is finalized.
+        # if an external actor removed the bridge.
         plan.finalize = present or (
             not self._archives_finals and (inspection.running or bridge in inspection.networks)
         )
@@ -372,20 +358,10 @@ class GroupReconciler:
         bridge: str,
     ) -> _ReconcilePlan:
         """Classify again an orphan whose marker could not be read before."""
-        group, spec = check.group, check.spec
+        group = check.group
         plan = _ReconcilePlan()
-        try:
-            payload = self._lifecycle.marker_result(marker.payload, marker.error)
-        except BaseException:
-            plan.marker_unreadable = True
-            logger.exception(
-                "sandbox final archive marker remains unreadable",
-                extra={
-                    "event": "sandbox_archive_marker_still_unreadable",
-                    "sandbox_id": spec.sandbox_id,
-                    "generation": spec.generation,
-                },
-            )
+        payload = self._marker_payload_locked(group, marker, plan)
+        if plan.marker_unreadable:
             return plan
         group.life.marker_read_locked()
         present, unknown_unflushed = self._classify_marker(payload, marker, inspection, bridge)
@@ -414,30 +390,15 @@ class GroupReconciler:
     ) -> _ReconcilePlan:
         """Decide for a stopped, quiescent group that still holds its bridge.
 
-        Bridge presence alone is not authority to invent a clean final archive.
-        Classify the durable marker first: present means retry its exact
-        lifecycle; absent means native history is unknown and must remain
-        blocked.
+        Bridge presence alone is not authority to invent a clean final archive:
+        without a marker, native history is unknown and must remain blocked.
         """
-        group, spec = check.group, check.spec
+        group = check.group
         plan = _ReconcilePlan()
-        try:
-            payload = self._lifecycle.marker_result(marker.payload, marker.error)
-        except BaseException:
-            group.life.owe_orphan_locked(marker_unreadable=True)
-            plan.marker_unreadable = True
-            logger.exception(
-                "stopped sandbox final archive marker is unreadable",
-                extra={
-                    "event": "sandbox_stopped_archive_marker_unreadable",
-                    "sandbox_id": spec.sandbox_id,
-                    "generation": spec.generation,
-                },
-            )
+        payload = self._marker_payload_locked(group, marker, plan)
+        if plan.marker_unreadable:
             return plan
         plan.members = self._state.archive_members_locked(group)
-        # The group is past creation and keeps its bridge, so it may hold
-        # history: a prepared markerless final counts as its marker.
         _present, unknown_unflushed = self._classify_marker(payload, marker, inspection, bridge)
         if unknown_unflushed:
             group.life.owe_final_locked(plan.members, blocked=True)
@@ -494,11 +455,7 @@ class GroupReconciler:
         inspection: ChatSandboxInspection,
         plan: _ReconcilePlan,
     ) -> builtins.list[SharedSessionDescriptor]:
-        """Block a running orphan's unknown history, stop the group, then end the stop.
-
-        The block marker is written under the stop's hold, so the hold is
-        released however that write ends.
-        """
+        """Block a running orphan's unknown history, stop the group, then end the stop."""
         try:
             if plan.invalidate_unknown:
                 self._invalidate_unknown(spec, inspection)
@@ -564,11 +521,8 @@ class GroupReconciler:
                     },
                 )
         except Exception as exc:
-            # Durable marker decoding, an exact Docker stop, and the S3
-            # operation can all fail independently. This orphan stays
-            # fenced and is reclassified from its marker on the next
-            # reconciliation, but it must not prevent later groups from
-            # receiving their own lifecycle and network-guard work.
+            # The orphan stays fenced and is reclassified from its marker on the
+            # next reconciliation; later groups still get theirs.
             with self._state.lock:
                 group.life.owe_orphan_locked(marker_unreadable=self._archives_finals)
             if inspection.running:
@@ -611,11 +565,8 @@ class GroupReconciler:
     def status(self, thread_id: str) -> SharedSessionDescriptor:
         """Return fresh Docker and member process state.
 
-        Docker is asked outside the metadata lock, which every terminal request
-        would otherwise hold across an inspect. An observation that a lifecycle
-        call superseded while it was in flight never replaces that call's own.
+        Docker is asked outside the metadata lock, which every terminal request needs.
         """
-        stale_transport: ResidentTransport[DialectRuntime] | None = None
         with self._state.lock:
             group, member = self._state.member(thread_id)
             observed = group.inspection
@@ -627,8 +578,6 @@ class GroupReconciler:
                 raise SessionLeaseLost("shared sandbox membership changed during observation")
             if group.inspection == observed and group.life.generation == lifecycle_generation:
                 if current is None:
-                    # The container is shared: every member lost it, as
-                    # list_for_thread and the inspection check also record.
                     self._state.mark_container_lost_locked(group)
                     raise RetainedChatLost("shared sandbox container is missing")
                 self._state.accept_inspection_locked(group, current)
@@ -636,29 +585,24 @@ class GroupReconciler:
                 raise RetainedChatLost("shared sandbox container identity was lost")
             stale_transport = self._detach_dead_transport(member)
             descriptor = self._state.descriptor(group, member)
-        if stale_transport is not None:
-            with contextlib.suppress(Exception):
-                stale_transport.close()
+        self._close(stale_transport)
         return descriptor
 
     def list(self, *, background_recovery: bool = False) -> builtins.list[SharedSessionDescriptor]:
         """Observe memberships; HTTP readers queue slow lifecycle recovery."""
         self.reconcile(background_recovery=background_recovery)
-        stale_transports: builtins.list[ResidentTransport[DialectRuntime]] = []
         with self._state.lock:
-            for group in self._state.groups.values():
-                for member in group.members.values():
-                    stale = self._detach_dead_transport(member)
-                    if stale is not None:
-                        stale_transports.append(stale)
-            descriptors = [
-                self._state.descriptor(group, member)
+            stale = [
+                self._detach_dead_transport(member)
                 for group in self._state.groups.values()
                 for member in group.members.values()
             ]
-        for transport in stale_transports:
-            with contextlib.suppress(Exception):
-                transport.close()
+            descriptors = [
+                descriptor
+                for group in self._state.groups.values()
+                for descriptor in self._state.descriptors(group)
+            ]
+        self._close(*stale)
         return descriptors
 
     def list_for_thread(self, thread_id: str) -> builtins.list[SharedSessionDescriptor]:
@@ -671,7 +615,6 @@ class GroupReconciler:
             container_id = inspection.container_id
 
         current = self._manager.inspect(spec.container_name)
-        stale_transports: builtins.list[ResidentTransport[DialectRuntime]] = []
         with self._state.lock:
             # A concurrent start can refresh inspection without advancing the
             # lifecycle generation. Never overwrite its accepted Docker state.
@@ -693,24 +636,23 @@ class GroupReconciler:
             if sandbox_spec_from_inspection(current) != spec:
                 raise SandboxError("shared sandbox immutable labels changed")
             self._state.accept_inspection_locked(group, current)
-            for group_member in group.members.values():
-                stale = self._detach_dead_transport(group_member)
-                if stale is not None:
-                    stale_transports.append(stale)
+            stale = [self._detach_dead_transport(item) for item in group.members.values()]
             descriptors = self._state.descriptors(group)
-        for transport in stale_transports:
-            with contextlib.suppress(Exception):
-                transport.close()
+        self._close(*stale)
         return descriptors
 
     @staticmethod
+    def _close(*transports: ResidentTransport[DialectRuntime] | None) -> None:
+        for transport in transports:
+            if transport is not None:
+                with contextlib.suppress(Exception):
+                    transport.close()
+
+    @staticmethod
     def _detach_dead_transport(member: _Member) -> ResidentTransport[DialectRuntime] | None:
-        # The turn-lock owner controls transport replacement. Native fork
-        # deliberately closes the source while copying its private state,
-        # then resumes it under the same residency fence. A concurrent
-        # heartbeat/status read must not detach that owned transport. Real
-        # residency loss and forced stop use their own explicit invalidation
-        # paths and still take effect while this lock is held.
+        # A native fork closes its source's transport while copying private
+        # state, then resumes it; the turn lock keeps a concurrent status read
+        # from detaching it. Real residency loss has its own invalidation path.
         if member.turn_lock.locked():
             return None
         transport = member.transport
@@ -719,8 +661,3 @@ class GroupReconciler:
         member.transport = None
         member.resident_state = "restarting" if member.native_session_id else "stopped"
         return transport
-
-
-__all__ = [
-    "GroupReconciler",
-]

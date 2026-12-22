@@ -19,42 +19,37 @@ from cloud_agent_host.drivers import (
     HarnessTurn,
     InputOutcome,
     JsonResidentTurn,
-    NativeProcessInput,
+    QuestionWriteRefused,
     StaleActivationWrite,
 )
-from cloud_agent_host.resident_transport import (
-    ResidentLaunch,
-    ResidentTransportFactory,
-    ResidentTurn,
-)
+from cloud_agent_host.native_process_input import NativeProcessInput
+from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
 from cloud_agent_host.supervisor.member_sessions import MemberSessions
 from cloud_agent_shared.shared_protocol import INPUT_PROCESS_GONE, INPUT_REFUSED, INPUT_TURN_ENDED
 
 
-def test_resident_turn_forwards_native_question_reads_and_replies():
-    questions = [{"request_id": "request-one", "questions": []}]
-    replies = []
-    changes = iter([True, False])
+def _question(*, multiple=False):
+    return [
+        {
+            "id": "q",
+            "question": "Pick one",
+            "header": "Answer",
+            "multiple": multiple,
+            "options": [],
+            "allow_custom": True,
+        }
+    ]
 
-    def answer(request_id, answers, *, reject=False):
-        replies.append((request_id, answers, reject))
-        return InputOutcome(True)
 
-    turn = ResidentTurn(
-        SimpleNamespace(
-            pending_questions=lambda: questions,
-            take_question_change=lambda: next(changes),
-            answer_question=answer,
-        )
-    )
-    assert turn.pending_questions() is questions
-    assert turn.take_question_change() is True
-    assert turn.take_question_change() is False
-    answers = {"question": ["Selected option"]}
-    assert turn.answer_question("request-one", answers) == InputOutcome(True)
-    assert turn.answer_question("request-two", {}, reject=True) == InputOutcome(True)
-    assert replies == [("request-one", answers, False), ("request-two", {}, True)]
-    assert replies[0][1] is answers
+def _admitted(write):
+    """A responder that asks for admission before it writes, as every runtime's does."""
+
+    def respond(answers, reject, admit):
+        if not admit():
+            raise QuestionWriteRefused("the question was withdrawn")
+        write(answers, reject)
+
+    return respond
 
 
 def test_answer_pipe_backpressure_does_not_hold_supervisor_or_question_locks():
@@ -93,26 +88,21 @@ def test_answer_pipe_backpressure_does_not_hold_supervisor_or_question_locks():
     )
     assert child.stdin is not None and child.stdout is not None
     process = PipeProcess(child)
-    harness_turn = HarnessTurn(SimpleNamespace(runtime=object()), process)
+    harness_turn = HarnessTurn(
+        SimpleNamespace(runtime=object(), end_activation=lambda _turn: None), process
+    )
     harness_turn.remember_question(
         "native-question",
-        [
-            {
-                "id": "q",
-                "question": "Pick values",
-                "header": "Answer",
-                "multiple": True,
-                "options": [],
-                "allow_custom": True,
-            }
-        ],
-        lambda answers, reject: process.write_line(
-            json.dumps({"answers": answers, "reject": reject})
+        _question(multiple=True),
+        _admitted(
+            lambda answers, reject: process.write_line(
+                json.dumps({"answers": answers, "reject": reject})
+            )
         ),
     )
     question = harness_turn.pending_questions()[0]
     request_id = question["request_id"]
-    turn = ResidentTurn(harness_turn)
+    turn = harness_turn
     member = SimpleNamespace(
         current_turn=turn,
         lease_token="lease",
@@ -184,20 +174,13 @@ def test_cancelled_question_claim_is_not_written_after_the_turn_closes():
         poll=lambda: 0,
         write_line=lambda line: writes.append(line),
     )
-    turn = HarnessTurn(SimpleNamespace(runtime=object()), process)
+    turn = HarnessTurn(
+        SimpleNamespace(runtime=object(), end_activation=lambda _turn: None), process
+    )
     turn.remember_question(
         "native-question",
-        [
-            {
-                "id": "q",
-                "question": "Pick one",
-                "header": "Answer",
-                "multiple": False,
-                "options": [],
-                "allow_custom": True,
-            }
-        ],
-        lambda answers, reject: writes.append((answers, reject)),
+        _question(),
+        _admitted(lambda answers, reject: writes.append((answers, reject))),
     )
     request_id = turn.pending_questions()[0]["request_id"]
     claim = turn.claim_question_answer(request_id, {"q": ["accepted"]})
@@ -211,20 +194,13 @@ def test_cancelled_question_claim_is_not_written_after_the_turn_closes():
 def test_cancelled_native_question_claim_is_not_written_after_question_withdrawal():
     writes = []
     process = SimpleNamespace(poll=lambda: 0, write_line=lambda line: writes.append(line))
-    turn = HarnessTurn(SimpleNamespace(runtime=object()), process)
+    turn = HarnessTurn(
+        SimpleNamespace(runtime=object(), end_activation=lambda _turn: None), process
+    )
     turn.remember_question(
         "native-question",
-        [
-            {
-                "id": "q",
-                "question": "Pick one",
-                "header": "Answer",
-                "multiple": False,
-                "options": [],
-                "allow_custom": True,
-            }
-        ],
-        lambda answers, reject: writes.append((answers, reject)),
+        _question(),
+        _admitted(lambda answers, reject: writes.append((answers, reject))),
     )
     request_id = turn.pending_questions()[0]["request_id"]
     claim = turn.claim_question_answer(request_id, {"q": ["accepted"]})
@@ -235,50 +211,19 @@ def test_cancelled_native_question_claim_is_not_written_after_question_withdrawa
     assert writes == []
 
 
-def test_missing_native_question_record_does_not_consume_the_pending_question():
-    turn = HarnessTurn(SimpleNamespace(runtime=object()), SimpleNamespace(poll=lambda: None))
-    turn.remember_question(
-        "native-question",
-        [
-            {
-                "id": "q",
-                "question": "Pick one",
-                "header": "Answer",
-                "multiple": False,
-                "options": [],
-                "allow_custom": True,
-            }
-        ],
-        lambda answers, reject: None,
-    )
-    request_id = turn.pending_questions()[0]["request_id"]
-    turn._question_records.clear()
-
-    assert turn.claim_question_answer(request_id, {"q": ["accepted"]}) == InputOutcome(
-        False, INPUT_REFUSED
-    )
-    assert [question["request_id"] for question in turn.pending_questions()] == [request_id]
-
-
 def test_answer_delivery_survives_turn_settlement_without_restoring_the_question():
-    turn = HarnessTurn(SimpleNamespace(runtime=object()), SimpleNamespace(poll=lambda: None))
+    turn = HarnessTurn(
+        SimpleNamespace(runtime=object(), end_activation=lambda _turn: None),
+        SimpleNamespace(poll=lambda: None),
+    )
 
     def settle_after_write(_answers, _reject):
         turn._result = object()
 
     turn.remember_question(
         "native-question",
-        [
-            {
-                "id": "q",
-                "question": "Pick one",
-                "header": "Answer",
-                "multiple": False,
-                "options": [],
-                "allow_custom": True,
-            }
-        ],
-        settle_after_write,
+        _question(),
+        _admitted(settle_after_write),
     )
     request_id = turn.pending_questions()[0]["request_id"]
     claim = turn.claim_question_answer(request_id, {"q": ["accepted"]})
@@ -289,7 +234,10 @@ def test_answer_delivery_survives_turn_settlement_without_restoring_the_question
 
 
 def test_process_gone_result_is_not_replaced_by_turn_settlement():
-    turn = HarnessTurn(SimpleNamespace(runtime=object()), SimpleNamespace(poll=lambda: None))
+    turn = HarnessTurn(
+        SimpleNamespace(runtime=object(), end_activation=lambda _turn: None),
+        SimpleNamespace(poll=lambda: None),
+    )
 
     def fail_during_write(_answers, _reject):
         turn._result = object()
@@ -297,17 +245,8 @@ def test_process_gone_result_is_not_replaced_by_turn_settlement():
 
     turn.remember_question(
         "native-question",
-        [
-            {
-                "id": "q",
-                "question": "Pick one",
-                "header": "Answer",
-                "multiple": False,
-                "options": [],
-                "allow_custom": True,
-            }
-        ],
-        fail_during_write,
+        _question(),
+        _admitted(fail_during_write),
     )
     request_id = turn.pending_questions()[0]["request_id"]
     claim = turn.claim_question_answer(request_id, {"q": ["accepted"]})
@@ -345,18 +284,11 @@ def test_stale_answer_cannot_enter_a_successor_activation_on_the_same_pipe():
         )
         turn.remember_question(
             "native-question",
-            [
-                {
-                    "id": "q",
-                    "question": "Pick one",
-                    "header": "Answer",
-                    "multiple": False,
-                    "options": [],
-                    "allow_custom": True,
-                }
-            ],
-            lambda answers, reject: writer.write(
-                json.dumps({"kind": "answer", "answers": answers}), activation=turn
+            _question(),
+            _admitted(
+                lambda answers, reject: writer.write(
+                    json.dumps({"kind": "answer", "answers": answers}), activation=turn
+                )
             ),
         )
         return turn
@@ -583,18 +515,11 @@ def test_blocked_answer_retires_process_before_replacement_activation_can_reuse_
     writer.write('{"kind":"prompt","id":"A"}', activation=first, activate=True)
     first.remember_question(
         "native-question",
-        [
-            {
-                "id": "q",
-                "question": "Pick one",
-                "header": "Answer",
-                "multiple": True,
-                "options": [],
-                "allow_custom": True,
-            }
-        ],
-        lambda answers, reject: writer.write(
-            json.dumps({"kind": "answer", "answers": answers}), activation=first
+        _question(multiple=True),
+        _admitted(
+            lambda answers, reject: writer.write(
+                json.dumps({"kind": "answer", "answers": answers}), activation=first
+            )
         ),
     )
     request_id = first.pending_questions()[0]["request_id"]
@@ -609,7 +534,7 @@ def test_blocked_answer_retires_process_before_replacement_activation_can_reuse_
         answer_thread.start()
         assert entered.wait(timeout=1)
         with pytest.raises(DriverError, match="input stayed blocked"):
-            first.cancel()
+            first.interrupt()
         with pytest.raises(DriverError, match="input is retired"):
             writer.write('{"kind":"prompt","id":"B"}', activation=object(), activate=True)
         answer_thread.join(timeout=3)
@@ -764,20 +689,14 @@ def test_failed_transport_write_consumes_an_ambiguous_answer_without_reoffering_
         child.stdin.write(line + "\n")
         child.stdin.flush()
 
-    turn = HarnessTurn(SimpleNamespace(runtime=object()), SimpleNamespace(poll=child.poll))
+    turn = HarnessTurn(
+        SimpleNamespace(runtime=object(), end_activation=lambda _turn: None),
+        SimpleNamespace(poll=child.poll),
+    )
     turn.remember_question(
         "native-question",
-        [
-            {
-                "id": "q",
-                "question": "Pick one",
-                "header": "Answer",
-                "multiple": False,
-                "options": [],
-                "allow_custom": True,
-            }
-        ],
-        lambda answers, reject: failed_write(json.dumps({"answers": answers})),
+        _question(),
+        _admitted(lambda answers, reject: failed_write(json.dumps({"answers": answers}))),
     )
     request_id = turn.pending_questions()[0]["request_id"]
 

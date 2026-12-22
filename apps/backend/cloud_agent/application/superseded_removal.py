@@ -13,8 +13,7 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-# Only exact, source-defined refusal messages may leave the manager. Shape
-# checks cannot distinguish a fixed reason from arbitrary exception contents.
+# Only these exact messages may leave the manager: its text can hold anything.
 _SAFE_REASONS = frozenset(
     {
         "another sandbox archive is in progress",
@@ -42,8 +41,8 @@ _SAFE_REASONS = frozenset(
 )
 
 
-# These identity fences cannot change for the already-authorized request. A
-# busy archive can finish; replaying the same stale identity cannot fix it.
+# Identity fences that cannot change for the already-authorized request, so
+# replaying it cannot help. A busy archive can finish.
 _STALE_REQUEST_REASONS = frozenset(
     {
         "sandbox archive generation is stale",
@@ -60,15 +59,12 @@ def superseded_refusal(
     container: dict[str, Any],
     exc: SandboxManagerError,
     *,
-    operation_id: str | None = None,
+    operation_id: str,
 ) -> ProviderError:
     """The error one refused or unanswered removal stops release with.
 
-    Busy, unreachable or overloaded passes; the request is the same one next
-    time. A refusal of the request itself waits for an administrator. Either
-    way a recognized fixed reason is kept in the log and on the operation.
-    Unknown details are omitted; the status and container still identify
-    the failed request.
+    Busy, unreachable or overloaded passes on a retry; a refusal of the request
+    itself waits for an administrator.
     """
     status = exc.status_code
     reason = str(exc)
@@ -88,8 +84,7 @@ def superseded_refusal(
         "detail": safe_reason,
         "retryable": retryable,
     }
-    # Text is the process default and drops ``extra``. Keep this bounded,
-    # safe record in the message too; JSON escapes any identifier newlines.
+    # In the message too: the default text format drops ``extra``.
     logger.warning(
         "superseded_container_refused %s", json.dumps(fields, sort_keys=True), extra=fields
     )

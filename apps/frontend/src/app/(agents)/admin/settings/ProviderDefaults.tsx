@@ -20,7 +20,7 @@ import { CardHeading, OpenReview, ReviewFooter, useReview } from './ReviewedEdit
 import { changedRows, type ReviewField } from './reviewRows';
 import { FieldRow, NOTICE_MUTED, SETTING_GROUP, SETTINGS_VIEW } from './settingRows';
 
-const INPUT = 'ui-input min-h-11 w-full';
+const INPUT = 'ui-input w-full';
 
 export interface ProviderDefaultsProps {
   onAccessDenied?: (cause: unknown) => void;

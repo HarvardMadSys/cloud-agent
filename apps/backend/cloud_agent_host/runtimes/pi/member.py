@@ -1,9 +1,4 @@
-"""A pi member's launch steps.
-
-pi keeps no private provider home and no member config of its own: what
-:data:`LAUNCH` adds to a member's launch is its MCP bridge on every launch, its
-npm plugins, and platform instructions on its system prompt.
-"""
+"""A pi member's launch steps."""
 
 from __future__ import annotations
 
@@ -48,5 +43,4 @@ class PiMember(MemberLaunch):
         return append_system_prompt(argv, env, instructions)
 
 
-#: pi's steps in a member's launch.
 LAUNCH = PiMember()

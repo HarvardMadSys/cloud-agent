@@ -167,7 +167,7 @@ const WEEK_OF = [
   '2026-11-01',
 ];
 
-/** Monday, Wednesday and Friday named beside their rows (UTC days). */
+/** Monday, Wednesday and Friday named beside their rows (UTC days), each as tall as a cell. */
 function WeekdayLabels() {
   const { locale } = useLocale();
   const format = new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' });
@@ -175,7 +175,10 @@ function WeekdayLabels() {
     <div aria-hidden="true" className="flex shrink-0 flex-col gap-1 pr-1 text-[12px] text-muted">
       <span className="h-3" />
       {WEEK_OF.map((day, index) => (
-        <span key={day} className={`${CELL} flex items-center whitespace-nowrap leading-none`}>
+        <span
+          key={day}
+          className="flex h-3.5 w-7 items-center whitespace-nowrap leading-none [@media(pointer:coarse)]:h-5"
+        >
           {index % 2 === 0 && index < 6 ? format.format(new Date(`${day}T00:00:00Z`)) : ''}
         </span>
       ))}

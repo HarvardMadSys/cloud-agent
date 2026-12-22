@@ -1,5 +1,6 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { box, configure, noUnknownCalls } from './fixture';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 
 // The column is 48rem at every width of Chat that has room for it, centred, and takes all of Chat
@@ -89,9 +90,7 @@ async function expectSharedEdges(
 test.describe('at 1880 px', () => {
   test.use({ viewport: { width: 1880, height: 1140 } });
 
-  test('the column is 48rem, centred, and Back to bottom sits on its composer', async ({
-    page,
-  }) => {
+  test('the column is 48rem, centred, and Back to bottom sits in its margin', async ({ page }) => {
     const parts = await chat(page);
     const { region, column } = parts;
     const room = await roomIn(region);
@@ -103,9 +102,12 @@ test.describe('at 1880 px', () => {
     expect(Math.abs(room - drawn.width - 2 * left)).toBeLessThanOrEqual(1);
     await expectSharedEdges(parts, TEXT);
 
+    // With one turn there is no rail, and Back to bottom has the place it has under one: at Chat's
+    // right edge, 16px above the composer, whose top edge is 8px above the status line.
     await region.evaluate((element) => element.scrollTo({ top: 0 }));
     const back = page.getByRole('button', { name: 'Back to bottom' });
     await expect(back).toBeVisible();
+    await settled(back.locator('..'));
     const button = await box(back);
     const field = page.locator('.ui-composer');
     const composer = await box(field);
@@ -114,9 +116,9 @@ test.describe('at 1880 px', () => {
     expect(line.y + line.height).toBeCloseTo(composer.y, 0);
     expect(composer.x).toBeCloseTo(drawn.x + 16, 0);
     expect(composer.width).toBe(TEXT);
-    expect(button.x + button.width).toBeCloseTo(composer.x + composer.width, 0);
-    expect(button.y + button.height).toBeLessThanOrEqual(line.y);
-    expect(line.y - (button.y + button.height)).toBeLessThan(16);
+    expect(button.x).toBeGreaterThan(drawn.x + drawn.width);
+    expect(scroller.x + room - (button.x + button.width)).toBeCloseTo(4, 0);
+    expect(line.y - 8 - (button.y + button.height)).toBeCloseTo(16, 0);
   });
 
   test('prose, code and tables end on the same right edge', async ({ page }) => {

@@ -1,10 +1,4 @@
-"""The interactive PTY a retained chat terminal runs in.
-
-:class:`_RetainedTerminalProcess` is the process
-:meth:`~cloud_agent_host.container.chat_sandbox.ChatSandboxManager.spawn_terminal`
-returns: one Docker-exec PTY whose suspend, resume and kill signal only its own
-process group, never the chat container.
-"""
+"""The interactive PTY a retained chat terminal runs in."""
 
 from __future__ import annotations
 
@@ -41,18 +35,17 @@ def _terminal_rcfile(pidfile: str) -> str:
 
 
 def _terminal_bashrc(pidfile: str, rcfile: str) -> str:
-    """Return the startup file a terminal's interactive bash reads.
+    """The startup file of a terminal's interactive bash.
 
-    It deletes itself first: bash has read it whole by then, and its path
-    stays in bash's argv, which is what marks the process as this terminal's.
+    It deletes itself, since bash has read it whole by then; its path stays in bash's argv, which is
+    what marks the process as this terminal's.
     """
     lines = (
         f"rm -f -- {shlex.quote(rcfile)}",
         "[ -r ~/.bashrc ] && . ~/.bashrc",
-        # bash re-enables job control after reading its startup files, which
-        # would put each command in a process group of its own. Switching it
-        # off before every prompt keeps commands in the group the sandbox manager
-        # suspends and signals.
+        # bash turns job control back on after its startup files, which would give each command its
+        # own process group. Off before every prompt, commands stay in the group that is suspended
+        # and signalled.
         'PROMPT_COMMAND="set +m${PROMPT_COMMAND:+;$PROMPT_COMMAND}"',
         f"trap {shlex.quote('rm -f -- ' + shlex.quote(pidfile))} EXIT",
     )
@@ -62,8 +55,7 @@ def _terminal_bashrc(pidfile: str, rcfile: str) -> str:
 class _RetainedTerminalProcess(TerminalProcess):
     """One Docker-exec PTY whose lifecycle never removes the chat container."""
 
-    # The wrapper falls back to ``sh`` only for an image without bash; the
-    # sandbox image this platform ships always has it.
+    # What the platform's image always has; the wrapper falls back to ``sh`` without it.
     shell = "bash"
 
     def __init__(
@@ -82,8 +74,7 @@ class _RetainedTerminalProcess(TerminalProcess):
         self._spec = spec
         self._pidfile = pidfile
         self._operation_uid = operation_uid
-        # A member's sign-in terminal runs as that member: only that UID can
-        # signal its process group, and nothing here kills the member's CLI.
+        # Only the member's UID can signal its sign-in terminal's process group.
         self._member_uid = member_uid
         self._input_fd: int | None = input_fd
         self._state_lock = threading.Lock()
@@ -92,9 +83,8 @@ class _RetainedTerminalProcess(TerminalProcess):
         self._suspended = False
 
     def chunks(self) -> Iterator[bytes]:
-        # The output side reads its own descriptor for the PTY master, so
-        # closing the input side (kill, wait) can neither cut off output still
-        # buffered nor hand this read a reused descriptor number.
+        # A descriptor of its own, so closing the input side can neither cut off buffered output nor
+        # hand this read a reused descriptor number.
         with self._write_lock:
             if self._input_fd is None:
                 return
@@ -104,8 +94,7 @@ class _RetainedTerminalProcess(TerminalProcess):
                 try:
                     chunk = os.read(output_fd, 64 * 1024)
                 except OSError as exc:
-                    # EIO: the Docker client exited and closed the last
-                    # descriptor for the PTY's other end.
+                    # EIO: the Docker client closed the last descriptor for the PTY's other end.
                     if exc.errno == errno.EIO:
                         return
                     raise
@@ -135,8 +124,7 @@ class _RetainedTerminalProcess(TerminalProcess):
                 raise SandboxError("terminal is closed")
             try:
                 _set_pty_size(self._input_fd, rows, cols)
-                # Docker CLI watches its controlling TTY on SIGWINCH and
-                # forwards the new dimensions to this exec instance.
+                # Docker CLI forwards its TTY's new dimensions to the exec on SIGWINCH.
                 os.kill(self._process.pid, signal.SIGWINCH)
             except OSError as exc:
                 raise SandboxError("terminal cannot be resized") from exc
@@ -147,8 +135,7 @@ class _RetainedTerminalProcess(TerminalProcess):
             'attempt=$((attempt + 1)); test "$attempt" -lt 100 || exit 3; '
             'sleep 0.05; done; pid=$(cat "$1") || exit 4; '
             'case "$pid" in ""|*[!0-9]*) exit 2;; esac; '
-            # The minimal sandbox image intentionally has no /bin/kill. The
-            # POSIX shell builtin supports negative process-group operands.
+            # The sandbox image has no /bin/kill; the shell builtin takes a process group.
             f'kill -{signal_name} -"$pid" 2>/dev/null'
         )
         signal_uid = self._operation_uid if self._operation_uid is not None else self._member_uid
@@ -159,9 +146,8 @@ class _RetainedTerminalProcess(TerminalProcess):
             user_uid=signal_uid,
             user_gid=self._manager.backend.gid if signal_uid is not None else None,
         )
-        # Natural exit can win the small poll-to-signal race. That is already
-        # the requested end state; a live client without a confirmed signal
-        # must fail closed so protected workspace phases cannot overlap it.
+        # A natural exit can win this race and is the requested end state. A live client without a
+        # confirmed signal fails closed, so a protected workspace phase cannot overlap it.
         if result.returncode != 0 and self._process.poll() is None:
             raise SandboxError(f"terminal cannot receive {signal_name}")
 
@@ -203,9 +189,7 @@ class _RetainedTerminalProcess(TerminalProcess):
                 self._killed = True
                 return
             if self._process.poll() is None:
-                # A hangup, as when a terminal window closes. An interactive
-                # shell ignores SIGTERM, so a TERM would always wait out the
-                # deadline below before the KILL.
+                # An interactive shell ignores SIGTERM, but not a hangup.
                 self._signal_tree("HUP")
                 deadline = time.monotonic() + 3
                 while self._process.poll() is None and time.monotonic() < deadline:

@@ -164,7 +164,7 @@ export function UserFilter({
   if (userId) {
     const title = label === userId ? userId : `${label} · ${userId}`;
     return (
-      <span className="inline-flex min-h-11 min-w-0 max-w-72 items-center gap-1.5 rounded-lg bg-surface-muted pl-3 pr-1 text-xs text-foreground">
+      <span className="inline-flex min-h-8 min-w-0 max-w-72 items-center gap-1.5 rounded-lg bg-surface-muted pl-3 pr-1 text-xs text-foreground">
         <span className="text-secondary">User</span>
         <span className={`min-w-0 truncate ${label === userId ? 'font-mono' : ''}`} title={title}>
           {label}
@@ -178,7 +178,7 @@ export function UserFilter({
           }}
           aria-label="Remove the user filter"
           title="Remove the user filter"
-          className="ui-icon-button ui-button-ghost h-9 w-9 shrink-0"
+          className="ui-icon-button ui-button-ghost shrink-0"
         >
           <svg
             aria-hidden

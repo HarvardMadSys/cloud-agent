@@ -1,25 +1,14 @@
 """The runtime settings this host applies from the admin settings page.
 
-The control plane answers every heartbeat with the values an admin set for this
-host (see :mod:`cloud_agent_shared.host_settings`). This module holds them
-beside the host's bootstrap values, which come from its environment. Once the
-first answer arrives, every setting uses an admin value or its built-in default;
-clearing a value never brings the host's environment value back.
+Every heartbeat answers with the values an admin set for this host. Once the
+first one arrives, a setting is an admin value or its built-in default, never the
+host's environment. The runner hands its share to each turn as it starts; the
+sandbox manager, a separate container, is told its share after every beat, which
+also corrects one that restarted. What the host reports is what it applies, not
+what it was sent.
 
-Two processes apply them. The runner hands its share to each turn as it starts
-it, so a turn keeps the values it began with. The sandbox manager is a separate
-container with its own environment, so the runner tells it its share after every
-beat and records what the sandbox manager says it applied; a sandbox manager that restarted on its
-own ``.env`` is corrected by the next beat, at most one interval later.
-
-What the host reports back is what it applies, not what it was sent: the
-runner's share as resolved, and the sandbox manager's as the sandbox manager confirmed it. A
-sandbox manager that did not answer leaves its settings out of the report, so the admin
-page shows them as not yet applied rather than assuming.
-
-Sandbox archive policy is deliberately stricter than those tuning values. It
-has no environment fallback: the runner must deliver one complete DB revision
-to the sandbox manager, and claims remain blocked while that confirmation is unknown.
+The sandbox archive policy has no environment fallback: claims stay blocked until
+the sandbox manager confirms one complete database revision.
 """
 
 from __future__ import annotations
@@ -44,8 +33,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: Sends the sandbox manager its admin values and returns its answer:
-#: ``{"applied": {...}, "local": {...}}``.
 SandboxManagerPush = Callable[[dict[str, int]], dict[str, Any]]
 ArchiveSandboxManagerPush = Callable[[dict[str, Any]], dict[str, Any]]
 
@@ -56,7 +43,6 @@ class RuntimeSettings:
     def __init__(
         self, local: Mapping[str, float], *, sandbox_manager: SandboxManagerPush | None = None
     ) -> None:
-        """Start from the runner's own values; ``sandbox_manager`` is ``None`` with no sandbox manager."""
         self._local = {key: value for key, value in local.items() if key in RUNNER_SETTING_KEYS}
         self._sandbox_manager = sandbox_manager
         self._lock = threading.Lock()
@@ -68,22 +54,15 @@ class RuntimeSettings:
 
     @property
     def adopted(self) -> bool:
-        """Whether a heartbeat answer has been applied since this process started.
-
-        Until one has, every setting is this host's own, and a turn claimed now
-        would run without the values an admin set.
-        """
+        """Whether a heartbeat answer has been applied since this process started."""
         return self._adopted.is_set()
 
     def apply(self, admin: Mapping[str, Any]) -> bool:
         """Adopt the admin values from a heartbeat answer and hand the sandbox manager its share.
 
-        The runner's share is in force before the sandbox manager is asked: a sandbox manager
-        that is slow to answer must not hold up the values the next turn runs
-        with. Returns whether the report changed, so the caller can send it now
-        rather than an interval later. Never raises: a sandbox manager that cannot be
-        reached costs this host its sandbox manager settings' confirmation, not its
-        heartbeat.
+        The runner's share is in force before the sandbox manager is asked.
+        Returns whether the report changed. Never raises: a sandbox manager that
+        cannot be reached costs its settings' confirmation, not the heartbeat.
         """
         runner_admin = {
             **default_values(RUNNER_SETTING_KEYS),
@@ -139,13 +118,9 @@ class RuntimeSettings:
     def report(self) -> tuple[dict[str, int | float], dict[str, int | float]]:
         """``(applied, local)`` for the next heartbeat.
 
-        A setting both processes apply is in force only once both agree. It is
-        reported at the runner's value when the sandbox manager confirmed the same one,
-        at the sandbox manager's when it confirmed another, and not at all when the
-        sandbox manager has not answered — so the page keeps showing it as applying
-        while the sandbox manager still sweeps with its old value. With no sandbox manager at
-        all, the runner's value is the whole truth. The runner's own value
-        wins in ``local``: it is the one it reports when a turn settles.
+        A setting both processes apply is reported at the sandbox manager's
+        confirmed value, and not at all while it has not answered, so the page
+        keeps showing it as applying.
         """
         with self._lock:
             runner = resolve(self._admin, self._local)
@@ -162,11 +137,9 @@ class RuntimeSettings:
 
 
 class SandboxArchiveRuntimeSettings:
-    """Relay the desired DB archive policy and report exact sandbox manager confirmation.
+    """Relay the desired archive policy and report the sandbox manager's exact confirmation.
 
-    The full policy is deliberately re-offered after every answered heartbeat,
-    even when its revision did not change. The sandbox manager keeps policy in memory;
-    re-offering is how a sandbox manager restart is repaired without a host restart.
+    Re-offered after every answered heartbeat: the sandbox manager keeps it in memory.
     """
 
     def __init__(self, sandbox_manager: ArchiveSandboxManagerPush | None) -> None:
@@ -186,8 +159,7 @@ class SandboxArchiveRuntimeSettings:
         before = self.invalidate()
         if self._sandbox_manager is None:
             raise RuntimeError("sandbox manager is unavailable for sandbox archive policy")
-        # Without an access key, whatever a control plane sends: the sandbox
-        # manager's S3 requests are signed by the control plane.
+        # Without an access key: the control plane signs the S3 requests.
         answer = self._sandbox_manager(policy.as_dict())
         applied = answer.get("applied_revision")
         if isinstance(applied, bool) or not isinstance(applied, int):
@@ -202,12 +174,9 @@ class SandboxArchiveRuntimeSettings:
         return before != applied
 
     def invalidate(self) -> int | None:
-        """Forget confirmation when a re-offer begins."""
+        """Forget the confirmation, which a restarted sandbox manager no longer holds."""
         with self._lock:
             before = self._applied_revision
-            # Re-offering is also the sandbox manager liveness check. A confirmation
-            # from a sandbox manager process that has since restarted is no longer a
-            # confirmation, even when the desired revision did not change.
             self._applied_revision = None
             self._ready.clear()
             return before
@@ -216,11 +185,3 @@ class SandboxArchiveRuntimeSettings:
         """Return the last exact revision confirmed by the sandbox manager."""
         with self._lock:
             return self._applied_revision
-
-
-__all__ = [
-    "ArchiveSandboxManagerPush",
-    "RuntimeSettings",
-    "SandboxArchiveRuntimeSettings",
-    "SandboxManagerPush",
-]

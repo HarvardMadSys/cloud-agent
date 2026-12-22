@@ -110,6 +110,72 @@ for (const width of [1046, 404]) {
   });
 }
 
+test('results start at one place, whatever the tool’s name and the duration', async ({
+  page,
+  request,
+}) => {
+  const calls = [
+    { name: 'Bash', input: { command: 'ls' }, seconds: 0.2 },
+    { name: 'TaskUpdate', input: { taskId: '1', status: 'completed' }, seconds: 81 },
+    { name: 'mcp__tracker__search_issues', input: { query: 'open' }, seconds: 4 },
+  ];
+  const events = calls.flatMap(({ name, input, seconds }, index) => {
+    const at = (offset: number) =>
+      new Date(Date.UTC(2026, 9, 17, 0, index * 5) + offset * 1000).toISOString();
+    const use = { id: `r${index}`, name, input, usage_id: 'msg_1' };
+    const result = { tool_use_id: `r${index}`, content: 'done' };
+    return [
+      { ...stored(index * 2 + 1, 'tool_use', use), created_at: at(0) },
+      { ...stored(index * 2 + 2, 'tool_result', result), created_at: at(seconds) },
+    ];
+  });
+  await configure(request, { threadEvents: { source: events } });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openTrajectory(page);
+
+  const starts = await Promise.all(
+    calls.map(
+      async ({ name }) => (await box(row(page, name).getByText('done', { exact: true }))).x,
+    ),
+  );
+  for (const start of starts) expect(start).toBeCloseTo(starts[0], 0);
+});
+
+// 901px and 965px of window leave the list 576px, where rows split into halves, and 640px.
+for (const width of [901, 965, 1440]) {
+  test(`a subagent’s call with a long name keeps to its half and shows its arguments, at ${width}px`, async ({
+    page,
+    request,
+  }) => {
+    const name = 'mcp__github_enterprise__create_pull_request';
+    const input = { title: 'Fix the empty request', base: 'dev' };
+    const events = [
+      stored(1, 'tool_use', { id: 'agent', name: 'Agent', input: { description: 'Look' } }),
+      stored(2, 'tool_use', { id: 'pr', name, input, parent_tool_use_id: 'agent' }),
+      stored(3, 'tool_result', {
+        tool_use_id: 'pr',
+        content: 'Created pull request 12',
+        parent_tool_use_id: 'agent',
+      }),
+      stored(4, 'tool_result', { tool_use_id: 'agent', content: 'Looked' }),
+    ];
+    await configure(request, { threadEvents: { source: events } });
+    await page.setViewportSize({ width, height: 900 });
+    await openTrajectory(page);
+
+    const call = row(page, name);
+    await expect(call).toContainText('↳ Subagent');
+    expect((await box(call)).width).toBeGreaterThanOrEqual(576);
+    const label = await box(call.getByText(name, { exact: true }));
+    const words = await box(call.getByText('{"title"'));
+    const arrow = await box(call.getByText('→', { exact: true }));
+    expect(label.x + label.width).toBeLessThanOrEqual(words.x);
+    expect(words.x + words.width).toBeLessThanOrEqual(arrow.x);
+    expect(label.width).toBeGreaterThanOrEqual(60);
+    expect(words.width).toBeGreaterThanOrEqual(60);
+  });
+}
+
 // The overview and the message box leave the step list a sliver of a 685px window.
 test('a failed command’s details show its exit code and the end of its output', async ({
   page,

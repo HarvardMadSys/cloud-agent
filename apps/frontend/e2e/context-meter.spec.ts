@@ -119,13 +119,13 @@ for (const { width, rows, shows } of [
       id += 1;
       const data = { job: 'source', events: [requestOf(id, tokens)] };
       await emit(request, data);
-      const size = `${tokens / 1000}k`;
+      const size = `${tokens / 1000}K`;
       await expect(meter(page)).toHaveAccessibleName(
-        `Latest request: ${size} of a 200k token window, ${share}${word ? `. ${word}` : ''}`,
+        `Latest request: ${size} of a 200K token window, ${share}${word ? `. ${word}` : ''}`,
       );
       await expect(meter(page).getByText(size)).toBeVisible({ visible: shows !== 'share' });
       await expect(meter(page).getByText(share)).toBeVisible();
-      await expect(meter(page).getByText('/ 200k')).toBeVisible({ visible: shows === 'all' });
+      await expect(meter(page).getByText('/ 200K')).toBeVisible({ visible: shows === 'all' });
       if (word) {
         await expect(meter(page).getByText(word)).toBeVisible({ visible: shows === 'all' });
         await expect(meter(page).locator('svg')).toBeVisible({ visible: shows !== 'all' });
@@ -232,8 +232,8 @@ for (const locale of ['en', 'zh-CN']) {
     for (const [index, width] of steps.entries()) {
       await resizeTo(page, room, width);
       const shows = {
-        '188.8k': width >= 36 * rem,
-        '/ 200k': width >= 42.5 * rem,
+        '188.8K': width >= 36 * rem,
+        '/ 200K': width >= 42.5 * rem,
         '94%': width >= 32.5 * rem,
       };
       for (const [part, visible] of Object.entries(shows)) {
@@ -268,7 +268,7 @@ test('in a 1460px window beside the widest task list the header has the meter an
   await expect(header).toHaveAttribute('data-rows', 'two');
   const data = { job: 'source', events: [requestOf(41, 188_800)] };
   await emit(request, data);
-  await expect(meter(page).getByText('/ 200k')).toBeVisible();
+  await expect(meter(page).getByText('/ 200K')).toBeVisible();
   await expect(header).toHaveAttribute('data-rows', 'two');
   const title = await box(page.getByRole('heading', { level: 1 }));
   expect(title.width).toBeGreaterThanOrEqual(TITLE_LEAST_REM * 16);
@@ -330,7 +330,7 @@ test.describe('in a 1084x685 window', () => {
     await page.goto('/source');
     await expect(line(page).getByRole('listitem')).toHaveText([
       /^MCP\s*Notion/,
-      /^Tool schemas\s*20\.9k$/,
+      /^Tool schemas\s*20\.9K$/,
     ]);
     expect((await box(line(page))).height).toBeLessThanOrEqual(34);
     await trajectory.click();

@@ -1,9 +1,4 @@
-"""Every process in a sandbox trusts the GitHub relay, credential or not.
-
-The group bridge resolves ``github.com`` to the relay for every process on it,
-so a setup script or a temporary workspace's member must accept the relay's
-certificate as much as a member holding a placeholder does.
-"""
+"""Every process in a sandbox trusts the GitHub relay, credential or not."""
 
 from __future__ import annotations
 
@@ -45,7 +40,6 @@ def _spec() -> ChatSandboxSpec:
 
 
 def _fake_manager(exec_results):
-    """The parts of a manager the trust install touches, recording each exec."""
     execs = []
 
     def exec_capture(spec, argv, **kwargs):
@@ -57,7 +51,7 @@ def _fake_manager(exec_results):
     # container an inspection could verify.
     exact = ExactContainer(SimpleNamespace(), state_roots=("/workspace",))  # type: ignore[arg-type]
     manager = SimpleNamespace(exact=exact, exec_capture=exec_capture)
-    return manager, exact._proven, execs
+    return manager, exact.proven, execs
 
 
 def _relay(monkeypatch, tmp_path, pem=_CA):
@@ -181,7 +175,6 @@ def _spawn_harness(monkeypatch):
 
 
 def _exec_env(command: list[str], client_env: dict[str, str]) -> dict[str, str]:
-    """The environment ``docker exec`` hands the process: by value or by name."""
     env = {}
     for at, part in enumerate(command):
         if part == "--env":

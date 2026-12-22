@@ -126,7 +126,7 @@ async def test_rotation_cannot_cross_autoscale_assertion_to_provider_resolution(
     resolver = _BarrierResolver(secrets)
     client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
     provider = CloudLabProvider(
-        api_url="https://cloudlab-api.example.org/v1",
+        api_url=lambda: "https://cloudlab-api.example.org/v1",
         resolver=resolver,
         client=client,
     )

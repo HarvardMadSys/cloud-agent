@@ -1,11 +1,7 @@
 """The running containers behind the host rules, and the rules' renewal on an empty host.
 
-The periodic supervisor lists every exact running container, verifies the
-host rules, and fail-stops those containers if repair fails. With nothing
-running there is nothing to verify, but the next start or wake would find the
-verification lapsed and install and read back the rules itself: about a second
-of a cold start. So the sweep renews it while the host is empty too, at the
-cost of the guard's helper runs about every 45 seconds.
+With nothing running there is nothing to verify, but the next start would find the verification
+lapsed and spend about a second of its cold start on installing and reading back the rules.
 """
 
 from __future__ import annotations
@@ -24,7 +20,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
     from cloud_agent_host.network.chat_sandbox_network import ChatNetworkContainers
 
-#: The records keep the supervisor's logger name, where this renewal began.
+#: The supervisor's logger name, under which operators find these records.
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
 
 _RUNNING_FORMAT = f'{{{{.ID}}}}\t{{{{.Label "{CHAT_PROBE_LABEL}"}}}}'
@@ -67,9 +63,8 @@ def running_deployment_container_ids(
 class IdleHostRules:
     """Renew the host rules' verification while nothing runs behind them.
 
-    A failure is logged once until a renewal succeeds again, and stops
-    nothing, as nothing runs. The next activation repeats the same check and
-    refuses on its own.
+    A failure is logged once until a renewal succeeds again. It stops nothing: the next activation
+    repeats the same check and refuses on its own.
     """
 
     def __init__(self, manager: ChatSandboxManager) -> None:

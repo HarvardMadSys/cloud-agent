@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { DISCLOSURE_SUMMARY, DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
+import { formatDuration } from '@/lib/metricFormat';
 import type {
   EnvironmentConfig,
   EnvironmentSnapshotSummary,
@@ -165,12 +166,6 @@ function satisfiedLabel(step: EnvironmentStep): TranslationKey | null {
   return step.snapshot_id ? 'environment.fromSnapshot' : 'environment.keptAfterRestore';
 }
 
-function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${seconds.toFixed(1)}s`;
-  const whole = Math.round(seconds);
-  return `${Math.floor(whole / 60)}m ${whole % 60}s`;
-}
-
 /** Install, start and verify steps, with a failed step's output already open. */
 export function EnvironmentSteps({ steps }: { steps: EnvironmentStep[] }) {
   const t = useT();
@@ -195,7 +190,7 @@ export function EnvironmentSteps({ steps }: { steps: EnvironmentStep[] }) {
                   <span>{t('environment.exitCode', { code: step.exit_code })}</span>
                 ) : null}
                 {step.duration_seconds !== undefined ? (
-                  <span>{formatDuration(step.duration_seconds)}</span>
+                  <span>{formatDuration(step.duration_seconds * 1000)}</span>
                 ) : null}
                 <DisclosureChevron />
               </span>

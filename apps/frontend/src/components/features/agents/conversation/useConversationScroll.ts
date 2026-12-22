@@ -29,6 +29,7 @@ import {
   type BlockBox,
   type TurnBox,
 } from './transcriptGeometry';
+import { rootRem } from '@/lib/rootRem';
 import type {
   ConversationScroll,
   ConversationScrollMode,
@@ -89,6 +90,7 @@ const EMPTY_VIEWPORT: ViewportMetrics = {
   width: 0,
   readingHeight: 0,
   composerHeight: 0,
+  rem: 16,
 };
 
 export function useConversationScroll({
@@ -228,7 +230,8 @@ export function useConversationScroll({
     if (
       current.width === next.width &&
       current.readingHeight === next.readingHeight &&
-      current.composerHeight === next.composerHeight
+      current.composerHeight === next.composerHeight &&
+      current.rem === next.rem
     ) {
       return;
     }
@@ -378,6 +381,7 @@ export function useConversationScroll({
         width: target.clientWidth,
         readingHeight,
         composerHeight: occlusion,
+        rem: rootRem(),
       });
 
       const maxScroll = maxScrollTop(target.scrollHeight, target.clientHeight);

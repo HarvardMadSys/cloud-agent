@@ -1,15 +1,10 @@
 """The member's loopback service, as a member's sandbox runs it.
 
-A translated plan starts the member's CLI behind the launcher in
-``cloud_agent_host.protocol_translator``, and so does a metered direct plan,
-in passthrough (``cloud_agent_host.model_passthrough``). The sandbox image has
-no copy of it; the host builds a zipapp of exactly those modules and the pure
-ones they use (``cloud_agent_shared.protocol_compat``, the request meter and
-the token estimate's counts), from the very files it imports itself, and
-installs it root-owned before the first such launch in each container, so a
-container retained from an older image runs exactly this host's code. The
-archive is deterministic -- fixed member order, timestamps and modes -- so an
-unchanged helper is recognized by its digest and not copied again.
+A translated or metered plan starts the member's CLI behind
+``cloud_agent_host.protocol_translator``. The host builds a deterministic zipapp of
+exactly the modules it imports itself and installs it root-owned, so a container
+retained from an older image runs exactly this host's code, and an unchanged helper
+is recognized by its digest.
 """
 
 from __future__ import annotations
@@ -31,13 +26,10 @@ import cloud_agent_shared.text_tokens as text_tokens
 from cloud_agent_host.container.chat_sandbox_exec import install_once
 from cloud_agent_host.member_setup.trusted_files import install_trusted_file
 from cloud_agent_host.runtimes.base import COMPAT_LAUNCHER
-from cloud_agent_shared.protocol_compat import ENV_TOKEN
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 
-#: Where the helper is installed: the last word of a translated member's
-#: launcher (``COMPAT_LAUNCHER``), after the image's own isolated interpreter.
 HELPER_PATH = COMPAT_LAUNCHER[-1]
 HELPER_DIRECTORY, HELPER_NAME = HELPER_PATH.rsplit("/", 1)
 
@@ -57,13 +49,7 @@ def _entry(name: str) -> zipfile.ZipInfo:
 
 
 def _sources() -> list[tuple[str, Path]]:
-    """Each archived file and its name in the archive, in archive order.
-
-    The two packages' ``__init__`` files come along so their imports resolve;
-    neither imports anything. The pure package comes whole, with its license
-    and notice; of the host package, only the translator and the passthrough;
-    of the shared one besides, the request meter and the counts it is made of.
-    """
+    """Each archived file and its name in the archive, in archive order."""
     shared = Path(protocol_compat.__file__).resolve().parent
     package = sorted(
         path
@@ -83,7 +69,7 @@ def _sources() -> list[tuple[str, Path]]:
 
 @functools.cache
 def helper_archive() -> bytes:
-    """The zipapp: the translator, the pure package, its license and notice, and a ``__main__``."""
+    """The zipapp: the translator, the pure package, its license and notice."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr(_entry("__main__.py"), _MAIN)
@@ -98,23 +84,8 @@ def helper_key() -> str:
     return f"{HELPER_PATH}@{hashlib.sha256(helper_archive()).hexdigest()}"
 
 
-def compat_token_env(token: str) -> dict[str, str]:
-    """A translated launch's token, for its launcher alone; nothing for a direct one.
-
-    The launcher removes it before it becomes the CLI, and writes it only
-    where the CLI reads its credential.
-    """
-    return {ENV_TOKEN: token} if token else {}
-
-
 def install_compat_helper(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> None:
-    """Make the container's helper this host's, before a member starts behind it.
-
-    Once per container (``install_once``): the helper is root's, in the
-    image's root-owned ``/usr/local``, and no member can change it, so a
-    direct plan's launch pays nothing for it after the container's first.
-    """
-    content = helper_archive()
+    """Make the container's helper this host's, once per container; no member can change it."""
     install_once(
         manager,
         spec,
@@ -124,7 +95,7 @@ def install_compat_helper(manager: ChatSandboxManager, spec: ChatSandboxSpec) ->
             spec,
             directory=HELPER_DIRECTORY,
             name=HELPER_NAME,
-            content=content,
+            content=helper_archive(),
             mode=0o444,
             what="member loopback service",
         ),

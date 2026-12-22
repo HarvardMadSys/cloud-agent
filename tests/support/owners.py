@@ -20,7 +20,7 @@ from cloud_agent.accounts.agent_access import AgentAccessDecision
 from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.application.model_connections import model_connection_cipher
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
-from cloud_agent.domain.accounts import AccountRecord
+from cloud_agent.domain.accounts import AccountRecord, AccountStanding
 from cloud_agent.ports.accounts import BrowserAccount, BrowserState
 from cloud_agent_shared.model_connections import (
     PROTOCOLS,
@@ -115,6 +115,11 @@ class FakeOwners:
         """The name of an account that has no email; these all have one."""
         self._check(user_id)
         return ""
+
+    async def account_standing(self, user_id: str) -> AccountStanding:
+        """Whether the account may use Agent, for the admin team pages."""
+        self._check(user_id)
+        return "active" if self.permissions.get(user_id, ["agent.use"]) else "no_access"
 
 
 class SessionAccounts:

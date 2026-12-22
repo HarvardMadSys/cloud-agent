@@ -72,11 +72,11 @@ class _Kept:
 
 @pytest.fixture(autouse=True)
 def kept(monkeypatch) -> _Kept:
-    kept_models.kept_model_cache().clear()
+    kept_models._CACHE.clear()
     fake = _Kept()
     monkeypatch.setattr(kept_models, "kept_by_provider", fake)
     yield fake
-    kept_models.kept_model_cache().clear()
+    kept_models._CACHE.clear()
 
 
 async def _offers(store: _Store, owner: str = "owner-1") -> list[dict[str, Any]]:

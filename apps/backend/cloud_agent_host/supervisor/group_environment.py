@@ -1,14 +1,7 @@
-"""Prepare a group's bound environment while the workspace's other writers are held off.
-
-Preparation holds the group's exclusive-workspace barrier (``snapshotting``)
-and freezes the members' writers around any script it runs. A boot whose
-receipt is already ready for the exact running container is answered without
-either (:func:`~cloud_agent_host.supervisor.environment_ready_boot.ready_boot`).
-"""
+"""Prepare a group's bound environment while the workspace's other writers are held off."""
 
 from __future__ import annotations
 
-import logging
 import secrets
 import threading
 from typing import TYPE_CHECKING, Any
@@ -38,10 +31,6 @@ if TYPE_CHECKING:
     from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
     from cloud_agent_host.supervisor.group_lifecycle_state import Hold
 
-# The supervisor's operational log names are stable: this component logs
-# under the supervisor's logger, as it did before it was split out.
-logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
-
 
 class GroupEnvironmentPreparation:
     """Serialize one group's environment preparation with its writers."""
@@ -62,13 +51,10 @@ class GroupEnvironmentPreparation:
     ) -> dict[str, Any]:
         """Serialize preparation with writers, preserving this activation's lease.
 
-        As in :meth:`status`, Docker and the preparation receipt are read outside
-        the metadata lock, which every other group's calls would otherwise wait
-        behind. An observation that a lifecycle call superseded while it was in
-        flight never replaces that call's own.
-
-        ``start_seq`` is the fence of an owner's request for the preparation.
-        A turn's own preparation runs under the fence its activation took.
+        Docker and the preparation receipt are read outside the metadata lock,
+        and an observation a lifecycle call superseded never replaces that call's
+        own. ``start_seq`` is the fence of an owner's request; a turn's own
+        preparation runs under the fence its activation took.
         """
         if start_seq is None and activation_owner is not None:
             start_seq = _SAME_RUN
@@ -77,11 +63,9 @@ class GroupEnvironmentPreparation:
             return ready
         with self._state.lock:
             group, member = self._state.member(thread_id)
-            # A turn's preparation runs under its activation's lease. One that
-            # lost it (a stop cleared it) must not start a stopped container:
-            # it carries no fence, so the run would keep the label the stop's
-            # checkpoint names. ``start_group`` rechecks this right before
-            # Docker starts the container.
+            # A turn that lost its lease must not start a stopped container: it
+            # carries no fence, so the run would keep the label the stop's
+            # checkpoint names. ``start_group`` rechecks this under the lock.
             _require_activation_lease(member, activation_owner)
         self._lifecycle.ensure_running(
             group, start_seq=start_seq, activation_owner=activation_owner
@@ -114,8 +98,7 @@ class GroupEnvironmentPreparation:
         )
         manifest = None
         try:
-            # Writers are frozen only around a script: preparing a boot that
-            # runs none only makes the tool home and records the start.
+            # A boot that runs no script only makes the tool home and records the start.
             manifest = (
                 None
                 if runs_no_script(receipt, environment, expected)
@@ -158,10 +141,7 @@ class GroupEnvironmentPreparation:
         lifecycle_generation: int,
         current: ChatSandboxInspection | None,
     ) -> None:
-        """Accept an unlocked Docker observation no lifecycle call superseded.
-
-        The caller holds the lock.
-        """
+        """Accept an unlocked Docker observation no lifecycle call superseded."""
         if group.inspection == observed and group.life.generation == lifecycle_generation:
             if current is None:
                 self._state.mark_container_lost_locked(group)
@@ -180,9 +160,8 @@ class GroupEnvironmentPreparation:
     ) -> tuple[Hold, threading.Event, int, str, list[int]]:
         """Take the group's exclusive-workspace barrier for this preparation.
 
-        The caller holds the lock. Returns the barrier's hold, the preparation's
-        cancel event, the lifecycle generation and container it is fenced to,
-        and the member slots whose writers it may freeze.
+        Returns the barrier's hold, the preparation's cancel event, the lifecycle
+        generation and container it is fenced to, and the slots it may freeze.
         """
         group.lifecycle.admit(Operation.MUTATION)
         _require_activation_lease(member, activation_owner)
@@ -241,8 +220,3 @@ def _require_activation_lease(member: _Member, activation_owner: str | None) -> 
     """Refuse a turn's preparation whose member no longer holds its activation lease."""
     if activation_owner is not None and member.lease_token != activation_owner:
         raise SessionLeaseLost("Environment preparation lease was lost")
-
-
-__all__ = [
-    "GroupEnvironmentPreparation",
-]

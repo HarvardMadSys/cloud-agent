@@ -1,8 +1,4 @@
-"""A message sent into a turn no host has taken yet is handed over when one does.
-
-It used to look every half second for up to ten minutes. It now waits for the
-job's change notification, which a claim sends; the clock is only a backstop.
-"""
+"""A message sent into a turn no host has taken yet is handed over when one does."""
 
 from __future__ import annotations
 
@@ -119,12 +115,7 @@ async def test_a_turn_that_ends_first_stops_the_wait(monkeypatch, state):
 
 
 async def test_a_turn_that_gets_no_host_in_time_puts_the_message_back_in_line(monkeypatch):
-    """The wait is bounded, and it does not end silently.
-
-    Left ``sending``, the message could be neither edited nor withdrawn until
-    the turn in front of it had run and ended. It goes back in line instead,
-    saying why it was not delivered.
-    """
+    """The wait is bounded, and it does not end silently."""
     monkeypatch.setattr(send_now_delivery, "HAND_OVER_WAIT_S", 0.1)
     monkeypatch.setattr(send_now_delivery, "HAND_OVER_POLL_S", 0.01)
     handed = AsyncMock()

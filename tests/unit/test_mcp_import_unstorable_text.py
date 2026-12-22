@@ -1,14 +1,4 @@
-"""A pasted configuration holding text no connection can store is refused as a 400.
-
-Postgres keeps NUL in neither ``text`` nor ``jsonb``, and a surrogate code point
-is not UTF-8, so a connection holding either cannot be saved: the insert failed
-and the person got a 500, as a preview did when its response could not be
-encoded. The check every person's body gets refuses both characters, but a
-pasted configuration carries them as escapes (``\\u0000`` in JSON and TOML,
-``\\ud800`` in JSON), which become characters only once the import decodes the
-text. The import refuses them then, wherever they are in the document, and says
-where, before it previews or saves anything.
-"""
+"""A pasted configuration holding text no connection can store is refused as a 400."""
 
 from __future__ import annotations
 
@@ -201,12 +191,10 @@ PLACES = [
 
 @pytest.fixture(autouse=True)
 def _key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give the deployment a key, so a pasted secret can be sealed at all."""
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _ENCRYPTION_KEY)
 
 
 def _client(store: FakeStore) -> TestClient:
-    """The import as the application serves it, behind the check every person's body gets."""
     app = FastAPI(dependencies=[Depends(refuse_unstorable_parameters)])
     install_admin_no_store(app)
     app.include_router(mcp_connections.router)
@@ -217,7 +205,6 @@ def _client(store: FakeStore) -> TestClient:
 
 
 def _post(client: TestClient, body: dict[str, Any]) -> Any:
-    """Send ``body`` as ASCII JSON, a lone surrogate escaped as ``JSON.stringify`` sends it."""
     return client.post(
         _IMPORT, content=json.dumps(body).encode(), headers={"Content-Type": "application/json"}
     )
@@ -267,15 +254,7 @@ def test_a_refusal_names_the_place_in_one_readable_line(text: str, where: str) -
 
 
 def test_the_walk_spells_out_a_location_only_to_refuse() -> None:
-    """A value used to wait with its location spelled out: a copy of every key above it.
-
-    A 20,000-character key over 5,000 values held 5,000 copies of the key at
-    once, about 100 MB for a 35 KB paste. Each value now waits with a link to
-    where it was reached, and only a refusal spells its location out.
-
-    Measured from what is traced when the import starts, so it holds where the
-    whole run is traced too (``PYTHONTRACEMALLOC``).
-    """
+    """A value used to wait with its location spelled out: a copy of every key above it."""
     text = json.dumps({"mcpServers": {"docs": _URL}, "k" * 20_000: [0] * 5_000})
     traced = tracemalloc.is_tracing()
     if not traced:

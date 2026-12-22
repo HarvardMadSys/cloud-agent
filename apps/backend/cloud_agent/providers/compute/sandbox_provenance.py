@@ -1,23 +1,14 @@
 """Prove a sandbox image is the one this repository's own CI built for a commit.
 
-A Host runs the sandbox image its ``.env`` names. The publish workflow tags
-each one ``sandbox-<commit>``, but a tag is a name that anyone who can write to
-the package can point at other bytes, so a digest read from a tag is only as
-trustworthy as everyone with that access. The workflow also attests each
-sandbox's build provenance (``.github/workflows/publish.yml``, "Attest the
-sandbox's build provenance"): Sigstore signs an in-toto statement naming the
-image's digest with a short-lived certificate whose extensions GitHub's OIDC
-token dictates (the workflow file and ref that ran, the repository, the commit
-the run was started for) and records the signature in its public
-transparency log. GitHub keeps the result with the repository's attestations.
+A tag can be pointed at other bytes by anyone who can write to the package. The
+publish workflow also attests each sandbox's build provenance: Sigstore signs a
+statement naming the image's digest with a certificate whose extensions
+GitHub's OIDC token dictates, and GitHub keeps it with the repository.
 
 :class:`SandboxProvenance` accepts a digest only when one of those attestations
-verifies against Sigstore's public-good trusted root and its certificate names
-:data:`SIGNER_WORKFLOW`, this repository (by name and by GitHub's id) and the
-commit being deployed. Everything else refuses, and nothing falls back to the
-tag: no attestation, GitHub or Sigstore out of reach, a certificate naming
-another workflow, ref, repository or commit, a signature or log proof that does
-not hold, or a statement that is not a provenance statement about the digest.
+verifies against Sigstore's trusted root and its certificate names
+:data:`SIGNER_WORKFLOW`, this repository and the commit being deployed.
+Everything else refuses, and nothing falls back to the tag.
 """
 
 from __future__ import annotations
@@ -261,9 +252,7 @@ def _refusal(
 class SandboxProvenance:
     """Checks a sandbox digest's attestations, and remembers the pairs it proved.
 
-    Callers that ask about the same pair while it is being checked wait for
-    that check instead of starting their own, so the Hosts of a release
-    deploying at once cost GitHub one lookup, as they do one after another.
+    Callers that ask about a pair being checked share that check.
     """
 
     def __init__(
@@ -348,11 +337,7 @@ class SandboxProvenance:
 
     @staticmethod
     async def _bundle(client: httpx.AsyncClient, item: object) -> _Fetched:
-        """One attestation's bundle: given inline, or at its own address, compressed.
-
-        A bundle that cannot be fetched is one reason among the others', not
-        the end of the check: another attestation may still prove the digest.
-        """
+        """One attestation's bundle: given inline, or at its own address, compressed."""
         if not isinstance(item, dict):
             return _UNREADABLE
         inline = item.get("bundle")
@@ -407,8 +392,8 @@ class SandboxProvenance:
     def _verify_bundles(self, bundles: list[_Fetched], digest: str, commit: str) -> None:
         """Accept if any bundle verifies under :func:`signer_policy` and names ``digest``.
 
-        A refusal is retryable only when a bundle could not be fetched for a
-        reason that may pass: that bundle might have been the proof.
+        A refusal is retryable only when a bundle that might have been the proof could
+        not be fetched.
         """
         verifier = self._verifier()
         expected = signer_policy(commit)

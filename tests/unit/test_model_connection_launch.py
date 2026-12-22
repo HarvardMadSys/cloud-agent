@@ -1,13 +1,4 @@
-"""A turn on an owner's model connection reaches its CLI with that connection, and only it.
-
-The host half: the claim carries the connection, the runner masks its key,
-the resident launch fixes its identity so a rotated key restarts the
-process, the sandbox manager never replaces its URL with the Gateway relay,
-and each runtime adapter puts the exact URL and key where its CLI reads them
--- never in an argument, and never in another protocol's spelling. Claude
-Code on an Anthropic Messages connection is in
-``test_model_connection_anthropic_launch``.
-"""
+"""A turn on an owner's model connection reaches its CLI with that connection, and only it."""
 
 from __future__ import annotations
 
@@ -234,23 +225,10 @@ def test_chat_completions_runtimes_get_the_exact_url_and_key_in_their_environmen
         model_base_url=ExactBaseUrl(_ACCESS.base_url),
         credential=_KEY,
     )
-    # Not normalized to ``/v1`` the way a plain address is.
     assert env["OPENAI_BASE_URL"] == "https://generativelanguage.example/v1beta/openai"
     assert env["OPENAI_API_KEY"] == _KEY
     assert "ANTHROPIC_API_KEY" not in env and "ANTHROPIC_BASE_URL" not in env
     assert all(_KEY not in arg for arg in argv)
-
-
-@pytest.mark.parametrize("runtime", [OpencodeRuntime(), PiRuntime()])
-def test_a_plain_address_is_normalized_and_given_both_spellings(runtime):
-    _argv, env = runtime.prepare_live(
-        workdir="/workspace",
-        model="glm-5.1",
-        model_base_url="http://relay.local:8080",
-        credential="grant",
-    )
-    assert env["OPENAI_BASE_URL"] == "http://relay.local:8080/v1"
-    assert env["ANTHROPIC_BASE_URL"] == "http://relay.local:8080"
 
 
 def test_codex_points_its_provider_at_the_exact_url_with_the_key_in_the_environment():

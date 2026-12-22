@@ -1,9 +1,4 @@
-"""The one egress check every outbound MCP request runs before it is sent.
-
-``resolve_checked`` looks a name up under the spelling the connection dials,
-checks every address it answered with, and pins them, in the resolver's
-order, for this task's dial.
-"""
+"""The one egress check every outbound MCP request runs before it is sent."""
 
 from __future__ import annotations
 

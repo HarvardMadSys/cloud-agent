@@ -1,13 +1,4 @@
-"""Rotating a GitLab token under load: one GitLab call, and the pool left to everyone else.
-
-A GitLab connection's refresh token works once. Every caller due a rotation
-used to take a pooled connection and then wait on the account's session lock
-while the one that won it called GitLab, so one owner's burst could hold the
-whole pool. These pin the single rotation per process, the waits that hold no
-connection, and what each caller gets when the rotation fails, is refused, is
-stopped, or runs in another process. Shutdown waits, within a bound, for a
-rotation in flight.
-"""
+"""Rotating a GitLab token under load: one GitLab call, and the pool left to everyone else."""
 
 from __future__ import annotations
 
@@ -21,6 +12,7 @@ import httpx
 import pytest
 
 import cloud_agent.source_control.source_control as source_control
+import cloud_agent.source_control.token_renewal as token_renewal
 from cloud_agent.source_control.source_control import (
     GitLabAuthorizationRevoked,
     GitLabOAuthClient,
@@ -88,13 +80,7 @@ class _Pool:
 
 
 class _Connections:
-    """Owners' GitLab connections behind one pool, with the repository's lease and lock.
-
-    Every call holds a connection while it runs. The account lock lives on the
-    connection that took it, as a session advisory lock does, and the calls a
-    session makes reuse that connection. Both ways of taking the lock are here:
-    waiting for it, and trying it.
-    """
+    """Owners' GitLab connections behind one pool, with the repository's lease and lock."""
 
     def __init__(self, cipher: SourceControlCipher, *, pool_size: int = 10) -> None:
         self.cipher = cipher
@@ -248,8 +234,6 @@ class _Session:
 def _requests(
     connections: _Connections, client: GitLabOAuthClient, count: int, user_id: str = _USER
 ) -> list[asyncio.Task[str]]:
-    """Requests that read the connection and take its token, as the integrations page does."""
-
     async def request() -> str:
         connection = await connections.get_gitlab_connection(user_id=user_id)
         assert connection is not None
@@ -290,7 +274,7 @@ async def test_a_burst_during_a_rotation_makes_one_gitlab_call_on_one_connection
     assert gitlab.refreshed_with == ["refresh-old"]
     assert connections.lock_attempts == 1
     # A finished rotation, and the token it holds, is not kept around.
-    assert _USER not in source_control._gitlab_rotations
+    assert _USER not in source_control._gitlab_rotations.tasks
 
 
 async def test_other_owners_do_not_wait_for_one_owners_rotation():
@@ -347,7 +331,7 @@ async def test_a_failed_rotation_is_retried_after_its_lease_without_a_pile_up(mo
 
 async def test_a_rotation_in_another_process_is_awaited_holding_no_connection(monkeypatch):
     """The current token is not handed out while a rotation runs elsewhere."""
-    monkeypatch.setattr(source_control, "_GITLAB_LOCK_POLL_INTERVAL_S", 0)
+    monkeypatch.setattr(token_renewal, "_LOCK_POLL_INTERVAL_S", 0)
     gitlab = _GitLab()
     client = _client(gitlab)
     connections = _Connections(client.cipher, pool_size=1)
@@ -373,8 +357,8 @@ async def test_a_rotation_in_another_process_is_awaited_holding_no_connection(mo
 async def test_a_waiter_is_never_handed_the_token_another_rotation_is_retiring(monkeypatch):
     """The lock held past a lease, then passed straight to a rotation: try again, not the old token."""
     clock = _Clock()
-    monkeypatch.setattr(source_control, "_clock", clock)
-    monkeypatch.setattr(source_control, "_GITLAB_LOCK_POLL_INTERVAL_S", 0)
+    monkeypatch.setattr(token_renewal, "_clock", clock)
+    monkeypatch.setattr(token_renewal, "_LOCK_POLL_INTERVAL_S", 0)
     gitlab = _GitLab()
     client = _client(gitlab)
     connections = _Connections(client.cipher)
@@ -408,7 +392,7 @@ async def test_a_rotation_stopped_from_outside_is_a_retryable_failure_for_its_ca
     await asyncio.wait_for(gitlab.started.wait(), timeout=1)
     rest = _requests(connections, client, 3)
     await asyncio.wait_for(connections.read_count(4), timeout=1)
-    source_control._gitlab_rotations[_USER].cancel()
+    source_control._gitlab_rotations.tasks[_USER].cancel()
 
     outcomes = await asyncio.gather(first, *rest, return_exceptions=True)
     assert all(isinstance(outcome, GitLabTokenUnavailable) for outcome in outcomes), outcomes
@@ -442,7 +426,7 @@ async def test_callers_of_a_rotation_that_failed_while_waiting_never_get_the_old
     monkeypatch,
 ):
     """Only a rotation under its own lock may settle on a stored token; its joiners retry."""
-    monkeypatch.setattr(source_control, "_GITLAB_LOCK_POLL_INTERVAL_S", 0)
+    monkeypatch.setattr(token_renewal, "_LOCK_POLL_INTERVAL_S", 0)
     gitlab = _GitLab()
     client = _client(gitlab)
     connections = _Connections(client.cipher)
@@ -470,11 +454,7 @@ async def test_callers_of_a_rotation_that_failed_while_waiting_never_get_the_old
 
 
 class _TokenEndpoint:
-    """GitLab's token endpoint over HTTP, so the client reads GitLab's answer itself.
-
-    Counted and gated as :class:`_GitLab` is. A ``status`` of ``None`` is a
-    request that never reaches GitLab.
-    """
+    """GitLab's token endpoint over HTTP, so the client reads GitLab's answer itself."""
 
     def __init__(self, status: int | None, body: Any = None) -> None:
         self.status = status
@@ -506,10 +486,6 @@ class _TokenEndpoint:
 async def _callers_of_one_rotation(
     endpoint: _TokenEndpoint, *, lease_lapses: bool = False
 ) -> tuple[list[Any], _Connections]:
-    """One caller starts a rotation and three join it before GitLab answers.
-
-    Returns what each caller got, the starter's first.
-    """
     client = endpoint.client()
     connections = _Connections(client.cipher)
     connections.add(_USER, expires_in=timedelta(minutes=2))
@@ -530,12 +506,7 @@ async def _callers_of_one_rotation(
 async def test_a_refused_refresh_token_reaches_every_caller_without_another_gitlab_call(
     monkeypatch, lease
 ):
-    """Settled, as GitHub's refusal is: the callers that joined share it.
-
-    They used to take part in the next rotation instead: with the lease lapsed,
-    one more GitLab call spending the token GitLab had just refused; with it
-    live, a wait that ended in a retryable failure.
-    """
+    """Settled, as GitHub's refusal is: the callers that joined share it."""
     monkeypatch.setattr(source_control, "_GITLAB_REFRESH_WAIT_INTERVAL_S", 0)
     endpoint = _TokenEndpoint(
         400,
@@ -613,7 +584,7 @@ async def test_shutdown_stops_waiting_for_a_rotation_that_hangs():
 
     [request] = _requests(connections, client, 1)
     await asyncio.wait_for(gitlab.started.wait(), timeout=1)
-    rotation = source_control._gitlab_rotations[_USER]
+    rotation = source_control._gitlab_rotations.tasks[_USER]
 
     drained = await asyncio.wait_for(
         source_control.drain_gitlab_rotations(timeout_s=0.05), timeout=1
@@ -622,7 +593,7 @@ async def test_shutdown_stops_waiting_for_a_rotation_that_hangs():
     assert drained == (0, 1)
     # Only waited: the rotation runs on, and its caller still awaits it.
     assert not rotation.done() and not request.done()
-    assert source_control._gitlab_rotations[_USER] is rotation
+    assert source_control._gitlab_rotations.tasks[_USER] is rotation
     rotation.cancel()
     with pytest.raises(GitLabTokenUnavailable):
         await request

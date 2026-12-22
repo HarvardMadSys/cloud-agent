@@ -1,13 +1,4 @@
-"""The host service: it claims up to its limit, and hands each turn to a child.
-
-The loop itself is small; what it has to get right is not. A limit that is
-compared stale runs more turns than an operator allowed. A limit that is
-applied by stopping something interrupts a user mid-answer. A turn handed back
-after it started runs someone's instruction twice, and one not handed back when
-it provably never started leaves them waiting out a lease for nothing. Each of
-those is a test here, including the reversals an operator produces by typing
-a number, changing their mind, and typing another.
-"""
+"""The host service: it claims up to its limit, and hands each turn to a child."""
 
 from __future__ import annotations
 
@@ -201,14 +192,13 @@ def service(monkeypatch):
     monkeypatch.setattr(backend, "preflight", lambda **_kw: None)
 
     released: list[tuple[str, str]] = []
-    for module in (host_service, turn_child):
-        monkeypatch.setattr(
-            module,
-            "release_turn",
-            lambda *, base_url, worker_token, job_id, reason, client=None: (
-                released.append((job_id, reason)) or True
-            ),
-        )
+    monkeypatch.setattr(
+        host_service,
+        "release_turn",
+        lambda *, base_url, worker_token, job_id, reason, client: (
+            released.append((job_id, reason)) or True
+        ),
+    )
     yield identity, backend, released
     runner_stop.STOPPING.clear()
 
@@ -257,6 +247,10 @@ def _delivered_job() -> dict[str, Any]:
         "runtime": "claude-code",
         "model": "m",
     }
+
+
+def _startup_job() -> dict[str, Any]:
+    return {**_delivered_job(), "attempt_id": 7, "worker_token": "ajt.a.b"}
 
 
 def test_the_deployment_canary_always_runs_the_full_probe(monkeypatch):
@@ -311,7 +305,7 @@ def test_a_handover_read_error_keeps_the_spawned_child_tracked(monkeypatch):
 
     monkeypatch.setattr(host_runtime_mod.select, "select", broken_select)
 
-    result = host_service._spawn_turn(
+    result = host_service.spawn_turn(
         _delivered_job(),
         base_url="http://control",
         worker_id="runner-a",
@@ -334,7 +328,7 @@ def test_a_handover_pipe_failure_is_not_started(monkeypatch):
         raise OSError(errno.EMFILE, "too many open files")
 
     monkeypatch.setattr(os, "pipe", broken_pipe)
-    result = host_service._spawn_turn(
+    result = host_service.spawn_turn(
         _delivered_job(),
         base_url="http://control",
         worker_id="runner-a",
@@ -371,9 +365,9 @@ def test_handover_eof_keeps_the_spawned_child_tracked(monkeypatch):
         os.close(fd)
         return ""
 
-    monkeypatch.setattr(host_service, "read_handover", eof)
+    monkeypatch.setattr(turn_launch, "read_handover", eof)
 
-    result = host_service._spawn_turn(
+    result = host_service.spawn_turn(
         _delivered_job(),
         base_url="http://control",
         worker_id="runner-a",
@@ -412,10 +406,10 @@ def test_ctrl_c_during_handover_kills_and_reaps_the_untracked_child(monkeypatch)
         os.close(fd)
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(host_service, "read_handover", interrupted_read)
+    monkeypatch.setattr(turn_launch, "read_handover", interrupted_read)
 
     with pytest.raises(KeyboardInterrupt):
-        host_service._spawn_turn(
+        host_service.spawn_turn(
             _delivered_job(),
             base_url="http://control",
             worker_id="runner-a",
@@ -469,11 +463,7 @@ def _qualified_backend(monkeypatch, events: list[str]):
 
 @pytest.mark.parametrize("qualified", [True, False])
 def test_the_host_proves_its_runtime_once_at_start(service, monkeypatch, qualified):
-    """The probe at start becomes the verdict its children inherit.
-
-    Proving the runtime and then running the full preflight as well would boot
-    a second probe guest on every restart, before the first claim.
-    """
+    """The probe at start becomes the verdict its children inherit."""
     events: list[str] = []
     backend = _qualified_backend(monkeypatch, events)
     monkeypatch.setattr(host_service, "HostQualification", _qualifications([qualified], events))
@@ -505,12 +495,12 @@ def test_runtime_qualification_failure_pauses_claims_until_recovered(service, mo
 
     def sleep(seconds):
         assert seconds == 5
-        assert "runtime updating" in FakeHeartbeat.last.kwargs["launch_error"]()
+        assert "runtime updating" in FakeHeartbeat.last.kwargs["report"]()["launch_error"]
         events.append("backoff")
 
     def claim(**_kwargs):
         events.append("claim")
-        assert FakeHeartbeat.last.kwargs["launch_error"]() == ""
+        assert FakeHeartbeat.last.kwargs["report"]()["launch_error"] == ""
         runner_stop.STOPPING.set()
         return _job(1)
 
@@ -523,7 +513,7 @@ def test_runtime_qualification_failure_pauses_claims_until_recovered(service, mo
 
     monkeypatch.setattr(time, "sleep", sleep)
     monkeypatch.setattr(host_service, "claim_payload", claim)
-    monkeypatch.setattr(host_service, "_spawn_turn", spawn)
+    monkeypatch.setattr(host_service, "spawn_turn", spawn)
     assert (
         host_service.run_forever(
             base_url="http://control", worker_id="runner-a", backend=backend, host="host-a"
@@ -534,11 +524,7 @@ def test_runtime_qualification_failure_pauses_claims_until_recovered(service, mo
 
 
 def test_a_persisting_qualification_failure_is_reported_once(service, monkeypatch):
-    """The retry backs off inside the qualification; the loop must not add noise.
-
-    A traceback and a forced heartbeat on every poll buried the first report
-    under copies of itself, for as long as the runtime stayed broken.
-    """
+    """The retry backs off inside the qualification; the loop must not add noise."""
     from cloud_agent_host.container.sandbox import SandboxError
 
     events: list[str] = []
@@ -594,7 +580,7 @@ def test_repaired_image_is_refreshed_but_claims_always_require_current_attestati
     monkeypatch.setattr(host_service, "_shared_live_deployment_ready", ready)
     monkeypatch.setattr(time, "sleep", sleep)
     monkeypatch.setattr(host_service, "claim_payload", claim)
-    monkeypatch.setattr(host_service, "_spawn_turn", spawn)
+    monkeypatch.setattr(host_service, "spawn_turn", spawn)
     assert (
         host_service.run_forever(
             base_url="http://control", worker_id="runner-a", backend=backend, host="host-a"
@@ -646,7 +632,7 @@ def test_enrollment_advertises_what_every_heartbeat_advertises(service, monkeypa
 
     beat = FakeHeartbeat.last
     assert beat is not None
-    assert enrolled["capabilities"] == beat.kwargs["capabilities"]()
+    assert enrolled["capabilities"] == beat.kwargs["report"]()["capabilities"]
     assert shared_protocol.SHARED_SANDBOX_CAPABILITY in enrolled["capabilities"]
 
 
@@ -675,7 +661,8 @@ def test_each_turn_is_handed_the_admin_settings_from_the_latest_beat(service, mo
         "the sandbox manager's, not a turn's"
     )
     beat = FakeHeartbeat.last
-    applied, local = beat.kwargs["settings_report"]()
+    report = beat.kwargs["report"]()
+    applied, local = report["settings_applied"], report["settings_local"]
     assert (applied["agent_timeout_s"], local["agent_timeout_s"]) == (
         900,
         local_settings.DEFAULT_AGENT_TIMEOUT_S,
@@ -782,18 +769,12 @@ def test_reversing_the_limit_repeatedly_converges_on_the_last_one(service, monke
     assert breaches == [], f"claimed past the limit in force: {breaches}"
     assert len(live) == 8, "and it settles on the last number, not an intermediate one"
     beat = FakeHeartbeat.last
-    assert beat is not None and beat.kwargs["slots_total"]() == 8
+    assert beat is not None and beat.kwargs["report"]()["slots_total"] == 8
     assert beat.wakes >= 1, "a limit this host adopted is told to the scheduler now"
 
 
 def test_clearing_the_limit_returns_the_host_to_its_default_without_a_restart(service, monkeypatch):
-    """*Host default* on the page has to reach the machine, not just the row.
-
-    Regression: the loop only adopted a number it could parse, so clearing one
-    left the host serving whatever it had last been given until the container
-    was replaced. An operator who set 8, saw it applied, and then pressed the
-    button that says the host runs its own number would have gone on running 8.
-    """
+    """*Host default* on the page has to reach the machine, not just the row."""
     identity, backend, _released = service
     identity.slots_desired = 8
     live: list[FakeHandle] = []
@@ -819,7 +800,7 @@ def test_clearing_the_limit_returns_the_host_to_its_default_without_a_restart(se
     # nothing more and interrupts nothing.
     assert len(live) == 4
     beat = FakeHeartbeat.last
-    assert beat is not None and beat.kwargs["slots_total"]() == 3
+    assert beat is not None and beat.kwargs["report"]()["slots_total"] == 3
 
 
 # ── Handing a turn over ────────────────────────────────────────────────
@@ -838,12 +819,7 @@ def test_a_turn_that_never_started_goes_back_to_the_queue(service, monkeypatch):
 
 
 def test_an_uncertain_handover_is_never_handed_back(service, monkeypatch):
-    """Silence is not proof. The turn stays claimed and its lease decides.
-
-    Requeueing here would be this host overruling the retained-session rules
-    with a guess, and those rules exist because replaying an admitted prompt
-    executes a user's instruction a second time.
-    """
+    """Silence is not proof. The turn stays claimed and its lease decides."""
     _identity, backend, released = service
     monkeypatch.setattr(host_service, "claim_payload", _queue([_job(1)], stop_after=1))
 
@@ -987,11 +963,7 @@ def test_a_bad_default_limit_is_a_startup_error_naming_the_variable(service, mon
 
 
 def test_an_idle_host_waits_for_work_instead_of_sleeping(service, monkeypatch):
-    """Each wait hands back the token the last one returned, taken before the claim.
-
-    That is what makes a message queued during the claim answer the next wait
-    at once, and the credential is read per wait so a rotated one is used.
-    """
+    """Each wait hands back the token the last one returned, taken before the claim."""
     identity, backend, _released = service
     order: list[str] = []
     waits: list[dict[str, Any]] = []
@@ -1122,13 +1094,7 @@ def test_an_empty_claims_proof_is_the_one_its_environment_poll_presents(service,
 
 
 def test_a_turn_process_declines_when_its_backend_is_not_usable(monkeypatch):
-    """Preflight is a read-only probe, so it belongs before the acceptance.
-
-    Failing it afterwards would strand the turn: the host has been told the
-    child took it, so it will not requeue, and the user waits out a lease for
-    a turn that never ran and that spent an attempt. Failing it first costs
-    nothing — the turn goes straight back to the queue.
-    """
+    """Preflight is a read-only probe, so it belongs before the acceptance."""
     import io
     import os
 
@@ -1136,18 +1102,7 @@ def test_a_turn_process_declines_when_its_backend_is_not_usable(monkeypatch):
     from cloud_agent_host.service.host_runtime import encode_turn
 
     read_fd, write_fd = os.pipe()
-    payload = {
-        **CLAIM_DEFAULTS,
-        "job_id": "ajob_1",
-        "thread_id": "athr_1",
-        "attempt_id": 7,
-        "attempt_no": 1,
-        "repo": "o/n",
-        "task_prompt": "do it",
-        "runtime": "claude-code",
-        "model": "m",
-        "worker_token": "ajt.a.b",
-    }
+    payload = _startup_job()
     monkeypatch.setattr("sys.stdin", io.StringIO(encode_turn(payload).decode()))
     ran: list[str] = []
     monkeypatch.setattr(turn_child, "run_turn", lambda *a, **k: ran.append("ran") or 0)
@@ -1235,29 +1190,11 @@ def _run_descriptor(monkeypatch, **overrides: Any) -> dict[str, Any]:
 
 
 def test_the_host_hands_its_selection_to_the_child(monkeypatch):
-    """The deployed path measures startups.
-
-    The host claims, then starts a child to run the turn -- so a selection made
-    in the parent is worthless unless it crosses that boundary. Without this
-    the whole feature is silent on the path production actually uses.
-    """
+    """The deployed path measures startups."""
     from cloud_agent_host.service.host_runtime import LAUNCH_STARTED, LaunchResult
 
     _run_descriptor(monkeypatch)
-    payload = {
-        **CLAIM_DEFAULTS,
-        "job_id": "ajob_1",
-        "thread_id": "athr_1",
-        "attempt_id": 7,
-        "attempt_no": 1,
-        "repo": "o/n",
-        "base_sha": None,
-        "task_prompt": "do it",
-        "runtime": "claude-code",
-        "model": "m",
-        "worker_token": "ajt.a.b",
-        "execution_profile": "default",
-    }
+    payload = _startup_job()
     measurement = operation_profiling.start_operation(
         operation=operation_profiling.STARTUP_OPERATION, host="host-a"
     )
@@ -1280,6 +1217,8 @@ def test_the_host_hands_its_selection_to_the_child(monkeypatch):
         base_url="http://control",
         worker_id="runner-a-1",
         measurement=bound,
+        host_settings={},
+        client=None,
     )
 
     assert seen, "the turn must be handed to a child"
@@ -1295,12 +1234,7 @@ def test_the_host_hands_its_selection_to_the_child(monkeypatch):
 
 
 def test_a_poll_with_no_job_does_not_spend_the_only_profiling_slot(service, monkeypatch):
-    """An empty claim must leave a one-operation experiment able to measure.
-
-    Regression: the budget was consumed when the measurement was created, so a
-    single empty claim -- the normal result of polling an idle queue -- used up
-    a ``max_operations: 1`` run before it measured anything.
-    """
+    """An empty claim must leave a one-operation experiment able to measure."""
 
     _identity, backend, _released = service
     _run_descriptor(monkeypatch, max_operations=1)
@@ -1329,11 +1263,7 @@ def test_a_poll_with_no_job_does_not_spend_the_only_profiling_slot(service, monk
 def test_profiling_off_hands_over_no_selection_and_writes_no_record(
     service, monkeypatch, caplog, tmp_path
 ):
-    """The default deployment must not pay for, or emit, any of this.
-
-    Both sides of the handover: the host hands its child no selection, and the
-    turn the child then runs is unmeasured and writes no record.
-    """
+    """The default deployment must not pay for, or emit, any of this."""
 
     _identity, backend, _released = service
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
@@ -1419,18 +1349,7 @@ def test_a_parent_side_handover_failure_delivers_its_measurement(monkeypatch, ou
     """Failures before a child owns the sample still reach persistence."""
 
     _run_descriptor(monkeypatch)
-    payload = {
-        **CLAIM_DEFAULTS,
-        "job_id": "ajob_1",
-        "thread_id": "athr_1",
-        "attempt_id": 7,
-        "attempt_no": 1,
-        "repo": "o/n",
-        "task_prompt": "do it",
-        "runtime": "claude-code",
-        "model": "m",
-        "worker_token": "ajt.a.b",
-    }
+    payload = _startup_job()
     measurement = operation_profiling.start_operation(
         operation=operation_profiling.STARTUP_OPERATION, host="host-a"
     )
@@ -1454,6 +1373,8 @@ def test_a_parent_side_handover_failure_delivers_its_measurement(monkeypatch, ou
         base_url="http://control",
         worker_id="runner-a",
         measurement=measurement,
+        host_settings={},
+        client=None,
     )
 
     assert queued == [measurement]
@@ -1466,18 +1387,7 @@ def test_an_expired_selection_is_delivered_by_the_parent_before_handoff(monkeypa
     import time
 
     _run_descriptor(monkeypatch)
-    payload = {
-        **CLAIM_DEFAULTS,
-        "job_id": "ajob_1",
-        "thread_id": "athr_1",
-        "attempt_id": 7,
-        "attempt_no": 1,
-        "repo": "o/n",
-        "task_prompt": "do it",
-        "runtime": "claude-code",
-        "model": "m",
-        "worker_token": "ajt.a.b",
-    }
+    payload = _startup_job()
     measurement = operation_profiling.start_operation(
         operation=operation_profiling.STARTUP_OPERATION
     )
@@ -1503,6 +1413,8 @@ def test_an_expired_selection_is_delivered_by_the_parent_before_handoff(monkeypa
         base_url="http://control",
         worker_id="runner-a",
         measurement=measurement,
+        host_settings={},
+        client=None,
     )
 
     assert "_profiling" not in handed[0]
@@ -1526,16 +1438,7 @@ def test_a_turn_process_reattaches_the_selection_it_was_handed(monkeypatch):
     read_fd, write_fd = os.pipe()
     os.set_blocking(read_fd, False)
     payload = {
-        **CLAIM_DEFAULTS,
-        "job_id": "ajob_1",
-        "thread_id": "athr_1",
-        "attempt_id": 7,
-        "attempt_no": 1,
-        "repo": "o/n",
-        "task_prompt": "do it",
-        "runtime": "claude-code",
-        "model": "m",
-        "worker_token": "ajt.a.b",
+        **_startup_job(),
         "_profiling": {
             "run_id": "run-1",
             "measurement_id": "msm_handed",
@@ -1614,16 +1517,7 @@ def test_a_child_never_refuses_a_turn_over_an_unusable_selection(monkeypatch, se
     _run_descriptor(monkeypatch)
     read_fd, write_fd = os.pipe()
     payload = {
-        **CLAIM_DEFAULTS,
-        "job_id": "ajob_1",
-        "thread_id": "athr_1",
-        "attempt_id": 7,
-        "attempt_no": 1,
-        "repo": "o/n",
-        "task_prompt": "do it",
-        "runtime": "claude-code",
-        "model": "m",
-        "worker_token": "ajt.a.b",
+        **_startup_job(),
         "_profiling": selection,
     }
     if selection == "another_run":
@@ -1678,18 +1572,7 @@ def test_a_declining_child_does_not_emit_or_refund_the_parent_selection(monkeypa
         operation=operation_profiling.STARTUP_OPERATION, host="host-a"
     )
     assert parent is not None
-    payload = {
-        **CLAIM_DEFAULTS,
-        "job_id": "ajob_1",
-        "thread_id": "athr_1",
-        "attempt_id": 7,
-        "attempt_no": 1,
-        "repo": "o/n",
-        "task_prompt": "do it",
-        "runtime": "claude-code",
-        "model": "m",
-        "worker_token": "ajt.a.b",
-    }
+    payload = _startup_job()
     assert host_service._bound_measurement(parent, payload) is parent
     payload["_profiling"] = operation_profiling.handoff_context(parent)
     if failure == "payload":
@@ -1958,13 +1841,7 @@ class _IdleHeart:
 def test_a_later_caller_waits_for_the_send_already_running(
     startup_measurement, monkeypatch, tmp_path
 ):
-    """Dedup must not turn two bounded attempts into none.
-
-    The handoff can only afford a short wait because the turn goes on working;
-    the turn's exit is the one that can afford a long one. An exit that
-    returned immediately on "already queued" would make that sweep a no-op for
-    exactly the case it exists for.
-    """
+    """Dedup must not turn two bounded attempts into none."""
     import threading
 
     _sink_with(monkeypatch, tmp_path, [_frozen()])
@@ -2012,13 +1889,7 @@ def test_a_later_caller_waits_for_the_send_already_running(
 
 
 def test_prompt_handoff_starts_delivery_without_waiting(startup_measurement, monkeypatch, tmp_path):
-    """A diagnostic send must not sit between prompt dispatch and stream reads.
-
-    Proved by the send rather than by a tight clock: the handoff never joins
-    it, not even for a bounded drain, and returns while it is still in flight.
-    The ceiling is a backstop, set where scheduling noise on a loaded CI runner
-    cannot reach it and the ten-second send still fails.
-    """
+    """A diagnostic send must not sit between prompt dispatch and stream reads."""
     import threading
     import time
 
@@ -2118,11 +1989,7 @@ def test_delivery_byte_budget_drops_before_starting_a_thread(startup_measurement
 
 
 def test_a_full_delivery_set_drops_before_starting_a_thread(startup_measurement, monkeypatch):
-    """Delivery that cannot keep up is dropped and counted, never queued without bound.
-
-    The count bound was pinned only on a second copy of these limits that
-    nothing ran; this is the one the runner applies.
-    """
+    """Delivery that cannot keep up is dropped and counted, never queued without bound."""
     import threading
 
     starts: list[str] = []
@@ -2193,13 +2060,7 @@ def test_a_send_that_never_started_is_retried_by_the_next_caller(
 
 
 def test_the_first_enqueue_also_waits_its_bound(startup_measurement, monkeypatch, tmp_path):
-    """The exit sweep is often the *first* caller, and it must still wait.
-
-    A turn that fails before dispatch never reaches the handoff, so the exit's
-    sweep starts the send. Returning as soon as the thread was running meant
-    that path got no bounded wait at all, and the process could exit with the
-    send in flight.
-    """
+    """The exit sweep is often the *first* caller, and it must still wait."""
     import threading
 
     _sink_with(monkeypatch, tmp_path, [_frozen()])
@@ -2232,14 +2093,7 @@ def test_the_first_enqueue_also_waits_its_bound(startup_measurement, monkeypatch
 
 
 def test_the_startup_record_is_delivered_while_the_turn_is_still_running(monkeypatch, tmp_path):
-    """A long turn must not delay its own startup sample.
-
-    The prompt handoff is where the startup ends, so the record must leave the
-    host there -- while the model may run for another hour. Delivering it at
-    the turn's exit would delay an operator's view of it and, past the
-    experiment's grace period, deliver it after the endpoint has begun refusing
-    that run's records.
-    """
+    """A long turn must not delay its own startup sample."""
     import threading
 
     _run_descriptor(monkeypatch)
@@ -2258,12 +2112,7 @@ def test_the_startup_record_is_delivered_while_the_turn_is_still_running(monkeyp
 
     class _Recorder:
         def record_measurement(self, job_id: str, body: dict[str, Any]) -> Any:
-            """Keep the measurement id, then hold the delivery open.
-
-            Held so the assertion can prove the sample left the host *while the
-            turn was still running*: without this the turn could have ended
-            first and the ordering being tested would go unobserved.
-            """
+            """Keep the measurement id, then hold the delivery open."""
             sent.append(str(body["record"]["measurement_id"]))
             delivered.set()
             release_delivery.wait(timeout=10)

@@ -1,10 +1,7 @@
 """Each registered CLI's live session, the driver that opens it, and its launch steps.
 
-The one module that knows every CLI's session class and member launch steps
-(:class:`~cloud_agent_host.runtimes.member_launch.MemberLaunch`). It is not part of the
-package's public API in :mod:`cloud_agent_host.runtimes`: the sessions build
-on :mod:`cloud_agent_host.drivers`, which imports that API, so importing them
-from the package itself would be circular.
+Not part of the API of :mod:`cloud_agent_host.runtimes`: the sessions build on
+:mod:`cloud_agent_host.drivers`, which imports that API.
 """
 
 from __future__ import annotations
@@ -29,8 +26,8 @@ if TYPE_CHECKING:
     from cloud_agent_host.runtimes.member_launch import MemberLaunch
 
 
-#: Each registered CLI: the session class that speaks its live protocol, and
-#: whether a message reaches its running turn.
+#: The session class that speaks each CLI's live protocol, and whether a message reaches
+#: its running turn.
 _LIVE_SESSIONS: dict[str, tuple[SessionType, bool]] = {
     "claude-code": (ClaudeCodeLiveSession, True),
     "codex": (CodexAppServerSession, True),
@@ -42,7 +39,7 @@ _LIVE_SESSIONS: dict[str, tuple[SessionType, bool]] = {
     "antigravity": (AcpSession, False),
 }
 
-#: Each registered CLI's own steps in a member's launch.
+#: Each CLI's own steps in a member's launch.
 _MEMBER_LAUNCHES: dict[str, MemberLaunch] = {
     "claude-code": claude_member.LAUNCH,
     "codex": codex_member.LAUNCH,
@@ -66,10 +63,6 @@ def get_driver(runtime_id: str) -> LiveDriver[DialectRuntime]:
 
 
 def driver_for(runtime: AgentRuntime) -> LiveDriver[DialectRuntime]:
-    """The driver for an already-resolved dialect adapter.
-
-    A new one each time: the adapter carries one session's state. A dialect
-    adapter with no live session is refused with ``KeyError``.
-    """
+    """A new driver for a dialect adapter, which carries one session's state."""
     session_type, mid_turn = _LIVE_SESSIONS[runtime.name]
     return LiveDriver(runtime, session_type=session_type, mid_turn=mid_turn)

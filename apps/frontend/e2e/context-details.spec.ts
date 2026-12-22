@@ -202,7 +202,7 @@ for (const { screen, width } of [
       await expect(
         page.getByText(/^75% of the window used; compaction may follow\./),
       ).toBeVisible();
-      await expect(trend.getByTestId('trend-axis')).toContainText('200k');
+      await expect(trend.getByTestId('trend-axis')).toContainText('200K');
       await expect(trend.getByTestId('trend-window').locator('line')).toHaveCount(1);
       await expect(trend.getByTestId('trend-gap').locator('polygon')).not.toHaveCount(0);
     });

@@ -27,10 +27,12 @@ from tests.support.agent_jobs import (
 )
 from tests.support.db import db_config
 
+from cloud_agent.ports.change_wakes import (
+    JOB_EVENTS_CHANNEL as JOB_EVENTS,
+    OWNER_CHANGES_CHANNEL as OWNER,
+)
 from cloud_agent.schemas import WorkerEventRequest
 from cloud_agent.storage._sql import event_batches
-from cloud_agent.workers.job_event_signal import CHANNEL as JOB_EVENTS
-from cloud_agent.workers.owner_change_signal import CHANNEL as OWNER
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 

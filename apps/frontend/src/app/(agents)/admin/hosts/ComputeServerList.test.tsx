@@ -8,7 +8,10 @@ import type { ComputeAllocation } from '@/lib/api/compute';
 
 import ComputeServerList from './ComputeServerList';
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 function creating(over: Partial<ComputeAllocation> = {}): ComputeAllocation {
   return {
@@ -154,5 +157,12 @@ describe("a server's row", () => {
     const { cells } = row();
     expect(cells.getByRole('cell', { name: 'None' })).toBeInTheDocument();
     expect(cells.getAllByRole('cell', { name: 'Not measured' })).toHaveLength(2);
+  });
+
+  it('has a button to the columns past its edge when the table is wider than its box', () => {
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(880);
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(707);
+    row();
+    expect(screen.getByRole('button', { name: 'Show the remaining columns' })).toBeInTheDocument();
   });
 });

@@ -1,10 +1,4 @@
-"""An SSH key in Accounts & SSH keys says what it is, without anything secret.
-
-Saved keys were told apart only by the names administrators gave them, and the
-host keys saved on one sat unread in its Edit form. Each key now carries the
-fingerprint of its public half and the hosts, type and fingerprint of every
-verified host key saved on it, as ``ssh-keygen -l`` prints them.
-"""
+"""An SSH key in Accounts & SSH keys says what it is, without anything secret."""
 
 from __future__ import annotations
 
@@ -19,7 +13,6 @@ from cloud_agent.domain.compute import public_connection, ssh_key_facts
 
 
 def _public_key() -> tuple[str, str]:
-    """A fresh OpenSSH public key, and the fingerprint ``ssh-keygen -l`` prints for it."""
     key = (
         ed25519.Ed25519PrivateKey.generate()
         .public_key()

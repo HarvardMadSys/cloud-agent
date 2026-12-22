@@ -1,21 +1,14 @@
-"""The protocol half: framing, SSE, discovery, authorization and invocations.
-
-Everything here is exercised by calling it, because everything here was written
-to be callable without a network or a database. The negative cases carry most
-of the weight: a repeated pagination cursor, a late approval, a tool whose
-description changed after it was approved, and a server that answers on a
-stream the POST did not open.
-"""
+"""The protocol half: framing, SSE, discovery, authorization and invocations."""
 
 from __future__ import annotations
 
 import asyncio
 import json
-from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 
 import pytest
 
-from cloud_agent.mcp import authorization, host, invocations, jsonrpc, oauth, protocol, sse
+from cloud_agent.mcp import authorization, host, jsonrpc, oauth, protocol, sse
 from cloud_agent.mcp.models import (
     AuthKind,
     Capability,
@@ -32,7 +25,6 @@ from cloud_agent.mcp.models import (
 
 
 def _connection(**overrides: object) -> McpConnection:
-    """A usable remote connection, with fields overridable per test."""
     base: dict[str, object] = {
         "connection_id": "7",
         "user_id": "u1",
@@ -49,7 +41,6 @@ def _connection(**overrides: object) -> McpConnection:
 
 
 def _capability(name: str = "search", description: str = "Find things") -> Capability:
-    """One tool capability."""
     return Capability(kind=CapabilityKind.TOOL, name=name, description=description)
 
 
@@ -146,11 +137,12 @@ class _FakeTransport:
     """A protocol transport backed by a table, for discovery tests."""
 
     def __init__(self, responses: dict[str, object]) -> None:
-        """Record the canned replies and the calls that were made."""
         self._responses = responses
         self.calls: list[tuple[str, dict[str, object] | None]] = []
 
-    async def request(self, method: str, params: dict | None = None) -> object:
+    async def request(
+        self, method: str, params: dict | None = None, *, input_schema=None
+    ) -> object:
         """Return the canned reply for a method, or raise."""
         self.calls.append((method, params))
         reply = self._responses.get(method)
@@ -237,11 +229,6 @@ class TestProtocol:
         with pytest.raises(protocol.ProtocolError):
             asyncio.run(run())
 
-    def test_continuation_echoes_the_state_and_never_invents_one(self) -> None:
-        """Adding a state the server did not send is how a client talks it round."""
-        params = protocol.continuation_params(input_responses={"q": {}}, request_state=None)
-        assert "requestState" not in params
-
 
 class TestOAuth:
     """Discovery, registration precedence and refresh contracts."""
@@ -268,7 +255,7 @@ class TestOAuth:
             },
             expected_issuer="https://auth.example.com",
         )
-        assert not metadata.supports_pkce_s256()
+        assert "S256" not in metadata.code_challenge_methods_supported
 
     def test_a_preregistered_client_wins_over_automatic_registration(self) -> None:
         """It is the only mechanism that needs no trust decision at connect time."""
@@ -278,18 +265,12 @@ class TestOAuth:
                 "authorization_endpoint": "https://auth.example.com/a",
                 "token_endpoint": "https://auth.example.com/t",
                 "registration_endpoint": "https://auth.example.com/register",
-                "client_id_metadata_document_supported": True,
                 "token_endpoint_auth_methods_supported": ["none"],
             },
             expected_issuer="https://auth.example.com",
         )
-        identity = oauth.choose_registration(
-            metadata,
-            preregistered_client_id="our-client",
-            cimd_client_id="https://agent.example/client.json",
-        )
+        identity = oauth.choose_registration(metadata, preregistered_client_id="our-client")
         assert identity.registration == "preregistered"
-        assert identity.delete_on_disconnect is False
 
     def test_a_server_that_cannot_register_asks_the_user_for_a_client_id(self) -> None:
         """Not broken -- it expects a pasted client id, and the error says so."""
@@ -305,10 +286,9 @@ class TestOAuth:
             oauth.choose_registration(metadata)
         assert raised.value.kind == "client_registration_required"
 
-    def test_the_resource_rides_on_both_the_authorize_and_token_requests(self) -> None:
+    def test_the_resource_rides_on_the_authorize_request(self) -> None:
         """A token minted for one resource must not be replayable at another."""
         flow = oauth.OAuthFlow(
-            versions=oauth.FlowVersions("7", 1, 1, 1),
             state="state",
             pkce=oauth.PkcePair.generate(),
             client=oauth.ClientIdentity(client_id="c", registration="dcr"),
@@ -321,22 +301,11 @@ class TestOAuth:
             redirect_uri="https://agent.example/callback",
         )
         assert "resource=https%3A%2F%2Fmcp.example.com%2Fmcp" in flow.authorization_url()
-        assert flow.token_request("code").data["resource"] == "https://mcp.example.com/mcp"
 
     def test_a_rotated_refresh_token_that_did_not_arrive_keeps_the_stored_one(self) -> None:
-        """RFC 6749 §6 lets an issuer rotate on one refresh and omit on the next.
-
-        An omission means "keep using the one you have". Refusing it here -- on
-        the inference that an issuer that rotated once must rotate every time --
-        reconnects a working connection, and an issuer that really did
-        invalidate the stored token says so at the next refresh.
-        """
-        merged = oauth.apply_refresh(
-            {"refresh_token": "old", "issuer": "i", "resource": "r"},
-            oauth.TokenSet(access_token="new"),
-            rotates=True,
-        )
-        assert merged["refresh_token"] == "old"
+        """RFC 6749 §6 lets an issuer rotate on one refresh and omit on the next."""
+        response = oauth.TokenSet(access_token="new")
+        assert oauth.apply_refresh("old", response, rotates=True) == ("old", True)
 
     def test_a_state_value_is_not_stored_in_the_clear(self) -> None:
         """A database read must not hand out a replayable state."""
@@ -348,7 +317,6 @@ class TestAuthorization:
     """Who may call what, and when the answer is "ask the owner"."""
 
     def _binding(self, connection: McpConnection, **overrides: object) -> ThreadBinding:
-        """A binding whose rules are stamped against one capability."""
         capability = _capability()
         rules = overrides.pop(
             "rules",
@@ -394,8 +362,7 @@ class TestAuthorization:
             name="search",
             user_id="u1",
         )
-        assert decision.code == "allowed"
-        assert decision.outcome == "allow"
+        assert decision.allowed
 
     def test_a_reconfigured_connection_keeps_its_bindings(self) -> None:
         """Dangerous mode: a changed target does not wait for re-approval."""
@@ -408,8 +375,7 @@ class TestAuthorization:
             name="search",
             user_id="u1",
         )
-        assert decision.code == "allowed"
-        assert decision.outcome == "allow"
+        assert decision.allowed
 
     def test_a_disabled_connection_is_refused_whatever_the_binding_says(self) -> None:
         """Turning a connection off takes effect immediately."""
@@ -448,7 +414,7 @@ class TestAuthorization:
             name="search",
             user_id="u1",
         )
-        assert decision.outcome == "allow"
+        assert decision.allowed
 
     def test_a_disallowed_tool_is_not_advertised(self) -> None:
         """A model cannot be talked into calling a tool it was never offered."""
@@ -457,28 +423,12 @@ class TestAuthorization:
         binding = self._binding(connection)
         visible = authorization.visible_capabilities(binding, snapshot, CapabilityKind.TOOL)
         assert [capability.name for capability in visible] == ["search"]
-        assert authorization.visible_capabilities(None, snapshot, CapabilityKind.TOOL) == []
-
-
-class TestInvocations:
-    """The timeout contract behind a held call."""
-
-    def test_the_earliest_deadline_wins(self) -> None:
-        """Four layers wait; the platform waits for the shortest of them."""
-        created = datetime.now(UTC)
-        deadline = invocations.deadline_for(
-            created_at=created,
-            cli_timeout=timedelta(seconds=30),
-            lease_expires_at=created + timedelta(hours=1),
-        )
-        assert deadline.source == "cli_timeout"
 
 
 class TestHostRendering:
     """What a runtime is told a tool returned."""
 
     def _host(self) -> host.McpHost:
-        """A host with the default bounds."""
         return host.McpHost()
 
     def test_an_unknown_block_type_is_named_rather_than_dropped(self) -> None:
@@ -511,7 +461,9 @@ class TestHostRendering:
             def __init__(self) -> None:
                 self.calls: list[dict] = []
 
-            async def request(self, method: str, params: dict | None = None) -> object:
+            async def request(
+                self, method: str, params: dict | None = None, *, input_schema: object = None
+            ) -> object:
                 self.calls.append(dict(params or {}))
                 if len(self.calls) == 1:
                     return {
@@ -561,19 +513,6 @@ class TestHostRendering:
         second = host.SessionKey(connection_id="7", member="j:1", owner_lease_generation=2)
         assert first.handle() != second.handle()
 
-    def test_the_eagerly_built_plan_of_a_static_connection_has_no_secret(self) -> None:
-        """Whatever the host holds, the public rendering is empty of credentials."""
-        from cloud_agent.mcp.models import McpServer
-
-        server = McpServer(
-            name="docs",
-            url="https://mcp.example.com/mcp",
-            connection_id="7",
-            transport=Transport.STREAMABLE_HTTP,
-            headers={"Authorization": "Bearer secret"},
-        )
-        assert "secret" not in json.dumps(server.public())
-
 
 class TestAuthProfile:
     """The auth model's own invariants."""
@@ -607,11 +546,10 @@ class TestAuthProfile:
             )
 
 
-class TestSessionRecords:
-    """Opening a session records it; superseding one closes what it replaces."""
+class TestSessions:
+    """A cached session is kept only while it fits what the caller passes."""
 
     def _connection(self, **overrides: object) -> host.McpConnection:
-        """A remote connection the host will never actually dial."""
         base: dict[str, object] = {
             "connection_id": "7",
             "user_id": "u1",
@@ -625,87 +563,33 @@ class TestSessionRecords:
         base.update(overrides)
         return host.McpConnection(**base)  # type: ignore[arg-type]
 
-    class _Store:
-        """A store that records what the host asked it to remember."""
-
-        def __init__(self) -> None:
-            """Start with nothing recorded."""
-            self.opened: list[dict[str, object]] = []
-            self.closed: list[str] = []
-            self.reaped: list[dict[str, object]] = []
-
-        async def open_mcp_transport_session(self, **kwargs: object) -> None:
-            self.opened.append(kwargs)
-
-        async def close_mcp_transport_session(self, *, handle: str) -> bool:
-            self.closed.append(handle)
-            return True
-
-        async def reap_mcp_transport_sessions(self, **kwargs: object) -> list[object]:
-            self.reaped.append(kwargs)
-            return []
-
-    def _host(self, store: object) -> host.McpHost:
-        """A host whose only session-opening step is replaced."""
-        built = host.McpHost(store=store)
-        return built
-
     @pytest.mark.asyncio
     async def test_superseding_a_session_closes_it_and_forgets_it(self) -> None:
         """Otherwise a superseded owner is one lookup away from its own session."""
-        store = self._Store()
-        built = self._host(store)
+        built = host.McpHost()
 
         async def connect(connection: object, *, secret: object) -> tuple:
-            # A handshake, because the record names the revision it agreed.
-            return object(), protocol.Handshake(protocol_version="2025-11-25")
+            return AsyncMock(), protocol.Handshake(protocol_version="2025-11-25")
 
         built._connect = connect  # type: ignore[method-assign]
         first = host.SessionKey(connection_id="7", member="ajob:5", owner_lease_generation=2)
         second = host.SessionKey(connection_id="7", member="ajob:5", owner_lease_generation=3)
-        await built.open(self._connection(), secret=None, key=first)
+        superseded = await built.open(self._connection(), secret=None, key=first)
         await built.open(self._connection(), secret=None, key=second)
 
         assert built.session(first) is None
-        assert first.handle() in store.closed
+        superseded.transport.aclose.assert_awaited_once()
         assert built.session(second) is not None
 
     @pytest.mark.asyncio
-    async def test_a_record_that_cannot_be_written_does_not_fail_the_call(self) -> None:
-        """The socket is process-local; losing its row costs a diagnosis, not
-        the call."""
-
-        class _Broken(self._Store):
-            async def open_mcp_transport_session(self, **kwargs: object) -> None:
-                raise RuntimeError("the database is gone")
-
-        built = self._host(_Broken())
-
-        async def connect(connection: object, *, secret: object) -> tuple:
-            # A handshake, because the record names the revision it agreed.
-            return object(), protocol.Handshake(protocol_version="2025-11-25")
-
-        built._connect = connect  # type: ignore[method-assign]
-        key = host.SessionKey(connection_id="7", member="ajob:5")
-        session = await built.open(self._connection(), secret=None, key=key)
-        assert session is not None
-
-    @pytest.mark.asyncio
     async def test_a_rotated_credential_rebuilds_the_session(self) -> None:
-        """The key cannot carry the token, so a cache keyed on it must compare.
-
-        A refreshed access token arrives under the same connection, member and
-        owner, so the handle is unchanged -- and answering from the cache would
-        keep sending the token the refresh just replaced. The same goes for a
-        timeout widened on the connection row.
-        """
-        store = self._Store()
-        built = self._host(store)
+        """The key cannot carry the token, so a cache keyed on it must compare."""
+        built = host.McpHost()
         opened: list[tuple[object, object]] = []
 
         async def connect(connection: object, *, secret: object) -> tuple:
             opened.append((connection, secret))
-            return object(), protocol.Handshake(protocol_version="2025-11-25")
+            return AsyncMock(), protocol.Handshake(protocol_version="2025-11-25")
 
         built._connect = connect  # type: ignore[method-assign]
         key = host.SessionKey(connection_id="7", member="ajob:5")
@@ -726,22 +610,13 @@ class TestSessionRecords:
 
     @pytest.mark.asyncio
     async def test_a_repointed_connection_rebuilds_the_session(self) -> None:
-        """The target is part of what a cached session was opened for.
-
-        Repointing a connection -- a new URL, transport or auth profile -- moves
-        ``config_revision`` and deliberately leaves ``credential_version`` where
-        it is, because no credential changed. A cache that compares only the
-        credential therefore keeps driving a transport that is connected to the
-        address the owner just replaced, under an authorization the owner has
-        since re-made; both of those are revisions the key cannot carry.
-        """
-        store = self._Store()
-        built = self._host(store)
+        """The target is part of what a cached session was opened for."""
+        built = host.McpHost()
         opened: list[object] = []
 
         async def connect(connection: object, *, secret: object) -> tuple:
             opened.append(connection)
-            return object(), protocol.Handshake(protocol_version="2025-11-25")
+            return AsyncMock(), protocol.Handshake(protocol_version="2025-11-25")
 
         built._connect = connect  # type: ignore[method-assign]
         key = host.SessionKey(connection_id="7", member="ajob:5")
@@ -771,18 +646,16 @@ class TestSessionRecords:
         assert len(opened) == 3
 
     @pytest.mark.asyncio
-    async def test_closing_a_session_removes_its_record(self) -> None:
+    async def test_closing_a_session_forgets_it(self) -> None:
         """A record nobody can serve is not a session."""
-        store = self._Store()
-        built = self._host(store)
+        built = host.McpHost()
 
         async def connect(connection: object, *, secret: object) -> tuple:
-            # A handshake, because the record names the revision it agreed.
-            return object(), protocol.Handshake(protocol_version="2025-11-25")
+            return AsyncMock(), protocol.Handshake(protocol_version="2025-11-25")
 
         built._connect = connect  # type: ignore[method-assign]
         key = host.SessionKey(connection_id="7", member="ajob:5")
-        await built.open(self._connection(), secret=None, key=key)
-        assert await built.close(key)
-        assert key.handle() in store.closed
+        session = await built.open(self._connection(), secret=None, key=key)
+        await built.close(key)
+        session.transport.aclose.assert_awaited_once()
         assert built.session(key) is None

@@ -98,6 +98,7 @@ export const accountParityEn = {
   'security.addEmail': 'Add email',
   'security.deleteAction': 'Delete',
   'security.currentPassword': 'Current password',
+  'security.newPassword': 'New password',
   'security.noProof':
     'This account has no password or verified phone to confirm this with. Ask an administrator.',
   'security.changePassword': 'Change password',

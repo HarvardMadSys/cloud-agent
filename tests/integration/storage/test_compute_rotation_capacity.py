@@ -97,7 +97,7 @@ class PortalCloud(FakeCloud):
         resolver = AsyncMock()
         resolver.resolve.return_value = "synthetic-token"
         return CloudLabProvider(
-            api_url="https://portal.example.org/v1",
+            api_url=lambda: "https://portal.example.org/v1",
             resolver=resolver,
             client=httpx.AsyncClient(transport=httpx.MockTransport(respond)),
         )
@@ -189,7 +189,6 @@ async def rig(db, store, hosts, monkeypatch, *, node_types=("t1", "t2")):
     )
     for module in (
         "compute_reconcile",
-        "compute_acquisition",
         "compute_retirement",
         "compute_rotation",
     ):
@@ -228,7 +227,7 @@ async def rig(db, store, hosts, monkeypatch, *, node_types=("t1", "t2")):
     r = SimpleNamespace(
         repo=repository,
         hosts=hosts,
-        worker=ComputeResourceWorker(reconciler),
+        worker=ComputeResourceWorker(reconciler, autoscaler=AsyncMock()),
         commands=commands,
         cloud=cloud,
         nodes=nodes,

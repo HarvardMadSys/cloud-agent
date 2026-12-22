@@ -13,7 +13,6 @@ import pytest
 
 from cloud_agent_host.observe.member_resources import (
     EXIT_COUNTER_CPU,
-    EXIT_COUNTER_IO,
     NS_PER_TICK,
     ExitTracker,
     ThreadExit,
@@ -43,14 +42,8 @@ def task_record(kind: str, *, tick: int, **fields: Any) -> dict[str, Any]:
 
 
 def settled(kind: str, *, tick: int, **fields: Any) -> dict[str, Any]:
-    """An exit or done record that carries every counter."""
-    counters = {
-        "counters": EXIT_COUNTER_CPU | EXIT_COUNTER_IO,
-        "cpu_ns": 700,
-        "read_bytes": 10,
-        "write_bytes": 20,
-    }
-    return task_record(kind, tick=tick, **(counters | fields))
+    """An exit or done record whose CPU is accounted."""
+    return task_record(kind, tick=tick, **({"counters": EXIT_COUNTER_CPU, "cpu_ns": 700} | fields))
 
 
 def census(*entries: Any, measurement_id: str = MEASUREMENT) -> dict[str, Any]:
@@ -198,7 +191,7 @@ class TestForkRecords:
 class TestExitRecords:
     """Exit and done records for one life become one event."""
 
-    def test_the_latest_time_and_every_known_counter_are_merged(self) -> None:
+    def test_the_latest_time_and_cpu_are_merged(self) -> None:
         event = only(
             tracker().consume(
                 journal(
@@ -212,36 +205,22 @@ class TestExitRecords:
             instance=key(20),
             guest_mono_ns=20 * NS_PER_TICK,
             cpu_ns=900,
-            read_bytes=10,
-            write_bytes=20,
-            counter_bits=EXIT_COUNTER_CPU | EXIT_COUNTER_IO,
             born_in_window=False,
         )
 
-    def test_a_done_record_without_values_keeps_the_exit_records_values(self) -> None:
+    def test_a_done_record_without_cpu_keeps_the_exit_records(self) -> None:
         event = only(
             tracker().consume(journal(settled("exit", tick=20), task_record("done", tick=21)))
         )
 
-        assert (event.cpu_ns, event.read_bytes, event.write_bytes) == (700, 10, 20)
+        assert event.cpu_ns == 700
         assert event.guest_mono_ns == 21 * NS_PER_TICK
-
-    def test_done_records_add_the_io_an_exit_record_lacked(self) -> None:
-        event = only(
-            tracker().consume(
-                journal(task_record("exit", tick=20, counters=0), settled("done", tick=20))
-            )
-        )
-
-        assert (event.cpu_ns, event.read_bytes, event.write_bytes) == (700, 10, 20)
-        assert event.counter_bits == EXIT_COUNTER_CPU | EXIT_COUNTER_IO
 
     @pytest.mark.parametrize("counters", [0, 1 << 1, *UNREADABLE])
     def test_a_counter_the_kernel_did_not_account_is_absent(self, counters: Any) -> None:
         event = only(tracker().consume(journal(settled("done", tick=20, counters=counters))))
 
-        assert (event.cpu_ns, event.read_bytes, event.write_bytes) == (None, None, None)
-        assert event.counter_bits == 0
+        assert event.cpu_ns is None
 
     def test_a_second_exit_without_a_fork_is_a_second_life(self) -> None:
         events = tracker().consume(

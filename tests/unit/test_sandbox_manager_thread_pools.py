@@ -1,10 +1,4 @@
-"""Which threads the sandbox manager's requests hold while they wait.
-
-An idle turn stream, and the token check every request runs first, hold none
-of anyio's thread pool. Archive and restore calls, which can wait minutes for
-the host's one capture slot, wait on a pool of their own and leave the loop's
-default executor to turn starts.
-"""
+"""Which threads the sandbox manager's requests hold while they wait."""
 
 from __future__ import annotations
 
@@ -17,12 +11,18 @@ from types import SimpleNamespace
 import anyio.to_thread
 import pytest
 from httpx import ASGITransport, AsyncClient
-from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
+from tests.support.sandbox_manager_stand_ins import (
+    QuestionlessTurn,
+    SharedSupervisor,
+    deliver_archive_policy,
+    manager_app,
+)
+from tests.unit.test_agent_sandbox_manager import _ArchiveController
 
 from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.manager_api.models import SharedTurnRequest
 from cloud_agent_host.sandbox_manager import create_app
-from cloud_agent_host.supervisor.group_archive_policy import ServiceArchivePolicy
+from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_shared.environment_snapshots import snapshot_object_key
 
 TOKEN = "sandbox-manager-secret"
@@ -66,7 +66,7 @@ async def _until(condition, timeout: float = 10.0) -> bool:
     return True
 
 
-class _QuietTurn:
+class _QuietTurn(QuestionlessTurn):
     """A turn whose CLI says nothing until the turn is aborted."""
 
     def __init__(self, listening: list[None]) -> None:
@@ -142,15 +142,7 @@ def _feeding_threads() -> list[threading.Thread]:
 
 @pytest.mark.asyncio
 async def test_with_48_idle_turn_streams_open_a_request_waits_on_no_pool_thread():
-    """Forty-eight quiet turns leave anyio's pool alone, and a request needs none of it.
-
-    Pulled through anyio's thread pool, the frames held a token for each of
-    their quarter-second waits on a silent CLI: forty of them held every token,
-    and each request's token check, a plain function FastAPI ran there, queued
-    behind them in steps of up to a quarter of a second. Here the streams' frames
-    have threads of their own that end with them, every token is held elsewhere,
-    and an authenticated request still answers.
-    """
+    """Forty-eight quiet turns leave anyio's pool alone, and a request needs none of it."""
     supervisor, listening, turns = _quiet_supervisor()
     app = manager_app(supervisor)
     limiter = anyio.to_thread.current_default_thread_limiter()
@@ -188,11 +180,7 @@ async def test_with_48_idle_turn_streams_open_a_request_waits_on_no_pool_thread(
 
 @pytest.mark.asyncio
 async def test_a_reader_gone_before_the_frames_start_aborts_the_turn_with_no_thread():
-    """A runner gone before its first frame: the response's end aborts the turn, as before.
-
-    The frames never start, so nothing of theirs can abort it, and no thread
-    is started to pull them.
-    """
+    """A runner gone before its first frame: the response's end aborts the turn, as before."""
     supervisor, listening, turns = _quiet_supervisor()
     endpoint = next(
         route.endpoint
@@ -223,17 +211,6 @@ async def test_a_reader_gone_before_the_frames_start_aborts_the_turn_with_no_thr
     assert _feeding_threads() == []
 
 
-class _ArchiveService:
-    def start(self) -> None:
-        return None
-
-    def close(self) -> None:
-        return None
-
-    def queue_final(self, *_args, **_kwargs) -> None:
-        return None
-
-
 def _snapshot_ref() -> dict[str, object]:
     owner, snapshot_id = "b" * 64, "a" * 32
     return {
@@ -249,17 +226,14 @@ def _snapshot_ref() -> dict[str, object]:
 
 
 @pytest.mark.asyncio
-async def test_archive_and_restore_calls_leave_the_default_executor_to_turn_starts():
-    """Calls waiting for the archive service's capture slot hold none of the loop's executor.
-
-    Each can wait as long as the archive deadline for the host's one capture
-    slot. On the loop's default executor, as many of them as it had threads
-    held it whole, and a turn start waited behind them.
-    """
+async def test_archive_and_restore_calls_leave_the_default_executor_to_turn_starts(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Calls waiting for the archive service's capture slot hold none of the loop's executor."""
     default_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="loop-default")
     asyncio.get_running_loop().set_default_executor(default_executor)
-    archive = _ArchiveService()
-    supervisor = SharedSupervisor(archive_policy=ServiceArchivePolicy(archive))  # type: ignore[arg-type]
+    archive = _ArchiveController([])
+    supervisor = SharedSupervisor(archive_policy=ControllerArchivePolicy(archive))  # type: ignore[arg-type]
     slot = threading.Event()
     waited_on: list[str] = []
 
@@ -278,7 +252,7 @@ async def test_archive_and_restore_calls_leave_the_default_executor_to_turn_star
         wait_for_the_slot()
         return leased(spec, **kwargs)
 
-    class Turn:
+    class Turn(QuestionlessTurn):
         @staticmethod
         def lines():
             yield SimpleNamespace(event_type="message", payload={"text": "hi"}, raw_line="hi")
@@ -289,8 +263,6 @@ async def test_archive_and_restore_calls_leave_the_default_executor_to_turn_star
                 status="completed",
                 final_output="hi",
                 exit_code=0,
-                usage=None,
-                raw=None,
                 native_turn_settled=True,
             )
 
@@ -306,7 +278,7 @@ async def test_archive_and_restore_calls_leave_the_default_executor_to_turn_star
         backend=ProcessBackend(acknowledged_unsafe=True),
         token=TOKEN,
         shared_session_supervisor=supervisor,  # type: ignore[arg-type]
-        sandbox_archive_service=archive,  # type: ignore[arg-type]
+        sandbox_archive_controller=archive,  # type: ignore[arg-type]
     )
     initial = {**IDENTITY, "token": "lease", "preparation_id": "ajob_initial", "base_sha": "a" * 40}
     restoring = {
@@ -318,6 +290,7 @@ async def test_archive_and_restore_calls_leave_the_default_executor_to_turn_star
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
     ) as client:
+        await deliver_archive_policy(client, TOKEN)
         archive_calls = [
             asyncio.ensure_future(
                 client.post(

@@ -128,7 +128,7 @@ function TokenCard({ token, onRevoke }: { token: AdminToken; onRevoke: () => voi
         {revocable && (
           <button
             type="button"
-            className="ui-button ui-button-secondary min-h-11 shrink-0 text-status-error"
+            className="ui-button ui-button-secondary shrink-0 text-status-error"
             aria-label={`Revoke ${token.name}`}
             onClick={onRevoke}
           >
@@ -207,7 +207,7 @@ export default function AdminTokensSettings({
         <button
           ref={createButton}
           type="button"
-          className="ui-button ui-button-primary min-h-11 shrink-0"
+          className="ui-button ui-button-primary shrink-0"
           disabled={!list}
           onClick={() => setCreating(true)}
         >
@@ -225,7 +225,7 @@ export default function AdminTokensSettings({
           {!list && (
             <button
               type="button"
-              className="ui-button ui-button-secondary min-h-11"
+              className="ui-button ui-button-secondary"
               onClick={() => void load()}
             >
               Retry

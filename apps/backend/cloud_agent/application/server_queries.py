@@ -29,16 +29,12 @@ def _failed_read_reason(
 ) -> dict[str, str] | None:
     """Say why new sandboxes wait on a server whose provider reads are failing.
 
-    Reads repeat on their own, so the reason names who is failing and what
-    waits, not an action. A provider that missed one read while the last good
-    one is still fresh stops nothing, so it is not reported.
+    Missing one read while the last good one is still fresh stops nothing.
     """
     error = row.get("observation_error")
     if not error or row.get("observed_state") in {"terminated", "absent"}:
         return None
-    # A server still being created runs no sandboxes, so a missed read waits
-    # as long as its creation does (compute_creation_progress), counted from
-    # its creation when it has never been read.
+    # One still being created runs no sandboxes: it waits as long as its creation does.
     serving = row.get("observed_state") in {"ready", "active", "running"}
     if not observation_error_blocks(error):
         since = row.get("observed_at") or (None if serving else row.get("created_at"))
@@ -46,7 +42,6 @@ def _failed_read_reason(
         patience = OBSERVATION_FRESH_SECONDS if serving else CREATION_PATIENCE_SECONDS
         if age is not None and age.total_seconds() <= patience:
             return None
-    # An existing server is read over SSH, so the machine itself answers.
     ssh = row["provider_id"] == "existing_ssh"
     if not observation_error_blocks(error):
         message = f"{'This server' if ssh else provider} is not answering. Cloud Agent keeps " + (
@@ -71,7 +66,7 @@ class ServerQueries:
         registry: ComputeProviderRegistry,
         secrets: ComputeSecretStore,
         *,
-        observation_seconds: int | Callable[[], int],
+        observation_seconds: Callable[[], int],
     ) -> None:
         self.repository = repository
         self.registry = registry
@@ -107,8 +102,6 @@ class ServerQueries:
                 }
             )
         if row.get("management_mode") == "manage" and self.secrets.configured:
-            # A rejected account's credential is refused: renewal and node
-            # replacement wait for a working one (the reason says so).
             if (
                 row.get("external_id")
                 and caps.can_extend
@@ -136,9 +129,7 @@ class ServerQueries:
         entry = self.registry.entries.get(row["provider_id"])
         caps = entry.provider.capabilities() if entry else None
         reasons: list[dict[str, str]] = []
-        # Removal is local inventory cleanup and remains available when the
-        # provider or credentials are unavailable. Dependencies and provider
-        # submission journals are checked transactionally when it is applied.
+        # Local cleanup, so it needs no provider; its guards run when it is applied.
         actions: list[str] = ["remove"]
         autoscaling_owned = bool(row.get("autoscaling_owned"))
         terminal = row.get("observed_state") in {"terminated", "absent"} or bool(
@@ -148,10 +139,7 @@ class ServerQueries:
             reasons.append(
                 {"code": "provider_unavailable", "message": "Provider is not configured."}
             )
-        # While the provider refuses the account's credential, reads slow to
-        # hourly and renewals wait. That cause comes before the stale
-        # observation it leads to, because a server's card shows its first
-        # reason.
+        # Before the stale observation it leads to: a server's card shows its first reason.
         rejected = row.get("connection_status") == CONNECTION_REJECTED
         if rejected and not terminal:
             reasons.append(dict(CREDENTIAL_REJECTED_REASON))
@@ -199,17 +187,13 @@ class ServerQueries:
         configuration = row.get("configuration") or {}
         ssh_host_key_policy: str | None = None
         if row["provider_id"] in {"cloudlab", "chameleon"}:
-            if configuration.get("host_key_source") == "registration":
-                ssh_host_key_policy = "registration"
-            else:
-                # Anything else trusts the allocation's known-hosts file.
-                ssh_host_key_policy = "known_hosts"
+            registers = configuration.get("host_key_source") == "registration"
+            ssh_host_key_policy = "registration" if registers else "known_hosts"
         return {
             "id": row["id"],
             "name": row["name"],
             "provider_id": row["provider_id"],
-            # IDs link the admin-only credential editor; transport secrets and
-            # the rest of provider configuration remain private.
+            # IDs only: secrets and the rest of the configuration stay private.
             "connection_id": row.get("connection_id"),
             "ssh_connection_id": row.get("ssh_connection_id"),
             "sandbox_storage_path": (
@@ -223,19 +207,12 @@ class ServerQueries:
             "expiration_known": row.get("expiration_known", False),
             "observed_at": row.get("observed_at"),
             "check_interval_seconds": (
-                (
-                    REJECTED_RECHECK_SECONDS
-                    if rejected
-                    else self.observation_seconds()
-                    if callable(self.observation_seconds)
-                    else self.observation_seconds
-                )
+                (REJECTED_RECHECK_SECONDS if rejected else self.observation_seconds())
                 if not terminal and row.get("external_id") and entry and self.secrets.configured
                 else None
             ),
             "policy": policy.model_dump(),
             "created_at": row.get("created_at"),
-            # A replacement node took this Host over from that allocation.
             "predecessor_id": row.get("predecessor_id"),
             "rotation": self._rotation_view(
                 row, policy, rotation, autoscaling_owned=autoscaling_owned

@@ -447,7 +447,7 @@ async def test_the_account_request_never_dials_an_address_a_sandbox_could_not_re
     with pytest.raises(Unavailable):
         await flow.request_account_key(
             provider,
-            handle=flow.new_account_handle(),
+            handle="h" * 43,
             resolve=private,
             transport=httpx.MockTransport(lambda request: sent.append(request)),
         )

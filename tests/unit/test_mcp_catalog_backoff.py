@@ -1,11 +1,4 @@
-"""A failing MCP directory sync waits longer each time it fails again.
-
-A scan that has to start over downloads the whole Registry again, tens of
-megabytes, so a sync that keeps failing must not retry at the same pace. The
-first retry waits ``mcp_catalog_retry_seconds``; each further failure in a row
-doubles the wait, up to the refresh interval; a sync that succeeds starts the
-count again.
-"""
+"""A failing MCP directory sync waits longer each time it fails again."""
 
 from __future__ import annotations
 
@@ -28,7 +21,6 @@ def _default_settings():
 
 
 async def _waits(monkeypatch, outcomes: list[Exception | None]) -> list[float]:
-    """The waits the sync loop takes after syncs that end as ``outcomes`` say."""
     catalog = McpCatalog(AsyncMock(), AsyncMock())
     catalog.refresh = AsyncMock(side_effect=outcomes)
     waits: list[float] = []

@@ -7,8 +7,8 @@ import pytest
 
 from cloud_agent.providers.compute.compute_secrets import (
     ComputeSecretError,
+    ComputeSecretResolver,
     ComputeSecretStore,
-    StoredDeploymentResolver,
 )
 
 
@@ -79,7 +79,7 @@ async def test_stored_profile_resolver_decrypts_assets_and_returns_bundle() -> N
         "source_bundle": b"bundle",
         "secret_ciphertext": secrets.encrypt("profile:profile", "deployment_profile", plaintext),
     }
-    resolver = StoredDeploymentResolver(connections, secrets)
+    resolver = ComputeSecretResolver(secrets)
 
     assert await resolver.bundle("stored-profile:profile:bundle") == b"bundle"
     assert (

@@ -228,12 +228,12 @@ function SlotsCell({
               defaultValue={concurrency.requested ?? host.slots_total ?? MIN_HOST_SLOTS}
               aria-label={`Turns at once for ${name}`}
               disabled={busy}
-              className="ui-input min-h-9 w-20 min-w-0 max-w-full px-2.5 py-1.5 tabular-nums [@media(pointer:coarse)]:min-h-11"
+              className="ui-input w-20 min-w-0 max-w-full tabular-nums"
             />
             <button
               type="submit"
               disabled={busy}
-              className="ui-button ui-button-secondary min-h-9 px-3 py-1.5 text-xs [@media(pointer:coarse)]:min-h-11"
+              className="ui-button ui-button-secondary px-3 py-1.5 text-xs"
             >
               Apply
             </button>
@@ -297,7 +297,7 @@ function ActionsCell({
             type="button"
             disabled={busy}
             onClick={onUndrain}
-            className="ui-button ui-button-secondary min-h-9 px-3 py-1.5 text-xs [@media(pointer:coarse)]:min-h-11"
+            className="ui-button ui-button-secondary px-3 py-1.5 text-xs"
           >
             {host.removal_pending ? 'Cancel removal' : 'Resume new work'}
           </button>
@@ -306,7 +306,7 @@ function ActionsCell({
           type="button"
           disabled={busy}
           onClick={onRemove}
-          className="ui-button min-h-9 border border-status-error/20 px-3 py-1.5 text-xs text-status-error hover:bg-status-error/10 [@media(pointer:coarse)]:min-h-11"
+          className="ui-button border border-status-error/20 px-3 py-1.5 text-xs text-status-error hover:bg-status-error/10"
         >
           {host.removal_pending ? 'Remove now' : 'Remove from pool'}
         </button>

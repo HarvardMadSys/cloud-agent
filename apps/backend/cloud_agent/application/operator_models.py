@@ -1,14 +1,5 @@
 """Models the deployment provides: what an owner is offered, and closing what a change left behind.
 
-An administrator configures a *provided* connection: a provider's Base URL and
-the deployment's own key, and it lists what the provider lists for that key.
-Every admitted owner may run turns on it with no setup; the provider's own
-budget on the key is what limits them. Turns
-resolve it through :mod:`cloud_agent.application.model_connections`, like an
-owner's own connection; the model relay (:mod:`cloud_agent.api.model_relay`)
-is what holds the key. This module is the rest: what the composer is told, and
-what happens to running processes when the connection changes.
-
 See "Provided models" in ``docs/developer/operations.md``.
 """
 
@@ -49,11 +40,7 @@ def _of(models: list[str], facts: dict[str, Any]) -> dict[str, Any]:
 async def provided_sources(operator_models: OperatorModelRepository) -> list[dict[str, Any]]:
     """Every provided connection as an owner's composer offers it, oldest first.
 
-    Each enabled connection with the models an agent can use, in the order
-    its provider lists them, the input and output prices and the context size
-    that listing gives each, and the administrator's note on each that has
-    one; a connection with no such model is not listed. Every admitted owner
-    is offered the same.
+    One with no model an agent can use is left out.
     """
     sources: list[dict[str, Any]] = []
     rows = await operator_models.enabled_operator_connections()
@@ -95,11 +82,7 @@ def without_own_models(
 ) -> list[dict[str, Any]]:
     """``sources`` less every model one of the owner's enabled connections offers.
 
-    A model id is listed once in an owner's composer. Where the owner's own
-    connection and a provided one both offer it, the owner chose their own key
-    for it, so theirs is the one listed; the provided copy is not offered to
-    them, and a source left with no model is not listed. Other owners still
-    see it.
+    A model id is listed once in a composer, and the owner chose their own key for it.
     """
     mine = {
         model
@@ -131,10 +114,7 @@ def without_own_models(
 
 
 def provided_default(sources: list[dict[str, Any]]) -> tuple[str, str] | None:
-    """``(model, connection_id)`` an owner with no history starts on, when there is one.
-
-    The oldest provided connection's first model an agent can use.
-    """
+    """``(model, connection_id)`` an owner with no history starts on, when there is one."""
     for source in sources:
         model = first_usable_model(source["models"], source["model_runtimes"])
         if model is not None:
@@ -145,11 +125,8 @@ def provided_default(sources: list[dict[str, Any]]) -> tuple[str, str] | None:
 async def invalidate_operator_connection(store: OperatorModelStorage, *, connection_id: str) -> int:
     """Close every member process still running on an older state of a provided connection.
 
-    Called after the change committed, as for an owner's connection: a
-    residency bound before it is found here, and one bound after was bound at
-    the new revision or refused. Only a new Base URL, disabling and deleting
-    leave anything to close; a rotated key does not, since no process holds
-    the key.
+    Called after the change committed: a residency bound since was bound at the new
+    revision or refused. A rotated key closes nothing, since no process holds it.
     """
     released = await store.operator_models.release_stale_operator_residencies(
         connection_id=connection_id
@@ -165,13 +142,3 @@ async def invalidate_operator_connection(store: OperatorModelStorage, *, connect
         )
         await close_released_residencies(store.host_pool, released)
     return len(released)
-
-
-__all__ = [
-    "OperatorModelStorage",
-    "invalidate_operator_connection",
-    "new_operator_connection_id",
-    "provided_default",
-    "provided_sources",
-    "without_own_models",
-]

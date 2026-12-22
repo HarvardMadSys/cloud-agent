@@ -1,19 +1,13 @@
 """Restorable checkpoints: a stopped sandbox's changes over its image, kept in S3.
 
-A checkpoint is ``docker commit`` of a cleanly stopped chat container, exported
-as an OCI image archive that omits every layer the sandbox image already
-provides. A host holding the same base image can load it and recreate the
-container, which is what will let a chat move between hosts. This module is the
-Docker capture and restore orchestration; the archive codec is in
-:mod:`cloud_agent_host.archive.sandbox_checkpoint_oci` and the receipt store in
-:mod:`cloud_agent_host.archive.sandbox_checkpoint_store`.
+A checkpoint is ``docker commit`` of a cleanly stopped chat container, exported as an OCI image
+archive that omits every layer the sandbox image already provides. A host holding the same base
+image can load it and recreate the container. The archive codec is in
+:mod:`cloud_agent_host.archive.sandbox_checkpoint_oci`.
 
-Docker has no command that saves a single layer. When containerd's content
-store is mounted read-only into the broker, the new layers are read straight
-from it: ``docker image inspect`` names the committed manifest, and the
-manifest names its blobs. Otherwise the whole committed image is streamed
-through ``docker image save`` and the base image's blobs are dropped on the
-way, which reads the entire image for every checkpoint.
+Docker has no command that saves a single layer. When containerd's content store is mounted
+read-only into the broker, the new layers are read straight from it. Otherwise the whole committed
+image is streamed through ``docker image save`` and the base image's blobs are dropped on the way.
 """
 
 from __future__ import annotations
@@ -39,7 +33,6 @@ from cloud_agent_host.archive.sandbox_checkpoint_oci import (
     CheckpointArchive,
     CheckpointContentUnavailable,
     _descriptor_of,
-    _image_names as _image_names,
     _manifest_layers,
     _walk_manifests,
     export_checkpoint_archive,
@@ -58,7 +51,6 @@ from cloud_agent_shared.environment_snapshots import (
     valid_snapshot_id,
 )
 from cloud_agent_shared.sandbox_restore import (
-    CHECKPOINT_FORMAT_VERSION,
     CheckpointRestore,
     SandboxCheckpointMember,
     SandboxCheckpointReceipt,
@@ -89,9 +81,7 @@ _LOAD_TIMEOUT_S: Final = 1800.0
 class ContainerdContentStore:
     """A read-only view of containerd's content store, whose blobs are digest-named.
 
-    Containerd writes a blob under its digest only after verifying it, and this
-    view verifies every read again, so a wrong mount or a damaged file is
-    refused instead of copied.
+    Every read is verified again, so a wrong mount or a damaged file is refused.
     """
 
     def __init__(self, root: Path) -> None:
@@ -136,9 +126,7 @@ class ContainerdContentStore:
 class _Watchdog:
     """Kill a child process if the deadline passes while its output is read.
 
-    Reading ``docker image save`` blocks; a timeout on ``wait`` alone would only
-    start after the read returned. Killing the process ends the read with EOF,
-    so the caller can release its capture slot and finish the stop.
+    Reading ``docker image save`` blocks, and killing the process ends the read with EOF.
     """
 
     def __init__(self, process: subprocess.Popen[bytes], seconds: float) -> None:
@@ -292,9 +280,7 @@ class SandboxCheckpointCapture:
     ) -> dict[str, Any]:
         """Save one stopped environment run's container as an installation snapshot.
 
-        The same commit, export and upload as a checkpoint, under the
-        snapshot's own image name and key. The committed image is kept: this
-        host is the likeliest to start the next workspace from it.
+        The committed image is kept: this host is the likeliest to start the next workspace from it.
         """
         if inspection.running:
             raise SandboxCheckpointError("refusing to snapshot a running sandbox")
@@ -345,8 +331,8 @@ class SandboxCheckpointCapture:
     ) -> tuple[SandboxArchiveReceipt, CheckpointArchive]:
         """Commit a stopped container as ``reference`` and upload its new layers.
 
-        The committed image is removed once uploaded unless ``keep_image``,
-        and whenever the export or upload fails.
+        The committed image is removed once uploaded unless ``keep_image``, and whenever the export
+        or upload fails.
         """
         started = self._clock()
         timeout = min(_COMMIT_TIMEOUT_S, self._remaining(deadline))
@@ -359,8 +345,8 @@ class SandboxCheckpointCapture:
                 check=False,
             )
         except BaseException:
-            # A timeout kills only the client: the daemon may still finish the
-            # commit and tag the image, which nothing else would ever remove.
+            # A timeout kills only the client: the daemon may still finish the commit and tag the
+            # image, which nothing else would remove.
             self._remove_image(reference)
             raise
         if committed.returncode != 0:
@@ -369,7 +355,6 @@ class SandboxCheckpointCapture:
         try:
             self._spool_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
             with tempfile.TemporaryFile(dir=self._spool_dir, prefix="checkpoint-") as spool:
-                # Hashed as it is written, rather than read back to be hashed.
                 sink = BoundedDigestWriter(spool, limits=(), what="a checkpoint", source="export")
                 archive = self._export_from_content(
                     reference, base_image, sink, max_bytes, deadline, durations
@@ -418,7 +403,6 @@ class SandboxCheckpointCapture:
                 "sandbox checkpoint falls back to image save",
                 extra={"event": "sandbox_checkpoint_content_unavailable", "detail": str(exc)},
             )
-            # Image save starts the spool over, and its digest with it.
             spool.restart()
             return None
         durations["export"] = self._elapsed_ms(started)
@@ -435,11 +419,8 @@ class SandboxCheckpointCapture:
     ) -> str:
         """Make ``restore``'s checkpoint a local image and return its name.
 
-        The base image is pulled by digest when this host lacks it. The object
-        is downloaded against its receipt, checked and rewritten by
-        :func:`prepare_restore_archive`, and only then loaded. An image this
-        host already holds under the checkpoint's name came from that same
-        path (or is the original commit) and is reused.
+        An image this host already holds under the checkpoint's name came from this same path, or is
+        the original commit, and is reused.
         """
         try:
             restore.require_supported()
@@ -471,8 +452,8 @@ class SandboxCheckpointCapture:
     ) -> str:
         """Make an installation snapshot a local image and return its name.
 
-        Checked and loaded exactly as a checkpoint restore, under the one name
-        the snapshot may have, so its archive cannot retag another image.
+        It is loaded under the one name the snapshot may have, so its archive cannot retag another
+        image.
         """
         return self._load(
             snapshot_image_reference(snapshot.owner, snapshot.snapshot_id),
@@ -542,9 +523,7 @@ class SandboxCheckpointCapture:
                 raise SandboxCheckpointError("sandbox image could not be pulled for restore")
         base_layers = self.base_layers(base_image, deadline)
         self._spool_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        # Unnamed, like a capture's spool: the spool directory is durable, and
-        # a process killed mid-restore runs no cleanup, so a named file would
-        # stay there for good. Docker reads the checked archive on stdin.
+        # Unnamed: the spool directory is durable, and a process killed mid-restore runs no cleanup.
         with (
             tempfile.TemporaryFile(dir=self._spool_dir, prefix="restore-") as downloaded,
             tempfile.TemporaryFile(dir=self._spool_dir, prefix="restore-") as prepared,
@@ -607,11 +586,7 @@ class SandboxCheckpointCapture:
         return _descriptor_of(descriptor, "image")
 
     def base_layers(self, base_image: str, deadline: float) -> frozenset[str]:
-        """Every layer digest ``base_image`` has on this host, for checking a restore.
-
-        Read from containerd's content store when it is mounted, else from one
-        ``docker image save`` of the image, remembered per image either way.
-        """
+        """Every layer digest ``base_image`` has on this host, remembered per image."""
         with self._base_lock:
             cached = self._base_layers.get(base_image)
         if cached is not None:
@@ -759,23 +734,3 @@ class SandboxCheckpointCapture:
 
     def _elapsed_ms(self, started: float) -> int:
         return max(0, round((self._clock() - started) * 1000))
-
-
-__all__ = [
-    "CHECKPOINT_FORMAT_VERSION",
-    "CHECKPOINT_IMAGE_REPOSITORY",
-    "DEFAULT_CONTAINERD_CONTENT_DIR",
-    "CheckpointArchive",
-    "CheckpointContentUnavailable",
-    "CheckpointRestore",
-    "ContainerdContentStore",
-    "SandboxCheckpointCapture",
-    "SandboxCheckpointError",
-    "SandboxCheckpointReceipt",
-    "SandboxCheckpointStore",
-    "checkpoint_image_reference",
-    "export_checkpoint_archive",
-    "export_from_content_store",
-    "prepare_restore_archive",
-    "read_base_layers",
-]

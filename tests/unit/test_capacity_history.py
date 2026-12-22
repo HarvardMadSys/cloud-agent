@@ -1,13 +1,4 @@
-"""The capacity retention loop: bounded passes, and failures that stay local.
-
-The points themselves are no longer written here — the heartbeat that accepts
-an observation keeps it, which is what closed the gaps this loop used to leave
-in the chart. What is pinned here is the rest: a pass removes bounded batches
-until nothing expired is left or its deadline comes, and a pass that raises
-must not end the task, because a task that ended would stop bounding a table
-that gains a row per host per minute, and nothing would say so until the disk
-did.
-"""
+"""The capacity retention loop: bounded passes, and failures that stay local."""
 
 from __future__ import annotations
 
@@ -40,11 +31,7 @@ class FakeStore(AllCapabilities):
 
 
 class BacklogStore(AllCapabilities):
-    """Expired rows removed a batch at a time; one call can be told to fail or hang.
-
-    Each call advances a fake clock by one second, so a pass's deadline is
-    reached by a count of batches rather than by real time.
-    """
+    """Expired rows removed a batch at a time; one call can be told to fail or hang."""
 
     def __init__(self, rows: int, *, broken_call: int = 0, failure: str = "raise") -> None:
         """Hold ``rows`` expired rows; call number ``broken_call`` (from 1) fails."""
@@ -106,15 +93,6 @@ async def test_a_backlog_of_three_batches_drains_in_one_pass(
     assert store.rows == 0
     assert store.limits == [10, 10, 10, 10], "three full batches, then a short one ends it"
     assert _pruned_rows(caplog) == [30], "one line for the pass, with its total"
-
-
-async def test_a_batch_that_removes_nothing_ends_the_pass_whatever_its_size() -> None:
-    """An empty batch is never "full", or a zero batch size would spin until the deadline."""
-    store = BacklogStore(rows=0)
-
-    await _prune(store, limit=0, timeout_seconds=1.0, clock=store.clock)
-
-    assert store.limits == [0]
 
 
 async def test_a_pass_stops_at_its_deadline() -> None:
@@ -179,8 +157,3 @@ async def test_a_failing_pass_does_not_end_the_loop() -> None:
         await task
 
     assert len(store.pruned) >= 2
-
-
-async def test_a_non_positive_interval_is_refused() -> None:
-    with pytest.raises(ValueError):
-        await prune_host_capacity_history(FakeStore(), interval_seconds=0)

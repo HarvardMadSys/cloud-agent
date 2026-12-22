@@ -1,10 +1,4 @@
-"""Per-token native deltas are stored merged, never dropped or reordered.
-
-Codex reports reasoning a few characters at a time and command output one
-chunk at a time; OpenCode and Kilo report reasoning one token at a time. Every
-row the runner receives is a stored event and a synchronous control-plane
-request, so adjacent deltas of one stream are merged into one row instead.
-"""
+"""Per-token native deltas are stored merged, never dropped or reordered."""
 
 from __future__ import annotations
 
@@ -26,7 +20,6 @@ from cloud_agent_host.drivers import (
     HarnessEvent,
     TurnInput,
 )
-from cloud_agent_host.resident_transport import ResidentTurn
 from cloud_agent_host.runtimes import CodexRuntime, OpencodeRuntime
 from cloud_agent_host.runtimes.live import driver_for
 
@@ -198,7 +191,7 @@ def test_an_interrupted_turn_reports_its_gathered_deltas_before_it_settles(tmp_p
     process.feed = _turn_lines(_delta(REASONING, "r", "first "), _delta(REASONING, "r", "second"))
     events: Iterator[HarnessEvent] = turn.iter_events()
     seen = [next(events), next(events), next(events)]
-    turn.cancel()
+    turn.interrupt()
     assert json.loads(process.sent[-1])["method"] == "turn/interrupt"
     process.feed = _turn_lines(_turn_completed("interrupted"))
     seen.extend(events)
@@ -216,18 +209,14 @@ def test_a_stream_that_breaks_still_reports_its_gathered_deltas(tmp_path):
     events: list[HarnessEvent] = []
 
     with pytest.raises(DriverError, match="exited unexpectedly"):
-        for event in ResidentTurn(turn).lines():
+        for event in turn.lines():
             events.append(event)
 
     assert [text for _, _, text in _codex_deltas(_stored(events))] == ["a", "bc"]
 
 
 def test_a_subagents_merged_deltas_stay_the_subagents(tmp_path):
-    """A subagent thread's reasoning is merged as its own, never the conversation's.
-
-    The pinned app-server sends a subagent thread's notifications to this
-    client too, and the spawn names the thread before its own items arrive.
-    """
+    """A subagent thread's reasoning is merged as its own, never the conversation's."""
     process, turn = _codex_turn(tmp_path)
     spawn = {
         "type": "collabAgentToolCall",

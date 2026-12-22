@@ -298,7 +298,8 @@
      control already eases, so it replaces `transition-colors` there.
      `ui-press-wide` is the same for a tab, a picker or a chip with words. */
   .ui-press,
-  .ui-press-wide {
+  .ui-press-wide,
+  .ui-tab {
     transition:
       color var(--ui-duration-fast) var(--ui-ease),
       background-color var(--ui-duration-fast) var(--ui-ease),
@@ -346,6 +347,23 @@
 
   .ui-button-ghost {
     @apply text-secondary;
+  }
+
+  /* A ghost button that ends a row or a section's header. Its padding shows
+     only under the pointer, so it hangs past the edge, and the label or icon
+     ends where the column does. An icon that is not 16px says its size in
+     `--ui-glyph`. */
+  .ui-ghost-end {
+    margin-inline-end: -0.75rem;
+  }
+
+  .ui-icon-button.ui-ghost-end {
+    margin-inline-end: calc((var(--ui-glyph, 1rem) - 2rem) / 2);
+  }
+
+  /* Its edge can be at its group's, which would cut a ring drawn outside it. */
+  .ui-icon-button.ui-ghost-end:focus-visible {
+    outline-offset: -2px;
   }
 
   .ui-button-danger {
@@ -405,7 +423,7 @@
   }
 
   .ui-tab {
-    @apply min-h-8 border-b-2 border-transparent text-secondary transition-colors;
+    @apply min-h-8 border-b-2 border-transparent text-secondary;
   }
 
   .ui-tab:hover {
@@ -476,6 +494,12 @@
     font-size: 15px;
   }
 
+  /* Flat, as Run is on the new-task page: the accent alone marks the action. */
+  .account-form .ui-button-primary:not(:disabled):not([aria-disabled='true']) {
+    background-image: none;
+    box-shadow: none;
+  }
+
   .auth-method-tabs {
     @apply grid grid-cols-2 gap-1 rounded-xl border border-border bg-surface-muted p-1;
   }
@@ -519,6 +543,37 @@
   }
 
   .ui-composer:focus-within {
+    border-color: rgb(var(--ui-focus));
+    box-shadow:
+      0 0 0 1px rgb(var(--ui-focus)),
+      var(--ui-shadow-md);
+  }
+
+  /* While the follow-up composer changes shape (`ComposerMorph`), two copies of
+     its frame are drawn behind its content in place of its own, each clipped
+     to its part, and look as the frame does. */
+  .ui-composer[data-morphing] {
+    isolation: isolate;
+    border-color: transparent;
+    background: none;
+    box-shadow: none;
+    transition: none;
+  }
+
+  [data-composer-shell] {
+    @apply pointer-events-none absolute -inset-x-[13px] -z-10 overflow-hidden;
+  }
+
+  .ui-composer-shell {
+    @apply absolute inset-x-3 rounded-2xl border border-border bg-surface;
+    box-shadow: var(--ui-shadow-sm);
+  }
+
+  .ui-composer:hover .ui-composer-shell {
+    border-color: rgb(var(--ui-border-control));
+  }
+
+  .ui-composer:focus-within .ui-composer-shell {
     border-color: rgb(var(--ui-focus));
     box-shadow:
       0 0 0 1px rgb(var(--ui-focus)),
@@ -593,12 +648,6 @@
       ui-dialog-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
   }
 
-  .ui-sheet-enter {
-    animation:
-      ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
-      ui-sheet-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
-  }
-
   .ui-drawer-enter {
     animation:
       ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
@@ -653,12 +702,6 @@
   @keyframes ui-dialog-in {
     from {
       transform: translateY(8px) scale(0.98);
-    }
-  }
-
-  @keyframes ui-sheet-in {
-    from {
-      transform: translateX(var(--ui-shift-lg));
     }
   }
 
@@ -806,6 +849,10 @@
     .ui-icon-button {
       min-width: 44px;
     }
+
+    .ui-icon-button.ui-ghost-end {
+      margin-inline-end: calc((var(--ui-glyph, 1rem) - 44px) / 2);
+    }
   }
 
   /* Keeps mobile Safari from zooming when a field is focused. */
@@ -858,7 +905,6 @@
   .ui-pop,
   .ui-scrim,
   .ui-dialog-panel,
-  .ui-sheet-enter,
   .ui-drawer-enter,
   .ui-arrive,
   .backdrop\:ui-scrim::backdrop {
@@ -866,12 +912,6 @@
   }
 
   /* The same behind a breakpoint, which the selectors above do not match. */
-  @media (max-width: 1023.98px) {
-    .max-lg\:ui-sheet-enter {
-      animation: ui-fade-in var(--ui-duration-fast) var(--ui-ease) backwards !important;
-    }
-  }
-
   @media (max-width: 767.98px) {
     .max-md\:ui-drawer-enter {
       animation: ui-fade-in var(--ui-duration-fast) var(--ui-ease) backwards !important;
@@ -927,6 +967,41 @@
 .agent-conversation-header[data-rows='one'] .agent-conversation-repo,
 .agent-conversation-header[data-rows='one'] .agent-conversation-fork {
   flex-shrink: 1000;
+}
+
+/* The repository, a fork's source and its badge are one line, beside the title or under it. The row
+   has the height of both lines from the start, so the view tabs are at one height in every task. */
+.agent-conversation-header[data-rows='two'] .agent-conversation-context {
+  min-height: 3rem;
+}
+
+.agent-conversation-details {
+  display: contents;
+}
+
+.agent-conversation-header[data-rows='two'] .agent-conversation-details {
+  display: flex;
+  align-items: baseline;
+  column-gap: 0.5rem;
+  max-width: 100%;
+}
+
+/* A phone's header has no width for all three, so the badge can take a third line there. */
+@container conversation-header (width < 26rem) {
+  .agent-conversation-header[data-rows='two'] .agent-conversation-details {
+    flex-wrap: wrap;
+  }
+
+  .agent-conversation-header[data-rows='two'] .agent-conversation-fork {
+    flex: 1 1 10rem;
+    max-width: max-content;
+  }
+}
+
+@container conversation-header (26rem <= width < 56rem) {
+  .agent-conversation-badge-label {
+    @apply sr-only;
+  }
 }
 
 .agent-conversation-header[data-rows='one'] .agent-conversation-badge-label {
@@ -1008,7 +1083,7 @@
 
 /*
  * No room here for a control that is not shown or counts nothing yet (`HeaderControls.tsx`): below
- * 34rem Changes takes none before the turn has changed a file, and below 22.5rem neither do the
+ * 34rem Changes takes none before the turn has changed a file, and below 22rem neither do the
  * activity control nor Stop, and the context meter is left out.
  */
 @container conversation-header (width < 34rem) {
@@ -1017,7 +1092,7 @@
   }
 }
 
-@container conversation-header (width < 22.5rem) {
+@container conversation-header (width < 22rem) {
   .agent-conversation-meter,
   .agent-conversation-slot[data-shown='false'] {
     display: none;
@@ -1176,4 +1251,10 @@
    cut. */
 [data-gliding] {
   overflow-y: clip;
+}
+
+/* While the conversation slides aside for a pane (`PaneMotion`), what it draws
+   past its scroller's edge is cut there and brings no scrollbar. */
+[data-gliding-x] {
+  overflow-x: hidden;
 }

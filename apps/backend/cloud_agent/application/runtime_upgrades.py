@@ -1,23 +1,11 @@
 """Updating an agent CLI from the admin Settings page.
 
-The admin sees, per agent, the version new chats use and the latest release on
-npm, and presses one button to update. Pressing it stores a target
-(``HostPoolRepository.request_runtime_upgrade``); every host downloads and
-checks the version (``cloud_agent_host.runtime_downloads``); the heartbeat that
-reports the last host ready switches new chats over
-(``activate_ready_runtime_upgrades``). Existing chats keep their version.
+An update stores a target, every host downloads and checks it, and the heartbeat that
+reports the last host ready switches new chats over. This module asks the registry what
+is current and reduces the hosts' reports to the one state the page shows.
 
-This module holds the two parts of that with no storage of their own: asking
-the registry what is current, and reducing the hosts' reports to the one state
-and one progress number the page shows.
-
-The version menu also lists every stable release npm has, so an admin can move
-an agent to any of them, older ones included, through the same download and
-check.
-
-An agent no image may carry (``runtime_catalog.release_runtimes``) has no npm
-package and no image default: its versions are the vendor releases this
-deployment pins, and new chats run none until an admin installs one here.
+An agent no image may carry (``runtime_catalog.release_runtimes``) has no npm package:
+its versions are the vendor releases this deployment pins.
 """
 
 from __future__ import annotations
@@ -47,20 +35,17 @@ from cloud_agent_shared.runtime_downloads import (
     is_exact_version,
 )
 
-#: The page's states. ``downloading`` covers fetching and checking alike:
-#: the admin waits either way, and the bar moves through both.
+#: The page's states. ``downloading`` covers fetching and checking.
 STATE_DOWNLOADING = "downloading"
 STATE_UPDATED = "updated"
 STATE_FAILED = "failed"
 
-#: How long a registry answer is reused. The page polls while an update runs,
-#: and npm is not asked every few seconds for something that changes daily.
+#: How long a registry answer is reused: the page polls while an update runs.
 REGISTRY_CACHE_S = 3600.0
 #: How long a failed registry read is reused before npm is asked again.
 REGISTRY_FAILURE_CACHE_S = 60.0
 _REGISTRY_TIMEOUT_S = 10.0
-#: A version list is one large document — opencode's is about 15 MB — so it
-#: gets longer than the small ``/latest`` read.
+#: A version list is one large document; opencode's is about 15 MB.
 _VERSIONS_TIMEOUT_S = 30.0
 #: npm's abbreviated document: every version, without each one's readme.
 _ABBREVIATED = "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8"
@@ -69,11 +54,7 @@ _STABLE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 
 
 def configured_registry_url() -> str:
-    """The saved registry (``runtime_registry_url``), ``""`` for the public one.
-
-    Before this process adopts a settings snapshot the registry reads the
-    environment, as it always did.
-    """
+    """The saved registry (``runtime_registry_url``), ``""`` for the public one."""
     from cloud_agent.settings import text_setting
 
     return text_setting("runtime_registry_url").strip().rstrip("/")
@@ -85,12 +66,9 @@ def registry_url() -> str:
 
 
 def registry_lagging_hosts(hosts: list[dict[str, Any]]) -> list[str]:
-    """Online hosts not known to download from the saved registry, by name.
+    """Online hosts that report downloading from another registry, by name.
 
-    A host that downloads agent versions reports the registry its next
-    download uses (``config_reports``); one that reports another value is
-    lagging. A host that reports none downloads nothing (only a container
-    backend builds downloaded versions), so no update waits for it.
+    A host that reports none downloads nothing, so no update waits for it.
     """
     configured = configured_registry_url()
     lagging: list[str] = []
@@ -106,8 +84,6 @@ def registry_lagging_hosts(hosts: list[dict[str, Any]]) -> list[str]:
 
 
 def _package_path(package: str) -> str:
-    # Scoped names keep their ``@``; the slash between scope and name is part
-    # of the path the registry expects.
     return quote(package, safe="@/")
 
 
@@ -132,11 +108,8 @@ class NpmVersions:
 def stable_versions(document: object) -> tuple[list[str], str | None]:
     """The releases worth offering from an npm package document, newest first.
 
-    Prereleases are left out, and so is a release npm marks deprecated — such
-    as Codex 0.54.0, "bad MUSL binaries on Linux". When npm's latest release
-    is itself deprecated, the message is about the package, not one release
-    (pi's says the package moved): every release is listed, and the message
-    returned so the page can say it.
+    Prereleases and deprecated releases are left out. When npm's latest release is itself
+    deprecated, the message is about the package: every release is listed with it.
     """
     if not isinstance(document, dict) or not isinstance(document.get("versions"), dict):
         return [], None
@@ -159,11 +132,7 @@ def stable_versions(document: object) -> tuple[list[str], str | None]:
 
 
 class RegistryClient:
-    """The latest version of each agent package, cached for an hour.
-
-    Never raises: an unreachable registry is a message on the page, not an
-    error that takes the page down with it.
-    """
+    """The latest version of each agent package, cached for an hour. Never raises."""
 
     def __init__(
         self,
@@ -177,36 +146,30 @@ class RegistryClient:
         self._clock = clock
         self._latest: dict[str, tuple[float, str | None, str | None]] = {}
         self._versions: dict[str, tuple[float, NpmVersions]] = {}
-        #: One read of a package's version list at a time: it is large, and a
-        #: second caller would only fetch the same document again.
+        #: One read of a package's large version list at a time.
         self._version_reads: dict[str, asyncio.Lock] = {}
         self._lock = asyncio.Lock()
 
     def _registry(self) -> str:
-        """The registry a read uses, fixed when it starts.
-
-        Read once per call: an answer from the registry that was saved when the
-        request began is cached under that registry, never under one saved
-        while it was in flight.
-        """
+        """Read once per call, so an answer is cached under the registry that gave it."""
         return self._base_url or registry_url()
 
-    def _cache_key(self, package: str, registry: str | None = None) -> str:
-        """Cache per registry: a changed registry setting reads afresh."""
-        return f"{registry or self._registry()} {package}"
-
-    def _client(self, registry: str | None = None) -> httpx.AsyncClient:
+    def _client(self, registry: str) -> httpx.AsyncClient:
         return httpx.AsyncClient(
-            base_url=registry or self._registry(),
+            base_url=registry,
             timeout=_REGISTRY_TIMEOUT_S,
             transport=self._transport,
             headers={"accept": "application/json"},
         )
 
+    def _stamp(self, *, ok: bool) -> float:
+        """A failure is cached briefly, so an outage does not slow every poll of the page."""
+        return self._clock() - (0 if ok else REGISTRY_CACHE_S - REGISTRY_FAILURE_CACHE_S)
+
     async def latest(self, package: str) -> tuple[str | None, str | None]:
         """``(version, None)``, or ``(None, why it is unknown)``."""
         registry = self._registry()
-        key = self._cache_key(package, registry)
+        key = f"{registry} {package}"
         async with self._lock:
             cached = self._latest.get(key)
             if cached is not None and self._clock() - cached[0] < REGISTRY_CACHE_S:
@@ -227,20 +190,13 @@ class RegistryClient:
         except (httpx.HTTPError, ValueError, AttributeError) as exc:
             error = f"could not reach the npm registry: {exc.__class__.__name__}"
         async with self._lock:
-            # A failure is cached briefly, so a registry outage does not make
-            # every poll of the page wait out the timeout again.
-            stamp = (
-                self._clock()
-                if version
-                else self._clock() - REGISTRY_CACHE_S + REGISTRY_FAILURE_CACHE_S
-            )
-            self._latest[key] = (stamp, version, error)
+            self._latest[key] = (self._stamp(ok=version is not None), version, error)
         return version, error
 
     async def versions(self, package: str) -> NpmVersions:
         """Every stable release of ``package`` worth offering, cached for an hour."""
         registry = self._registry()
-        key = self._cache_key(package, registry)
+        key = f"{registry} {package}"
         async with self._lock:
             read = self._version_reads.setdefault(key, asyncio.Lock())
         async with read:
@@ -250,12 +206,7 @@ class RegistryClient:
                     return cached[1]
             result = await self._read_versions(package, registry)
             async with self._lock:
-                stamp = (
-                    self._clock()
-                    if result.error is None
-                    else self._clock() - REGISTRY_CACHE_S + REGISTRY_FAILURE_CACHE_S
-                )
-                self._versions[key] = (stamp, result)
+                self._versions[key] = (self._stamp(ok=result.error is None), result)
             return result
 
     async def _read_versions(self, package: str, registry: str) -> NpmVersions:
@@ -268,7 +219,7 @@ class RegistryClient:
                 )
             if response.status_code != 200:
                 return NpmVersions([], error=f"npm answered {response.status_code} for {package}")
-            # Parsed off the event loop: the document can be many megabytes.
+            # Off the event loop: the document can be many megabytes.
             document = await asyncio.to_thread(json.loads, response.content)
         except (httpx.HTTPError, ValueError) as exc:
             return NpmVersions(
@@ -282,7 +233,7 @@ class RegistryClient:
     async def has_version(self, package: str, version: str) -> bool | None:
         """Whether npm publishes ``package@version``; None if npm cannot say."""
         try:
-            async with self._client() as client:
+            async with self._client(self._registry()) as client:
                 response = await client.get(f"/{_package_path(package)}/{quote(version)}")
         except httpx.HTTPError:
             return None
@@ -348,17 +299,8 @@ def upgrade_state(
 ) -> UpgradeState | None:
     """Reduce every host's report on ``target`` to one state and one number.
 
-    Failed if any online host failed this request (by nonce). Otherwise
-    updated once new chats were switched, and downloading until then, with
-    the mean of the hosts' progress: a host that already offers the version
-    counts as done, one that has not reported yet as not started.
-
-    A host checking a done update again — after a new sandbox image — does not
-    put the page back into "downloading": new chats already use the version.
-
-    A version the admin chose by hand, Roll back included, is shown only when
-    a host failed to download it: there is no update to follow, but a host
-    without it starts new chats on its own default.
+    A version the admin chose by hand is shown only when a host failed to download it: that
+    host starts new chats on its own default.
     """
     if not isinstance(target, dict) or not is_exact_version(target.get("version")):
         return None
@@ -381,8 +323,7 @@ def upgrade_state(
         percent = round(sum(progress) / len(progress))
     else:
         percent = 0
-    # Never 100 before the switch: the bar finishing is the promise that new
-    # chats now use the version.
+    # Never 100 before the switch: a full bar says new chats now use the version.
     if state == STATE_DOWNLOADING:
         percent = min(percent, 99)
     return UpgradeState(
@@ -424,8 +365,7 @@ async def latest_version(
 ) -> tuple[str | None, str | None]:
     """``(version, None)`` for the newest an agent can move to, or ``(None, why)``.
 
-    npm's latest release, or the newest vendor release pinned here: those
-    change only with a release of this service, and no registry is asked.
+    npm's latest release, or the newest vendor release pinned here.
     """
     pinned = pinned_versions(definition.name)
     if pinned:

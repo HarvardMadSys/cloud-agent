@@ -1,30 +1,7 @@
-"""Reading the control row into this process, and nothing else.
+"""Publishes the control row to this process's profiling policy store.
 
-The collector can be told what to collect; this is what tells it. The one main
-control-plane process -- the one that owns the reaper, and the only one that
-roots file and terminal requests; the MCP relay roots none -- runs this loop. It
-reads the persisted control state and publishes it into the process's policy
-store, so a file or terminal request rooted here is selected by the revision the
-control row holds.
-
-Four numbers run this loop, and each is here for a different reason:
-
-* **30 s idle, 5 s active.** Idle polling is the cost of having runtime control
-  at all -- the design is explicit that a deployment can no longer claim zero
-  I/O while switched off. When a run is in force the loop tightens, because that
-  is when a Stop has a deadline to meet.
-* **A local wake.** :meth:`ProfilingPolicyWorker.wake` makes the loop refresh
-  at once instead of waiting out the interval. The refresh goes through the
-  same database read as every other pass, which is what keeps one code path
-  authoritative.
-* **No lease, and no query on the hot path.** No file or terminal request ever
-  reads the database: it consults this process's published snapshot, which the
-  loop below keeps current. Timed runs expire independently; continuous runs
-  retain the last applied state while the loop cannot run.
-* **A sweep.** Landing the terminal state of a lapsed run is bookkeeping, not
-  authority: readers already treat a past deadline as over. Doing it here keeps
-  the control row honest for the *next* Start, which is the one place the
-  difference matters.
+Only the main control-plane process runs it: it alone roots file and terminal
+requests, and they consult the published snapshot, never the database.
 """
 
 from __future__ import annotations
@@ -52,14 +29,9 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-#: How often to look while an experiment is in force. The design's Start
-#: contract is 35 s and this is a seventh of it.
+#: While a run is in force, so that a Stop lands soon.
 ACTIVE_INTERVAL_S = 5.0
-#: How often to look when nothing is running. This is the idle cost the design
-#: asks to be accounted for rather than denied.
 IDLE_INTERVAL_S = 30.0
-#: After a failed read, come back sooner than a full idle interval but not in a
-#: tight loop: a database that is down must not be hammered by every replica.
 ERROR_INTERVAL_S = 10.0
 
 
@@ -70,26 +42,16 @@ class ProfilingPolicyWorker:
         """Bind the loop to the deployment whose control state it publishes."""
         self._service = service
         self._wake = asyncio.Event()
-        self._interval = IDLE_INTERVAL_S
-        self._running = False
 
     def wake(self) -> None:
-        """Ask the loop to refresh now rather than at the next interval.
-
-        Called after a write this process performed. It is deliberately not a
-        broadcast: a replica that refreshed because a *different* replica wrote
-        would be reaching around the database, and the database read is the one
-        authority the whole feature is built on.
-        """
+        """Ask the loop to refresh now rather than at the next interval."""
         self._wake.set()
 
     async def run(self) -> None:
         """Refresh the local snapshot until cancelled."""
         if profile_mode() != MODE_ADMIN:
-            # Nothing to publish: in ``environment`` mode the descriptor is
-            # process configuration, and in ``disabled`` mode there is no
-            # collection to control. Publishing anything here would replace a
-            # static deployment's own switch with this loop's opinion.
+            # In the other modes the process's own configuration decides, and
+            # publishing would replace it.
             logger.info(
                 "operation profiling control loop is idle",
                 extra={
@@ -99,17 +61,10 @@ class ProfilingPolicyWorker:
             )
             while True:
                 await asyncio.sleep(IDLE_INTERVAL_S)
-        self._running = True
         try:
             while True:
-                interval = await self._refresh_once()
-                self._interval = interval
-                await self._wait(interval)
+                await self._wait(await self._refresh_once())
         except asyncio.CancelledError:
-            # Cancelled at shutdown. Nothing is published on the way out, so
-            # the last snapshot stays in place for the little time this process
-            # has left: there is no lease to lapse, a timed run still ends at
-            # its own deadline, and in-flight work finishes as it would anyway.
             logger.info(
                 "operation profiling control loop stopped",
                 extra={"event": "agent_profiling_control_stopped"},
@@ -120,22 +75,14 @@ class ProfilingPolicyWorker:
         """Read the control state once, publish it, and say when to read again."""
         now = datetime.now(UTC)
         try:
-            # The sweep first: it may end a lapsed experiment, and the snapshot
-            # published below should describe the state after that rather than
-            # before it.
+            # First, so the snapshot describes the state after a lapsed run ended.
             await self._service.sweep(now=now)
             snapshot = await self._service.policy_snapshot(now=now)
         except asyncio.CancelledError:
             raise
         except Exception:
-            # A control plane that cannot read the control row must not keep
-            # collecting on the strength of its last answer -- a continuous run
-            # has no deadline to end it. Withdrawing the run is the fail-closed
-            # direction: the business path is untouched, work already selected
-            # finishes under its own manifest, and the next read that succeeds
-            # restores whatever the row then says. It is withdrawn at the
-            # applied revision, because the store refuses anything older as a
-            # rollback and would silently keep the run in force.
+            # Fail closed: a continuous run has no deadline to end it. Suspending
+            # keeps the applied revision, since the store refuses an older one.
             logger.warning(
                 "operation profiling control read failed; pausing collection",
                 exc_info=True,
@@ -143,19 +90,12 @@ class ProfilingPolicyWorker:
             )
             policy_store().suspend()
             return ERROR_INTERVAL_S
-        # Only a run that is actually in force becomes policy. A stopped
-        # experiment is named only on the Admin card, as ``last_stopped_run``;
-        # publishing it here would keep every producer collecting for the
-        # experiment an administrator just ended.
+        # A stopped run is named in the snapshot only as ``last_stopped_run``.
         run = snapshot.get("run") if snapshot.get("run_active") else None
         published = self._publish(run, revision=int(snapshot.get("revision") or 0))
-        # The run's own manifest is unusable, so nothing can be collected for
-        # it. Retry soon: the alternative is a deployment that silently ignores
-        # an administrator's Start for as long as the idle interval.
+        # An unusable descriptor: retry soon rather than ignore a Start for long.
         if run is not None and published.run is None:
             return ERROR_INTERVAL_S
-        # Poll quickly only while there is something to notice quickly: an
-        # experiment in force is the state in which a Stop has to land soon.
         return ACTIVE_INTERVAL_S if published.run is not None else IDLE_INTERVAL_S
 
     def _publish(self, run: Mapping[str, Any] | None, *, revision: int) -> ControlState:
@@ -195,14 +135,7 @@ class ProfilingPolicyWorker:
 
 
 def _descriptor_for_run(run: Mapping[str, Any]) -> ProfilingRun | None:
-    """Build a parsed run descriptor from a stored catalogue row.
-
-    Rebuilt through the collector's own parser rather than assembled field by
-    field, so the descriptor every process acts on is validated by exactly the
-    code that validates a deployment's static descriptor. A catalogue row the
-    parser refuses is a row no producer could have collected for, and the loop
-    reports that rather than publishing a half-built run.
-    """
+    """The run through the collector's own parser, or ``None`` when that refuses it."""
     expires_at = run.get("expires_at")
     if isinstance(expires_at, datetime):
         expires_at_text = expires_at.astimezone(UTC).isoformat()
@@ -229,11 +162,3 @@ def _descriptor_for_run(run: Mapping[str, Any]) -> ProfilingRun | None:
         )
     except Exception:
         return None
-
-
-__all__ = [
-    "ACTIVE_INTERVAL_S",
-    "ERROR_INTERVAL_S",
-    "IDLE_INTERVAL_S",
-    "ProfilingPolicyWorker",
-]

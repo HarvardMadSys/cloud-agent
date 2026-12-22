@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
+import { MoreIcon } from '@/components/features/settings/icons';
 import { Select } from '@/components/ui/Select';
 import {
   MENU_ACTIONS,
@@ -48,8 +49,8 @@ import { namedOptions, parseValue, valueLabel } from './settingValues';
 import { WEB_APP_URL, webAppUrlWarning } from './webAppUrl';
 
 const INPUT_CLASS =
-  'ui-input min-h-11 w-full disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-status-error';
-const BUTTON_CLASS = 'ui-button ui-button-secondary min-h-11';
+  'ui-input w-full disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-status-error';
+const BUTTON_CLASS = 'ui-button ui-button-secondary';
 const GITHUB_APP_PRIVATE_KEY = 'github_app_private_key';
 
 /**
@@ -182,9 +183,9 @@ export function FieldActionsMenu({
         disabled={disabled}
         onClick={() => setOpen((current) => !current)}
         onKeyDown={popup.triggerKeyDown}
-        className="ui-button ui-button-ghost flex h-11 w-11 items-center justify-center text-lg"
+        className="ui-icon-button ui-button-ghost h-8 w-8 text-lg"
       >
-        ···
+        <MoreIcon />
       </button>
       {open ? (
         <div

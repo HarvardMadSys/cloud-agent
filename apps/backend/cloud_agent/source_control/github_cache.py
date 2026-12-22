@@ -11,18 +11,16 @@ from cloud_agent.logging_utils import get_logger
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-#: Keeps the name it had before the move into ``source_control/``: the cache's
-#: sweep records are selected by that logger name.
 logger = get_logger("cloud_agent.github_cache")
 REPOSITORY_CACHE_SIZE = 1024
 
 
 class RepositoryCache[K, V]:
-    """TTL by insertion time, LRU by access time, with amortized expiry work.
+    """TTL by insertion time, LRU by access time.
 
     Separate orderings let a hit promote an entry without keeping an old
-    authorization alive or scanning the complete cache. TTL is supplied on
-    each operation so saved setting changes take effect on the next read.
+    authorization alive. TTL is supplied on each operation so a saved setting
+    takes effect on the next read.
     """
 
     def __init__(self, name: str, *, max_size: int = REPOSITORY_CACHE_SIZE) -> None:

@@ -1,10 +1,8 @@
 """Acquire a server, register its node and deploy its Host: the acquire and import steps.
 
-Split from :mod:`cloud_agent.application.compute_reconcile`, which claims each
-operation and dispatches it here. Every provider mutation is preceded by a
-checkpoint, and a recovered acquisition is queried, never blindly recreated.
-A node that registers its own SSH host keys is reached only once its key is
-pinned.
+Every provider mutation is preceded by a checkpoint, and a recovered acquisition is
+queried, never blindly recreated. A node that registers its own SSH host keys is
+reached only once its key is pinned.
 """
 
 from __future__ import annotations
@@ -36,8 +34,6 @@ from cloud_agent.ports.external.compute_provider import (
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.providers.compute import compute_config
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
-from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
-from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
 
 if TYPE_CHECKING:
     from cloud_agent.application.compute_reconcile import ComputeReconciler
@@ -94,13 +90,11 @@ def registers_host_keys(allocation: dict[str, Any]) -> bool:
     return (allocation.get("configuration") or {}).get("host_key_source") == "registration"
 
 
-#: How long a node type the provider could not place stays skipped by the same
-#: acquisition. Reservations hold nodes for hours: trying the type again sooner
-#: would only have the provider fail another experiment.
+#: How long the same acquisition skips a node type the provider could not place:
+#: reservations hold nodes for hours, and each try fails another experiment.
 _UNPLACED_TYPE_SKIP = timedelta(hours=1)
 #: Between deleting an experiment that was not placed and submitting the next type.
 _NEXT_TYPE_SECONDS = 5
-#: How often to look whether the provider has placed a new experiment.
 _PLACEMENT_POLL_SECONDS = 15
 
 
@@ -112,11 +106,7 @@ def chosen_node_type(configuration: dict[str, Any]) -> str | None:
 
 
 def picks_node_type(allocation: dict[str, Any]) -> bool:
-    """Whether the provider picks this server's node type from its preference list.
-
-    Only such an acquisition moves on to the next type when one cannot be
-    placed. An explicit type is never replaced.
-    """
+    """Whether the provider picks this server's node type from its preference list."""
     configuration = allocation.get("configuration") or {}
     return (
         # CloudLab accepts an experiment before placing it; other providers
@@ -233,8 +223,7 @@ class ComputeAcquisition:
     ) -> ResourceObservation | None:
         """Read the resource, creating it first only when no create can be in flight.
 
-        None when this run is over: the experiment was not placed and gave way
-        to the next node type.
+        None when the experiment was not placed and gave way to the next node type.
         """
         observation: ResourceObservation | None
         if allocation.get("external_id"):
@@ -247,10 +236,8 @@ class ComputeAcquisition:
             try:
                 observation = await provider.inspect(ref)
             except ProviderError as exc:
-                # The server has not taken this experiment, so it was never
-                # seen with a node. CloudLab removes one it failed on its own:
-                # gone before its failure was seen, it gives way to the next
-                # type, or nothing could ever confirm it and the server waits.
+                # CloudLab removes an experiment it failed on its own. Gone before its
+                # failure was seen, it gives way to the next type.
                 if exc.code != "resource_visibility_unknown" or not picks_node_type(allocation):
                     raise
                 await self.release_unplaced(operation, allocation, ref)
@@ -297,11 +284,7 @@ class ComputeAcquisition:
         allocation: dict[str, Any],
         observation: ResourceObservation,
     ) -> bool:
-        """Save the observation; whether it shows one complete ready node to deploy to.
-
-        False when this run is over: the resource is still being set up, or it
-        was imported for observation only.
-        """
+        """Save the observation; whether it shows one complete ready node to deploy to."""
         await self._save_live_observation(operation, allocation, observation)
         if observation.state != "ready":
             await self.advance(operation, allocation, observation)
@@ -333,15 +316,10 @@ class ComputeAcquisition:
     async def _confirmed_resource(
         self, operation: dict[str, Any], allocation: dict[str, Any], provider: ComputeProvider
     ) -> tuple[dict[str, Any], ResourceObservation] | None:
-        """Read the ready resource again; return its stored allocation and this observation.
-
-        None when either is not fresh, complete and ready, and the operation waits.
-        """
+        """Read the ready resource again; return its stored allocation and this observation."""
         allocation = await self.reconciler._allocation(allocation["id"])
-        # The original ready observation only admitted node registration. Read
-        # CloudLab again immediately before creating the Host binding, then
-        # persist that full snapshot so the repository can guard the commit
-        # against current allocation state under its compute-entry lock.
+        # Read again immediately before the Host binding, and store that snapshot so the
+        # repository can guard the commit against it under its compute-entry lock.
         latest = await provider.inspect(self.reconciler._ref(allocation))
         if not _provider_observation_is_fresh(latest):
             await self._wait_for_resource(
@@ -394,13 +372,8 @@ class ComputeAcquisition:
 
     async def _wait_for_resource(self, operation: dict[str, Any], message: str) -> None:
         """Read the provider again in 30 seconds."""
-        await self.reconciler._finish(
-            operation,
-            "waiting",
-            "waiting_for_resource",
-            message,
-            result={"external_pending": True},
-            retry=30,
+        await self.reconciler._wait(
+            operation, "waiting_for_resource", message, result={"external_pending": True}
         )
 
     async def _deploy_host(
@@ -433,32 +406,14 @@ class ComputeAcquisition:
         """Whether the Host is online and its sandbox manager answers; False while waiting for it."""
         host = await self.host_pool.get_host(host=intent.host)
         if host is None or host.get("status") != "online" or not host.get("enrolled"):
-            await self.reconciler._finish(
+            await self.reconciler._wait(
                 operation,
-                "waiting",
                 "waiting_for_heartbeat",
                 "Waiting for the deployed Host to register and heartbeat.",
                 retry=15,
             )
             return False
-        last = _moment(host.get("last_heartbeat_at"))
-        if last is None or _now() - last > timedelta(seconds=90):
-            raise ProviderError("host_stale", "The Host heartbeat is stale", retryable=True)
-        sandbox_manager = sandbox_manager_for_host(host)
-        if sandbox_manager is None:
-            raise ProviderError(
-                "sandbox_manager_unreachable",
-                "The control plane cannot reach the Host sandbox manager",
-                retryable=True,
-            )
-        try:
-            await sandbox_manager.health()
-        except SandboxManagerError:
-            raise ProviderError(
-                "sandbox_manager_unreachable",
-                "The control plane cannot reach the Host sandbox manager",
-                retryable=True,
-            ) from None
+        await self.reconciler.require_fresh_host(host)
         return True
 
     async def advance(
@@ -467,14 +422,7 @@ class ComputeAcquisition:
         allocation: dict[str, Any],
         observation: ResourceObservation,
     ) -> None:
-        """Let the provider take the next step of a pending server this control plane creates.
-
-        Only a managed provision of this control plane's own is advanced; an
-        attached or imported resource is observed, never changed. The step is
-        checkpointed first, like every provider mutation, and the node's
-        registration token is minted only when the provider is about to hand
-        it to a new machine.
-        """
+        """Let the provider take the next step of a pending server this control plane creates."""
         if (
             observation.state != "pending"
             or allocation.get("mode") != "provision"
@@ -510,11 +458,7 @@ class ComputeAcquisition:
     async def open_registration(
         self, operation: dict[str, Any], allocation: dict[str, Any]
     ) -> NodeRegistration:
-        """Mint the one-time token this acquisition's node registers its host keys with.
-
-        Each submission gets a fresh token; only the newest one of an
-        allocation can register, and only its hash is stored.
-        """
+        """Mint the one-time token this acquisition's node registers its host keys with."""
         url = compute_config.current_registration_url(self.commands.configuration)
         if not url:
             raise ProviderError(
@@ -539,7 +483,6 @@ class ComputeAcquisition:
     ) -> NodeObservation | None:
         """Return the node with the host key it registered, or None while waiting.
 
-        Nodes trusted through an administrator's verified list are unchanged.
         A registering node is reached over SSH only once its key is pinned.
         """
         connection = observed.connection
@@ -557,9 +500,8 @@ class ComputeAcquisition:
                 reason.get("code") == "registration_expired"
                 for reason in operation.get("result", {}).get("blocked_reasons") or []
             )
-            # An administrator retried after the node missed its window. The
-            # node holds this token from its creation and posts it at every
-            # boot, so the same registration gets another window.
+            # An administrator retried after the node missed its window. The node posts the
+            # same token at every boot, so the same registration gets another window.
             if (
                 missed
                 and retried
@@ -579,9 +521,8 @@ class ComputeAcquisition:
                     "two more hours, then restart the node; or release the server.",
                 )
             if not registration.get("registered_at"):
-                await self.reconciler._finish(
+                await self.reconciler._wait(
                     operation,
-                    "waiting",
                     "waiting_for_registration",
                     "Waiting for the node to register its SSH host keys.",
                     result={"blocked_reasons": []},
@@ -604,13 +545,9 @@ class ComputeAcquisition:
     ) -> bool:
         """Keep a new experiment off the server until the provider places a node in it.
 
-        CloudLab accepts an experiment before placing it, and fails one whose
-        type has no node free for its whole duration -- most often because
-        other projects have reserved them -- within a minute, with no reason in
-        its API. Until a node is placed, only this operation holds the
-        experiment's identity: one that fails or ends first is deleted and the
-        next preferred type submitted, and the server never takes the failed
-        identity. True when this run is over.
+        CloudLab accepts an experiment before placing it, and fails one it cannot place
+        within a minute, with no reason in its API. Until a node is placed only this
+        operation holds its identity. True when this run is over.
         """
         if observation.nodes:
             return False
@@ -620,9 +557,8 @@ class ComputeAcquisition:
         if observation.state not in {"pending", "unknown"}:
             return False
         node_type = chosen_node_type(observation.ref.config)
-        await self.reconciler._finish(
+        await self.reconciler._wait(
             operation,
-            "waiting",
             "awaiting_placement",
             f"Waiting for CloudLab to place a {node_type} node."
             if node_type
@@ -637,8 +573,8 @@ class ComputeAcquisition:
     ) -> None:
         """Delete an experiment the provider failed before placing it; then try the next type.
 
-        It never held a node, so once the provider no longer shows it after a
-        DELETE, it is gone. A DELETE rejected meanwhile is sent again.
+        Once the provider no longer shows it after a DELETE it is gone. A DELETE
+        rejected meanwhile is sent again.
         """
         provider = self.commands.registry.get(allocation["provider_id"]).provider
         await self.reconciler._checkpoint(
@@ -685,9 +621,8 @@ class ComputeAcquisition:
             for candidate in (allocation.get("configuration") or {}).get("node_types") or []
             if candidate not in skipped
         ]
-        await self.reconciler._finish(
+        await self.reconciler._wait(
             operation,
-            "waiting",
             "pending",
             f"CloudLab could not place a {node_type or 'preferred'} node now: other projects "
             "have reserved its free nodes, or none is free. "
@@ -699,12 +634,7 @@ class ComputeAcquisition:
     async def release_failed_acquisition(
         self, operation: dict[str, Any], allocation: dict[str, Any]
     ) -> None:
-        """Delete a resource the provider failed to set up.
-
-        No Host ever ran there: deployment starts only once a resource is ready.
-        Left alone it would hold machines and this deployment setup until its
-        lease ends.
-        """
+        """Delete a resource the provider failed to set up, on which no Host ever ran."""
         if allocation["mode"] != "provision" or allocation.get("management_mode") != "manage":
             return
         provider = self.commands.registry.get(allocation["provider_id"]).provider
@@ -733,10 +663,8 @@ class ComputeAcquisition:
     async def _submitting(self, operation: dict[str, Any]) -> None:
         """Record, before a create is sent, when it went and that it is unresolved.
 
-        Counted before any provider I/O, so a create in flight when the worker
-        stops is still counted and holds the acquisition: nothing may cancel
-        it as if it never reached the provider. A definite refusal takes it
-        back.
+        A create in flight when the worker stops is then still counted, so nothing may
+        cancel the acquisition as if it never reached the provider.
         """
         count = int((operation.get("result") or {}).get("unresolved_creates") or 0) + 1
         await self.reconciler._checkpoint(
@@ -750,11 +678,7 @@ class ComputeAcquisition:
         )
 
     async def _create_refused(self, operation: dict[str, Any]) -> None:
-        """Reset the step after a definite refusal, taking back its create's count.
-
-        An earlier create still unresolved may yet land, so it keeps the
-        acquisition from being cancelled as if nothing reached the provider.
-        """
+        """Reset the step after a definite refusal, taking back its create's count."""
         count = int((operation.get("result") or {}).get("unresolved_creates") or 0) - 1
         await self.reconciler._checkpoint(
             operation,
@@ -766,13 +690,9 @@ class ComputeAcquisition:
     async def _answered(
         self, operation: dict[str, Any], provider: ComputeProvider, receipt: ProviderReceipt
     ) -> ProviderReceipt:
-        """A create the provider did not answer waits to be identified, if it can be.
+        """Wait, rather than stop as ``unknown``, when recovery can identify an unanswered create.
 
-        Such a provider's recovery finds the create by its name, or sends it
-        again once it is known never to have happened, so the operation waits
-        instead of stopping as ``unknown`` for an administrator. The create may
-        have happened, so the wait holds the server as ``unknown`` did: nothing
-        may cancel it as if it never reached the provider.
+        The create may have happened, so the wait still holds the server.
         """
         if (
             receipt.outcome == "unknown"
@@ -815,14 +735,12 @@ class ComputeAcquisition:
         except (ProviderError, ComputeSecretError, ValueError) as exc:
             if isinstance(exc, StorageConflict) and exc.code is ConflictCode.OPERATION_LEASE_LOST:
                 raise
-            # Nothing has reached the provider yet, so every failure here is
-            # a definite refusal and can safely release an autoscaling slot.
+            # Nothing has reached the provider yet: safe to release an autoscaling slot.
             await self._create_refused(operation)
             raise
         if request.skip_node_types and not operation["result"].get("unresolved_names_vary"):
-            # A create sent after a type was skipped may carry a suffixed name,
-            # so one sent again may carry another, which CloudLab would not
-            # refuse: such a create is never sent again automatically.
+            # Its name may be suffixed, so CloudLab would not refuse a second one: such a
+            # create is never sent again automatically.
             await self.reconciler._checkpoint(
                 operation, "acquiring", {"unresolved_names_vary": True}
             )
@@ -830,13 +748,10 @@ class ComputeAcquisition:
             return await provider.acquire(request, self.reconciler._intent(operation, allocation))
         except (ProviderError, ComputeSecretError) as exc:
             if isinstance(exc, ProviderError) and exc.diagnostics:
-                # A definite rejection resets the acquisition step below so
-                # it can be retried after repair. Preserve where this attempt
-                # failed before that retry checkpoint changes the step.
+                # The rejection resets the step below: keep where this attempt failed.
                 exc.diagnostics["_failure_stage"] = str(operation.get("step") or "unknown")
             if getattr(exc, "code", "credential_unavailable") != "result_unknown":
-                # A definite rejection is safe to retry after credentials or
-                # capacity are repaired. Ambiguous submissions keep the fence.
+                # Ambiguous submissions keep the fence.
                 await self._create_refused(operation)
             raise
 
@@ -853,8 +768,7 @@ class ComputeAcquisition:
                     "external_id": receipt.resource.external_id,
                     **provider_receipt_diagnostic_result(receipt, operation),
                 },
-                # The create is identified: none of this acquisition's is
-                # unresolved, and the hold its sending set is lifted.
+                # The create is identified, so nothing is unresolved.
                 drop=("unresolved_creates", "unresolved_names_vary", "external_pending"),
             )
         if receipt.observation is not None:

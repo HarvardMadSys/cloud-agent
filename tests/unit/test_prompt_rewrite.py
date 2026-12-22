@@ -1,9 +1,4 @@
-"""A draft is rewritten by one guarded call on the connection its owner chose.
-
-The connection is read for its owner, the model must be verified on it, the
-call goes out in the verified API's own wire format with the connection's
-key, and what the provider or the draft said never reaches a refusal.
-"""
+"""A draft is rewritten by one guarded call on the connection its owner chose."""
 
 from __future__ import annotations
 
@@ -420,12 +415,7 @@ def test_the_request_is_strict_and_bounded(patch):
 
 
 def test_the_web_app_says_each_refusal_in_the_services_own_words():
-    """The English page says a refusal it knows by code as the service does.
-
-    The web app keeps one sentence per refusal code (``rewrite.refused.*``, in
-    English "as the service says it") so that it can translate it. A sentence
-    changed on one side only would read differently by language and by page.
-    """
+    """The English page says a refusal it knows by code as the service does."""
     mirrored = {
         key: sentence
         for path in _DICTIONARIES.glob("*.ts")

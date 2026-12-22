@@ -1,20 +1,9 @@
-"""Whether any account has a cap on running turns of its own.
+"""Whether any account has a cap on running turns of its own, remembered per process.
 
-A claim looks at accounts' caps only when the deployment has a cap or some
-account has an exception. A claim that finds neither must run no statement
-more than it did without the feature, so it cannot ask the database. This
-process therefore remembers the answer, and a background pass reads it again
-every few seconds (:mod:`cloud_agent.workers.running_turn_exceptions`).
-
-Only *whether* an exception exists is remembered. The caps themselves are read
-by the statements that use them, so a changed or removed exception applies to
-the next claim. Only the deployment's first exception can be missed, by another
-process, until a pass there that began after the save has read the answer. That
-is about five seconds while passes succeed. A pass that fails or runs out of
-time (30 seconds) leaves the last answer as it was, so the exception goes on
-being missed until a later pass succeeds. Before the first successful read the
-answer is "maybe", which costs a claim the reading of the caps and is never
-wrong.
+A claim that finds neither a deployment cap nor an exception must cost no extra
+statement, so it reads this answer, which a background loop refreshes every few
+seconds. Only the deployment's first exception can be missed, by another process,
+until its next successful read. Before the first read the answer is "maybe".
 """
 
 from __future__ import annotations
@@ -57,11 +46,3 @@ def forget_running_turn_exceptions() -> None:
     """Back to "maybe", when nothing keeps the answer fresh any more."""
     global _may_exist
     _may_exist = True
-
-
-__all__ = [
-    "forget_running_turn_exceptions",
-    "refresh_running_turn_exceptions",
-    "running_turn_exception_saved",
-    "running_turn_exceptions_may_exist",
-]

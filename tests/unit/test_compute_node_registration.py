@@ -1,9 +1,4 @@
-"""A new node's SSH host keys reach the control plane only through its one-time token.
-
-Covers the pieces that run without a database or a real node: key validation,
-the command's answers, where nodes are told to register, the CloudLab profile
-that delivers the token, and the boot script itself against fake tools.
-"""
+"""A new node's SSH host keys reach the control plane only through its one-time token."""
 
 from __future__ import annotations
 

@@ -50,8 +50,9 @@ from cloud_agent.application.model_connections import residency_credential
 from cloud_agent.application.pending_messages import settle_queue_when_possible
 from cloud_agent.application.residency import residency_ttl_s
 from cloud_agent.application.ssh_servers import push_ssh_access
-from cloud_agent.application.turn_claim import ClaimRefusal, ClaimStorage, hand_over_claim
+from cloud_agent.application.turn_claim import ClaimStorage, hand_over_claim
 from cloud_agent.attachments.models import AttachmentLeaseLost, AttachmentView
+from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution import QUEUED, RUNNING, TERMINAL_STATES
 from cloud_agent.domain.goals import GoalReportEnvelope
 from cloud_agent.domain.host_pool import hash_secret
@@ -421,7 +422,7 @@ async def worker_claim(
     if claim is None:
         return None
     try:
-        outcome = await hand_over_claim(
+        return await hand_over_claim(
             job_store,
             claim,
             app_credentials=app_credentials,
@@ -429,12 +430,12 @@ async def worker_claim(
             attestation=body.attestation,
             host=claiming_host["host"],
         )
+    except (Refused, Unavailable) as exc:
+        # The claim is already released or ended.
+        raise as_http_exception(exc) from exc
     except Exception as exc:
-        # Anything that fails between the claim and the answer other than a
-        # refusal — a store read, a malformed MCP binding — would otherwise
-        # escape as a 500 with the claim still held: the job would wait out a
-        # lease nothing is using, and the reaper would charge it a retry for a
-        # turn no agent ever started.
+        # Without this the job would wait out a lease nothing uses, and the reaper would
+        # charge it a retry for a turn no agent ever started.
         logger.warning(
             "agent_job_claim_failed",
             exc_info=True,
@@ -461,10 +462,6 @@ async def worker_claim(
             # hint as every other answer a restart gets.
             **{"Retry-After": str(RETRY_AFTER_SECONDS)},
         ) from exc
-    if isinstance(outcome, ClaimRefusal):
-        # The refusal has already released or ended its claim.
-        raise as_http_exception(outcome.error) from outcome.error
-    return outcome.response
 
 
 @router.post("/worker/wait", response_model=WorkerWaitResponse)

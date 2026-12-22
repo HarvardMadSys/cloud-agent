@@ -1,8 +1,4 @@
-"""Process-local MCP host ownership and fenced upstream-session maintenance.
-
-HTTP handlers request the lazy host here. Bootstrap starts maintenance and
-closes it before the storage and HTTP clients it uses are released.
-"""
+"""Process-local MCP host ownership and upstream-session maintenance."""
 
 from __future__ import annotations
 
@@ -20,7 +16,7 @@ if TYPE_CHECKING:
     from cloud_agent.ports import CredentialQueries, McpConnectionRepository
     from cloud_agent.ports.credential_queries import AttemptFence
 
-# Keep the deployment's existing log selection for MCP session maintenance.
+# The relay's own logger.
 logger = get_logger("cloud_agent.api.mcp_relay")
 
 
@@ -46,14 +42,9 @@ _HOST_MAINTENANCE_INTERVAL_S = 30.0
 async def reap_host_sessions(store: McpRuntimeStorage) -> None:
     """Reclaim sockets whose job or selected connection is no longer live.
 
-    One fenced read answers for every attempt holding a session when the pass
-    checks its first one, and a session opened since adds its own attempt.
-    The pass makes no read after one fails or its check's timeout cancels
-    it: every later check that needs one raises at once, so its session is
-    kept and the failed check logged, as for the failed read. A session
-    whose attempt an earlier read answered is still decided by that answer.
-    The answers and the failure serve this pass only: authority is never
-    cached across passes, and the next pass reads again.
+    One fenced read answers for every attempt holding a session. Once a read fails,
+    the pass makes no other: the sessions it would have decided are kept, and the
+    next pass reads again.
     """
     built = _HOST_INSTANCE
     if built is None:
@@ -65,8 +56,7 @@ async def reap_host_sessions(store: McpRuntimeStorage) -> None:
 
     async def is_live(key: SessionKey) -> bool:
         nonlocal failed
-        # A member that names no attempt raises here, before any read, so its
-        # session is kept and the failed check logged, as one read failing.
+        # A member that names no attempt raises before any read, so its session is kept.
         attempt = _attempt(key)
         async with lock:
             if attempt not in asked:
@@ -76,7 +66,7 @@ async def reap_host_sessions(store: McpRuntimeStorage) -> None:
                 try:
                     found = await store.credential_queries.live_mcp_connections(attempts - asked)
                 except (Exception, asyncio.CancelledError) as error:
-                    # Cancelled by its check's timeout, the read answered nothing either.
+                    # A read its check's timeout cancelled answered nothing either.
                     failed = error
                     raise
                 live.update(
@@ -90,7 +80,6 @@ async def reap_host_sessions(store: McpRuntimeStorage) -> None:
 
 
 def _attempt(key: SessionKey) -> AttemptFence:
-    """The attempt a session belongs to, as the relay's fence names it."""
     job_id, attempt_id = key.job_attempt
     return job_id, int(attempt_id), key.owner_lease_generation
 
@@ -105,30 +94,7 @@ def _attempts(keys: Iterable[SessionKey]) -> set[AttemptFence]:
 
 
 async def maintain_host_sessions(store: McpRuntimeStorage, *, background: bool) -> None:
-    """Maintain this listener's upstream sessions, and with ``background`` the approvals.
-
-    Expiring approvals and applying remembered permissions read and write
-    every conversation's calls, not only this listener's. Only the listener
-    that runs the control plane's background work runs them, rather than
-    every listener racing for the same rows. Each listener still reaps the
-    upstream sessions its own process holds.
-
-    Remembered permissions are first saved promptly:
-    ``_flush_remembered_approvals`` (``storage/repositories/mcp/invocations.py``)
-    saves those of one call's thread and connection, right after the claim
-    that dispatches the call or after its denial. It leaves them pending
-    while another call there is still held, or while another transaction has
-    the conversation locked. The global pass here is the backstop, and only
-    the background listener runs it. It saves what no prompt save has: after
-    a save that failed or was cancelled, after one that left them pending
-    with no claim or denial there since (expiring a held call saves nothing),
-    and for an approved call that was never claimed. Such a permission waits
-    for this pass, so it stays unsaved while that listener is down. Until it
-    is saved, a new call of that tool asks for approval instead of being
-    allowed by the remembered rule. Nothing is lost: the intent stays on the
-    call row (``always_allow_status = 'pending'``) until a save applies it,
-    or discards it once it no longer matches.
-    """
+    """Maintain this listener's upstream sessions, and with ``background`` every chat's approvals."""
     while True:
         await asyncio.sleep(_HOST_MAINTENANCE_INTERVAL_S)
         if background:

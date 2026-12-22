@@ -4,7 +4,6 @@ import json
 from unittest.mock import AsyncMock
 
 import pytest
-from tests.unit.test_mcp_transports import _client, _config
 
 from cloud_agent.mcp import protocol, transports
 from cloud_agent.mcp.jsonrpc import decode
@@ -27,10 +26,7 @@ def test_diagnostics_report_unimplemented_optional_handlers_truthfully():
     assert states["roots"] == "platform-bridge"
 
 
-@pytest.mark.asyncio
-async def test_advertised_roots_request_returns_the_empty_authorized_set():
-    async with _client(lambda request: None) as client:
-        wire = transports.StreamableHttpTransport(_config(), client)
-        request = decode('{"jsonrpc":"2.0","id":7,"method":"roots/list"}')[0]
-        answer = json.loads(await wire._answer_server_request(request))
-        assert answer == {"jsonrpc": "2.0", "id": 7, "result": {"roots": []}}
+def test_advertised_roots_request_returns_the_empty_authorized_set():
+    request = decode('{"jsonrpc":"2.0","id":7,"method":"roots/list"}')[0]
+    answer = json.loads(transports._answer(request))
+    assert answer == {"jsonrpc": "2.0", "id": 7, "result": {"roots": []}}

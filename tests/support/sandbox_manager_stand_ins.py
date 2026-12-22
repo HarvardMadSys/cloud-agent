@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import threading
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError, TerminalProcess
@@ -22,6 +23,19 @@ from cloud_agent_host.supervisor.shared_session_state import (
     SharedSessionDescriptor,
     SharedSessionLease,
 )
+
+if TYPE_CHECKING:
+    from httpx import AsyncClient
+
+
+async def deliver_archive_policy(client: AsyncClient, token: str) -> None:
+    """Send a disabled archive policy, which an app with a controller waits for to start."""
+    response = await client.post(
+        "/sandbox-archive-settings",
+        headers={"X-Agent-Workspace-Token": token},
+        json={"settings": {"enabled": False, "revision": 7}},
+    )
+    assert response.status_code == 200, response.text
 
 
 class RecordingTerminalProcess(TerminalProcess):
@@ -152,6 +166,15 @@ def session_descriptor(thread_id: str = "athr_source") -> SharedSessionDescripto
     )
 
 
+class QuestionlessTurn:
+    """A member turn whose agent asks nothing."""
+
+    @staticmethod
+    def take_question_change() -> bool:
+        """No question opened or closed."""
+        return False
+
+
 class SharedSupervisor:
     """The shared-session supervisor of ``athr_source`` and ``athr_child``, recording its calls."""
 
@@ -173,9 +196,7 @@ class SharedSupervisor:
         self.closed = False
         self.quiesced = False
         self.shutdown_stopped = False
-        self.shutdown_include_running: bool | None = None
         self.shutdown_error: Exception | None = None
-        self.pending_archive_work = False
         self.events = events if events is not None else []
         self.threads = {"athr_source", "athr_child"}
 
@@ -187,15 +208,11 @@ class SharedSupervisor:
         self.quiesced = True
         self.events.append("supervisor.quiesce")
 
-    def stop_all_for_shutdown(self, *, include_running: bool = True):
+    def stop_all_for_shutdown(self):
         self.shutdown_stopped = True
-        self.shutdown_include_running = include_running
         self.events.append("supervisor.stop_all")
         if self.shutdown_error is not None:
             raise self.shutdown_error
-
-    def has_pending_archive_work(self) -> bool:
-        return self.pending_archive_work
 
     def take_reported_checkpoint(self, _thread_id, _turn):
         return None
@@ -246,6 +263,8 @@ class SharedSupervisor:
         profiling=None,
         start_seq=None,
         restore=None,
+        environment_snapshot=None,
+        wait_until=None,
     ):
         self.calls.append(("acquire", thread_id, profiling))
         self.start_seqs.append(start_seq)

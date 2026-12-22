@@ -9,8 +9,7 @@ from cryptography.fernet import InvalidToken
 
 from cloud_agent.crypto.domain_cipher import domain_fernet
 
-# This deployed name is retained for compatibility even though the key protects
-# more than source-control credentials.
+# It protects every stored user credential, not only source control's.
 USER_CREDENTIAL_ENCRYPTION_KEY = "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY"
 
 
@@ -22,7 +21,6 @@ class CredentialCipher:
     """Encrypt and authenticate values under one explicit credential domain."""
 
     def __init__(self, secret: str, *, domain: bytes) -> None:
-        """Derive independent encryption and MAC keys without setting key policy."""
         if not secret:
             raise CredentialCipherError("credential encryption key is not configured")
         material = secret.encode("utf-8")
@@ -43,6 +41,3 @@ class CredentialCipher:
             return self._fernet.decrypt(value.encode("ascii")).decode("utf-8")
         except (InvalidToken, UnicodeError, ValueError) as exc:
             raise CredentialCipherError("stored credential could not be decrypted") from exc
-
-
-__all__ = ["USER_CREDENTIAL_ENCRYPTION_KEY", "CredentialCipher", "CredentialCipherError"]
