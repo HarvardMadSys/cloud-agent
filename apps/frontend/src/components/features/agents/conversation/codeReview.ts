@@ -8,8 +8,8 @@ export const codeReviewFixPrompt = [
 ].join('\n\n');
 
 export function codeReviewPrompt(job: AgentJob, sourceJobs: AgentJobApi[]): string {
-  // A PR review covers every turn, so it compares against the conversation's
-  // first base, not a later turn's.
+  // A PR review covers every turn, so it compares against the conversation's first base, not a
+  // later turn's.
   const original = sourceJobs
     .filter((turn) => turn.thread_id === job.threadId)
     .reduce<AgentJobApi | undefined>((first, turn) => {
@@ -18,8 +18,8 @@ export function codeReviewPrompt(job: AgentJob, sourceJobs: AgentJobApi[]): stri
     }, undefined);
   const baseSha = original?.base_sha || job.baseSha;
   const baseRef = original?.base_ref || job.baseRef;
-  // The workspace already holds every reviewed change; fetching the PR from
-  // GitHub would only review an older or different copy of it.
+  // The workspace already holds every reviewed change; GitHub would only have an older or
+  // different copy.
   return [
     `You are an independent code-review subagent for ${job.repo}. Review the code changes for ${job.prUrl ?? job.workspacePrUrl}.`,
     `Compare the current shared workspace against the original source base ${baseSha}${baseRef ? ` (${baseRef})` : ''}. The source branch is ${job.branch}. Include branch commits, staged and unstaged changes, and relevant untracked files.`,

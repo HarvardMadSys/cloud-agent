@@ -1,18 +1,16 @@
-// One run's input tokens, as every screen counts them: cache reads and cache
-// writes included (`normalized_input_tokens`, which the server derives from
-// each agent's own counters). An agent whose counters cannot say whether its
-// input includes the cache has no such count; its own count is kept apart and
-// shown under its own name, never as input tokens.
+// One run's input tokens with cache reads and writes included (`normalized_input_tokens`). An
+// agent whose counters cannot say whether they include the cache has its own count shown under its
+// own name, never as input tokens.
 
 import type { AgentJobUsageApi } from '@/lib/api/agents';
 
-export interface ReportedInput {
+interface ReportedInput {
   tokens: number;
   /** Whether `tokens` includes cache reads and cache writes. */
   withCache: boolean;
 }
 
-function counted(value: number | null | undefined): value is number {
+export function counted(value: number | null | undefined): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 

@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { useMemo, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentThreadEventApi } from '@/lib/api/agents';
+import { stored as storedEvent } from '@/test/storedEvents';
 import { OVERVIEW_EXPANDED_STORAGE_KEY } from './overviewPreference';
 import { TrajectoryView } from './TrajectoryView';
 import type { StepFilter } from './trajectoryNavigation';
@@ -20,24 +20,8 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function stored(
-  id: number,
-  event_type: string,
-  payload: Record<string, unknown>,
-  over: Partial<AgentThreadEventApi> = {},
-): AgentThreadEventApi {
-  return {
-    id,
-    job_id: 'job-1',
-    turn_no: 1,
-    attempt_id: 1,
-    seq: id,
-    event_type,
-    payload,
-    created_at: '2026-08-19T10:00:00.000Z',
-    ...over,
-  };
-}
+const stored = (...[id, type, payload, over]: Parameters<typeof storedEvent>) =>
+  storedEvent(id, type, payload, { created_at: '2026-08-19T10:00:00.000Z', ...over });
 
 const SECOND = { job_id: 'job-2', turn_no: 2 };
 
@@ -54,7 +38,6 @@ const EVENTS = [
   stored(9, 'tool_result', { tool_use_id: 't2', content: 'No matching', is_error: true }, SECOND),
 ];
 
-/** Each run's prompt, which the page reads from the run's row. */
 const CONTEXT: TurnContext = {
   isAttemptActive: () => false,
   inputs: [
@@ -63,7 +46,6 @@ const CONTEXT: TurnContext = {
   ],
 };
 
-/** The page's part: it holds the query and the selection. */
 function Harness({ events = EVENTS }: { events?: StoredEvent[] }) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<StepFilter | null>(null);
@@ -88,7 +70,6 @@ function Harness({ events = EVENTS }: { events?: StoredEvent[] }) {
 }
 
 const list = () => screen.getByRole('region', { name: 'Trajectory' });
-/** The rows the list shows, by what each says. */
 const rows = () =>
   [...list().querySelectorAll<HTMLElement>('[data-step-key]')].map((row) => row.textContent);
 /** The rows a search or a chip keeps, without the rows shown as their context. */
@@ -114,7 +95,6 @@ describe('the step list’s filters', () => {
       'aria-pressed',
       'false',
     );
-    // The lane chips, in the overview's order, count every step once.
     expect(
       chips()
         .getAllByRole('button')
@@ -139,7 +119,6 @@ describe('the step list’s filters', () => {
       expect.stringContaining('make'),
       expect.stringContaining('pip install'),
     ]);
-    // Each with the step before and after it, faded and named as context.
     expect(rows()).toEqual([
       expect.stringMatching(/^Context, not a match: .*Building it\./),
       expect.stringContaining('make'),
@@ -149,7 +128,6 @@ describe('the step list’s filters', () => {
     ]);
     expect(screen.getByText('2 of 8')).toBeInTheDocument();
 
-    // Pressed again, the chip lets every step back.
     fireEvent.click(chips().getByRole('button', { name: 'Errors 2' }));
     expect(rows()).toHaveLength(8);
   });
@@ -177,7 +155,6 @@ describe('the step list’s filters', () => {
   });
 
   it('are applied by the overview’s lane names, which show the chip is on', () => {
-    // The lane names are in the open overview; it starts folded to a strip.
     localStorage.setItem(OVERVIEW_EXPANDED_STORAGE_KEY, '1');
     render(<Harness />);
     const lane = laneButton('Tools 3');
@@ -195,11 +172,9 @@ describe('the step list’s filters', () => {
       'true',
     );
 
-    // The chip and the lane are one filter.
     fireEvent.click(chips().getByRole('button', { name: 'Assistant 2' }));
     expect(lane).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getAllByRole('button', { name: 'Assistant 2', pressed: true })).toHaveLength(2);
-    // The user's lane has its chip too.
     fireEvent.click(laneButton('User 3'));
     expect(chips().getByRole('button', { name: 'User 3' })).toHaveAttribute('aria-pressed', 'true');
   });
@@ -244,14 +219,12 @@ describe('an edit that had nothing to change', () => {
 
     expect(within(skipped).getByText('Skipped')).toHaveClass('text-muted');
     expect(within(skipped).queryByText('Failed')).not.toBeInTheDocument();
-    // Its change reads "no change"; the runtime's answer is left to the inspector.
     expect(skipped).toHaveTextContent('no change');
     expect(skipped).not.toHaveTextContent('No changes to make');
     expect(skipped.className).not.toMatch(/rose/);
     expect(within(failed).getByText('Failed')).toBeInTheDocument();
     expect(chips().getByRole('button', { name: 'Errors 1' })).toBeInTheDocument();
 
-    // e passes over it to the call that failed.
     press('e');
     press('e');
     expect(selected()).toBe('tool:job-1:1:t1');
@@ -326,7 +299,6 @@ describe('the Trajectory’s keys', () => {
   it('leave a key that has nothing to do to others', () => {
     render(<Harness />);
 
-    // Nothing is selected, so there is nothing to copy.
     expect(press('c')).toBe(true);
     expect(press('k')).toBe(false);
     // k from no selection went to the last step; there is none after it.
@@ -362,11 +334,9 @@ describe('the Trajectory’s keys', () => {
       const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
       expect(within(dialog).getByText('Next failed step')).toBeInTheDocument();
       expect(within(dialog).getByText('First step of the next run')).toBeInTheDocument();
-      // Escape closes this list first, so its row does not say it closes the details.
       expect(within(dialog).getByText('Esc').closest('div')).toHaveTextContent(
         'Close this list, then the step detailsEsc',
       );
-      // Keys go to the dialog while it is open.
       press('j', {}, within(dialog).getByRole('button', { name: 'Close' }));
       expect(selected()).toBe('');
 
@@ -375,7 +345,6 @@ describe('the Trajectory’s keys', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       expect(behind).not.toHaveBeenCalled();
 
-      // The list's own button opens it too.
       fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
       expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
     } finally {

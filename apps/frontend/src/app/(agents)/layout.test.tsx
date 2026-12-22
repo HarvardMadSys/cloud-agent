@@ -61,7 +61,6 @@ vi.mock('next/navigation', () => ({
   useSelectedLayoutSegments: () => pathname.split('/').filter(Boolean),
 }));
 
-// Without access an account waits for approval in its own panel.
 vi.mock('@/components/features/auth/WaitlistPanel', () => ({
   WaitlistPanel: () => <section data-testid="waitlist-panel" />,
 }));
@@ -174,10 +173,8 @@ vi.mock('@/components/features/agents/sidebar/AgentsSidebar', () => ({
 import AgentsLayout from './layout';
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from './sidebarStorage';
 
-// The fixture's app name, written once: the brand link is found by it.
 const APP_NAME = 'FreeInference';
 
-/** What a closed task list leaves beside the page at a laptop's width. */
 function rail(): HTMLElement {
   const found = document.getElementById('agents-rail');
   if (!found) throw new Error('no rail');
@@ -200,7 +197,6 @@ describe('AgentsLayout sidebar collapse', () => {
     );
 
     expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
-    // The open list holds the name, the toggle and the account row itself.
     expect(screen.queryByRole('banner')).not.toBeInTheDocument();
     expect(document.getElementById('agents-rail')).toBeNull();
     expect(screen.queryByTestId('account-menu-header')).not.toBeInTheDocument();
@@ -220,8 +216,7 @@ describe('AgentsLayout sidebar collapse', () => {
     // Still no header: the page keeps the window's full height.
     expect(screen.queryByRole('banner')).not.toBeInTheDocument();
     expect(within(rail()).getByTestId('account-menu-header')).toBeInTheDocument();
-    // New task is the way back to the tasks. Nothing else: the areas and
-    // Status are in the account menu.
+    // The areas and Status are in the account menu.
     expect(within(rail()).getByRole('link', { name: 'New task' })).toHaveAttribute('href', '/');
     expect(within(rail()).getAllByRole('link')).toHaveLength(1);
     expect(within(rail()).getAllByRole('button')).toHaveLength(2);
@@ -347,9 +342,6 @@ describe('AgentsLayout sidebar collapse', () => {
     expect(toggle()).toHaveAccessibleName('Expand task list');
   });
 
-  // Tasks, Admin and Settings share one shell: the open list (Settings'
-  // navigation there) holds the toggle and the account menu, the header holds
-  // them while it is folded, and one remembered choice folds it in every area.
   it.each(['0', '1'])(
     'keeps one shell across Tasks, Admin and Settings at preference %s',
     (folded) => {
@@ -377,7 +369,6 @@ describe('AgentsLayout sidebar collapse', () => {
           expect(screen.queryByRole('banner')).not.toBeInTheDocument();
           expect(rail()).toContainElement(listToggle());
           expect(rail()).toContainElement(screen.getByTestId('account-menu-header'));
-          // The way back to the tasks from every area.
           expect(within(rail()).getByRole('link', { name: 'New task' })).toHaveAttribute(
             'href',
             '/',
@@ -385,7 +376,6 @@ describe('AgentsLayout sidebar collapse', () => {
         }
       }
 
-      // Folding or opening it on Admin is the choice every area keeps.
       view.rerender(page('/admin/hosts'));
       fireEvent.click(listToggle());
       expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe(folded === '0' ? '1' : '0');
@@ -514,13 +504,11 @@ describe('AgentsLayout when a sandbox starts', () => {
       branch: 'agent/task',
       runtime: 'claude-code',
       model: 'qwen-test',
-      sandbox: 'container',
       attempts: [{ no: attempt, status: 'live' }],
       currentAttemptNo: attempt,
       turnNo: 1,
       events,
       diffFiles: [],
-      gates: [],
     };
   }
 
@@ -609,8 +597,7 @@ describe('AgentsLayout when a sandbox starts', () => {
     expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
   });
 
-  // The job page reads the fold request. A new one each time the list opened
-  // or closed re-rendered the whole conversation as the list began to move.
+  // A new fold request each time the list opened or closed would re-render the whole conversation.
   it('opens and closes the task list without re-rendering the page that asks for the fold', () => {
     let renders = 0;
     function CountedRun({ job }: { job: AgentJob }) {
@@ -703,9 +690,7 @@ describe('AgentsLayout mobile task list', () => {
   it('keeps the skip link padded when focus shows it', () => {
     renderLayout();
     const skip = screen.getByRole('link', { name: 'Skip to workspace' });
-    // Tailwind's `not-sr-only` shows the link and also resets its padding, so
-    // padding given without the focus variant never shows (it read as text
-    // with a ring hugging it, over the app's name).
+    // `not-sr-only` also resets the padding, so padding without the focus variant never shows.
     expect(skip).toHaveClass('sr-only', 'focus:not-sr-only', 'focus:px-4', 'focus:py-3');
   });
 
@@ -721,8 +706,6 @@ describe('AgentsLayout mobile task list', () => {
     expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBeNull();
     expect(screen.getByRole('banner')).toContainElement(screen.getByTestId('account-menu-header'));
 
-    // Open, the list carries its own account row at the bottom. The header
-    // stays over the drawer, with the name and the toggle that closes it.
     fireEvent.click(screen.getByRole('button', { name: 'Expand task list' }));
     expect(screen.queryByTestId('account-menu-header')).not.toBeInTheDocument();
     expect(screen.getByRole('banner')).toContainElement(toggle());
@@ -977,8 +960,6 @@ describe('AgentsLayout areas', () => {
     );
   }
 
-  // Admin, My settings and Status are items of the account menu (its own
-  // tests), so the shell has no switch between the areas and no row of links.
   it.each(['/', '/job-1', '/admin/users', '/settings/plugins'])(
     'keeps the areas, Status, Dashboard, Log out and the website preferences out of the shell on %s',
     (route) => {
@@ -998,9 +979,6 @@ describe('AgentsLayout areas', () => {
     },
   );
 
-  // The credits, Terms and build details are under About in the account menu
-  // (its own tests); a strip of them under every page took the
-  // conversation's height on a short window.
   it('pins no footer under the pages, with the task list open or folded', () => {
     renderLayout();
     expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
@@ -1151,8 +1129,7 @@ describe('AgentsLayout without tool approvals', () => {
 describe('AgentsLayout sign-out', () => {
   afterEach(cleanup);
 
-  // Without admission there is no task list, and with it no account row; the
-  // header avatar is then the only way to sign out or switch accounts.
+  // The header avatar is then the only way to sign out or switch accounts.
   it('offers the account menu to an account without agent access', () => {
     access = { allowed: false, permissions: [] };
     render(
@@ -1162,7 +1139,6 @@ describe('AgentsLayout sign-out', () => {
     );
     expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
     expect(screen.getByRole('banner')).toContainElement(screen.getByTestId('account-menu-header'));
-    // There is no list to open, so no toggle for one.
     expect(screen.queryByRole('button', { name: /task list/ })).not.toBeInTheDocument();
     expect(
       within(screen.getByRole('banner')).getByRole('link', { name: APP_NAME }),
@@ -1189,8 +1165,7 @@ describe('AgentsLayout while the server does not answer', () => {
       vi.advanceTimersByTime(QUIET_MS);
     });
     expect(screen.getAllByText('Reconnecting…')).toHaveLength(1);
-    // What shows stale data dims itself: the task list and the task's view.
-    // The page, with its composer, keeps its contrast.
+    // What shows stale data dims itself; the page, with its composer, keeps its contrast.
     expect(workspace).not.toHaveClass('opacity-60');
     expect(screen.getByTestId('sidebar-stub').parentElement).not.toHaveClass('opacity-60');
 

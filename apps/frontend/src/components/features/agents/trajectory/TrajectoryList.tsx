@@ -1,8 +1,8 @@
 'use client';
 
-// The step list itself: each turn's header, its steps in order, those of a
-// to-do under one header that folds them, and in a run with to-dos the
-// checklist below its prompt and the outcome below its last step.
+// The step list: each turn's header, its steps in order, those of a to-do under one header that
+// folds them, and in a run with to-dos the checklist below its prompt and the outcome below its
+// last step.
 
 import { Fragment, useState, type ReactNode } from 'react';
 
@@ -28,9 +28,8 @@ export interface RunResults {
   onOpenFile?: (selection: RecordedFileSelection) => void;
 }
 
-export interface TrajectoryListProps {
+interface TrajectoryListProps {
   items: readonly ListItem[];
-  /** Every step, in order. */
   steps: readonly TrajectoryStep[];
   plan: TrajectoryPlan;
   results: RunResults;

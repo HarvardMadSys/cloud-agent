@@ -1,7 +1,5 @@
-// A conversation's trajectory steps, built turn by turn and kept between
-// reads. With the trajectory or the step inspector open, a running turn
-// rebuilt every step of the whole conversation for each event it streamed;
-// now only the turns whose events or row changed are built again.
+// A conversation's trajectory steps, built turn by turn and kept between reads, so a streamed event
+// builds only the turns whose events or row changed.
 
 import { isActiveJobState } from '../conversationJob';
 import { runOutcomeOf } from './runOutcome';
@@ -57,13 +55,9 @@ function jobOf(event: StoredEvent): string | undefined {
 }
 
 /**
- * Read a conversation's steps the way `build` reads them whole.
- *
- * Each turn's steps depend only on its own events, its own input and whether
- * its attempts are active: every key the build matches on names the turn and
- * attempt, steps are numbered per turn, and the whole list is ordered by turn.
- * When the events cannot be split that way (a record that names no turn, or two
- * turns read as one number) the conversation is read whole.
+ * Read a conversation's steps the way `build` reads them whole. Each turn's steps depend only on
+ * its own events, its own input and its attempts' state. When the events cannot be split that way
+ * (a record that names no turn, or two turns read as one number) the conversation is read whole.
  */
 export function createConversationStepsReader(build: BuildSteps): ConversationStepsReader {
   let built = new Map<string, BuiltTurn>();
@@ -126,8 +120,8 @@ export function createConversationStepsReader(build: BuildSteps): ConversationSt
 }
 
 /**
- * The conversation's turns in the order the whole build lists them, or null
- * when a turn's steps could not be listed on their own.
+ * The conversation's turns in the order the whole build lists them, or null when a turn's steps
+ * could not be listed on their own.
  */
 function turnsOf(groups: Map<string, StoredEvent[]>, inputs: TurnInput[]): Turn[] | null {
   const turns = new Map<string, Turn>();
@@ -158,22 +152,10 @@ function turnsOf(groups: Map<string, StoredEvent[]>, inputs: TurnInput[]): Turn[
 }
 
 /**
- * Build the default context from thread job rows: the attempt a live turn names
- * is active, everything else has already stopped.
- *
- * A row that names no current attempt is a turn between attempts — superseded
- * and waiting for its replacement, or queued and not started. Nothing is in
- * flight there, so a call that never got a result cannot still be waiting for
- * one. Only a row that omits the field leaves the question open.
- *
- * A row's state is how its last attempt ended, the attempt it still names once
- * it has finished. An earlier attempt's end is not recorded on it.
- *
- * A finished row names no attempt only when the control plane released its
- * last claim before the prompt reached the agent (`release_claim`), and an
- * owner's Stop then ends the row as cancelled. That attempt ran nothing, so
- * it recorded no failed calls. The row's state says how it ended, not how an
- * earlier attempt that did run ended, so no attempt of the row gets one.
+ * The default context from thread job rows. A row that names no current attempt is between
+ * attempts, so nothing is in flight there; only a row that omits the field leaves the question
+ * open. A row's state is how the attempt it still names ended; an earlier attempt's end is not
+ * recorded on it.
  */
 export function turnContextFromJobs(
   jobs: Array<{

@@ -1,8 +1,5 @@
 'use client';
 
-// The tool detail's Summary tab: where the call sits and its status, what it
-// did and what a subagent it started returned, then the other tabs in short.
-
 import { useT } from '@/components/providers';
 
 import { DelegationReplyDetails, ToolActivityDetails } from '../conversation/ToolActivityDetails';
@@ -39,10 +36,7 @@ import { stepReading } from './toolStepReading';
 
 type PreviewProps = {
   step: TrajectoryStep;
-  /**
-   * The summary already reads the call above (a command, a file, a task):
-   * its arguments as JSON again would only repeat it. The Payload tab keeps them.
-   */
+  /** The summary already reads the call above, so its arguments as JSON would only repeat it. */
   described?: boolean;
   /** The step's stored `tool_result` events. */
   resultEvents: StoredEvent[];
@@ -72,9 +66,8 @@ const TASK_KEYS = [
 ];
 
 /**
- * Whether the summary already reads every argument a call recorded, so its
- * JSON preview would only repeat it. An argument the reading leaves out, such
- * as a command's timeout or an edit's replace_all, keeps the preview.
+ * Whether the summary already reads every argument a call recorded. One the reading leaves out,
+ * such as a command's timeout, keeps the JSON preview.
  */
 function readsEveryArgument(
   input: unknown,
@@ -101,8 +94,7 @@ function TabPreviews({
 }: PreviewProps) {
   const t = useT();
   const resultText = step.result ? stripAnsi(resultEmptyText(step, t)).text : '';
-  // A command's result is read from its end, where it says how the command went,
-  // after the exit code line its badge shows.
+  // A command's result is read from its end, where it says how the command went.
   const command = stepReading(step)?.kind === 'command' && step.result?.text.trim();
   const tail = command ? withoutExitLine(resultText, step.result?.isError) : '';
   return (
@@ -156,7 +148,6 @@ function TabPreviews({
   );
 }
 
-/** The Summary tab's content, for the panel that holds it. */
 export function ToolSummaryTab({
   step,
   parent,

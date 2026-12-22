@@ -48,7 +48,6 @@ function job(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
   } as AgentJobApi;
 }
 
-/** A number's term, which the per-attempt table's column headers repeat. */
 function term(label: string): HTMLElement {
   return screen.getByText(label, { selector: 'dt' });
 }
@@ -170,7 +169,6 @@ describe('TrajectoryTimeBreakdown', () => {
     expect(tip('Elapsed')).toMatch(/The Trajectory, Context and the status line on the composer/);
     expect(tip('Using tools')).toMatch(/Context’s Tool runs times the same calls/);
     expect(tip('Other work')).toMatch(/^Elapsed minus the time using tools/);
-    // No paragraph under the numbers explains them.
     expect(screen.queryByText(/overlapping calls once/)).not.toBeInTheDocument();
   });
 
@@ -287,7 +285,6 @@ describe('TrajectoryTimeBreakdown', () => {
     });
     render(<TrajectoryTimeBreakdown jobs={[finished, running]} />);
 
-    // One minute finished, and the running attempt's whole seconds so far.
     expect(value('Elapsed')).toBe('2m 46s');
     expect(document.querySelector('[data-live-dot]')).not.toBeNull();
     expect(term('Elapsed').parentElement!.getAttribute('title')).toMatch(
@@ -297,7 +294,6 @@ describe('TrajectoryTimeBreakdown', () => {
       vi.advanceTimersByTime(2_000);
     });
     expect(value('Elapsed')).toBe('2m 48s');
-    // The running attempt has no remainder yet.
     expect(value('Other work')).toBe('—');
   });
 

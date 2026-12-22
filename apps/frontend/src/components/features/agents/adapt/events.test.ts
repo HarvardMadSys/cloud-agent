@@ -1,6 +1,3 @@
-// The row each stored event becomes, per event type and per case within a
-// type: which rows are dropped, and every field a kept row carries, in order.
-
 import { describe, expect, it } from 'vitest';
 
 import type { AgentJobEventApi } from '@/lib/api/agents';

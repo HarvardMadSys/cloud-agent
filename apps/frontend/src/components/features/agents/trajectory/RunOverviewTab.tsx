@@ -1,8 +1,5 @@
 'use client';
 
-// The run panel's Overview tab: the turn's state and what to do about it, how
-// it ran, its attempts and its workspace.
-
 import { useT } from '@/components/providers';
 import { Term } from '@/components/ui/Term';
 import type { AgentJobApi, AgentJobApiState } from '@/lib/api/agents';
@@ -29,12 +26,8 @@ type RestartProps = {
 };
 
 /**
- * The turn's state and elapsed time, why it failed or stopped, what to do
- * next, and the restart button.
- *
- * The button stays while a restart is on its way, says so and refuses a
- * second one, so focus stays on it then and after a failure. It is marked
- * aria-disabled rather than disabled, which a browser may take focus from.
+ * The turn's state and elapsed time, why it failed or stopped, what to do next, and the restart
+ * button, which is aria-disabled rather than disabled so focus stays on it.
  */
 function RunSummary({
   turnNo,
@@ -100,7 +93,6 @@ function RunSummary({
   );
 }
 
-/** The Overview tab's content, for the panel that holds it. */
 export function RunOverviewTab({
   turnNo,
   job,

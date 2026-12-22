@@ -27,6 +27,7 @@ import { SideChatComposer } from './SideChatComposer';
 import { SideChatNotices } from './SideChatNotices';
 import { SideChatTranscript } from './SideChatTranscript';
 import type { SideChatTab } from '../workspace/useWorkspaceTabs';
+import { useMountedRef } from '@/lib/useMountedRef';
 
 interface SideChatProps {
   sourceJob: SideChatSource &
@@ -39,8 +40,8 @@ interface SideChatProps {
 }
 
 function SideChatBoundary(props: SideChatProps) {
-  // A main follow-up keeps this instance; navigating to another conversation
-  // or switching accounts cannot reuse its draft, stream, or pending request.
+  // A main follow-up keeps this instance; another conversation or account cannot reuse its draft,
+  // stream, or pending request.
   return (
     <SideChatContent
       key={`${props.userId ?? 'signed-out'}:${props.sourceJob.threadId}:${props.tab.id}`}
@@ -80,14 +81,11 @@ function SideChatContent({
   } = useAgentJob(session?.jobId ?? '', { active, hideForkedHistory: true });
   const draftKey = sideChatDraftKey(userId, sourceJob.threadId, tab.id);
   const [draft, setDraft] = useState(() => readSideChatDraft(draftKey));
-  // The model with its source; the same name elsewhere is another choice.
   const [model, setModel] = useState(() => turnChoice(sourceJob));
   const [effort, setEffort] = useState(sourceJob.reasoningEffort ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [stopping, setStopping] = useState(false);
-  // A `sideChat.*` key, translated as it is shown, or the service's words, so
-  // a change of language says it again and no effect or callback that sets it
-  // needs `t`.
+  // A `sideChat.*` key or the service's words, translated as it is shown.
   const [actionError, setActionError] = useState<string | null>(null);
   const [sendWhenReady, setSendWhenReady] = useState(false);
   const pickedModel = useRef(false);
@@ -95,14 +93,7 @@ function SideChatContent({
   const modelInitialized = useRef(false);
   const submission = useRef(false);
   const stopRequested = useRef(false);
-  const mounted = useRef(false);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const mounted = useMountedRef();
 
   useEffect(() => {
     storeSideChatDraft(draftKey, draft);
@@ -116,10 +107,8 @@ function SideChatContent({
     loading,
     loadError,
   });
-  // Messages sent while the side chat's turn runs wait here. A turn one of
-  // them became — sent by the server when the turn in front ended, or by a
-  // save or continue here — is found by reloading, which the effect below
-  // then follows to the side chat's newest turn.
+  // Messages sent while the side chat's turn runs wait here. Reloading finds the turn one of them
+  // became, which the effect below follows.
   const queue = usePendingMessages({
     threadId: session?.threadId,
     active: active && running,
@@ -134,8 +123,6 @@ function SideChatContent({
   }, [current]);
 
   const runtime = current?.runtime ?? sourceJob.runtime;
-  // Auto, or a level this model's provider declares; one it does not offer is
-  // put back on Auto visibly, never swapped for another level.
   const effortChoice = useOfferedEffort(
     config,
     runtime,
@@ -154,10 +141,8 @@ function SideChatContent({
     setStopping(false);
   }, [running]);
 
-  // A refresh/return can find turns submitted to the child elsewhere: the
-  // task lists leave a side chat out, but its own page (opened from a
-  // notification, say) still takes messages. Follow that same conversation,
-  // never the source's.
+  // Turns submitted to the child elsewhere, such as its own page, are followed; never the
+  // source's.
   useEffect(() => {
     if (!ready || !session) return;
     const latest = latestJob(threadJobs);
@@ -172,9 +157,8 @@ function SideChatContent({
 
   const turns = useMemo(() => {
     if (!belongsToSide || !job) return [];
-    // Copied turns remain in the native child and the server's history. Only
-    // this pane hides them: its blank initial body is presentation, not a
-    // replacement prompt or a second implementation of session continuity.
+    // Only this pane hides the copied turns; they remain in the native child and the server's
+    // history.
     const own = new Set(
       threadJobs
         .filter((row) => row.thread_id === session?.threadId && !row.forked_from_job_id)

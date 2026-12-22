@@ -1,7 +1,8 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
+import type { AgentJobApi } from '@/lib/api/agents';
+import type { StoredEvent } from '../trajectory/trajectorySteps';
 import { useStaleFade } from '../ReconnectingNotice';
 import { SubagentConversation } from '../conversation/SubagentConversation';
 import { SubagentLinks } from '../conversation/SubagentSwitch';
@@ -16,12 +17,8 @@ import type { OpenSubagent } from './useOpenSubagent';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
 /**
- * The view of the selected tab, above the composer: Context, the trajectory,
- * the open subagent's conversation, or else the transcript it is given, where
- * each delegating call can open the subagent it started.
- *
- * While the server does not answer, the view shows what the task's last reads
- * returned, so it is dimmed in place. The composer below it is not.
+ * The view of the selected tab, above the composer. While the server does not answer, it is dimmed
+ * in place.
  */
 export function JobMainPane({
   panels,
@@ -39,16 +36,14 @@ export function JobMainPane({
 }: {
   panels: JobDetailPanels;
   job: AgentJob;
-  events: (AgentJobEventApi | AgentThreadEventApi)[];
+  events: StoredEvent[];
   threadJobs: AgentJobApi[];
   presentation: { mode: TranscriptPresentation };
   subagentView: OpenSubagent;
   transcript: ReactNode;
   /** Where a fork came from: the trajectory starts with its inherited steps. */
   lineage?: ForkLineage | null;
-  /** Where the run stands, which the trajectory's last row says. */
   run: RunState;
-  /** The page is still reading the conversation's events. */
   eventsLoading: boolean;
   /** What each settled run recorded, which the trajectory shows at the run's end. */
   recordedOutputs?: ReadonlyMap<string, RecordedTurnOutputs | null>;
@@ -108,8 +103,6 @@ export function JobMainPane({
         <SubagentLinks.Provider value={subagentOfCall}>{transcript}</SubagentLinks.Provider>
       </EventsRead.Provider>
     );
-  // Each view but Context fills the height above the composer, as it did as a
-  // child of the column this sits in.
   return (
     <div className={`${tab === 'context' ? '' : 'flex flex-1 flex-col'} min-w-0 ${stale}`}>
       {view}

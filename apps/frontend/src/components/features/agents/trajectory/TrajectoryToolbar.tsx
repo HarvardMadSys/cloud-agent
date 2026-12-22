@@ -1,8 +1,6 @@
 'use client';
 
-// The one row between the overview and the step list: the filter chips, the
-// search, which agent's steps are listed, how many match, the log and the keys.
-// It wraps where the column is narrow, beside the inspector or on a phone.
+// The one row between the overview and the step list.
 
 import type { RefObject } from 'react';
 
@@ -42,7 +40,7 @@ export function TrajectoryToolbar({
   filter: StepFilter | null;
   counts: Record<StepFilter, number>;
   onFilterChange: (filter: StepFilter | null) => void;
-  /** Steps the search and the chip keep. The rows shown as their context are not counted. */
+  /** Steps the search and the chip keep, without the rows shown as their context. */
   matching: number;
   total: number;
   /** Steps in the interval selected on the overview, or null without one. */

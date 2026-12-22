@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildActivityOverview,
-  hasActivityOverview,
   startsSubagent,
   subagentLaunches,
   subagentStatus,
@@ -614,7 +613,6 @@ describe('overview visibility', () => {
     ]);
 
     expect(overview).toEqual({ subagents: [] });
-    expect(hasActivityOverview(overview)).toBe(false);
   });
 
   it('becomes nonempty when structured output identifies a subagent', () => {
@@ -623,7 +621,6 @@ describe('overview visibility', () => {
     ]);
 
     expect(overview.subagents).toHaveLength(1);
-    expect(hasActivityOverview(overview)).toBe(true);
   });
 });
 

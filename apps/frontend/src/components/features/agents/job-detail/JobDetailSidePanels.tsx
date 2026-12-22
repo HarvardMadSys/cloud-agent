@@ -1,12 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
-import type {
-  AgentConfigApi,
-  AgentJobApi,
-  AgentJobEventApi,
-  AgentThreadEventApi,
-} from '@/lib/api/agents';
+import type { AgentConfigApi, AgentJobApi } from '@/lib/api/agents';
 import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts';
 import {
   memo,
@@ -16,6 +11,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
+import type { StoredEvent } from '../trajectory/trajectorySteps';
 import { WorkspaceEnvironment } from '../environment/WorkspaceEnvironment';
 import { chatSignIn } from '../composer/providedModels';
 import { PaneResizer } from '../PaneResizer';
@@ -35,7 +31,6 @@ import {
 } from './LazyPanels';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
-/** Everything the workspace panels read from the turn. */
 const WORKSPACE_JOB_FIELDS = [
   'id',
   'threadId',
@@ -65,9 +60,8 @@ const WORKSPACE_JOB_FIELDS = [
 type WorkspaceJob = Pick<AgentJob, (typeof WORKSPACE_JOB_FIELDS)[number]>;
 
 /**
- * The turn as the workspace panels see it: the same object until one of their
- * fields changes. The page receives a new job for every streamed event, and a
- * retained diff, file preview or side chat has nothing new to draw for most.
+ * The turn as the workspace panels see it: the same object until one of their fields changes,
+ * since the page receives a new job for every streamed event.
  */
 function useWorkspaceJob(job: AgentJob): WorkspaceJob {
   const previous = useRef<WorkspaceJob | null>(null);
@@ -83,10 +77,8 @@ function useWorkspaceJob(job: AgentJob): WorkspaceJob {
 }
 
 /**
- * Whether an Escape in the workspace is the reader's way out of it. A field, a
- * dialog, a menu and a terminal each have their own use for Escape, and a
- * control that already used this one (the narrow file view going back to its
- * list, a side chat stopping its run) has prevented it.
+ * Whether an Escape in the workspace is the reader's way out of it. A field, a dialog, a menu and
+ * a terminal have their own use for it, and a control that already used this one has prevented it.
  */
 function leavesWorkspace(event: ReactKeyboardEvent<HTMLElement>): boolean {
   if (!isFreshEscape(event)) return false;
@@ -94,11 +86,36 @@ function leavesWorkspace(event: ReactKeyboardEvent<HTMLElement>): boolean {
   return !target?.closest(`${KEYBOARD_INPUT_SELECTOR}, ${OTHER_DIALOG}, [role="menu"], .xterm`);
 }
 
+function TabPanel({
+  tab,
+  selected,
+  className = '',
+  children,
+  ...rest
+}: {
+  tab: WorkspaceTab;
+  selected: WorkspaceTab;
+  className?: string;
+  children: ReactNode;
+  'data-side-chat-id'?: string;
+}) {
+  return (
+    <div
+      {...rest}
+      id={`workspace-panel-${tab}`}
+      role="tabpanel"
+      aria-labelledby={`workspace-tab-${tab}`}
+      hidden={tab !== selected}
+      className={`min-h-0 flex-1 ${className}`}
+    >
+      {children}
+    </div>
+  );
+}
+
 /**
- * The workspace's tabs. They stay mounted while the workspace is closed, which
- * is what keeps terminals, previews, side chat drafts and scroll positions, so
- * they are drawn again only when something they show changes: not for every
- * keystroke and streamed event on the page.
+ * The workspace's tabs, mounted while the workspace is closed and drawn again only when something
+ * they show changes.
  */
 function WorkspacePanelsView({
   job,
@@ -152,7 +169,6 @@ function WorkspacePanelsView({
   /** A sign-in in the Terminal tab succeeded. */
   onSignedIn: () => void;
   onSelect: (tab: WorkspaceTab) => void;
-  /** Open a file of the workspace in the Files tab. */
   onOpenFile: (path: string) => void;
   onAddChat: () => WorkspaceTab;
   onCloseChat: (id: SideChatTab['id']) => WorkspaceTab;
@@ -178,13 +194,7 @@ function WorkspacePanelsView({
         fullScreen={fullScreen}
         onToggleFullScreen={onToggleFullScreen}
       />
-      <div
-        id="workspace-panel-environment"
-        role="tabpanel"
-        aria-labelledby="workspace-tab-environment"
-        hidden={tab !== 'environment'}
-        className="min-h-0 flex-1 overflow-y-auto"
-      >
+      <TabPanel tab="environment" selected={tab} className="overflow-y-auto">
         {tab === 'environment' && (
           <WorkspaceEnvironment
             key={job.threadId}
@@ -194,14 +204,8 @@ function WorkspacePanelsView({
             visible={open}
           />
         )}
-      </div>
-      <div
-        id="workspace-panel-git"
-        role="tabpanel"
-        aria-labelledby="workspace-tab-git"
-        hidden={tab !== 'git'}
-        className="min-h-0 flex-1 overflow-y-auto p-5"
-      >
+      </TabPanel>
+      <TabPanel tab="git" selected={tab} className="overflow-y-auto p-5">
         {!gitInitialized ? null : recordedFile ? (
           <RecordedDiffPanel
             selection={recordedFile}
@@ -219,25 +223,18 @@ function WorkspacePanelsView({
             onOpenFile={onOpenFile}
             onShowFiles={() => {
               onSelect('files');
-              // The button goes with the Git tab; the reader goes on from the Files tab.
+              // The button goes with the Git tab, so focus moves to the Files tab.
               document.getElementById('workspace-tab-files')?.focus();
             }}
           />
         )}
-      </div>
-      <div
-        id="workspace-panel-terminal"
-        role="tabpanel"
-        aria-labelledby="workspace-tab-terminal"
-        hidden={tab !== 'terminal'}
-        className="min-h-0 flex-1 p-3"
-      >
+      </TabPanel>
+      <TabPanel tab="terminal" selected={tab} className="p-3">
         {terminalInitialized ? (
           isArchived ? (
             <p className="p-4 text-sm text-secondary">{t('sessionArchive.terminal')}</p>
           ) : (
-            // Keyed by the chat, not the turn: every turn shares the one
-            // workspace, and a new turn must not tear its terminals down.
+            // Keyed by the chat: a new turn must not tear the shared workspace's terminals down.
             <TerminalWorkspace
               key={workspaceKey}
               jobId={job.id}
@@ -251,15 +248,8 @@ function WorkspacePanelsView({
             />
           )
         ) : null}
-      </div>
-      <div
-        id="workspace-panel-files"
-        role="tabpanel"
-        aria-labelledby="workspace-tab-files"
-        hidden={tab !== 'files'}
-        // No padding: the file browser fills the panel to its edges.
-        className="min-h-0 flex-1 overflow-hidden"
-      >
+      </TabPanel>
+      <TabPanel tab="files" selected={tab} className="overflow-hidden">
         {filesInitialized ? (
           <WorkspaceFiles
             key={workspaceKey}
@@ -269,17 +259,9 @@ function WorkspacePanelsView({
             requestToken={requestToken}
           />
         ) : null}
-      </div>
+      </TabPanel>
       {chats.map((chat) => (
-        <div
-          key={chat.id}
-          id={`workspace-panel-${chat.id}`}
-          data-side-chat-id={chat.id}
-          role="tabpanel"
-          aria-labelledby={`workspace-tab-${chat.id}`}
-          hidden={tab !== chat.id}
-          className="min-h-0 flex-1"
-        >
+        <TabPanel key={chat.id} tab={chat.id} selected={tab} data-side-chat-id={chat.id}>
           <SideChat
             tab={chat}
             sourceJob={job}
@@ -288,7 +270,7 @@ function WorkspacePanelsView({
             config={config}
             active={open && tab === chat.id}
           />
-        </div>
+        </TabPanel>
       ))}
     </>
   );
@@ -297,8 +279,8 @@ function WorkspacePanelsView({
 const WorkspacePanels = memo(WorkspacePanelsView);
 
 /**
- * The workspace's region: a resizable column beside the conversation, a sheet
- * over the page on a narrow screen, or the whole window.
+ * The workspace's region: a resizable column beside the conversation, a sheet over the page on a
+ * narrow screen, or the whole window.
  */
 function WorkspacePane({
   open,
@@ -332,13 +314,11 @@ function WorkspacePane({
         aria-label={t('workspace.region')}
         hidden={!open}
         data-full-screen={fullScreen || undefined}
-        // In full screen or a sheet a click on text keeps focus in the pane,
-        // where its Escape is handled, and the Escape that leaves is no stop
-        // for the run.
+        // In full screen or a sheet a click on text keeps focus in the pane, where its Escape is
+        // handled.
         tabIndex={fullScreen || sheet ? -1 : undefined}
-        // The pane is a layer like any other: Escape closes it first, one step
-        // at a time (full screen, then the pane), and never also reaches the
-        // run's Stop, which takes only an Escape from outside every panel.
+        // Escape closes one layer at a time (full screen, then the pane) and never also reaches the
+        // run's Stop.
         onKeyDown={(event) => {
           if (!leavesWorkspace(event)) return;
           event.preventDefault();
@@ -346,15 +326,12 @@ function WorkspacePane({
           else onClose();
         }}
         style={{ '--job-workspace-width': `${width}px` } as CSSProperties}
-        // The pane stays mounted and is hidden while closed, and an entrance
-        // plays again each time it is shown. A sheet slides in from the edge
-        // it is on. A column beside the conversation only fades: it is
-        // resized and measured, which a transform would get in the way of.
+        // An entrance plays each time the pane is shown. A column beside the conversation only
+        // fades: it is resized and measured, which a transform would get in the way of.
         className={`${open ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-col overflow-hidden bg-white dark:bg-gray-900 lg:ui-enter max-lg:ui-sheet-enter ${
-          // Above the page's header, sidebar and conversation; below its
-          // dialogs, menus and notices, which may open from inside. A sheet has
-          // no resize handle and covers the page, so it takes the default
-          // width: the dragged width is sized against the conversation beside it.
+          // Above the page's header, sidebar and conversation; below its dialogs, menus and
+          // notices, which may open from inside. A sheet takes the default width: the dragged one
+          // is sized against the conversation.
           fullScreen
             ? 'fixed inset-0 z-40 outline-none'
             : 'h-full outline-none lg:w-[var(--job-workspace-width)] lg:shrink-0 max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:w-[min(35rem,calc(100vw-3rem))] max-lg:border-l max-lg:border-border max-lg:shadow-2xl max-sm:w-full'
@@ -366,7 +343,6 @@ function WorkspacePane({
   );
 }
 
-/** The step inspector's region: a column beside the trajectory, or a sheet on a narrow screen. */
 function InspectorPane({
   open,
   narrow,
@@ -384,7 +360,7 @@ function InspectorPane({
 }) {
   const pane = useRef<HTMLElement>(null);
   const sheet = narrow && open;
-  // Escape inside or outside the open inspector is useJobDetailPanels' to handle.
+  // Escape around the open inspector is useJobDetailPanels' to handle.
   useSheet(pane, sheet);
   return (
     <>
@@ -424,14 +400,13 @@ export function JobDetailSidePanels({
   job: AgentJob;
   userId?: string;
   config: AgentConfigApi | null;
-  events: (AgentJobEventApi | AgentThreadEventApi)[];
+  events: StoredEvent[];
   threadJobs: AgentJobApi[];
   /** Where a fork came from: its inherited steps can be inspected too. */
   lineage?: ForkLineage | null;
   terminalWorkspaceReady: boolean;
   onReview?: () => void;
   onWatchPr?: () => void;
-  /** A sign-in in the chat's Terminal tab succeeded. */
   onSignedIn?: () => void;
 }) {
   const t = useT();
@@ -471,8 +446,8 @@ export function JobDetailSidePanels({
   const inspectorSteps = useInspectorSteps(trajectorySteps, lineage);
   const workspaceJob = useWorkspaceJob(job);
   const narrow = useNarrowLayout();
-  // The page's actions are new on every render. The retained panels hold
-  // these instead, which call the latest and keep one identity while offered.
+  // The page's actions are new on every render; the retained panels hold these, which keep one
+  // identity.
   const actions = useRef({ onReview, onWatchPr, onSignedIn });
   actions.current = { onReview, onWatchPr, onSignedIn };
   const review = useCallback(() => actions.current.onReview?.(), []);

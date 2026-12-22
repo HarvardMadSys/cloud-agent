@@ -1,19 +1,12 @@
 'use client';
 
-// On the Trajectory and Context tabs the follow-up composer rests as one line,
-// the box alone, so the step list or the dashboard keeps the height the
-// controls and a second line of box would take. Focus anywhere in it, a menu
-// it opened in a portal included, opens the full composer; it rests again once
-// focus has left it with nothing written. Chat keeps the full composer.
-//
-// A press elsewhere takes focus on pointerdown, and folding the composer at
-// that moment would move the list under the pointer before the press ends,
-// so the click would land on another row. The composer waits for the press
-// to end.
+// On the Trajectory and Context tabs the follow-up composer rests as one line. Focus anywhere in
+// it, portalled menus included, opens it; it rests again once focus has left with nothing written.
+// Folding on pointerdown would move the list under the pointer and the click would land on another
+// row, so it waits for the press to end.
 
 import { useCallback, useEffect, useRef, useState, type FocusEvent } from 'react';
 
-/** The tabs a reader reads on, where the composer gives its height to the page. */
 const RESTING_VIEWS = new Set(['trajectory', 'context']);
 
 /** Whether `view` is a tab where the composer and its queue fold to one line. */
@@ -21,29 +14,19 @@ export function restingView(view: string): boolean {
   return RESTING_VIEWS.has(view);
 }
 
-export interface ComposerRest {
-  /** One line: the box without its controls. */
+interface ComposerRest {
   resting: boolean;
   /** For the composer's box, so a portalled menu inside it counts too. */
   onFocus: () => void;
   onBlur: (event: FocusEvent<HTMLElement>) => void;
 }
 
-/**
- * The box's first lines and classes, and the display of the controls under
- * it, resting or open. Either way the box starts at one line and grows with
- * what is written (`useAutoGrow`).
- */
 export function composerBox(resting: boolean) {
   return resting
-    ? { rows: 1, className: 'rounded-2xl py-2', controls: 'hidden' }
-    : { rows: 1, className: 'rounded-t-2xl pb-1 pt-3', controls: 'flex' };
+    ? { className: 'rounded-2xl py-2', controls: 'hidden' }
+    : { className: 'rounded-t-2xl pb-1 pt-3', controls: 'flex' };
 }
 
-/**
- * Whether the composer rests now: on the Trajectory or Context tab, out of use,
- * with nothing written or attached and its prompt options closed.
- */
 export function useComposerRest({
   view,
   draft,
@@ -62,8 +45,6 @@ export function useComposerRest({
   const leaving = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The listeners waiting for the press that took focus away to end.
   const waiting = useRef<AbortController | null>(null);
-  // Drop a pending check and its listeners: before another is set up, when
-  // focus comes back, and on unmount.
   const stopLeaving = useCallback(() => {
     if (leaving.current) clearTimeout(leaving.current);
     leaving.current = null;

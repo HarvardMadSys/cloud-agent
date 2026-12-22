@@ -58,7 +58,6 @@ describe('chatColumnPadding', () => {
 
   it('keeps 1rem on each side once the column has 8rem free beside it, where the rail is', () => {
     expect(chatColumnPadding(true, 64 * 16)).toBe('px-4');
-    // At 1440px beside the sidebar Chat is about 1147px, and at 1880px about 1587px.
     expect(chatColumnPadding(true, 1147)).toBe('px-4');
     expect(chatColumnPadding(true, 1587)).toBe('px-4');
   });

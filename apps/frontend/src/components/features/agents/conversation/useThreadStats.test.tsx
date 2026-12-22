@@ -254,8 +254,7 @@ describe('useThreadStats live totals', () => {
     await tick(STATS_FALLBACK_POLL_MS);
     expect(times).toEqual([0, STATS_FALLBACK_POLL_MS, 2 * STATS_FALLBACK_POLL_MS]);
 
-    // It opens. What was stored before it opened comes in no event it will
-    // deliver, so one read catches up; after that it is quiet, and so is the bar.
+    // What was stored before it opened comes in no event it will deliver, so one read catches up.
     openStream();
     await tick(10 * 60_000);
     expect(times).toEqual([
@@ -384,8 +383,8 @@ describe('useThreadStats live totals', () => {
   it('refreshes a historical turn while another turn in its conversation is active', async () => {
     vi.mocked(getAgentThreadStats).mockResolvedValue(makeStats());
     const { rerender } = render(<Totals job={{ ...makeJob(), conversationState: 'running' }} />);
-    // The running follow-up's stream is not open on this page, and the shown
-    // turn's has ended, so only the slow clock can say the totals moved.
+    // The running follow-up's stream is not open on this page, so only the slow clock can say the
+    // totals moved.
     await tick(STATS_FALLBACK_POLL_MS);
     expect(getAgentThreadStats).toHaveBeenCalledTimes(2);
 

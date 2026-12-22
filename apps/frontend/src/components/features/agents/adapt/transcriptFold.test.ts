@@ -183,10 +183,8 @@ describe('folding answer pieces', () => {
   const answers = (rows: ReturnType<typeof displayEvents>) =>
     rows.flatMap((row) => (row.kind === 'message' ? [row.text] : []));
 
-  // A Claude Code turn as an earlier host stored it: three answers, each
-  // previewed and then completed, and after the turn's result, the tail each
-  // preview's redactor still held back ("a" and "am" begin the sandbox's
-  // placeholder credentials).
+  // An earlier host stored the tail each preview's redactor still held back after the turn's
+  // result.
   const answered = [
     piece(1, 'msg_1:0', 'Let me look at the '),
     stored(2, 'message', { text: 'Let me look at the code.', preview_id: 'msg_1:0' }),
@@ -254,8 +252,7 @@ describe('folding answer pieces', () => {
 });
 
 describe('a call the owner stopped', () => {
-  // A turn the owner stopped while Claude Code ran: the job asked to stop and
-  // ran its last attempt as attempt 2; attempt 1 was taken over before.
+  // The job asked to stop and ran its last attempt as attempt 2; attempt 1 was taken over before.
   const STOPPED: AgentJobApi = {
     ...RUNNING_JOB,
     state: 'cancelled',
@@ -351,9 +348,8 @@ describe('a call the owner stopped', () => {
 });
 
 describe('the end of a run the owner stopped', () => {
-  // The order OpenCode recorded on staging (#1688): the call the Stop ended,
-  // the runtime's own "Aborted" error, its settled `result`, then the
-  // platform's record of the stop.
+  // The order OpenCode records: the stopped call, its own "Aborted" error, its settled `result`,
+  // then the platform's record of the stop.
   const STOPPED: AgentJobApi = {
     ...RUNNING_JOB,
     state: 'cancelled',

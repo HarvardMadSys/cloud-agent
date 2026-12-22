@@ -3,7 +3,6 @@
 import { useT } from '@/components/providers';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  conversationNavigationScope,
   describeCurrentTurn,
   describeHistoryTurns,
   sameNavigationEntries,
@@ -32,8 +31,6 @@ export function useJobConversation({
 }) {
   const t = useT();
   const { tab, subagent, wideLayout, workspaceOpen, inspector } = panels;
-  // The transcript and rail share descriptions. Composer edits cannot change
-  // them; streaming updates rebuild only the description whose source changed.
   const currentAttemptNo = job.currentAttemptNo;
   const historicalRows = job.historyTurns;
   const historyTurns = useMemo(
@@ -54,10 +51,8 @@ export function useJobConversation({
     [job, attemptNo, currentAttemptNo],
   );
   const visibleEvents = currentTurn.events;
-  // The rail renders two host elements per turn while `toDisplayJob()` hands
-  // the page a rebuilt job per streamed event. Handing it the entries it was
-  // already showing keeps those marks from being rebuilt for a delta that only
-  // reaches the newest turn's body.
+  // The page gets a rebuilt job per streamed event; keeping the entries' identity spares the rail's
+  // marks a rebuild.
   const previousEntriesRef = useRef<ConversationTurnNavigationEntry[]>([]);
   const navigationEntries = useMemo(() => {
     const fresh = [
@@ -70,15 +65,13 @@ export function useJobConversation({
     return fresh;
   }, [attemptNo, currentAttemptNo, currentTurn, historyTurns]);
   const turnKeys = useMemo(() => navigationEntries.map((entry) => entry.key), [navigationEntries]);
-  const conversationKey = conversationNavigationScope(job).conversationKey;
   const scroll = useConversationScroll({
     turnKeys,
-    conversationKey,
+    conversationKey: job.threadId,
     active:
       tab === 'chat' && subagent === null && (wideLayout || !(workspaceOpen || inspector !== null)),
   });
-  // Announced only for a jump the reader asked for, never for a streamed
-  // event: a transcript that talks on every token is one nobody can listen to.
+  // Announced only for a jump the reader asked for, never for a streamed event.
   const [announcedTurn, setAnnouncedTurn] = useState<string | null>(null);
   const jumpToTurn = useCallback(
     (key: string) => {
@@ -90,14 +83,12 @@ export function useJobConversation({
     },
     [navigationEntries, scroll, t],
   );
-  // What the live region says: where the reader's last jump landed, or that it
-  // could not land. Never a token, and never both at once.
+  // What the live region says: where the reader's last jump landed, or that it could not land.
   const navigationNotice =
     scroll.unavailableKey === null ? (announcedTurn ?? '') : t('turnNavigation.unavailable');
-  // Switching to an older run changes what the body shows, so it is a reading
-  // position, not a live one: the reader settled on a fixed snapshot. The
-  // selection also moves by itself — a queued turn starts, a retry arrives —
-  // and that must not stop the newest output from being followed.
+  // A run the reader switches to is a fixed snapshot, so stop following. The selection also moves
+  // by itself when a turn starts or a retry arrives, and that must keep following the newest
+  // output.
   const attemptSelection = useRef({ jobId: job.id, attemptNo });
   const chosenAttemptRef = useRef<number | null>(null);
   useEffect(() => {
@@ -109,8 +100,7 @@ export function useJobConversation({
       return;
     chosenAttemptRef.current = null;
     scroll.holdReading();
-    // `scroll` changes identity on every measurement; the judgement above is
-    // what decides whether this is the reader's choice at all.
+    // `scroll` changes identity on every measurement.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attemptNo, job.id, liveAttempt]);
 

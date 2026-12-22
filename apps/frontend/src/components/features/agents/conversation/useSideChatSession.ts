@@ -14,10 +14,7 @@ import { sideChatAnchor, type SideChatTab } from '../workspace/useWorkspaceTabs'
 import type { AgentJob } from '../types';
 
 /**
- * What a failed side chat step says: its error's own words, or else `fallback`,
- * which the side chat's alert translates. An error with no words of its own
- * (`ownWords`) says `fallback` too, as `failure()` does: an empty message would
- * show no alert.
+ * The error's own words (`ownWords`), or else `fallback`: an empty message would show no alert.
  */
 export function sideChatFailure(
   cause: unknown,
@@ -26,7 +23,6 @@ export function sideChatFailure(
   return ownWords(cause) ?? fallback;
 }
 
-/** What a side chat reads from the conversation it was opened beside. */
 export type SideChatSource = Pick<
   AgentJob,
   'id' | 'threadId' | 'sandboxId' | 'workspaceShared' | 'archivedAt'
@@ -65,8 +61,8 @@ function read(key: string): SideChatSession | null {
       throw new Error();
     return value;
   } catch {
-    // Do not cache malformed records or expose parser internals. Recovery is
-    // explicit because discarding an unknown request may abandon a real child.
+    // Do not expose parser internals. Recovery is explicit because discarding an unknown request
+    // may abandon a real child.
     throw new Error('sideChat.invalidRecord');
   }
 }
@@ -107,10 +103,8 @@ export function useSideChatSession(
   const [revision, setRevision] = useState(0);
   const sourceRef = useRef({ source, sourceJobs, tab });
   sourceRef.current = { source, sourceJobs, tab };
-  // The effect below needs `t` only to word the toast. Depending on it ran the
-  // whole opening again on a change of language: a second read, the side chat
-  // shown as preparing, an error on screen cleared and a wait for a busy turn
-  // started over. Read through a ref, the toast is in the language on screen.
+  // Read through a ref: depending on `t` would run the whole opening again on a change of
+  // language.
   const tRef = useRef(t);
   tRef.current = t;
   const retry = useCallback(() => setRevision((n) => n + 1), []);
@@ -130,16 +124,16 @@ export function useSideChatSession(
       setError(null);
       setRecoverable(false);
       try {
-        // The lock spans read/POST/receipt persistence. A second window always
-        // re-reads the first window's receipt before deciding to create a child.
+        // The lock spans read/POST/receipt persistence. A second window always re-reads the first
+        // window's receipt before deciding to create a child.
         if (!navigator.locks) throw new Error('sideChat.storageUnavailable');
         const result = await navigator.locks.request(key, async () => {
           if (!canStart()) return null;
           async function startReview(child: SideChatSession) {
             if (!snapshot.tab.reviewPrompt || child.reviewSent || !canStart()) return child;
             if (!child.threadId) throw new Error('sideChat.invalidChild');
-            // The fork's durable operation owns this send too. A lost response
-            // or receipt write must replay the same message, even after reload.
+            // The fork's durable operation owns this send too. A lost response or receipt write
+            // must replay the same message, even after reload.
             const result = await submitThreadMessage(
               child.threadId,
               { prompt: snapshot.tab.reviewPrompt, skill_ids: [] },
@@ -194,8 +188,8 @@ export function useSideChatSession(
             !snapshot.source.sandboxId
           )
             throw new Error('sideChat.sourceChanged');
-          // Only an ambiguous POST bypasses liveness to recover the SAME key.
-          // A known busy/failed response never grants that exception.
+          // Only an ambiguous POST bypasses liveness to recover the SAME key. A known busy/failed
+          // response never grants that exception.
           if (saved.operation.state !== 'unknown') {
             if (
               anchor.archived_at ||
@@ -214,14 +208,13 @@ export function useSideChatSession(
           saved.operation.state = 'unknown';
           save(key, saved);
           try {
-            // A side chat's Fork is marked as one, so the task lists leave it
-            // out: it belongs to the conversation it was opened beside.
+            // A side chat's Fork is marked as one, so the task lists leave it out.
             const child = await forkAgentJob(saved.anchorJobId, {
               requestId: saved.operation.id,
               sideChat: true,
             });
-            // Persist the receipt before validating it. Neither a validation
-            // error nor a reload can turn this committed operation into a fork.
+            // Persist the receipt before validating it. Neither a validation error nor a reload
+            // can turn this committed operation into a fork.
             if (child.id) saved = { ...saved, jobId: child.id, threadId: child.thread_id };
             save(key, saved);
             const validated = childSession(snapshot.source, saved, child);

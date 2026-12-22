@@ -1,19 +1,12 @@
 'use client';
 
-// The run panel's Raw tab: one turn's stored events, grouped by attempt, and
-// a download of all of them.
-
 import { useT } from '@/components/providers';
 import type { AgentThreadEventApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
 
 import { DetailSection, DownloadButton, EmptyNote, StoredRecord } from './StepDetailParts';
 
-/**
- * The heading of one attempt's events in the Raw tab: numbered within its
- * turn, or, when the page has no number for it, called by its id. One event
- * is "1 event".
- */
+/** Numbered within its turn, or, when the page has no number for the attempt, called by its id. */
 function attemptEventsTitle(
   t: Translator,
   attemptId: number,
@@ -33,7 +26,6 @@ function attemptEventsTitle(
   });
 }
 
-/** The Raw tab's content, for the panel that holds it. */
 export function RunRawTab({
   turnNo,
   runEvents,
@@ -41,7 +33,6 @@ export function RunRawTab({
   attemptNumbers,
 }: {
   turnNo: number;
-  /** The turn's own events. */
   runEvents: AgentThreadEventApi[];
   /** The same events by attempt id, in the order of the ids. */
   attempts: Array<[number, AgentThreadEventApi[]]>;

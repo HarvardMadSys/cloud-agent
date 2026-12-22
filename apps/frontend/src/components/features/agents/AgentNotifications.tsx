@@ -29,10 +29,7 @@ import { QUESTION_BACKGROUND_POLL_MS } from './conversation/useNativeQuestions';
 import { APIError } from '@/lib/utils/errors';
 
 /**
- * How often a running conversation's questions are read for a notification
- * while pushes are down; while they flow, its hint reads it and the clock
- * keeps the backstop. It shares the tab's clock for that conversation, so one
- * on screen is read at the page's pace anyway.
+ * How often a running conversation's questions are read for a notification while pushes are down.
  */
 export const NOTIFICATION_QUESTION_POLL_MS = QUESTION_BACKGROUND_POLL_MS;
 export const NOTIFICATION_STATE_POLL_MS = 10_000;
@@ -54,11 +51,7 @@ export interface AgentNotice {
 const receiptStorageKey = (userId: string) =>
   `agents.notifications.receipts.${encodeURIComponent(userId)}`;
 
-/**
- * A title for a conversation the notice could not look up: its own, else its
- * repository, else — a temporary workspace has none — its first line. Without
- * any, it is empty, and the notification names it in the reader's language.
- */
+/** The conversation's title, else its repository, else its first line; empty without any. */
 type WatchedJob = AgentJobApi | AgentNotificationJobApi;
 
 function fallbackTitle(job: WatchedJob): string {
@@ -69,7 +62,7 @@ function fallbackTitle(job: WatchedJob): string {
   );
 }
 
-/** A turn that can be waiting on its owner's answer: running, not stopping, with an attempt. */
+/** A turn that can be waiting on its owner's answer. */
 function asking(job: WatchedJob | undefined): job is WatchedJob {
   return job?.state === 'running' && !job.cancel_requested && job.current_attempt_id !== null;
 }
@@ -86,8 +79,8 @@ function readReceipts(userId: string): string[] {
 }
 
 /**
- * Where a watcher had read the owner's notification state to: the clock it
- * compares completions with, and the cursor of its last complete reading.
+ * How far a watcher had read the owner's notification state: the server clock it compares
+ * completions with, and the cursor of its last complete reading.
  */
 interface NotificationSeed {
   epoch: number;
@@ -96,7 +89,7 @@ interface NotificationSeed {
 
 /** How the watcher of the tab leading an account hands over to the next one. */
 interface NotificationHandover {
-  /** The previous leading tab's last reading, once, when this tab took over. */
+  /** The previous leading tab's last reading, once. */
   takeOver(): NotificationSeed | undefined;
   /** This watcher finished a reading, and every notice it found was claimed. */
   progress(seed: NotificationSeed): void;
@@ -135,7 +128,6 @@ export function useAgentNotifications(
     const readingQuestions = new Set<string>();
     /** Threads whose hinted refresh hit an in-flight read and must re-read once it settles. */
     const rereadQuestions = new Set<string>();
-    /** The conversations whose questions this watcher reads, and how to stop. */
     const watchedQuestions = new Map<string, () => void>();
     let refreshing = false;
     let refreshAgain = false;
@@ -144,10 +136,8 @@ export function useAgentNotifications(
     let notificationEpoch: number | undefined;
     /** Deliveries waiting for the receipts' lock. */
     const delivering = new Set<Promise<void>>();
-    // A tab taking over from the account's previous leading tab compares
-    // completions with that tab's clock, and once it has read the live turns
-    // reads on from that tab's last reading: what finished while no tab was
-    // watching is then still notified, and what that tab notified has a receipt.
+    // A tab taking over reads on from the previous leading tab's last reading, so what finished
+    // while no tab was watching is still notified, and what that tab notified has a receipt.
     const seed = handover?.takeOver();
     let catchUp = seed?.cursor;
     if (seed) notificationEpoch = seed.epoch;
@@ -224,7 +214,7 @@ export function useAgentNotifications(
       revisions.set(job.id, job.revision);
       jobs.set(job.id, {
         ...job,
-        // Conversation lists omit this telemetry even after a detail read.
+        // Conversation lists omit this even after a detail read.
         finished_at:
           job.finished_at ??
           (previous?.current_attempt_id === job.current_attempt_id
@@ -273,8 +263,7 @@ export function useAgentNotifications(
       if (notificationEpoch !== undefined) return;
       const observed = Date.parse(observedAt);
       if (!Number.isFinite(observed)) throw new Error('Notification state omitted its clock');
-      // The server samples this baseline when it receives the bootstrap request.
-      // Completion timestamps share that clock, so neither browser skew nor a
+      // The server samples this clock when it receives the request, so neither browser skew nor a
       // delayed response can move old work into the post-enable window.
       notificationEpoch = observed;
       for (const job of [...jobs.values()])
@@ -321,10 +310,6 @@ export function useAgentNotifications(
       } finally {
         if (pendingReads.get(id) === version) pendingReads.delete(id);
       }
-      // Outside the fence above. A turn this read found running in a
-      // conversation not yet watched has its questions read at once; one
-      // already watched is read on its clock's next tick. A turn it found
-      // deleted no longer keeps its conversation watched.
       if (settled) {
         watchQuestions();
         drainDeferredQuestionReads();
@@ -335,7 +320,6 @@ export function useAgentNotifications(
       const ids = [...unconfirmedChanges.keys()].filter(
         (id) => !retried.has(id) && !pendingReads.has(id),
       );
-      // Only unresolved pushes / previously active reset jobs need full reads.
       for (let offset = 0; current() && offset < ids.length; offset += 4) {
         await Promise.all(
           ids.slice(offset, offset + 4).map((id) => {
@@ -367,8 +351,8 @@ export function useAgentNotifications(
     }
 
     /**
-     * Whether a question read begun for `job` at `readVersion` may still alert:
-     * no newer turn, job read or push has replaced what it was read for.
+     * Whether a question read begun for `job` at `readVersion` may still alert: no newer turn, job
+     * read or push has replaced what it was read for.
      */
     function stillAsking(threadId: string, job: WatchedJob, readVersion: number): boolean {
       const held = jobs.get(job.id);
@@ -393,14 +377,12 @@ export function useAgentNotifications(
         pendingReads.has(job.id) ||
         unconfirmedChanges.has(job.id)
       ) {
-        // Only invalidation hints create immediate follow-up work. Clock ticks
-        // that overlap a slow or failed read keep the established poll cadence.
+        // Only hints create immediate follow-up work; clock ticks keep the poll cadence.
         if (hinted) rereadQuestions.add(threadId);
         return;
       }
-      // This read satisfies hints parked before it began. Keep this after all
-      // blockers so a hint waiting on reconciliation is not lost; hints that
-      // arrive once the read is active can still enqueue one follow-up.
+      // This read satisfies hints parked before it began. Keep this after all blockers, so a hint
+      // waiting on reconciliation is not lost.
       rereadQuestions.delete(threadId);
       readingQuestions.add(threadId);
       const readVersion = reads.get(job.id) ?? 0;
@@ -431,17 +413,14 @@ export function useAgentNotifications(
         // Hosts can be temporarily unavailable; keep the next poll alive.
       } finally {
         readingQuestions.delete(threadId);
-        // A hint that arrived while this read was in flight asked for a fresh
-        // read; run one now, and only one, so a burst of hints cannot loop.
+        // One fresh read for hints that arrived meanwhile, so a burst of hints cannot loop.
         if (rereadQuestions.delete(threadId)) void readQuestions(threadId, true);
       }
     }
 
     /**
-     * Watch the questions of each conversation whose newest turn is running,
-     * on the tab's clock for that conversation, and stop watching the rest.
-     * A notification is for an owner who is not looking, so these reads go on
-     * while the tab is hidden.
+     * Watch the questions of each conversation whose newest turn is running, also while the tab is
+     * hidden: a notification is for an owner who is not looking.
      */
     function watchQuestions(): void {
       const running = new Set<string>();
@@ -544,7 +523,6 @@ export function useAgentNotifications(
           break;
         }
       } catch {
-        // A failed bootstrap must not turn old history into completion alerts.
       } finally {
         refreshing = false;
         if (refreshAgain && current()) {
@@ -554,7 +532,6 @@ export function useAgentNotifications(
       }
     }
 
-    /** Read the state, and on taking over read on from the previous tab's cursor. */
     async function read(): Promise<void> {
       await refresh();
       if (catchUp === undefined || changeCursor === undefined || refreshing || !current()) return;
@@ -563,10 +540,9 @@ export function useAgentNotifications(
       await refresh();
     }
 
-    /** Tell the account's next leading tab where this one has read to. */
     async function publishProgress(): Promise<void> {
-      // The notices this reading found are claimed first, so a tab that takes
-      // over after it neither misses nor repeats them.
+      // The notices this reading found are claimed first, so a tab that takes over neither misses
+      // nor repeats them.
       while (delivering.size) await Promise.all([...delivering]);
       if (!handover || !current() || catchUp !== undefined) return;
       if (changeCursor && notificationEpoch !== undefined)
@@ -585,8 +561,8 @@ export function useAgentNotifications(
           forgetJob(job.id);
         } else {
           unconfirmedChanges.set(job.id, job.revision);
-          // readJob advances the generation immediately, fencing pending questions
-          // before the full job read (which includes the attempt ID) returns.
+          // readJob advances the generation at once, fencing pending questions before the read
+          // returns.
           void readJob(job.id);
         }
       }
@@ -617,23 +593,21 @@ export function useAgentNotifications(
   ]);
 }
 
-/** A seed told by the tab leading an account to the account's other tabs. */
 interface SeedMessage extends AccountMessage {
   type: 'notifications-seed';
   seed: NotificationSeed;
 }
 
 /**
- * Keep the leading tab's last reading while this tab follows it, and tell the
- * followers this tab's own while it leads. A tab with notifications off keeps
- * none, so turning them on again starts from then, as it does in one tab.
+ * Keep the leading tab's last reading while this tab follows it, and tell the followers this tab's
+ * own while it leads. A tab with notifications off keeps none, so turning them on starts from
+ * then.
  */
 function useNotificationHandover(
   link: AccountLink | null,
   role: AccountRole | null,
   enabled: boolean,
 ): NotificationHandover | undefined {
-  /** The leading tab's last reading, with the account link it came over. */
   const theirs = useRef<{ link: AccountLink; seed: NotificationSeed } | undefined>(undefined);
   const mine = useRef<NotificationSeed | undefined>(undefined);
   useEffect(() => {
@@ -671,7 +645,6 @@ export function AgentNotifications() {
   const { state } = useAuth();
   const [preferences] = useNotificationPreferences(state.user?.id);
   const [allowed, setAllowed] = useState(false);
-  // One tab per account watches and notifies (`accountLeader.ts`).
   const link = useAccountLink(state.user?.id);
   const role = useAccountRole(link);
   const handover = useNotificationHandover(link, role, preferences.enabled && allowed);

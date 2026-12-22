@@ -12,7 +12,6 @@ import {
   type RecoveryInputs,
 } from './runRecovery';
 
-/** The conversation's newest run, stopped after it started, with nothing else going on. */
 function stopped(extra: Partial<AgentJob> = {}): AgentJob {
   return {
     ...toDisplayJob(
@@ -78,17 +77,14 @@ describe('resumeBlocker and retryBlocker', () => {
   });
 
   it('send again only the owner’s own whole message, and never without its files', () => {
-    const goalRound = stopped({ goalTurn: { source: 'goal', round: 2 } });
+    const goalRound = stopped({ goalTurn: { round: 2 } });
     expect(retryBlocker(inputs({ job: goalRound }))).toBe('recovery.noMessage');
     expect(retryBlocker(inputs({ job: stopped({ threadPreview: true }) }))).toBe(
       'recovery.noMessage',
     );
     expect(retryBlocker(inputs({ job: stopped({ prompt: '  ' }) }))).toBe('recovery.noMessage');
     expect(retryBlocker(inputs({ job: stopped({ attachmentCount: 2 }) }))).toBe('recovery.files');
-    // A person's turn in a conversation with a goal is theirs.
-    const human = stopped({ goalTurn: { source: 'human' } });
-    expect(retryBlocker(inputs({ job: human }))).toBeNull();
-    // Resume sends its own words, so the run's files and message do not matter.
+    expect(retryBlocker(inputs({ job: stopped() }))).toBeNull();
     expect(resumeBlocker(inputs({ job: stopped({ attachmentCount: 2 }) }))).toBeNull();
   });
 
@@ -164,11 +160,8 @@ describe('runRecovery', () => {
           forkFrom: vi.fn(),
         },
       })?.fork;
-    // A run or a fork going in the workspace passes: the button stays, and
-    // the page's reason makes it unavailable until then.
     expect(fork({ forkUnavailable: 'running' })?.runNumber).toBe(1);
     expect(fork({ forkUnavailable: 'forking' })?.runNumber).toBe(1);
-    // A lasting reason offers none, as on the message.
     expect(fork({ forkUnavailable: 'session' })).toBeUndefined();
     expect(fork({ forkUnavailable: 'running', state: 'failed' })).toBeUndefined();
   });
@@ -179,13 +172,12 @@ describe('runRecovery', () => {
       stopped({ state: 'running' }),
       stopped({ archivedAt: '2026-12-01T00:00:00Z' }),
       stopped({ nativeState: 'lost' }),
-      stopped({ goalTurn: { source: 'goal', round: 1 } }),
+      stopped({ goalTurn: { round: 1 } }),
       stopped({ state: 'failed', failureCause: 'repository_too_large' }),
       stopped({ state: 'failed', failureCause: 'site_misconfigured' }),
       stopped({ state: 'failed', failureCause: 'subscription_sign_in_required' }),
     ];
     for (const job of none) expect(card(job)).toBeUndefined();
-    // An earlier run, shown at its own address: the conversation has moved on.
     expect(card(stopped(), { laterTurn: true })).toBeUndefined();
   });
 });

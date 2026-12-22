@@ -7,12 +7,6 @@ import { Select } from '@/components/ui/Select';
 import type { AgentDiffFile } from '../types';
 import { CHANGE_INK } from '@/components/features/agents/changeInks';
 
-// Every changed file of the Changes panel, one after another in the panel's
-// own scroll, as a pull request's files are read: the reader scrolls through
-// them, and a list of the files jumps to one. A file's contents are drawn,
-// and a preview read from the workspace, only once its place comes near the
-// part of the panel on screen, so a change of hundreds of files draws a few.
-
 /** How far beyond the panel's visible part a file starts to be drawn. */
 const DRAW_AHEAD = '600px 0px';
 
@@ -26,9 +20,8 @@ function scrollParent(node: HTMLElement): HTMLElement | null {
 }
 
 /**
- * Whether the node's place has come near the visible part of what it scrolls
- * in. Once it has, it stays so: a file drawn is not taken away again. Without
- * IntersectionObserver every file is drawn at once.
+ * Whether the node's place has come near the visible part of what it scrolls in; once near, it
+ * stays so.
  */
 function useNearView(ref: RefObject<HTMLElement>): boolean {
   const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined');
@@ -47,16 +40,21 @@ function useNearView(ref: RefObject<HTMLElement>): boolean {
   return near;
 }
 
-function LineCounts({ file }: { file: AgentDiffFile }) {
+export function LineCounts({
+  of: { add, del },
+  className = '',
+}: {
+  of: Pick<AgentDiffFile, 'add' | 'del'>;
+  className?: string;
+}) {
   return (
-    <span className="shrink-0 font-mono">
-      <span className={CHANGE_INK.added}>+{file.add}</span>{' '}
-      <span className={CHANGE_INK.deleted}>−{file.del}</span>
+    <span className={`shrink-0 font-mono ${className}`}>
+      <span className={CHANGE_INK.added}>+{add}</span>{' '}
+      <span className={CHANGE_INK.deleted}>−{del}</span>
     </span>
   );
 }
 
-/** One file of the stack: its name, held in view while the file is read, then its contents. */
 function ChangedFileSection({
   file,
   height,
@@ -82,7 +80,7 @@ function ChangedFileSection({
         >
           {file.path}
         </h3>
-        <LineCounts file={file} />
+        <LineCounts of={file} />
       </div>
       {near ? children(file) : <div aria-hidden="true" style={{ height: height(file) }} />}
     </div>
@@ -90,9 +88,9 @@ function ChangedFileSection({
 }
 
 /**
- * The changed files stacked in one scrolling view, beside a list of them when
- * the panel is wide and below a jump selector when it is narrow. Choosing a
- * file in either brings its name to the top of the panel and moves focus to it.
+ * The changed files stacked in one scrolling view, beside a list of them when the panel is wide
+ * and below a jump selector when it is narrow. A file's contents are drawn, and read, only once it
+ * comes near the view, so a change of hundreds of files draws a few.
  */
 export function ChangedFilesStack({
   files,
@@ -105,22 +103,18 @@ export function ChangedFilesStack({
   files: AgentDiffFile[];
   /** How many files changed, in words. */
   label: string;
-  /** A file to bring into view: a new object for each request, the same file again included. */
+  /** A new object for each request, the same file again included. */
   reveal: { path: string } | null;
   onReveal: (path: string) => void;
-  /**
-   * About how tall a file's contents will be, as a CSS length: the space it
-   * holds until drawn, so the files near the view, and the scroll's length,
-   * are about right from the start.
-   */
+  /** The CSS height a file holds until drawn. */
   height: (file: AgentDiffFile) => string;
   children: (file: AgentDiffFile) => ReactNode;
 }) {
   const t = useT();
   const stack = useRef<HTMLDivElement>(null);
 
-  // After the render that follows the choice: the jump selector gives focus
-  // back to itself as it closes, and the file must have it in the end.
+  // After the render that follows the choice: the jump selector gives focus back to itself as it
+  // closes, and the file must have it in the end.
   useEffect(() => {
     if (!reveal) return;
     const section = Array.from(
@@ -150,7 +144,7 @@ export function ChangedFilesStack({
               className="ui-focus-ring flex w-full items-center gap-3 border-b border-gray-100 px-3 py-2.5 text-left text-xs text-gray-600 last:border-b-0 hover:bg-white dark:border-white/5 dark:text-gray-400 dark:hover:bg-white/10"
             >
               <span className="min-w-0 flex-1 truncate font-mono">{file.path}</span>
-              <LineCounts file={file} />
+              <LineCounts of={file} />
             </button>
           ))}
         </div>

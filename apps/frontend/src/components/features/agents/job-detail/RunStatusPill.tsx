@@ -15,19 +15,10 @@ import { useChanged } from '../conversation/useArrivals';
 import { RUN_STATE_TONES, TONE_FILL } from '../stateTones';
 
 /**
- * The run's state in the task header, and how long it has taken: one pill,
- * the same state the transcript's status line and the sidebar read
- * (`runState`). Its dot has the colour the sidebar row's icon has for the
- * state (`stateTones`). While the run is live its time counts up each second
- * and its dot pulses, except where the reader asked for reduced motion. It is
- * not a live region: the transcript's status line announces what the agent
- * does.
- *
- * The pill keeps one width whatever it says, so the title does not move as
- * the run goes from Thinking to Running tool. In a header narrower than 42rem
- * it shows what changes: the time while the run is live, and the state once it
- * has ended. The rest stays its accessible text and its tooltip
- * (`agent-conversation-status` in `globals.css`).
+ * The run's state in the task header, and how long it has taken. Not a live region: the
+ * transcript's status line announces what the agent does. In a header narrower than 42rem it shows
+ * the time while the run is live, and the state once it has ended (`agent-conversation-status` in
+ * `globals.css`).
  */
 export function RunStatusPill({ job, run }: { job: RunTimeJob & { id: string }; run: RunState }) {
   const t = useT();

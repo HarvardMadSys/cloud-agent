@@ -1,18 +1,7 @@
 'use client';
 
-// The per-turn account: how long it took and what it consumed on a machine
-// its owner cannot see.
-//
-// Two rules run through every line of this file, both from the observability
-// design's §11, and both are the reason it is worth showing numbers at all:
-//
-//   1. A number we did not measure is never rendered as a number. Current
-//      shared turns do not assign whole-container totals to one member; older
-//      sampled rows use `coverage`, and incomplete values remain floors.
-//   2. Timings derived from message arrival are labelled approximate. A tool
-//      row's window starts after the model has produced the call and brackets
-//      execution with platform event-processing delay until per-call
-//      boundaries land.
+// The per-turn account: how long it took and what it consumed. A number that was not measured is
+// never rendered as one, and timings derived from message arrival are labelled approximate.
 
 import { Fragment, useMemo, type ReactElement, type ReactNode } from 'react';
 
@@ -29,7 +18,6 @@ import type {
 import { callFailed } from './ToolCallChip';
 import { useFooterControls, type FooterDisclosure } from './useFooterDisclosure';
 
-/** One tool call's derived window, paired from the event stream. */
 interface ToolTiming {
   tool: string;
   detail: string;
@@ -40,28 +28,16 @@ interface ToolTiming {
 }
 
 /**
- * Time each tool call in one attempt.
- *
- * The window normally arrives already resolved on the `tool_use` row: the
- * adapter folds a result into its call and keeps the span there, because by
- * the time anything downstream sees the stream the result row is gone. The
- * pairing below is the fallback for rows that were never folded — a call
- * whose payload carried its own output, or a stream that ended mid-call.
- *
- * Message-level by construction: the window opens when the platform parses
- * the model's call, not when the sandbox begins running it, so it brackets
- * execution with platform delay on either side. Unpaired calls keep their row
- * with a null duration rather than being dropped — a call that never returned
- * is exactly what a reader is looking for.
+ * Time each tool call in one attempt. The adapter usually resolved the window on the `tool_use`
+ * row; pairing here covers rows that were never folded. Unpaired calls keep their row with a null
+ * duration: a call that never returned is what a reader is looking for.
  */
 export function toolTimings(events: AgentEvent[], attemptNo?: number): ToolTiming[] {
   const scoped =
     attemptNo === undefined
       ? events
       : events.filter((event) => event.attemptNo === undefined || event.attemptNo === attemptNo);
-  // Results that survived folding, keyed within their own attempt: a retried
-  // turn repeats its tool ids, and pairing on the bare id would time a call
-  // against a different attempt's result.
+  // Keyed within their own attempt: a retried turn repeats its tool ids.
   const results = new Map<string, { at: string | null; isError: boolean; cancelled: boolean }>();
   for (const event of scoped) {
     if (event.kind === 'tool_result' && event.toolUseId) {
@@ -75,9 +51,6 @@ export function toolTimings(events: AgentEvent[], attemptNo?: number): ToolTimin
   const timings: ToolTiming[] = [];
   for (const event of scoped) {
     if (event.kind !== 'tool_use') continue;
-    // The common case: the adapter folded this call's result into the row and
-    // resolved the window there, because the result row no longer exists by
-    // the time anything downstream sees the stream.
     const result = event.id ? results.get(`${event.attemptNo ?? ''}:${event.id}`) : undefined;
     let ms = event.durationMs ?? null;
     if (ms === null) {
@@ -90,8 +63,6 @@ export function toolTimings(events: AgentEvent[], attemptNo?: number): ToolTimin
       detail: event.detail,
       ms,
       toolUseId: event.id ?? null,
-      // Both sources: folding moves the flag onto the call's own row, while
-      // a row that was never folded still has its result standing beside it.
       // A call that was stopped or cancelled did not fail, whatever its result says.
       isError:
         callFailed(event) ||
@@ -102,8 +73,8 @@ export function toolTimings(events: AgentEvent[], attemptNo?: number): ToolTimin
 }
 
 /**
- * A translated sentence with nodes in its placeholders, so each number keeps
- * its own element, and its style, wherever the language puts it.
+ * A translated sentence with nodes in its placeholders, so each number keeps its own style
+ * wherever the language puts it.
  */
 function withNodes(sentence: string, nodes: Record<string, ReactNode>): ReactNode[] {
   return sentence
@@ -111,7 +82,6 @@ function withNodes(sentence: string, nodes: Record<string, ReactNode>): ReactNod
     .map((part, index) => (index % 2 ? <Fragment key={index}>{nodes[part]}</Fragment> : part));
 }
 
-/** The measured stats, in display order, skipping anything unmeasured. */
 function resourceStats(
   resources: TurnResources,
   t: Translator,
@@ -120,14 +90,8 @@ function resourceStats(
     formatBytes(resources.netRxBytes) || formatBytes(resources.netTxBytes)
       ? `↓${formatBytes(resources.netRxBytes) ?? '—'} ↑${formatBytes(resources.netTxBytes) ?? '—'}`
       : null;
-  // Disk is deliberately absent. The counter behind it is block io, and a
-  // container that wrote a known 64MiB and called `sync` reported that
-  // exactly on one run and zero on the next — the write absorbed above the
-  // block layer, never reaching the counter (pinned in
-  // tests/external/test_resource_sampler_live.py). A reader shown `disk w0B`
-  // concludes the sandbox wrote nothing, which is the one thing this number
-  // cannot say, and there is no way to tell the two cases apart at read
-  // time. It is still recorded; it is no longer presented as a measurement.
+  // Disk is deliberately absent: its block io counter can miss a write absorbed above the block
+  // layer and read zero (tests/external/test_resource_sampler_live.py).
   return [
     { label: 'CPU', value: formatCpu(resources.cpuUsec) },
     { label: t('turnFooter.peakMemory'), value: formatBytes(resources.memPeakBytes) },
@@ -157,13 +121,8 @@ function MeasuredCell({ value, shared }: { value: string | null; shared: boolean
 }
 
 /**
- * One call's CPU or memory, from whichever source could actually say.
- *
- * A historical sampler reading is shown when it spanned the call. Otherwise
- * the guest kernel's exit-time accounting of the call's own processes is shown,
- * marked so the reader knows it counts child processes only — work the
- * agent did inside its own resident process is in neither number. Where a
- * process the call may own was left out, the tooltip says so.
+ * One call's CPU or memory: a sampler reading that spanned the call, else the guest kernel's
+ * exit-time accounting of the call's own processes, marked because it counts child processes only.
  */
 function ConsumptionCell({
   sampled,
@@ -191,7 +150,6 @@ function ConsumptionCell({
   );
 }
 
-/** Read and write bytes as one cell, or the dash when neither was accounted. */
 function formatIo(
   read: number | null | undefined,
   write: number | null | undefined,
@@ -203,15 +161,8 @@ function formatIo(
 }
 
 /**
- * The longest call in the turn, which is as close to "the expensive one" as
- * this measurement gets.
- *
- * Ranking by what a call consumed would be the question a reader actually
- * has, and it is not answerable: almost no call is long enough for the
- * sampler to have measured it, so a CPU ranking would quietly order the
- * handful that were and ignore the rest. Duration is known for every call
- * that returned, so that is what this ranks by — and the label says so
- * rather than implying a cost ranking it did not perform.
+ * The longest call in the turn. Ranking by consumption would order only the few calls long enough
+ * to be sampled.
  */
 function longestCall(timings: ToolTiming[]): ToolTiming | null {
   let longest: ToolTiming | null = null;
@@ -223,16 +174,8 @@ function longestCall(timings: ToolTiming[]): ToolTiming | null {
 }
 
 /**
- * Where the turn's wall clock went.
- *
- * The most explanatory number the footer can carry, and it costs no new
- * measurement: both halves were already recorded. On the production turns
- * this was built against, the sandbox was busy for around one percent of the
- * turn. The remainder was dominated by model work, but this measurement also
- * includes harness and platform overhead and does not pretend to separate it.
- *
- * Tool time is the union of the calls' windows, never their sum, so it can
- * never exceed the turn it belongs to.
+ * Where the turn's wall clock went. Tool time is the union of the calls' windows, so it never
+ * exceeds the turn. The remainder includes harness and platform overhead, not only the model.
  */
 function TimeSplit({
   durationMs,
@@ -300,15 +243,14 @@ function ToolTimingTable({
     return {
       timing: {
         ...timing,
-        // A recorded null means the call never returned. Fall back only when
-        // this attempt has no resource row for the call at all.
+        // A recorded null means the call never returned; fall back only when there is no resource
+        // row at all.
         ms: recorded ? recorded.durationMs : timing.ms,
       },
       measurement: recorded && recorded.sampleCount >= 2 ? recorded : null,
       processCount: recorded?.processCount ?? 0,
       timingSource: recorded?.timingSource ?? 'message',
-      // Exit-time accounting of the call's own processes: present whenever
-      // something that belonged to this call alone exited, however short.
+      // Exit-time accounting of the call's own processes, present however short the call.
       accountedCpuUsec: recorded?.processCpuUsec ?? null,
       accountedMemPeakBytes: recorded?.processMemPeakBytes ?? null,
       accountedPartial: recorded?.processResourcesPartial === true,
@@ -518,31 +460,20 @@ function ProcessObservationTable({
 }
 
 /**
- * Whether the numbers are floors. A sampler that reported at all but covered
- * only part of the window makes every number below a floor. Saying so is the
- * difference between a partial measurement and a wrong one.
- * Warn only when the gap is material. Binding to a container the daemon
- * has not finished creating costs a fraction of a second that no threshold
- * can recover, so a warning at "anything short of perfect" fires on every
- * healthy turn — and a warning that always fires is one nobody reads.
- * Missing a tenth of a turn is worth saying; missing two percent is not.
+ * Whether the numbers are floors, because the sampler covered only part of the window. Warn only
+ * when the gap is material: binding to a starting container always costs a fraction of a second.
  */
 function partialCoverage(resources: TurnResources | undefined, statCount: number): boolean {
   return Boolean(resources && resources.coverage < 0.9 && statCount > 0);
 }
 
-/**
- * The attempt's own figures. The task's time and tool calls are the status
- * line's on top of the composer (`ComposerStatusLine`), so a turn's line
- * keeps what was measured of its own run, and its details give its time.
- */
 function RunFigures({ figures }: { figures: ReactElement[] }) {
   if (figures.length === 0) return null;
   return (
     <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1">
       {figures.map((figure, index) => (
-        // Each figure's own key, so a control keeps its element (and focus)
-        // when a figure before it appears.
+        // Each figure's own key, so a control keeps its element (and focus) when a figure before
+        // it appears.
         <Fragment key={figure.key}>
           {index > 0 ? <span aria-hidden="true">·</span> : null}
           {figure}
@@ -552,7 +483,6 @@ function RunFigures({ figures }: { figures: ReactElement[] }) {
   );
 }
 
-/** The resources a sampler measured of the run. */
 function measuredFigures(stats: { label: string; value: string }[]): ReactElement[] {
   return stats.map((stat) => (
     <span key={stat.label} className="tabular-nums">
@@ -567,11 +497,7 @@ const BOX =
 const HEADER = 'flex flex-wrap items-center gap-x-3 gap-y-1 text-gray-600 dark:text-gray-400';
 
 /**
- * How the footer is drawn: one line, which boxes only the details it opens.
- * Once the attempt has settled the line sits above the turn's results; while
- * it runs it is a line of the turn's action row. It does not say the run is
- * going: the header's status pill and the transcript's status line say what
- * state the run is in (`runState`).
+ * Settled, the line sits above the turn's results; live, it is a line of the turn's action row.
  */
 const FRAMES = {
   settled: {
@@ -589,19 +515,14 @@ export type TurnFooterVariant = keyof typeof FRAMES;
 export function TurnFooter({
   job,
   attemptNo,
-  variant = 'settled',
+  variant,
   disclosure,
 }: {
   job: AgentJob;
   attemptNo?: number;
-  /**
-   * `live` while the shown attempt is the one still running: the footer is
-   * then a line in the turn's action row (`TurnActionRow`). `settled` is the
-   * line once the attempt has ended.
-   */
-  variant?: TurnFooterVariant;
-  /** What the reader opened, when a parent keeps it across a move (`useFooterDisclosure`). */
-  disclosure?: FooterDisclosure;
+  /** `live` while the shown attempt is the one still running. */
+  variant: TurnFooterVariant;
+  disclosure: FooterDisclosure;
 }) {
   const t = useT();
   const frame = FRAMES[variant];
@@ -609,9 +530,7 @@ export function TurnFooter({
     attemptNo !== undefined && attemptNo > 0
       ? job.attempts.find((attempt) => attempt.no === attemptNo)?.telemetry
       : job;
-  // Scoped to the attempt the reader is looking at: the body above already
-  // switches with the attempt picker, and a footer that did not would label
-  // one attempt's transcript with another's numbers.
+  // Scoped to the attempt on screen, as the transcript above is.
   const timings = useMemo(() => toolTimings(job.events, attemptNo), [job.events, attemptNo]);
   const resources = selectedTelemetry?.resources;
   const stats = resources ? resourceStats(resources, t) : [];

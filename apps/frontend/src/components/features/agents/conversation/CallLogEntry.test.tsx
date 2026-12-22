@@ -8,20 +8,11 @@ import { RUNNING_JOB } from '@/test/agentJobs';
 import { toDisplayJob } from '../adapt/jobAdapter';
 import type { AgentEvent } from '../types';
 import { RESULT_PREVIEW_LINES } from './CallLogEntry';
-import { EventList, EventRow } from './ChatMessages';
-
-// Detailed lists a run's calls as a log: a dot for how each ended, the tool and
-// what it ran on, then its input and the first lines of its result. A command
-// shows `$ command` and the last lines of its result, a change its diff, and a
-// read its file and lines.
+import { EventList } from './ChatMessages';
 
 type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
 
 const jobId = 'ajob_1';
-const renderEvent = (event: AgentEvent, _index: number, blockKey: string) => (
-  <EventRow event={event} blockKey={blockKey} />
-);
-
 function call(sourceEventId: number, change: Partial<ToolUseEvent> = {}): ToolUseEvent {
   return {
     kind: 'tool_use',
@@ -36,7 +27,7 @@ function call(sourceEventId: number, change: Partial<ToolUseEvent> = {}): ToolUs
 }
 
 function entries(events: AgentEvent[]): HTMLElement[] {
-  render(<EventList {...{ events, jobId, renderEvent }} presentation="detailed" />);
+  render(<EventList {...{ events, jobId }} presentation="detailed" />);
   const hide = screen.getByRole('button', { name: /^Hide tool calls?$/ });
   const log = document.getElementById(hide.getAttribute('aria-controls')!)!;
   return Array.from(log.querySelectorAll('section'));
@@ -92,8 +83,7 @@ describe('the call log of Detailed', () => {
     const [claude] = entries([call(1, { output: ['2 passed'] })]);
     expect(claude).not.toHaveTextContent('Exit code');
     cleanup();
-    // A Codex command as stored: its command line is the input, its exit code
-    // is on the result, and the transcript names the call Shell.
+    // A Codex command as stored: its command line is the input and its exit code is on the result.
     const stored = (id: number, event_type: string, payload: Record<string, unknown>) => ({
       ...{ id, attempt_id: 1, seq: id, event_type, payload, created_at: null },
     });

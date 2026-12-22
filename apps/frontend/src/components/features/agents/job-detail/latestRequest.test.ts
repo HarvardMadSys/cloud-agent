@@ -3,9 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { StoredEvent } from '../trajectory/trajectorySteps';
 import { readLatestRequest, type RunRow } from './latestRequest';
 
-// The latest request as each agent's stored events report it. The cases follow
-// the server's own (`tests/unit/test_context_profile.py`), whose view the
-// Context tab shows: the header must name the same request, size and window.
+// The cases follow the server's (`tests/unit/test_context_profile.py`): the header must name the
+// request, size and window the Context tab shows.
 
 type Row = [
   event_type: string,
@@ -127,7 +126,6 @@ describe('readLatestRequest', () => {
         window: 200_000,
         windowFromEarlierRun: true,
       });
-      // Its own, once reported, replaces it.
       const done: Row = [
         'lifecycle',
         { phase: 'result', context_windows: { sonnet: 300_000 } },
@@ -143,7 +141,6 @@ describe('readLatestRequest', () => {
     it('takes none across a change of model or agent, or from a run of an unknown model', () => {
       const earlier = run(1, 'job-a', 'opus', 100_000);
       const same = jobs(['job-a', 'claude', 'sonnet'], ['job-z', 'claude', 'sonnet']);
-      // The models the runs reported count, not only the ones asked for.
       expect(read([...earlier, ...running('sonnet')], same)?.window).toBeNull();
       const sonnet = run(1, 'job-a', 'sonnet', 100_000);
       const other = jobs(['job-a', 'pi', 'sonnet'], ['job-z', 'claude', 'sonnet']);
@@ -152,7 +149,6 @@ describe('readLatestRequest', () => {
       const unnamed = jobs(['job-a', 'claude', ''], ['job-z', 'claude', '']);
       expect(read([...unknown, ...running('sonnet')], unnamed)?.window).toBeNull();
       expect(read([...unknown, ...running(null)], unnamed)?.window).toBeNull();
-      // No turn row says which agent ran.
       expect(read([...sonnet, ...running('sonnet')], [])?.window).toBeNull();
     });
 
@@ -197,7 +193,6 @@ describe('readLatestRequest', () => {
     };
     const log = events(['raw', codex(90_000)], ['raw', compacted], ['raw', codex(90_000)]);
     expect(readLatestRequest(log)).toMatchObject({ tokens: 90_000, compactedAfter: true });
-    // Changed totals are a request of the compacted conversation.
     const next = events(['raw', codex(90_000)], ['raw', compacted], ['raw', codex(8_000)]);
     expect(readLatestRequest(next)).toMatchObject({ tokens: 8_000, compactedAfter: false });
   });
@@ -239,7 +234,6 @@ describe('readLatestRequest', () => {
         { protocol: 'codex-app-server', notification: { method: 'item/completed', params } },
       ]),
     ).toBe(true);
-    // A later request is the compacted conversation's own.
     const next = events(
       request,
       ['lifecycle', { phase: 'compact_boundary' }],

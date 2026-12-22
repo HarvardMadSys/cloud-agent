@@ -1,21 +1,13 @@
 'use client';
 
-// One tab per signed-in account does the work that is the same in every tab of
-// the account: it holds the owner's change stream and watches for
-// notifications, and it tells the account's other tabs what the stream said.
-//
-// The tab holding the account's Web Lock leads, and the others wait in the
-// lock's queue and follow. The browser releases a tab's locks when the tab
-// closes or crashes and grants the lock to the next tab in the queue at once,
-// so a follower takes over without waiting for a clock. The tabs talk over a
-// BroadcastChannel. The lock and the channel are both named after the account,
-// so a tab still showing another account (after a sign-out, or a sign-in in
-// another tab) neither leads this account nor hears it, and a tab with no
-// account joins neither. Where either API is missing, every tab does the work
-// itself, as before.
+// One tab per signed-in account holds the owner's change stream, watches for notifications and
+// tells the account's other tabs what the stream said. The tab holding the account's Web Lock
+// leads; the browser grants the lock to the next tab in the queue as soon as the leader closes or
+// crashes. Lock and channel are named after the account, so a tab still showing another account
+// neither leads this one nor hears it.
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
-/** A tab leads its account, follows the one that does, or works alone. */
+/** `solo`: the browser lacks either API, so every tab does the work itself. */
 export type AccountRole = 'leader' | 'follower' | 'solo';
 
 /** A message between one account's tabs. Each feature reads its own types. */
@@ -25,7 +17,7 @@ export interface AccountMessage {
 
 export interface AccountLink {
   role(): AccountRole;
-  /** Tell the account's other tabs. A solo tab has none to tell. */
+  /** Tell the account's other tabs. */
   post<M extends AccountMessage>(message: M): void;
   /** Hear the account's other tabs; returns the unsubscribe. */
   listen(handler: (message: AccountMessage) => void): () => void;
@@ -72,8 +64,7 @@ class Link implements AccountLink {
         });
       })
       .catch(() => {
-        // Leaving while still queued aborts the request. Any other failure
-        // leaves this tab to do its account's work alone, as before.
+        // Leaving while still queued aborts the request.
         if (!this.stop.signal.aborted) this.setRole('solo');
       });
   }
@@ -134,8 +125,7 @@ function joinAccount(userId: string): { link: AccountLink; leave: () => void } {
       if (left) return;
       left = true;
       joined.users -= 1;
-      // A remount in the same commit joins again before this runs, and keeps
-      // the tab's place.
+      // A remount in the same commit joins again before this runs, and keeps the tab's place.
       queueMicrotask(() => {
         if (joined.users > 0 || links.get(userId) !== joined) return;
         links.delete(userId);
@@ -157,7 +147,7 @@ export function useAccountLink(userId: string | undefined): AccountLink | null {
   return link && link.userId === userId ? link.link : null;
 }
 
-/** Whether this tab leads, follows or works alone; null until it has joined. */
+/** This tab's role; null until it has joined. */
 export function useAccountRole(link: AccountLink | null): AccountRole | null {
   const subscribe = useCallback(
     (listener: () => void) => (link ? link.watchRole(listener) : () => undefined),

@@ -11,8 +11,6 @@ function model(over: Partial<TimelineModel>): TimelineModel {
     spans: [],
     turns: [],
     minimumWindow: 1,
-    timed: true,
-    compressed: false,
     breaks: [],
     ...over,
   };
@@ -20,7 +18,7 @@ function model(over: Partial<TimelineModel>): TimelineModel {
 
 describe('axisTicks', () => {
   it('counts steps in round numbers across the window', () => {
-    const steps = model({ mode: 'steps', end: 48, timed: false });
+    const steps = model({ mode: 'steps', end: 48 });
 
     expect(axisTicks(steps, { start: 0, end: 48 }).map((tick) => tick.label)).toEqual([
       '0',
@@ -29,7 +27,6 @@ describe('axisTicks', () => {
       '30',
       '40',
     ]);
-    // Zoomed in, the interval shrinks with the window.
     expect(axisTicks(steps, { start: 12, end: 20 }).map((tick) => tick.at)).toEqual([
       12, 14, 16, 18, 20,
     ]);
@@ -52,14 +49,12 @@ describe('axisTicks', () => {
     const run = model({
       start: 0,
       end: 20_000,
-      compressed: true,
       breaks: [{ at: 10_000, removedMs: 20 * 60_000 }],
     });
 
     const labels = axisTicks(run, run).map((tick) => tick.label);
 
     expect(labels.slice(0, 3)).toEqual(['0', '5s', '10s']);
-    // Past the break the clock reads twenty minutes later, never "15s".
     expect(labels.at(-1)).toBe('20m 20s');
     expect(labels).not.toContain('15s');
   });

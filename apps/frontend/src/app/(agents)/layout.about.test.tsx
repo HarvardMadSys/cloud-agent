@@ -12,8 +12,8 @@ import type { AgentEvent, AgentJob } from '@/components/features/agents/types';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { ThemeProvider } from '@/components/providers/ThemeProvider';
 
-// About from the real account menu, in the real layout: the task list that
-// holds the menu's row unmounts when it folds or the phone's drawer closes.
+// About from the real account menu, in the real layout: the task list that holds the menu's row
+// unmounts when it folds.
 
 const router = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
 
@@ -136,13 +136,11 @@ function run(events: AgentEvent[]): AgentJob {
     branch: 'agent/task',
     runtime: 'claude-code',
     model: 'qwen-test',
-    sandbox: 'container',
     attempts: [{ no: 1, status: 'live' }],
     currentAttemptNo: 1,
     turnNo: 1,
     events,
     diffFiles: [],
-    gates: [],
   } as AgentJob;
 }
 

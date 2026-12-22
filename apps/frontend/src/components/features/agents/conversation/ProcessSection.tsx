@@ -1,9 +1,5 @@
 'use client';
 
-// A section of a transcript's process rows: reasoning, calls and milestones
-// next to each other in one attempt. Compact folds a completed turn's sections
-// behind one toggle that counts what they hold.
-
 import { memo, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
@@ -36,8 +32,6 @@ function ProcessDisclosure({
           aria-expanded={expanded}
           aria-controls={bodyId}
           onClick={() => setExpanded((value) => !value)}
-          // One quiet line, set on the column's edge: the answer under it is
-          // what the turn is for.
           className="ui-focus-ring my-1 inline-flex min-h-7 items-center gap-1.5 rounded-md text-[13px] text-secondary transition-colors hover:text-foreground [@media(pointer:coarse)]:min-h-11"
         >
           <Chevron
@@ -62,8 +56,7 @@ function ProcessDisclosure({
   );
 }
 
-// A section whose rows draw as they did is left as it was: a streamed event
-// changes the newest rows, not the sections before them.
+// A streamed event changes the newest rows, not the sections before them.
 export const ProcessSection = memo(
   ProcessDisclosure,
   (previous, next) =>

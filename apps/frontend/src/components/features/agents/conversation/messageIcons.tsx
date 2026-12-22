@@ -1,6 +1,3 @@
-// The icons of a message's own actions: copying it, forking the conversation
-// from it, and rewinding to edit it.
-
 export function CopyIcon() {
   return (
     <svg

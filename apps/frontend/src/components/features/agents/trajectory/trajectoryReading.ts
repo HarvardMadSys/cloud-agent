@@ -1,5 +1,4 @@
-// The arithmetic behind the step list's reading position (`useTrajectoryScroll`):
-// whether it is at its end, which row is at its top, and which steps are new.
+// The arithmetic behind the step list's reading position (`useTrajectoryScroll`).
 
 import { stepKeyOf, type TodoSection } from './planSections';
 import type { TrajectoryStep } from './trajectorySteps';
@@ -24,9 +23,8 @@ export function atListEnd({ top, max }: ListEnd): boolean {
 }
 
 /**
- * Whether the view was scrolled away from the end since it was last `seen`
- * there. Steps added below leave the offset where the end was, and a list that
- * got shorter leaves it at the new end; neither is a scroll away.
+ * Whether the view was scrolled away from the end since it was last `seen` there. Steps added
+ * below, or a list that got shorter, are not a scroll away.
  */
 export function leftListEnd(seen: ListEnd | null, now: ListEnd): boolean {
   if (seen === null) return false;
@@ -34,8 +32,8 @@ export function leftListEnd(seen: ListEnd | null, now: ListEnd): boolean {
 }
 
 /**
- * Whether the view moved up only because the list got shorter than where it
- * stood: the browser takes it to the new end, and no reader asked for that.
+ * Whether the view moved up only because the list got shorter: the browser takes it to the new
+ * end.
  */
 export function clampedToEnd(seen: ListEnd | null, now: ListEnd): boolean {
   return seen !== null && now.max < seen.max && now.top < seen.top && atListEnd(now);
@@ -58,8 +56,8 @@ export function topRowIndex(
 }
 
 /**
- * The row to hold after the list changed: the one at `place`, or, when a filter
- * now leaves it out, the next step the list shows.
+ * The row to hold after the list changed: the one at `place`, or, when a filter now leaves it out,
+ * the next step the list shows.
  */
 export function shownAnchor(
   place: RowPlace | null,
@@ -75,10 +73,9 @@ export function shownAnchor(
 }
 
 /**
- * The place to hold once sections opened or folded: `place` itself while the
- * list still draws it (`drawn` holds the keys of its rows and sections), the
- * header of the section its row is now folded into, or the row's own step for
- * `shownAnchor` to look past.
+ * The place to hold once sections opened or folded: `place` itself while the list still draws it,
+ * the header of the section its row is now folded into, or the row's own step for `shownAnchor` to
+ * look past.
  */
 export function sectionAnchor(
   place: RowPlace | null,
@@ -94,8 +91,8 @@ export function sectionAnchor(
 }
 
 /**
- * Which steps are news to the reader. The sets hold `identityOf`, and a step
- * the list leaves out for now keeps its place in them.
+ * Which steps are news to the reader. The sets hold `identityOf`, and a step the list leaves out
+ * for now keeps its place in them.
  */
 export interface StepNews {
   /** Steps the reader has been past, or that were there before they looked. */
@@ -109,8 +106,8 @@ export interface StepNews {
 export const NO_NEWS: StepNews = { seen: new Set(), fresh: new Set(), full: new Set() };
 
 /**
- * What a step is known by. An answer's key changes when its complete message
- * takes the place of the streamed pieces; its first record stays the same.
+ * An answer's key changes when its complete message replaces the streamed pieces; its first record
+ * stays the same.
  */
 function identityOf(step: TrajectoryStep): string {
   const first = step.kind === 'assistant' ? step.sourceEvents[0] : undefined;
@@ -118,12 +115,9 @@ function identityOf(step: TrajectoryStep): string {
 }
 
 /**
- * The news after `steps` changed: the steps that joined the list's end. Steps
- * that joined further up, such as those a fork inherited, are not news, and
- * neither is a list with no step in common with what was known. Nothing is
- * while `quiet`: the page is first read, or turns to one agent's steps
- * (`oneAgent`). Back to every agent's, what joined that list's end since it was
- * last shown is news, unless it was read in the one agent's.
+ * The news after `steps` changed: the steps that joined the list's end. Steps that joined further
+ * up, such as those a fork inherited, are not news. Nothing is while `quiet`: the page is first
+ * read, or turns to one agent's steps (`oneAgent`).
  */
 export function stepsArrived(
   news: StepNews,
@@ -153,7 +147,6 @@ export function stepsSeen(news: StepNews, shown: readonly TrajectoryStep[]): Ste
   };
 }
 
-/** How many of the `listed` steps are news. */
 export function newStepCount(news: StepNews, listed: readonly TrajectoryStep[]): number {
   if (news.fresh.size === 0) return 0;
   return listed.filter((step) => news.fresh.has(identityOf(step))).length;

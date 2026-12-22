@@ -13,10 +13,6 @@ import { APIError } from '@/lib/utils/errors';
 import { loadWorkspaceGit } from '../workspace/workspaceGitCache';
 import { GitPanel } from './GitPanel';
 
-// A conversation without a repository has nothing on GitHub: its Changes
-// panel leads with the changed files as files, says where they are, and keeps
-// the diff one view away.
-
 vi.mock('../workspace/workspaceGitCache', () => ({ loadWorkspaceGit: vi.fn() }));
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
@@ -106,7 +102,6 @@ describe('the Changes panel of a conversation without a repository', () => {
     expect(await within(preview).findByRole('heading', { name: 'Notes' })).toBeInTheDocument();
     expect(within(preview).getByText('A new paragraph.')).toBeInTheDocument();
     expect(getAgentJobFiles).toHaveBeenCalledWith('job', 'notes.md');
-    // No pull request can come from it, so there is nothing to review.
     expect(views()).toEqual([
       ['preview', 'true'],
       ['diff', 'false'],
@@ -117,11 +112,9 @@ describe('the Changes panel of a conversation without a repository', () => {
     expect(git).toHaveTextContent(
       'Files stay in this task’s workspace and are not saved to GitHub.',
     );
-    // Its Git leaves out generated folders, which the reader would otherwise look for.
     expect(git).toHaveTextContent(
       'Caches and installed packages, such as __pycache__, .venv and node_modules, are not listed.',
     );
-    // The branch of a repository nobody pushes is not the reader's concern.
     expect(within(git).queryByText('main')).not.toBeInTheDocument();
     expect(within(git).getByRole('button', { name: 'Download workspace' })).toBeEnabled();
     expect(screen.queryByRole('region', { name: 'Diff for notes.md' })).not.toBeInTheDocument();
@@ -142,7 +135,6 @@ describe('the Changes panel of a conversation without a repository', () => {
     render(<GitPanel job={job(TEMPORARY_WORKSPACE)} active />);
     await screen.findByRole('region', { name: 'Preview of notes.md' });
 
-    // Below the first file's preview, in the same scroll.
     const preview = screen.getByRole('region', { name: 'Preview of gone.txt' });
     expect(preview).toHaveTextContent('This file was deleted by the run.');
     expect(getAgentJobFiles).not.toHaveBeenCalledWith('job', 'gone.txt');
@@ -181,7 +173,6 @@ describe('the Changes panel of a conversation without a repository', () => {
       '+A new paragraph.',
     );
     expect(screen.getByRole('tab', { name: 'diff' })).toHaveAttribute('aria-selected', 'true');
-    // The diff shown is that file's, whichever of the stacked files it is.
     await waitFor(() => expect(screen.getByRole('heading', { name: 'notes.md' })).toHaveFocus());
   });
 

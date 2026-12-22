@@ -1,22 +1,15 @@
-// A subagent's own records, read from the conversation's stored stream: for
-// the conversation of the one being read in Chat, for the trajectory narrowed
-// to it, and for every box of the subagent pane.
-
 import { useMemo, useRef } from 'react';
 
-import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
+import type { AgentJobApi } from '@/lib/api/agents';
 import { ownedBySubagent, subagentDisplayEvents } from '../adapt/transcriptFold';
 import type { OverviewSubagent } from '../conversation/activityOverview';
 import type { SubagentRecord } from '../conversation/SubagentPane';
-import type { TrajectoryStep } from '../trajectory/trajectorySteps';
+import type { StoredEvent, TrajectoryStep } from '../trajectory/trajectorySteps';
 import type { AgentEvent } from '../types';
 
-type StoredEvent = AgentJobEventApi | AgentThreadEventApi;
-
 /**
- * Which stored records can be a subagent's, and whom they name as their owner.
- * Codex threads outlive a turn, so only the turn and attempt that started one
- * are read.
+ * Which stored records can be a subagent's, and whom they name as their owner. Codex threads
+ * outlive a turn, so only the turn and attempt that started one are read.
  */
 function subagentScope(events: readonly StoredEvent[], jobId: string, agent: OverviewSubagent) {
   const source = events.find((event) => event.id === agent.sourceEvent.sourceEventId);
@@ -66,11 +59,8 @@ interface CachedTranscript {
 }
 
 /**
- * Every subagent's transcript, kept while its own records are as they were.
- * The stream grows by appending, so a record keeps its identity: a streamed
- * event rebuilds only the transcript of the subagent that recorded it, and
- * every other box is handed the rows it already drew. Nothing is read while
- * `enabled` is false.
+ * Every subagent's transcript, rebuilt only when its own records change, so a streamed event draws
+ * one box again. Nothing is read while `enabled` is false.
  */
 export function useSubagentTranscripts({
   enabled,

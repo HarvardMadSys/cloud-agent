@@ -7,16 +7,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
 import { RUNNING_JOB } from '@/test/agentJobs';
 import { displayEvents } from '../adapt/transcriptFold';
-import type { AgentEvent } from '../types';
-import { EventList, EventRow } from './ChatMessages';
+import { EventList } from './ChatMessages';
 import type { TranscriptPresentation } from './transcriptPresentation';
 
-// A call the owner's Stop ended reads "Stopped by you" in grey, in every view.
-// Claude Code answers it with a message to the model, which only the Detailed
-// view shows, as the message sent to the agent. A call that failed stays red.
-// Logs are shaped as the host records them, folded as the page folds them.
-// The run's details draw each call as a log entry (CallLogEntry), where red is
-// a rose dot or rose result text.
+// In the run's details, red is a rose dot or rose result text.
 
 const jobId = 'ajob_1';
 const STOPPED_JOB: AgentJobApi = {
@@ -31,10 +25,6 @@ const NOTICE =
   'was a file edit, the new_string was NOT written to the file). STOP what you are doing and ' +
   'wait for the user to tell you how to proceed. Correction to the text above: this call was ' +
   'stopped while running, not refused before it ran.';
-
-const renderEvent = (event: AgentEvent, _index: number, blockKey: string) => (
-  <EventRow event={event} blockKey={blockKey} />
-);
 
 function stored(id: number, event_type: string, payload: Record<string, unknown>) {
   return { id, attempt_id: 1, seq: id, event_type, payload, created_at: null } as AgentJobEventApi;
@@ -64,7 +54,7 @@ function renderLog(
   job = STOPPED_JOB,
 ) {
   const events = displayEvents(log, job);
-  render(<EventList {...{ events, jobId, renderEvent, presentation }} />);
+  render(<EventList {...{ events, jobId, presentation }} />);
 }
 
 /** The run's chips, in the order of its calls. */

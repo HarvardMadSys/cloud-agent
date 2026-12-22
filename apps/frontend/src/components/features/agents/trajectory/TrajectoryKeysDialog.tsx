@@ -1,7 +1,6 @@
 'use client';
 
-// The Trajectory tab's keys, opened with `?` or the list's `?` button. Escape
-// closes it before any layer under it, as every dialog does.
+// The Trajectory tab's keys, opened with `?` or the list's `?` button.
 
 import Link from 'next/link';
 import { useId, useRef } from 'react';

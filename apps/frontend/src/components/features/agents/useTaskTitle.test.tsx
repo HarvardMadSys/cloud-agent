@@ -12,6 +12,7 @@ import {
 } from '@/lib/api/agents';
 import { useAgentJob } from './useAgentJob';
 import { jobRow } from '@/test/agentJobs';
+import { deferred } from '@/test/deferred';
 
 vi.mock('@/lib/api/agents', () => ({
   getAgentJob: vi.fn(),
@@ -119,8 +120,8 @@ describe('automatic task title refresh', () => {
     const { result } = renderHook(() => useAgentJob(initial.id));
     await act(async () => {});
     await act(async () => vi.advanceTimersByTimeAsync(4_000));
-    let resolve!: (row: AgentJobApi) => void;
-    vi.mocked(getAgentJob).mockReturnValueOnce(new Promise((done) => (resolve = done)));
+    const held = deferred<AgentJobApi>();
+    vi.mocked(getAgentJob).mockReturnValueOnce(held.promise);
     await act(async () => vi.advanceTimersByTimeAsync(1_000));
     vi.mocked(getAgentJob).mockResolvedValue({
       ...idle,
@@ -129,7 +130,7 @@ describe('automatic task title refresh', () => {
     });
     await act(async () => vi.advanceTimersByTimeAsync(1_000));
     expect(result.current.job?.title).toBe('Export CSV');
-    await act(async () => resolve(idle));
+    await act(async () => held.resolve(idle));
     expect(result.current.job?.title).toBe('Export CSV');
   });
   it('does not broadcast a stale generated title after a manual title is observed', async () => {
@@ -138,8 +139,8 @@ describe('automatic task title refresh', () => {
     const { result } = renderHook(() => useAgentJob(initial.id));
     await act(async () => {});
     await act(async () => vi.advanceTimersByTimeAsync(2_000));
-    let resolve!: (row: AgentJobApi) => void;
-    vi.mocked(getAgentJob).mockReturnValueOnce(new Promise((done) => (resolve = done)));
+    const held = deferred<AgentJobApi>();
+    vi.mocked(getAgentJob).mockReturnValueOnce(held.promise);
     await act(async () => vi.advanceTimersByTimeAsync(2_000));
     vi.mocked(getAgentJob).mockResolvedValue({ ...idle, title: 'My name', title_source: 'manual' });
     await act(async () => vi.advanceTimersByTimeAsync(1_000));
@@ -147,7 +148,7 @@ describe('automatic task title refresh', () => {
     const changed = vi.fn();
     const unsubscribe = onAgentSessionsChanged(changed);
     await act(async () =>
-      resolve({ ...idle, title: 'Old generated name', title_source: 'generated' }),
+      held.resolve({ ...idle, title: 'Old generated name', title_source: 'generated' }),
     );
     expect(result.current.job?.title).toBe('My name');
     expect(changed).not.toHaveBeenCalled();
@@ -190,11 +191,11 @@ describe('automatic task title refresh', () => {
     await act(async () => vi.advanceTimersByTimeAsync(180_000));
     expect(getAgentJob).toHaveBeenCalledTimes(count);
   });
-  it.each(['manual'] as const)('does not poll a stable %s title', async (source) => {
+  it('does not poll a stable manual title', async () => {
     vi.mocked(getAgentJob).mockResolvedValue({
       ...initial,
-      title: source === 'manual' ? '⏳ The model is starting up — this t…' : 'Export CSV',
-      title_source: source,
+      title: '⏳ The model is starting up — this t…',
+      title_source: 'manual',
     });
     renderHook(() => useAgentJob(initial.id));
     await act(async () => {});
@@ -204,12 +205,8 @@ describe('automatic task title refresh', () => {
   it('ignores a pending automatic-title lookup when the user renames the task', async () => {
     const { result } = renderHook(() => useAgentJob(initial.id));
     await act(async () => {});
-    let resolve!: (row: AgentJobApi) => void;
-    vi.mocked(getAgentJob).mockReturnValueOnce(
-      new Promise((done) => {
-        resolve = done;
-      }),
-    );
+    const held = deferred<AgentJobApi>();
+    vi.mocked(getAgentJob).mockReturnValueOnce(held.promise);
     await act(async () => vi.advanceTimersByTimeAsync(2_000));
     vi.mocked(getAgentJob).mockResolvedValue({
       ...initial,
@@ -221,7 +218,7 @@ describe('automatic task title refresh', () => {
     );
     expect(result.current.job?.title).toBe('My chosen name');
     await act(async () =>
-      resolve({ ...initial, title: 'Generated title', title_source: 'generated' }),
+      held.resolve({ ...initial, title: 'Generated title', title_source: 'generated' }),
     );
     expect(result.current.job?.title).toBe('My chosen name');
   });

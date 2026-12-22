@@ -24,8 +24,7 @@ describe('activeWindow', () => {
   });
 
   it('clamps a window the domain no longer allows', () => {
-    // A zoom chosen in a wider run, or before this run grew: the width is what
-    // the reader chose, so the window moves rather than narrows.
+    // A zoom chosen in a wider run: the window moves rather than narrows.
     expect(activeWindow({ start: -1_000, end: 4_000 }, DOMAIN, MINIMUM_WINDOW)).toEqual({
       start: 0,
       end: 5_000,
@@ -69,8 +68,7 @@ describe('viewportAfterWheel', () => {
       MINIMUM_WINDOW,
       6,
     );
-    // Reporting "the same zoom" is how the caller knows to leave the wheel to
-    // the page rather than swallowing it.
+    // The same zoom tells the caller to leave the wheel to the page.
     const pinned = viewportAfterWheel(viewport, -100, 30_000, 0.5, DOMAIN, MINIMUM_WINDOW);
     expect(sameZoom(pinned, viewport, DOMAIN)).toBe(true);
   });
@@ -113,8 +111,6 @@ describe('viewportWithSpan', () => {
   it('leaves a margin, so a mark is not parked on the clipped edge', () => {
     const viewport = { start: 10_000, end: 20_000 };
 
-    // Eight percent of a ten-second window: the mark lands inside the track
-    // instead of on the boundary where it has no visible width.
     expect(viewportWithSpan(viewport, span(25_000), DOMAIN, MINIMUM_WINDOW)).toEqual({
       start: 15_800,
       end: 25_800,
@@ -141,8 +137,7 @@ describe('viewportWithSpan', () => {
     const viewport = { start: 0, end: 10_000 };
 
     expect(viewportWithSpan(viewport, span(1_000), DOMAIN, MINIMUM_WINDOW)).toBe(viewport);
-    // The clamp pins the window at zero, so the mark cannot be given its margin;
-    // the window stays where it is rather than reporting a move it did not make.
+    // The clamp pins the window at zero, so the mark cannot be given its margin.
     expect(viewportWithSpan(viewport, span(0), DOMAIN, MINIMUM_WINDOW)).toBe(viewport);
   });
 });

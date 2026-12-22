@@ -54,7 +54,6 @@ async function withCurrent(reads: AgentReadScope, snapshot: AgentThreadApi | nul
   };
 }
 
-/** Sidebar and detail share the same anchored page and current-turn read. */
 export async function readConversationSelection(reads: AgentReadScope, jobId: string) {
   const [job, page] = await Promise.all([
     reads.getAgentJob(jobId),
@@ -64,7 +63,6 @@ export async function readConversationSelection(reads: AgentReadScope, jobId: st
   return { job, thread, latest: latestJob([job, ...(thread?.jobs ?? [])]) ?? job };
 }
 
-/** Whether a caller that hands off leaves `jobId`: the read names another current turn. */
 function handedOff(snapshot: AgentThreadApi | null, jobId: string, handOff?: boolean): boolean {
   const current = snapshot?.current_job_id;
   return Boolean(handOff && current) && current !== jobId;
@@ -93,10 +91,9 @@ export function createThreadHistoryReader(reads: AgentReadScope) {
 
   return {
     /**
-     * `handOff`: the caller shows the conversation's current turn instead of
-     * `jobId` when that is another turn. Such a read is not held, so the
-     * current turn's read starts from its own page and is not joined to this
-     * one across the turns between them.
+     * `handOff`: the caller shows the current turn instead of `jobId` when that is another turn.
+     * Such a read is not held, so the current turn's read is not joined to it across the turns
+     * between them.
      */
     async read(jobId: string, handOff?: boolean) {
       const request = ++version;
@@ -108,8 +105,8 @@ export function createThreadHistoryReader(reads: AgentReadScope) {
         const page = await reads.getAgentJobThread(jobId, { anchor: true });
         const anchorTurn = page?.jobs.find((job) => job.id === jobId)?.turn_no ?? 0;
         const oldestTurn = page?.jobs[0]?.turn_no ?? 0;
-        // A jump to a distant historical URL creates a new backfill window;
-        // retaining old rows must not hide the unloaded gap between windows.
+        // A jump to a distant historical URL starts a new window; keeping old rows must not hide
+        // the gap between windows.
         const newWindow = anchorTurn < selectedTurn || oldestTurn > selectedTurn + 1;
         snapshot = page && mergeThreadHistory(previous, page, newWindow);
         if (
@@ -140,7 +137,6 @@ export function createThreadHistoryReader(reads: AgentReadScope) {
   };
 }
 
-/** A conversation's event log as of its last complete read. */
 export interface HeldThreadLog {
   threadId: string;
   reads: AgentReadScope;
@@ -156,19 +152,11 @@ function progress(state: string): number {
 }
 
 /**
- * Where the next read of a conversation's events resumes after the log `held`,
- * given `rows`: its turns as read before the log's events were.
- *
- * An id is drawn when an event is written and seen when it commits, so an
- * earlier id can still be committing when a later one is read. A turn that had
- * ended is past that: every writer of an attempt's events locks the running
- * attempt until it commits, and the attempt ends under that lock in the
- * transaction that moves its turn on, so all of a turn's events are stored
- * before it ends. A conversation runs one turn at a time, so a later turn's
- * events come after them. The newest turn the log holds decides what to read
- * again: none once it had ended, it alone once it had been claimed (every turn
- * before it had ended), and otherwise it and the turn before it, which may have
- * ended during that read.
+ * Where the next read of a conversation's events resumes after `held`, given its turns as read
+ * before the log's events. An id is drawn when an event is written but seen when it commits, so an
+ * earlier id can still be committing when a later one is read. All of a turn's events are stored
+ * before it ends, and a conversation runs one turn at a time, so only the newest turn the log
+ * holds is read again, with the one before it when it had not been claimed yet.
  */
 export function resumeAfter(
   held: readonly AgentThreadEventApi[],

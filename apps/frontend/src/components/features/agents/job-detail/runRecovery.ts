@@ -1,10 +1,6 @@
-// What the card of a run that stopped or failed offers (`RunRecoveryActions`):
-// Resume, Retry and a fork from an earlier run. `/retry` sends a run's message
-// again by the same rules.
-//
-// Resume and Retry send a message the way Watch PR does: by themselves,
-// leaving the draft alone, as an idle-only action bound to the run, which the
-// server refuses if any turn or waiting message has come since.
+// What the card of a run that stopped or failed offers (`RunRecoveryActions`); `/retry` follows the
+// same rules. Resume and Retry leave the draft alone and are idle-only actions bound to the run,
+// which the server refuses if any turn or waiting message has come since.
 
 import type { TranslationKey } from '@/lib/i18n/translate';
 import type { ConversationTurnDescription } from '../conversation/conversationTurnNavigation';
@@ -16,7 +12,6 @@ import type { AgentJob } from '../types';
 /** A message the follow-up composer's actions send by themselves, leaving the draft alone. */
 export type FollowUpAction = 'watchPr' | 'resume' | 'retry';
 
-/** What the follow-up composer is sending: the draft, or an action's own message. */
 export type FollowUpSubmission = 'draft' | FollowUpAction;
 
 /** The key every tab shares for Resume or Retry at one conversation boundary. */
@@ -28,7 +23,6 @@ export function recoveryRequestId(
   return `${action}:v1:${threadId}:${latestJobId}`;
 }
 
-/** What decides whether a run's Resume or Retry can send now. */
 export interface RecoveryInputs {
   job: Pick<
     AgentJob,
@@ -46,7 +40,6 @@ export interface RecoveryInputs {
   /** The run whose action message the server already accepted. */
   acceptedJobId: string | null;
   queue: Pick<PendingQueue, 'loaded' | 'latestJobId' | 'messages' | 'resuming'>;
-  /** The model the next run would use cannot run. */
   modelUnavailable: boolean;
 }
 
@@ -72,40 +65,31 @@ export function resumeBlocker(inputs: RecoveryInputs): TranslationKey | null {
 }
 
 /**
- * Why Retry cannot send this run's message again now, or null.
- *
- * Only its owner's own words go again, and only whole: a goal round's prompt
- * is the platform's, and a transcript page's bounded copy may have lost the
- * prompt's end. Its files cannot go with it, since each upload belongs to the
- * one message it was attached to (as `useSignInAgain` says).
+ * Why Retry cannot send this run's message again now, or null. Only its owner's own words go
+ * again, and only whole: a transcript page's bounded copy may have lost the prompt's end, and each
+ * upload belongs to the one message it was attached to.
  */
 export function retryBlocker(inputs: RecoveryInputs): TranslationKey | null {
   const { job } = inputs;
-  if (job.goalTurn?.source === 'goal' || job.threadPreview || !job.prompt?.trim()) {
+  if (job.goalTurn || job.threadPreview || !job.prompt?.trim()) {
     return 'recovery.noMessage';
   }
   if (job.attachmentCount) return 'recovery.files';
   return resumeBlocker(inputs);
 }
 
-/** One of the card's actions: what it does, why it cannot now, and whether it is sending. */
 export interface RecoveryAction {
   run: () => void;
   blocked: TranslationKey | null;
   busy: boolean;
 }
 
-/** What the card of a run that stopped or failed offers, beside saying what happened. */
 export interface RunRecovery {
-  /** Ask the agent to continue. Absent when the run never started. */
+  /** Absent when the run never started. */
   resume?: RecoveryAction;
-  /** Send the run's message again. Absent when it has none of its owner's. */
+  /** Absent when the run has no message of its owner's. */
   retry?: RecoveryAction;
-  /**
-   * Fork from the last earlier run a fork can start from. Its button is a
-   * `ForkActionButton`, so it is unavailable, with the page's reason, exactly
-   * when the messages' Fork from here is (`messageForkBlocked`).
-   */
+  /** Fork from the last earlier run a fork can start from. */
   fork?: { runNumber: number; onFork: () => void };
 }
 
@@ -116,30 +100,21 @@ const NOT_RECOVERABLE: ReadonlySet<string> = new Set([
   'subscription_sign_in_required',
 ]);
 
-/**
- * Whether the run's card offers a way on: it stopped or failed, it is the
- * conversation's newest, and the task can take another message. A goal round
- * is the platform's; its goal's own controls continue it.
- */
+/** A goal round is the platform's: its goal's own controls continue it. */
 function recoverable(job: AgentJob, laterTurn: boolean): boolean {
   return (
     (job.state === 'cancelled' || job.state === 'failed') &&
     !laterTurn &&
     !job.archivedAt &&
     !hasLostContext(job) &&
-    job.goalTurn?.source !== 'goal' &&
+    !job.goalTurn &&
     !NOT_RECOVERABLE.has(job.failureCause ?? '')
   );
 }
 
 /**
- * The card's actions for `job`, or undefined when it offers none.
- *
- * The fork starts from the last earlier run a fork can start from, the anchor
- * Edit & rewind uses (`useJobConversation`), and goes through the page's one
- * Fork confirmation. It is offered where that run's Fork from here is: the
- * task has a workspace to share and the run offers a fork (`offersFork`). A
- * stopped or failed run is never an anchor itself.
+ * The card's actions for `job`, or undefined when it offers none. The fork starts from the anchor
+ * Edit & rewind uses (`useJobConversation`).
  */
 export function runRecovery({
   job,
@@ -150,7 +125,6 @@ export function runRecovery({
   fork,
 }: {
   job: AgentJob;
-  /** The page shows an earlier run: the conversation has a later one. */
   laterTurn: boolean;
   submitting: FollowUpSubmission | null;
   resume: Omit<RecoveryAction, 'busy'>;

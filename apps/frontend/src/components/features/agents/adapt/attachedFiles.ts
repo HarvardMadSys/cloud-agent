@@ -2,9 +2,8 @@ import type { AgentJobApi } from '@/lib/api/agents';
 import type { AttachedFile } from '../types';
 
 /**
- * The files a turn's prompt carried, as its chips name them; none when it
- * carried none. A transcript page that left a turn's files out (an unusually
- * large record) gives none either, so its prompt shows no chips.
+ * The files a turn's prompt carried; none too when a transcript page left them out of an unusually
+ * large record.
  */
 export function attachedFiles(job: Pick<AgentJobApi, 'attachments'>): AttachedFile[] | undefined {
   const files = job.attachments ?? [];

@@ -12,10 +12,7 @@ import { toDisplayJob } from '../adapt/jobAdapter';
 import { runtimeNote } from './JobComposer';
 import { OutcomeCard } from './RunOutcome';
 
-// A chat stopped while its first turn was still queued never had a sandbox: no
-// host took the turn, so nothing ran and nothing was saved. Its card and its
-// composer say so, and it offers no download of a workspace that does not
-// exist. Once the chat has had a sandbox, a stopped turn keeps both.
+// A chat stopped while its first turn was queued never had a sandbox, so it offers no download.
 
 const STOPPED_BEFORE = 'It was stopped before it started, so nothing changed.';
 const SAVED_CHANGES = 'Send a follow-up to continue from any saved intermediate changes.';
@@ -36,7 +33,6 @@ const english = (key: Parameters<typeof translate>[1], vars?: Parameters<typeof 
   translate('en', key, vars);
 
 beforeAll(async () => {
-  // Chinese loads on demand, and one test reads it synchronously.
   await loadDictionary('zh-CN');
 });
 afterEach(() => {
