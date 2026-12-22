@@ -158,6 +158,14 @@ class AdminOverviewQueries(Protocol):
         """
         ...
 
+    async def shared_token_actions(self, *, since: datetime) -> tuple[int, datetime | None]:
+        """How many audit entries the shared ``ADMIN_TOKEN`` wrote from ``since``, and the newest.
+
+        The entries the Audit log lists for that actor: what the token changed
+        or read there, not every request it made.
+        """
+        ...
+
 
 class AdminRunQueries(Protocol):
     """Content-free run metadata, attempts, usage inputs and resource rows."""

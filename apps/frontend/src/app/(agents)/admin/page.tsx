@@ -9,14 +9,19 @@
 // which counts what no other read counts. The top token users come from
 // `GET /admin/agent/overview/top-users`, which sums a week too large for one
 // Usage read in batches and says which window it counted. The servers come
-// from the routes the Servers page reads.
+// from the routes the Servers page reads. The security checklist comes from
+// its own route (`GET /admin/agent/overview/security-checks`).
 
 import { useCallback, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { getAgentRunnerHosts } from '@/lib/api/admin';
-import { getAdminOverview, getAdminOverviewTopUsers } from '@/lib/api/adminOverview';
+import {
+  getAdminOverview,
+  getAdminOverviewTopUsers,
+  getSecurityChecks,
+} from '@/lib/api/adminOverview';
 import { getComputeServers } from '@/lib/api/compute';
 
 import { AdminNavigation } from './AdminNavigation';
@@ -31,6 +36,7 @@ import {
   ServersCard,
   TopUsersCard,
 } from './overview/cards';
+import { SecurityChecklistCard } from './overview/SecurityChecklistCard';
 import { AdminRequired } from './shared';
 
 const ADMINS_ONLY = 'The overview is visible to admins only.';
@@ -69,6 +75,7 @@ function OverviewView({ userId }: { userId: string | null }) {
   const [overview, retryOverview] = useCardRead(getAdminOverview, onDenied);
   const [servers, retryServers] = useCardRead(readServers, onDenied);
   const [topUsers, retryTopUsers] = useCardRead(getAdminOverviewTopUsers, onDenied);
+  const [security, retrySecurity] = useCardRead(getSecurityChecks, onDenied);
 
   if (denied) return <AdminRequired message={ADMINS_ONLY} />;
 
@@ -77,7 +84,7 @@ function OverviewView({ userId }: { userId: string | null }) {
       <section className={ADMIN_PAGE}>
         <AdminPageHeader
           section="Overview"
-          description="Applications waiting, failed turns, servers, token use and recent sensitive actions, each linked to the page where you act on it."
+          description="Applications waiting, failed turns, servers, token use, security checks and recent sensitive actions, each linked to the page where you act on it."
         />
         <AdminNavigation current="overview" />
         {/* Two columns where each is at least 18rem wide, one column otherwise. */}
@@ -89,6 +96,7 @@ function OverviewView({ userId }: { userId: string | null }) {
             onRetry={retryServers}
           />
           <TopUsersCard read={topUsers} onRetry={retryTopUsers} />
+          <SecurityChecklistCard read={security} onRetry={retrySecurity} />
           <SensitiveActionsCard
             read={overview}
             onRetry={retryOverview}

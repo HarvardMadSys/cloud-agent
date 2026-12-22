@@ -15,7 +15,8 @@ export interface CardRead<T> {
 /**
  * A card on the Overview: its title, what it counts, a link to the page where
  * the administrator acts, and its own read's state. A card whose read failed
- * says so and offers Retry; the other cards are unaffected.
+ * says so and offers Retry; the other cards are unaffected. A card whose rows
+ * each link to their own page has no link of its own.
  */
 export function OverviewCard<T>({
   title,
@@ -33,9 +34,9 @@ export function OverviewCard<T>({
   scope?: string;
   /** More about the scope, for its tooltip. */
   scopeTitle?: string;
-  href: string;
+  href?: string;
   /** The link's text; its accessible name adds the card's title. */
-  action: string;
+  action?: string;
   read: CardRead<T>;
   onRetry: () => void;
   className?: string;
@@ -55,14 +56,16 @@ export function OverviewCard<T>({
             </p>
           )}
         </div>
-        <Link
-          href={href}
-          prefetch={false}
-          aria-label={`${action}: ${title}`}
-          className="ui-focus-ring shrink-0 rounded text-[13px] font-medium text-accent hover:underline"
-        >
-          {action}
-        </Link>
+        {href && action && (
+          <Link
+            href={href}
+            prefetch={false}
+            aria-label={`${action}: ${title}`}
+            className="ui-focus-ring shrink-0 rounded text-[13px] font-medium text-accent hover:underline"
+          >
+            {action}
+          </Link>
+        )}
       </div>
       <CardState read={read} onRetry={onRetry}>
         {children}

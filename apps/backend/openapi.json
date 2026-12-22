@@ -3405,6 +3405,56 @@
         "title": "AdminSandboxTrajectoryPage",
         "type": "object"
       },
+      "AdminSecurityChecks": {
+        "description": "The checklist, in the order the Overview lists it.",
+        "properties": {
+          "checks": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "admin_token_use": "#/components/schemas/AdminTokenSecurityCheck",
+                  "alert_webhook": "#/components/schemas/SettingSecurityCheck",
+                  "captcha": "#/components/schemas/CaptchaSecurityCheck",
+                  "signup": "#/components/schemas/SignupSecurityCheck",
+                  "status_page": "#/components/schemas/SettingSecurityCheck",
+                  "weak_credentials": "#/components/schemas/WeakCredentialsSecurityCheck"
+                },
+                "propertyName": "id"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SignupSecurityCheck"
+                },
+                {
+                  "$ref": "#/components/schemas/CaptchaSecurityCheck"
+                },
+                {
+                  "$ref": "#/components/schemas/SettingSecurityCheck"
+                },
+                {
+                  "$ref": "#/components/schemas/AdminTokenSecurityCheck"
+                },
+                {
+                  "$ref": "#/components/schemas/WeakCredentialsSecurityCheck"
+                }
+              ]
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "generated_at",
+          "checks"
+        ],
+        "title": "AdminSecurityChecks",
+        "type": "object"
+      },
       "AdminTeamAuditEvent": {
         "description": "One audit event with the people it names.",
         "properties": {
@@ -3783,6 +3833,62 @@
           "deleted_at"
         ],
         "title": "AdminTeamSummary",
+        "type": "object"
+      },
+      "AdminTokenSecurityCheck": {
+        "description": "Actions recorded with the shared ``ADMIN_TOKEN``, which name no person.",
+        "properties": {
+          "actions": {
+            "description": "Audit log entries written with it since ``since``.",
+            "title": "Actions",
+            "type": "integer"
+          },
+          "id": {
+            "const": "admin_token_use",
+            "title": "Id",
+            "type": "string"
+          },
+          "latest_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the newest of them was recorded.",
+            "title": "Latest At"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "warning",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "token_set": {
+            "description": "The deployment's environment sets ``ADMIN_TOKEN``.",
+            "title": "Token Set",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "token_set",
+          "actions",
+          "since"
+        ],
+        "title": "AdminTokenSecurityCheck",
         "type": "object"
       },
       "AdminUsageAccount": {
@@ -10906,6 +11012,48 @@
           "max_accounts"
         ],
         "title": "BrowserAccountsResponse",
+        "type": "object"
+      },
+      "CaptchaSecurityCheck": {
+        "description": "Whether sign-up forms are checked by a captcha while sign-up is open.",
+        "properties": {
+          "configured": {
+            "description": "A Turnstile secret key is saved, so sign-up and phone codes check a captcha.",
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "id": {
+            "const": "captcha",
+            "title": "Id",
+            "type": "string"
+          },
+          "signup_open": {
+            "title": "Signup Open",
+            "type": "boolean"
+          },
+          "site_key_set": {
+            "description": "A Turnstile site key is saved, so the forms can show the captcha. Together with ``configured`` it says which of the two keys is missing.",
+            "title": "Site Key Set",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "warning",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "signup_open",
+          "configured",
+          "site_key_set"
+        ],
+        "title": "CaptchaSecurityCheck",
         "type": "object"
       },
       "ChameleonDefaults": {
@@ -24906,6 +25054,45 @@
         "title": "SetTeamMemberRoleRequest",
         "type": "object"
       },
+      "SettingSecurityCheck": {
+        "description": "Whether a setting the deployment should have is set.",
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "id": {
+            "enum": [
+              "alert_webhook",
+              "status_page"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "setting": {
+            "description": "The setting's key in Admin → Settings.",
+            "title": "Setting",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "warning",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "setting",
+          "configured"
+        ],
+        "title": "SettingSecurityCheck",
+        "type": "object"
+      },
       "SetupAdminRequest": {
         "additionalProperties": false,
         "description": "First-run setup: the code from the startup log and the administrator to create.",
@@ -25186,6 +25373,59 @@
           }
         },
         "title": "SignupResponse",
+        "type": "object"
+      },
+      "SignupSecurityCheck": {
+        "description": "Whether anyone may create an account, and who still waits for an administrator.",
+        "properties": {
+          "approval": {
+            "description": "``accounts.approval_policy``: who is approved without an administrator.",
+            "enum": [
+              "manual",
+              "domains"
+            ],
+            "title": "Approval",
+            "type": "string"
+          },
+          "id": {
+            "const": "signup",
+            "title": "Id",
+            "type": "string"
+          },
+          "provider_approves": {
+            "description": "The sign-in provider is offered and approves the accounts it creates at once (``sign_in_provider.approve_new_accounts``).",
+            "title": "Provider Approves",
+            "type": "boolean"
+          },
+          "signup_domains": {
+            "description": "How many domains the signup domain list holds. Under ``domains`` an empty list approves every verified account.",
+            "title": "Signup Domains",
+            "type": "integer"
+          },
+          "signup_open": {
+            "description": "Public sign-up (``accounts.signup_enabled``) is on.",
+            "title": "Signup Open",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "warning",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "signup_open",
+          "approval",
+          "signup_domains",
+          "provider_approves"
+        ],
+        "title": "SignupSecurityCheck",
         "type": "object"
       },
       "SkillImportPreview": {
@@ -28441,6 +28681,45 @@
           }
         },
         "title": "WaitlistSubmitRequest",
+        "type": "object"
+      },
+      "WeakCredentialsSecurityCheck": {
+        "description": "Credentials the control plane reports as shorter than the minimum length.",
+        "properties": {
+          "credentials": {
+            "description": "The environment variable names of the short ones, such as ``ADMIN_TOKEN``.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Credentials",
+            "type": "array"
+          },
+          "id": {
+            "const": "weak_credentials",
+            "title": "Id",
+            "type": "string"
+          },
+          "minimum_bytes": {
+            "title": "Minimum Bytes",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "warning",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "credentials",
+          "minimum_bytes"
+        ],
+        "title": "WeakCredentialsSecurityCheck",
         "type": "object"
       },
       "WorkInsights": {
@@ -34714,6 +34993,53 @@
           }
         },
         "summary": "Get Admin Overview"
+      }
+    },
+    "/admin/agent/overview/security-checks": {
+      "get": {
+        "description": "Each check's status, and the facts the Overview words it with.",
+        "operationId": "get_security_checks_admin_agent_overview_security_checks_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSecurityChecks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Security Checks"
       }
     },
     "/admin/agent/overview/top-users": {

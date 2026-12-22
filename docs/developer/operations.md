@@ -61,6 +61,9 @@ card links to the page where an administrator acts on it:
   last 7 days, with the Usage page's "Not final" note while counts can still
   change, linked to Usage for the same week. Each account is named as Users
   names it and opens Users at that account.
+- **Security checklist**: the checks below, each **Passed**, **Warning** or
+  **Failed**, with a line saying what it found and a link to the place that
+  fixes it. Passed checks stay listed.
 - **Sensitive actions**: the six latest taken by an administrator or with
   break-glass access, each linked to the Audit log filtered to its account or
   target. The actions are listed once, as `SENSITIVE_ACTIONS` in
@@ -78,6 +81,26 @@ owner's own usage is summed, so a week with more turns than one Usage read
 takes is counted rather than refused. Each card loads on its own, so a card
 whose read fails shows the error and **Retry** while the others still show
 their numbers.
+
+### The security checklist
+
+`GET /admin/agent/overview/security-checks` returns each check's id, status and
+the facts it is worded from. The checks and when each fails are listed once, in
+`cloud_agent/api/admin_security_checks.py`:
+
+| Check | Fails or warns when | Link |
+|---|---|---|
+| **Public sign-up** | Failed while sign-up is on and new accounts can use agents without an administrator: the `domains` approval policy with an empty domain list, or a sign-in provider set to approve the accounts it creates. A warning while sign-up is on and new accounts wait, or only listed domains are approved. | The sign-up, approval or provider setting; both of the last two when both apply |
+| **Captcha** | Failed while sign-up is on and no Turnstile secret key is saved. | The Turnstile secret key, or the site key when only that is empty |
+| **Alert webhook** | A warning while no alert webhook is set: queue and server alerts reach only the logs. | **Settings → Operations → Alerts** |
+| **Status page** | A warning while no status page URL is set. | **Settings → General → Navigation links** |
+| **Shared admin token** | A warning when `ADMIN_TOKEN` wrote an audit entry in the last 7 days. Those entries name no person. | The Audit log filtered to `admin-token` |
+| **Credential length** | Failed when the control plane reports a credential shorter than 32 bytes at startup (`agent_weak_credential`); today that is `ADMIN_TOKEN` only. | The environment's [own secrets](../../ENVIRONMENT.md#own-secrets) |
+
+The response never holds a secret. For a secret setting it says only whether
+it is set; for a short credential, only its name. Required setup that is
+missing, such as the sandbox manager credential, is not repeated here: the
+setup notice above every admin page names it.
 
 ## Admin Settings
 

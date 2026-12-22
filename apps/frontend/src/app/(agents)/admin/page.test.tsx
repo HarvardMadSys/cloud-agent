@@ -16,7 +16,11 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AdminAuditLogEntry, AgentRunnerHostPool } from '@/lib/api/admin';
-import type { AdminOverview, AdminOverviewTopUsers } from '@/lib/api/adminOverview';
+import type {
+  AdminOverview,
+  AdminOverviewTopUsers,
+  AdminSecurityChecks,
+} from '@/lib/api/adminOverview';
 import type { AdminUsageAggregate } from '@/lib/api/adminUsage';
 import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
 import type { AgentAccessApi } from '@/lib/api/session';
@@ -32,6 +36,7 @@ vi.mock('@/components/providers', () => ({
 vi.mock('@/lib/api/adminOverview', () => ({
   getAdminOverview: vi.fn(),
   getAdminOverviewTopUsers: vi.fn(),
+  getSecurityChecks: vi.fn(),
 }));
 vi.mock('@/lib/api/compute', () => ({ getComputeServers: vi.fn() }));
 vi.mock('@/lib/api/admin', () => ({ getAgentRunnerHosts: vi.fn() }));
@@ -39,7 +44,11 @@ vi.mock('@/lib/api/admin', () => ({ getAgentRunnerHosts: vi.fn() }));
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { getAgentRunnerHosts } from '@/lib/api/admin';
-import { getAdminOverview, getAdminOverviewTopUsers } from '@/lib/api/adminOverview';
+import {
+  getAdminOverview,
+  getAdminOverviewTopUsers,
+  getSecurityChecks,
+} from '@/lib/api/adminOverview';
 import { getComputeServers } from '@/lib/api/compute';
 
 import AdminOverviewPage from './page';
@@ -101,6 +110,40 @@ function overview(over: Partial<AdminOverview> = {}): AdminOverview {
       }),
     ],
     ...over,
+  };
+}
+
+function securityChecks(): AdminSecurityChecks {
+  return {
+    generated_at: iso(NOW),
+    checks: [
+      {
+        id: 'signup',
+        status: 'warning',
+        signup_open: true,
+        approval: 'manual',
+        signup_domains: 0,
+        provider_approves: false,
+      },
+      {
+        id: 'captcha',
+        status: 'failed',
+        signup_open: true,
+        configured: false,
+        site_key_set: false,
+      },
+      { id: 'alert_webhook', status: 'passed', setting: 'alert_webhook_url', configured: true },
+      { id: 'status_page', status: 'passed', setting: 'site.status_url', configured: true },
+      {
+        id: 'admin_token_use',
+        status: 'passed',
+        token_set: true,
+        actions: 0,
+        latest_at: null,
+        since: iso(NOW - 7 * 24 * HOUR),
+      },
+      { id: 'weak_credentials', status: 'passed', credentials: [], minimum_bytes: 32 },
+    ],
   };
 }
 
@@ -242,6 +285,7 @@ beforeEach(() => {
   vi.mocked(getComputeServers).mockResolvedValue(inventory());
   vi.mocked(getAgentRunnerHosts).mockResolvedValue(pool());
   vi.mocked(getAdminOverviewTopUsers).mockResolvedValue(topUsers());
+  vi.mocked(getSecurityChecks).mockResolvedValue(securityChecks());
 });
 afterEach(() => {
   cleanup();
@@ -385,6 +429,22 @@ describe('the admin Overview', () => {
     expect(
       within(actions).getByRole('link', { name: 'Open audit log: Sensitive actions' }),
     ).toHaveAttribute('href', '/admin/audit');
+  });
+
+  it('lists every security check, failed or passed, from its own read', async () => {
+    render(<AdminOverviewPage />);
+    const checklist = card('Security checklist');
+    const rows = await within(checklist).findAllByRole('listitem');
+    expect(rows.map((row) => row.textContent?.split('.')[0])).toEqual([
+      'WarningPublic sign-upOn',
+      'FailedCaptchaNot set up while public sign-up is on',
+      'PassedAlert webhookSet',
+      'PassedStatus pageSet',
+      'PassedShared admin tokenADMIN_TOKEN is set and was not used in the last 7 days',
+      'PassedCredential lengthADMIN_TOKEN is at least 32 bytes, or not set',
+    ]);
+    expect(checklist).toHaveTextContent('1 failed · 1 warning · 4 passed');
+    expect(getSecurityChecks).toHaveBeenCalledTimes(1);
   });
 
   it('says so when there is nothing to show', async () => {
