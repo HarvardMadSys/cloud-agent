@@ -5,26 +5,20 @@ import { isActiveJobState } from './conversationJob';
 /** How long a conversation that has been read waits for its events, to be drawn with them. */
 export const EVENTS_WAIT_MS = 100;
 
-type Read = Promise<AgentThreadEventsPage | undefined>;
-
 export interface EarlyEvents {
   /**
    * Done once the events of the turn whose row was read are here too, or have taken too long.
    * `ahead` is their page read after the row, when there is one.
    */
   beside: (row: AgentJobApi, ahead: Promise<AgentThreadEventsPage> | undefined) => Promise<void>;
-  /** The page, once it is read: for an ended turn that has no page read after its row. */
-  page: () => Read;
-}
-
-/**
- * An early page that more events follow, as the start of the read after the row: only the end of a
- * log can lack events that were stored since.
- */
-export function startOf(
-  page: AgentThreadEventsPage | undefined,
-): Promise<AgentThreadEventsPage> | undefined {
-  return page && !endsEvents(page) ? Promise.resolve(page) : undefined;
+  /**
+   * Draws the page, now or when it comes, unless it has been dropped. One that is here and that
+   * more events follow is returned instead, as the start of the read after the row: only the end of
+   * a log can lack events stored since.
+   */
+  show: (draw: (page: AgentThreadEventsPage) => void) => Promise<AgentThreadEventsPage> | undefined;
+  /** The page is no longer wanted: the read after the row has answered, or failed. */
+  drop: () => void;
 }
 
 async function within(ms: number, read: Promise<unknown>): Promise<void> {
@@ -51,16 +45,26 @@ export function earlyEvents(
 ): EarlyEvents {
   const own = new AbortController();
   signal.addEventListener('abort', () => own.abort(), { once: true });
-  let read: Read | undefined = reads.readEventsEarly(jobId, own.signal);
+  let here: AgentThreadEventsPage | undefined;
+  let read = reads.readEventsEarly(jobId, own.signal)?.then((page) => (here = page));
+  const drop = () => {
+    own.abort();
+    read = undefined;
+    here = undefined;
+  };
   return {
     beside: async (row, ahead) => {
-      if (ahead || isActiveJobState(row.state)) {
-        own.abort();
-        read = undefined;
-      }
+      const active = isActiveJobState(row.state);
+      if (ahead || active) drop();
       const shown = ahead ?? read;
-      if (shown && !isActiveJobState(row.state)) await within(EVENTS_WAIT_MS, shown);
+      if (shown && !active) await within(EVENTS_WAIT_MS, shown);
     },
-    page: async () => read,
+    show: (draw) => {
+      if (here && !endsEvents(here)) return Promise.resolve(here);
+      if (here) draw(here);
+      else void read?.then((page) => page && read && draw(page));
+      return undefined;
+    },
+    drop,
   };
 }

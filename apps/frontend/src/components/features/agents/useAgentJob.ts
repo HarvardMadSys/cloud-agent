@@ -21,7 +21,7 @@ import { useAgentReads } from './AgentReadProvider';
 import { announceAgentSessionsChanged, onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { reconnectDelay, StreamRefusedError } from '@/lib/api/reconnect';
 import { onRetryReads, readAnswered, readFailed } from '@/lib/api/serverReach';
-import { earlyEvents, startOf } from './earlyEvents';
+import { earlyEvents } from './earlyEvents';
 import { jobReadError } from './readFailures';
 import { takesTaskAway, useKeepShownTask, useTaskStart } from './shownTaskState';
 import type { AgentJob } from './types';
@@ -263,12 +263,13 @@ export function useAgentJob(
     const unread = progressive && seen.current.size === 0 && !heldLog.current;
     const early = unread ? earlyEvents(reads, jobId, controller.signal) : undefined;
     /** Shows an ended turn whole, as a kept task is shown: the read after its row stands behind. */
-    const showEarly = (page: AgentThreadEventsPage | undefined) => {
-      if (!page || !endsEvents(page) || stale()) return;
+    const showEarly = (page: AgentThreadEventsPage) => {
+      if (stale()) return;
+      publishPage(page.events);
+      if (!endsEvents(page)) return;
       const cursor = page.events.findLast((event) => event.job_id === jobId)?.id ?? 0;
       loadedStreamCursor.current = { jobId, reads, cursor, ended: true };
       standing.current = 'kept';
-      publishPage(page.events);
       progressive = false;
     };
 
@@ -315,13 +316,12 @@ export function useAgentJob(
           stream.open(held, new Set(foundThread?.jobs.map((row) => row.id)));
         } else stream.focus();
         setThread(foundThread);
-        const page = await early?.page();
-        showEarly(page);
+        const start = early?.show(showEarly);
         const added = await listAllAgentThreadEvents(jobId, {
           after,
           signal: controller.signal,
           onPage: publishPage,
-          first: first ?? startOf(page),
+          first: first ?? start,
         });
         return [job, foundThread, [...held, ...added]] as const;
       })
@@ -375,6 +375,7 @@ export function useAgentJob(
         setError(jobReadError(cause));
       })
       .finally(() => {
+        early?.drop();
         if (historyRead.current === read) historyRead.current = null;
         if (cancelled || movedOn || unanswered.current) return;
         if (requestGeneration === generation.current) setLoading(false);

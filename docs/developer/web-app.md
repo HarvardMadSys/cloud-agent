@@ -472,9 +472,10 @@ would push it down if they were drawn later, so the page waits up to 100 ms for
 them before it draws the conversation. An ended turn then shows whole, as a task
 shown before does, while its events are read again after the row: a turn that
 ended between the two reads may have stored more. That second read is answered
-with a 304 when nothing was added. In a log of more than one page, the early
-page is the first page of that read. For a running turn it is dropped
-(`earlyEvents.ts`).
+with a 304 when nothing was added. In a log of more than one page, an early
+page that came in time is the first page of that read. One that comes later is
+drawn when it comes, and that read does not wait for it. For a running turn the
+early page is dropped (`earlyEvents.ts`).
 
 ### Opening Trajectory and Context
 

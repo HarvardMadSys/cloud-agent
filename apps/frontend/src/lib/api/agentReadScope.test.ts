@@ -355,6 +355,22 @@ describe('the events read ahead', () => {
     expect(await reads.readEventsEarly('job-b', signal)).toBeUndefined();
   });
 
+  it('are asked for once by a click whose page opens before the row has answered', async () => {
+    const held = deferred<AgentJobApi>();
+    const row = serveRow();
+    vi.mocked(getAgentJob).mockReturnValue(held.promise);
+    const reads = createAgentReadScope(LIVE);
+    reads.prefetch('job-a', { opening: true });
+    const early = reads.readEventsEarly('job-a', new AbortController().signal);
+    const taken = reads.getAgentJob('job-a');
+    await settle();
+    held.resolve(row);
+    expect(await taken).toBe(row);
+    await settle();
+    expect(listAgentThreadEvents).toHaveBeenCalledOnce();
+    expect(await early).toBe(page);
+  });
+
   it('are read only once they are asked for', async () => {
     serveRow();
     const reads = createAgentReadScope(LIVE);

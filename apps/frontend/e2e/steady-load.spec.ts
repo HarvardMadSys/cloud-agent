@@ -68,7 +68,7 @@ for (const size of [
             ...ran(3, 100),
             event(5, 'message', { text: FOUND }, 90),
             ...ran(6, 80),
-            event(9, 'message', { text: REPLY }, 20),
+            event(10, 'message', { text: REPLY }, 20),
           ],
         },
       });
@@ -88,8 +88,13 @@ for (const size of [
       let reads = 0;
       await page.route('**/jobs/source/thread/events?*', async (route) => {
         reads += 1;
-        if (reads > 1) await confirmed;
-        await route.fallback();
+        if (reads === 1) return route.fallback();
+        await confirmed;
+        // One more step in the second fold: its count says that this read has been drawn.
+        const response = await route.fetch();
+        const page = await response.json();
+        page.events.splice(-1, 0, ...ran(8, 79));
+        await route.fulfill({ response, json: page });
       });
       const shifted = await watchShifts(page);
       await page.goto('/source');
@@ -112,10 +117,10 @@ for (const size of [
       expect(before).toEqual([...before].sort((a, b) => a - b));
       await expect.poll(() => reads).toBe(2);
 
-      const again = page.waitForResponse('**/jobs/source/thread/events?*');
-      release();
-      await again;
       await expect(page.getByText('18.2s')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Show process (1)' })).toHaveCount(2);
+      release();
+      await expect(page.getByRole('button', { name: 'Show process (2)' })).toBeVisible();
       expect(await places()).toEqual(before);
       expect(await shifted()).toBeLessThan(0.01);
     });
