@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import pytest
+from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 from tests.support.fake_storage import _OTHER, _OWNER
 from tests.support.jobs import (
@@ -18,6 +20,7 @@ from tests.support.jobs import (
 )
 
 from cloud_agent.api._owner_auth import authenticate_agent_owner
+from cloud_agent.api.deps import get_owner_directory
 from cloud_agent.app import create_app
 
 if TYPE_CHECKING:
@@ -33,14 +36,24 @@ _PAGES = ("events", "thread/events")
 
 @pytest.fixture()
 def signed_in() -> dict[str, Any]:
-    """The account the browser is signed in to, which a test may change."""
-    return {"user_id": _OWNER, "authenticated": True}
+    """The account the browser is signed in to and what it may do, which a test may change."""
+    return {"user_id": _OWNER, "permissions": ["agent.use"]}
 
 
 @pytest.fixture()
 async def client(store: FakeStorage, signed_in: dict[str, Any]) -> AsyncIterator[AsyncClient]:
+    def identity() -> dict[str, Any]:
+        if signed_in["user_id"] is None:
+            raise HTTPException(401, "Missing authentication token.")
+        return {"user_id": signed_in["user_id"], "authenticated": True}
+
+    async def access(user_id: str) -> dict[str, Any]:
+        held = signed_in["permissions"]
+        return {"user_id": user_id, "allowed": "agent.use" in held, "permissions": held}
+
     app = _build_app(store)
-    app.dependency_overrides[authenticate_agent_owner] = lambda: dict(signed_in)
+    app.dependency_overrides[authenticate_agent_owner] = identity
+    app.dependency_overrides[get_owner_directory] = lambda: SimpleNamespace(agent_access=access)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as opened:
         yield opened
 
@@ -119,12 +132,18 @@ async def test_a_tag_admits_nobody(client, store, signed_in, page):
     held = {"If-None-Match": (await client.get(path)).headers["etag"]}
     assert (await client.get(path, headers=held)).status_code == 304
 
-    signed_in["user_id"] = _OTHER
-    refused = await client.get(path, headers=held)
-    assert refused.status_code == 404
-    assert "etag" not in refused.headers
+    for now, status in (
+        ({"user_id": _OTHER}, 404),
+        ({"user_id": None}, 401),
+        ({"permissions": []}, 403),
+    ):
+        before = dict(signed_in)
+        signed_in.update(now)
+        refused = await client.get(path, headers=held)
+        assert refused.status_code == status, (now, refused.text)
+        assert "etag" not in refused.headers
+        signed_in.update(before)
 
-    signed_in["user_id"] = _OWNER
     for job in store.jobs.values():
         if job["thread_id"] == _thread_of(store, job_id):
             job["deleted_at"] = datetime.now(UTC)
