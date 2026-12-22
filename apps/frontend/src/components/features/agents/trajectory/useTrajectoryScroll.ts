@@ -437,8 +437,16 @@ export function useTrajectoryScroll({
       const offset = placeOf(node).top - headerBottom(section, scroller);
       toggled.current = { node, offset, at: performance.now() };
     };
+    // A window the reader leaves keeps its focused element, and focuses it again as they return.
+    let kept: EventTarget | null = null;
+    const onFocusOut = (event: FocusEvent) => {
+      kept = document.activeElement === event.target ? event.target : null;
+    };
     // Tab scrolls to a row by itself, and may leave it under the header.
     const onFocusIn = (event: FocusEvent) => {
+      const returned = kept === event.target;
+      kept = null;
+      if (returned) return;
       const target = event.target instanceof Element ? event.target : null;
       const row = target?.closest<HTMLElement>(PLACED);
       // A press that moved its own row away would not be a click on it.
@@ -462,6 +470,7 @@ export function useTrajectoryScroll({
     scroller.addEventListener('pointerdown', onPointerDown);
     scroller.addEventListener('keydown', onKeyDown);
     section.addEventListener('click', onClick);
+    section.addEventListener('focusout', onFocusOut);
     section.addEventListener('focusin', onFocusIn);
     return () => {
       scroller.removeEventListener('scroll', onScroll);
@@ -471,6 +480,7 @@ export function useTrajectoryScroll({
       scroller.removeEventListener('pointerdown', onPointerDown);
       scroller.removeEventListener('keydown', onKeyDown);
       section.removeEventListener('click', onClick);
+      section.removeEventListener('focusout', onFocusOut);
       section.removeEventListener('focusin', onFocusIn);
     };
   }, [section, look, noteMoved]);

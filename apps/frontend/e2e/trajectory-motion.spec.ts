@@ -262,6 +262,33 @@ test('Tab brings a step out from under the header, folded or open', async ({ pag
   }
 });
 
+test('coming back to the window leaves the list where the reader scrolled it', async ({
+  page,
+  request,
+}) => {
+  await configure(request, { threadEvents: { source: commands() } });
+  await openTrajectory(page);
+  await row(page, 'c20').focus();
+  await page.keyboard.press('Shift+Tab');
+  const step = row(page, 'c19');
+  await expect(step).toBeFocused();
+  await step.evaluate((node) => node.scrollIntoView({ block: 'end' }));
+  await page.mouse.move(600, 500);
+  await page.mouse.wheel(0, 900);
+  await expect.poll(() => y(step)).toBeLessThan(0);
+  const line = await y(step);
+  // A window that is left and returned to sends both, and the element keeps the focus.
+  const after = await step.evaluate((node) => {
+    node.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    node.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    return new Promise<number>((resolve) =>
+      requestAnimationFrame(() => resolve(node.getBoundingClientRect().y)),
+    );
+  });
+  await expect(step).toBeFocused();
+  expect(after).toBeCloseTo(line, 0);
+});
+
 test('a to-do section opens and folds in place, and the sections below move whole', async ({
   page,
   request,
