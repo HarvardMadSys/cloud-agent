@@ -22,6 +22,7 @@ import {
   ADMIN_SETTINGS_REFRESH_MS,
   ADMIN_UNANSWERED_CHANGE_MS,
   adminSettingsQuery,
+  readAdminSettings,
   settingsChanged,
 } from './adminReads';
 import AdminLayout from './layout';
@@ -267,6 +268,18 @@ describe('the settings editor beside them', () => {
     fireEvent.click(screen.getByRole('button', { name: /Review/ }));
     const apply = within(screen.getByRole('dialog')).getByRole('button', { name: 'Apply changes' });
     expect(apply).toBeEnabled();
+  });
+
+  it('reads its own settings also after the clock was set back', async () => {
+    const { queryKey } = adminSettingsQuery('admin-a');
+    const later = Date.now() + ADMIN_SETTINGS_REFRESH_MS;
+    appQueryClient.setQueryData(queryKey, settings('Email'), { updatedAt: later });
+    const answer = settings(null, { revision: 9 });
+    readSettings.mockResolvedValue(answer);
+    await expect(
+      readAdminSettings(appQueryClient, 'admin-a', new AbortController().signal),
+    ).resolves.toEqual(answer);
+    expect(readSettings).toHaveBeenCalledTimes(1);
   });
 
   it('reads again when a change made elsewhere drops its own read', async () => {

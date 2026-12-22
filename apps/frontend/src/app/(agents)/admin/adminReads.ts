@@ -158,6 +158,8 @@ export async function readAdminSettings(
   const answers = () => client.getQueryState(query.queryKey)?.dataUpdateCount ?? 0;
   const before = answers();
   for (;;) {
+    // Whatever the clock says: once it was set back, an answer from before would count as recent.
+    void client.invalidateQueries({ queryKey: query.queryKey, refetchType: 'none' });
     try {
       const settings = await client.query(query);
       if (signal.aborted || answers() !== before) return settings;
