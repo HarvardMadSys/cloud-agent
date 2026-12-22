@@ -6,6 +6,8 @@ import { popoverContainer, useAnchoredPopover } from '@/components/ui/anchoredPo
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import { MENU_LABEL, MENU_POSITIONED, MENU_SURFACE } from '@/components/ui/menuStyles';
 import { PickerList, type PickerListProps } from './PickerList';
+import { TOOLBAR_CONTROL } from './composerMenuStyles';
+import { ToolbarChevron } from './ToolbarChevron';
 
 /** The menu is wider for a list long enough to search, or with a line of figures a row. */
 function pickerPlacement(wide: boolean) {
@@ -18,9 +20,11 @@ function pickerPlacement(wide: boolean) {
   };
 }
 
-function pickerClasses(open: boolean, hasValue: boolean) {
+function pickerClasses(open: boolean, hasValue: boolean, toolbar: boolean) {
+  const size = toolbar ? TOOLBAR_CONTROL : 'min-h-8 gap-1.5 rounded-lg px-2 py-1 text-xs';
   return {
-    button: `ui-focus-ring inline-flex max-w-full min-h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1 text-xs text-foreground transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-60 [@media(pointer:coarse)]:min-h-11 ${open ? 'border-border bg-surface-hover' : 'border-transparent'}`,
+    toolbar,
+    button: `ui-focus-ring inline-flex max-w-full shrink-0 items-center border text-foreground transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-60 [@media(pointer:coarse)]:min-h-11 ${size} ${open ? (toolbar ? 'border-transparent bg-surface-hover' : 'border-border bg-surface-hover') : 'border-transparent'}`,
     value: `min-w-0 max-w-[11rem] truncate text-left font-medium ${hasValue ? '' : 'italic text-muted'}`,
     chevron: `h-3 w-3 shrink-0 text-muted transition-transform ${open ? 'rotate-180' : ''}`,
   };
@@ -116,16 +120,20 @@ function PickerTrigger({
       <span id={`${id}-value`} className={classes.value}>
         {shown}
       </span>
-      <svg
-        aria-hidden
-        viewBox="0 0 20 20"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.6}
-        className={classes.chevron}
-      >
-        <path strokeLinecap="round" strokeLinejoin="round" d="m6 8 4 4 4-4" />
-      </svg>
+      {classes.toolbar ? (
+        <ToolbarChevron open={visible} />
+      ) : (
+        <svg
+          aria-hidden
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.6}
+          className={classes.chevron}
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" d="m6 8 4 4 4-4" />
+        </svg>
+      )}
     </button>
   );
 }
@@ -140,6 +148,7 @@ export function Picker({
   options: suppliedOptions,
   onChange,
   compact = false,
+  toolbar = false,
   placeholder,
   triggerRef,
   disabled = false,
@@ -151,6 +160,8 @@ export function Picker({
   options: string[];
   onChange: (next: string) => void;
   compact?: boolean;
+  /** In the new task's toolbar: its taller, borderless size. */
+  toolbar?: boolean;
   /**
    * What an empty control reads. Empty is a real state for a setting the owner
    * must choose — the model, which has no safe default — and drawing nothing
@@ -189,7 +200,7 @@ export function Picker({
   const shown = (value && (optionLabels[value] ?? value)) || placeholder || '';
   const [open, setOpen] = useState(false);
   const visible = open && !disabled && options.length > 0;
-  const classes = pickerClasses(visible, Boolean(value));
+  const classes = pickerClasses(visible, Boolean(value), toolbar);
   const style = useAnchoredPopover(
     visible,
     trigger,

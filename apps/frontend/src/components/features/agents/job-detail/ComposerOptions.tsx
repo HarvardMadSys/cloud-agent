@@ -13,6 +13,7 @@ import { useT } from '@/components/providers';
 import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { MENU_POSITIONED } from '@/components/ui/menuStyles';
 import { Tooltip, type TooltipSide } from '@/components/ui/Tooltip';
+import { iconButtonSize, iconButtonTone } from '../composer/composerMenuStyles';
 
 /**
  * Secondary prompt controls (rewrite, clarification) behind one toolbar
@@ -49,9 +50,12 @@ type ComposerOptions = ReturnType<typeof useComposerOptions>;
 export function ComposerOptionsButton({
   options,
   tooltipSide,
+  toolbar,
 }: {
   options: ComposerOptions;
   tooltipSide?: TooltipSide;
+  /** In the new task's toolbar, at its controls' height. */
+  toolbar?: boolean;
 }) {
   const t = useT();
   return (
@@ -75,11 +79,7 @@ export function ComposerOptionsButton({
           event.preventDefault();
           options.close();
         }}
-        className={`ui-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors disabled:cursor-default [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
-          options.open
-            ? 'bg-surface-hover text-foreground'
-            : 'text-muted hover:bg-surface-hover hover:text-foreground'
-        }`}
+        className={`ui-focus-ring inline-flex shrink-0 items-center justify-center transition-colors disabled:cursor-default ${iconButtonSize(toolbar)} ${iconButtonTone(options.open, toolbar)}`}
       >
         <svg
           aria-hidden="true"
@@ -87,7 +87,7 @@ export function ComposerOptionsButton({
           fill="none"
           stroke="currentColor"
           strokeWidth={1.5}
-          className="h-[17px] w-[17px]"
+          className={toolbar ? 'h-4 w-4' : 'h-[17px] w-[17px]'}
         >
           <path strokeLinecap="round" d="M3.5 6h7m4 0h2M3.5 14h2m4 0h7M12.5 4v4M7.5 12v4" />
         </svg>

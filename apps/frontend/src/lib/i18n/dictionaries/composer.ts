@@ -69,9 +69,9 @@ export const composerEn = {
   'jobPage.view.chat': 'chat',
   'jobPage.view.trajectory': 'trajectory',
   'jobPage.view.context': 'context',
-  'jobPage.showActivity': 'Show to-dos and subagents',
-  'jobPage.hideActivity': 'Hide to-dos and subagents',
-  'jobPage.activity': 'To-dos and subagents',
+  // `{name}` is the list the toggle opens: `activityWindow.name.*`.
+  'jobPage.showActivity': 'Show {name}',
+  'jobPage.hideActivity': 'Hide {name}',
   'jobPage.changes': 'Changes',
   'jobPage.stop': 'Stop',
   'jobPage.stopping': 'Stopping…',

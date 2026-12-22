@@ -272,7 +272,7 @@ export function SubagentPane({
   );
 }
 
-function BoxesIcon() {
+export function BoxesIcon() {
   return (
     <svg
       aria-hidden="true"

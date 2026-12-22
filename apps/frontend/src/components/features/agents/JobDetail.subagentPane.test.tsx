@@ -211,9 +211,9 @@ function renderPage() {
   return {
     transcript: () => screen.getByRole('region', { name: 'Task progress' }),
     pane: () => screen.queryByRole('region', { name: 'Subagents' }),
-    activity: () => screen.queryByRole('region', { name: 'To-dos and subagents' }),
-    showActivity: () =>
-      fireEvent.click(screen.getByRole('button', { name: 'Show to-dos and subagents' })),
+    activity: () => screen.queryByRole('region', { name: 'To-dos pane' }),
+    showActivity: (list: 'to-dos' | 'subagents' = 'to-dos') =>
+      fireEvent.click(screen.getByRole('button', { name: `Show ${list}` })),
   };
 }
 
@@ -267,7 +267,7 @@ describe('the subagent pane', () => {
     expect(page.transcript()).toHaveTextContent('Both reviews are done.');
     expect(page.transcript()).not.toHaveTextContent('src/auth.py');
     expect(page.transcript()).not.toHaveTextContent('src/form.tsx');
-    // The To-dos and subagents pane waits to be asked for.
+    // The to-dos pane waits to be asked for.
     expect(page.activity()).not.toBeInTheDocument();
 
     fireEvent.click(within(page.pane()!).getByRole('button', { name: 'Close subagents' }));
@@ -321,16 +321,21 @@ describe('the subagent pane', () => {
     expect(screen.getByRole('button', { name: 'Hide subagents (2)' })).toBeInTheDocument();
   });
 
-  it('leaves the subagents to the to-dos sheet where the page is too narrow for it', () => {
+  it('leaves the subagents to their own sheet where the page is too narrow for it', () => {
     wide = false;
     const page = renderPage();
 
     expect(page.pane()).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /subagents \(\d+\)$/ })).not.toBeInTheDocument();
     expect(page.transcript()).toHaveTextContent('src/auth.py');
+    page.showActivity('subagents');
+    const sheet = screen.getByRole('dialog', { name: 'Subagents pane' });
+    expect(within(sheet).getByRole('region', { name: 'Subagents details' })).toBeVisible();
+    // The to-dos keep their own sheet: opening one list closes the other.
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close subagents' }));
     page.showActivity();
-    const sheet = screen.getByRole('dialog', { name: 'To-dos and subagents' });
-    expect(within(sheet).getByRole('region', { name: 'Subagents overview' })).toBeVisible();
+    expect(screen.getByRole('dialog', { name: 'To-dos pane' })).toBeVisible();
+    expect(screen.queryByRole('dialog', { name: 'Subagents pane' })).not.toBeInTheDocument();
   });
 });
 
@@ -352,8 +357,10 @@ describe('the to-dos and subagents pane', () => {
     page.showActivity();
     expect(page.pane()).not.toBeInTheDocument();
     const activity = page.activity()!;
-    expect(within(activity).getByRole('region', { name: 'To-dos overview' })).toBeVisible();
-    expect(within(activity).getByRole('region', { name: 'Subagents overview' })).toBeVisible();
+    expect(within(activity).getByRole('region', { name: 'To-dos details' })).toBeVisible();
+    // Beside Chat the subagents have their own pane, so this one never lists them.
+    expect(screen.queryByRole('button', { name: 'Show subagents' })).not.toBeInTheDocument();
+    expect(activity).not.toHaveTextContent('Review the backend');
     // Its subagents' calls are back in the transcript while their pane is away.
     expect(page.transcript()).toHaveTextContent('src/auth.py');
     expect(screen.getByRole('button', { name: 'Show subagents (2)' })).toHaveAttribute(
@@ -382,13 +389,9 @@ describe('the to-dos and subagents pane', () => {
     expect(page.activity()).not.toBeInTheDocument();
 
     page.showActivity();
-    fireEvent.click(
-      within(page.activity()!).getByRole('button', { name: 'Close to-dos and subagents' }),
-    );
+    fireEvent.click(within(page.activity()!).getByRole('button', { name: 'Close to-dos' }));
     expect(page.activity()).not.toBeInTheDocument();
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Show to-dos and subagents' })).toHaveFocus(),
-    );
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Show to-dos' })).toHaveFocus());
     expect(saved()).not.toHaveProperty('agents.activity.open');
   });
 
@@ -402,12 +405,17 @@ describe('the to-dos and subagents pane', () => {
     fireEvent.click(screen.getByRole('button', { name: 'chat' }));
     expect(page.activity()).not.toBeInTheDocument();
 
-    // Opened over the Trajectory, it stays open when it switches to Chat itself.
-    fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
-    page.showActivity();
-    expect(page.activity()).toBeVisible();
+    // The lists belong to Chat: no other view offers a way in to them.
+    for (const view of ['trajectory', 'context']) {
+      fireEvent.click(screen.getByRole('button', { name: view }));
+      expect(
+        screen.queryByRole('button', { name: /^(Show|Hide) (to-dos|subagents)$/ }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^To-dos \d/ })).not.toBeInTheDocument();
+    }
     fireEvent.click(screen.getByRole('button', { name: 'chat' }));
-    expect(page.activity()).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Show to-dos' })).toBeVisible();
+    expect(screen.getByRole('button', { name: /^To-dos \d/ })).toBeVisible();
   });
 
   it('resizes from its seam between 300 and 640px, and keeps the width', () => {
@@ -416,7 +424,7 @@ describe('the to-dos and subagents pane', () => {
     let page = renderPage();
     page.showActivity();
     const pane = () => page.activity()!.style.getPropertyValue('--job-activity-width');
-    const seam = () => screen.getByRole('separator', { name: 'Resize to-dos and subagents' });
+    const seam = () => screen.getByRole('separator', { name: 'Resize to-dos' });
     expect(seam()).toHaveAttribute('aria-valuenow', '360');
     expect(seam()).toHaveAttribute('aria-valuemin', '300');
     expect(seam()).toHaveAttribute('aria-valuemax', '640');
@@ -448,13 +456,13 @@ describe('the to-dos and subagents pane', () => {
   it('opens as a sheet on a narrow page', async () => {
     wide = false;
     const page = renderPage();
-    expect(screen.queryByRole('dialog', { name: 'To-dos and subagents' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'To-dos pane' })).not.toBeInTheDocument();
 
     page.showActivity();
-    const sheet = screen.getByRole('dialog', { name: 'To-dos and subagents' });
+    const sheet = screen.getByRole('dialog', { name: 'To-dos pane' });
     expect(sheet).toHaveAttribute('aria-modal', 'true');
     await waitFor(() => expect(sheet).toHaveFocus());
     fireEvent.keyDown(sheet, { key: 'Escape' });
-    expect(screen.queryByRole('dialog', { name: 'To-dos and subagents' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'To-dos pane' })).not.toBeInTheDocument();
   });
 });

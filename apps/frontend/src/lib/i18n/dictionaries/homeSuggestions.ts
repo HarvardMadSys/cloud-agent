@@ -6,12 +6,11 @@
 // to finish.
 
 export const homeSuggestionsEn = {
+  // Under the chips, until one is pointed at or focused.
+  'home.suggestions.source': 'Suggested from your recent requests',
   'home.suggestions.title': 'Suggestions for your next request',
-  'home.suggestions.description':
-    'Practical ways to improve your requests, based on your recent activity across projects.',
   'home.suggestions.loading': 'Loading your suggestions…',
   'home.suggestions.error': 'Could not load your suggestions. You can still start a task.',
-  'home.suggestions.empty': 'Suggestions will appear when your activity provides enough context.',
   'home.suggestions.retry': 'Retry suggestions',
   // A suggestion's chip describes itself with its reason and its advice.
   'home.suggestion.tip': '{reason} {action}',

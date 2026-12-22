@@ -114,7 +114,7 @@ describe('new models in Settings → Models', () => {
     await waitFor(() =>
       expect(
         screen.getByRole('button', { name: 'Agent, model and reasoning' }),
-      ).toHaveAccessibleDescription('Codex New models available'),
+      ).toHaveAccessibleDescription('Codex 1 new model available'),
     );
   });
 

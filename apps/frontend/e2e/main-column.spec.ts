@@ -272,7 +272,7 @@ test.describe('the to-dos and subagents pane', () => {
     await expect(pane).toHaveCount(0);
     const wide = await box(column);
 
-    await page.getByRole('button', { name: 'Show to-dos and subagents' }).click();
+    await page.getByRole('button', { name: 'Show to-dos' }).click();
     await expect(pane).toBeVisible();
     await expect(pane).toHaveAttribute('role', 'region');
     const narrow = await box(column);
@@ -281,12 +281,12 @@ test.describe('the to-dos and subagents pane', () => {
     expect(narrow.x + narrow.width).toBeLessThanOrEqual(beside.x);
     expect(await overflowPastColumn(page)).toBeLessThanOrEqual(0.5);
 
-    await page.getByRole('button', { name: 'Close to-dos and subagents' }).click();
+    await page.getByRole('button', { name: 'Close to-dos' }).click();
     await expect(pane).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Show to-dos and subagents' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Show to-dos' })).toBeFocused();
 
     // Each load starts with it closed, whatever the reader left it as.
-    await page.getByRole('button', { name: 'Show to-dos and subagents' }).click();
+    await page.getByRole('button', { name: 'Show to-dos' }).click();
     await expect(pane).toBeVisible();
     await page.reload();
     await expect(column).toContainText('All 48 tests pass.');
@@ -298,10 +298,10 @@ test.describe('the to-dos and subagents pane', () => {
     await configure(request, { threadEvents: { source: plannedRun() } });
     await page.goto('/source');
     await expect(page.getByText('All 48 tests pass.')).toBeVisible();
-    const sheet = page.getByRole('dialog', { name: 'To-dos and subagents' });
+    const sheet = page.getByRole('dialog', { name: 'To-dos pane' });
     await expect(sheet).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Show to-dos and subagents' }).click();
+    await page.getByRole('button', { name: 'Show to-dos' }).click();
     await expect(sheet).toBeVisible();
     const found = await box(sheet);
     expect(found.x).toBeGreaterThanOrEqual(0);
@@ -309,7 +309,7 @@ test.describe('the to-dos and subagents pane', () => {
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Show to-dos and subagents' }).click();
+    await page.getByRole('button', { name: 'Show to-dos' }).click();
     await expect(sheet).toBeVisible();
     await page.reload();
     await expect(page.getByText('All 48 tests pass.')).toBeVisible();
