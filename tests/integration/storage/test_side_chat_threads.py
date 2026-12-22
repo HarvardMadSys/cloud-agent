@@ -30,13 +30,14 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
-async def _prepared(store: Storage, job: dict, *, side_chat: bool) -> dict:
+async def _prepared(store: Storage, job: dict, *, side_chat: bool, rewind: bool = False) -> dict:
     """Prepare a Fork of ``job``'s settled turn: its child exists, unfinished."""
     operation = await store.session_fork.prepare_session_fork(
         source_job_id=job["id"],
         user_id=job["user_id"],
         idempotency_key=f"fork-of-{job['id']}",
         side_chat=side_chat,
+        rewind=rewind,
     )
     assert operation is not None and operation.get("error") is None, operation
     return operation
@@ -86,7 +87,8 @@ async def _listed(store: Storage, user_id: str, *, archived: bool = False) -> di
 async def _thread(job_pool, thread_id: str):
     async with job_pool.acquire() as conn:
         return await conn.fetchrow(
-            "SELECT side_chat_of, archived_at, deleted_at FROM agent_threads WHERE id = $1",
+            "SELECT side_chat_of, archived_at, deleted_at, title, title_source "
+            "FROM agent_threads WHERE id = $1",
             thread_id,
         )
 
@@ -115,6 +117,21 @@ async def test_only_a_side_chat_is_left_out_of_the_owners_lists(
     )
     # The side chat itself is still the owner's to open by its own turn.
     assert await job_store.conversation_queries.owns_job(job_id=child["id"], user_id=job["user_id"])
+
+
+async def test_an_edit_and_rewind_copy_is_titled_apart_from_a_fork(
+    job_pool, job_store: Storage
+) -> None:
+    """A Fork and an Edit & rewind of one task must not share its title (#1690)."""
+    job = await _settled_chat(job_store)
+
+    child = await _finished(
+        job_store, await _prepared(job_store, job, side_chat=False, rewind=True)
+    )
+
+    row = await _thread(job_pool, child["thread_id"])
+    assert row["title"] == f"{job['title']} (rewind to run {job['turn_no']})"
+    assert row["title_source"] == "inherited"
 
 
 async def test_a_side_chat_of_a_side_chat_belongs_to_the_main_conversation(

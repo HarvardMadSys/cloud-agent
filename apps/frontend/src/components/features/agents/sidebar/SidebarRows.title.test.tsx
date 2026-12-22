@@ -142,3 +142,26 @@ it('lets a screen reader hear the mark when the copied title lost its "(fork)"',
   const copy = screen.getByRole('link', { name: `${long} (Fork)` });
   expect(within(copy).getByRole('img', { name: 'Fork' })).not.toHaveAttribute('aria-hidden');
 });
+
+it.each(['fork of run 2', 'rewind to run 1'])(
+  'names a copy titled "(%s)" by its title alone',
+  (suffix) => {
+    const title = `${TITLE} (${suffix})`;
+    render(
+      <TaskRow
+        {...ACTIONS}
+        row={{
+          key: 'job-5',
+          job: { ...JOB, id: 'job-5', threadId: 'job-5', title },
+          jobIds: ['job-5'],
+          lastActivityAt: null,
+          archived: false,
+          forked: true,
+        }}
+      />,
+    );
+
+    const copy = screen.getByRole('link', { name: title });
+    expect(copy.querySelector('svg[aria-label="Fork"]')).toHaveAttribute('aria-hidden', 'true');
+  },
+);

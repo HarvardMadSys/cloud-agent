@@ -711,8 +711,8 @@ async def fork_agent_job(
 ) -> AgentJobResponse:
     """Fork one settled native session into the same shared Docker workspace.
 
-    The owner's lists leave out a ``side_chat`` child. A replay of an ``Idempotency-Key``
-    returns the child that key made.
+    The owner's lists leave out a ``side_chat`` child, and a ``rewind`` child is titled as an
+    Edit & rewind. A replay of an ``Idempotency-Key`` returns the child that key made.
     """
     job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
@@ -724,6 +724,7 @@ async def fork_agent_job(
             user_id=user["user_id"],
             idempotency_key=idempotency_key,
             side_chat=body is not None and body.side_chat,
+            rewind=body is not None and body.rewind,
         )
     except ForkHostFailed as exc:
         raise _sandbox_manager_http_error(exc.failure) from exc.failure

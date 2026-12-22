@@ -206,8 +206,10 @@ row carries the latest `job`, the canonical `title`, `archived`,
 `last_activity_at` and `forked_from_thread_id`, the conversation it was copied
 from while the owner still has that one, archived or not. The `job`'s
 `title_source` is `inherited` while the title is the one a Fork copied, with
-`(fork)` added. A row with either is a copy, so a renamed one stays marked
-until its source is deleted.
+`(fork of run N)` added, or `(rewind to run N)` for an **Edit & rewind**, which
+sends `{"rewind": true}` as the body of `POST /v1/agent/jobs/{job_id}/fork`; N
+is the run the copy ends with. A row with either is a copy, so a renamed one
+stays marked until its source is deleted.
 
 A side chat is not listed. It is the Fork a workspace's **Side chat** or
 **Review** tab makes, with `{"side_chat": true}` as the body of

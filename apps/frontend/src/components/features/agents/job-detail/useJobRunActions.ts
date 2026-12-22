@@ -122,7 +122,9 @@ export function useJobRunActions({
     onError(null);
     const progress = showForkProgress(t);
     try {
-      const fork = await forkAgentJob(anchorJobId);
+      const fork = await (draft === undefined
+        ? forkAgentJob(anchorJobId)
+        : forkAgentJob(anchorJobId, { rewind: true }));
       // Edit & rewind's message waits in the new task's message box, as its saved draft.
       if (draft !== undefined && userId) {
         updateStoredComposerDraft(userId, fork.thread_id, () => draft);

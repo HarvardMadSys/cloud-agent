@@ -4975,6 +4975,11 @@
       "AgentForkRequest": {
         "description": "What a Fork is for; the body may be left out for an ordinary Fork.",
         "properties": {
+          "rewind": {
+            "default": false,
+            "title": "Rewind",
+            "type": "boolean"
+          },
           "side_chat": {
             "default": false,
             "title": "Side Chat",
@@ -42283,7 +42288,7 @@
     },
     "/v1/agent/jobs/{job_id}/fork": {
       "post": {
-        "description": "Fork one settled native session into the same shared Docker workspace.\n\nThe owner's lists leave out a ``side_chat`` child. A replay of an ``Idempotency-Key``\nreturns the child that key made.",
+        "description": "Fork one settled native session into the same shared Docker workspace.\n\nThe owner's lists leave out a ``side_chat`` child, and a ``rewind`` child is titled as an\nEdit & rewind. A replay of an ``Idempotency-Key`` returns the child that key made.",
         "operationId": "fork_agent_job_v1_agent_jobs__job_id__fork_post",
         "parameters": [
           {

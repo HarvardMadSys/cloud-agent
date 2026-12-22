@@ -69,6 +69,16 @@ async def test_an_ordinary_fork_is_no_side_chat(
     seen = await _forked_with(client, store, monkeypatch, **request)
 
     assert seen["side_chat"] is False
+    assert seen["rewind"] is False
+
+
+async def test_an_edit_and_rewind_says_so_to_the_store(
+    client: AsyncClient, store: FakeStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = await _forked_with(client, store, monkeypatch, json={"rewind": True})
+
+    assert seen["rewind"] is True
+    assert seen["side_chat"] is False
 
 
 async def test_a_fork_request_with_an_unknown_purpose_is_refused(client: AsyncClient) -> None:

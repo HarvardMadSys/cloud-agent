@@ -23,13 +23,15 @@ class SessionForkRepository(Protocol):
         user_id: str,
         idempotency_key: str,
         side_chat: bool = False,
+        rewind: bool = False,
     ) -> dict[str, Any] | None:
         """Fence a settled native boundary and reserve an invisible child.
 
         ``side_chat`` marks the child as a side chat of the source's
         conversation (``agent_threads.side_chat_of``), which the owner's lists
         leave out. A side chat of a side chat belongs to the same conversation.
-        A replay keeps the child its key made, marked as it was.
+        ``rewind`` titles the child as an Edit & rewind rather than a Fork.
+        A replay keeps the child its key made, marked and titled as it was.
         """
         ...
 

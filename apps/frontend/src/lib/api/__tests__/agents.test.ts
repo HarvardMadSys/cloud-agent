@@ -261,6 +261,23 @@ describe('agents api', () => {
     });
   });
 
+  it('marks an Edit & rewind as one, under a key of its own', async () => {
+    fetchWithAuth
+      .mockRejectedValueOnce(new Error('Response lost'))
+      .mockImplementation(async () => jsonResponse({ id: 'child' }));
+    await expect(forkAgentJob('rewind-anchor')).rejects.toThrow('Response lost');
+    await forkAgentJob('rewind-anchor', { rewind: true });
+    const [fork, rewind] = fetchWithAuth.mock.calls.map(
+      (call: Parameters<typeof client.fetchWithAuth>) => call[1],
+    );
+    expect(JSON.parse(rewind?.body as string)).toEqual({ rewind: true });
+    expect(rewind?.headers).toMatchObject({ 'Content-Type': 'application/json' });
+    const keys = [fork, rewind].map(
+      (init) => (init?.headers as Record<string, string>)['Idempotency-Key'],
+    );
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
   it.each([
     ['github', connectGitHub],
     ['gitlab', connectGitLab],

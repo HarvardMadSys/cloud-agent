@@ -185,16 +185,25 @@ export async function forkAgentJob(
     requestId?: string;
     /** Left out of the task lists, and archived or deleted with its conversation. */
     sideChat?: boolean;
+    /** An Edit & rewind: the copy is titled as one, apart from a Fork of the same turn. */
+    rewind?: boolean;
   } = {},
 ): Promise<AgentJobApi> {
+  const body = {
+    ...(options.sideChat ? { side_chat: true } : {}),
+    ...(options.rewind ? { rewind: true } : {}),
+  };
+  const hasBody = Object.keys(body).length > 0;
   const send = (requestId: string) =>
     fetchWithAuth(`/v1/agent/jobs/${encodeURIComponent(jobId)}/fork`, {
-      ...(options.sideChat ? jsonRequest('POST', { side_chat: true }) : { method: 'POST' }),
+      ...(hasBody ? jsonRequest('POST', body) : { method: 'POST' }),
       headers: {
         'Idempotency-Key': requestId,
-        ...(options.sideChat ? { 'Content-Type': 'application/json' } : {}),
+        ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
       },
     });
   if (options.requestId) return jsonOrThrow(await send(options.requestId));
-  return submitOnce(`agent-native-fork-request-${jobId}`, send, { retires: 'native_fork_failed' });
+  // A rewind keeps its own key, so a Fork's lost response is not replayed as the rewind.
+  const key = `agent-native-fork-request-${jobId}${options.rewind ? '-rewind' : ''}`;
+  return submitOnce(key, send, { retires: 'native_fork_failed' });
 }

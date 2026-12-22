@@ -836,7 +836,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     )
     assert inherited.values("runtime") == {"FORK_TOKEN": "fixed-secret-one"}
     assert child["title_source"] == "inherited"
-    assert child["title"] == f"{job['title']} (fork)"
+    assert child["title"] == f"{job['title']} (fork of run {job['turn_no']})"
     assert child["execution_profile"] == job["execution_profile"]
     assert child["plugins"] == saved_plugins
     assert child["skills"] == [

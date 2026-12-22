@@ -81,11 +81,13 @@ const FADE_UNDER_ACTIONS =
   'md:[@media(pointer:fine)]:group-hover:[mask-image:linear-gradient(to_left,transparent_5rem,#000_6rem)] md:[@media(pointer:fine)]:group-focus-within:[mask-image:linear-gradient(to_left,transparent_5rem,#000_6rem)]';
 
 /**
- * A title near the 160-character limit loses its "(fork)" suffix when it is copied; then only the
- * mark says so.
+ * A copy's title ends "(fork of run N)" or "(rewind to run N)"; an older copy's ends "(fork)", or
+ * lost it to the 160-character limit, and then only the mark says so.
  */
+const COPY_SUFFIX = /\((?:fork|rewind)(?: (?:of|to) run \d+)?\)$/;
+
 function titleSaysFork(title: string): boolean {
-  return title.endsWith('(fork)');
+  return COPY_SUFFIX.test(title);
 }
 
 /**
