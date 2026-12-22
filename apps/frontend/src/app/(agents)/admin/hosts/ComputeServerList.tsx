@@ -111,7 +111,7 @@ function ServerRow({
           >
             {name}
           </button>
-          <span className="text-xs text-muted">{source}</span>
+          <span className="text-xs text-secondary">{source}</span>
           {selected && <span className="text-xs font-medium text-accent">Current target</span>}
         </div>
         {warning && (
@@ -326,7 +326,7 @@ export default function ComputeServerList({
           Loading servers…
         </p>
       ) : shownAllocations.length + shownExisting.length === 0 ? (
-        <p className="border-y border-border/60 py-10 text-center text-sm text-muted">
+        <p className="border-y border-border/60 py-10 text-center text-sm text-secondary">
           {search || providerFilter
             ? 'No matching servers.'
             : releasedCount > 0 && !showReleased

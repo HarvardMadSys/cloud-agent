@@ -220,7 +220,7 @@ function AdminTeams() {
             Loading…
           </p>
         ) : teams.length === 0 ? (
-          !error && <p className="text-sm text-muted">{nothingFound(state, query)}</p>
+          !error && <p className="text-sm text-secondary">{nothingFound(state, query)}</p>
         ) : (
           <div className={TABLE_SCROLL}>
             <table className={`${DATA_TABLE} min-w-[720px]`}>

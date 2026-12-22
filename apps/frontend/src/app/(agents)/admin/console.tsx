@@ -21,7 +21,7 @@ export const FILTER_ROW = 'flex flex-wrap items-center gap-x-3 gap-y-2';
 export const SECTION_HEADING = 'text-sm font-semibold leading-6 text-foreground';
 
 /** A line of small print under a table or a figure. */
-export const FINE_PRINT = 'text-xs leading-5 text-muted';
+export const FINE_PRINT = 'text-xs leading-5 text-secondary';
 
 /** The box a wide table scrolls sideways in, so the page never does. */
 export const TABLE_SCROLL = 'overflow-x-auto';
@@ -29,7 +29,7 @@ export const TABLE_SCROLL = 'overflow-x-auto';
 /** A table drawn on the page: no frame, a hairline under each row. */
 export const DATA_TABLE = 'w-full border-separate border-spacing-0 text-left text-sm leading-5';
 export const DATA_TH =
-  'h-9 whitespace-nowrap border-b border-border px-3 text-xs font-medium text-muted';
+  'h-9 whitespace-nowrap border-b border-border px-3 text-xs font-medium text-secondary';
 export const DATA_TD = 'border-b border-border/60 px-3 py-2.5 align-middle';
 /** A body row: its last one has no hairline, and it tints under the pointer. */
 export const DATA_ROW = 'transition-colors hover:bg-surface-muted/50 [&:last-child>*]:border-b-0';
@@ -51,7 +51,7 @@ export type StatusTone = keyof typeof DOT_INK;
  */
 export function Status({ tone, children }: { tone: StatusTone; children: ReactNode }) {
   return (
-    <span className={`inline-flex items-center gap-2 ${tone === 'off' ? 'text-muted' : ''}`}>
+    <span className={`inline-flex items-center gap-2 ${tone === 'off' ? 'text-secondary' : ''}`}>
       <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_INK[tone]}`} />
       {children}
     </span>
@@ -101,13 +101,13 @@ export function Stat({
 }) {
   return (
     <div className="border-l border-border px-5 first:border-l-0 first:pl-0 max-sm:odd:border-l-0 max-sm:odd:pl-0">
-      <dt className="text-xs leading-5 text-muted">{label}</dt>
+      <dt className="text-xs leading-5 text-secondary">{label}</dt>
       <dd className="mt-1">
         <span className="text-2xl font-semibold leading-8 tracking-[-0.02em] tabular-nums text-foreground">
           {value}
         </span>
-        {unit ? <span className="ml-1.5 text-xs text-muted">{unit}</span> : null}
-        {note ? <span className="mt-1 block text-xs leading-5 text-muted">{note}</span> : null}
+        {unit ? <span className="ml-1.5 text-xs text-secondary">{unit}</span> : null}
+        {note ? <span className="mt-1 block text-xs leading-5 text-secondary">{note}</span> : null}
       </dd>
     </div>
   );
@@ -120,8 +120,8 @@ export const VIEW_TABS = 'flex flex-wrap gap-x-5 border-b border-border';
  * or `aria-selected="true"` on a tab, and takes the underline from either.
  */
 export const VIEW_TAB =
-  '-mb-px inline-flex min-h-11 items-center border-b-2 border-transparent text-sm text-muted transition-colors hover:text-foreground aria-[current=page]:border-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-selected:border-foreground aria-selected:font-medium aria-selected:text-foreground';
+  '-mb-px inline-flex min-h-11 items-center border-b-2 border-transparent text-sm text-secondary transition-colors hover:text-foreground aria-[current=page]:border-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-selected:border-foreground aria-selected:font-medium aria-selected:text-foreground';
 
 /** A quiet filter chip, for a quick view with its count. Pressed when chosen. */
 export const QUICK_VIEW =
-  'inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-muted transition-colors hover:bg-surface-hover hover:text-foreground aria-pressed:bg-surface-muted aria-pressed:font-medium aria-pressed:text-foreground';
+  'inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-secondary transition-colors hover:bg-surface-hover hover:text-foreground aria-pressed:bg-surface-muted aria-pressed:font-medium aria-pressed:text-foreground';

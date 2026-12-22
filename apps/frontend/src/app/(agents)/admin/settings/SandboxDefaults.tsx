@@ -373,7 +373,7 @@ function DefaultRow({
           className={SETTING_HELP}
         />
         <WasValue was={changed ? shownValue(definition, saved) : null} />
-        <p className="text-xs leading-5 text-muted">{rollout}</p>
+        <p className="text-xs leading-5 text-secondary">{rollout}</p>
       </div>
       <div className="min-w-0">
         {editing ? (

@@ -165,7 +165,7 @@ export function UserFilter({
     const title = label === userId ? userId : `${label} · ${userId}`;
     return (
       <span className="inline-flex min-h-11 min-w-0 max-w-72 items-center gap-1.5 rounded-lg bg-surface-muted pl-3 pr-1 text-xs text-foreground">
-        <span className="text-muted">User</span>
+        <span className="text-secondary">User</span>
         <span className={`min-w-0 truncate ${label === userId ? 'font-mono' : ''}`} title={title}>
           {label}
         </span>

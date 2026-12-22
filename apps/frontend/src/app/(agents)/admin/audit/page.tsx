@@ -229,7 +229,7 @@ function ScopeNotice({
       <span>
         Showing only <span className="font-semibold">{about}</span>
       </span>
-      <Link href={AUDIT} className="text-muted underline hover:text-foreground">
+      <Link href={AUDIT} className="text-secondary underline hover:text-foreground">
         Show everything
       </Link>
     </p>
@@ -281,7 +281,7 @@ function Entries({
   }
   if (entries.length === 0) {
     return error ? null : (
-      <p className="text-sm text-muted">
+      <p className="text-sm text-secondary">
         {filtered ? 'Nothing recorded matches these filters.' : 'Nothing recorded here yet.'}
       </p>
     );
@@ -349,11 +349,11 @@ function AuditResult({ entry }: { entry: AdminAuditLogEntry }) {
     );
   }
   if (result === null) {
-    return <span className="text-muted">{outcome === 'replayed' ? 'No change' : 'Done'}</span>;
+    return <span className="text-secondary">{outcome === 'replayed' ? 'No change' : 'Done'}</span>;
   }
   if (entry.result === 'failed') return <Status tone="bad">{result}</Status>;
   if (entry.result === null) return <Status tone="active">{result}</Status>;
-  return <span className="text-muted">{result}</span>;
+  return <span className="text-secondary">{result}</span>;
 }
 
 function AuditRow({

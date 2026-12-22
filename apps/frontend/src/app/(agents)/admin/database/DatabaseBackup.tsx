@@ -122,12 +122,12 @@ export function DatabaseBackupNotes({ backup }: { backup: DatabaseBackupState })
         itself. Saved secrets stay encrypted under the settings root key, which it does not include.
       </p>
       {!status && !error && (
-        <p role="status" className="text-sm text-muted">
+        <p role="status" className="text-sm text-secondary">
           Checking backup download…
         </p>
       )}
       {status && !status.enabled && (
-        <p role="status" className="text-sm text-muted">
+        <p role="status" className="text-sm text-secondary">
           Backup download is turned off. Turn on <strong>Allow database backup download</strong>{' '}
           under Database tools in{' '}
           <Link href="/admin/settings" className="text-accent underline">

@@ -387,7 +387,7 @@ function Dashboard({
 }) {
   const summary = usage.summary;
   if (summary.run_count === 0) {
-    return <p className="text-sm text-muted">No turns were created in this window.</p>;
+    return <p className="text-sm text-secondary">No turns were created in this window.</p>;
   }
   const cost = usage.provided_cost;
   const priced = showsCost(cost);
@@ -442,7 +442,7 @@ function FilterChip({
 }) {
   return (
     <span className="inline-flex min-h-9 min-w-0 max-w-xs items-center gap-1.5 rounded-lg border border-border pl-3 pr-1 text-xs text-foreground">
-      <span className="text-muted">{label}</span>
+      <span className="text-secondary">{label}</span>
       <span className="min-w-0 truncate font-mono" title={value}>
         {value}
       </span>

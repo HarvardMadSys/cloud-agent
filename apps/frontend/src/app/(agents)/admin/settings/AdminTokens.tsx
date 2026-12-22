@@ -120,7 +120,7 @@ function TokenCard({ token, onRevoke }: { token: AdminToken; onRevoke: () => voi
         <div className="min-w-0 flex-1">
           <p className="flex flex-wrap items-center gap-2">
             <span
-              className={`break-all font-mono text-sm font-medium ${live ? 'text-foreground' : 'text-muted'}`}
+              className={`break-all font-mono text-sm font-medium ${live ? 'text-foreground' : 'text-secondary'}`}
             >
               {token.name}
             </span>

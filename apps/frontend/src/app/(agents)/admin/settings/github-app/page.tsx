@@ -117,7 +117,7 @@ function CreateForm() {
       className="mt-6 max-w-2xl border-t border-border pt-5"
     >
       <h2 className="text-sm font-semibold leading-6 text-foreground">Create the GitHub App</h2>
-      <p className="mt-2 text-sm leading-6 text-muted">
+      <p className="mt-2 text-sm leading-6 text-secondary">
         GitHub registers the App with the permissions and callback this deployment needs, then sends
         you back here. Its ID, OAuth client, private key and installation link are saved together;
         nothing is copied by hand.
@@ -264,7 +264,7 @@ function Finish({ code, state }: { code: string; state: string }) {
   return (
     <div className="mt-6 max-w-2xl border-t border-border pt-5">
       <h2 className="text-sm font-semibold leading-6 text-foreground">{created.name} is set up</h2>
-      <p className="mt-2 text-sm leading-6 text-muted">
+      <p className="mt-2 text-sm leading-6 text-secondary">
         App {created.app_id}
         {created.owner ? `, owned by ${created.owner},` : ''} is saved with its private key and
         OAuth client. Users can now connect GitHub from Integrations.

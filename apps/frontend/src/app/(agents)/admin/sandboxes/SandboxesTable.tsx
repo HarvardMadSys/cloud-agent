@@ -23,8 +23,8 @@ import {
 import { SandboxStatus } from './SandboxStatus';
 
 //: A row's own actions: quiet, so the table reads as rows, at a full-size target.
-const ROW_ACTION = 'ui-button ui-button-ghost min-h-11 px-2 text-muted';
-const SMALL = 'block text-xs text-muted';
+const ROW_ACTION = 'ui-button ui-button-ghost min-h-11 px-2 text-secondary';
+const SMALL = 'block text-xs text-secondary';
 
 const COLUMNS: { label: string; key?: SandboxSortKey; numeric?: boolean; hidden?: boolean }[] = [
   { label: 'Sandbox / session', key: 'name' },
@@ -265,7 +265,7 @@ function SandboxRowView({
           detailId={detailId}
           onToggle={toggle}
         />
-        <td className={`${DATA_TD} max-w-40 text-xs text-muted`}>
+        <td className={`${DATA_TD} max-w-40 text-xs text-secondary`}>
           <AccountName id={sandbox.user_id} />
         </td>
         <td className={`${DATA_TD} max-w-32`}>

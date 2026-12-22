@@ -369,7 +369,7 @@ export function BatchSandboxManagement({
             </button>
           ))}
           {busy === 'review' && (
-            <span role="status" className="text-xs text-muted">
+            <span role="status" className="text-xs text-secondary">
               Reviewing sandboxes…
             </span>
           )}
@@ -377,7 +377,7 @@ export function BatchSandboxManagement({
       )}
       {review && kind && (
         <>
-          <ul aria-label="Sandbox batch review" className="space-y-1 text-xs text-muted">
+          <ul aria-label="Sandbox batch review" className="space-y-1 text-xs text-secondary">
             {review.map((item) => (
               <li key={item.id}>
                 <SandboxName title={item.title} id={item.id} />:{' '}
@@ -400,7 +400,7 @@ export function BatchSandboxManagement({
           <p role="status" className="text-sm text-foreground">
             {batchStatus(busy === 'apply', results)}
           </p>
-          <ul aria-label="Sandbox batch results" className="space-y-1 text-xs text-muted">
+          <ul aria-label="Sandbox batch results" className="space-y-1 text-xs text-secondary">
             {results.map((item) => (
               <li key={item.id}>
                 <SandboxName title={item.title} id={item.id} />: {item.status} — {item.message}

@@ -141,7 +141,7 @@ export function Ranking(props: RankingProps) {
         </table>
       </div>
       {rows.length === 0 ? (
-        <p className="px-2 py-2 text-sm text-muted">No {noun}s.</p>
+        <p className="px-2 py-2 text-sm text-secondary">No {noun}s.</p>
       ) : (
         <DownloadRows ranking={props} rows={rows} />
       )}
@@ -223,7 +223,7 @@ function RankRow({
       <td className={`${CELL} ${WIDE_ONLY}`}>
         <Meter share={part} className="w-12" />
       </td>
-      <td className={`${FIGURE} text-muted`}>{number(usage.run_count)}</td>
+      <td className={`${FIGURE} text-secondary`}>{number(usage.run_count)}</td>
       <td
         className={`${FIGURE} text-foreground`}
         title={tokens === null ? undefined : number(tokens)}
@@ -264,7 +264,7 @@ function RowName({
 }) {
   // A long user or model name wraps rather than being cut off.
   const text = `min-w-0 text-left [overflow-wrap:anywhere] ${
-    muted ? 'text-sm text-muted' : 'font-mono text-xs text-foreground'
+    muted ? 'text-sm text-secondary' : 'font-mono text-xs text-foreground'
   }`;
   const narrow = account === null ? text : 'absolute inset-0 rounded-md';
   return (
@@ -346,7 +346,7 @@ function DownloadRows({ ranking, rows }: { ranking: RankingProps; rows: RankingR
     <div className="mt-2">
       <button
         type="button"
-        className="ui-button ui-button-ghost min-h-11 text-muted"
+        className="ui-button ui-button-ghost min-h-11 text-secondary"
         title={title}
         onClick={download}
       >

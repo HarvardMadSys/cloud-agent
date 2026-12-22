@@ -17,14 +17,14 @@ export const GROUP_HEAD =
   'flex min-h-11 items-center justify-between gap-4 border-b border-border pb-1';
 
 /** A heading inside a group, over the rows it names. */
-export const SUBGROUP_HEADING = 'pt-4 text-xs font-semibold text-muted';
+export const SUBGROUP_HEADING = 'pt-4 text-xs font-semibold text-secondary';
 
 /** One setting: its label and help, then its control at the far end. */
 export const SETTING_ROW =
   'grid items-start gap-x-8 gap-y-2 border-t border-border/60 py-3.5 first:border-t-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]';
 
 export const SETTING_LABEL = 'text-sm font-medium text-foreground';
-export const SETTING_HELP = 'mt-0.5 break-words text-xs leading-5 text-muted';
+export const SETTING_HELP = 'mt-0.5 break-words text-xs leading-5 text-secondary';
 
 /** A saved value shown, not edited. */
 export const SAVED_VALUE =
@@ -50,7 +50,7 @@ export function ChangedMark({ changed }: { changed: boolean }) {
 /** Under a changed setting's help: the value still saved. */
 export function WasValue({ was }: { was: ReactNode }) {
   return was ? (
-    <span className="block break-words text-xs leading-5 text-muted [overflow-wrap:anywhere]">
+    <span className="block break-words text-xs leading-5 text-secondary [overflow-wrap:anywhere]">
       Was {was}.
     </span>
   ) : null;

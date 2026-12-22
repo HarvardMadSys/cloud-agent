@@ -167,7 +167,7 @@ export function SandboxResults({
   if (denied) return null;
   const actions = (
     <div className={HEAD_ACTIONS}>
-      <label className="flex min-h-11 items-center gap-2 text-sm text-muted">
+      <label className="flex min-h-11 items-center gap-2 text-sm text-secondary">
         <input
           type="checkbox"
           checked={autoRefresh}
@@ -251,18 +251,18 @@ export function SandboxResults({
         </ErrorNotice>
       )}
       {loading && (
-        <p role="status" className="text-sm text-muted">
+        <p role="status" className="text-sm text-secondary">
           {snapshot ? 'Refreshing' : 'Loading'}{' '}
           {stateFilter === 'running' ? 'running sandboxes…' : 'sandboxes…'}
         </p>
       )}
       {snapshot &&
         (snapshot.sandboxes.length === 0 ? (
-          <p className="text-sm text-muted">
+          <p className="text-sm text-secondary">
             {stateFilter === 'running' ? 'No running sandboxes.' : 'No sandboxes.'}
           </p>
         ) : visibleSandboxes.length === 0 ? (
-          <p className="text-sm text-muted">No sandboxes match your filters.</p>
+          <p className="text-sm text-secondary">No sandboxes match your filters.</p>
         ) : (
           <SandboxesTable
             sandboxes={visibleSandboxes}

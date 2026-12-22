@@ -128,7 +128,7 @@ export function ReviewFooter({
             ? `${changed} unsaved ${changed === 1 ? 'change' : 'changes'}`
             : 'No changes yet'}
         </span>
-        <span className="text-muted"> · {subject}</span>
+        <span className="text-secondary"> · {subject}</span>
       </span>
       <button
         type="button"

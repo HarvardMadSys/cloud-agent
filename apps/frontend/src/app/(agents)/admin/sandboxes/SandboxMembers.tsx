@@ -10,7 +10,7 @@ export function SandboxMembers({ members }: { members: AdminSandboxMember[] }) {
     <>
       <ul aria-label="Sandbox sessions" className="mt-3 divide-y divide-border">
         {members.map((member) => (
-          <li key={member.thread_id} className="py-2 text-xs text-muted">
+          <li key={member.thread_id} className="py-2 text-xs text-secondary">
             <Link
               href={conversationHref(member.thread_id)}
               className="font-medium text-foreground hover:underline"
@@ -27,7 +27,7 @@ export function SandboxMembers({ members }: { members: AdminSandboxMember[] }) {
         ))}
       </ul>
       {members.length === 0 && (
-        <p className="mt-3 text-xs text-muted">No member sessions are recorded.</p>
+        <p className="mt-3 text-xs text-secondary">No member sessions are recorded.</p>
       )}
     </>
   );

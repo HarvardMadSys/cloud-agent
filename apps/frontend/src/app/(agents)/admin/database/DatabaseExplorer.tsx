@@ -24,13 +24,13 @@ import { trackedRequest, type DatabaseAccessProps } from './requests';
 
 const INPUT = 'ui-input min-h-11 disabled:opacity-50';
 const BUTTON = 'ui-button ui-button-secondary min-h-11';
-const QUIET_BUTTON = 'ui-button ui-button-ghost min-h-11 text-muted';
+const QUIET_BUTTON = 'ui-button ui-button-ghost min-h-11 text-secondary';
 /** One labelled row of the query builder: Table, Where or Sort. */
 const BUILDER_ROW = 'flex flex-wrap items-start gap-2';
 /** A row's controls: on a narrow screen they wrap beside the row's name, not under it. */
 const ROW_CONTROLS = 'flex min-w-0 flex-1 flex-wrap items-start gap-2';
 /** A row's name, in a column of its own so the rows' controls line up. */
-const ROW_NAME = 'flex min-h-11 w-14 shrink-0 items-center text-sm text-muted';
+const ROW_NAME = 'flex min-h-11 w-14 shrink-0 items-center text-sm text-secondary';
 const ERROR = 'text-sm text-status-error';
 const MAX_OFFSET = 100_000;
 const MAX_FILTERS = 12;
@@ -260,7 +260,7 @@ export function DatabaseExplorer({ trackRequest, onDenied }: DatabaseAccessProps
                 <span className={ROW_NAME}>{filters.length === 0 ? 'Where' : ''}</span>
                 <div className={ROW_CONTROLS}>
                   {filters.length === 0 && (
-                    <p className="flex min-h-11 items-center text-xs text-muted">
+                    <p className="flex min-h-11 items-center text-xs text-secondary">
                       No filters. Query all rows.
                     </p>
                   )}
@@ -319,7 +319,7 @@ export function DatabaseExplorer({ trackRequest, onDenied }: DatabaseAccessProps
                   />
                 </label>
                 <div className="ml-auto flex flex-wrap items-center gap-2">
-                  <label className="flex items-center gap-2 text-xs text-muted">
+                  <label className="flex items-center gap-2 text-xs text-secondary">
                     Rows per page
                     <Select
                       className={INPUT}
@@ -350,7 +350,7 @@ export function DatabaseExplorer({ trackRequest, onDenied }: DatabaseAccessProps
             </p>
           </form>
           {querying && (
-            <p role="status" className="text-sm text-muted">
+            <p role="status" className="text-sm text-secondary">
               Running query…
             </p>
           )}
@@ -371,7 +371,7 @@ export function DatabaseExplorer({ trackRequest, onDenied }: DatabaseAccessProps
             </div>
           )}
           {!result && !querying && !queryError && (
-            <p className="text-sm text-muted">Choose filters and run a query to view rows.</p>
+            <p className="text-sm text-secondary">Choose filters and run a query to view rows.</p>
           )}
           {result && appliedQuery && (
             <QueryResults
@@ -421,7 +421,7 @@ function TablesState({
         </div>
       )}
       {!loading && !error && none && (
-        <p role="status" className="text-sm text-muted">
+        <p role="status" className="text-sm text-secondary">
           No tables are available to browse.
         </p>
       )}
@@ -436,7 +436,7 @@ function TablesState({
 function TableColumns({ table }: { table: DatabaseTable }) {
   return (
     <details className="text-sm text-foreground [&[open]]:basis-full">
-      <summary className="ui-focus-ring flex min-h-11 w-fit cursor-pointer items-center rounded px-2.5 text-muted transition-colors hover:text-foreground">
+      <summary className="ui-focus-ring flex min-h-11 w-fit cursor-pointer items-center rounded px-2.5 text-secondary transition-colors hover:text-foreground">
         Columns and types ({table.columns.length})
       </summary>
       <div className={`mt-1 ${TABLE_SCROLL}`}>
@@ -591,7 +591,7 @@ function QueryResults({
                     <td
                       key={column}
                       className={`${DATA_TD} max-w-lg whitespace-pre-wrap break-words align-top font-mono text-xs ${
-                        value === null || value === undefined ? 'text-muted' : 'text-foreground'
+                        value === null || value === undefined ? 'text-secondary' : 'text-foreground'
                       }`}
                     >
                       {displayValue(value)}
@@ -604,7 +604,7 @@ function QueryResults({
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <p role="status" className="flex-1 text-sm text-muted">
+        <p role="status" className="flex-1 text-sm text-secondary">
           {result.rows.length === 0
             ? 'No rows matched your query.'
             : `Rows ${result.offset + 1}–${result.offset + result.rows.length}`}{' '}

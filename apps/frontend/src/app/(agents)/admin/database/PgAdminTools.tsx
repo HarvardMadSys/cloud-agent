@@ -96,7 +96,7 @@ export function PgAdminNotes({
       <h2 className={SECTION_HEADING}>pgAdmin</h2>
       <p className={FINE_PRINT}>Open pgAdmin for SQL queries and PostgreSQL server management.</p>
       {loading && (
-        <p role="status" className="text-sm text-muted">
+        <p role="status" className="text-sm text-secondary">
           Checking pgAdmin…
         </p>
       )}
@@ -202,7 +202,7 @@ function SetupForm({
   const inputClass = 'ui-input mt-2 block min-h-11 w-full';
   return (
     <form onSubmit={(event) => void submit(event)} className="mt-2 max-w-md space-y-4">
-      <p className="text-sm leading-6 text-muted">
+      <p className="text-sm leading-6 text-secondary">
         Set up pgAdmin for the first time. Choose the administrator account you will use to sign in.
       </p>
       <label className="block text-sm font-medium text-foreground">
@@ -233,7 +233,7 @@ function SetupForm({
           className={inputClass}
         />
       </label>
-      <p id="pgadmin-password-help" className="text-xs text-muted">
+      <p id="pgadmin-password-help" className="text-xs text-secondary">
         Use at least 12 characters.
       </p>
       <label className="block text-sm font-medium text-foreground">
@@ -270,7 +270,7 @@ function SetupForm({
 function NotEnabled({ restoreUrl }: { restoreUrl?: string | null }) {
   if (!restoreUrl) {
     return (
-      <p role="status" className="text-sm text-muted">
+      <p role="status" className="text-sm text-secondary">
         pgAdmin has not been enabled for this deployment. Contact your deployment administrator.
       </p>
     );

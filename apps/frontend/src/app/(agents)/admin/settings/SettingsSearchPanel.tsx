@@ -119,7 +119,10 @@ export function SettingsSearch({
                       <span className="text-xs text-secondary">{item.section}</span>
                     </span>
                     {item.description && (
-                      <span lang={item.lang} className="mt-0.5 block text-xs leading-5 text-muted">
+                      <span
+                        lang={item.lang}
+                        className="mt-0.5 block text-xs leading-5 text-secondary"
+                      >
                         {item.description}
                       </span>
                     )}

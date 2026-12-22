@@ -80,7 +80,7 @@ export function AuditRowDetails({
   const subject = entry.target_user_id;
   const changes = auditChanges(entry.details);
   return (
-    <dl className="grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 gap-y-1 px-3 pb-4 pt-1 text-xs leading-5 text-muted sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-x-4">
+    <dl className="grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 gap-y-1 px-3 pb-4 pt-1 text-xs leading-5 text-secondary sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-x-4">
       <dt>Action</dt>
       <dd className={CODE}>{entry.action}</dd>
       <dt>When</dt>
@@ -169,7 +169,7 @@ function ChangeTable({
   return (
     <table className="w-full table-fixed border-collapse text-left">
       <thead>
-        <tr className="text-muted">
+        <tr className="text-secondary">
           <th scope="col" className="w-1/3 pb-1 pr-3 font-medium">
             Field
           </th>

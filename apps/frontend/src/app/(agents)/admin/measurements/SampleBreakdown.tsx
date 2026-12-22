@@ -73,7 +73,7 @@ function BreakdownBody({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-secondary">
         {detail.thread_id && (
           <Link
             className={LINK}
@@ -126,7 +126,7 @@ function BreakdownBody({
       )}
 
       <div>
-        <p className="text-xs text-muted">
+        <p className="text-xs text-secondary">
           <span className="font-medium text-foreground">Where the time went</span>
           {between && (
             <>
@@ -141,7 +141,7 @@ function BreakdownBody({
       </div>
 
       <details className="text-xs">
-        <summary className="cursor-pointer select-none text-muted hover:text-foreground">
+        <summary className="cursor-pointer select-none text-secondary hover:text-foreground">
           Raw record
         </summary>
         <pre className="mt-2 max-h-96 overflow-auto rounded-lg bg-surface p-3 font-mono text-xs leading-relaxed text-foreground ring-1 ring-inset ring-border">

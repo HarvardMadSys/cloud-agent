@@ -24,7 +24,7 @@ export default function GitHubAppSetupCard({ snapshot }: { snapshot: AgentAdminS
     <div className="mb-9">
       <h3 className={`${SECTION_HEADING} border-b border-border pb-2`}>GitHub App</h3>
       {appId ? (
-        <p className="mt-3 text-sm text-muted">
+        <p className="mt-3 text-sm text-secondary">
           Uses GitHub App {appId}.
           {installUrl && (
             <>
@@ -41,7 +41,7 @@ export default function GitHubAppSetupCard({ snapshot }: { snapshot: AgentAdminS
           )}
         </p>
       ) : (
-        <p className="mt-3 text-sm text-muted">
+        <p className="mt-3 text-sm text-secondary">
           Not set up. Users cannot connect GitHub, and agents clone public repositories only.
         </p>
       )}

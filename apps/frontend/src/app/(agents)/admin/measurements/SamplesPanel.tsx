@@ -173,7 +173,7 @@ export function SamplesPanel({
 
       {chips.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-muted">{runId ? 'Only' : 'From every run, only'}</span>
+          <span className="text-secondary">{runId ? 'Only' : 'From every run, only'}</span>
           {chips.map((chip) => (
             <span
               key={chip.label}
@@ -206,7 +206,7 @@ export function SamplesPanel({
             <p className="truncate text-sm font-medium text-foreground">Sample {open}</p>
             <button
               type="button"
-              className="text-xs text-muted transition-colors hover:text-foreground"
+              className="text-xs text-secondary transition-colors hover:text-foreground"
               onClick={() => update({ measurement: null })}
             >
               Close
@@ -228,7 +228,7 @@ export function SamplesPanel({
         data && (
           <>
             {rows.length === 0 ? (
-              <p className="text-sm text-muted" title={data.empty_reason}>
+              <p className="text-sm text-secondary" title={data.empty_reason}>
                 {narrowed
                   ? 'No samples match these filters.'
                   : 'No samples yet. Turn measurement on, then use a sandbox, open a terminal or browse files.'}
@@ -293,7 +293,7 @@ export function SamplesPanel({
 function SampleResultWords({ row }: { row: MeasurementSummary }) {
   const result = sampleResult(row);
   const words = <span title={result.title}>{result.label}</span>;
-  if (result.tone === 'ok') return <span className="text-muted">{words}</span>;
+  if (result.tone === 'ok') return <span className="text-secondary">{words}</span>;
   return <Status tone={result.tone === 'warn' ? 'warning' : 'bad'}>{words}</Status>;
 }
 

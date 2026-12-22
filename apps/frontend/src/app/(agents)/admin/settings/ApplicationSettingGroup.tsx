@@ -516,7 +516,7 @@ export function ApplicationSettingGroup({
                 />
                 <WasValue was={was} />
                 {editable && !field.secret && (
-                  <p className="break-words text-xs leading-5 text-muted">
+                  <p className="break-words text-xs leading-5 text-secondary">
                     Default: {valueLabel(key, field.default) || '(empty)'}
                   </p>
                 )}

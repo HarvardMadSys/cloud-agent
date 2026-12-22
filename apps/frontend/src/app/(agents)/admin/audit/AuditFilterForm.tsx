@@ -31,7 +31,7 @@ const CHIP = `ui-focus-ring ${QUICK_VIEW.replace('min-h-9', 'min-h-11')}`;
 // A field named by its placeholder; the label itself is for a screen reader.
 const FIELD = 'flex min-w-0 flex-[1_1_9rem] sm:max-w-[11rem]';
 // A day field has no placeholder, so its label is printed beside it.
-const DAY = 'flex min-w-0 items-center gap-2 text-xs text-muted';
+const DAY = 'flex min-w-0 items-center gap-2 text-xs text-secondary';
 
 export function AuditFilterForm({
   filters,
@@ -169,7 +169,7 @@ export function AuditFilterForm({
           </button>
         )}
         {/* Not a field of the form: it applies at once, as the kinds above do. */}
-        <label className="flex min-h-11 items-center gap-2 text-sm text-muted sm:ml-auto">
+        <label className="flex min-h-11 items-center gap-2 text-sm text-secondary sm:ml-auto">
           <input
             type="checkbox"
             checked={filters.everyone}

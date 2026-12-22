@@ -45,7 +45,7 @@ function Views({
   const t = useT();
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <span aria-hidden className="text-xs text-muted">
+      <span aria-hidden className="text-xs text-secondary">
         {t('adminAccounts.viewsLabel')}
       </span>
       <div role="group" aria-label={t('adminAccounts.counts')} className="flex flex-wrap gap-0.5">
@@ -101,7 +101,7 @@ function DensityToggle({
   const t = useT();
   return (
     <div className="flex items-center gap-2">
-      <span aria-hidden className="hidden text-xs text-muted sm:inline">
+      <span aria-hidden className="hidden text-xs text-secondary sm:inline">
         {t('adminAccounts.density')}
       </span>
       <div role="group" aria-label={t('adminAccounts.density')} className="inline-flex gap-0.5">
@@ -219,7 +219,7 @@ export function Toolbar({
           <button
             type="button"
             onClick={clear}
-            className="ui-focus-ring h-9 rounded-lg px-2.5 text-sm text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
+            className="ui-focus-ring h-9 rounded-lg px-2.5 text-sm text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
           >
             {t('adminAccounts.clearFilters')}
           </button>

@@ -259,7 +259,7 @@ const SETTINGS_LINK_CLASS =
 /** Points from the Servers page to the settings every server shares. */
 export function ServerDefaultsNote() {
   return (
-    <p className="mt-1 max-w-3xl text-sm leading-5 text-muted">
+    <p className="mt-1 max-w-3xl text-sm leading-5 text-secondary">
       Settings for every server:{' '}
       <Link href="/admin/settings?tab=sandbox" className={SETTINGS_LINK_CLASS}>
         sandbox defaults

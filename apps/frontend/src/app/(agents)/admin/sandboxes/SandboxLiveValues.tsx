@@ -47,7 +47,7 @@ export function ResourceSampleAge({ observation }: { observation: SandboxObserva
   });
   return (
     <span
-      className={`block whitespace-nowrap text-xs ${label.startsWith('Stale') ? 'text-status-warning' : 'text-muted'}`}
+      className={`block whitespace-nowrap text-xs ${label.startsWith('Stale') ? 'text-status-warning' : 'text-secondary'}`}
     >
       {label}
     </span>
@@ -73,7 +73,10 @@ export function SandboxAgeCell({
   });
   const stale = display.endsWith('\\0');
   return (
-    <td className={`${DATA_TD} ${NUMERIC} whitespace-nowrap text-muted`} title={timeTitle(value)}>
+    <td
+      className={`${DATA_TD} ${NUMERIC} whitespace-nowrap text-secondary`}
+      title={timeTitle(value)}
+    >
       {stale ? display.slice(0, -2) : display}
       {stale && <span className="block text-xs text-status-warning">Stale</span>}
     </td>
@@ -181,7 +184,7 @@ function Figure({ text }: { text: string }) {
   if (!unit) return <>{amount}</>;
   return (
     <>
-      {amount} <span className="text-xs font-normal tracking-normal text-muted">{unit}</span>
+      {amount} <span className="text-xs font-normal tracking-normal text-secondary">{unit}</span>
     </>
   );
 }
@@ -311,7 +314,7 @@ export function SandboxDetails({
       aria-label={`Stats for ${sandbox.title ?? sandbox.origin_thread_id}`}
     >
       <p
-        className={`mb-3 text-xs ${usage && freshness.stale ? 'text-status-warning' : 'text-muted'}`}
+        className={`mb-3 text-xs ${usage && freshness.stale ? 'text-status-warning' : 'text-secondary'}`}
       >
         {usage
           ? `Container metrics from Docker stats${freshness.stale ? ' · stale values are excluded from fleet totals' : ''}. Network and disk I/O are cumulative counters, with rates from consecutive samples.`
@@ -320,7 +323,7 @@ export function SandboxDetails({
       <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
         {stats.map(([label, value]) => (
           <div key={label}>
-            <dt className="text-xs text-muted">{label}</dt>
+            <dt className="text-xs text-secondary">{label}</dt>
             <dd className="mt-1 break-words text-xs tabular-nums text-foreground">{value}</dd>
           </div>
         ))}

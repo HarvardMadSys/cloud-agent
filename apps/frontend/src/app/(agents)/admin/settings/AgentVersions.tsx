@@ -623,7 +623,9 @@ export default function AgentVersions({
         )}
         <RegistryWaitingNote waitingOn={registryWaitingOn} servers={servers} />
         {entries.size === 0 ? (
-          <p className="py-4 text-sm text-muted">No server has reported available versions yet.</p>
+          <p className="py-4 text-sm text-secondary">
+            No server has reported available versions yet.
+          </p>
         ) : (
           <div className="divide-y divide-border/60 border-t border-border">
             {[...entries]

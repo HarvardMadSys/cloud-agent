@@ -178,7 +178,7 @@ export default function ComputeSettings({
               }}
             />
             {setupSaved && (
-              <p role="status" className="text-sm text-muted">
+              <p role="status" className="text-sm text-secondary">
                 Server setup is saved. Add servers under{' '}
                 <Link href="/admin/hosts" className="underline underline-offset-2">
                   Admin → Servers
@@ -196,7 +196,7 @@ export default function ComputeSettings({
                 onChanged={() => void reload()}
               />
             ) : (
-              <p className="text-sm text-muted">Loading accounts and SSH keys…</p>
+              <p className="text-sm text-secondary">Loading accounts and SSH keys…</p>
             )}
           </Section>
         </>

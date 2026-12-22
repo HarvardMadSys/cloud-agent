@@ -130,7 +130,7 @@ export function ActivityFilters({
         options={resultOptions(view.level)}
       />
       {note && (
-        <span className="min-w-0 truncate text-xs text-muted" title={note}>
+        <span className="min-w-0 truncate text-xs text-secondary" title={note}>
           {note}
         </span>
       )}

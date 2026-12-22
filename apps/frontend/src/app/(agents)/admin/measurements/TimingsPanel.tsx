@@ -59,7 +59,7 @@ export function TimingsPanel({
           Timings
         </h3>
         {runs.length > 1 || (runs.length === 1 && !run) ? (
-          <label className="flex items-center gap-2 text-xs text-muted">
+          <label className="flex items-center gap-2 text-xs text-secondary">
             Run
             <Select
               className={`${INPUT} w-64 py-1.5`}
@@ -72,7 +72,7 @@ export function TimingsPanel({
             />
           </label>
         ) : (
-          <span className="text-sm leading-5 text-muted" title={runId}>
+          <span className="text-sm leading-5 text-secondary" title={runId}>
             Run {run ? runLabel(run) : runId}
           </span>
         )}
@@ -91,7 +91,7 @@ export function TimingsPanel({
         data && (
           <>
             {rows.length === 0 ? (
-              <p className="text-sm text-muted">No samples stored for this run yet.</p>
+              <p className="text-sm text-secondary">No samples stored for this run yet.</p>
             ) : (
               <div className={TABLE_SCROLL}>
                 <table className={`${DATA_TABLE} min-w-[680px]`}>
@@ -131,7 +131,7 @@ export function TimingsPanel({
                         <th scope="row" className={`${DATA_TD} font-normal`} title={row.title}>
                           <span className="font-medium text-foreground">{row.label}</span>
                           {row.detail && (
-                            <span className="ml-2 text-xs text-muted">{row.detail}</span>
+                            <span className="ml-2 text-xs text-secondary">{row.detail}</span>
                           )}
                         </th>
                         <td className={`${DATA_TD} ${NUMERIC} whitespace-nowrap text-foreground`}>

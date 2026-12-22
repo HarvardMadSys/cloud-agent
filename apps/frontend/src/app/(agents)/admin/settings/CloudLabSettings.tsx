@@ -36,7 +36,7 @@ function AccessDenied() {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8">
       <h1 className="text-sm font-semibold text-foreground">Admin access required</h1>
-      <p className="text-sm text-muted">CloudLab settings are visible to admins only.</p>
+      <p className="text-sm text-secondary">CloudLab settings are visible to admins only.</p>
     </div>
   );
 }

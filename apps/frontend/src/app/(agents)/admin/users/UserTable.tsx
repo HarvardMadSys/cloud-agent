@@ -282,7 +282,9 @@ function Identity({
             nameClassName={`text-sm hover:underline ${name ? 'font-medium text-foreground' : 'text-muted'}`}
             badge={
               account.is_admin && (
-                <span className="shrink-0 text-xs text-muted">{t('adminAccounts.adminBadge')}</span>
+                <span className="shrink-0 text-xs text-secondary">
+                  {t('adminAccounts.adminBadge')}
+                </span>
               )
             }
           >
@@ -290,7 +292,7 @@ function Identity({
           </ListedAccountName>
         </div>
         {!compact && (
-          <div className="flex min-w-0 items-center gap-2 text-xs text-muted">
+          <div className="flex min-w-0 items-center gap-2 text-xs text-secondary">
             <span className={labelClass} title={label}>
               {label}
             </span>
@@ -358,7 +360,7 @@ function TeamsCell({
               className="ui-focus-ring inline-flex max-w-full items-baseline gap-1.5 rounded text-foreground hover:underline"
             >
               <span className="truncate">{team.name}</span>
-              {role && <span className="shrink-0 text-xs text-muted">{t(role)}</span>}
+              {role && <span className="shrink-0 text-xs text-secondary">{t(role)}</span>}
             </Link>
           </li>
         );

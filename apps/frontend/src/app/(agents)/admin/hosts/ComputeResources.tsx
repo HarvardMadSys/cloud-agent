@@ -275,7 +275,7 @@ export default function ComputeResources({
     return (
       <div className="mt-6 space-y-3 border-t border-border pt-5">
         <h3 className="text-sm font-semibold">Remove from inventory</h3>
-        <p className="text-sm text-muted">{hint}</p>
+        <p className="text-sm text-secondary">{hint}</p>
         <div className="flex flex-wrap gap-2">
           {release && (
             <button type="button" className={buttonClass} onClick={release.onSelect}>
@@ -345,7 +345,7 @@ export default function ComputeResources({
       {error && (
         <div className="rounded-lg border border-status-warning/30 p-4">
           <ErrorNotice error={error} />
-          <p className="text-xs text-muted">
+          <p className="text-xs text-secondary">
             Last updated <Time value={readAt} fallback="Not observed" />. Displayed data may be
             stale.
           </p>
@@ -383,7 +383,7 @@ export default function ComputeResources({
             </button>
           </div>
           {shownOperations.length === 0 && (
-            <p className="py-6 text-center text-sm text-muted">
+            <p className="py-6 text-center text-sm text-secondary">
               No {showAllOperations ? 'recent' : 'active'} operations.
             </p>
           )}
@@ -399,7 +399,7 @@ export default function ComputeResources({
                   {allocations.find((item) => item.id === operation.allocation_id)?.name ??
                     'New server'}{' '}
                   · {operation.state}
-                  <span className="mt-1 block text-xs text-muted">
+                  <span className="mt-1 block text-xs text-secondary">
                     {operation.message || operation.step}
                   </span>
                   <OperationTime operation={operation} />
@@ -471,7 +471,7 @@ export default function ComputeResources({
                   key={tab}
                   type="button"
                   aria-pressed={serverTab === tab}
-                  className={`border-b-2 px-4 py-2 text-sm ${serverTab === tab ? 'border-crimson font-medium text-crimson dark:text-crimson-light' : 'border-transparent text-muted'}`}
+                  className={`border-b-2 px-4 py-2 text-sm ${serverTab === tab ? 'border-crimson font-medium text-crimson dark:text-crimson-light' : 'border-transparent text-secondary'}`}
                   onClick={() => setServerTab(tab)}
                 >
                   {tab === 'overview' ? 'Overview' : tab === 'lease' ? 'Lease' : 'Activity'}
@@ -511,7 +511,7 @@ export default function ComputeResources({
           {(serverTab === 'access' || serverTab === 'retire' || serverTab === 'remove') && (
             <button
               type="button"
-              className="mb-4 text-sm text-muted hover:underline"
+              className="mb-4 text-sm text-secondary hover:underline"
               onClick={() => setServerTab('overview')}
             >
               ← Overview

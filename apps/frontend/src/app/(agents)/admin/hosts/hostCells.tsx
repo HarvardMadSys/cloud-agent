@@ -62,7 +62,7 @@ export function CapabilityCell({
       <span className="block whitespace-nowrap tabular-nums">{cell.text}</span>
       {meter !== null && <Meter value={meter} muted={muted} />}
       {cell.note !== null && (
-        <span className="mt-0.5 block whitespace-nowrap text-xs text-muted">{cell.note}</span>
+        <span className="mt-0.5 block whitespace-nowrap text-xs text-secondary">{cell.note}</span>
       )}
     </div>
   );

@@ -64,7 +64,7 @@ const LEVELS = [
 //: One level's tab: underlined when it is the level shown. The levels are
 //: toggle buttons, so the underline follows `aria-pressed`.
 const LEVEL_TAB =
-  'ui-focus-ring -mb-px inline-flex min-h-11 items-center rounded-sm border-b-2 border-transparent text-sm text-muted transition-colors hover:text-foreground aria-pressed:border-foreground aria-pressed:font-medium aria-pressed:text-foreground';
+  'ui-focus-ring -mb-px inline-flex min-h-11 items-center rounded-sm border-b-2 border-transparent text-sm text-secondary transition-colors hover:text-foreground aria-pressed:border-foreground aria-pressed:font-medium aria-pressed:text-foreground';
 
 export default function AdminConversationsPage() {
   const { state } = useAuth();
@@ -256,7 +256,7 @@ function SessionResults({
         page && (
           <>
             {page.conversations.length === 0 ? (
-              <p className="text-sm text-muted">No sessions match these filters.</p>
+              <p className="text-sm text-secondary">No sessions match these filters.</p>
             ) : (
               <ConversationsTable page={page} filters={filters} onUser={onUser} />
             )}
@@ -304,7 +304,7 @@ function LatestAgent({
 }) {
   const text = `${conversation.latest_runtime} · ${conversation.latest_model}`;
   return (
-    <span className={`block truncate text-muted ${className}`} title={text}>
+    <span className={`block truncate text-secondary ${className}`} title={text}>
       {text}
     </span>
   );
@@ -374,7 +374,7 @@ function ConversationsTable({
                   {conversation.title ?? conversation.thread_id}
                 </Link>
                 {/* The repository is the session's second line, with what became of it. */}
-                <span className="flex min-w-0 gap-2 text-xs text-muted">
+                <span className="flex min-w-0 gap-2 text-xs text-secondary">
                   <span className="min-w-0 truncate" title={conversation.repo ?? 'Scratch'}>
                     {repoName(conversation.repo)}
                   </span>

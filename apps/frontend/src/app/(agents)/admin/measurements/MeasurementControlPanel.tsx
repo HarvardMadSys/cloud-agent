@@ -538,7 +538,7 @@ export function MeasurementControlPanel({
         Measurement collection
       </h3>
       {control === null ? (
-        <p className="flex min-h-11 items-center text-sm text-muted sm:ml-auto">
+        <p className="flex min-h-11 items-center text-sm text-secondary sm:ml-auto">
           {loading
             ? 'Reading whether measurement is on…'
             : 'Could not read whether measurement is on.'}
@@ -602,7 +602,7 @@ export function MeasurementControlPanel({
             onSubmit={submitEnable}
           >
             <fieldset>
-              <legend className="text-xs font-medium text-muted">Measure</legend>
+              <legend className="text-xs font-medium text-secondary">Measure</legend>
               <div className="mt-2.5 flex flex-wrap gap-x-5 gap-y-2">
                 {OPERATION_GROUPS.map(({ group, label }) => (
                   <label
@@ -624,7 +624,7 @@ export function MeasurementControlPanel({
 
             <div className="w-60">
               <label
-                className="block text-xs font-medium text-muted"
+                className="block text-xs font-medium text-secondary"
                 htmlFor="measurement-target-host"
               >
                 Host
@@ -697,7 +697,7 @@ function RunLine({
 }) {
   if (control === null || (active === null && stopped === null)) return null;
   return (
-    <p className="text-sm leading-5 text-muted first-letter:uppercase">
+    <p className="text-sm leading-5 text-secondary first-letter:uppercase">
       {active !== null && <RunFacts control={control} run={active} secondsLeft={secondsLeft} />}
       {stopped !== null && <StoppedRun run={stopped} />}
     </p>

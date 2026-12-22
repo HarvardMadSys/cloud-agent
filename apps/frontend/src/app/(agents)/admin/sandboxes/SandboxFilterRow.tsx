@@ -69,7 +69,7 @@ export function SandboxFilterRow({
           { value: 'idle', label: 'Idle' },
         ]}
       />
-      <label className="flex items-center gap-2 text-xs text-muted">
+      <label className="flex items-center gap-2 text-xs text-secondary">
         Sort by
         <Select
           aria-label="Sort sandboxes"
@@ -104,7 +104,7 @@ export function SandboxFilterRow({
           Clear filters
         </button>
       )}
-      <label className="flex min-h-11 items-center gap-2 text-sm text-muted">
+      <label className="flex min-h-11 items-center gap-2 text-sm text-secondary">
         <input
           type="checkbox"
           checked={archived}

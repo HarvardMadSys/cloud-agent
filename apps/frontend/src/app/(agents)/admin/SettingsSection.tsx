@@ -17,7 +17,7 @@ export function SettingsSection({
   return (
     <div className={className}>
       <h3 className="text-sm font-semibold leading-6 text-foreground">{title}</h3>
-      {description && <p className="text-xs leading-5 text-muted">{description}</p>}
+      {description && <p className="text-xs leading-5 text-secondary">{description}</p>}
       <div className="mt-2">{children}</div>
     </div>
   );
@@ -75,7 +75,7 @@ export function AdvancedSettings({
           event.preventDefault();
           if (!pending) change(!expanded);
         }}
-        className="ui-focus-ring -ml-2.5 flex min-h-11 w-fit cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-2.5 py-2 text-sm text-muted transition-colors hover:bg-surface-hover aria-disabled:cursor-default [&::-webkit-details-marker]:hidden"
+        className="ui-focus-ring -ml-2.5 flex min-h-11 w-fit cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-2.5 py-2 text-sm text-secondary transition-colors hover:bg-surface-hover aria-disabled:cursor-default [&::-webkit-details-marker]:hidden"
       >
         <svg
           aria-hidden="true"
@@ -96,7 +96,7 @@ export function AdvancedSettings({
         {pending && <span className="ml-2 text-xs text-status-warning">Unsaved changes</span>}
       </summary>
       <div className="pt-1">
-        <p className="text-xs leading-5 text-muted">{description}</p>
+        <p className="text-xs leading-5 text-secondary">{description}</p>
         <div className="mt-5">{children}</div>
       </div>
     </details>

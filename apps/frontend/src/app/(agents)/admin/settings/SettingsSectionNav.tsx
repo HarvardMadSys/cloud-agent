@@ -80,7 +80,7 @@ export function SettingsSectionNav({
               className={`min-h-11 shrink-0 rounded-lg px-2.5 py-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson dark:focus-visible:ring-crimson-light lg:min-h-9 lg:py-1.5 ${
                 active
                   ? 'bg-surface-hover font-medium text-foreground'
-                  : 'text-muted hover:bg-surface-hover hover:text-foreground'
+                  : 'text-secondary hover:bg-surface-hover hover:text-foreground'
               }`}
             >
               {label}
@@ -158,7 +158,7 @@ export function SettingsSectionHeader({ tab, action }: { tab: SettingsTab; actio
     <div className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
       <div lang={tab.lang} className="min-w-0">
         <h2 className={SECTION_HEADING}>{tab.label}</h2>
-        {description && <p className="mt-0.5 text-sm leading-6 text-muted">{description}</p>}
+        {description && <p className="mt-0.5 text-sm leading-6 text-secondary">{description}</p>}
       </div>
       {action}
     </div>

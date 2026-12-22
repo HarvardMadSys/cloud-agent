@@ -184,7 +184,7 @@ function RunsTable({
                     Turn {run.turn_no}
                   </Link>
                   {/* The session's title and repository are the turn's second line. */}
-                  <span className="flex min-w-0 items-baseline gap-2 text-xs text-muted">
+                  <span className="flex min-w-0 items-baseline gap-2 text-xs text-secondary">
                     {run.title ? (
                       <span className="min-w-0 truncate" title={run.title}>
                         {run.title}
@@ -208,7 +208,7 @@ function RunsTable({
                 </td>
                 <td className={DATA_TD}>
                   <span
-                    className="block truncate text-muted"
+                    className="block truncate text-secondary"
                     title={`${run.runtime} · ${run.model}`}
                   >
                     {run.runtime} · {run.model}
@@ -287,7 +287,7 @@ function LoadingTable() {
 
 function EmptyRuns() {
   return (
-    <p className="text-sm text-muted">
+    <p className="text-sm text-secondary">
       No turns match these filters. Widen the time window or adjust the filters.
     </p>
   );

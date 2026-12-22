@@ -42,7 +42,7 @@ function DeploymentNotices({ list }: { list: OperatorModelConnectionList }) {
   return (
     <>
       {list.feature_enabled ? null : (
-        <p role="status" className="mt-4 text-sm leading-6 text-muted">
+        <p role="status" className="mt-4 text-sm leading-6 text-secondary">
           {t('adminModels.featureOff')}
         </p>
       )}

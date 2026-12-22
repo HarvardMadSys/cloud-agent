@@ -17,7 +17,7 @@ export function Timeline({ record }: { record: MeasurementRecord }) {
   const total = duration(record.duration_us);
   if (rows.length === 0) {
     return (
-      <p className="mt-2 text-xs text-muted">
+      <p className="mt-2 text-xs text-secondary">
         Total {total.display}. This record has no stages, so there is no breakdown.
       </p>
     );
@@ -97,7 +97,7 @@ function TimelineLine({ row, total }: { row: TimelineRow; total: number }) {
     : 0;
 
   return (
-    <tr className={attached ? 'text-muted' : ''}>
+    <tr className={attached ? 'text-secondary' : ''}>
       <th
         scope="row"
         className={`truncate py-1 pr-3 font-normal ${nameClass(row)}`}

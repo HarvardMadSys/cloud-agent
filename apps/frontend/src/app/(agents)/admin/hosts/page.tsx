@@ -602,7 +602,7 @@ function HostsView() {
         {loading && pool === null ? (
           <TableSkeleton />
         ) : scopedVisible.length === 0 ? (
-          <p className="mt-4 text-sm text-muted">No servers available.</p>
+          <p className="mt-4 text-sm text-secondary">No servers available.</p>
         ) : (
           <div className="mt-4 overflow-x-auto border-y border-border">
             <table className={`${hostStyles.table} w-full text-left text-sm`}>

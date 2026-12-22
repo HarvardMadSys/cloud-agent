@@ -133,7 +133,7 @@ export default function SshKeySetting({
           </p>
         )}
         {saved && (
-          <p role="status" className="text-sm text-muted">
+          <p role="status" className="text-sm text-secondary">
             Every server now signs in with {chosen?.name ?? 'this key'}.
           </p>
         )}
