@@ -32,6 +32,7 @@ export function SandboxFilterRow({
   hostChoices: { value: string; label: string }[];
   onSortDirection: () => void;
   onArchived: (archived: boolean) => void;
+  /** Always given, unseen until it is known, so the row wraps the same before and after. */
   count: ReactNode;
 }) {
   const { search, host, activity, sort, archived } = filters;
@@ -55,7 +56,8 @@ export function SandboxFilterRow({
         value={host}
         disabled={disabled}
         onValueChange={(next) => setFilters((current) => ({ ...current, host: next }))}
-        className={TOOLBAR_SELECT}
+        // One width, since the hosts it lists arrive after it is drawn.
+        className={`${TOOLBAR_SELECT} w-44`}
         options={[{ value: '', label: 'All hosts' }, ...hostChoices]}
       />
       <Select<SandboxActivityFilter>
@@ -118,7 +120,7 @@ export function SandboxFilterRow({
         />
         Include removed sandboxes
       </label>
-      {count && <span className="ml-auto">{count}</span>}
+      <span className="ml-auto">{count}</span>
     </div>
   );
 }

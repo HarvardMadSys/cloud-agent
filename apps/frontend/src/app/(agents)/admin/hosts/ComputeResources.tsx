@@ -29,6 +29,7 @@ import { addServerBlocked, NO_SECRET_STORE } from './InventoryActions';
 import { buttonClass, ErrorNotice, Field, inputClass, OperationDetails, Panel } from './compute-ui';
 import { allocationHosts, serverStatus } from './serverStatus';
 import { FINE_PRINT, Notice, PAGE_STACK, Status } from '../console';
+import { useDrawn } from '../outlines';
 import { accessDenied, Time } from '../shared';
 import type { ServerLoad } from './serverLoad';
 
@@ -52,6 +53,16 @@ function withoutSupersededInspections(operations: ComputeOperation[]): ComputeOp
   });
 }
 
+/** The list is drawn once, when its rows, their figures and the controls over it are all known. */
+function useListDrawn(hostsPending = false, ...read: boolean[]) {
+  return useDrawn(!hostsPending && read.every(Boolean));
+}
+
+function SecretStoreNotice({ catalog, drawn }: { catalog: ComputeCatalog | null; drawn: boolean }) {
+  if (!drawn || !catalog || catalog.secret_store_configured) return null;
+  return <p className="text-sm text-status-warning">{NO_SECRET_STORE}</p>;
+}
+
 export default function ComputeResources({
   onHostsChanged,
   onInventory,
@@ -67,6 +78,7 @@ export default function ComputeResources({
   header,
   banners,
   footer,
+  hostsPending,
   loadOf,
 }: {
   onHostsChanged: () => void;
@@ -86,11 +98,14 @@ export default function ComputeResources({
   banners?: ReactNode;
   /** What the page adds under the inventory. */
   footer?: ReactNode;
+  /** The page has yet to read the hosts that `serverGroups` and `loadOf` tell of. */
+  hostsPending?: boolean;
   loadOf?: (hosts: string[]) => ServerLoad | null;
 }) {
   const [catalog, setCatalog] = useState<ComputeCatalog | null>(null);
   // Whether the latest read of the providers failed, which leaves the catalog out of date.
   const [providersFailed, setProvidersFailed] = useState(false);
+  const [serversFailed, setServersFailed] = useState(false);
   const [connections, setConnections] = useState<ComputeConnection[]>([]);
   const [distribution, setDistribution] = useState<ComputeServerSnapshot | null>(null);
   const [allocations, setAllocations] = useState<ComputeAllocation[]>([]);
@@ -113,55 +128,69 @@ export default function ComputeResources({
   const inventoryChanged = useRef(onInventory);
   inventoryChanged.current = onInventory;
 
+  const deny = useCallback(() => {
+    // Drops the answers still on their way.
+    generation.current += 1;
+    setDenied(true);
+    setPanel(null);
+    setCatalog(null);
+    setConnections([]);
+    setAllocations([]);
+    setDistribution(null);
+    setOperations([]);
+  }, []);
+  const showInventory = useCallback((next: ComputeServerSnapshot) => {
+    setAllocations(next.allocations);
+    setDistribution(next);
+    inventoryChanged.current?.(next);
+  }, []);
+  const showOperations = useCallback((next: ComputeOperation[]) => {
+    const finished = next.some(
+      (operation) =>
+        !IN_FLIGHT.has(operation.state) &&
+        previousOperations.current.some(
+          (before) => before.id === operation.id && IN_FLIGHT.has(before.state),
+        ),
+    );
+    if (finished) hostsChanged.current();
+    previousOperations.current = next;
+    setOperations(next);
+  }, []);
+
   const refresh = useCallback(async () => {
     const current = ++generation.current;
-    // Catalog failure must not conceal a continuing operation or existing Host controls.
-    const result = await Promise.allSettled([
-      getComputeProviders(),
-      getComputeConnections(),
-      getComputeServers(),
-      getComputeOperations(),
-    ]);
-    if (!mounted.current || current !== generation.current) return;
-    if (result.some((item) => item.status === 'rejected' && accessDenied(item.reason))) {
-      setDenied(true);
-      setPanel(null);
-      setCatalog(null);
-      setConnections([]);
-      setAllocations([]);
-      setDistribution(null);
-      setOperations([]);
-      return;
-    }
-    const [providers, accountConnections, servers, ops] = result;
-    if (providers.status === 'fulfilled') setCatalog(providers.value);
-    setProvidersFailed(providers.status === 'rejected');
-    if (accountConnections.status === 'fulfilled')
-      setConnections(accountConnections.value.connections);
-    if (servers.status === 'fulfilled') {
-      setAllocations(servers.value.allocations);
-      setDistribution(servers.value);
-      inventoryChanged.current?.(servers.value);
-    }
-    if (ops.status === 'fulfilled') {
-      if (
-        ops.value.operations.some(
-          (next) =>
-            !IN_FLIGHT.has(next.state) &&
-            previousOperations.current.some(
-              (before) => before.id === next.id && IN_FLIGHT.has(before.state),
-            ),
-        )
-      ) {
-        hostsChanged.current();
+    const superseded = () => !mounted.current || current !== generation.current;
+    // Each read shows its answer as soon as it has one: the operations take far longer than the
+    // servers, and a failed catalog must not conceal a continuing operation or the Host controls.
+    const show = async <T,>(
+      read: Promise<T>,
+      apply: (answer: T) => void,
+      settled?: (failed: boolean) => void,
+    ): Promise<unknown> => {
+      try {
+        const answer = await read;
+        if (superseded()) return null;
+        apply(answer);
+        settled?.(false);
+        return null;
+      } catch (cause) {
+        if (superseded()) return null;
+        if (accessDenied(cause)) deny();
+        else settled?.(true);
+        return cause;
       }
-      previousOperations.current = ops.value.operations;
-      setOperations(ops.value.operations);
-    }
-    const failed = result.find((item) => item.status === 'rejected');
-    setError(failed?.status === 'rejected' ? getErrorMessage(failed.reason) : null);
-    if (!failed) setReadAt(new Date().toISOString());
-  }, []);
+    };
+    const failures = await Promise.all([
+      show(getComputeProviders(), setCatalog, setProvidersFailed),
+      show(getComputeConnections(), (answer) => setConnections(answer.connections)),
+      show(getComputeServers(), showInventory, setServersFailed),
+      show(getComputeOperations(), (answer) => showOperations(answer.operations)),
+    ]);
+    if (superseded()) return;
+    const failed = failures.find((cause) => cause !== null);
+    setError(failed === undefined ? null : getErrorMessage(failed));
+    if (failed === undefined) setReadAt(new Date().toISOString());
+  }, [deny, showInventory, showOperations]);
 
   useEffect(() => {
     mounted.current = true;
@@ -279,6 +308,12 @@ export default function ComputeResources({
     resourceActions.push({ label: 'Remove server', onSelect: () => setServerTab('remove') });
   }
 
+  const drawn = useListDrawn(
+    hostsPending,
+    catalog !== null || providersFailed,
+    distribution !== null || serversFailed,
+  );
+
   if (denied)
     return (
       <p className="mt-6" role="alert">
@@ -297,9 +332,7 @@ export default function ComputeResources({
       />
       {banners}
       {removalNotice && <Notice>{removalNotice}</Notice>}
-      {catalog && !catalog.secret_store_configured && (
-        <p className="text-sm text-status-warning">{NO_SECRET_STORE}</p>
-      )}
+      <SecretStoreNotice catalog={catalog} drawn={drawn} />
       {error && (
         <div className="[&>[role=alert]]:my-0">
           <ErrorNotice error={error} />
@@ -317,6 +350,8 @@ export default function ComputeResources({
         </div>
       )}
       <ComputeServerList
+        loading={!drawn}
+        footer={footer}
         allocations={allocations}
         serverGroups={serverGroups}
         inventory={distribution}
@@ -331,7 +366,6 @@ export default function ComputeResources({
           setPanel({ kind: 'host', hosts, name });
         }}
       />
-      {footer}
       {panel?.kind === 'operations' && (
         <Panel title="Server activity" onClose={() => setPanel(null)}>
           <OperationList

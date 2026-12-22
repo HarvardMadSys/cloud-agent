@@ -14,6 +14,7 @@ import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 const chat = vi.hoisted(() => ({ job: null as AgentJob | null, loading: false }));
 vi.mock('next/navigation', () => ({
   usePathname: () => '/job-a',
+  useRouter: () => ({ prefetch: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('@/components/providers', async (original) => ({

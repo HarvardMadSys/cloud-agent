@@ -100,7 +100,7 @@ the facts it is worded from. The checks and when each fails are listed once, in
 The response never holds a secret. For a secret setting it says only whether
 it is set; for a short credential, only its name. Required setup that is
 missing, such as the sandbox manager credential, is not repeated here: the
-setup notice above every admin page names it.
+setup notice at the foot of every admin page names it.
 
 ## Admin Settings
 

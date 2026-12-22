@@ -12,6 +12,9 @@ export interface AreaRead<T> {
   loading: boolean;
 }
 
+/** Whether a read has answered or failed, so that the area behind it has its height. */
+export const settled = ({ data, error }: AreaRead<unknown>) => data !== null || error !== null;
+
 const RETRY = 'ui-focus-ring ml-2 rounded-sm font-medium underline';
 
 /** A line in an area when there is nothing to count. */

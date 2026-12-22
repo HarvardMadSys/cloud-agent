@@ -86,6 +86,14 @@ describe('the language a request asks for', () => {
     expect(requestLocale(undefined, null)).toBe(DEFAULT_LOCALE);
   });
 
+  it('takes the account’s language after the browser’s choice and before its own list', () => {
+    expect(requestLocale('en', 'zh-CN', 'zh-CN')).toBe('en');
+    expect(requestLocale(undefined, 'en-US,en;q=0.9', 'zh-CN')).toBe('zh-CN');
+    expect(requestLocale(undefined, 'zh-CN', 'en')).toBe('en');
+    expect(requestLocale(undefined, 'zh-CN', 'xx')).toBe('zh-CN');
+    expect(requestLocale(undefined, 'zh-CN', null)).toBe('zh-CN');
+  });
+
   it('keeps the cookie the server reads equal to the stored choice', () => {
     const cookie = () =>
       document.cookie

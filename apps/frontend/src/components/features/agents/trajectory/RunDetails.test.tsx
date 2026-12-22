@@ -31,8 +31,12 @@ vi.mock('next/navigation', () => ({
   useRouter: () => navigation,
 }));
 
+const unanswered = () => new Promise(() => {});
 vi.mock('@/lib/api/agents', () => ({
   createAgentJob: vi.fn(),
+  // Read ahead of opening the new task.
+  getAgentJob: () => unanswered(),
+  getAgentJobThread: () => unanswered(),
   getAgentJobUsage: vi.fn(),
 }));
 

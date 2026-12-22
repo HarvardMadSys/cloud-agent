@@ -6,13 +6,17 @@ import { SESSION_COOKIE_NAMES } from '../src/lib/auth/sessionCookie';
 /** The cookie's name over plain HTTP. */
 const PLAIN_HTTP_NAME = SESSION_COOKIE_NAMES.find((name) => !name.startsWith('__Host-'))!;
 
-export function signedInState(baseURL: string) {
+/**
+ * `session` names what the control plane says of it (`controlPlane.mjs`): `as-<account>`, `ended`
+ * or `unanswered`. By default the app has no control plane to ask, and the browser reads the
+ * session.
+ */
+export function signedInState(baseURL: string, session = 'browser-fixture-session') {
   return {
     cookies: [
       {
         name: PLAIN_HTTP_NAME,
-        // Only its presence counts.
-        value: 'browser-fixture-session',
+        value: session,
         domain: new URL(baseURL).hostname,
         path: '/',
         expires: -1,

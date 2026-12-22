@@ -12,6 +12,7 @@ import {
 } from '../scripts/standalone-harness.mjs';
 import { createE2EServerLifecycle, unexpectedExitCode } from '../scripts/e2e-server-lifecycle.mjs';
 import { parseBrowserTestPorts } from '../scripts/browser-test-ports.mjs';
+import { startControlPlane, STUB_SESSION } from './controlPlane.mjs';
 import { createFixture } from './service.mjs';
 
 const env = {
@@ -34,24 +35,43 @@ if (process.argv.includes('--build-only')) process.exit(0);
 // One port per Playwright worker, each with an API fixture of its own.
 const ports = parseBrowserTestPorts(process.env.CLOUD_AGENT_E2E_PORTS);
 const app = await startStandalone({ env });
+// The same build with a control plane to ask, so that it reads the session before it renders. It
+// serves the browsers that hold one of that control plane's sessions (`e2e/session.ts`).
+const controlPlane = await startControlPlane();
+const readingApp = await startStandalone({
+  env: { ...env, AGENT_CONTROL_PLANE_URL: controlPlane.url },
+});
 const lifecycle = createE2EServerLifecycle({
-  app,
+  app: {
+    child: app.child,
+    get terminated() {
+      return app.terminated;
+    },
+    stop: async () => {
+      controlPlane.close();
+      await Promise.all([app.stop(), readingApp.stop()]);
+    },
+  },
   onUnexpectedAppExit(code, error) {
     if (error) console.error(error);
     process.exitCode = unexpectedExitCode(code);
   },
 });
 try {
-  await waitForResponse(`http://127.0.0.1:${app.port}/login`, {
-    server: app,
-    timeoutMs: 10_000,
-    acceptResponse: (response) => response.ok,
-  });
+  await Promise.all(
+    [app, readingApp].map((server) =>
+      waitForResponse(`http://127.0.0.1:${server.port}/login`, {
+        server,
+        timeoutMs: 10_000,
+        acceptResponse: (response) => response.ok,
+      }),
+    ),
+  );
 } catch (error) {
   await lifecycle.stop();
   throw error;
 }
-// The app holds no test state, so the workers share it.
+// The apps hold no test state, so the workers share them.
 const proxyTo = (fixture) =>
   createServer(async (req, res) => {
     try {
@@ -59,7 +79,7 @@ const proxyTo = (fixture) =>
       const upstream = proxyRequest(
         {
           hostname: '127.0.0.1',
-          port: app.port,
+          port: (STUB_SESSION.test(req.headers.cookie ?? '') ? readingApp : app).port,
           path: req.url,
           method: req.method,
           headers: req.headers,

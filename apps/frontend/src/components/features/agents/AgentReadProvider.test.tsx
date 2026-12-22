@@ -95,6 +95,35 @@ describe('the shell read scope', () => {
     expect(getAgentJob).toHaveBeenCalledTimes(3);
   });
 
+  it('tells the kept tasks what was pushed, and leaves them alone for a turn’s progress', () => {
+    vi.useFakeTimers();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <AgentReadProvider userId="alice">{children}</AgentReadProvider>
+    );
+    const { shownTasks } = renderHook(() => useAgentReads(), { wrapper }).result.current;
+    for (const name of ['a', 'b', 'c']) {
+      const job = { id: `job-${name}`, thread_id: `thread-${name}` } as AgentJobApi;
+      const thread = { thread_id: job.thread_id, jobs: [job], messages: [] };
+      shownTasks.keep({ job, thread, events: [], after: 0, ended: true, prompts: new Map() });
+    }
+    const push = (send: () => void) =>
+      act(() => {
+        send();
+        vi.advanceTimersByTime(PUSH_BATCH_MS);
+      });
+    push(() => {
+      receiveJobChange({ id: 'job-a', thread_id: 'thread-a', revision: 2, state: 'running' });
+      receiveThreadChange({ id: 'thread-a', revision: 2, archived_at: null });
+      receiveSync();
+    });
+    expect(shownTasks.recent(5)).toEqual(['job-c', 'job-b', 'job-a']);
+    push(() => {
+      receiveThreadChange({ id: 'thread-a', revision: 3, archived_at: '2026-01-01T00:00:00Z' });
+      receiveJobChange({ id: 'job-b', deleted: true });
+    });
+    expect(shownTasks.recent(5)).toEqual(['job-c']);
+  });
+
   it('cancels question reads only for a change to their own turn, or a gap in pushes', () => {
     vi.useFakeTimers();
     const reads: Record<string, AbortSignal[]> = {};

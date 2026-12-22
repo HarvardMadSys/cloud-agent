@@ -9,6 +9,7 @@ import { jobRow } from '@/test/agentJobs';
 import { conversationRow } from './useConversationList';
 
 vi.mock('./useSessionReview', () => ({ useSessionReview: () => false }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ prefetch: vi.fn() }) }));
 vi.mock('next/link', () => ({
   default: ({
     href,

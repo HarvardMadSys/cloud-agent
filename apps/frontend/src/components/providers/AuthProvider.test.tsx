@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { StrictMode } from 'react';
+import { StrictMode, useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentAccessApi } from '@/lib/api/session';
@@ -12,6 +12,7 @@ import { composerDraftStorageKey } from '@/components/features/agents/composer/u
 import { sideChatKeys } from '@/components/features/agents/conversation/sideChatStorage';
 import { peekComposerDraft, rememberReturn } from '@/components/features/agents/githubReturn';
 import { endSession, getSessionUser } from '@/lib/api/session';
+import { fetchWithAuth, pinAccount } from '@/lib/api/client';
 import { APIError } from '@/lib/utils/errors';
 import { AuthProvider, hasAgentPermission, RETRY_TIMEOUT_MS, useAuth } from './AuthProvider';
 import { held } from '@/test/heldRequest';
@@ -574,5 +575,121 @@ describe('a page whose request carried no session cookie', () => {
     expect(hint()).toBe('false');
     await answer(null);
     expect(hint()).toBe('false');
+  });
+});
+
+describe('a page the server found signed in', () => {
+  const access: AgentAccessApi = { allowed: true, permissions: ['agent.use'] };
+  const alice = { id: 'alice', email: 'alice@example.com', agent_access: access };
+  const states: { loading: boolean; id?: string }[] = [];
+  function Seen() {
+    const { state, sessionSwitched } = useAuth();
+    states.push({ loading: state.loading, id: state.user?.id });
+    return <output data-testid="switched">{String(sessionSwitched)}</output>;
+  }
+
+  beforeEach(() => {
+    states.length = 0;
+    pinAccount(null);
+  });
+  afterEach(() => pinAccount(null));
+
+  function open(user: Parameters<typeof AuthProvider>[0]['initialUser'] = alice) {
+    render(
+      <AuthProvider initialUser={user}>
+        <Consumer />
+        <Seen />
+      </AuthProvider>,
+    );
+  }
+
+  it('opens as that account, and asks once more without passing through loading', async () => {
+    const answer = held<typeof alice | null>();
+    getMe.mockReturnValueOnce(answer.promise);
+    open();
+    expect(current()).toMatchObject({ isAuthenticated: true, loading: false, user: alice });
+    expect(getMe).toHaveBeenCalledTimes(1);
+
+    await answer.answer({ ...alice, email: 'new@example.com' });
+
+    expect(current().user.email).toBe('new@example.com');
+    expect(getMe).toHaveBeenCalledTimes(1);
+    expect(states.map((state) => state.loading)).not.toContain(true);
+  });
+
+  it('admits only the documented identity fields', () => {
+    getMe.mockReturnValue(new Promise(() => {}));
+    open({ ...alice, session_token: 'never-copy' } as never);
+    expect(current().user).toEqual(alice);
+  });
+
+  it('pins that account before anything on the page can send a request', async () => {
+    getMe.mockResolvedValue(alice);
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response('{}'));
+    vi.stubGlobal('fetch', fetch);
+    function Reader() {
+      useEffect(() => void fetchWithAuth('/v1/agent/projects'), []);
+      return null;
+    }
+    render(
+      <AuthProvider initialUser={alice}>
+        <Reader />
+      </AuthProvider>,
+    );
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    const headers = new Headers(fetch.mock.calls[0][1].headers);
+    expect(headers.get('X-Agent-Account')).toBe('alice');
+  });
+
+  it('signs out when the session has ended since', async () => {
+    getMe.mockResolvedValue(null);
+    open();
+    await waitFor(() => expect(current().isAuthenticated).toBe(false));
+    expect(current()).toMatchObject({ loading: false, user: null });
+  });
+
+  it('gives way to the account the browser switched to since, and says so', async () => {
+    getMe.mockResolvedValue({ id: 'bob', agent_access: access });
+    open();
+    await waitFor(() => expect(current().user?.id).toBe('bob'));
+    expect(screen.getByTestId('switched')).toHaveTextContent('true');
+    // Never the first account's page once the second is known.
+    const last = states.findIndex((state) => state.id === 'bob');
+    expect(states.slice(last).every((state) => state.id === 'bob')).toBe(true);
+    expect(states.some((state) => state.loading)).toBe(true);
+  });
+
+  it('keeps the page when that second read gets no answer', async () => {
+    getMe.mockRejectedValue(new APIError('NETWORK_ERROR', 'down'));
+    open();
+    await waitFor(() => expect(getMe).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(current()).toMatchObject({ isAuthenticated: true, user: { id: 'alice' } });
+    expect(current().error).toBeUndefined();
+  });
+
+  it('tells the other tabs, which may show another account', async () => {
+    const heard: unknown[] = [];
+    const tab = new BroadcastChannel('cloud-agent:session');
+    tab.onmessage = (event) => heard.push(event.data);
+    getMe.mockResolvedValue(alice);
+    open();
+    await waitFor(() => expect(heard).toContainEqual({ userId: 'alice' }));
+    tab.close();
+  });
+
+  it('takes no account from a page payload that arrives later', async () => {
+    getMe.mockResolvedValue(alice);
+    const page = (user: typeof alice) => (
+      <AuthProvider initialUser={user}>
+        <Consumer />
+      </AuthProvider>
+    );
+    const { rerender } = render(page(alice));
+    vi.mocked(endSession).mockResolvedValue(undefined);
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(current().isAuthenticated).toBe(false));
+    rerender(page({ ...alice }));
+    expect(current()).toMatchObject({ isAuthenticated: false, user: null });
   });
 });

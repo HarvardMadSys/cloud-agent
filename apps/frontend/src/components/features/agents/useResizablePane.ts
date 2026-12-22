@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
 
 const KEY_STEP_PX = 16;
@@ -149,8 +149,8 @@ export function useResizablePane(options: ResizablePaneOptions): ResizablePane {
   }, [storageKey]);
 
   // Restore after mount: the server renders `defaultWidth`, so reading storage in the initial state
-  // would be a hydration mismatch.
-  useEffect(() => {
+  // would be a hydration mismatch. Before paint, so the pane never shows at the default width.
+  useLayoutEffect(() => {
     let stored: string | null = null;
     try {
       stored = window.localStorage.getItem(storageKey);

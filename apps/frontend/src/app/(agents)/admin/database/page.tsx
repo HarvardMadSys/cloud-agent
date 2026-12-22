@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
 import { HEAD_ACTIONS, PAGE_HEAD, PAGE_STACK } from '../console';
+import { Below } from '../outlines';
 import { AdminRequired } from '../shared';
 import {
   DatabaseBackupButton,
@@ -32,17 +33,25 @@ function DatabaseView({ onDenied }: { onDenied: () => void }) {
             section="Database"
             description="Inspect stored records and manage database administration tools."
           />
-          <div className={HEAD_ACTIONS}>
+          {/* On a narrow screen the buttons have a row of their own: it is there before they are,
+              and they come together. */}
+          <Below
+            ready={!pgAdmin.loading && Boolean(backup.status || backup.error)}
+            className={`${HEAD_ACTIONS} min-h-8 [@media(pointer:coarse)]:min-h-11`}
+          >
             <DatabaseBackupButton backup={backup} />
             <PgAdminLink pgAdmin={pgAdmin} />
-          </div>
+          </Below>
         </div>
         <AdminNavigation current="database" />
         <div className={`mt-6 ${PAGE_STACK}`}>
           <DatabaseBackupResult backup={backup} />
-          <DatabaseExplorer onDenied={onDenied} />
-          <PgAdminNotes pgAdmin={pgAdmin} onDenied={onDenied} />
-          <DatabaseBackupNotes backup={backup} />
+          <DatabaseExplorer onDenied={onDenied}>
+            <PgAdminNotes pgAdmin={pgAdmin} onDenied={onDenied} />
+            <Below ready={!pgAdmin.loading}>
+              <DatabaseBackupNotes backup={backup} />
+            </Below>
+          </DatabaseExplorer>
         </div>
       </section>
     </div>

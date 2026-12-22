@@ -4,12 +4,12 @@ import { NextRequest } from 'next/server';
 import { describe, expect, it } from 'vitest';
 
 import {
+  bootScriptHash,
   contentSecurityPolicy,
   createNonce,
   formActionFor,
-  themeBootScriptHash,
 } from '@/config/contentSecurityPolicy';
-import { themeBootScript } from '@/lib/theme';
+import { bootScript } from '@/lib/bootScript';
 import { middleware } from '@/middleware';
 
 function directives(policy: string): Map<string, string[]> {
@@ -21,7 +21,7 @@ function directives(policy: string): Map<string, string[]> {
   );
 }
 
-const BASE = { nonce: 'bm9uY2U=', themeScriptHash: 'sha256-dGhlbWU=' };
+const BASE = { nonce: 'bm9uY2U=', bootScriptHash: 'sha256-dGhlbWU=' };
 
 describe('contentSecurityPolicy', () => {
   it('allows scripts by nonce and hash, never inline or evaluated code', () => {
@@ -100,10 +100,10 @@ describe('contentSecurityPolicy', () => {
 });
 
 describe('the policy inputs', () => {
-  it('hashes exactly the theme boot script the root layout inlines', async () => {
-    const expected = createHash('sha256').update(themeBootScript()).digest('base64');
+  it('hashes exactly the boot script the root layout inlines', async () => {
+    const expected = createHash('sha256').update(bootScript()).digest('base64');
 
-    expect(await themeBootScriptHash()).toBe(`sha256-${expected}`);
+    expect(await bootScriptHash()).toBe(`sha256-${expected}`);
   });
 
   it('draws a fresh 128-bit nonce Next can read back', () => {
@@ -140,7 +140,7 @@ describe('middleware', () => {
     expect(rendered).toBe(sent);
     expect(nonceOf(sent)).toBeDefined();
     expect(nonceOf(sent)).not.toBe('chosen');
-    expect(directives(sent ?? '').get('script-src')).toContain(`'${await themeBootScriptHash()}'`);
+    expect(directives(sent ?? '').get('script-src')).toContain(`'${await bootScriptHash()}'`);
   });
 
   it('adds GitHub as a form target only for the setup page', async () => {

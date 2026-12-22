@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { getAgentJobGitMetadata, type AgentGitWorkspaceMetadataApi } from '@/lib/api/agents';
 
-interface TurnGitRead {
+export interface TurnGitRead {
   jobId: string;
   threadId: string | undefined;
   /** `null` when the read failed. */
@@ -35,6 +35,7 @@ export function useTurnGitMetadata({
   threadId,
   state,
   tick,
+  start,
 }: {
   active: boolean;
   jobId: string;
@@ -43,8 +44,10 @@ export function useTurnGitMetadata({
   /** Nothing is read before the turn's row is on screen. */
   state: string | undefined;
   tick: number;
+  /** The status the page already has as it mounts, of this turn or an earlier one. */
+  start?: TurnGitRead;
 }): AgentGitWorkspaceMetadataApi | null | undefined {
-  const [read, setRead] = useState<TurnGitRead>();
+  const [read, setRead] = useState(start);
   useEffect(() => {
     if (!active || !jobId || !state) return undefined;
     let cancelled = false;

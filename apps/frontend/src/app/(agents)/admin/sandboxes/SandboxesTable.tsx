@@ -8,6 +8,7 @@ import type { ServerName } from '@/lib/api/serverNames';
 
 import { AccountName } from '../accountNames';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC, TABLE_SCROLL } from '../console';
+import { TableOutline } from '../outlines';
 import { HostName } from '../serverNames';
 import { BUTTON } from '../shared';
 import type { SandboxSort, SandboxSortKey } from './inventory';
@@ -44,6 +45,26 @@ const COLUMNS: { label: string; key?: SandboxSortKey; numeric?: boolean; hidden?
 function ariaSort(sort: SandboxSort, key?: SandboxSortKey) {
   if (!key || sort.key !== key) return undefined;
   return sort.direction === 'asc' ? 'ascending' : 'descending';
+}
+
+/** The table's outline while the sandboxes are read. */
+export function SandboxesTableOutline() {
+  return (
+    <TableOutline
+      className="min-w-[1080px]"
+      rows={3}
+      row="h-[89px] last:h-[88px]"
+      columns={[
+        { bone: 'w-3' },
+        ...COLUMNS.map(({ label, numeric, hidden }, index) => ({
+          label: hidden ? null : label,
+          bone: index === 0 ? 'w-48' : 'w-16',
+          lines: index === 0 ? 3 : numeric ? 1 : 2,
+          end: numeric,
+        })),
+      ]}
+    />
+  );
 }
 
 export function SandboxesTable({

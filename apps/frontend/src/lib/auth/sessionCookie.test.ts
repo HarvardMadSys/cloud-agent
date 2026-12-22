@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { maySendSession, SESSION_COOKIE_NAMES } from './sessionCookie';
+import { maySendSession, sessionCookieHeader, SESSION_COOKIE_NAMES } from './sessionCookie';
 
 function jar(...names: string[]) {
   const held = new Set(names);
@@ -26,4 +26,27 @@ describe('maySendSession', () => {
       expect(maySendSession(jar(), base)).toBe(true);
     },
   );
+});
+
+describe('sessionCookieHeader', () => {
+  const values = (cookies: Record<string, string>) => ({
+    has: (name: string) => name in cookies,
+    get: (name: string) => (name in cookies ? { value: cookies[name] } : undefined),
+  });
+
+  it('presents the session cookies alone', () => {
+    const cookies = values({ theme: 'dark', [SESSION_COOKIE_NAMES[1]]: 'cals1.a-b_c' });
+    expect(sessionCookieHeader(cookies, '/api')).toBe(`${SESSION_COOKIE_NAMES[1]}=cals1.a-b_c`);
+    expect(sessionCookieHeader(values({ theme: 'dark' }), '/api')).toBeNull();
+  });
+
+  it.each(['', 'a;b=c', 'a\nb', 'a b', 'é'])('presents nothing for a value like %j', (value) => {
+    expect(sessionCookieHeader(values({ [SESSION_COOKIE_NAMES[0]]: value }), '/api')).toBeNull();
+  });
+
+  it('presents nothing where the browser API is on another origin', () => {
+    const cookies = values({ [SESSION_COOKIE_NAMES[0]]: 'cals1.a' });
+    expect(sessionCookieHeader(cookies, 'https://api.example.org')).toBeNull();
+    expect(sessionCookieHeader(cookies, '//api.example.org')).toBeNull();
+  });
 });

@@ -1,5 +1,5 @@
 // What the specs share: the API fixture's controls (`service.mjs`) and a few readings of the page.
-import type { APIRequestContext, Locator, Page } from '@playwright/test';
+import type { APIRequestContext, Locator, Page, Route } from '@playwright/test';
 import { expect } from './network-change';
 
 export const USE_CASE = 'How will you use Browser Regression Fixture?';
@@ -43,6 +43,32 @@ export async function emitEvents(request: APIRequestContext, events: unknown[]) 
 /** An unknown API call means that the page has a dependency the fixture does not serve. */
 export async function noUnknownCalls({ request }: { request: APIRequestContext }) {
   expect((await state(request)).unknown).toEqual([]);
+}
+
+/** Holds the requests that `matches`, and lists them, until `release`. */
+export function hold(page: Page, matches: (url: URL) => boolean) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const held: string[] = [];
+  void page.route(matches, async (route: Route) => {
+    held.push(route.request().url());
+    await gate;
+    await route.continue();
+  });
+  return { release, held };
+}
+
+/** The API requests the page makes from here on. */
+export function recordApi(page: Page) {
+  const seen: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/api/'))
+      seen.push(`${request.method()} ${url.pathname}${url.search}`);
+  });
+  return seen;
 }
 
 export const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
@@ -95,6 +121,16 @@ export const pill = (page: Page) => page.getByRole('group', { name: 'Run status'
 export const taskHeader = (page: Page) =>
   page.locator('header.agent-conversation-header:not([inert])');
 export const messageBox = (page: Page) => page.locator('.ui-composer:not([aria-hidden])');
+
+/**
+ * Waits until no loading outline lies over the task just opened. One that was drawn stays for at
+ * least 300 ms (`lib/useSkeleton.ts`) and takes the pointer until it fades. A locator's click waits
+ * for that by itself. `page.mouse` does not, and `toBeVisible` passes for what the outline covers.
+ * Wait for something of the conversation first: until it is read, the outline is the page itself.
+ */
+export async function outlineGone(page: Page) {
+  await expect(page.locator('#agents-workspace > [data-exit-ghost]')).toHaveCount(0);
+}
 
 export async function openTrajectory(page: Page) {
   await page.goto('/source');

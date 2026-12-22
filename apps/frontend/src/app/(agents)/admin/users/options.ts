@@ -33,14 +33,17 @@ export const COUNT_VIEWS: {
   label: TranslationKey;
   status: UserFilters['status'];
   state: UserFilters['state'];
+  /** It counts most accounts, so its number is the longest. */
+  most?: boolean;
 }[] = [
-  { key: 'all', label: 'adminAccounts.count.all', status: '', state: '' },
+  { key: 'all', label: 'adminAccounts.count.all', status: '', state: '', most: true },
   { key: 'admission:pending', label: 'adminAccounts.count.waiting', status: 'pending', state: '' },
   {
     key: 'admission:approved',
     label: 'adminAccounts.count.approved',
     status: 'approved',
     state: '',
+    most: true,
   },
   {
     key: 'admission:revoked,status:active',

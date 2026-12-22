@@ -10,9 +10,9 @@ import {
   useState,
 } from 'react';
 import {
+  browserLocale,
   DEFAULT_LOCALE,
   LOCALE_HTML_LANG,
-  negotiateLocale,
   readStoredLocale,
   writeLocaleCookie,
   writeStoredLocale,
@@ -35,6 +35,7 @@ interface LocaleContextValue {
   /**
    * True from mount until the language asked for is on screen, failed to load or took
    * `SETTLE_LIMIT_MS`, so `ProtectedRoute` can hold its page. Turns false once and never back.
+   * Never true on a signed-out page the server rendered in full.
    */
   settling: boolean;
   setLocale: (locale: Locale) => void;
@@ -55,11 +56,6 @@ const LocaleContext = createContext<LocaleContextValue>({
  */
 export const SETTLE_LIMIT_MS = 3_000;
 
-/** The language chosen in this browser, else the nearest to its own. */
-function browserLocale(): Locale {
-  return readStoredLocale() ?? negotiateLocale(navigator.languages ?? [navigator.language]);
-}
-
 // Fetch the reader's language while React is still hydrating. Rendering it still waits for the
 // mount effect, so the first render matches the server's.
 if (typeof window !== 'undefined') void loadDictionary(browserLocale()).catch(() => undefined);
@@ -68,19 +64,25 @@ export function LocaleProvider({
   children,
   initialLocale,
   strings,
+  frameOnly = false,
 }: {
   children: React.ReactNode;
   /**
-   * The language the server rendered this page in, given only for a request without a session
-   * cookie. The page then opens in it and is not held.
+   * The language the server rendered this page in, given when it knew whether the request is
+   * signed in. The page then opens in it.
    */
   initialLocale?: Locale;
   /** Strings of `initialLocale` sent with the page, read until its dictionary is in. */
   strings?: Partial<Dictionary>;
+  /**
+   * `strings` are only those of the frame a signed-in page opens with, so the page behind it is
+   * still held (`settling`).
+   */
+  frameOnly?: boolean;
 }) {
-  // The server cannot know the stored language, so the first render uses `initialLocale` or the
-  // default and the mount effect corrects it once that dictionary is in: English text is never
-  // dressed in another language's dates and `lang`.
+  // The server cannot read storage, so the first render uses `initialLocale` or the default and the
+  // mount effect corrects it once that dictionary is in: English text is never dressed in another
+  // language's dates and `lang`.
   const first = initialLocale ?? DEFAULT_LOCALE;
   // `complete`: `locale`'s own dictionary is in, not just the strings the server sent.
   const [shown, setShown] = useState(() => ({
@@ -89,15 +91,21 @@ export function LocaleProvider({
   }));
   const locale = shown.locale;
   const [requestedLocale, setRequestedLocale] = useState<Locale>(first);
-  const [settling, setSettling] = useState(initialLocale === undefined);
+  const [settling, setSettling] = useState(initialLocale === undefined || frameOnly);
   // A slow load must not replace a language asked for after it.
   const latest = useRef<Locale>(first);
   const limit = useRef<ReturnType<typeof setTimeout>>();
 
   const settle = useCallback(() => {
     clearTimeout(limit.current);
+    // The page opens without its dictionary: in English throughout, not in the frame's few strings.
+    if (frameOnly) {
+      setShown((current) =>
+        current.complete ? current : { locale: DEFAULT_LOCALE, complete: true },
+      );
+    }
     setSettling(false);
-  }, []);
+  }, [frameOnly]);
 
   const show = useCallback((next: Locale) => {
     setShown((current) =>
@@ -132,12 +140,13 @@ export function LocaleProvider({
   useEffect(() => {
     // Bring the cookie the server reads in line with storage.
     writeLocaleCookie(readStoredLocale());
-    const next = browserLocale();
+    // With no choice made here, a signed-in page keeps the server's, which may be the account's.
+    const next = readStoredLocale() ?? (frameOnly ? initialLocale : undefined) ?? browserLocale();
     const pending = !isDictionaryLoaded(next);
     request(next);
     if (pending) limit.current = setTimeout(settle, SETTLE_LIMIT_MS);
     return () => clearTimeout(limit.current);
-  }, [request, settle]);
+  }, [frameOnly, initialLocale, request, settle]);
 
   useEffect(() => {
     document.documentElement.lang = LOCALE_HTML_LANG[locale];

@@ -20,6 +20,8 @@ const SEARCH_DELAY_MS = 300;
 const SELECT = 'ui-input h-9 min-w-[8.5rem] flex-1 text-sm sm:flex-none';
 /** The account state's select, as small as the view pills it sits beside. */
 const STATE_SELECT = 'ui-input h-9 rounded-lg px-3 py-0 text-sm';
+/** Beside the task list on a small laptop, tighter views leave the account state its place. */
+const VIEW_BUTTON = `ui-focus-ring ${QUICK_VIEW} [@container(min-width:44rem)_and_(max-width:50rem)]:gap-1 [@container(min-width:44rem)_and_(max-width:50rem)]:px-1.5`;
 /** The list's small outlined buttons: Refresh, Previous and Next. */
 export const SMALL_BUTTON =
   'ui-focus-ring h-9 rounded-lg border border-border-control bg-surface px-3 text-sm text-foreground transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50';
@@ -62,20 +64,18 @@ function Views({
               onClick={() =>
                 onChange((current) => ({ ...current, status: view.status, state: view.state }))
               }
-              className={`ui-focus-ring ${QUICK_VIEW}`}
+              className={VIEW_BUTTON}
             >
               {t(view.label)}
-              {count !== undefined && (
-                <span
-                  className={
-                    waiting
-                      ? 'font-semibold tabular-nums text-status-info'
-                      : 'font-normal tabular-nums text-muted'
-                  }
-                >
-                  {count}
-                </span>
-              )}
+              {/* Its place is kept before the count is read too: the row must not wrap, and
+                  push the list down, when the counts arrive. */}
+              <span
+                className={`${view.most ? 'min-w-[3ch]' : 'min-w-[2ch]'} text-left tabular-nums ${
+                  waiting ? 'font-semibold text-status-info' : 'font-normal text-muted'
+                }`}
+              >
+                {count}
+              </span>
             </button>
           );
         })}
@@ -151,7 +151,8 @@ export function Toolbar({
   filters: UserFilters;
   onChange: (change: FilterChange) => void;
   counts: Record<string, number> | undefined;
-  total: number;
+  /** Undefined until the first answer. */
+  total: number | undefined;
   loading: boolean;
   onRefresh: () => void;
   density: Density;
@@ -183,7 +184,7 @@ export function Toolbar({
   };
   return (
     <div className="flex flex-col gap-3">
-      <div className={`${FILTER_ROW} gap-x-4`}>
+      <div className={`${FILTER_ROW} gap-x-4 [container-type:inline-size]`}>
         <div className="relative w-full sm:w-72 sm:max-w-80 sm:grow">
           <SearchIcon />
           <input
@@ -225,8 +226,12 @@ export function Toolbar({
           </button>
         )}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
-          <span className="text-xs tabular-nums text-muted">
-            {t(total === 1 ? 'adminAccounts.totalOne' : 'adminAccounts.total', { count: total })}
+          <span
+            className={`text-xs tabular-nums text-muted ${total === undefined ? 'invisible' : ''}`}
+          >
+            {t(total === 1 ? 'adminAccounts.totalOne' : 'adminAccounts.total', {
+              count: total ?? 0,
+            })}
           </span>
           <DensityToggle density={density} onDensity={onDensity} />
           <button type="button" className={SMALL_BUTTON} disabled={loading} onClick={onRefresh}>

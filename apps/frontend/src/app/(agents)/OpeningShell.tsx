@@ -1,0 +1,134 @@
+'use client';
+
+import { useContext, useLayoutEffect } from 'react';
+import { NewTaskOpening } from '@/components/features/agents/composer/NewTaskOpening';
+import { OpeningContext } from '@/components/features/agents/opening';
+import { PaneSeam } from '@/components/features/agents/PaneResizer';
+import { AccountMenuOutline } from '@/components/features/agents/sidebar/AccountMenu';
+import { AddWorkspaceIcon } from '@/components/features/agents/sidebar/AddWorkspace';
+import { NewTaskIcon, SidebarBrand } from '@/components/features/agents/sidebar/SidebarBrand';
+import {
+  ArchivedTasksLink,
+  NewTaskLink,
+  ProjectsHeading,
+} from '@/components/features/agents/sidebar/sidebarParts';
+import { SearchIcon } from '@/components/features/agents/sidebar/SidebarSearchButton';
+import { SIDEBAR_ICON_BUTTON } from '@/components/features/agents/sidebar/sidebarIconButton';
+import { OPENING_SIDEBAR_WIDTH } from '@/lib/sidebarPlace';
+import { ShellHeader, SidebarToggleGhost } from './shellChrome';
+
+// The frame of the app as the server draws it for a signed-in request: what is the same for every
+// account, in the shell's own geometry, so that nothing moves when the shell takes its place. The
+// shell itself cannot be rendered there: its parts read storage and the window as they first
+// render.
+//
+// What the server cannot know is left to CSS: the phone's layout to the breakpoint, and the task
+// list's width and fold to what the boot script put on `<html>` (`lib/sidebarPlace.ts`).
+
+/** Shown while the reader keeps the task list open. */
+const LIST_OPEN = 'max-md:hidden [[data-sidebar=collapsed]_&]:hidden';
+/** Shown while it is folded to the rail. */
+const LIST_FOLDED = 'hidden md:[[data-sidebar=collapsed]_&]:flex';
+
+function SidebarFrame({ tasks, current }: { tasks: boolean; current: 'new' | 'archived' | null }) {
+  return (
+    <>
+      <aside
+        style={{ width: OPENING_SIDEBAR_WIDTH }}
+        className={`flex min-h-0 shrink-0 flex-col bg-surface-muted ${LIST_OPEN}`}
+      >
+        <SidebarBrand action={<SidebarToggleGhost />} />
+        <div className="min-h-0 flex-1 overflow-hidden px-2 pb-2">
+          {tasks ? (
+            <>
+              <NewTaskLink current={current === 'new'} />
+              <ProjectsHeading>
+                <span aria-hidden="true" className={SIDEBAR_ICON_BUTTON}>
+                  <SearchIcon />
+                </span>
+                <span aria-hidden="true" className={SIDEBAR_ICON_BUTTON}>
+                  <AddWorkspaceIcon />
+                </span>
+              </ProjectsHeading>
+            </>
+          ) : null}
+        </div>
+        <div className="shrink-0 px-2 pb-2">
+          {tasks ? <ArchivedTasksLink current={current === 'archived'} /> : null}
+          <div aria-hidden="true" className="mx-2 my-2 h-px bg-border" />
+          <AccountMenuOutline variant="sidebar" />
+        </div>
+      </aside>
+      <PaneSeam className={LIST_OPEN} />
+    </>
+  );
+}
+
+function RailFrame() {
+  return (
+    <div
+      className={`w-12 shrink-0 flex-col items-center border-r border-border bg-surface-muted pb-2.5 ${LIST_FOLDED}`}
+    >
+      <div className="flex h-[52px] shrink-0 items-center">
+        <SidebarToggleGhost />
+      </div>
+      <span aria-hidden="true" className={SIDEBAR_ICON_BUTTON}>
+        <NewTaskIcon />
+      </span>
+      <span className="flex-1" />
+      <AccountMenuOutline variant="header" />
+    </div>
+  );
+}
+
+function Spinner() {
+  return (
+    <div className="flex h-full items-center justify-center">
+      <div className="h-8 w-8 animate-spin rounded-full border-2 border-border border-t-accent" />
+    </div>
+  );
+}
+
+export function OpeningShell({
+  userId,
+  pathname,
+  hasList,
+  taskList,
+}: {
+  userId: string | undefined;
+  pathname: string;
+  /** False for an account without Agent use, which has the header alone. */
+  hasList: boolean;
+  /** Whether the list is the task list, not the sections of the settings or admin pages. */
+  taskList: boolean;
+}) {
+  const opening = useContext(OpeningContext);
+  useLayoutEffect(() => {
+    if (opening) opening.current.drawn = true;
+  }, [opening]);
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col bg-surface-muted">
+      <ShellHeader
+        className={hasList ? 'md:hidden' : ''}
+        toggle={hasList ? <SidebarToggleGhost /> : null}
+        account={<AccountMenuOutline variant="header" />}
+      />
+      {hasList ? (
+        <div className="flex min-h-0 flex-1">
+          <SidebarFrame
+            tasks={taskList}
+            current={pathname === '/' ? 'new' : pathname === '/archived' ? 'archived' : null}
+          />
+          <RailFrame />
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-surface">
+              {pathname === '/' ? <NewTaskOpening userId={userId} /> : <Spinner />}
+            </main>
+          </div>
+        </div>
+      ) : (
+        <Spinner />
+      )}
+    </div>
+  );
+}

@@ -291,12 +291,11 @@ export function TaskRow({
       <DropIndicator position={reorderProps?.['data-drop-position']} />
       <Link
         href={`/${job.id}`}
-        // No prefetch: every route is dynamic and none has a `loading.tsx`, so it would fetch only
-        // the route tree, one request per row in view.
+        // Not by the link, which would send one request per row in view: `useRowOpening` asks for
+        // the route of the row the reader rests on.
         prefetch={false}
         {...press.handlers}
-        onPointerEnter={opening.onPointerEnter}
-        onPointerLeave={opening.onPointerLeave}
+        {...opening.handlers}
         onClick={(event) => {
           if (press.claimClick(event)) return;
           onRead(row);

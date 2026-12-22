@@ -267,6 +267,7 @@ beforeEach(() => {
   });
   sessionStorage.clear();
   localStorage.clear();
+  window.history.replaceState(null, '', '/ajob_1');
 });
 
 afterEach(() => cleanup());
@@ -1676,7 +1677,6 @@ describe('JobDetail', () => {
       prompt: 'Now add a regression test',
     };
     vi.mocked(submitThreadMessage).mockResolvedValue({ pending: waiting, job: null });
-    window.history.pushState(null, '', '/ajob_1');
     render(<JobDetail job={makeJob()} />);
 
     expect(screen.getByText(/sent after this run/i)).toBeInTheDocument();

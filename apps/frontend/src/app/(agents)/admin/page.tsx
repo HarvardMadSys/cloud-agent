@@ -21,6 +21,8 @@ import { currentServers } from './hosts/serverStatus';
 import { useAdminRead } from './measurements/useAdminRead';
 import { Attention } from './overview/Attention';
 import { Figures } from './overview/Figures';
+import { OverviewOutline } from './overview/OverviewOutline';
+import { settled } from './overview/OverviewSection';
 import {
   FailedTurnsSection,
   PendingApplicationsSection,
@@ -29,6 +31,7 @@ import {
   TopUsersSection,
 } from './overview/sections';
 import { SecurityChecklist } from './overview/SecurityChecklist';
+import { Below, Outlined, useDrawn } from './outlines';
 import { AdminRequired } from './shared';
 
 async function readServers(signal: AbortSignal) {
@@ -57,6 +60,8 @@ export default function AdminOverviewPage() {
   const [servers, retryServers] = useAreaRead(readServers, onDenied);
   const [topUsers, retryTopUsers] = useAreaRead(getAdminOverviewTopUsers, onDenied);
   const [security, retrySecurity] = useAreaRead(getSecurityChecks, onDenied);
+  // The first block sums up these three, so the page is drawn once it has all its lines.
+  const drawn = useDrawn(settled(overview) && settled(servers) && settled(security));
 
   if (denied) return <AdminRequired message="The overview is visible to admins only." />;
   const serverList = { ...servers, data: servers.data?.servers ?? null };
@@ -70,28 +75,39 @@ export default function AdminOverviewPage() {
           details="Each is linked to the page where you act on it."
         />
         <AdminNavigation current="overview" />
-        <div className={`mt-6 ${DETAIL_COLUMN}`}>
-          <Attention overview={overview} servers={serverList} security={security} />
-          <Figures
-            overview={overview}
-            servers={serverList}
-            topUsers={topUsers}
-            security={security}
-          />
-          {/* Two abreast where each is at least 18rem wide, one under another otherwise. */}
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(18rem,calc((100%_-_3rem)/2))),1fr))] gap-x-12 gap-y-9">
-            <PendingApplicationsSection read={overview} onRetry={retryOverview} />
-            <FailedTurnsSection read={overview} onRetry={retryOverview} />
-            <ServersSection read={serverList} onRetry={retryServers} />
-            <TopUsersSection read={topUsers} onRetry={retryTopUsers} />
-          </div>
-          <SecurityChecklist read={security} onRetry={retrySecurity} />
-          <SensitiveActionsSection
-            read={overview}
-            onRetry={retryOverview}
-            userId={userId}
-            definitions={servers.data?.definitions ?? []}
-          />
+        <div className="mt-6">
+          <Outlined
+            name="admin:overview"
+            loading={!drawn}
+            label="Loading…"
+            outline={<OverviewOutline />}
+            mounted
+            className={DETAIL_COLUMN}
+          >
+            <Attention overview={overview} servers={serverList} security={security} />
+            <Figures
+              overview={overview}
+              servers={serverList}
+              topUsers={topUsers}
+              security={security}
+            />
+            {/* Two abreast where each is at least 18rem wide, one under another otherwise. */}
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(18rem,calc((100%_-_3rem)/2))),1fr))] gap-x-12 gap-y-9">
+              <PendingApplicationsSection read={overview} onRetry={retryOverview} />
+              <FailedTurnsSection read={overview} onRetry={retryOverview} />
+              <ServersSection read={serverList} onRetry={retryServers} />
+              <TopUsersSection read={topUsers} onRetry={retryTopUsers} />
+            </div>
+            <Below ready={settled(topUsers)} className={DETAIL_COLUMN}>
+              <SecurityChecklist read={security} onRetry={retrySecurity} />
+              <SensitiveActionsSection
+                read={overview}
+                onRetry={retryOverview}
+                userId={userId}
+                definitions={servers.data?.definitions ?? []}
+              />
+            </Below>
+          </Outlined>
         </div>
       </section>
     </div>

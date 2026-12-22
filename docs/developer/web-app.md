@@ -79,12 +79,13 @@ from one page to the next. The page starts higher rather than lower so that a
 page that fits the workspace never reaches past its end and makes it scrollable
 during the motion. The new page is drawn at once, and nothing waits for the
 motion. A task or a section opened from the sidebar fades in at the click, as
-its outline replaces the page; if its route answers before the fade ends, the
-page continues the fade from where the outline was. Moving between the pages of
-Admin, or to another turn of the same conversation, does not fade. A dialog or
-sheet that opens over the page ends the motion at once, and the motion leaves
-no style behind on the page. With reduced motion the change is immediate
-(`pageEntrance.ts`).
+its outline replaces the page; if its page is ready before the fade ends, it
+continues the fade from where the outline was. A task that shows at the click
+(see [Opening a task](#opening-a-task)) fades in itself. Moving between the
+pages of Admin, or to another turn of the same conversation, does not fade. A
+dialog or sheet that opens over the page ends the motion at once, and the
+motion leaves no style behind on the page. With reduced motion the change is
+immediate (`pageEntrance.ts`).
 
 Opening Archived, a page of **My settings** or a page of Admin is a navigation,
 and the page on screen would stay until the route's own request had answered.
@@ -291,6 +292,14 @@ task can run: the model set-up notice and GitHub's unavailable or
 no-repository steps. The keys hint, the Getting started checklist and the
 suggestions are below it.
 
+A signed-in reader's page arrives with the app's frame in its HTML: the
+sidebar with its links, the heading and the task box (`OpeningShell.tsx`). The
+box takes typing before the app's JavaScript has loaded, and while the agents,
+models and projects load. The app then takes the frame's place with every part
+where it was, and keeps the text and the caret. Enter runs nothing until the
+choices have loaded. What a first visit adds around the box comes with them,
+at once, and leaves the box where it is (`NewTaskHeading.tsx`).
+
 The keys hint shows until the account has started three tasks from the box in
 this browser (`keysHint.ts`); the box is still described by it. Each suggestion
 is a chip with its title. Its reason and advice describe the chip, and show in a
@@ -309,7 +318,8 @@ the page opened, such as to the repository menu a returning draft opens. On a
 touch screen it does not, so no on-screen keyboard covers the page on arrival.
 In Chromium the sidebar link that opened the page still has focus, and the
 caret moves from it all the same. When GitHub is unavailable as the page loads,
-the caret stays out of the box, also after GitHub comes back.
+the box is locked and gives up the caret, and does not take it back when GitHub
+comes back.
 Before GitHub is connected, **Connect GitHub to use a repository** is offered
 in the repository menu and nowhere else on the page; for a newcomer, the
 **Getting started** checklist under the box is the other way in.
@@ -407,27 +417,54 @@ conversation, and a reload opens the newest turn with the footer's counts and
 
 ### Opening a task
 
-Opening a task from the sidebar, or with **Run**, is a navigation, and the page
-on screen would stay until the route's own request had answered. Instead, the
-click replaces it at once with the task being opened: its title and repository
-from the sidebar row, an outline of the transcript, and a composer that takes
-no text, so nothing typed goes to the task being left. After **Run** the
-outline starts with the message just sent, and the conversation's first message
-then takes its place. The page draws the same outline while the task's first
-read is under way, without a title when the address was opened directly
-(`taskOpening.ts`, `TaskOpeningView.tsx`). Until the address reaches the
-opened task or goes somewhere else, the sidebar marks the row being opened
-rather than the one the reader left. After a second click, the first click's
-page arriving late keeps the second row marked (`useActiveRowKey.ts`).
+Every task has the same page: its route's answer holds nothing of the task. So
+a move from one task to another changes the page's address in place, with a
+history entry as a link leaves, and asks for no route (`showTask` in
+`turnAddress.ts`). The router still has the task the page was loaded for, and
+would mount the page again even for the task on screen, so every move to a
+task, from a row, a link, a notification or code, goes through `taskMove.tsx`.
+It also gives up a section that was on its way. From any other page the link
+navigates, and that page stays until the task's route has answered.
 
-The click starts the task's reads, its turn and the conversation page it opens
-on, beside the route's request rather than after it. A mouse resting on a row
-for 150 ms reads them ahead; a touch reads on the tap. A read made ahead
-answers one opening within 10 seconds, and a change the owner's change stream
-reports drops it sooner. While that stream is not live, as on a deployment
-without it or while it reconnects, nothing would drop it, so a read made ahead
-that has already answered is not used and the click reads again
-(`AgentReadScope.prefetch`, `useRowOpening.ts`).
+On a task's page the click replaces the conversation at once with the task
+being opened: its title and repository from the sidebar row, an outline of the
+transcript, and a composer that takes no text, so nothing typed goes to the
+task being left. After **Run** the outline starts with the message just sent,
+and the conversation's first message then takes its place. The page draws the
+same outline while the task's first read is under way, without a title when the
+address was opened directly (`taskOpening.ts`, `TaskOpeningView.tsx`). Until
+the address reaches the opened task or goes somewhere else, the sidebar marks
+the row being opened rather than the one the reader left. After a second click,
+the first click's page arriving late keeps the second row marked
+(`useActiveRowKey.ts`).
+
+A task shown before needs no outline. Its page keeps it when the reader leaves:
+the turn's row, the conversation, its events and the workspace's changes. A
+click on its row, Back and Forward then show it on the first render, and the
+page reads what was added since. The copy is found by any turn of its
+conversation: if another turn has started meanwhile, the page shows the copy
+and goes on to that turn in one step, as after a follow-up. A running turn's
+stream opens after that read, from the last event it returned. The copies
+belong to the account's read scope and go with it on sign-out or a change of
+account. There are at most eight, the conversations shown last, with at most 24
+million characters in all. One is dropped when its conversation is deleted,
+archived or restored, and when the server answers 404 or 403 for it
+(`shownTasks.ts`, `shownTaskState.ts`).
+
+The click starts the task's reads: its turn and the conversation page it opens
+on, and after the turn's row the first page of its events. A mouse resting on a
+row for 150 ms or pressed on it reads them ahead. The keyboard's focus resting
+for 150 ms, or a finger held for 50 ms, reads all but the events, because focus
+stops at every row on its way down the list and a finger rests before it
+scrolls. Moving along the list reads nothing, and the events are read only for
+the row the reader is still on. On a page that is not a task's, the task's
+route is asked for as well, and the new-task page loads the task page's code
+once it is idle (`TaskPageAhead.tsx`). A read made ahead answers one opening
+within 10 seconds, and a change the owner's change stream reports drops it
+sooner. While that stream is not live, as on a deployment without it or while
+it reconnects, nothing would drop it, so a read made ahead that has already
+answered is not used and the click reads again (`AgentReadScope.prefetch`,
+`useRowOpening.ts`).
 
 ### Opening Trajectory and Context
 

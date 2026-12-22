@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { configure, noUnknownCalls } from './fixture';
+import { configure, noUnknownCalls, outlineGone } from './fixture';
 import { expect, test } from './network-change';
 
 function stored(id: number, jobId: string, turnNo: number, type: string, payload: object) {
@@ -114,7 +114,7 @@ test('the command menu keeps the highlighted command in view and the page still'
   await expect(stop).toHaveAttribute('aria-disabled', 'true');
   await expect(stop).toContainText('Nothing is running.');
 
-  await expect(page.locator('#agents-workspace > [data-exit-ghost]')).toHaveCount(0);
+  await outlineGone(page);
   const before = await scrollPositions(page);
   await box.press('ArrowUp');
   const exportRow = menu.getByRole('option', { name: /^Export/ });
