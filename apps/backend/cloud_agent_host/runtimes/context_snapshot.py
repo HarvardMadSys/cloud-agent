@@ -1,36 +1,20 @@
-"""What a CLI's server lists for a turn's request, normalized to one bounded snapshot.
+"""What OpenCode's or Kilo's server lists for a turn's first request, as one bounded snapshot.
 
-Only OpenCode and Kilo are observed natively, and only without touching the
-turn: the platform's bridge reads the server's own message list and its tool
-definitions for the turn's model over the server's loopback HTTP API, from a
-thread of its own, as soon as the turn's prompt is accepted. What it reports
-is what the turn's first request carries after the server's compaction filter
-(``filterCompacted``) -- its system prompt is not exposed by the server -- and
-it is emitted only while that turn is still active, so it can never follow
-the turn's settlement or delay it (``deploy/sandbox/http-agent-live-bridge``).
-
-Claude Code and pi answer a context question only over the conversation's own
-stdin/stdout, and Claude's answer costs token-counting calls to the model
-provider; neither is asked.
-
-Counts are estimated from the text (:mod:`cloud_agent_shared.text_tokens`) and
-say so. A category the server does not expose is listed as not exposed, never
-as zero. Entries carry a short preview and the identifiers that join them to
-stored events, never whole content.
+The image's bridge reads the server's message list and tool definitions over loopback as
+soon as the turn's prompt is accepted, and reports only while that turn is active. Counts
+are estimated from the text; a category the server does not expose is listed as not
+exposed, never as zero. Entries carry a short preview, never whole content.
 """
 
 from __future__ import annotations
 
-import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from typing import Any
 
-from cloud_agent_shared.text_tokens import (
-    ESTIMATE_BASIS,
-    estimate_from_counts,
-)
+from cloud_agent_shared.text_tokens import ESTIMATE_BASIS, estimate_from_counts
 
-#: 2: read when the turn starts, for its first request (1 was read after it settled).
+from .events import _token_count
+
 SNAPSHOT_VERSION = 2
 #: Entries one snapshot keeps; the largest are kept and the rest counted.
 MAX_SNAPSHOT_ENTRIES = 300
@@ -58,12 +42,8 @@ CATEGORIES: tuple[str, ...] = (
 )
 
 
-def _count(value: Any) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    if value < 0 or (isinstance(value, float) and not math.isfinite(value)):
-        return None
-    return int(value)
+def _count(value: Any) -> int:
+    return _token_count(value) or 0
 
 
 def _label(value: Any) -> str:
@@ -75,112 +55,63 @@ def _preview(text: str) -> str:
     return text if len(text) <= PREVIEW_CHARS else text[: PREVIEW_CHARS - 1] + "…"
 
 
-def _dicts(value: Any) -> list[Mapping[str, Any]]:
-    return (
-        [item for item in value if isinstance(item, Mapping)][:400]
-        if isinstance(value, list)
-        else []
-    )
-
-
-def _finish(
-    *,
-    source: str,
-    token_basis: str,
-    entries: list[dict[str, Any]],
-    categories: dict[str, dict[str, Any]],
-    total_tokens: int | None,
-    context_window: int | None,
-    not_exposed: Iterable[str] = (),
-    **extra: Any,
-) -> dict[str, Any]:
-    """Bound the entries and lay the categories out in display order."""
-    for category in not_exposed:
-        categories.setdefault(category, {"tokens": None, "exposed": False})
-    kept = sorted(entries, key=lambda entry: -(entry.get("tokens") or 0))[:MAX_SNAPSHOT_ENTRIES]
-    ordered = [
-        {"key": key, **categories[key]}
-        for key in (*CATEGORIES, *sorted(set(categories) - set(CATEGORIES)))
-        if key in categories
-    ]
-    return {
-        "v": SNAPSHOT_VERSION,
-        "source": source,
-        "status": "ok",
-        "token_basis": token_basis,
-        "total_tokens": total_tokens,
-        "context_window": context_window,
-        "categories": ordered,
-        "entries": kept,
-        "entries_total": len(entries),
-        "entries_omitted": max(0, len(entries) - len(kept)),
-        **extra,
+def _entry(item: Mapping[str, Any]) -> dict[str, Any]:
+    category = str(item.get("category"))
+    entry: dict[str, Any] = {
+        "category": category if category in CATEGORIES else "other",
+        "label": _label(item.get("label")),
+        "chars": _count(item.get("chars")),
+        "tokens": estimate_from_counts(
+            *(_count(item.get(key)) for key in ("ascii", "cjk", "other"))
+        ),
+        "token_basis": ESTIMATE_BASIS,
+        "preview": _preview(str(item.get("preview") or "")),
     }
+    ref = item.get("ref")
+    if isinstance(ref, Mapping):
+        entry["ref"] = {str(k)[:32]: str(v)[:256] for k, v in ref.items() if v}
+    for flag in ("pruned", "synthetic", "is_error"):
+        if item.get(flag) is True:
+            entry[flag] = True
+    return entry
 
 
-def failed_snapshot(source: str, status: str, detail: str = "") -> dict[str, Any]:
-    """A snapshot that was asked for and not obtained, saying why."""
-    report: dict[str, Any] = {"v": SNAPSHOT_VERSION, "source": source, "status": status}
-    if detail:
-        report["detail"] = detail[:300]
-    return report
-
-
-def _sum_categories(entries: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    categories: dict[str, dict[str, Any]] = {}
+def bridge_snapshot(context: Mapping[str, Any], *, runtime: str) -> dict[str, Any]:
+    """Normalize the bridge's turn-start ``context`` report (OpenCode 1.18.9, Kilo 7.4.17)."""
+    listed = context.get("entries")
+    entries = [
+        _entry(item)
+        for item in (listed if isinstance(listed, list) else [])
+        if isinstance(item, Mapping)
+    ][:400]
+    categories: dict[str, dict[str, Any]] = {
+        "system_prompt": {"tokens": None, "exposed": False},
+    }
     for entry in entries:
-        known = categories.setdefault(
+        total = categories.setdefault(
             entry["category"], {"tokens": 0, "chars": 0, "entries": 0, "exposed": True}
         )
-        known["tokens"] += entry.get("tokens") or 0
-        known["chars"] += entry.get("chars") or 0
-        known["entries"] += 1
-    return categories
-
-
-# -- OpenCode and Kilo, through the bridge --------------------------------------
-
-
-def bridge_snapshot(context: Any, *, runtime: str) -> dict[str, Any]:
-    """Normalize the bridge's turn-start ``context`` report (OpenCode 1.18.9, Kilo 7.4.17)."""
-    context = context if isinstance(context, Mapping) else {}
-    entries = []
-    for item in _dicts(context.get("entries")):
-        counts = [_count(item.get(key)) or 0 for key in ("ascii", "cjk", "other")]
-        entry: dict[str, Any] = {
-            "category": str(item.get("category") or "other")
-            if str(item.get("category") or "") in CATEGORIES
-            else "other",
-            "label": _label(item.get("label")),
-            "chars": _count(item.get("chars")) or 0,
-            "tokens": estimate_from_counts(*counts),
-            "token_basis": ESTIMATE_BASIS,
-            "preview": _preview(str(item.get("preview") or "")),
-        }
-        ref = item.get("ref")
-        if isinstance(ref, Mapping):
-            entry["ref"] = {str(k)[:32]: str(v)[:256] for k, v in ref.items() if v}
-        for flag in ("pruned", "synthetic", "is_error"):
-            if item.get(flag) is True:
-                entry[flag] = True
-        entries.append(entry)
+        total["tokens"] += entry["tokens"]
+        total["chars"] += entry["chars"]
+        total["entries"] += 1
+    kept = sorted(entries, key=lambda entry: -entry["tokens"])[:MAX_SNAPSHOT_ENTRIES]
     excluded = context.get("excluded")
-    return _finish(
-        source=f"{runtime}_session_messages",
-        token_basis=ESTIMATE_BASIS,
-        entries=entries,
-        categories=_sum_categories(entries),
-        total_tokens=None,
-        context_window=None,
-        not_exposed=("system_prompt",),
-        excluded={
-            key: _count(value) or 0
+    return {
+        "v": SNAPSHOT_VERSION,
+        "source": f"{runtime}_session_messages",
+        "status": "ok",
+        "token_basis": ESTIMATE_BASIS,
+        "categories": [{"key": key, **categories[key]} for key in CATEGORIES if key in categories],
+        "entries": kept,
+        "entries_omitted": len(entries) - len(kept),
+        "excluded": {
+            key: _count(value)
             for key, value in (excluded.items() if isinstance(excluded, Mapping) else [])
         },
-        messages=_count(context.get("messages")) or 0,
-        provider=_label(context.get("provider")) or None,
-        observed="turn_start",
-    )
+        "messages": _count(context.get("messages")),
+        "provider": _label(context.get("provider")) or None,
+        "observed": "turn_start",
+    }
 
 
 def bridge_report(value: Mapping[str, Any], *, runtime: str) -> dict[str, Any]:
@@ -189,9 +120,12 @@ def bridge_report(value: Mapping[str, Any], *, runtime: str) -> dict[str, Any]:
     if isinstance(context, Mapping):
         snapshot = bridge_snapshot(context, runtime=runtime)
     else:
-        snapshot = failed_snapshot(
-            f"{runtime}_session_messages",
-            str(value.get("status") or "unavailable")[:32],
-            str(value.get("detail") or ""),
-        )
+        snapshot = {
+            "v": SNAPSHOT_VERSION,
+            "source": f"{runtime}_session_messages",
+            "status": str(value.get("status") or "unavailable")[:32],
+        }
+        detail = str(value.get("detail") or "")[:300]
+        if detail:
+            snapshot["detail"] = detail
     return {"phase": "context_snapshot", "snapshot": snapshot}

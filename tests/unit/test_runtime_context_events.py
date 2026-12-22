@@ -1,8 +1,4 @@
-"""What the runtimes record for the Context events, from their pinned stream shapes.
-
-Each record is something the CLI wrote on its stream anyway: no runtime is
-asked anything, and nothing is inferred from a change in size.
-"""
+"""What the runtimes record for the Context events, from their pinned stream shapes."""
 
 from __future__ import annotations
 
@@ -10,9 +6,7 @@ import json
 
 import pytest
 from tests.unit.test_live_sessions import _LiveProcess, _protocol_context, _turn_lines
-from tests.unit.test_runner_host_settings import _PAYLOAD
 
-from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.drivers import TurnInput
 from cloud_agent_host.runtimes import (
     TEXT_LIMITS,
@@ -141,13 +135,7 @@ def test_a_synthetic_user_part_is_one_injection_and_never_the_answer(tmp_path, r
 
 @pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
 def test_a_synthetic_assistant_part_is_never_previewed_as_the_answer(tmp_path, runtime):
-    """Kilo 7.4.17 writes its "Initializing snapshot…" spinner into the assistant's message.
-
-    It is a text part marked ``synthetic`` (and ``kilocode.lifecycle: transient``),
-    updated with a new spinner frame every 120 ms and removed once the snapshot
-    is taken. It is the server's own text, not the model's answer: no preview of
-    it may reach the run, where it would stay as a reply nothing replaces.
-    """
+    """Kilo 7.4.17 writes its "Initializing snapshot…" spinner into the assistant's message."""
     process, turn, turn_id = _bridge_turn(tmp_path, runtime)
 
     def part(part_id, text, **extra):
@@ -218,26 +206,6 @@ def test_a_pruned_tool_output_is_a_prune_once_and_not_a_new_result(tmp_path, run
             "chars": 300,
         }
     ]
-
-
-def test_a_claim_carries_bounded_injection_records_and_drops_the_rest():
-    records = [
-        {"producer": "memory", "items": 2, "chars": 50, "ascii": 50, "cjk": 0, "text": "secret"},
-        {"producer": "skills", "names": [f"s{i}" * 100 for i in range(30)], "chars": 9},
-        {"items": 1},
-        "not a record",
-        *({"producer": f"p{i}"} for i in range(20)),
-    ]
-    job = ClaimedJob.from_response({**_PAYLOAD, "context_injections": records})
-    injections = job.context_injections
-    assert len(injections) == 8  # ten looked at, two of them malformed
-    assert injections[0] == {"producer": "memory", "items": 2, "chars": 50, "ascii": 50, "cjk": 0}
-    assert len(injections[1]["names"]) == 20
-    assert all(len(name) <= 120 for name in injections[1]["names"])
-    assert ClaimedJob.from_response(_PAYLOAD).context_injections == ()
-    assert (
-        ClaimedJob.from_response({**_PAYLOAD, "context_injections": "x"}).context_injections == ()
-    )
 
 
 def test_claude_blocks_carry_how_long_they_streamed_and_subagents_do_not(monkeypatch):

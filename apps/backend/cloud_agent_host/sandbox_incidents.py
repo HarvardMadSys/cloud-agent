@@ -2,37 +2,21 @@
 
 Three sources, one outbox ("Sandbox incidents" in ``docs/developer/operations.md``):
 
-- **Docker events.** One long-lived subscription to ``/events`` sees each
-  container's ``oom`` (the cgroup's OOM killer killed some process in it) and
-  ``die``. A ``die`` the platform caused (a stop, an idle stop, a deletion) is
-  preceded by Docker's ``kill``, and is not an incident.
-- **Resource readings.** The resource collector hands every reading over; one
-  that crosses 90% of a limit is ``memory_high`` or ``pids_high``, re-armed
-  only below 80%.
-- **In-sandbox journals.** The browser service and each slot's MCP runner
-  append unrequested failures to a bounded JSONL journal
-  (``append_incident`` in their scripts). The host reads them, in one exec
-  per sandbox, from the last ``(journal, seq)`` it holds: every minute while
-  the container runs, and whenever Docker reports an incident for it.
+- **Docker events**: a container's ``oom`` and ``die``. A ``die`` preceded by Docker's
+  ``kill`` was asked for, and is not an incident.
+- **Resource readings** near a limit.
+- **In-sandbox journals**: the browser service and each slot's MCP runner append failures
+  to a bounded JSONL journal, read in one exec per sandbox from the last cursor held.
 
-Each observation becomes a final row (``cloud_agent_shared.sandbox_incidents``):
-the first of a kind for a subject at once, repeats within the next minute as
-one ``.repeated`` row when the window closes, and rows past a sandbox's hourly
-cap as one ``dropped`` row. Nothing is counted by changing a sent row. An
-observation is counted once, by the id of what it came from: Docker replays
-its last events after a reconnect, and a replay is neither a new incident nor
-a repeat. The outbox holds a sandbox's rows until a heartbeat answer confirms
-them, so a failed beat sends them again and the control plane's unique index
-makes the replay a no-op. A restarted host loses what it had not sent.
+The first observation of a kind for a subject is a row at once, repeats within the window
+one ``.repeated`` row, and rows past a sandbox's hourly cap one ``dropped`` row. An
+observation is counted once, by the id of its source, since Docker replays events after a
+reconnect. The outbox holds rows until a heartbeat answer confirms them; the control
+plane's unique index makes a resend a no-op.
 
-A member-scoped row (an MCP program, which runs per slot) carries the
-``thread_id`` of the member it happened to. A slot is reused, so that is not
-read off the slot when the journal is read: the runner journals the digest of
-the credential of the member it served (its admission's ``token_sha256``), and
-the host knows whose credential that was from admitting it
-(:data:`MEMBER_CREDENTIALS`). A failure whose credential the host never
-admitted, or has forgotten since it restarted, is attributed to nobody and not
-recorded.
+A slot is reused, so a member-scoped row is attributed by the credential digest the runner
+journaled (:data:`MEMBER_CREDENTIALS`), never by who holds the slot. A failure whose
+credential the host never admitted is not recorded.
 """
 
 from __future__ import annotations
@@ -84,52 +68,37 @@ REARM_SHARE = 0.8
 #: A ``die`` within this long of Docker's ``kill`` for the same container was asked for.
 KILL_GRACE_S = 120.0
 MAX_TARGETS = 4096
-#: Source ids remembered so a replay is not counted again: far more than one
-#: replay window can bring back.
+#: Source ids remembered so a replay is not counted again.
 MAX_SEEN = 8192
-#: Member credentials remembered for attribution: many residencies per slot.
 MAX_MEMBER_CREDENTIALS = 4096
-#: The resident states in which a member holds its slot.
 _HOLDS_SLOT = frozenset({"starting", "live", "restarting"})
 
-#: A journal name an incident's id can hold as it is: a writer's is
-#: ``secrets.token_hex(8)``. The colon is not in it, since it parts an id.
+#: What an incident's id can hold as it is; the colon parts an id.
 _JOURNAL_NAME = re.compile(r"[!-9;-~]{1,16}")
 BROWSER_JOURNAL = "/run/agent-browser/events.jsonl"
 MCP_SLOTS = "/run/agent-mcp-slots"
-#: The most one drain prints back of the journals' lines, as it prints them.
+#: The most one drain prints back.
 MAX_DRAIN_BYTES = 512 * 1024
-#: Journal names remembered for each file. An honest file has one, and a new one
-#: only when its writer found no line to continue.
+#: Journal names remembered for each file; an honest file has one.
 MAX_JOURNAL_NAMES = 64
-#: What a drain's exec may hold of stdout: its lines, and the paths they are
-#: listed under.
+#: A drain's stdout: its lines, and the paths they are listed under.
 DRAIN_REPLY_MAX_BYTES = MAX_DRAIN_BYTES + 64 * 1024
 
-#: Run as root in the ``agent`` group inside the sandbox: the journals are
-#: group-readable files in group-traversable directories. Reads the paths
-#: given on stdin from their cursors and prints the newer lines, bounded. A
-#: line is charged what it takes once printed: JSON escapes a character the
-#: sandbox wrote to as many as twelve bytes, so its length alone is no bound.
+#: Run as root in the ``agent`` group: prints each journal's lines newer than its cursor.
 #:
-#: Whoever writes one journal must not silence the others, so each has an equal
-#: share of what is left of the budget and of the bytes read, and what one does
-#: not use goes to those after it. A line is at most 8 KiB, or an equal share
-#: if that is less: a larger one is passed over, and any other fits a share. A
-#: line that did not fit this time is read by the next drain. A file larger
-#: than its share of the bytes read is read from its end; an honest writer
-#: keeps its journal far smaller.
+#: Whoever writes one journal must not silence the others, so each has an equal share of
+#: what is left of the budget and of the bytes read. A line is charged what it takes once
+#: printed, since JSON escapes a character to as many as twelve bytes. One over the line
+#: limit is passed over; one that did not fit is read by the next drain. A file larger than
+#: its share is read from its end.
 #:
-#: Only a line the host can take a cursor from is printed, so each drain moves
-#: on. ``known`` gives the highest seq read of each journal name in a file. A
-#: file of more names than the host remembers has only its cursor, and is read
-#: from after the last line that is the cursor's.
+#: Only a line the host can take a cursor from is printed, so each drain moves on.
+#: ``known`` gives the highest seq read of each journal name; a file of more names than the
+#: host remembers has only its cursor.
 DRAIN_SCRIPT = r"""
 import json, os, stat, sys
-request = json.loads(sys.stdin.read() or "{}")
-journals = request.get("journals", {})
-known = request.get("known", {})
-budget = int(request.get("budget", 524288))
+request = json.loads(sys.stdin.read())
+journals, known, budget = request["journals"], request["known"], request["budget"]
 scan = 16 * 1024 * 1024
 line_max = min(8192, budget // max(1, len(journals)))
 
@@ -206,7 +175,7 @@ for done, (path, cursor) in enumerate(journals.items()):
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode):
                 continue
-            cursor = tuple((cursor or ["", 0])[:2])
+            cursor = tuple(cursor)
             out[path], used = newer(handle, cursor, known.get(path), budget // left, window)
     except OSError:
         continue
@@ -245,15 +214,10 @@ class _Window:
 class MemberCredentials:
     """Whose credential each admitted digest is, per sandbox; bounded. Thread-safe.
 
-    The host admits a member's MCP servers with that member's credential
-    (``cloud_agent_host.sandbox_mcp``), so it knows then, and only then, which
-    chat a digest belongs to and which slot it was admitted to. A digest is one
-    residency's: a member that comes back has a new one, so an old failure
-    keeps its old owner however its slot was reused.
+    A digest is one residency's, so an old failure keeps its owner however its slot was reused.
     """
 
     def __init__(self, limit: int = MAX_MEMBER_CREDENTIALS) -> None:
-        """An empty registry holding at most ``limit`` digests."""
         self._limit = limit
         self._lock = threading.Lock()
         self._members: OrderedDict[tuple[str, str], tuple[str, int]] = OrderedDict()
@@ -273,25 +237,23 @@ class MemberCredentials:
         return None if found is None else found[0]
 
     def slots(self, sandbox_id: str) -> set[int]:
-        """Every slot a member of the sandbox was admitted to: its journal may hold failures."""
+        """Every slot a member of the sandbox was admitted to."""
         with self._lock:
             return {
                 slot for (sandbox, _), (_, slot) in self._members.items() if sandbox == sandbox_id
             }
 
 
-#: The host's one registry: admissions and journal reads run in one process.
 MEMBER_CREDENTIALS = MemberCredentials()
 
 
 class IncidentOutbox:
     """Final rows per sandbox, from observations; held until confirmed. Thread-safe."""
 
-    def __init__(self, *, clock: Callable[[], float] = time.time) -> None:
-        """An empty outbox; ``clock`` is wall time, as rows carry it."""
+    def __init__(self, *, clock: Callable[[], float]) -> None:
         self._clock = clock
         self._lock = threading.Lock()
-        #: The observations already counted, by their source's id; bounded.
+        #: The observations already counted, by their source's id.
         self._seen: OrderedDict[tuple[str, str], None] = OrderedDict()
         self._rows: dict[str, deque[SandboxIncident]] = {}
         self._windows: dict[tuple[str, str, str, str], _Window] = {}
@@ -316,9 +278,7 @@ class IncidentOutbox:
             return  # nobody to tell: the slot's member is gone
         key = (sandbox_id, kind, thread_id or "", subject)
         with self._lock:
-            # A replayed source event (Docker's ``since`` after a reconnect, a
-            # journal line read twice) is the same observation, counted once,
-            # even after its row was confirmed and forgotten.
+            # Even after its row was confirmed and forgotten.
             if (sandbox_id, incident_id) in self._seen:
                 return
             self._seen[(sandbox_id, incident_id)] = None
@@ -460,7 +420,6 @@ class SandboxIncidents:
         drain_interval_s: float = DRAIN_INTERVAL_S,
         members: MemberCredentials = MEMBER_CREDENTIALS,
     ) -> None:
-        """``read_journals(sandbox_id, request)`` runs :data:`DRAIN_SCRIPT` in that sandbox."""
         self.outbox = IncidentOutbox(clock=clock)
         self._read_journals = read_journals
         self._members = members
@@ -471,8 +430,7 @@ class SandboxIncidents:
         self._targets: dict[str, _Target] = {}
         self._by_container: dict[str, str] = {}
         self._cursors: dict[tuple[str, str], tuple[str, int]] = {}
-        #: The highest seq read of each journal name in a file; None once the
-        #: file has had more than ``MAX_JOURNAL_NAMES``.
+        #: The highest seq read of each journal name in a file; None past the limit.
         self._names: dict[tuple[str, str], dict[str, int] | None] = {}
         self._killed: dict[str, float] = {}
         self._high: set[tuple[str, str]] = set()
@@ -482,8 +440,6 @@ class SandboxIncidents:
         self._threads: list[threading.Thread] = []
         #: The sockets Docker subscriptions are reading, for ``close`` to end.
         self._events_sockets: set[socket.socket] = set()
-
-    # -- lifecycle --------------------------------------------------------
 
     def start(self) -> None:
         """Start the Docker subscription and the journal reader."""
@@ -496,13 +452,10 @@ class SandboxIncidents:
             self._threads.append(thread)
 
     def close(self) -> None:
-        """Stop both threads, ending the Docker subscription without waiting for an event.
+        """Stop both threads.
 
-        A quiet daemon sends nothing, so the subscription's read would only see
-        the stop after the next event, and every shutdown would wait out the
-        join. Shutting its socket down wakes that read at once; closing it from
-        here would not. Every socket held is shut down: a thread an earlier
-        ``close`` gave up waiting for may still hold one of its own.
+        A quiet daemon sends nothing, so shutting its sockets down is what wakes the
+        subscription's read; closing them from here would not.
         """
         self._stop.set()
         self._wake.set()
@@ -514,8 +467,6 @@ class SandboxIncidents:
         for thread in self._threads:
             thread.join(timeout=2.0)
         self._threads = []
-
-    # -- what the listing tells it ----------------------------------------
 
     def sync(
         self, rows: Sequence[Mapping[str, Any]], slots: Mapping[str, Mapping[int, str]]
@@ -542,10 +493,6 @@ class SandboxIncidents:
         self.outbox.forget(set(targets))
         self.outbox.tick()
 
-    def pending(self, sandbox_id: str) -> list[dict[str, Any]]:
-        """The rows a beat carries for one sandbox."""
-        return self.outbox.pending(sandbox_id)
-
     def annotate(
         self,
         rows: Sequence[dict[str, Any]],
@@ -553,11 +500,7 @@ class SandboxIncidents:
         *,
         complete: bool,
     ) -> None:
-        """Give each listed group its pending rows; a complete listing also syncs.
-
-        ``groups`` are the member descriptors by sandbox. A member holds its
-        resident slot only while its process is starting, live or restarting.
-        """
+        """Give each listed group its pending rows; a complete listing also syncs."""
         if complete:
             slots = {
                 sandbox_id: {
@@ -570,14 +513,12 @@ class SandboxIncidents:
             }
             self.sync(rows, slots)
         for row in rows:
-            row["incidents"] = self.pending(str(row.get("sandbox_id")))
+            row["incidents"] = self.outbox.pending(str(row.get("sandbox_id")))
 
     def confirm(self, confirmed: Mapping[str, Sequence[str]]) -> None:
         """Forget rows the control plane stored, by sandbox."""
         for sandbox_id, incident_ids in confirmed.items():
             self.outbox.confirm(sandbox_id, incident_ids)
-
-    # -- resource readings -------------------------------------------------
 
     def observe_reading(self, container_id: str, reading: DockerResourceReading) -> None:
         """A reading near a limit is an incident once, until it falls back."""
@@ -587,7 +528,7 @@ class SandboxIncidents:
             return
         now = self._clock()
         for kind, value, limit in (
-            ("memory_high", reading.counters.mem_bytes, reading.memory_limit_bytes),
+            ("memory_high", reading.mem_bytes, reading.memory_limit_bytes),
             ("pids_high", reading.pids, reading.pids_limit),
         ):
             if value is None or not limit:
@@ -610,8 +551,6 @@ class SandboxIncidents:
                 observed_at=now,
                 details={"peak": int(value), "limit": int(limit)},
             )
-
-    # -- Docker events -----------------------------------------------------
 
     def _watch_events(self) -> None:
         since = self._clock()
@@ -642,23 +581,16 @@ class SandboxIncidents:
                             self._let_go(events_socket)
             except (httpx.HTTPError, OSError) as exc:
                 if self._stop.is_set():
-                    # ``close`` ended the stream; nothing was lost.
                     return
                 logger.warning(
                     "docker event stream lost; reconnecting",
                     extra={"event": "sandbox_incidents_events_lost", "error": type(exc).__name__},
                 )
-            # A stream ``close`` ended without an error comes here too: the
-            # stop ends this wait at once, and the loop with it.
             self._stop.wait(backoff)
             backoff = min(backoff * 2, 30.0)
 
     def _hold(self, events_socket: socket.socket | None) -> bool:
-        """Hold a subscription's socket for ``close``; False once closing has begun.
-
-        Checked under the lock ``close`` takes, so either ``close`` finds the
-        socket and shuts it down, or the subscription sees the stop and ends.
-        """
+        """Hold a subscription's socket for ``close``; False once closing has begun."""
         with self._lock:
             if self._stop.is_set():
                 return False
@@ -667,13 +599,7 @@ class SandboxIncidents:
         return True
 
     def _let_go(self, events_socket: socket.socket | None) -> None:
-        """Release this subscription's own socket, before the stream closes it.
-
-        Under the lock ``close`` shuts sockets down under: a stream that ends
-        while ``close`` runs waits for its shutdown before closing the socket.
-        A stream that failed may have closed its socket already; shutting that
-        one down fails, and ``close`` ignores it.
-        """
+        """Release this subscription's own socket, before the stream closes it."""
         if events_socket is not None:
             with self._lock:
                 self._events_sockets.discard(events_socket)
@@ -717,8 +643,6 @@ class SandboxIncidents:
         self.drain_soon(sandbox_id)
         return at
 
-    # -- journals ------------------------------------------------------------
-
     def drain_soon(self, sandbox_id: str) -> None:
         """Read one sandbox's journals at the reader's next turn."""
         with self._lock:
@@ -750,8 +674,7 @@ class SandboxIncidents:
             target = self._targets.get(sandbox_id)
             if target is None or not target.running:
                 return 0
-            # Every slot a member was ever admitted to, not only the slots held
-            # now: a member that stopped may have left a failure behind.
+            # A member that stopped may have left a failure behind in its slot.
             slots = set(target.slots) | self._members.slots(sandbox_id)
             paths = [BROWSER_JOURNAL, *(slot_journal(slot) for slot in sorted(slots))]
             cursors = {path: list(self._cursors.get((sandbox_id, path), ("", 0))) for path in paths}
@@ -764,8 +687,8 @@ class SandboxIncidents:
             {"journals": cursors, "known": known, "budget": MAX_DRAIN_BYTES}
         ).encode()
         raw = self._read_journals(sandbox_id, request)
-        document = _json(raw) if raw else None
-        if not isinstance(document, dict):
+        document = _json(raw)
+        if document is None:
             return 0
         new = refused = 0
         for path, lines in document.items():
@@ -783,8 +706,7 @@ class SandboxIncidents:
                 try:
                     self._journal_entry(target, path, journal, seq, entry)
                 except (ArithmeticError, TypeError, ValueError):
-                    # The sandbox wrote the line. One that makes no row costs
-                    # itself, never the lines read with it.
+                    # A line that makes no row costs only itself.
                     refused += 1
         if refused:
             logger.warning(
@@ -816,10 +738,8 @@ class SandboxIncidents:
         kind = entry.get("kind")
         at = entry.get("ts")
         now = self._clock()
-        # The journal is written inside the sandbox, by programs its user
-        # chose. A time far from the host's is not one the line was written
-        # at: far ahead, it would hold its window open for good and be a row
-        # the control plane cannot store, which holds back the whole beat.
+        # A sandbox program wrote the time. One far ahead would hold its window open for
+        # good and be a row the control plane cannot store, holding back the whole beat.
         observed_at = now
         if (
             isinstance(at, (int, float))
@@ -847,8 +767,6 @@ class SandboxIncidents:
         member = entry.get("member")
         if _slot_of(path) is None or not isinstance(alias, str) or phase not in MCP_PHASES:
             return
-        # Whose failure it was is fixed by the credential the runner served
-        # then, never by who holds the slot now; an unknown one is nobody's.
         thread_id = self._members.thread(target.sandbox_id, member) if member else None
         self.outbox.observe(
             target.sandbox_id,
@@ -876,17 +794,10 @@ def _exit_number(value: Any) -> int | None:
 
 
 def _journal_incident_id(container_id: str, path: str, journal: str, seq: int) -> str:
-    """One journal line's id, the same each time the line is read.
+    """One journal line's id, the same each time the line is read, by any manager.
 
-    A new sandbox manager reads every journal from its start, and the control
-    plane drops the rows it has by their id. So the form must not change: a
-    browser line under a new id would be stored, and told, again. A slot's old
-    line makes no row there, whatever its id, since the credential it names is
-    of a residency that manager never admitted.
-
-    A slot's id names the slot, or a server that copied another journal's name
-    and numbers would have the other's events taken for ones already counted.
-    A name no writer makes is hashed, so none brings a colon into an id.
+    A slot's id names the slot, or a server that copied another journal's name and numbers
+    would hide the other's events. A name no writer makes is hashed, colon included.
     """
     slot = _slot_of(path)
     if not _JOURNAL_NAME.fullmatch(journal):
@@ -900,7 +811,7 @@ def _slot_of(path: str) -> int | None:
     return int(middle) if middle.isdigit() else None
 
 
-def _json(raw: str | bytes | None) -> Any:
+def _json(raw: str | bytes | None) -> dict[str, Any] | None:
     if not raw:
         return None
     try:
@@ -908,12 +819,3 @@ def _json(raw: str | bytes | None) -> Any:
     except ValueError:
         return None
     return value if isinstance(value, dict) else None
-
-
-__all__ = [
-    "DRAIN_REPLY_MAX_BYTES",
-    "DRAIN_SCRIPT",
-    "IncidentOutbox",
-    "SandboxIncidents",
-    "slot_journal",
-]

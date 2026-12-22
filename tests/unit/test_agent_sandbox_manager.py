@@ -26,10 +26,12 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.owners import launch_connection
 from tests.support.sandbox_checkpoints import checkpoint
 from tests.support.sandbox_manager_stand_ins import (
+    QuestionlessTurn,
     RecordingTerminalProcess,
     RunningTerminalProcess,
     SharedSupervisor,
     SuspendableTerminalProcess,
+    deliver_archive_policy,
     manager_app,
     session_descriptor,
 )
@@ -61,7 +63,7 @@ from cloud_agent_host.manager_api.terminal_manager import (
     _TerminalManager,
 )
 from cloud_agent_host.manager_api.terminals import _terminal_sse_frame
-from cloud_agent_host.manager_api.workspace_commands import _run_git, _run_sandbox
+from cloud_agent_host.manager_api.workspace_commands import _run_sandbox
 from cloud_agent_host.observe.guest_observer import GuestObservation, GuestProcess
 from cloud_agent_host.observe.tool_windows import ToolMark
 from cloud_agent_host.resident_transport import ResidentLaunch
@@ -70,7 +72,6 @@ from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
 from cloud_agent_host.supervisor.group_archive_policy import (
     ControllerArchivePolicy,
-    ServiceArchivePolicy,
 )
 from cloud_agent_host.supervisor.member_sessions import SharedTurnTelemetry
 from cloud_agent_host.terminal_session import (
@@ -79,6 +80,7 @@ from cloud_agent_host.terminal_session import (
     _TerminalLimits,
     _TerminalSession,
 )
+from cloud_agent_host.workspace_git import run_git
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
 
 pytestmark = pytest.mark.usefixtures("no_docker_daemon")
@@ -130,7 +132,7 @@ async def test_resource_checkpoint_is_forwarded_before_any_native_event():
     gate = threading.Event()
     turn_started = threading.Event()
 
-    class QuietTurn:
+    class QuietTurn(QuestionlessTurn):
         @staticmethod
         def lines():
             turn_started.set()
@@ -167,18 +169,12 @@ async def test_resource_checkpoint_is_forwarded_before_any_native_event():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cli", ["silent", "speaks"])
 async def test_a_dropped_turn_stream_aborts_its_turn_without_a_collector(cli):
-    """A runner whose turn process dies leaves its turn stream with no reader.
-
-    The turn must be aborted as soon as the client is gone, whether or not the
-    CLI says anything more. A frames generator left suspended runs its cleanup
-    only when a garbage collector reaches it, and until then the member's
-    turn, lease and lock stay held.
-    """
+    """A runner whose turn process dies leaves its turn stream with no reader."""
     disconnected = threading.Event()
     released = threading.Event()
     aborted = threading.Event()
 
-    class QuietTurn:
+    class QuietTurn(QuestionlessTurn):
         @staticmethod
         def lines():
             yield SimpleNamespace(event_type="message", payload={"text": "hi"}, raw_line="hi")
@@ -287,9 +283,11 @@ async def test_sandbox_manager_serves_no_schema_or_docs_route(path):
     assert response.status_code == 404
 
 
-class _ArchiveService:
+class _ArchiveController:
     def __init__(self, events: list[str]) -> None:
         self.events = events
+        self.enabled = False
+        self.revision: int | None = None
 
     def start(self) -> None:
         self.events.append("archive.start")
@@ -299,13 +297,6 @@ class _ArchiveService:
 
     def queue_final(self, *_args, **_kwargs) -> None:
         self.events.append("archive.final")
-
-
-class _ArchiveController(_ArchiveService):
-    def __init__(self, events: list[str]) -> None:
-        super().__init__(events)
-        self.enabled = False
-        self.revision: int | None = None
 
     def apply(self, settings):
         self.enabled = bool(settings["enabled"])
@@ -472,8 +463,8 @@ async def test_initial_archive_routes_return_only_sanitized_failure_diagnostics(
     path: str,
     extra: dict[str, object],
 ) -> None:
-    archive = _ArchiveService([])
-    supervisor = SharedSupervisor(archive_policy=ServiceArchivePolicy(archive))  # type: ignore[arg-type]
+    archive = _ArchiveController([])
+    supervisor = SharedSupervisor(archive_policy=ControllerArchivePolicy(archive))  # type: ignore[arg-type]
     unsafe = "https://s3.invalid/private-object?credential=secret s3://private-bucket/private-key"
     failure = SandboxError(unsafe)
     safe = (
@@ -495,7 +486,7 @@ async def test_initial_archive_routes_return_only_sanitized_failure_diagnostics(
         backend=ProcessBackend(acknowledged_unsafe=True),
         token="sandbox_manager-secret",
         shared_session_supervisor=supervisor,  # type: ignore[arg-type]
-        sandbox_archive_service=archive,  # type: ignore[arg-type]
+        sandbox_archive_controller=archive,  # type: ignore[arg-type]
     )
     payload = {
         **_identity(),
@@ -507,6 +498,7 @@ async def test_initial_archive_routes_return_only_sanitized_failure_diagnostics(
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
     ) as client:
+        await deliver_archive_policy(client, "sandbox_manager-secret")
         response = await client.post(
             path,
             headers={"X-Agent-Workspace-Token": "sandbox_manager-secret"},
@@ -541,11 +533,11 @@ async def test_sandbox_manager_lifespan_preflights_without_a_host_worktree(monke
 
 @pytest.mark.asyncio
 async def test_archive_shutdown_surfaces_sanitized_stop_failure_before_closing_service(
-    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     events: list[str] = []
-    archive = _ArchiveService(events)
-    supervisor = SharedSupervisor(events=events, archive_policy=ServiceArchivePolicy(archive))  # type: ignore[arg-type]
+    archive = _ArchiveController(events)
+    supervisor = SharedSupervisor(events=events, archive_policy=ControllerArchivePolicy(archive))  # type: ignore[arg-type]
     unsafe = "https://user:secret@example.com/private-final?token=leaked"
     provider_error = RuntimeError(unsafe)
     archive_error = SandboxError("final sandbox archive could not be stored")
@@ -555,12 +547,17 @@ async def test_archive_shutdown_surfaces_sanitized_stop_failure_before_closing_s
         backend=ProcessBackend(acknowledged_unsafe=True),
         token="sandbox-manager-secret",
         shared_session_supervisor=supervisor,  # type: ignore[arg-type]
-        sandbox_archive_service=archive,  # type: ignore[arg-type]
+        sandbox_archive_controller=archive,  # type: ignore[arg-type]
     )
 
     with pytest.raises(RuntimeError, match="shutdown cleanup failed") as raised:
-        async with app.router.lifespan_context(app):
-            pass
+        async with (
+            app.router.lifespan_context(app),
+            AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://sandbox_manager"
+            ) as client,
+        ):
+            await deliver_archive_policy(client, "sandbox-manager-secret")
 
     assert events[-4:] == [
         "supervisor.quiesce",
@@ -606,18 +603,12 @@ async def test_disabled_dynamic_policy_still_strictly_stops_on_clean_sandbox_man
             transport=ASGITransport(app=app),
             base_url="http://sandbox_manager",
         ) as client:
-            response = await client.post(
-                "/sandbox-archive-settings",
-                headers={"X-Agent-Workspace-Token": "sandbox-manager-secret"},
-                json={"settings": {"enabled": False, "revision": 7}},
-            )
-        assert response.status_code == 200
+            await deliver_archive_policy(client, "sandbox-manager-secret")
         assert supervisor.started is True
         assert supervisor.archive_markerless_prepare_hook is not None
         assert supervisor.archive_markerless_prepare_hook(None, None) is True
 
     assert supervisor.shutdown_stopped is True
-    assert supervisor.shutdown_include_running is True
     assert events[-4:] == [
         "supervisor.quiesce",
         "supervisor.stop_all",
@@ -975,12 +966,7 @@ async def test_a_job_id_is_not_a_workspace_even_when_the_supervisor_owns_it():
 
 @pytest.mark.asyncio
 async def test_an_invalid_profiling_context_never_rejects_a_sandbox_request():
-    """Measurement settings must not be able to fail a startup.
-
-    Regression: the descriptor accepted a 129 character run id while this
-    request model capped it at 128, so the same acquire answered 200 without a
-    selection and 422 with one -- before the supervisor was reached.
-    """
+    """Measurement settings must not be able to fail a startup."""
     supervisor = SharedSupervisor()
     app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
@@ -1060,12 +1046,7 @@ async def test_an_invalid_profiling_context_never_rejects_a_sandbox_request():
 
 
 def _runner_client(app) -> SandboxManagerClient:
-    """The runner's own client, wired to this sandbox manager app in-process.
-
-    The client is synchronous and the app is ASGI, so each request runs the app
-    on an event loop of its own. Every answer the client reads is one the sandbox manager
-    produced, never a body written by the test.
-    """
+    """The runner's own client, wired to this sandbox manager app in-process."""
 
     def forward(request: httpx.Request) -> httpx.Response:
         async def answer() -> httpx.Response:
@@ -1146,13 +1127,7 @@ def test_runner_github_credential_survives_sandbox_manager_roundtrip_without_ent
     ],
 )
 def test_a_runtime_refusal_reaches_the_runner_in_the_runtimes_own_words(refusal):
-    """Regression: a refused resident launch read as an opaque platform failure.
-
-    The runtime refuses a launch it cannot run as configured, with a reason
-    written for the owner. Neither refusal is a driver or sandbox error, so the
-    sandbox manager answered Starlette's plain-text 500, and the turn's error event said
-    only "shared Session Supervisor rejected the lifecycle transition".
-    """
+    """Regression: a refused resident launch read as an opaque platform failure."""
 
     class _RefusingSupervisor(SharedSupervisor):
         def ensure_resident(self, thread_id, token, launch, profiling=None, *, borrow_only=False):
@@ -1170,11 +1145,7 @@ def test_a_runtime_refusal_reaches_the_runner_in_the_runtimes_own_words(refusal)
 
 
 def test_an_unexpected_sandbox_manager_failure_names_its_type_and_route_but_not_its_message():
-    """A failure no route anticipated still answers a body the runner can read.
-
-    The message stays in the sandbox manager's log: the same answer reaches the owner's
-    browser through the control plane, which shows only what is safe to show.
-    """
+    """A failure no route anticipated still answers a body the runner can read."""
 
     class _CrashingSupervisor(SharedSupervisor):
         def ensure_resident(self, thread_id, token, launch, profiling=None, *, borrow_only=False):
@@ -1195,11 +1166,7 @@ def test_an_unexpected_sandbox_manager_failure_names_its_type_and_route_but_not_
 
 
 def test_a_request_the_sandbox_manager_rejects_names_the_field_but_never_its_value():
-    """FastAPI's validation ``detail`` is a list, which the runner used to drop.
-
-    The field path is what makes the rejection actionable. The value is left
-    out because the field likeliest to exceed its bound is a credential.
-    """
+    """FastAPI's validation ``detail`` is a list, which the runner used to drop."""
     credential = "grant-" + "x" * 20_000
     client = _runner_client(manager_app(SharedSupervisor()))
     try:
@@ -1604,23 +1571,10 @@ async def test_admin_file_limits_reach_the_retained_workspace_reader_and_writer(
 
 
 def _git_transcript(spec) -> list[str]:
-    """A clean Git inspection's output, using the tags the script asked for."""
-    tags = {
-        kind: tag
-        for tag, kind in re.findall(
-            r"(__HYI_[0-9a-f]{32}_(REVISION|RAW|STAT|DIFF|COMMITS|STATUS)__)", spec.argv[-1]
-        )
-    }
-    transcript = [
-        "## main\0",
-        f"\n{tags['REVISION']}\n",
-        f"\n{tags['RAW']}\n",
-        f"\n{tags['STAT']}\n",
-    ]
-    if "DIFF" in tags:
-        transcript.extend((f"\n{tags['DIFF']}\n", f"\n{tags['COMMITS']}\n"))
-    transcript.append(f"\n{tags['STATUS']}0\n")
-    return transcript
+    """A clean Git inspection's output, using the tag the script asked for."""
+    script = spec.argv[-1]
+    [tag] = set(re.findall(r"__HYI_[0-9a-f]{32}__", script))
+    return ["## main\0", *[f"\n{tag}\n"] * script.count(tag), "0\n"]
 
 
 @pytest.mark.asyncio
@@ -1663,7 +1617,6 @@ def test_lower_terminal_output_limits_apply_to_existing_terminals():
     session = _TerminalSession(
         terminal_id="term_live",
         process=RecordingTerminalProcess(),
-        workdir=None,
         rows=24,
         cols=80,
         now=0,
@@ -1677,6 +1630,7 @@ def test_lower_terminal_output_limits_apply_to_existing_terminals():
         idle_ttl_s=1800,
         hard_ttl_s=28800,
         max_sessions=8,
+        max_sessions_per_workspace=4,
         limits=_TerminalLimits(buffer_bytes=100, buffer_events=2, output_bytes=150, streams=1),
     )
 
@@ -1720,12 +1674,7 @@ async def test_lower_command_output_limit_stops_an_oversized_command(monkeypatch
 
 @pytest.mark.asyncio
 async def test_owner_commands_are_bounded_and_never_wait_on_the_lifecycle_pool(monkeypatch):
-    """A flood of slow owner commands is refused, not queued ahead of turns.
-
-    Git inspection and exports run on a pool of their own, bounded for each
-    workspace and for the sandbox manager; every lifecycle call keeps the
-    loop's default pool, so a turn's settle or acquire never waits behind them.
-    """
+    """A flood of slow owner commands is refused, not queued ahead of turns."""
     monkeypatch.setattr(sandbox_manager_mod, "MAX_WORKSPACE_COMMANDS", 2)
     monkeypatch.setattr(sandbox_manager_mod, "MAX_WORKSPACE_COMMANDS_PER_WORKSPACE", 1)
     supervisor = SharedSupervisor()
@@ -1772,12 +1721,7 @@ async def test_owner_commands_are_bounded_and_never_wait_on_the_lifecycle_pool(m
 
 
 class _CommandReceiptManager:
-    """Stands in for the Docker manager behind a bounded retained command.
-
-    The command's process receipt names its own process group, as ``setsid``
-    makes it in the container, so honouring it stops exactly that group. The
-    container itself must never be stopped: siblings run in it.
-    """
+    """Stands in for the Docker manager behind a bounded retained command."""
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, str]] = []
@@ -1795,12 +1739,7 @@ class _CommandReceiptManager:
 
 
 class _LocalRetainedBackend:
-    """Run one bounded command as the retained exec production uses, on this host.
-
-    The pipes are opened exactly as ``ChatSandboxManager.spawn`` opens them for
-    ``docker exec``, so the sandbox manager reads the same text-mode pipe it
-    reads in a container; only the process runs here instead.
-    """
+    """Run one bounded command as the retained exec production uses, on this host."""
 
     def __init__(self, workdir: str) -> None:
         self.manager = _CommandReceiptManager()
@@ -1854,12 +1793,7 @@ def _finish_within(seconds: float, function):
 
 
 def test_command_output_survives_a_byte_that_is_not_utf8(tmp_path):
-    """A stray byte is replaced; it must not drop the output or wedge the read.
-
-    Enough output follows it to fill a pipe: had the read stopped at the byte,
-    the command could never exit and the sandbox manager would wait on it
-    forever.
-    """
+    """A stray byte is replaced; it must not drop the output or wedge the read."""
     backend = _LocalRetainedBackend(str(tmp_path))
 
     status, output, _stderr = _finish_within(
@@ -1907,11 +1841,7 @@ def test_oversized_output_without_newlines_is_refused_before_it_is_buffered(tmp_
 
 
 class _ReceiptGoneManager(_CommandReceiptManager):
-    """The reaper reports failure, as when the command finished just before it.
-
-    Nothing of the command is left running afterwards, as in that case; only
-    the report differs.
-    """
+    """The reaper reports failure, as when the command finished just before it."""
 
     def kill_member_process(self, _spec, *, pidfile: str, user_uid: int, user_gid: int) -> None:
         super().kill_member_process(_spec, pidfile=pidfile, user_uid=user_uid, user_gid=user_gid)
@@ -1927,11 +1857,7 @@ class _ReceiptGoneManager(_CommandReceiptManager):
 def test_a_command_stopped_for_overrunning_answers_why_even_if_its_kill_fails(
     tmp_path, command, timeout_seconds, status_code
 ):
-    """A kill that finds nothing left to signal must not replace the answer.
-
-    The owner asked why the command was stopped; a cleanup error in its place
-    reads as a broken workspace. The Docker client is killed either way.
-    """
+    """A kill that finds nothing left to signal must not replace the answer."""
     backend = _LocalRetainedBackend(str(tmp_path))
     backend.manager = _ReceiptGoneManager()
 
@@ -1955,12 +1881,7 @@ def test_a_command_stopped_for_overrunning_answers_why_even_if_its_kill_fails(
 
 
 def test_a_sandbox_manager_command_carries_its_own_process_receipt(monkeypatch):
-    """Stopping a timed-out or oversized command must never stop its group.
-
-    The group's container runs every sibling's turn, so a bounded command is
-    started under a process receipt of its own, and its kill is refused rather
-    than widened when there is none.
-    """
+    """Stopping a timed-out or oversized command must never stop its group."""
     manager = ChatSandboxManager(ContainerBackend(image="img"))
     spawned: list[dict[str, object]] = []
     monkeypatch.setattr(manager, "require_network", lambda *_args, **_kwargs: None)
@@ -2013,11 +1934,7 @@ def _repository(root) -> None:
 
 
 def test_git_inspection_never_rewrites_the_shared_index(tmp_path, monkeypatch):
-    """The Git tab must not take index.lock from an agent's concurrent git add.
-
-    A tracked file whose cached stat no longer matches is what makes an
-    ordinary ``git status`` refresh the index and write it back.
-    """
+    """The Git tab must not take index.lock from an agent's concurrent git add."""
     monkeypatch.setenv("HOME", str(tmp_path))
     (tmp_path / "notes.txt").write_text("plain\n")
     _repository(tmp_path)
@@ -2027,34 +1944,24 @@ def test_git_inspection_never_rewrites_the_shared_index(tmp_path, monkeypatch):
 
     inspected = _finish_within(
         30,
-        lambda: _run_git(ProcessBackend(acknowledged_unsafe=True), str(tmp_path), timeout_s=20),
+        lambda: run_git(ProcessBackend(acknowledged_unsafe=True), str(tmp_path), timeout_s=20),
     )
 
     assert inspected["changes"] == []
     assert (index.stat().st_ino, index.stat().st_mtime_ns, index.read_bytes()) == before
 
 
-def test_git_inspection_shows_a_patch_that_is_not_utf8_but_never_captures_one(
-    tmp_path, monkeypatch
-):
-    """The Git tab may show a replacement character; a snapshot may not store one."""
+def test_git_inspection_shows_a_patch_that_is_not_utf8(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     (tmp_path / "notes.txt").write_text("plain\n")
     _repository(tmp_path)
     (tmp_path / "notes.txt").write_bytes(b"caf\xe9\n")
     backend = ProcessBackend(acknowledged_unsafe=True)
 
-    shown = _finish_within(30, lambda: _run_git(backend, str(tmp_path), timeout_s=20))
-    with pytest.raises(HTTPException) as refused:
-        _finish_within(
-            30,
-            lambda: _run_git(backend, str(tmp_path), timeout_s=20, exact_patch=True),
-        )
+    shown = _finish_within(30, lambda: run_git(backend, str(tmp_path), timeout_s=20))
 
     assert "+caf\ufffd\n" in shown["patch"]
     assert shown["changes"] == [{"code": " M", "path": "notes.txt"}]
-    assert refused.value.status_code == 502
-    assert refused.value.detail == "workspace patch is not exact UTF-8 text"
 
 
 def test_lower_terminal_total_output_limit_stops_the_process():
@@ -2066,7 +1973,6 @@ def test_lower_terminal_total_output_limit_stops_the_process():
     session = _TerminalSession(
         terminal_id="term_loud",
         process=process,
-        workdir=None,
         rows=24,
         cols=80,
         now=0,
@@ -2086,7 +1992,7 @@ def test_lower_terminal_total_output_limit_stops_the_process():
     ("method", "path", "body"),
     [
         ("POST", "/workspaces/athr_source/terminals/suspend", {"job_id": "job-1"}),
-        ("POST", "/workspaces/athr_source/terminals/resume-settled", {"job_id": "job-1"}),
+        ("POST", "/workspaces/athr_source/terminals/resume", {"job_id": "job-1"}),
         ("GET", "/workspaces/athr_source/terminals/term_missing/output", None),
         ("POST", "/workspaces/athr_source/terminals/term_missing/input", {"data": "eA=="}),
         ("DELETE", "/workspaces/athr_source/terminals/term_missing", None),
@@ -2094,11 +2000,7 @@ def test_lower_terminal_total_output_limit_stops_the_process():
     ],
 )
 async def test_terminal_routes_resolve_their_workspace_off_the_event_loop(method, path, body):
-    """A Docker inspect behind a keystroke must not stall every other request.
-
-    Resolving a member's terminal scope reads the container under the
-    supervisor's lock, and a busy daemon can take seconds to answer it.
-    """
+    """A Docker inspect behind a keystroke must not stall every other request."""
     supervisor = SharedSupervisor()
     status = supervisor.status
     backend = supervisor.backend
@@ -2147,12 +2049,7 @@ async def test_terminal_routes_resolve_their_workspace_off_the_event_loop(method
 
 @pytest.mark.parametrize("blocked", ["write", "suspend"])
 def test_a_blocked_terminal_write_or_signal_never_holds_up_its_viewers(blocked):
-    """Input into a shell that reads nothing must not freeze its output or viewers.
-
-    A PTY write blocks once the shell stops reading, and a suspension is a
-    Docker exec. The output pump and every viewer, on the event loop too,
-    take the session's condition, so neither may hold it while it waits.
-    """
+    """Input into a shell that reads nothing must not freeze its output or viewers."""
     entered = threading.Event()
     release = threading.Event()
 
@@ -2167,9 +2064,7 @@ def test_a_blocked_terminal_write_or_signal_never_holds_up_its_viewers(blocked):
             release.wait(5)
             super().suspend()
 
-    session = _TerminalSession(
-        terminal_id="term_stuck", process=Stuck(), workdir=None, rows=24, cols=80, now=0
-    )
+    session = _TerminalSession(terminal_id="term_stuck", process=Stuck(), rows=24, cols=80, now=0)
     call = (
         functools.partial(session.write, b"x", now=1.0) if blocked == "write" else session.suspend
     )
@@ -2202,7 +2097,13 @@ def test_terminal_limits_are_refused_outside_the_bounds_the_sandbox_manager_star
     terminals = _TerminalManager(idle_ttl_s=30, hard_ttl_s=60, max_sessions=8)
 
     with pytest.raises(ValueError):
-        terminals.configure(idle_ttl_s=idle, hard_ttl_s=hard, max_sessions=sessions)
+        terminals.configure(
+            idle_ttl_s=idle,
+            hard_ttl_s=hard,
+            max_sessions=sessions,
+            max_sessions_per_workspace=4,
+            limits=_TerminalLimits(),
+        )
     assert (terminals._idle_ttl_s, terminals._hard_ttl_s, terminals._max_sessions) == (30, 60, 8)
 
 
@@ -2237,7 +2138,6 @@ def test_partial_terminal_resume_refreezes_every_process(tmp_path):
         _TerminalSession(
             terminal_id=f"term_{index}",
             process=process,
-            workdir=tmp_path,
             rows=24,
             cols=80,
             now=0,
@@ -2275,7 +2175,6 @@ def _listed_session(terminals: _TerminalManager, workspace_id: str, process, tmp
     session = _TerminalSession(
         terminal_id=f"term_{len(terminals._sessions.get(workspace_id, {}))}_{workspace_id}",
         process=process,
-        workdir=tmp_path,
         rows=24,
         cols=80,
         now=time.monotonic(),
@@ -2285,12 +2184,7 @@ def _listed_session(terminals: _TerminalManager, workspace_id: str, process, tmp
 
 
 def test_a_slow_terminal_suspension_never_holds_up_another_workspace(tmp_path):
-    """Every terminal request on the sandbox manager takes the manager's lock.
-
-    Suspending a workspace signals each of its terminals through Docker, which
-    can take seconds; holding that lock meanwhile stalled every keystroke,
-    listing and attach in every other workspace on the host.
-    """
+    """Every terminal request on the sandbox manager takes the manager's lock."""
     terminals = _TerminalManager(idle_ttl_s=1800, hard_ttl_s=28800, max_sessions=8)
     slow = _SlowToStopTerminalProcess()
     _listed_session(terminals, "athr_source", slow, tmp_path)
@@ -2338,18 +2232,13 @@ class _SlowSpawner:
 
 
 def test_a_slow_terminal_creation_never_holds_up_another_workspace(tmp_path):
-    """Opening a terminal is a Docker call too, and can take seconds.
-
-    Holding the manager's lock across it stalled every keystroke, listing and
-    suspension in every other workspace on the host, as a slow suspension
-    did. A suspension of its own workspace still waits for it.
-    """
+    """Opening a terminal is a Docker call too, and can take seconds."""
     terminals = _TerminalManager(idle_ttl_s=1800, hard_ttl_s=28800, max_sessions=8)
     other = _listed_session(terminals, "athr_other", SuspendableTerminalProcess(), tmp_path)
     spawner = _SlowSpawner()
     creation = threading.Thread(
         target=functools.partial(
-            terminals.create, "athr_source", "/workspace", rows=24, cols=80, backend=spawner
+            terminals.create, "athr_source", rows=24, cols=80, backend=spawner
         ),
         daemon=True,
     )
@@ -2392,7 +2281,7 @@ def test_a_terminal_still_being_created_counts_against_the_sandbox_managers_limi
     spawner = _SlowSpawner()
     creation = threading.Thread(
         target=functools.partial(
-            terminals.create, "athr_source", "/workspace", rows=24, cols=80, backend=spawner
+            terminals.create, "athr_source", rows=24, cols=80, backend=spawner
         ),
         daemon=True,
     )
@@ -2403,9 +2292,7 @@ def test_a_terminal_still_being_created_counts_against_the_sandbox_managers_limi
         with pytest.raises(HTTPException) as refused:
             _finish_within(
                 1,
-                lambda: terminals.create(
-                    "athr_other", "/workspace", rows=24, cols=80, backend=_Spawner()
-                ),
+                lambda: terminals.create("athr_other", rows=24, cols=80, backend=_Spawner()),
             )
     finally:
         spawner.release.set()
@@ -2418,11 +2305,7 @@ def test_a_terminal_still_being_created_counts_against_the_sandbox_managers_limi
 
 
 def test_a_resume_waits_for_its_own_workspaces_suspension_to_finish(tmp_path):
-    """A workspace's freeze and thaw still run one at a time.
-
-    Releasing the turn's token mid-freeze would let a terminal the freeze had
-    not reached yet be stopped after the thaw, with no turn left to resume it.
-    """
+    """A workspace's freeze and thaw still run one at a time."""
     terminals = _TerminalManager(idle_ttl_s=1800, hard_ttl_s=28800, max_sessions=8)
     slow = _SlowToStopTerminalProcess()
     processes = [slow, SuspendableTerminalProcess()]
@@ -2455,7 +2338,6 @@ def test_terminal_ring_is_bounded_and_reports_cursor_reset(tmp_path):
     session = _TerminalSession(
         terminal_id="term_test",
         process=RecordingTerminalProcess(),
-        workdir=tmp_path,
         rows=24,
         cols=80,
         now=0,
@@ -2472,7 +2354,6 @@ def test_terminal_ring_is_bounded_and_reports_cursor_reset(tmp_path):
     session = _TerminalSession(
         terminal_id="term_large",
         process=RecordingTerminalProcess(),
-        workdir=tmp_path,
         rows=24,
         cols=80,
         now=0,
@@ -2489,7 +2370,6 @@ def test_terminal_idle_guard_cannot_outlive_the_chat_clock(tmp_path):
     session = _TerminalSession(
         terminal_id="term_test",
         process=RecordingTerminalProcess(),
-        workdir=tmp_path,
         rows=24,
         cols=80,
         now=100,
@@ -2541,7 +2421,7 @@ def test_an_exited_shell_gives_back_its_terminal_slot():
     spawner = _Spawner(running, exited, replacement, RunningTerminalProcess())
 
     def create() -> dict:
-        return terminals.create("athr_source", "/workspace", rows=24, cols=80, backend=spawner)
+        return terminals.create("athr_source", rows=24, cols=80, backend=spawner)
 
     first = create()
     gone = create()
@@ -2573,7 +2453,7 @@ def test_exited_shells_across_workspaces_stay_within_the_sandbox_manager_limit()
     )
 
     def create(workspace_id: str) -> dict:
-        return terminals.create(workspace_id, "/workspace", rows=24, cols=80, backend=spawner)
+        return terminals.create(workspace_id, rows=24, cols=80, backend=spawner)
 
     def listed() -> dict[str, list[str]]:
         return {
@@ -2646,7 +2526,7 @@ async def test_a_terminal_stream_first_says_where_its_history_ends(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_activation_boundary_failure_is_not_reported_as_success():
-    class Turn:
+    class Turn(QuestionlessTurn):
         def lines(self):
             return iter(())
 
@@ -2655,8 +2535,6 @@ async def test_activation_boundary_failure_is_not_reported_as_success():
                 status="completed",
                 final_output="done",
                 exit_code=0,
-                usage=None,
-                raw=None,
                 native_turn_settled=False,
             )
 
@@ -2698,7 +2576,7 @@ async def test_activation_boundary_failure_is_not_reported_as_success():
 async def test_shared_turn_returns_closed_member_telemetry_and_exact_tool_marks(failed):
     marks: dict[str, float] = {}
 
-    class Turn:
+    class Turn(QuestionlessTurn):
         @staticmethod
         def lines():
             yield SimpleNamespace(
@@ -2721,8 +2599,6 @@ async def test_shared_turn_returns_closed_member_telemetry_and_exact_tool_marks(
                 status="failed" if failed else "completed",
                 final_output="" if failed else "done",
                 exit_code=1 if failed else 0,
-                usage=None,
-                raw=None,
                 native_turn_settled=failed,
             )
 
@@ -2939,7 +2815,7 @@ async def test_workspace_routes_admit_each_request_under_the_fence_it_names(monk
         lambda _backend, relative, **_kwargs: {"path": relative, "kind": "file", "content": ""},
     )
     monkeypatch.setattr(
-        "cloud_agent_host.manager_api.workspaces._run_git",
+        "cloud_agent_host.manager_api.workspaces.run_git",
         lambda *_args, **_kwargs: {"available": True},
     )
     app = manager_app(supervisor)

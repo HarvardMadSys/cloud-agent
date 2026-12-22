@@ -1,10 +1,4 @@
-"""A terminal past its lifetime is the reaper's to close, never a request's.
-
-A shortened lifetime closes the terminals already past it. A request -- a
-keystroke, a listing or an attach anywhere on the host -- treats an expired
-terminal as gone and leaves its teardown to the reaper, and a terminal whose
-cleanup failed stays listed for another kill.
-"""
+"""A terminal past its lifetime is the reaper's to close, never a request's."""
 
 from __future__ import annotations
 
@@ -21,7 +15,7 @@ from tests.unit.test_agent_sandbox_manager import (
     _TerminalManager,
 )
 
-from cloud_agent_host.terminal_session import _TerminalSession
+from cloud_agent_host.terminal_session import _TerminalLimits, _TerminalSession
 
 
 def test_a_shortened_terminal_lifetime_closes_terminals_already_past_it():
@@ -30,7 +24,6 @@ def test_a_shortened_terminal_lifetime_closes_terminals_already_past_it():
     session = _TerminalSession(
         terminal_id="term_old",
         process=process,
-        workdir=None,
         rows=24,
         cols=80,
         now=time.monotonic() - 600,
@@ -43,7 +36,13 @@ def test_a_shortened_terminal_lifetime_closes_terminals_already_past_it():
     terminals.reap()
     assert "athr_source" in terminals._sessions, "ten minutes is inside half an hour"
 
-    terminals.configure(idle_ttl_s=300, hard_ttl_s=28800, max_sessions=8)
+    terminals.configure(
+        idle_ttl_s=300,
+        hard_ttl_s=28800,
+        max_sessions=8,
+        max_sessions_per_workspace=4,
+        limits=_TerminalLimits(),
+    )
     assert terminals._reap_interval() == 30.0
     terminals.reap()
     assert "athr_source" not in terminals._sessions
@@ -71,12 +70,7 @@ def _started_session(terminals: _TerminalManager, workspace_id: str, process, tm
 
 
 def test_a_keystroke_never_waits_on_an_expired_terminals_teardown(tmp_path):
-    """Requests leave a terminal past its lifetime to the reaper, and treat it as gone.
-
-    They used to close it themselves first, whichever workspace it was in: a
-    hangup, up to three seconds of polling and a kill in front of a keystroke,
-    a listing or an attach anywhere on the host.
-    """
+    """Requests leave a terminal past its lifetime to the reaper, and treat it as gone."""
     terminals = _TerminalManager(idle_ttl_s=60, hard_ttl_s=3600, max_sessions=8)
     live = _started_session(terminals, "athr_source", RunningTerminalProcess(), tmp_path)
     slow = _SlowToKillTerminalProcess()

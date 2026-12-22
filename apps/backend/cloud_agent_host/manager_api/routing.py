@@ -1,11 +1,4 @@
-"""Routes declared on a class, bound to one app's dependencies.
-
-Each topic's routes are methods of a class built with that app's
-:class:`~cloud_agent_host.manager_api.context.ManagerContext`, so a handler
-reaches its dependencies through ``self`` rather than through a closure over
-``create_app``. :func:`route` records a method's verb and path where the
-method is written; :func:`bind` adds one instance's routes to a router.
-"""
+"""Routes declared on a class, bound to one app's dependencies."""
 
 from __future__ import annotations
 
@@ -37,11 +30,9 @@ def bind(
 ) -> None:
     """Add every route ``routes`` declares to ``router``, in the order its class declares them.
 
-    ``create_app`` passes the app's own router, so the app keeps one flat route
-    table: on this FastAPI an included ``APIRouter`` becomes a lazy wrapper
-    instead. ``authenticate`` runs before anything else a route depends on, as
-    a per-route dependency would: a caller without the token learns nothing
-    about the request's shape.
+    ``router`` is the app's own: an included ``APIRouter`` becomes a lazy wrapper on this
+    FastAPI. ``authenticate`` runs before anything else a route depends on, so a caller without
+    the token learns nothing about the request's shape.
     """
     for name, member in vars(type(routes)).items():
         declared = getattr(member, _ROUTE_ATTRIBUTE, None)
@@ -53,6 +44,3 @@ def bind(
                 methods=[method],
                 dependencies=[Depends(authenticate)],
             )
-
-
-__all__ = ["bind", "route"]

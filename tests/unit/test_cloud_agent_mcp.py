@@ -644,7 +644,7 @@ async def _dies(backend, served):
 def _blamed(served):
     observer = _host_observer(served)
     observer.drain("sb")
-    return [(row["thread_id"], row["details"]["phase"]) for row in observer.pending("sb")]
+    return [(row["thread_id"], row["details"]["phase"]) for row in observer.outbox.pending("sb")]
 
 
 @pytest.mark.parametrize("successor", ["another member", "nobody"])

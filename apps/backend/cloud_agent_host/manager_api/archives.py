@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
+from cloud_agent_host.archive.archive_failure_diagnostics import archive_failure_http_detail
 from cloud_agent_host.archive.sandbox_deletion_backup import ArchiveIdentity
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.manager_api.context import shared_spec, supervised
@@ -18,8 +19,7 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
     SharedInitialArchiveStatusRequest,
 )
 from cloud_agent_host.manager_api.routing import route
-from cloud_agent_host.supervisor.shared_session_supervisor import archive_failure_http_detail
-from cloud_agent_host.workspace_git import COMMIT_SHA as _COMMIT_SHA
+from cloud_agent_host.workspace_git import COMMIT_SHA
 
 if TYPE_CHECKING:
     from starlette.datastructures import State
@@ -54,8 +54,8 @@ class ArchiveRoutes:
         owner = self._context.require_shared_supervisor()
         if thread_id != body.origin_thread_id:
             raise HTTPException(status_code=422, detail="initial archive must name the origin")
-        archive_boundary = self._context.archive_boundary
-        if archive_boundary is None:
+        controller = self._context.archive_controller
+        if controller is None:
             return {"enabled": False, "prepared": False, "stored": False}
         with supervised(SandboxError, ValueError, safe_detail=archive_failure_http_detail):
             return await self._context.endpoint_calls.run_on(
@@ -65,11 +65,10 @@ class ArchiveRoutes:
                 body.token,
                 expected_spec=shared_spec(body),
                 expected_container_id=body.expected_container_id,
-                capture=lambda backend, _spec, members: archive_boundary.probe_initial(
+                capture=lambda backend, _spec, _members: controller.probe_initial(
                     backend,
                     expected_container_id=body.expected_container_id,
                     preparation_id=body.preparation_id,
-                    members=members,
                 ),
             )
 
@@ -81,10 +80,10 @@ class ArchiveRoutes:
         owner = self._context.require_shared_supervisor()
         if thread_id != body.origin_thread_id:
             raise HTTPException(status_code=422, detail="initial archive must name the origin")
-        if not _COMMIT_SHA.fullmatch(body.base_sha):
+        if not COMMIT_SHA.fullmatch(body.base_sha):
             raise HTTPException(status_code=422, detail="base SHA is invalid")
-        archive_boundary = self._context.archive_boundary
-        if archive_boundary is None:
+        controller = self._context.archive_controller
+        if controller is None:
             return {"enabled": False, "stored": False}
         with supervised(SandboxError, ValueError, safe_detail=archive_failure_http_detail):
             return await self._context.endpoint_calls.run_on(
@@ -94,13 +93,11 @@ class ArchiveRoutes:
                 body.token,
                 expected_spec=shared_spec(body),
                 expected_container_id=body.expected_container_id,
-                capture=lambda backend, _spec, members: archive_boundary.capture_initial(
+                capture=lambda backend, _spec, _members: controller.capture_initial(
                     backend,
                     expected_container_id=body.expected_container_id,
                     preparation_id=body.preparation_id,
                     base_sha=body.base_sha,
-                    members=members,
-                    defer_upload=body.defer_upload,
                 ),
             )
 
@@ -181,6 +178,3 @@ class ArchiveRoutes:
                 self._state.sandbox_deletion_archive_service.abort,
                 _sandbox_archive_identity(thread_id, body),
             )
-
-
-__all__ = ["ArchiveRoutes"]

@@ -129,11 +129,7 @@ def test_retained_reader_never_returns_download_bytes_for_symlinks(tmp_path):
 
 
 def _backend(root, *, lang: str | None = None):
-    """A retained backend whose exec runs the fixed argv against ``root``.
-
-    The program sees the container's environment, which names no locale. Its
-    stdout is held to the bound the caller names, as a real exec holds it.
-    """
+    """A retained backend whose exec runs the fixed argv against ``root``."""
 
     def exec_capture(
         _spec,
@@ -283,12 +279,7 @@ def test_retained_writer_keeps_files_group_writable_for_fork_members(tmp_path):
 
 
 def _write_with_file_size_limit(root, relative: str, content: bytes, *, limit: int):
-    """Run the writer where no file may grow past ``limit`` bytes.
-
-    A file size limit is the one way to make a write run out of room without
-    filling a real disk: the kernel refuses past it as it would on a full disk
-    or quota, and Python already ignores SIGXFSZ, so the writer sees the error.
-    """
+    """Run the writer where no file may grow past ``limit`` bytes."""
 
     def limit_file_size() -> None:
         resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))

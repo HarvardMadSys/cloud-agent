@@ -1,27 +1,12 @@
 """Docker-owned, restartable sandboxes for agent chats.
 
-This module is the storage/lifecycle boundary for retained execution. A chat
-sandbox has the following invariants:
+A chat's container keeps its name and ownership labels for the chat's lifetime, holds its workspace
+and session state only in its writable layer, and is deactivated by ``docker stop``. Every Docker
+operation goes through :class:`~cloud_agent_host.container.exact_container.ExactContainer`'s
+identity gate.
 
-* its name and ownership labels are stable for the lifetime of a chat;
-* it has no bind or volume carrying workspace/session state;
-* ``docker stop`` deactivates it without deleting its writable layer; and
-* commands run with ``docker exec`` after an explicit, inspected start.
-
-The control-plane and runner integration is intentionally layered on top of
-this class.  Keeping Docker identity checks here means every caller gets the
-same fencing and no-mount guarantees instead of rebuilding security-sensitive
-argv in several services. Container identity, labels, paths and lifecycle value
-objects live in :mod:`cloud_agent_host.container.chat_sandbox_models`, which this
-module reexports for existing callers.
-
-:class:`ChatSandboxManager` keeps the container lifecycle here -- create, start,
-prove, stop, inspect, list, remove and the stopped-archive export -- and its
-terminals. The rest of its methods are mixins beside it, one concern each:
-``chat_sandbox_create`` (the ``docker create`` argv), ``chat_sandbox_members``
-(member execs and processes), ``chat_sandbox_workspace`` (the shared workspace,
-member homes and archive copies), ``chat_sandbox_observation`` (the guest
-observer and tool marks) and ``chat_sandbox_markers`` (the private markers).
+:class:`ChatSandboxManager` keeps the container lifecycle and terminals here; the rest are mixins,
+one concern each, in the ``chat_sandbox_*`` modules beside it.
 """
 
 from __future__ import annotations
@@ -45,52 +30,26 @@ from cloud_agent_host.container.chat_sandbox_inspect import container_inspection
 from cloud_agent_host.container.chat_sandbox_markers import ArchiveMarkersMixin
 from cloud_agent_host.container.chat_sandbox_members import MemberExecMixin
 from cloud_agent_host.container.chat_sandbox_models import (
-    ACTIVATION_TMPFS as ACTIVATION_TMPFS,
-    CHAT_CHECKPOINT_LABEL as CHAT_CHECKPOINT_LABEL,
-    CHAT_CONTAINER_PREFIX as CHAT_CONTAINER_PREFIX,
-    CHAT_CPU_LIMIT_LABEL as CHAT_CPU_LIMIT_LABEL,
-    CHAT_DISK_LIMIT_LABEL as CHAT_DISK_LIMIT_LABEL,
-    CHAT_ENVIRONMENT_SNAPSHOT_LABEL as CHAT_ENVIRONMENT_SNAPSHOT_LABEL,
-    CHAT_GENERATION_LABEL as CHAT_GENERATION_LABEL,
-    CHAT_IMAGE_DIGEST_LABEL as CHAT_IMAGE_DIGEST_LABEL,
-    CHAT_MEMORY_LIMIT_LABEL as CHAT_MEMORY_LIMIT_LABEL,
-    CHAT_NAMESPACE_LABEL as CHAT_NAMESPACE_LABEL,
-    CHAT_NETWORK_GENERATION_LABEL as CHAT_NETWORK_GENERATION_LABEL,
-    CHAT_NETWORK_LABEL as CHAT_NETWORK_LABEL,
-    CHAT_NETWORK_POOL_LABEL as CHAT_NETWORK_POOL_LABEL,
-    CHAT_NETWORK_SANDBOX_ID_LABEL as CHAT_NETWORK_SANDBOX_ID_LABEL,
-    CHAT_NETWORK_SERVICES_LABEL as CHAT_NETWORK_SERVICES_LABEL,
-    CHAT_PROBE_LABEL as CHAT_PROBE_LABEL,
-    CHAT_RESIDENT_CAPACITY_LABEL as CHAT_RESIDENT_CAPACITY_LABEL,
-    CHAT_RUNTIME_LABEL as CHAT_RUNTIME_LABEL,
-    CHAT_RUNTIME_VERSION_LABEL as CHAT_RUNTIME_VERSION_LABEL,
-    CHAT_SANDBOX_ID_LABEL as CHAT_SANDBOX_ID_LABEL,
-    CHAT_SANDBOX_LABEL as CHAT_SANDBOX_LABEL,
-    CHAT_SHARED_LABEL as CHAT_SHARED_LABEL,
-    CHAT_STATE_DIR as CHAT_STATE_DIR,
-    CHAT_STOP_TIMEOUT_LABEL as CHAT_STOP_TIMEOUT_LABEL,
-    CHAT_THREAD_LABEL as CHAT_THREAD_LABEL,
-    CHAT_UPLOADS_DIR as CHAT_UPLOADS_DIR,
-    CHAT_WORKDIR as CHAT_WORKDIR,
-    CLAUDE_SHARED_PROJECTS_DIR as CLAUDE_SHARED_PROJECTS_DIR,
-    ENVIRONMENT_TEST_LABEL as ENVIRONMENT_TEST_LABEL,
-    MEMBER_TMPFS_ROOT as MEMBER_TMPFS_ROOT,
-    MEMBER_UID_BASE as MEMBER_UID_BASE,
-    MEMBER_UID_LIMIT as MEMBER_UID_LIMIT,
-    ArchiveExportTooLarge as ArchiveExportTooLarge,
-    ChatSandboxInspection as ChatSandboxInspection,
-    ChatSandboxSpec as ChatSandboxSpec,
-    ChatSandboxStatus as ChatSandboxStatus,
-    MemberProcessReceiptMissing as MemberProcessReceiptMissing,
-    RetainedChatFailStopped as RetainedChatFailStopped,
-    RetainedChatLost as RetainedChatLost,
-    SandboxActionFacts as SandboxActionFacts,
+    ACTIVATION_TMPFS,
+    CHAT_CHECKPOINT_LABEL,
+    CHAT_GENERATION_LABEL,
+    CHAT_NAMESPACE_LABEL,
+    CHAT_PROBE_LABEL,
+    CHAT_SANDBOX_ID_LABEL,
+    CHAT_SANDBOX_LABEL,
+    CHAT_STATE_DIR,
+    CHAT_WORKDIR,
+    ENVIRONMENT_TEST_LABEL,
+    MEMBER_TMPFS_ROOT,
+    MEMBER_UID_BASE,
+    OWNED_LABELS,
+    ChatSandboxInspection,
+    ChatSandboxSpec,
+    ChatSandboxStatus,
+    RetainedChatFailStopped,
+    RetainedChatLost,
+    SandboxActionFacts,
     SandboxImageReplaced,
-    SandboxRestoreFailed as SandboxRestoreFailed,
-    antigravity_member_home as antigravity_member_home,
-    claude_member_config_dir as claude_member_config_dir,
-    grok_member_home as grok_member_home,
-    muse_member_home as muse_member_home,
 )
 from cloud_agent_host.container.chat_sandbox_observation import GuestObserverMixin
 from cloud_agent_host.container.chat_sandbox_terminal import (
@@ -104,14 +63,8 @@ from cloud_agent_host.container.exact_container import ExactContainer
 from cloud_agent_host.container.guest_root_exec import GuestRootExec
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError, TerminalProcess
 from cloud_agent_host.network.chat_sandbox_network import (
-    CHAT_BOOTSTRAP_NETWORK as CHAT_BOOTSTRAP_NETWORK,
-    CHAT_NETWORK_BRIDGE_OPTION as CHAT_NETWORK_BRIDGE_OPTION,
-    CHAT_NETWORK_PREFIX as CHAT_NETWORK_PREFIX,
-    CHAT_NETWORK_PREFIX_LENGTH as CHAT_NETWORK_PREFIX_LENGTH,
-    CHAT_NETWORK_PRUNE_GRACE_S as CHAT_NETWORK_PRUNE_GRACE_S,
-    CHAT_NULL_NETWORK as CHAT_NULL_NETWORK,
-    CHAT_OFFLINE_DNS as CHAT_OFFLINE_DNS,
-    RELAY_GATEWAY_PRIORITY as RELAY_GATEWAY_PRIORITY,
+    CHAT_BOOTSTRAP_NETWORK,
+    CHAT_NULL_NETWORK,
     ChatSandboxNetwork,
     _GroupNetworkSnapshot,
 )
@@ -126,20 +79,14 @@ if TYPE_CHECKING:
     from typing import BinaryIO
 
 
-#: This module is a library boundary: it reports what it observed and
-#: leaves the decision to the caller, so a warning here is the only
-#: record an operator gets of a partially capable guest.
 logger = logging.getLogger("cloud_agent_host.chat_sandbox")
 
 
 def _pinned_image_gone(spec: ChatSandboxSpec, stderr: str) -> bool:
     """Whether ``docker create`` failed because the group's pinned local image is gone.
 
-    A group reserved by an attempt that stopped before Docker made its
-    container is created later from the image it was reserved with (#219).
-    Once a deploy replaces that locally built image, it no longer exists and
-    Docker cannot fetch it. A pullable digest Docker fetches by itself, so its
-    failure is some other one.
+    Docker cannot fetch a locally built image that a deploy has since replaced; a pullable digest it
+    fetches by itself, so its failure is some other one.
     """
     digest = spec.sandbox_image_digest
     return bool(digest) and not pullable_image(digest) and "no such image" in stderr.lower()
@@ -157,41 +104,24 @@ class ChatSandboxManager(
 
     def __init__(self, backend: ContainerBackend) -> None:
         self.backend = backend
-        #: The identity gate every Docker operation on a chat goes through.
         self.exact = ExactContainer(backend, state_roots=(CHAT_WORKDIR, CHAT_STATE_DIR))
         self._network_lifecycle = ChatSandboxNetwork(self)
-        # Multiple fork siblings may admit turns concurrently. Singleton
-        # observer startup/rotation and its live cursors therefore need one
-        # critical section per container; other containers do not wait on it.
+        # One observer critical section per container: fork siblings admit turns concurrently.
         self._guest_observers = GuestObserverLocks()
         # Each container's long-lived census helper, while windows are open there.
         self._census_channels = CensusChannels()
 
-    # ── the group network ──────────────────────────────────────────────
-    #
-    # The network component owns the routable bridge per sandbox group, used
-    # by setup, the agent and every fork member alike, named from the group's
-    # identity and guarded on the host by the deployment's rule set
-    # (cloud_agent_shared.egress). Docker routes and masquerades it; the host's
-    # rules decide what it reaches. The only other endpoints on it are the two
-    # relays, copied from the relay network, and the host holds an exact
-    # exception for each of them.
-
     @property
     def network(self) -> ChatSandboxNetwork:
-        """Expose the group-network lifecycle owner to host collaborators."""
+        """The group-network lifecycle owner."""
         return self._network_lifecycle
 
     def require_docker_data_root(self, expected: str) -> str:
         """Verify retained state is owned by the intended Docker data root.
 
-        The sandbox manager intentionally cannot read or mount this host path. Docker
-        reports its daemon-side root over the socket; comparing that value is
-        the configuration fence that catches a host accidentally using its
-        ephemeral system disk instead of the operator's durable Docker disk.
-        Whether that path is a mounted durable device remains a host bootstrap
-        check (``findmnt``), because a container with only the Docker socket
-        must not be given the host filesystem merely to prove it.
+        Catches a host using its ephemeral system disk instead of the durable Docker disk. Whether
+        the path is a mounted durable device is the host bootstrap's check: a container with only
+        the Docker socket must not be given the host filesystem to prove it.
         """
         if not expected or "\x00" in expected or not os.path.isabs(expected):
             raise ValueError("expected Docker data root must be an absolute host path")
@@ -224,24 +154,18 @@ class ChatSandboxManager(
     ) -> ChatSandboxInspection:
         """Create one chat container idempotently, never replacing an existing one.
 
-        The container is created stopped on the dormant bootstrap bridge, and
-        its group bridge is left to :meth:`start`, which attaches it while it
-        is still stopped and proves the network before anything runs in it.
-        Reconciling the bridge here as well only repeated that work: each
-        reconciliation is a dozen Docker calls and a host-rule helper
-        container. The host's rules are still checked first, so a host that
-        cannot show them refuses before any container exists.
+        It is created stopped on the dormant bootstrap bridge; :meth:`start` attaches and proves its
+        group bridge. The host's rules are checked first, so a host that cannot show them refuses
+        before any container exists.
         """
         with substage(observer, "host_rules"):
             self._network_lifecycle.require_host_rules()
         existing = self.inspect(spec.container_name)
         if existing is not None:
-            # Idempotent adoption, not a creation. No action is noted here:
-            # the start() that follows knows whether this attempt had to run
-            # `docker start`, and that is what classifies the path.
+            # An adoption, not a creation: the start that follows notes what it had to do.
             self.exact.verify_identity(existing, spec)
             return existing
-        self.exact.forget_proof(spec)
+        self.exact.proven.forget(spec)
         command = self.build_create_command(
             spec,
             image=image,
@@ -251,8 +175,7 @@ class ChatSandboxManager(
         with substage(observer, "container_create"):
             created = self.exact.run(command, timeout=120)
         if created.returncode != 0:
-            # A racing replica may have won after our inspect.  Only accept the
-            # resulting container after checking every ownership label.
+            # A racing replica may have won after our inspect.
             raced = self.inspect(spec.container_name)
             if raced is None:
                 if image is None and _pinned_image_gone(spec, created.stderr):
@@ -260,17 +183,10 @@ class ChatSandboxManager(
                 raise SandboxError(
                     "chat sandbox could not be created: " + created.stderr.strip()[:300]
                 )
-            # The other replica paid for the creation, so this attempt did
-            # not create the container. `start` reports what it did with it.
             self.exact.verify_identity(raced, spec)
             return raced
         if facts is not None:
-            # The literal the startup-path classifier reads. Emitting anything
-            # else -- "created", say -- hid every brand-new group: the guard in
-            # ``SandboxActionFacts.note`` would not recognise it either, so the
-            # ``start`` that always follows overwrote it, and a container this
-            # attempt really paid to create was reported as a wake from
-            # stopped. Two of the four measured paths became indistinguishable.
+            # The literal the startup-path classifier and ``SandboxActionFacts.note`` read.
             facts.note("create")
         try:
             inspected = self.inspect(spec.container_name)
@@ -278,11 +194,8 @@ class ChatSandboxManager(
                 raise SandboxError("Docker created the chat sandbox but it cannot be inspected")
             self.exact.verify_identity(inspected, spec)
         except BaseException:
-            # This call made it and nothing has run in it, but nothing will
-            # adopt it either: left, it would hold the group's name, and the
-            # anonymous volumes its image declares, on a host the group may
-            # never come back to. It goes by the id Docker printed, so only
-            # what this call made can go.
+            # Nothing will adopt it: left, it would hold the group's name. Removed by the id Docker
+            # printed, so only what this call made can go.
             self._remove_created(spec, created.stdout.strip())
             raise
         return inspected
@@ -312,13 +225,9 @@ class ChatSandboxManager(
     ) -> bool:
         """Remove this group's container from an older generation, if one holds its name.
 
-        A group moved here was rehomed under a new generation; whatever an
-        earlier attempt left on this host under the old one is fenced out by
-        the control plane and can never run again. Anything else holding the
-        name is left alone. Returns whether a container was removed.
-
-        A container recreated from a checkpoint takes that checkpoint's image
-        with it, unless it is ``keep_checkpoint``, the one about to be loaded.
+        The control plane fences an older generation out, so it can never run again. A checkpoint
+        image goes with its container, unless it is ``keep_checkpoint``'s, about to be loaded.
+        Returns whether a container was removed.
         """
         current = self.inspect(spec.container_name)
         if current is None:
@@ -341,7 +250,7 @@ class ChatSandboxManager(
             raise SandboxError(
                 "superseded chat sandbox could not be removed: " + removed.stderr.strip()[:300]
             )
-        self.exact.forget_proof(spec)
+        self.exact.proven.forget(spec)
         checkpoint_id = labels.get(CHAT_CHECKPOINT_LABEL)
         if checkpoint_id and checkpoint_id != keep_checkpoint:
             self.remove_checkpoint_image(spec, checkpoint_id)
@@ -371,10 +280,7 @@ class ChatSandboxManager(
     ) -> ChatSandboxInspection:
         """Fence archival and removal to an exact owned container that is stopped or dead.
 
-        Docker's dead state is terminal and not running: the container cannot be
-        resumed, but its writable layer can still be exported. Removal stays
-        ``docker rm`` without ``--force``, so a start between these fences is
-        left in place.
+        A dead container cannot be resumed, but its writable layer can still be exported.
         """
         current = self.require_existing(spec, container_id=container_id)
         if not self._belongs_to_namespace(current):
@@ -395,13 +301,7 @@ class ChatSandboxManager(
         max_bytes: int,
         timeout_s: float = 600,
     ) -> dict[str, Any]:
-        """Export the Docker-owned filesystem without starting user processes.
-
-        The normal mount fence rejects bind/volume state. Docker export
-        includes workspace and all providers' native state in the writable
-        layer, while stopped credential tmpfs mounts contain no retained data.
-        Inspect configuration accompanies the export for offline recovery.
-        """
+        """Export the stopped container's filesystem to ``output``; return its policy metadata."""
         self.require_stopped_archive(spec, container_id=container_id)
         metadata_result = self.exact.run(
             [self.backend.docker_binary, "container", "inspect", container_id], timeout=30
@@ -443,24 +343,8 @@ class ChatSandboxManager(
         self.require_stopped_archive(spec, container_id=container_id)
         config = metadata.get("Config") or {}
         host_config = metadata.get("HostConfig") or {}
-        owned_label_keys = {
-            CHAT_SANDBOX_LABEL,
-            CHAT_NAMESPACE_LABEL,
-            CHAT_THREAD_LABEL,
-            CHAT_SANDBOX_ID_LABEL,
-            CHAT_GENERATION_LABEL,
-            CHAT_RUNTIME_LABEL,
-            CHAT_RUNTIME_VERSION_LABEL,
-            CHAT_IMAGE_DIGEST_LABEL,
-            CHAT_MEMORY_LIMIT_LABEL,
-            CHAT_CPU_LIMIT_LABEL,
-            CHAT_STOP_TIMEOUT_LABEL,
-            CHAT_SHARED_LABEL,
-            CHAT_RESIDENT_CAPACITY_LABEL,
-        }
-        # Docker inspect also includes environment values, host paths, mounts,
-        # and arbitrary labels. Offline recovery needs image identity and
-        # container policy, not those potential secret-bearing values.
+        # Inspect also holds environment values, host paths, mounts and arbitrary labels, which may
+        # be secret. Recovery needs only image identity and container policy.
         return {
             **{key: metadata[key] for key in ("Id", "Name", "Image", "Created") if key in metadata},
             "Config": {
@@ -472,7 +356,7 @@ class ChatSandboxManager(
                 "Labels": {
                     key: value
                     for key, value in (config.get("Labels") or {}).items()
-                    if key in owned_label_keys
+                    if key in OWNED_LABELS
                 },
             },
             "HostConfig": {
@@ -507,11 +391,12 @@ class ChatSandboxManager(
         result = self.exact.run([self.backend.docker_binary, "rm", container_id], timeout=120)
         if result.returncode:
             raise SandboxError("Environment test cleanup failed")
-        self.exact.forget_proof(spec)
+        self.exact.proven.forget(spec)
 
     def remove_stopped_archived(self, spec: ChatSandboxSpec, *, container_id: str) -> None:
         """Remove only a verified archive's exact stopped container, without force."""
         current = self.require_stopped_archive(spec, container_id=container_id)
+        # Read again right before the rm: a start during the first read is refused here.
         self.require_stopped_archive(spec, container_id=container_id)
         result = self.exact.run(
             [self.backend.docker_binary, "container", "rm", container_id], timeout=60
@@ -520,10 +405,9 @@ class ChatSandboxManager(
             raise SandboxError("archived sandbox removal failed")
         if self.inspect(container_id) is not None:
             raise SandboxError("archived sandbox still exists after removal")
-        self.exact.forget_proof(spec)
-        # Remove first, without force: a start after the stopped fence makes
-        # Docker refuse removal. Generic stop/network release before rm could
-        # stop a newly running original and discard post-backup writes.
+        self.exact.proven.forget(spec)
+        # Networks are released only after the rm, without force: a start after the stopped fence
+        # makes Docker refuse the removal, and its network must stay.
         network_ids = dict(current.network_ids)
         for network_name in current.networks:
             if network_name in {CHAT_NULL_NETWORK, CHAT_BOOTSTRAP_NETWORK}:
@@ -536,22 +420,14 @@ class ChatSandboxManager(
                     expected_network_id=network_ids.get(network_name),
                 )
             except SandboxError:
-                # The container is already absent. Normal orphan-network
-                # pruning can retry cleanup, fenced to that network's labels.
+                # The container is gone; orphan-network pruning retries this.
                 logger.warning("archived sandbox network cleanup needs reconciliation")
         checkpoint_id = current.labels.get(CHAT_CHECKPOINT_LABEL)
         if checkpoint_id:
             self.remove_checkpoint_image(spec, checkpoint_id)
 
     def remove_checkpoint_image(self, spec: ChatSandboxSpec, checkpoint_id: str) -> None:
-        """Drop this group's image of ``checkpoint_id``, unless a container still uses it.
-
-        The image is named for this group's checkpoint, and only the group's
-        container on this host ever runs it, so nothing else needs its layers.
-        Best effort: Docker keeps an image a container still uses, an image
-        already gone is what was asked for, and one left behind costs disk,
-        not correctness.
-        """
+        """Drop this group's image of ``checkpoint_id``, unless a container still uses it; best effort."""
         reference = checkpoint_image_reference(spec.sandbox_id, checkpoint_id)
         try:
             removed = self.exact.run(
@@ -578,19 +454,11 @@ class ChatSandboxManager(
         return self.exact.inspect(container, verify_mounts=verify_mounts)
 
     def _belongs_to_namespace(self, inspection: ChatSandboxInspection) -> bool:
-        """Fence daemon-wide discovery to this independently deployed stack.
-
-        Ownership is the immutable namespace label and nothing else: a container
-        without one is never adopted by guesswork.
-        """
+        """Fence daemon-wide discovery to this independently deployed stack by its immutable label."""
         return inspection.labels.get(CHAT_NAMESPACE_LABEL) == self.backend.sandbox_namespace
 
     def list(self) -> builtins.list[ChatSandboxInspection]:
-        """List retained containers owned by this deployment namespace.
-
-        The owned ones are inspected together, in as few Docker processes as
-        :func:`inspect_many` needs, rather than one process per container.
-        """
+        """List retained containers owned by this deployment namespace."""
         result = self.exact.run(
             [
                 self.backend.docker_binary,
@@ -623,16 +491,14 @@ class ChatSandboxManager(
                     raise ValueError("invalid labels")
             except (KeyError, TypeError, ValueError) as exc:
                 raise SandboxError("Docker returned an invalid chat sandbox listing") from exc
-            # Read ownership from ls before making a per-container RPC: a
-            # wedged foreign Kata shim can block even docker inspect. A probe
-            # belongs to the process running it and is never a chat to adopt.
+            # Read ownership from ls before inspecting: a wedged foreign Kata shim can block even
+            # docker inspect. A probe belongs to the process running it and is never adopted.
             if namespace == self.backend.sandbox_namespace and not probe:
                 owned.append(container_id)
         found: builtins.list[ChatSandboxInspection] = []
-        for raw in inspect_many(self.exact.run, self.backend.docker_binary, "container", owned):
-            # A foreign namespace cannot make this sandbox manager fail startup by
-            # carrying policy-invalid mounts. Apply this stack's mount fence
-            # only after ownership is established.
+        for raw in inspect_many(self.exact.run, self.backend.docker_binary, owned):
+            # Mounts are checked only after ownership: a foreign container must not fail this
+            # manager.
             item = container_inspection(raw)
             if self._belongs_to_namespace(item):
                 self.exact.verify_mounts(item)
@@ -653,11 +519,9 @@ class ChatSandboxManager(
     ) -> ChatSandboxInspection:
         """Start the exact stopped container and verify it reached RUNNING.
 
-        A cold start is also where the network is proved from inside: nothing
-        from the repository runs in a guest that has not passed the network
-        lifecycle's in-guest check. A start that fails after ``docker
-        start`` stops its guest again; a running guest whose proof never
-        finished is proved before it is reused.
+        Nothing from the repository runs in a guest that has not passed the in-guest network check:
+        a start that fails after ``docker start`` stops its guest again, and a running guest whose
+        proof never finished is proved before it is reused.
         """
         current = self.exact.require(spec)
         exact_container_id = expected_container_id or current.container_id
@@ -674,9 +538,7 @@ class ChatSandboxManager(
             if facts is not None:
                 facts.note("reuse")
             if self.exact.guest_unproven(exact_container_id):
-                # A start of this exact container failed before its in-guest
-                # check and could not stop it either. Nothing has run in it
-                # since; prove it now, or stop it.
+                # An earlier start failed before its in-guest check and could not stop it either.
                 return self._prove_started_guest(
                     spec,
                     exact_container_id,
@@ -694,12 +556,9 @@ class ChatSandboxManager(
         if current.status is ChatSandboxStatus.DEAD:
             raise SandboxError("a dead chat sandbox cannot be resumed")
         if before_stopped_start is not None:
-            # The callback owns the durable pre-start fence. Invoke it only
-            # after the exact object has been re-inspected and proven stopped,
-            # immediately before this method performs the Docker transition.
+            # The durable pre-start fence: only once the exact object is proven stopped.
             before_stopped_start(current)
-        # Recorded before the Docker transition, and cleared only by a passed
-        # check: a start Docker completes after its client gave up is
+        # Before the Docker transition: a start Docker completes after its client gave up is
         # unproven too.
         self.exact.note_unproven_start(exact_container_id)
         with substage(observer, "container_start"):
@@ -726,10 +585,7 @@ class ChatSandboxManager(
         defer_network_release: bool,
         addresses: dict[str, str] | None = None,
     ) -> ChatSandboxInspection:
-        """Prove a started guest or exact-stop it on any network-check failure.
-
-        A stop failure leaves the guest marked unproven before any reuse.
-        """
+        """Prove a started guest, or exact-stop it; it stays unproven if the stop fails."""
         try:
             started = self.exact.require(spec)
             if started.container_id != container_id:
@@ -861,14 +717,9 @@ class ChatSandboxManager(
     ) -> None:
         """Prove this container is on exactly its guarded group bridge.
 
-        The same proof :meth:`start` makes of a running container, for work
-        that does not go through a start: an SSH-access change, a request
-        whose admission only retried an archive completion, and a command
-        whose backend holds no proof under a minute old. So it is cheap: the
-        guard's last verification is reused for a minute, and the relays and
-        their host exceptions are reconciled against what Docker reports now.
-        A guest whose in-guest check never passed is refused until
-        :meth:`start` proves it.
+        For work that does not go through :meth:`start`. The guard's last verification is reused for
+        a minute; the relays and their host exceptions are reconciled against what Docker reports
+        now.
         """
         snapshot = _GroupNetworkSnapshot()
         with substage(observer, "network_ensure"):
@@ -905,7 +756,7 @@ class ChatSandboxManager(
         ensure_downloaded_runtime_once(self, spec, runtime, version)
 
     def ensure_mcp_helpers(self, spec: ChatSandboxSpec, runtime: str) -> None:
-        """Keep existing conversations on the same adapters as new conversations."""
+        """Install this host's MCP adapters in a retained container."""
         from cloud_agent_host.member_setup.mcp_helpers import install_mcp_helpers_once
 
         install_mcp_helpers_once(self, spec, runtime)
@@ -924,10 +775,8 @@ class ChatSandboxManager(
     ) -> TerminalProcess:
         """Attach a PTY to one shell without creating or killing a container.
 
-        ``member_slot`` runs ``argv`` as that member instead, with the
-        environment given and nothing prepared: a member's sign-in, which
-        writes its login into the member's own private home. Its pidfile is in
-        the member's own tmpfs, and only that member's UID signals it.
+        ``member_slot`` runs ``argv`` as that member instead, with only the environment given: a
+        member's sign-in, which writes its login into the member's private home.
         """
         current, env = spawn_target(
             self, spec, env, not_running="chat sandbox must be started before terminal exec"
@@ -958,29 +807,12 @@ class ChatSandboxManager(
         else:
             pidfile = f"{ACTIVATION_TMPFS}/terminal-{token}.pid"
         rcfile = _terminal_rcfile(pidfile)
-        # The session shell gets its own process group.  Sandbox Manager suspend/kill
-        # then signals this terminal tree only; pausing or killing the retained
-        # container would also stop the Agent CLI and violate one-chat
-        # lifecycle ownership.
-        #
-        # Docker's TTY exec already starts this wrapper as the foreground
-        # session/process-group leader, and the pidfile names that group.
-        # Every shell command has to stay in it: a background shell observes
-        # /dev/null, while another ``setsid`` loses this exec's controlling
-        # terminal.
-        #
-        # bash (when the image has it) gives the owner line editing, history
-        # and completion. An interactive bash always turns job control on and
-        # makes itself a process-group leader, ignoring ``+m``, so it replaces
-        # the wrapper rather than running under it: it then leads the group the
-        # pidfile already names. Its rcfile turns job control back off before
-        # every prompt -- bash restores it after reading startup files -- so the
-        # commands it runs join that group too.
-        #
-        # Nothing in this group can resume a stopped job, so Ctrl-Z must not
-        # stop one: an ignored SIGTSTP is inherited by every command. The ``sh``
-        # fallback keeps its wrapper for the pidfile cleanup, which therefore
-        # has to outlive the Ctrl-C and Ctrl-\ that reach the whole group.
+        # Docker's TTY exec starts this wrapper as the foreground process-group leader, and the
+        # pidfile names that group, which suspend and kill signal. Every shell command has to stay
+        # in it. bash always turns job control on and leads its own group, so it replaces the
+        # wrapper instead of running under it, and its rcfile turns job control off before every
+        # prompt. Nothing in the group can resume a stopped job, so SIGTSTP is ignored. The ``sh``
+        # fallback outlives Ctrl-C and Ctrl-\ to remove its pidfile.
         script = (
             'pidfile="$1"; rcfile="$2"; '
             'printf "%s\\n" "$$" > "$pidfile" || exit 126; '
@@ -1021,10 +853,8 @@ class ChatSandboxManager(
         try:
             _set_pty_size(slave_fd, rows, cols)
             tty.setraw(slave_fd)
-            # All three streams share the PTY. The Docker CLI reads the window
-            # size from its *stdout*: with a pipe there it sends the exec no
-            # console size and drops every SIGWINCH, so the shell inside never
-            # learns the browser's dimensions.
+            # The Docker CLI reads the window size from its *stdout*: with a pipe there it drops
+            # every SIGWINCH and the shell never learns the browser's dimensions.
             process = subprocess.Popen(
                 command,
                 env=self.exec_client_env(env),
@@ -1050,31 +880,3 @@ class ChatSandboxManager(
             operation_uid=user_uid,
             member_uid=member_uid,
         )
-
-
-__all__ = [
-    "ACTIVATION_TMPFS",
-    "CHAT_CONTAINER_PREFIX",
-    "CHAT_GENERATION_LABEL",
-    "CHAT_IMAGE_DIGEST_LABEL",
-    "CHAT_NAMESPACE_LABEL",
-    "CHAT_RESIDENT_CAPACITY_LABEL",
-    "CHAT_RUNTIME_LABEL",
-    "CHAT_RUNTIME_VERSION_LABEL",
-    "CHAT_SANDBOX_ID_LABEL",
-    "CHAT_SANDBOX_LABEL",
-    "CHAT_SHARED_LABEL",
-    "CHAT_STATE_DIR",
-    "CHAT_THREAD_LABEL",
-    "CHAT_UPLOADS_DIR",
-    "CHAT_WORKDIR",
-    "MEMBER_TMPFS_ROOT",
-    "MEMBER_UID_BASE",
-    "MEMBER_UID_LIMIT",
-    "ChatSandboxInspection",
-    "ChatSandboxManager",
-    "ChatSandboxSpec",
-    "ChatSandboxStatus",
-    "RetainedChatFailStopped",
-    "RetainedChatLost",
-]

@@ -1,8 +1,7 @@
 """Install native Codex marketplace plugins in a private member's CODEX_HOME.
 
-Codex 0.145.0 exposes ``plugin marketplace add`` and ``plugin add``. These
-commands maintain its own marketplace snapshots, cache, and enabled-plugin
-config; the resident app-server reads that same member config on startup.
+``plugin marketplace add`` and ``plugin add`` keep Codex's own marketplace snapshots,
+cache and enabled-plugin config, which the app-server reads on startup.
 """
 
 from __future__ import annotations
@@ -62,9 +61,7 @@ def install_codex_plugins(
 ) -> None:
     """Install selected plugins before launch, using a credential-free base env.
 
-    The native commands retain Codex's root-owned system requirements. Install
-    receipts make successful selections idempotent and retry partial failures
-    without reinstalling completed marketplace or plugin operations.
+    Receipts make a selection idempotent and retry a partial failure where it stopped.
     """
     if not plugins:
         return
@@ -75,6 +72,3 @@ def install_codex_plugins(
         env={**env, "CODEX_HOME": state_dir, "CI": "1"},
         slot_id=slot_id,
     )
-
-
-__all__ = ["install_codex_plugins"]

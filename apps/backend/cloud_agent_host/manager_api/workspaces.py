@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Any
 from fastapi import HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
-from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR, ArchiveExportTooLarge
+from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
+from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.manager_api.context import supervisor_error
 from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
@@ -18,7 +19,6 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
     SshAccessRequest,
 )
 from cloud_agent_host.manager_api.routing import route
-from cloud_agent_host.manager_api.workspace_commands import _run_git, _run_git_metadata
 from cloud_agent_host.operation_call import open_call
 from cloud_agent_host.retained_workspace import (
     RetainedWorkspaceError,
@@ -29,6 +29,7 @@ from cloud_agent_host.retained_workspace import (
 )
 from cloud_agent_host.ssh_access import apply_ssh_access
 from cloud_agent_host.workspace_download import write_workspace_download
+from cloud_agent_host.workspace_git import run_git, run_git_metadata
 from cloud_agent_shared.operation_profiling import PROFILING_CONTEXT_HEADER
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER, parse_start_fence
 from cloud_agent_shared.workspace_browser import WorkspacePathError, normalize_workspace_path
@@ -65,11 +66,7 @@ class WorkspaceRoutes:
         settings = self._context.settings
         start_seq = parse_start_fence(request.headers.get(START_FENCE_HEADER))
         relative = _relative_path(path)
-        # A path alone cannot say what this request is: the empty path is the
-        # root listing, but a non-empty one may be a file preview or a
-        # directory expansion, and only the read can tell them apart. So the
-        # call is opened for the candidates the caller offered and filed by the
-        # kind its own result reports.
+        # Only the read can tell a file preview from a directory expansion.
         candidates = ("files.list", "files.open") if path else ("files.list",)
         call = open_call(request.headers.get(PROFILING_CONTEXT_HEADER), operations=candidates)
 
@@ -147,12 +144,8 @@ class WorkspaceRoutes:
     async def workspace_archive(self, workspace_id: str, request: Request) -> StreamingResponse:
         """Send workspace files without Git metadata, or refuse the download whole.
 
-        Docker's archive boundary reads ``/workspace`` without running anything
-        inside the sandbox. Git metadata is filtered from the download only,
-        and the archive is spooled before the first byte is sent: a workspace over the download limit is
-        refused with 413 rather than arriving as a truncated file. The open
-        operation keeps the sandbox from being stopped or deleted underneath
-        the copy, and the command slots bound how many copies run at once.
+        The archive is spooled before the first byte is sent, so a workspace over the limit is
+        refused with 413 rather than arriving as a truncated file.
         """
         limit_mib = int(self._context.settings.applied["workspace_download_max_mib"])
         spool = tempfile.TemporaryFile(  # noqa: SIM115 — handed to the response body.
@@ -222,7 +215,6 @@ class WorkspaceRoutes:
         def cancel() -> None:
             context.retained_owner(workspace_id).cancel_environment(workspace_id, activation_owner)
 
-        # The supervisor's lock stays off the event loop, as in ``prepare``.
         await context.endpoint_calls.run(cancel)
         return {"cancelled": True}
 
@@ -232,8 +224,7 @@ class WorkspaceRoutes:
     ) -> dict[str, Any]:
         """Prepare the workspace for its exact environment binding."""
         context = self._context
-        # The supervisor's lock stays off the event loop. Preparing starts the
-        # group, which proves its network; a boot already prepared runs nothing.
+        # The supervisor's lock stays off the event loop.
         owner = await context.endpoint_calls.run(context.retained_owner, workspace_id)
         return await context.endpoint_calls.run(
             owner.prepare_environment,
@@ -246,11 +237,7 @@ class WorkspaceRoutes:
 
     @route("PUT", "/workspaces/{workspace_id}/ssh-access")
     async def sync_ssh_access(self, workspace_id: str, body: SshAccessRequest) -> dict[str, Any]:
-        """Converge a running group to its owner's SSH state; a stopped one waits.
-
-        A stopped group has no bridge and no member tmpfs to update; its next
-        turn carries the state again before anything runs in it.
-        """
+        """Converge a running group to its owner's SSH state; a stopped one waits for its turn."""
         context = self._context
 
         def sync() -> dict[str, Any]:
@@ -286,7 +273,7 @@ class WorkspaceRoutes:
     ) -> dict[str, Any]:
         """Inspect the workspace's Git state against ``base_sha``."""
         settings = self._context.settings
-        operation = _run_git_metadata if metadata else _run_git
+        operation = run_git_metadata if metadata else run_git
         return await self._context.owner_command(
             workspace_id,
             lambda retained, _call: operation(
@@ -300,6 +287,3 @@ class WorkspaceRoutes:
             ),
             start_seq=parse_start_fence(request.headers.get(START_FENCE_HEADER)),
         )
-
-
-__all__ = ["WorkspaceRoutes"]

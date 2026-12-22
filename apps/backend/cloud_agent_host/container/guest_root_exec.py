@@ -1,11 +1,8 @@
-"""The sandbox manager's own Kata guest-root exec, kept off the exact-container surface.
+"""The sandbox manager's own Kata guest-root exec.
 
-:class:`~cloud_agent_host.container.exact_container.ExactContainer` is handed to every
-module that reaches a chat's container; running a helper as guest root is not
-one of its operations. :class:`GuestRootExec` gives it to the sandbox manager
-alone, privately, built on the exact container's public identity gate. The
-group network's one use of it is :meth:`GuestRootExec.sync_guest_network`,
-the method its container protocol names, which takes no argv.
+Kept off :class:`~cloud_agent_host.container.exact_container.ExactContainer`, which every module
+that reaches a chat's container is handed. The group network's one use of it,
+:meth:`GuestRootExec.sync_guest_network`, takes no argv.
 """
 
 from __future__ import annotations
@@ -21,13 +18,11 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
     from cloud_agent_host.container.exact_container import ExactContainer
 
-#: The relay block's first and last lines in ``/etc/hosts``. Running guests
-#: carry them, and every sandbox manager and turn process finds its block by them.
+#: The relay block's first and last lines in ``/etc/hosts``, by which every reader finds it.
 RELAY_BLOCK_BEGIN = "# BEGIN FREEINFERENCE RELAYS\n"
 RELAY_BLOCK_END = "# END FREEINFERENCE RELAYS\n"
 
-#: Writes the guest's relay block in ``/etc/hosts`` and its one resolver in
-#: ``/etc/resolv.conf``, each only while root-owned and protected.
+#: Writes the relay block and the one resolver, each file only while root-owned and protected.
 _GUEST_NETWORK_SCRIPT = (
     "import fcntl, ipaddress, json, os, stat, sys\n"
     "entries=json.loads(sys.argv[1])\n"
@@ -62,20 +57,16 @@ _GUEST_NETWORK_SCRIPT = (
     "  f.seek(0); f.write(desired); f.truncate()\n"
 )
 
-#: The comment line a marked rewrite adds first in the relay block and after
-#: the resolver, followed by its mark: 32 lowercase hex digits.
+#: The comment line a marked rewrite adds to both files, followed by 32 lowercase hex digits.
 SYNC_MARK_PREFIX = "# sync "
 
 
 def _with_sync_mark(script: str) -> str:
     """``script``, writing the mark its third argument carries into both files.
 
-    The sandbox manager alone runs this variant, and only with
-    ``kata_guest_network_resync_s`` above 0: a fresh mark it then reads back
-    from the host's copy of both files is how it knows that this guest's
-    writes reach them (:mod:`cloud_agent_host.network.guest_network_resync`).
-    Every other change stays out, so the two scripts protect, lock, refuse
-    and lay out the files alike, and each replaces the other's block whole.
+    Run only with ``kata_guest_network_resync_s`` above 0: a fresh mark read back from the host's
+    copy of both files proves that this guest's writes reach them
+    (:mod:`cloud_agent_host.network.guest_network_resync`).
     """
     for old, new in (
         (
@@ -102,9 +93,8 @@ _MARKED_GUEST_NETWORK_SCRIPT = _with_sync_mark(_GUEST_NETWORK_SCRIPT)
 
 
 class GuestRootExec:
-    """Run source-controlled platform helpers as Kata guest root, for the sandbox manager."""
+    """Run source-controlled platform helpers as Kata guest root, for the sandbox manager only."""
 
-    #: The identity gate every Docker operation on a chat goes through.
     exact: ExactContainer
 
     def _kata_privileged_exec(
@@ -117,10 +107,8 @@ class GuestRootExec:
     ) -> subprocess.CompletedProcess[str]:
         """Run one source-controlled platform helper as Kata guest root.
 
-        This is deliberately not a general privileged-exec API.  Callers pass
-        only source-controlled observer/cleanup/network argv, and the runtime
-        guard prevents them from gaining privilege on the host's shared kernel
-        under runc.
+        Not a general privileged-exec API: callers pass only fixed argv, and the runtime guard keeps
+        them from gaining privilege on the host's shared kernel under runc.
         """
         exact = self.exact
         if exact.backend.runtime != KATA_RUNTIME:
@@ -154,26 +142,9 @@ class GuestRootExec:
         *,
         mark: str | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        """Write the guest's relay hosts and its one resolver, as Kata guest root.
-
-        The group network's one guest-root operation
-        (:class:`~cloud_agent_host.network.chat_sandbox_network.ChatNetworkContainers`),
-        running only this module's own script. ``mark`` writes that mark into
-        both files as well, with the script's marked variant.
-        """
-        if mark is None:
-            argv = ["python3", "-I", "-c", _GUEST_NETWORK_SCRIPT, json.dumps(addresses), resolver]
-        else:
-            argv = [
-                "python3",
-                "-I",
-                "-c",
-                _MARKED_GUEST_NETWORK_SCRIPT,
-                json.dumps(addresses),
-                resolver,
-                mark,
-            ]
-        return self._kata_privileged_exec(spec, argv, timeout_s=30)
-
-
-__all__ = ["RELAY_BLOCK_BEGIN", "RELAY_BLOCK_END", "SYNC_MARK_PREFIX", "GuestRootExec"]
+        """Write the guest's relay hosts and its one resolver, with ``mark`` in both files if given."""
+        script = _GUEST_NETWORK_SCRIPT if mark is None else _MARKED_GUEST_NETWORK_SCRIPT
+        argv = ["python3", "-I", "-c", script, json.dumps(addresses), resolver]
+        if mark is not None:
+            argv.append(mark)
+        return self._kata_privileged_exec(spec, argv)

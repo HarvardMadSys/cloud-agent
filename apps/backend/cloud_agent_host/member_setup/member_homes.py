@@ -1,11 +1,8 @@
 """Where each member keeps its private provider home, and how a member claims it.
 
-Codex, OpenCode and Kilo keep their provider state in a home private to the
-member's UID (:data:`PRIVATE_MEMBER_STATE_ROOTS`). Each CLI's
-own member script (:mod:`cloud_agent_host.runtimes.codex.member`,
-:mod:`cloud_agent_host.runtimes.http_bridge.member`) and the Fork copy into a
-child's home start with one of these prologues, so every start judges the home
-the same way before the CLI's own preparation runs.
+Codex, OpenCode and Kilo keep their provider state in a home private to the member's UID.
+Each CLI's own member script and the Fork copy into a child's home start with one of these
+prologues, so every start judges the home the same way.
 """
 
 from __future__ import annotations
@@ -13,39 +10,34 @@ from __future__ import annotations
 import hashlib
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.container.chat_sandbox import CHAT_STATE_DIR
+from cloud_agent_host.container.chat_sandbox import CHAT_STATE_DIR, MEMBER_UID_BASE
 from cloud_agent_host.container.chat_sandbox_workspace import PRIVATE_MEMBER_HOME_COLLECTIONS
+from cloud_agent_host.driver_errors import DriverError
+from cloud_agent_host.member_setup.member_preparation import MemberStep, run_member_steps
 
 if TYPE_CHECKING:
+    from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.member_setup.member_preparation import MemberPreparation
     from cloud_agent_host.resident_transport import ResidentLaunch
 
-# Provider homes contain files on which the owning CLI performs owner-only
-# chmod, SQLite, or project-lock operations. Shared workspace membership uses
-# distinct UIDs and distinct live processes, so fork siblings cannot safely
-# point those CLIs at one common provider home. The workspace remains shared;
-# the state captured at the native fork boundary is copied into the child's
-# private home before the two processes resume independently.
+# These CLIs perform owner-only chmod, SQLite or project-lock operations on their homes, so
+# fork siblings, which run as distinct UIDs, cannot share one. The state captured at a fork
+# is copied into the child's home before the two resume.
 PRIVATE_MEMBER_STATE_ROOTS = dict(
     zip(("codex", "opencode", "kilo"), PRIVATE_MEMBER_HOME_COLLECTIONS, strict=True)
 )
 
-#: Exit status of a member script that found its collection untrusted. The
-#: caller secures the collections as the sandbox user and asks once more.
+#: Exit status of a member script that found its collection untrusted. The caller secures
+#: the collections as the sandbox user and asks once more.
 UNTRUSTED_COLLECTION_EXIT = 75
 
-# Each home is private to its member UID, not only distinct: its config and
-# plugins run at every process start as that member, with that member's grant
-# and MCP token. Mode 0700 keeps a sibling out of the home; the collection
-# around it keeps a sibling from renaming the home away and putting its own
-# tree at the same path between this check and the CLI's start. Every path
-# component is therefore checked first: /agent-state and the collection must be
-# sticky and owned by the sandbox user (``$trusted``), so no member UID can
-# rename an entry it does not own (see
-# ChatSandboxManager.ensure_private_member_collections). A home that is a
-# symlink or belongs to another UID was put there by someone else and is
-# refused rather than adopted. A sibling can still squat on an unused name,
-# which only refuses that start. Shell prologue; expects ``$target`` and
-# ``$trusted``.
+# Each home is private to its member UID: its config and plugins run at every start as that
+# member, with that member's grant and MCP token. Mode 0700 keeps a sibling out; the sticky,
+# sandbox-owned (``$trusted``) collection and root keep a sibling from renaming the home away
+# and planting its own tree between this check and the CLI's start
+# (ChatSandboxManager.ensure_private_member_collections). A home that is a symlink or belongs
+# to another UID is refused. A sibling can still squat on an unused name, which only refuses
+# that start. Shell prologue; expects ``$target`` and ``$trusted``.
 _PRIVATE_MEMBER_HOME_CHECK = (
     "collection=${target%/*}; root=${collection%/*}; "
     'if test -z "$(find "$root" -maxdepth 0 -type d -uid "$trusted" -perm -1000)" '
@@ -62,18 +54,11 @@ _PRIVATE_MEMBER_HOME_CLAIM = (
     'echo "member provider home is not owned by this member" >&2; exit 1; fi; '
     'chmod u=rwx,go=,g-s -- "$target"; '
 )
-# Judged on every start: whether a home is adopted must never depend on an
-# earlier start having managed to set a bad one aside. Every legitimate writer
-# of a provider home runs as its member -- the CLI, plugin installation, lock
-# cleanup, and the fork copy's unpack -- so an entry owned by any other UID was
-# put there by someone else, such as a sibling writing into a home its own
-# member's processes had opened (the claim above closes it again on the next
-# start, but not what was written meanwhile). Such a home is refused, and first
-# renamed to an unpredictable name so the next start can begin clean: a sibling
-# can create entries in the sticky collection, and a guessable name it had
-# taken would make the rename fail. If the rename still fails, the start is
-# refused all the same. A walk that cannot be completed is refused too. The walk
-# stops at the first foreign entry; a clean home costs one lstat per entry.
+# Judged on every start. Every legitimate writer of a home runs as its member, so an entry
+# owned by any other UID was put there by someone else, such as a sibling writing into a home
+# its own member's processes had opened. Such a home is refused, and first renamed so the
+# next start can begin clean: to an unpredictable name, since a sibling could take a guessable
+# one in the sticky collection. A walk that cannot be completed is refused too.
 _PRIVATE_MEMBER_HOME_VERIFY = (
     'foreign=$(find "$target" -xdev ! -uid "$(id -u)" -print -quit); '
     'if test -n "$foreign"; then '
@@ -97,3 +82,58 @@ def member_state_dir(launch: ResidentLaunch) -> str:
         return CHAT_STATE_DIR
     member_key = hashlib.sha256(launch.thread_id.encode("utf-8")).hexdigest()
     return f"{root}/{member_key}"
+
+
+# The member's own home is image-created and must be its UID's alone. The CLI's homes beneath
+# it are created private, and one that is not the member's own (a link, another owner) is
+# refused rather than used.
+_PREPARE_CLI_HOME = """\
+import os, pathlib, stat, sys
+home = pathlib.Path(sys.argv[1])
+uid = os.getuid()
+member = home.parent.parent
+info = member.lstat()
+if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid:
+    raise RuntimeError('member home is not private')
+member.chmod(0o700)
+os.umask(0o077)
+for path in (home.parent, home):
+    path.mkdir(exist_ok=True)
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid:
+        raise RuntimeError('agent home is not member-owned')
+    path.chmod(0o700)
+"""
+
+
+def prepare_member_cli_home(
+    manager: ChatSandboxManager,
+    spec: ChatSandboxSpec,
+    launch: ResidentLaunch,
+    *,
+    home: str,
+    what: str,
+    batch: MemberPreparation | None = None,
+    script: str = "",
+    args: tuple[str, ...] = (),
+) -> None:
+    """Create a CLI's private ``home`` for one chat as its member, queued on ``batch`` if given.
+
+    ``script`` continues the preparation, with ``home`` and ``uid`` set and ``args`` from
+    ``sys.argv[2]`` on.
+    """
+    step = MemberStep(
+        ("python3", "-I", "-c", _PREPARE_CLI_HOME + script, home, *args),
+        timeout_s=30,
+        failure=lambda stderr: DriverError(
+            f"{what} could not be prepared: " + stderr.decode("utf-8", "replace")[-300:]
+        ),
+    )
+    run_member_steps(
+        manager,
+        spec,
+        step,
+        user_uid=MEMBER_UID_BASE + launch.slot_id,
+        user_gid=manager.backend.gid,
+        batch=batch,
+    )

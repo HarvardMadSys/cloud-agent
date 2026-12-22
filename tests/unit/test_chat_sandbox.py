@@ -25,14 +25,10 @@ from cloud_agent_host.container import (
 from cloud_agent_host.container.chat_sandbox import (
     ACTIVATION_TMPFS,
     CHAT_BOOTSTRAP_NETWORK,
-    CHAT_DISK_LIMIT_LABEL,
-    CHAT_IMAGE_DIGEST_LABEL,
     CHAT_NAMESPACE_LABEL,
-    CHAT_OFFLINE_DNS,
     CHAT_SANDBOX_ID_LABEL,
     CHAT_SANDBOX_LABEL,
     CHAT_STATE_DIR,
-    CHAT_THREAD_LABEL,
     CHAT_WORKDIR,
     MEMBER_TMPFS_ROOT,
     MEMBER_UID_BASE,
@@ -42,11 +38,16 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxStatus,
     RetainedChatLost,
     SandboxActionFacts,
-    claude_member_config_dir,
 )
 from cloud_agent_host.container.chat_sandbox_members import MEMBER_REAPER_TARGET
+from cloud_agent_host.container.chat_sandbox_models import (
+    CHAT_DISK_LIMIT_LABEL,
+    CHAT_IMAGE_DIGEST_LABEL,
+    CHAT_THREAD_LABEL,
+    claude_member_config_dir,
+)
 from cloud_agent_host.container.chat_sandbox_terminal import _RetainedTerminalProcess
-from cloud_agent_host.container.chat_sandbox_workspace import ARCHIVE_IMPORT_TIMEOUT_PER_GIB_S
+from cloud_agent_host.container.chat_sandbox_workspace import ARCHIVE_TIMEOUT_PER_GIB_S
 from cloud_agent_host.container.retained_backend import TURN_NETWORK_PROOF_S, RetainedChatBackend
 from cloud_agent_host.container.sandbox import (
     KATA_RUNTIME,
@@ -54,7 +55,7 @@ from cloud_agent_host.container.sandbox import (
     SandboxError,
     SandboxSpec,
 )
-from cloud_agent_host.network.chat_sandbox_network import ChatSandboxNetwork
+from cloud_agent_host.network.chat_sandbox_network import CHAT_OFFLINE_DNS, ChatSandboxNetwork
 from cloud_agent_host.observe import guest_observer
 
 #: What runs a bounded exec's ``docker exec`` client and holds its output.
@@ -637,12 +638,11 @@ def test_guest_observer_snapshot_verifies_the_status_pid_binary(monkeypatch):
 
     monkeypatch.setattr(manager, "exec_capture", capture)
 
-    snapshot = manager._guest_observer_controller(_spec()).snapshot(after_poll_seq=21)
-
+    snapshot = manager._guest_observer_controller(_spec()).snapshot()
     assert snapshot.status.poll_seq == 22
     command = calls[0]
     compile(command[3], "<guest-observer-snapshot>", "exec")
-    assert command[-3:] == [guest_observer.GUEST_OBSERVER_BINARY, "21", "3.0"]
+    assert command[-2:] == [guest_observer.GUEST_OBSERVER_BINARY, "3.0"]
     assert "os.path.samefile" in command[3]
 
 
@@ -708,7 +708,7 @@ def test_kata_never_reads_the_agent_writable_tool_mark_file(monkeypatch):
         lambda *_args, **_kwargs: pytest.fail("Kata mark file must not be read"),
     )
 
-    assert manager.tool_mark_reader(_spec()).read() == []
+    assert manager.tool_mark_reader(_spec()) is None
 
 
 def test_retained_tool_hooks_are_installed_inside_docker_owned_state(monkeypatch, tmp_path):
@@ -2402,14 +2402,14 @@ def test_archive_import_streams_a_file_to_docker_cp(monkeypatch, tmp_path):
         assert command[-2:] == ["-", f"{spec.container_name}:{CHAT_WORKDIR}"]
         assert kwargs["stdin"] is archive
         assert kwargs["input"] is None
-        assert kwargs["timeout"] == 3 * ARCHIVE_IMPORT_TIMEOUT_PER_GIB_S
+        assert kwargs["timeout"] == 3 * ARCHIVE_TIMEOUT_PER_GIB_S
 
     manager.import_archive(spec, CHAT_WORKDIR, b"small tar")
 
     _command, kwargs = calls[-1]
     assert kwargs["input"] == b"small tar"
     assert kwargs["stdin"] is None
-    assert kwargs["timeout"] == ARCHIVE_IMPORT_TIMEOUT_PER_GIB_S
+    assert kwargs["timeout"] == ARCHIVE_TIMEOUT_PER_GIB_S
 
 
 def test_retained_backend_reports_the_cli_version_pinned_in_its_container(monkeypatch):

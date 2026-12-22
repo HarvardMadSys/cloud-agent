@@ -1,14 +1,4 @@
-"""The runner's ordered event sender, against a control plane on a mock wire.
-
-An event is numbered, redacted and encoded where it is reported, then uploaded
-by one thread, in order, in batches. These pin what that must not change: the
-order and the numbering, redaction before the event is queued, a bounded queue
-that still pushes back on the turn, a lost lease and an exhausted retry budget
-that still end it without losing the error it reports, a finish that never
-waits on a sender that could not start, an answer's preview that sends nothing
-once the complete answer is reported, and writes that end or interleave with
-the event log waiting for the events reported before them.
-"""
+"""The runner's ordered event sender, against a control plane on a mock wire."""
 
 from __future__ import annotations
 
@@ -35,11 +25,7 @@ _WAIT_S = 5.0
 
 
 class _Plane:
-    """A control plane that records every request, answering with ``answer``.
-
-    ``answer`` sees each request and returns a status, or raises for a
-    transport failure; ``None`` is a stored upload.
-    """
+    """A control plane that records every request, answering with ``answer``."""
 
     def __init__(self, answer: Any = None) -> None:
         self.answer = answer or (lambda _request: None)
@@ -187,11 +173,7 @@ def test_an_upload_carries_at_most_its_bytes_and_a_larger_event_goes_alone():
 
 
 def test_an_append_raises_what_the_sender_gave_up_on_once(monkeypatch):
-    """An append waiting for room learns of the refused upload, and its event is still sent.
-
-    The event queued behind the refused upload is dropped with it. The one
-    whose append raises the refusal, and the next, are sent.
-    """
+    """An append waiting for room learns of the refused upload, and its event is still sent."""
     monkeypatch.setattr(event_sender, "_EVENT_QUEUE_MAX_EVENTS", 1)
     refused = threading.Event()
     held = _Held(lambda _request: None if refused.is_set() else 422)
@@ -228,14 +210,7 @@ def _given_up(control: ControlPlane) -> None:
 
 
 def test_the_error_a_turn_reports_after_an_upload_was_given_up_on_is_still_sent():
-    """The append that learns of the failure still queues its event.
-
-    A turn can end for another reason, as when its stream ends with a client
-    error, after the sender gave up on an upload and before any append learned
-    of it. The error event that turn reports is then the append that raises the
-    failure, and the runner does not retry it: dropping it lost the turn's
-    error while its finish still landed.
-    """
+    """The append that learns of the failure still queues its event."""
     answers = iter([422])
     plane = _Plane(lambda _request: next(answers, None))
     control = _control(plane)
@@ -367,11 +342,7 @@ def _claude(kind: str, **fields: Any) -> str:
 
 
 def _streamed_answer(message_id: str, tokens: list[tuple[float, str]]) -> list[tuple[float, str]]:
-    """One answer as Claude Code streams it: ``(time, line)`` for each line.
-
-    The text arrives a token at a time, at the times given, and the complete
-    ``assistant`` line follows its last token at once.
-    """
+    """One answer as Claude Code streams it: ``(time, line)`` for each line."""
     first, last = tokens[0][0], tokens[-1][0]
     stream = [
         (first, {"type": "message_start", "message": {"id": message_id, "content": []}}),
@@ -399,14 +370,7 @@ def _streamed_answer(message_id: str, tokens: list[tuple[float, str]]) -> list[t
 
 
 def test_a_finished_answer_sends_nothing_after_the_turns_result():
-    """The tail a completed preview's redactor holds back is not sent at the attempt's end.
-
-    A turn on a slow provider: each token is a preview piece of its own, and
-    the last few arrive together as the answer ends, so the preview stops at
-    "a" or "am", which might begin a residency credential. Sent when the
-    attempt ended, each held tail followed the turn's result with no preview
-    left to extend, and the transcript showed "a" and "am" as answers.
-    """
+    """The tail a completed preview's redactor holds back is not sent at the attempt's end."""
     read = {"type": "tool_use", "id": "toolu_1", "name": "Read", "input": {"file_path": "a"}}
     output = {"type": "tool_result", "tool_use_id": "toolu_1", "content": "print(1)"}
     lines = [
@@ -492,14 +456,7 @@ def test_a_drain_that_was_given_up_on_still_ends_the_attempt(monkeypatch):
 
 @pytest.mark.parametrize("refusals", [1, None], ids=["refused-once", "always-refused"])
 def test_a_sender_that_could_not_start_never_leaves_the_finish_waiting(monkeypatch, refusals):
-    """A sending thread that could not be started is not kept as the sender.
-
-    The append that could not start it fails, as appends do. Keeping the thread
-    that never ran made every later append believe a sender was running, and
-    the drain ahead of the finish waited for it forever while the heartbeat
-    kept the attempt's lease alive. The drain starts the sender again, which
-    delivers what the append queued, or fails, and the finish lands either way.
-    """
+    """A sending thread that could not be started is not kept as the sender."""
     start = threading.Thread.start
     refused: list[threading.Thread] = []
 

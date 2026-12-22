@@ -13,10 +13,8 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 
 KILO_MCP_PATCH_SHA256 = "1ea8a24628c39800cce5e592bd272cc8bb358f2b8ea07f92f2b96beef8bb2657"
-#: The one Kilo version whose MCP isolation patch was reviewed. A literal on
-#: purpose, not the shared pin: until the patch is reviewed against a new
-#: version, :func:`ensure_kilo_runtime` refuses it, and a pin bump fails
-#: ``tests/unit/test_kilo_mcp.py``.
+#: The one Kilo version whose MCP isolation patch was reviewed. A literal on purpose:
+#: bumping the shared pin fails ``tests/unit/test_kilo_mcp.py`` until this follows it.
 KILO_MCP_VERSION = "7.4.17"
 
 _ACTIVATE = r"""
@@ -69,13 +67,8 @@ def ensure_kilo_runtime_once(
 ) -> None:
     """Run :func:`ensure_kilo_runtime` under the chat's install lock, once per container.
 
-    Once the marker holds the reviewed patch's digest, it does for the
-    container's life. The image put it there, or the activation wrote it
-    last, as root, mode 0644, having refused unless root owns ``/opt``, the
-    Kilo runtime directories and the stage and no one else can write them.
-    No member is ever root, so none can change the marker or the executables
-    it vouches for, and the activation runs only where the marker is wrong.
-    The digest is a constant of this host's code, so the path is the key.
+    Only root can change the marker or the executables it vouches for, so once found it
+    holds for the container's life. The digest is a constant, so the path is the key.
     """
     install_once(
         manager, spec, _marker(version), lambda: ensure_kilo_runtime(manager, spec, version)
@@ -85,10 +78,9 @@ def ensure_kilo_runtime_once(
 def ensure_kilo_runtime(manager: ChatSandboxManager, spec: ChatSandboxSpec, version: str) -> None:
     """Install the patched same-version binary without touching member sessions.
 
-    New images already contain it. For retained containers, Docker copies only
-    immutable executable files from a stopped, networkless source container;
-    no host mount, upstream secret or agent-controlled source is involved.
-    The caller serializes upgrades with other trusted runtime preparation.
+    New images carry it. Into a retained container Docker copies only immutable
+    executables from a stopped, networkless container of the deployment's image. The
+    caller serializes this with other trusted runtime preparation.
     """
     if version != KILO_MCP_VERSION:
         raise SandboxError("Kilo runtime version has no reviewed MCP isolation build")
@@ -122,8 +114,5 @@ def ensure_kilo_runtime(manager: ChatSandboxManager, spec: ChatSandboxSpec, vers
             user_gid=0,
         )
         if installed.returncode != 0:
-            stderr = installed.stderr
-            detail = stderr.decode("utf-8", "replace") if isinstance(stderr, bytes) else stderr
-            raise SandboxError(
-                "could not activate the retained Kilo MCP runtime: " + detail.strip()[-500:]
-            )
+            detail = installed.stderr.decode("utf-8", "replace").strip()[-500:]
+            raise SandboxError(f"could not activate the retained Kilo MCP runtime: {detail}")

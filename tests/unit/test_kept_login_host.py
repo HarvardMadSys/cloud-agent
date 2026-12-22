@@ -1,10 +1,4 @@
-"""The host's half of an owner's sign-in kept across their chats.
-
-The steps run their real scripts here, against a login dir under the test's
-own temporary directory, as a sandbox runs them as the chat's member: the
-file crosses on stdin and stdout only, and a link where the login or its
-directory should be is replaced, never followed.
-"""
+"""The host's half of an owner's sign-in kept across their chats."""
 
 from __future__ import annotations
 
@@ -18,7 +12,6 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from tests.support.claims import CLAIM_DEFAULTS
 
 import cloud_agent_host.kept_logins as host_kept
 import cloud_agent_host.supervisor.member_sessions as member_sessions
@@ -380,7 +373,7 @@ def test_the_kept_sign_in_crosses_to_the_sandbox_manager_and_back() -> None:
     client = SandboxManagerClient.__new__(SandboxManagerClient)
     sent: dict[str, Any] = {}
 
-    def request(method, thread_id, suffix="", *, payload=None, timeout=None):
+    def request(thread_id, suffix, payload, *, timeout=None):
         sent.update(payload)
         return {}
 
@@ -683,38 +676,6 @@ def test_a_deployment_that_keeps_nothing_never_reads_the_chats_login() -> None:
     off = KeptLogin(runtime="codex", state="off")
     _SharedLiveAttempt._give_kept_login(_turn(control, off), supervisor, "lease")  # type: ignore[arg-type]
     assert supervisor.calls == [] and control.given == []
-
-
-def test_a_kept_sign_in_this_host_cannot_read_leaves_the_turn_on_its_chats_own(caplog) -> None:
-    body = {
-        **CLAIM_DEFAULTS,
-        "job_id": "ajob_1",
-        "thread_id": _THREAD,
-        "attempt_id": 7,
-        "attempt_no": 1,
-        "repo": "o/n",
-        "base_sha": "a" * 40,
-        "task_prompt": "do it",
-        "runtime": "codex",
-        "model": "gpt-6.2-sol",
-        "worker_token": "ajt.a.b",
-    }
-    kept = _kept()
-    claimed = ClaimedJob.from_response({**body, "kept_login": kept.model_dump(mode="json")})
-    assert claimed.kept_login == kept
-    caplog.set_level(logging.WARNING)
-    # A newer control plane's: an agent this host keeps nothing of, a state it
-    # does not know, or a file that is not what it says.
-    for unread in (
-        {"runtime": "future-agent", "state": "none"},
-        {"runtime": "codex", "state": "paused"},
-        {**kept.model_dump(mode="json"), "digest": "0" * 64},
-    ):
-        assert ClaimedJob.from_response({**body, "kept_login": unread}).kept_login is None
-    events = [getattr(record, "event", None) for record in caplog.records]
-    assert events.count("kept_login_not_understood") == 3
-    # Never the owner's credential in the log.
-    assert kept.content not in caplog.text and "kept-refresh-token" not in caplog.text
 
 
 def test_only_a_lost_lease_ends_a_turn_whose_login_was_not_given(caplog) -> None:

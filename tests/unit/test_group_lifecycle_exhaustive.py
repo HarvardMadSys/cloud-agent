@@ -1,19 +1,4 @@
-"""Every lifecycle state a group can be in, enumerated (A2 spec section 7.2).
-
-The state space of ``GroupLifecycleState`` is finite once its holders are
-reduced to their kinds: 92,160 states. Three checks run over it:
-
-* admission parity: for each state, and each ``Operation``, the admission
-  decided from the new state is the one the flags it replaced decided.
-  ``_OLD_HOLDS`` below is a frozen copy of the blocker predicates as they read
-  those flags before the state existed; it is the reference, and is never to
-  be changed to follow the code;
-* invariant closure: no transition from a state that satisfies the proven
-  invariants leaves one that breaks them, unless its precondition refuses it;
-* reachability: from an idle group, every caller's steps taken in every order,
-  each only where its admission lets it through, reach exactly the
-  combinations of operations in progress that section 4.2 lists.
-"""
+"""Every lifecycle state a group can be in, enumerated (A2 spec section 7.2)."""
 
 from __future__ import annotations
 

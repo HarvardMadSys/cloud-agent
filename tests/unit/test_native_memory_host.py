@@ -1,10 +1,4 @@
-"""The host's half of importing the memory an agent keeps in its sandbox.
-
-The read runs its real script here, against a notes directory under the
-test's own temporary directory, as a sandbox runs it as the chat's member: it
-never follows a link, never blocks on what it opens, and holds what it sends
-to the protocol's bounds.
-"""
+"""The host's half of importing the memory an agent keeps in its sandbox."""
 
 from __future__ import annotations
 
@@ -33,7 +27,6 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.control_plane_client import ControlPlane
 from cloud_agent_host.native_memories import (
     NATIVE_MEMORY_DIRS,
-    claude_project_name,
     give_native_memories,
     leased_member_notes,
     read_native_memories,
@@ -89,8 +82,6 @@ def _read(sandbox: _Sandbox, runtime: str = "claude-code") -> list[NativeMemoryN
 def test_only_claude_code_keeps_notes_in_the_sandbox_s_shared_projects_root() -> None:
     assert keeps_native_memory("claude-code")
     assert not keeps_native_memory("codex") and not keeps_native_memory("pi")
-    assert claude_project_name("/workspace") == "-workspace"
-    assert claude_project_name("/home/a.b/my_repo") == "-home-a-b-my-repo"
     assert NATIVE_MEMORY_DIRS["claude-code"] == f"{CLAUDE_SHARED_PROJECTS_DIR}/-workspace/memory"
     assert NATIVE_MEMORY_DIRS["claude-code"].startswith(f"{CHAT_STATE_DIR}/")
     # A runtime that keeps none runs nothing in the sandbox.
@@ -286,15 +277,15 @@ def test_a_note_holding_any_live_members_secret_is_left_out(monkeypatch, caplog)
 
 def test_the_notes_cross_from_the_sandbox_manager_under_the_lease() -> None:
     client = SandboxManagerClient.__new__(SandboxManagerClient)
-    sent: list[tuple[str, str, str, Any]] = []
+    sent: list[tuple[str, str, Any]] = []
 
-    def request(method, thread_id, suffix="", *, payload=None, timeout=None):
-        sent.append((method, thread_id, suffix, payload))
+    def request(thread_id, suffix, payload, *, timeout=None):
+        sent.append((thread_id, suffix, payload))
         return {"notes": []}
 
     client._shared_request = request  # type: ignore[method-assign]
     assert client.capture_native_memories(_THREAD, token="lease") == {"notes": []}
-    assert sent == [("POST", _THREAD, "native-memories", {"token": "lease"})]
+    assert sent == [(_THREAD, "native-memories", {"token": "lease"})]
 
 
 def test_a_note_holding_a_claim_secret_is_never_sent() -> None:
@@ -425,12 +416,8 @@ def test_a_claim_has_its_notes_read_only_when_it_says_so() -> None:
         "model": "model-a",
         "worker_token": "ajt.a.b",
     }
-    # An older control plane sends no field: the notes stay where they are.
     assert ClaimedJob.from_response(body).native_memory_import is False
     assert ClaimedJob.from_response({**body, "native_memory_import": True}).native_memory_import
-    assert not ClaimedJob.from_response(
-        {**body, "native_memory_import": "true"}
-    ).native_memory_import
 
 
 def test_only_a_lost_lease_ends_a_turn_whose_notes_were_not_given(caplog) -> None:

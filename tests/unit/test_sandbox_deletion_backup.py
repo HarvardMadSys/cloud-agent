@@ -651,11 +651,7 @@ async def test_internal_archive_routes_require_host_sandbox_manager_auth(archive
 
 
 def test_the_export_is_hashed_as_it_is_written_and_read_back_once(archive_setup, monkeypatch):
-    """Once written, the export was read back whole twice: for its own SHA-256, then the archive's.
-
-    Its SHA-256 now comes from following it as it is written, so only the
-    archive's is read back, and the archive and both digests are as before.
-    """
+    """Once written, the export was read back whole twice: for its own SHA-256, then the archive's."""
     manager, _supervisor, service, identity, *_ = archive_setup
     pieces = [
         bytes([index + 1]) * (deletion_backup._HASH_CHUNK_BYTES + index) for index in range(3)
@@ -793,10 +789,7 @@ def _sandboxes(tmp_path, count, export):
 
 
 def test_another_sandbox_is_backed_up_while_one_exports(tmp_path, monkeypatch):
-    """One lock for the whole host held every other sandbox's deletion behind an export.
-
-    A commit, abort or discard waits only for its own request now.
-    """
+    """One lock for the whole host held every other sandbox's deletion behind an export."""
     release = threading.Event()
 
     def export(container_id, output):
@@ -902,11 +895,7 @@ class _WatchedTransfers(threading.BoundedSemaphore):
 
 @pytest.mark.parametrize("phase", ["prepare", "upload"])
 def test_an_abort_is_not_held_behind_other_sandboxes_transfers(tmp_path, monkeypatch, phase):
-    """A prepare or upload waiting for a transfer holds no lock its abort needs.
-
-    The abort answers at once. Once a transfer is free, the waiting call reads
-    the request again, finds it aborted, and neither exports nor sends it.
-    """
+    """A prepare or upload waiting for a transfer holds no lock its abort needs."""
     release = threading.Event()
 
     def export(container_id, output):
@@ -956,12 +945,7 @@ def test_an_abort_is_not_held_behind_other_sandboxes_transfers(tmp_path, monkeyp
 def test_a_discard_meeting_another_requests_commit_is_busy_without_probing_absence(
     archive_setup, monkeypatch
 ):
-    """An archive in progress is no proof of absence.
-
-    One lock for the whole host kept a discard's absence probe from running
-    while another request's commit removed the container. The discard is now
-    refused as busy before anything is probed.
-    """
+    """An archive in progress is no proof of absence."""
     manager, supervisor, service, identity, spec, _members = archive_setup
     receipt = service.prepare(identity)
     _upload(service, identity, receipt, monkeypatch)

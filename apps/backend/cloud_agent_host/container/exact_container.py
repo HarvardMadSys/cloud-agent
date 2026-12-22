@@ -1,27 +1,15 @@
 """The one identity gate every retained chat container operation goes through.
 
-:class:`ExactContainer` inspects a chat's container, refuses one whose
-identity is not exactly the spec's (labels, namespace, quota, image, name, no
-state mount), runs the Docker CLI, and remembers what each spec's last start
-or network proof verified. The sandbox manager, the group network and the
-helpers split out of the manager all reach Docker through it, so the checks
-live in one place instead of being rebuilt by each caller. :meth:`run` and
-:meth:`run_bytes` are the bare Docker CLI and check nothing themselves: callers
-reach a container only after :meth:`require` or a recorded proof, and only
-:meth:`record_proof` records one, of an inspection that is exactly the spec's.
-Running a helper as Kata guest root is not one of its operations: it is the
-sandbox manager's own (:mod:`cloud_agent_host.container.guest_root_exec`).
+:class:`ExactContainer` inspects a chat's container and refuses one whose identity is not exactly
+the spec's (labels, namespace, quota, image, name, no state mount). :meth:`~ExactContainer.run` and
+:meth:`~ExactContainer.run_bytes` are the bare Docker CLI and check nothing themselves.
 
-A container's labels, mounts, tmpfs, runtime and image never change for its
-id, and Docker refuses an exec into one that is stopped, paused or removed.
-So once a start or a network proof has verified the container for a spec, a
-bounded command for that spec execs into it by id without another ``docker
-container inspect`` (:meth:`ExactContainer.exec_target`). A refused exec
-reads like a failed command, so it is inspected afterwards
-(:meth:`ExactContainer.checked_exec`): it raises what an inspection first
-would have raised, and a same-name replacement is refused rather than
-entered. A spawn is still inspected first, since its refusal would surface
-only when it exits, and so is every lifecycle transition and archive read.
+A container's labels, mounts, tmpfs, runtime and image never change for its id, and Docker refuses
+an exec into one that is stopped, paused or removed. So once a start or a network proof has verified
+a container for a spec, a bounded command execs into it by id without another inspection
+(:meth:`~ExactContainer.exec_target`). A refused exec reads like a failed command, so a failure is
+inspected afterwards (:meth:`~ExactContainer.checked_exec`). A spawn, whose refusal would surface
+only when it exits, is still inspected first, and so is every lifecycle transition and archive read.
 """
 
 from __future__ import annotations
@@ -62,20 +50,21 @@ Result = TypeVar("Result", bound="subprocess.CompletedProcess[Any]")
 
 
 class ProvenContainers:
-    """The container each spec's last start or network proof verified, by name."""
+    """What each spec's last start or network proof verified, by container name.
+
+    Only :meth:`ExactContainer.record_proof` calls :meth:`record`, after verifying the inspection.
+    """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._proven: dict[str, tuple[ChatSandboxSpec, ChatSandboxInspection]] = {}
-        #: Root-owned helpers found in place, as (container id, key) pairs. A key
-        #: is the helper's path, followed by its content's digest when a host
-        #: could install other content there.
+        #: Root-owned helpers found in place, as (container id, key): the helper's path, followed by
+        #: its content's digest when a host could install other content there.
         self._helpers: set[tuple[str, str]] = set()
-        #: Each name's last network proof that passed: what it proved, and when
-        #: it began (monotonic).
+        #: Each name's last passed network proof, and when it began (monotonic).
         self._proofs: dict[str, tuple[ChatSandboxSpec, ChatSandboxInspection, float]] = {}
-        #: When a network proof of each name last failed. No proof begun
-        #: earlier stands, even one that passed after the failure.
+        #: When a network proof of each name last failed. No proof begun earlier stands, even one
+        #: that passed after the failure.
         self._withdrawn: dict[str, float] = {}
 
     def record(
@@ -103,11 +92,7 @@ class ProvenContainers:
         return proven[1] if proven is not None and proven[0] == spec else None
 
     def note_proof(self, spec: ChatSandboxSpec, proved_from: float) -> None:
-        """Keep the container just proved for ``spec`` as its standing network proof.
-
-        ``proved_from`` is when the proof began. A proof of the same name that
-        failed after that withdrew it already, so it is not kept.
-        """
+        """Keep the container just proved for ``spec``, unless a proof failed since ``proved_from``."""
         name = spec.container_name
         with self._lock:
             proven = self._proven.get(name)
@@ -140,23 +125,16 @@ class ProvenContainers:
     def note_helper(self, proven: ChatSandboxInspection | None, path: str) -> None:
         """Remember a root-owned helper just found installed in the container ``proven``.
 
-        Only a platform exec as root can change it again: a member is never
-        root, and a container id is never reused. So it is not checked again
-        for that container, and a turn does not queue behind a long install
-        into it just to ask. ``proven`` is the container held before the check
-        ran; were it replaced meanwhile, the check ran in the replacement, and
-        what this records is an id nothing will look up again.
+        A member is never root and a container id is never reused, so it is not checked again there.
+        ``proven`` is the container held before the check ran: were it replaced meanwhile, this
+        records an id nothing looks up again.
         """
         if proven is not None:
             with self._lock:
                 self._helpers.add((proven.container_id, path))
 
     def forget_helpers(self, proven: ChatSandboxInspection | None, prefix: str) -> None:
-        """Forget every helper under ``prefix`` in ``proven``, which a root exec is replacing.
-
-        For a key that names a file's content as well as its path: once the
-        file is replaced, what was found there before no longer holds.
-        """
+        """Forget every helper under ``prefix`` in ``proven``, which a root exec is replacing."""
         if proven is not None:
             with self._lock:
                 self._helpers = {
@@ -175,16 +153,11 @@ class ExactContainer:
         self.backend = backend
         #: Where retained chat state lives: only ever the container's writable layer.
         self._state_roots = state_roots
-        # Track started guests that have not passed network proof; failed stops
-        # remain here so the next reuse must prove them again.
+        # Started guests that have not passed their network proof. One whose stop failed stays here,
+        # so its next reuse must prove it again.
         self._unproven_guests: set[str] = set()
         self._unproven_guests_lock = threading.Lock()
-        #: What each spec's last start or network proof verified, which a
-        #: bounded exec then enters by id (:meth:`exec_target`). Written only
-        #: through :meth:`record_proof`, which verifies what it records.
-        self._proven = ProvenContainers()
-
-    # ── started guests whose network check has not passed ──────────────
+        self.proven = ProvenContainers()
 
     def note_unproven_start(self, container_id: str) -> None:
         """Record a start of this exact container before its Docker transition."""
@@ -201,57 +174,13 @@ class ExactContainer:
         with self._unproven_guests_lock:
             return container_id in self._unproven_guests
 
-    # ── proofs ─────────────────────────────────────────────────────────
-
     def record_proof(
         self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
     ) -> ChatSandboxInspection:
-        """Remember ``inspection`` as the container verified for ``spec``, and return it.
-
-        The inspection a start or network proof just required: its mounts and
-        identity are checked again here, without Docker, so nothing can be
-        recorded for ``spec`` that is not exactly its container.
-        """
+        """Verify ``inspection`` again, without Docker, and remember it as ``spec``'s container."""
         self.verify_mounts(inspection)
         self.verify_identity(inspection, spec)
-        return self._proven.record(spec, inspection)
-
-    def forget_proof(self, spec: ChatSandboxSpec) -> None:
-        """Drop what was proven for ``spec``'s name, which is being created or removed."""
-        self._proven.forget(spec)
-
-    def proven_container(self, spec: ChatSandboxSpec) -> ChatSandboxInspection | None:
-        """The container verified for exactly ``spec``, if any."""
-        return self._proven.get(spec)
-
-    def note_network_proof(self, spec: ChatSandboxSpec, proved_from: float) -> None:
-        """Keep the container just proved for ``spec`` as its standing network proof."""
-        self._proven.note_proof(spec, proved_from)
-
-    def withdraw_network_proof(self, spec: ChatSandboxSpec) -> None:
-        """Drop ``spec``'s standing network proof: a proof of it just failed."""
-        self._proven.withdraw_proof(spec)
-
-    def standing_proof(self, spec: ChatSandboxSpec) -> tuple[ChatSandboxInspection, float] | None:
-        """The container ``spec``'s last passed network proof saw, and when it began."""
-        return self._proven.standing_proof(spec)
-
-    def holds_helper(self, proven: ChatSandboxInspection | None, path: str) -> bool:
-        """Whether ``path`` was found installed in exactly the container ``proven``."""
-        return self._proven.holds_helper(proven, path)
-
-    def note_helper(self, proven: ChatSandboxInspection | None, path: str) -> None:
-        """Remember a root-owned helper just found installed in ``proven``.
-
-        See :meth:`ProvenContainers.note_helper` for why it is not checked again.
-        """
-        self._proven.note_helper(proven, path)
-
-    def forget_helpers(self, proven: ChatSandboxInspection | None, prefix: str) -> None:
-        """Forget every helper under ``prefix`` in ``proven``, which a root exec is replacing."""
-        self._proven.forget_helpers(proven, prefix)
-
-    # ── Docker ─────────────────────────────────────────────────────────
+        return self.proven.record(spec, inspection)
 
     def run(self, argv: list[str], *, timeout: float) -> subprocess.CompletedProcess[str]:
         """Run one Docker CLI command against this deployment's engine."""
@@ -278,8 +207,6 @@ class ExactContainer:
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise SandboxError(f"Docker archive command failed: {exc}") from exc
-
-    # ── identity ───────────────────────────────────────────────────────
 
     def inspect(
         self, container: str, *, verify_mounts: bool = True
@@ -325,11 +252,7 @@ class ExactContainer:
         return current
 
     def verify_mounts(self, inspection: ChatSandboxInspection) -> None:
-        """Chat state must be in the writable layer, never a host/volume mount.
-
-        Nor a tmpfs: one over the workspace or the agent state would empty it
-        at every stop without an error anywhere.
-        """
+        """Refuse chat state outside the writable layer: a host or volume mount, or a tmpfs over it."""
         mounted = [
             (str(mount.get("Type") or ""), str(mount.get("Destination") or ""))
             for mount in inspection.mounts
@@ -361,8 +284,7 @@ class ExactContainer:
             for key, value in expected.items()
             if inspection.labels.get(key) != value
         }
-        # A group without a disk limit has no label and no quota. An
-        # unexpected positive quota is still an immutable policy mismatch.
+        # A group without a disk limit has no label; an unexpected quota is still a mismatch.
         disk_limit = inspection.labels.get(CHAT_DISK_LIMIT_LABEL, "0")
         if disk_limit != str(spec.disk_limit_mib):
             mismatched[CHAT_DISK_LIMIT_LABEL] = (disk_limit, str(spec.disk_limit_mib))
@@ -372,9 +294,7 @@ class ExactContainer:
                 namespace,
                 self.backend.sandbox_namespace,
             )
-        # A recreated group runs its checkpoint's image, which extends the
-        # immutable one; the checkpoint label says which, and only that image
-        # is accepted for it.
+        # A recreated group runs only its checkpoint's image, which extends the immutable one.
         checkpoint_id = inspection.labels.get(CHAT_CHECKPOINT_LABEL)
         snapshot = inspection.labels.get(CHAT_ENVIRONMENT_SNAPSHOT_LABEL)
         snapshot_image = None
@@ -398,8 +318,6 @@ class ExactContainer:
                 "Docker name is occupied by a container outside this chat/generation"
             )
 
-    # ── bounded exec ───────────────────────────────────────────────────
-
     def exec_target(
         self,
         spec: ChatSandboxSpec,
@@ -409,11 +327,10 @@ class ExactContainer:
     ) -> tuple[ChatSandboxInspection, ChatSandboxInspection | None]:
         """Return the container to exec into, and it again if it was not inspected now.
 
-        ``expected_container_id`` fences an archive or lifecycle read on that exact
-        container, which is always inspected first. ``not_running=None`` leaves
-        refusing a stopped container that was inspected now to the caller.
+        ``expected_container_id`` fences the exec on that container, always inspected first.
+        ``not_running=None`` leaves refusing a stopped one to the caller.
         """
-        proven = None if expected_container_id is not None else self._proven.get(spec)
+        proven = None if expected_container_id is not None else self.proven.get(spec)
         if proven is not None:
             return proven, proven
         current = (
@@ -435,9 +352,8 @@ class ExactContainer:
     ) -> Result:
         """Return an exec's result, first explaining one into a proven container that failed.
 
-        The container still running under the proven id ran the command, and its
-        result stands. Otherwise Docker refused the exec, and the error is the one
-        an inspection first would have raised.
+        If the proven container still runs, its result stands. Otherwise Docker refused the exec,
+        and this raises what an inspection first would have raised.
         """
         if proven is not None and result.returncode != 0:
             current = self.require(spec)

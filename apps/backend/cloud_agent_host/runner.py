@@ -1,35 +1,12 @@
-"""The trusted host runner that schedules turns into retained chat sandboxes.
+"""The host runner's command line.
 
-It runs outside the chat container, claims one fenced attempt at a time, and
-streams the member Agent CLI's output through the sandbox manager. Its shape
-follows from the adjudicated security model rather than convenience:
+Without ``--turn`` it runs the host service (:mod:`cloud_agent_host.service.host_service`);
+with it, one turn's child process (:mod:`cloud_agent_host.turn.turn_child`).
 
-- **Narrow credentials.** The enrolled host claims with its own identity. Only
-  the member's model credential (its owner's key, or a model relay
-  placeholder), its residency's MCP credential, and a GitHub relay
-  placeholder (``agh.``) that GitHub itself refuses enter the sandbox.
-  The read-only clone token, the owner's GitHub token, and worker-control,
-  account and service credentials stay outside.
-- **The agent pushes, not the platform.** The runner never pushes. It clones
-  with a read-only token, puts the worktree on a local ``agent/<thread>``
-  branch and leaves a credential-free ``origin``. The agent commits, pushes
-  and opens pull requests itself through the GitHub relay, as the
-  conversation's owner.
-- **Cancellation arrives with the control plane's answers.** A background
-  thread renews the lease and watches the reply for ``cancel_requested``, which
-  the answers to the turn's event uploads also carry, every few hundred
-  milliseconds while its output flows; the agent is killed on the first answer
-  that says so. Losing the lease (409) is fatal by design — a runner whose
-  attempt was superseded must stop rather than race its replacement.
-
-Every step is written so that failing loudly beats continuing quietly: an
-unparsable line becomes a raw event rather than disappearing, and a lost lease
-ends the run instead of being retried.
-
-This module is the command line. Without ``--turn`` it runs the host service
-(:mod:`cloud_agent_host.service.host_service`); with it, one turn's child process
-(:mod:`cloud_agent_host.turn.turn_child`). The trusted Git work on a chat's source
-is :mod:`cloud_agent_host.turn.source_preparation`.
+The runner stays outside the chat container. Only the member's model credential, its
+residency's MCP credential and a GitHub relay placeholder enter the sandbox; the
+read-only clone token, the owner's GitHub token and every worker or service
+credential stay outside. The agent pushes through the GitHub relay; the runner never does.
 """
 
 from __future__ import annotations
@@ -76,17 +53,9 @@ def _env_lease_ttl() -> float:
 
 
 def default_worker_id() -> str:
-    """Identify this runner, distinctly from its replicas.
+    """Name this runner, distinctly from replicas that share its ``AGENT_WORKER_ID``.
 
-    ``lease_owner`` is how an operator answers "which runner has this job" and
-    "which one is stuck". Replicas share an environment, so a plain
-    ``AGENT_WORKER_ID`` makes every one of them report the same name — the
-    question stops being answerable exactly when a second replica makes it
-    worth asking. The hostname is unique per container, so it is appended
-    rather than replaced: the configured value still groups a fleet.
-
-    Not a correctness fix — fencing is on ``(attempt_id, lease_generation)``,
-    never on this string.
+    For operators only: fencing is on ``(attempt_id, lease_generation)``.
     """
     base = (os.environ.get("AGENT_WORKER_ID") or "runner").strip() or "runner"
     host = socket.gethostname().strip()
@@ -94,30 +63,16 @@ def default_worker_id() -> str:
 
 
 def default_runner_host() -> str | None:
-    """Name the *machine* this runner sits on, for the host pool.
+    """The machine this runner sits on, for the host pool; explicit configuration only.
 
-    Explicit configuration only. ``socket.gethostname()`` is what
-    :func:`default_worker_id` uses and is exactly wrong here: inside a
-    container it returns the container id, so every replica would enter the
-    pool as its own "host" and every restart would add another one — an
-    operator picking a machine would be choosing between rows of hex.
-
-    The retained-only service requires this value (or enrollment supplies a
-    configured name); an unreported host cannot claim shared work.
+    A container's hostname is its id, so every restart would add another "host".
     """
     return (os.environ.get("AGENT_RUNNER_HOST") or "").strip() or None
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Build the runner CLI parser.
-
-    Separate from :func:`main` so the deployment configuration can be checked
-    against the flags that actually exist, rather than discovering a typo when
-    a runner container crash-loops.
-    """
+    """Build the runner CLI parser."""
     parser = argparse.ArgumentParser(description="Run queued agent jobs.")
-    # The control plane is the only origin a host is configured with; owners
-    # supply their own inference connections.
     parser.add_argument(
         "--base-url",
         default=os.environ.get("AGENT_CONTROL_PLANE_URL", ""),
@@ -132,25 +87,9 @@ def build_parser() -> argparse.ArgumentParser:
             "replica here; joins the pool an admin can switch between."
         ),
     )
-    # The compose overlay sets AGENT_LEASE_TTL and AGENT_TIMEOUT_S, and
-    # neither reached the runner: every self-hosted job used the built-in
-    # defaults regardless of what the operator configured, silently.
-    parser.add_argument(
-        "--lease-ttl",
-        type=_lease_ttl_arg,
-        default=_env_lease_ttl(),
-    )
-    parser.add_argument(
-        "--agent-timeout",
-        type=float,
-        default=_local_agent_timeout_s(),
-    )
-    # Not operator flags. The host service starts each turn's child with these
-    # and the exact configuration it was given itself; the turn arrives on that
-    # child's standard input and its answer goes back on the descriptor named
-    # here. Started by hand, a turn process reads an empty standard input,
-    # declines, and exits. A spare, started before its turn is claimed, reads
-    # an empty one as being retired and exits without the probe.
+    parser.add_argument("--lease-ttl", type=_lease_ttl_arg, default=_env_lease_ttl())
+    parser.add_argument("--agent-timeout", type=float, default=_local_agent_timeout_s())
+    # Not operator flags: the host service starts each turn's child with these.
     parser.add_argument("--turn", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--handover-fd", type=int, default=None, help=argparse.SUPPRESS)
     parser.add_argument("--spare", action="store_true", help=argparse.SUPPRESS)
@@ -158,15 +97,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI entry point used by the self-hosted runner service and local tools."""
+    """Run the host service, or one turn's child process."""
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    # In the source repo, importing sandbox configured root logging as a side
-    # effect; the host shim removed that on purpose. This is the sanctioned
-    # replacement (the extraction record's deferred-behaviour register, the
-    # runner-logging row) — without it every INFO event a runner emits goes
-    # nowhere.
     configure_process_logging()
 
     if not args.base_url:

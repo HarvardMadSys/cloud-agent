@@ -1,12 +1,4 @@
-"""A Codex member's private home, its launch steps, and recovery of a native Fork.
-
-What the transport factory (:mod:`cloud_agent_host.resident_transport`) asks
-of Codex alone: the member script that creates its home from the image's
-bootstrap config, the steps :data:`LAUNCH` adds to a member's launch (its MCP
-relay policy, plugins and developer instructions), and the bounded rollout
-inventory that finds a Fork child whose ``thread/fork`` response was lost. The
-factory passes the sandbox manager it holds explicitly.
-"""
+"""A Codex member's private home, its launch steps, and recovery of a native Fork."""
 
 from __future__ import annotations
 
@@ -29,9 +21,8 @@ if TYPE_CHECKING:
     from cloud_agent_host.launch.runtime import RuntimeFacet
     from cloud_agent_host.resident_transport import ResidentLaunch
 
-#: What the rollout inventory's exec may hold of stdout: the 4,096 children it
-#: may name, each at the longest id it accepts, as the ASCII JSON a Codex id
-#: makes, with room to spare. An inventory past this is stopped and fails.
+#: What the rollout inventory's exec may hold of stdout: 4,096 children at the longest id
+#: it accepts, with room to spare.
 INVENTORY_MAX_BYTES = 2 * 1024 * 1024
 
 
@@ -42,7 +33,19 @@ class CodexMember(MemberLaunch):
     def member_state_argv(
         self, manager: ChatSandboxManager, launch: ResidentLaunch, state_dir: str
     ) -> tuple[str, ...]:
-        return member_state_argv(manager, state_dir)
+        script = (
+            'set -eu; source="$1"; target="$2"; trusted="$3"; '
+            'marker="$target/.freeinference-member-state-v1"; '
+            + PRIVATE_MEMBER_HOME_PROLOGUE
+            + 'if test ! -e "$marker"; then '
+            '  if test -f "$source/config.toml"; then '
+            '    cp -- "$source/config.toml" "$target/config.toml"; '
+            "  fi; "
+            '  mkdir -p -- "$target/tmp" "$target/.tmp"; : > "$marker"; '
+            "fi"
+        )
+        trusted = str(manager.backend.uid)
+        return ("/bin/sh", "-c", script, "sh", CHAT_STATE_DIR, state_dir, trusted)
 
     @override
     def install_helpers(self, context: PrepareContext, runtime: RuntimeFacet) -> None:
@@ -74,39 +77,10 @@ class CodexMember(MemberLaunch):
     def place_instructions(
         self, argv: list[str], env: dict[str, str], instructions: str
     ) -> tuple[list[str], dict[str, str]]:
-        """The ``developer_instructions`` key, as a ``-c`` override before ``app-server``.
-
-        A JSON string is a TOML basic string.
-        """
-        if "app-server" not in argv:
-            return argv, env
+        """The ``developer_instructions`` key; a JSON string is a TOML basic string."""
         at = argv.index("app-server")
         option = ["-c", f"developer_instructions={json.dumps(instructions)}"]
         return [*argv[:at], *option, *argv[at:]], env
-
-
-def member_state_argv(manager: ChatSandboxManager, state_dir: str) -> tuple[str, ...]:
-    """The member command that creates its Codex home from the image's bootstrap config."""
-    script = (
-        'set -eu; source="$1"; target="$2"; trusted="$3"; '
-        'marker="$target/.freeinference-member-state-v1"; '
-        + PRIVATE_MEMBER_HOME_PROLOGUE
-        + 'if test ! -e "$marker"; then '
-        '  if test -f "$source/config.toml"; then '
-        '    cp -- "$source/config.toml" "$target/config.toml"; '
-        "  fi; "
-        '  mkdir -p -- "$target/tmp" "$target/.tmp"; : > "$marker"; '
-        "fi"
-    )
-    return (
-        "/bin/sh",
-        "-c",
-        script,
-        "sh",
-        CHAT_STATE_DIR,
-        state_dir,
-        str(manager.backend.uid),
-    )
 
 
 def recover_fork(
@@ -119,11 +93,7 @@ def recover_fork(
 ) -> str:
     """The one child a preparing journal's lost ``thread/fork`` left, or an error."""
     recovered = new_fork_children(
-        manager,
-        spec,
-        source_launch,
-        source_id=source_id,
-        baseline=baseline,
+        manager, spec, source_launch, source_id=source_id, baseline=baseline
     )
     if len(recovered) != 1:
         detail = "no child is visible" if not recovered else "multiple children are visible"
@@ -140,15 +110,7 @@ def new_fork_children(
     baseline: set[str],
 ) -> set[str]:
     """Children of ``source_id`` that were not there at ``baseline``."""
-    return (
-        fork_children(
-            manager,
-            spec,
-            source_launch,
-            source_id=source_id,
-        )
-        - baseline
-    )
+    return fork_children(manager, spec, source_launch, source_id=source_id) - baseline
 
 
 def fork_children(
@@ -159,7 +121,6 @@ def fork_children(
     source_id: str,
 ) -> set[str]:
     """Read bounded Codex rollout metadata for crash-safe fork recovery."""
-    state_dir = member_state_dir(source_launch)
     script = """
 import json
 import pathlib
@@ -194,7 +155,7 @@ print(json.dumps(sorted(children), separators=(",", ":")))
 """
     result = manager.exec_capture(
         spec,
-        ["python3", "-I", "-c", script, state_dir, source_id],
+        ["python3", "-I", "-c", script, member_state_dir(source_launch), source_id],
         workdir="/",
         timeout_s=30,
         user_uid=MEMBER_UID_BASE + source_launch.slot_id,
@@ -210,28 +171,25 @@ print(json.dumps(sorted(children), separators=(",", ":")))
         value = load_guest_json(result.stdout.decode("utf-8"))
     except ValueError as exc:
         raise DriverError("Codex fork recovery inventory returned invalid JSON") from exc
+    return _child_ids(value, "Codex fork recovery inventory has an invalid shape")
+
+
+def _child_ids(value: object, invalid: str) -> set[str]:
     if (
         not isinstance(value, list)
         or len(value) > 4096
         or any(not isinstance(item, str) or not item or len(item) > 256 for item in value)
     ):
-        raise DriverError("Codex fork recovery inventory has an invalid shape")
+        raise DriverError(invalid)
     return set(value)
 
 
 def journal_baseline(journal: dict[str, object]) -> set[str]:
     """The children a preparing journal saw before its ``thread/fork`` was sent."""
-    value = journal.get("source_child_session_ids")
-    if (
-        not isinstance(value, list)
-        or len(value) > 4096
-        or any(not isinstance(item, str) or not item or len(item) > 256 for item in value)
-    ):
-        raise DriverError("Codex native fork journal has no valid recovery baseline")
-    if len(set(value)) != len(value):
-        raise DriverError("Codex native fork journal recovery baseline is not canonical")
-    return set(value)
+    return _child_ids(
+        journal.get("source_child_session_ids"),
+        "Codex native fork journal has no valid recovery baseline",
+    )
 
 
-#: Codex's steps in a member's launch.
 LAUNCH = CodexMember()

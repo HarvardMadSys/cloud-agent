@@ -115,10 +115,7 @@ def test_a_snapshot_is_saved_loaded_and_extended_with_new_source(docker_ready, c
             key=snapshot_object_key(owner, snapshot_id),
             size=size,
             sha256=sha256,
-            etag="etag",
             version_id="v1",
-            s3_checksum_sha256=None,
-            multipart=False,
         )
 
     capture = _capture()
@@ -195,10 +192,7 @@ def test_a_tampered_object_never_reaches_docker_load(docker_ready, cleanup, tmp_
             key=snapshot_object_key(owner, snapshot_id),
             size=size,
             sha256=sha256,
-            etag="etag",
             version_id="v1",
-            s3_checksum_sha256=None,
-            multipart=False,
         )
 
     capture = _capture()

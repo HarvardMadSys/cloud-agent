@@ -1,14 +1,4 @@
-"""Nothing a member leaves behind loads into the platform's own code in a sandbox.
-
-A member's home outlives the member that last used its slot: the next member
-of that slot runs as the same UID, with the same home. Python started without
-``-I`` loads that home's user site-packages, so a ``.pth`` file or a
-``usercustomize`` module left there would run inside the platform's scripts,
-the member-process reaper among them, before the reap that is meant to end
-whatever the last member left running. And pi compiles its extensions with
-jiti, whose default file cache is one directory under ``/tmp``, which every
-member's UID shares.
-"""
+"""Nothing a member leaves behind loads into the platform's own code in a sandbox."""
 
 from __future__ import annotations
 
@@ -148,11 +138,7 @@ def _ran(marker: pathlib.Path) -> list[str]:
 
 
 def test_what_a_member_leaves_in_its_home_never_loads_into_the_reaper(tmp_path):
-    """Run by the interpreter its first line names, the one the sandbox has.
-
-    A virtual environment never loads a user's site-packages, so the test's own
-    interpreter could not show the difference.
-    """
+    """Run by the interpreter its first line names, the one the sandbox has."""
     interpreter = REAPER.read_text().split("\n", 1)[0][2:].split()[0]
     if not pathlib.Path(interpreter).is_file():
         pytest.skip(f"{interpreter} is not on this host")
@@ -197,11 +183,7 @@ def test_the_claude_fork_helper_loads_nothing_from_the_member_home(monkeypatch):
 
 
 def test_every_pi_launch_brings_this_hosts_wrapper_into_a_retained_container(monkeypatch):
-    """With MCP servers or without: pi always runs through its wrapper and the bridge.
-
-    A container created from an older image keeps the wrapper that image
-    shipped until the host copies in its own, which it does by digest.
-    """
+    """With MCP servers or without: pi always runs through its wrapper and the bridge."""
     guest = _Guest()
     manager = _manager(guest)
     refreshed: list[str] = []

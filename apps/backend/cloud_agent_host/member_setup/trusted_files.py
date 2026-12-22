@@ -1,11 +1,8 @@
 """Install one root-owned, host-trusted file into a retained sandbox container.
 
-Retained containers outlive the image they started from, so a helper the
-deployment ships is copied in from this host before it is used, and only
-when the container's copy differs. The probe compares owner, mode and
-SHA-256; the copy is staged under a random name, checked again as root-owned
-and then renamed over the target, so a member never sees a partial file and
-cannot have planted the one that runs.
+The copy is staged under a random name, checked again as root-owned and then renamed
+over the target, so a member never sees a partial file and cannot have planted the
+one that runs.
 """
 
 from __future__ import annotations
@@ -60,8 +57,7 @@ def install_trusted_file(
         entry = tarfile.TarInfo(temporary.rsplit("/", 1)[-1])
         entry.mode = mode
         entry.size = len(content)
-        # Explicit archive ownership works with dropped capabilities even
-        # when a development runner's checkout belongs to a non-root UID.
+        # Explicit: a development checkout may belong to a non-root UID.
         entry.uid = entry.gid = 0
         tar.addfile(entry, io.BytesIO(content))
     copied = manager.exact.run_bytes(

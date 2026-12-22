@@ -139,12 +139,7 @@ def test_native_install_uses_private_prefix_and_retains_success(monkeypatch, tmp
 
 
 def test_pi_1x_install_is_found_where_the_cli_is_told_to_look(monkeypatch, tmp_path):
-    """From 0.75.0 ``pi install`` puts a package in its config directory's npm project.
-
-    The loading path handed to the CLI stays the one 0.73.1 installed to, so
-    the installer links it there; a link left dangling by a failed attempt is
-    replaced on the next one.
-    """
+    """From 0.75.0 ``pi install`` puts a package in its config directory's npm project."""
     root = tmp_path / ".agent-plugins" / "pi" / "selection"
     selected = root / "lib/node_modules/example-plugin"
     managed = root / "pi-config/npm/node_modules/example-plugin"

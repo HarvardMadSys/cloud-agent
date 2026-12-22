@@ -1,10 +1,4 @@
-"""Regression tests for lifecycle races the A2 spec could not rule out (§4.4, §8).
-
-Each case drives the real supervisor into the interleaving that used to
-reach the state the spec's invariant forbids, and asserts the invariant: the
-final check raises :class:`InvariantBroken` if the race is back. They were
-strict xfails until each race was fixed (A2 spec §9).
-"""
+"""Regression tests for lifecycle races the A2 spec could not rule out (§4.4, §8)."""
 
 from __future__ import annotations
 
@@ -89,21 +83,7 @@ def _supervisor(manager: _Manager, archives: str) -> SharedChatSessionSupervisor
 def test_preserved_initial_archive_keeps_its_snapshot_barrier_across_a_restart(
     archives: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """I5: ``initial_archive_preservation_pending`` implies ``snapshotting``.
-
-    1. The initial capture holds the snapshot barrier, froze the writers, and
-       fails after its marker exists, so it must preserve the frozen bytes.
-    2. A control-plane exact stop (``reason="orphaned_attempt"``) already owns
-       ``stopping``; the capture's own fail-stop is refused as busy, and it
-       waits for that stop to finish.
-    3. That stop accepts the STOPPED inspection, which clears preservation and
-       the snapshot barrier together (``accept_inspection_locked``).
-    4. Before the capture re-inspects, a workspace read restarts the group:
-       ``START`` and ``MUTATION`` read neither field.
-    5. The capture sees the container running, keeps its barrier "unreleased",
-       and writes ``initial_archive_preservation_pending = True`` -- with no
-       snapshot barrier behind it.
-    """
+    """I5: ``initial_archive_preservation_pending`` implies ``snapshotting``."""
     manager = _RaceManager()
     supervisor = _supervisor(manager, archives)
     lease = supervisor.acquire(
@@ -205,18 +185,7 @@ def test_preserved_initial_archive_keeps_its_snapshot_barrier_across_a_restart(
 
 
 def test_a_group_found_running_is_never_labelled_at_or_below_its_sealed_checkpoint() -> None:
-    """U3: while the group runs, ``start_seq`` is ``None`` or above ``sealed_seq``.
-
-    The control plane takes a fence (``fence_sandbox_start``) and only then
-    sends the request; nothing orders delivery with the fences taken after it.
-    So: requests fenced 3 and 5 leave; 5 arrives, runs, and its stop's
-    checkpoint names 5; fence 6 starts the group again; the sandbox manager
-    restarts with the container still running and finds the group with
-    ``sealed_seq = 5`` (``checkpoint_seq`` of the kept receipt) and no label.
-    The request fenced 3 arrives now. A stopped group would refuse it
-    (``_begin_run_locked``: ``StaleStartFence``); this running one takes 3 as
-    its label.
-    """
+    """U3: while the group runs, ``start_seq`` is ``None`` or above ``sealed_seq``."""
     manager = _Manager()
     labels: list[int | None] = []
     supervisor = hooked_supervisor(
@@ -249,19 +218,7 @@ def test_a_group_found_running_is_never_labelled_at_or_below_its_sealed_checkpoi
 
 
 def test_a_stopped_group_is_never_started_again_under_its_checkpointed_label() -> None:
-    """A run started after a stop never carries the label that stop's checkpoint names.
-
-    The attempt acquired under fence 4. The control plane takes it for
-    orphaned and stops the group (``reason="orphaned_attempt"``): the stop
-    clears the lease and its checkpoint names 4, which covers the group while
-    nothing fences again (``COVERED_GROUP_SQL``: ``c.start_seq = g.start_seq``).
-    The attempt's runner, late, asks to prepare its environment: it sends its
-    lease as ``activation_owner`` and no fence header (``shared_live_attempt``
-    ``_prepare_environment``), so ``start_seq`` is ``_SAME_RUN``
-    (``group_environment.prepare_environment``). ``ensure_running`` starts the
-    stopped container before the lease is checked, and ``start_group`` begins
-    no run, so the restarted container still carries label 4.
-    """
+    """A run started after a stop never carries the label that stop's checkpoint names."""
     manager = _ThawingManager()
     labels: list[int | None] = []
     supervisor = hooked_supervisor(
@@ -296,7 +253,7 @@ def test_a_stopped_group_is_never_started_again_under_its_checkpointed_label() -
             "athr_source", environment, preparer, activation_owner=lease.token
         )
 
-    label = supervisor.start_seq_for("asbx_shared")
+    label = supervisor.state.groups["asbx_shared"].life.run.start_seq
     if manager.items[name].running and label in labels:
         raise InvariantBroken(
             f"the stopped group was started again under label {label}, which its "

@@ -30,6 +30,7 @@ from typing import Any
 
 import pytest
 from tests.support.claude_cli import ClaudeCli, FakeAnthropicGateway, sse
+from tests.support.model_urls import connection_url
 
 from cloud_agent_host.runtimes import ClaudeCodeRuntime
 
@@ -165,7 +166,7 @@ def _launch(tmp_path, monkeypatch, port: int) -> tuple[list[str], dict[str, str]
     return ClaudeCodeRuntime().prepare_live(
         workdir=str(tmp_path / "work"),
         model=_MODEL,
-        model_base_url=f"http://127.0.0.1:{port}",
+        model_base_url=connection_url("claude-code", f"http://127.0.0.1:{port}"),
         credential="surface-key",
         cli_version=_pinned_cli_version(),
     )

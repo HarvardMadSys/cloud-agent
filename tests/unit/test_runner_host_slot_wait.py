@@ -1,12 +1,4 @@
-"""A host at capacity claims as soon as a slot comes free, and asks the API nothing more.
-
-With every slot busy the claim loop waits. A turn whose child exits, or an
-environment test that ends, ends that wait at once; it used to wait for a tick
-of up to a second (#1051). The tick stays as the fallback, every capacity check
-runs again after a wake, and nothing shortens the waits that follow an empty
-claim or a failed one: those are what keep a host from polling the control
-plane (#814).
-"""
+"""A host at capacity claims as soon as a slot comes free, and asks the API nothing more."""
 
 from __future__ import annotations
 
@@ -44,11 +36,7 @@ needs_waitid = pytest.mark.skipif(not hasattr(os, "waitid"), reason="no os.waiti
 
 @pytest.fixture(autouse=True)
 def _waits_last_their_whole_interval(monkeypatch):
-    """Take the jitter out: these tests time the interval a freed slot must not shorten.
-
-    Each empty-queue wait lasts a random half to all of it
-    (``test_host_work_waits.py``); here every one lasts all of it.
-    """
+    """Take the jitter out: these tests time the interval a freed slot must not shorten."""
     monkeypatch.setattr(host_service, "_jittered", lambda interval_s: interval_s)
 
 
@@ -98,11 +86,7 @@ class _Wait:
 
 
 class _Loop:
-    """The host service's claims and waits for a slot, recorded as it makes them.
-
-    Each wait is the real one. Recording it lets a test act while the loop
-    waits, and tell a wait a freed slot ended from one that ran out.
-    """
+    """The host service's claims and waits for a slot, recorded as it makes them."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         #: When each claim was asked for.
@@ -350,12 +334,7 @@ _TICK = 0.15
 
 @pytest.mark.parametrize("after", ["poll", "unreachable"])
 def test_a_slot_freed_after_an_empty_or_failed_claim_adds_no_claim(service, monkeypatch, after):
-    """Only a full host is woken; a wait after an empty claim or an error runs its course.
-
-    Shortening those would put back the polling #814 took away: a host with a
-    free slot that has found the queue empty asks again on the control plane's
-    signal or its own interval, whatever ends meanwhile.
-    """
+    """Only a full host is woken; a wait after an empty claim or an error runs its course."""
     _identity, backend, _released = service
     monkeypatch.setattr(time, "sleep", _REAL_SLEEP)
     if after == "long_poll":

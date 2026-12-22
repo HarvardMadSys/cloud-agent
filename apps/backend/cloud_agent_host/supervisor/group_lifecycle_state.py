@@ -1,52 +1,19 @@
 """A shared sandbox group's lifecycle state, and the only transitions that change it.
 
-The state has four slots for the operations in progress -- a start, a stop,
-the exclusive workspace, and a lifecycle check -- each with at most one
-holder, recorded as the :class:`Hold` its ``begin_*`` method returned. Next
-to them are records of what happened (the last start failed, the container
-was lost), the barriers that wait for unfinished archive work, and the label
-of the run the group is in.
+Every method ends in ``_locked``: the caller holds ``SharedSessionState.lock``, whose condition
+the state notifies when a transition another caller may wait for ends. Admission stays with
+``GroupLifecycle.admit``. Nothing outside this module assigns these fields.
 
-Every method ends in ``_locked``: the caller holds ``SharedSessionState.lock``,
-whose condition the state notifies when a transition another caller may wait
-for ends. A transition checks its preconditions, writes its fields and, where
-needed, notifies; admission stays with ``GroupLifecycle.admit``. Nothing
-outside this module assigns these fields.
-
-A precondition that does not hold is a violation: it is logged as
-``group_lifecycle_violation`` and the transition goes on. It then writes what
-the flag assignments it replaced wrote, except where the state cannot hold
-what they would have left:
-
-* :meth:`~GroupLifecycleState.begin_stop_locked` and
-  :meth:`~GroupLifecycleState.hold_archive_locked` on a group already
-  stopping replace the one stop holder, so an archive request's id goes
-  with the stop it held (the flags kept ``archive_request_id`` apart);
-* :meth:`~GroupLifecycleState.refresh_final_members_locked` with no final
-  archive owed writes nothing (the flags took members without
-  ``stop_archive_pending``);
-* :meth:`~GroupLifecycleState.marker_read_locked` with no orphan owed does
-  nothing (the flags cleared an unreadable marker no finalization owned);
-* :meth:`~GroupLifecycleState.accepted_stopped_locked` never releases another
-  holder's exclusive workspace (spec Q2, a decided change).
-
-The admission rows exclude every state where these differ (A2 spec §4). The invariants
-the A2 spec proves (:meth:`GroupLifecycleState.check_invariants`) are logged
-with the combination counts (``violation:<name>`` parts).
-
-Tests switch on strict checks (``_Checks.strict``): a violated precondition then
-raises ``AssertionError``, and every transition asserts that its caller holds
-the lock and, once it is done, that the proven invariants hold
-(:class:`LifecycleInvariantError`).
+A precondition that does not hold is logged as ``group_lifecycle_violation`` and the transition
+goes on. Tests switch on strict checks (``_Checks.strict``): a violated precondition then
+raises, and every transition asserts that its caller holds the lock and that the invariants
+hold once it is done.
 """
 
 from __future__ import annotations
 
 import functools
 import logging
-import threading
-import time
-from collections import Counter
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Concatenate, Final, Literal, ParamSpec, TypeVar
@@ -54,6 +21,7 @@ from typing import TYPE_CHECKING, Concatenate, Final, Literal, ParamSpec, TypeVa
 from cloud_agent_host.session_lifecycle import StaleStartFence
 
 if TYPE_CHECKING:
+    import threading
     from collections.abc import Callable
 
     from cloud_agent_host.supervisor.shared_session_state import (
@@ -65,13 +33,13 @@ logger = logging.getLogger("cloud_agent_host.supervisor.group_lifecycle")
 
 
 class _Checks:
-    """Whether violations raise and every transition is checked (tests and debugging)."""
+    """Whether violations raise and every transition is checked, for tests."""
 
     strict = False
 
 
 class LifecycleInvariantError(AssertionError):
-    """A transition left a proven invariant broken (strict checks only)."""
+    """A transition left an invariant broken (strict checks only)."""
 
 
 _P = ParamSpec("_P")
@@ -148,10 +116,7 @@ class Hold:
 class FinalArchive:
     """The final archive a stop still owes.
 
-    ``members`` set is the wire's ``stop_archive_pending`` and the membership
-    the archive is for; ``blocked`` is ``stop_archive_blocked``. Without final
-    archives configured, a blocked stop owes no upload and ``members`` is
-    ``None``.
+    ``blocked`` without ``members`` is a blocked stop where no final archives are configured.
     """
 
     members: tuple[SharedMemberManifest, ...] | None
@@ -169,11 +134,9 @@ class OrphanFinalization:
 class RunLabel:
     """The control plane's start fences of the run the group is in.
 
-    ``start_seq`` is the highest fence of the requests this run admitted, and
-    ``unfenced`` says a request without a fence joined it, so the run's
-    checkpoint covers nothing. ``sealed_seq`` is the highest label of a run
-    that ended, or the checkpoint this host found the group with; no request
-    under a fence at or below it may start the group again.
+    ``start_seq`` is the highest fence of the requests this run admitted; ``unfenced`` says one
+    without a fence joined it, so its checkpoint covers nothing. No request under a fence at or
+    below ``sealed_seq``, the highest label of a run that ended, may start the group again.
     """
 
     start_seq: int | None = None
@@ -208,10 +171,8 @@ class GroupLifecycleState:
     stop: Hold | None = None
     exclusive: Hold | None = None
     check: _LifecycleCheck | None = field(default=None, repr=False)
-    #: A failed initial archive observed, or could not rule out, its durable
-    #: preparation marker, but the exact container could not yet be stopped.
-    #: Only a later accepted STOPPED inspection releases it, with the
-    #: exclusive workspace (:meth:`accepted_stopped_locked`).
+    #: A failed initial archive could not rule out its durable preparation marker, and the
+    #: container is not yet stopped. Only an accepted STOPPED inspection releases it.
     initial_preservation: bool = False
     last_start_failed: bool = False
     #: Set once and never cleared: a lost group never runs again.
@@ -221,11 +182,8 @@ class GroupLifecycleState:
     #: A proven start's marker completion failed and is retried before admission.
     start_completion_pending: bool = False
     run: RunLabel = field(default_factory=RunLabel)
-    #: The fence clock: advanced by every transition that supersedes an
-    #: observation made without the lock.
+    #: Advanced by every transition that supersedes an observation made without the lock.
     generation: int = 0
-
-    # Derived views -------------------------------------------------------
 
     @property
     def archive_request_id(self) -> str | None:
@@ -237,12 +195,12 @@ class GroupLifecycleState:
 
     @property
     def final_archive_pending(self) -> bool:
-        """Whether a final archive upload is owed (the wire's ``stop_archive_pending``)."""
+        """Whether a final archive upload is owed."""
         return self.final_archive is not None and self.final_archive.members is not None
 
     @property
     def final_archive_blocked(self) -> bool:
-        """Whether the owed final archive is blocked (``stop_archive_blocked``)."""
+        """Whether the owed final archive is blocked."""
         return self.final_archive is not None and self.final_archive.blocked
 
     @property
@@ -271,11 +229,7 @@ class GroupLifecycleState:
         }
 
     def combination(self) -> tuple[str, ...]:
-        """The operations in progress with their holders, then the records and barriers.
-
-        Each part is present only while it holds, in a fixed order, so equal
-        states give equal tuples.
-        """
+        """The operations in progress with their holders, then the records and barriers."""
         parts: list[str] = []
         if self.start is not None:
             parts.append("start")
@@ -299,17 +253,14 @@ class GroupLifecycleState:
                 parts.append(name)
         return tuple(parts)
 
-    # Invariants ------------------------------------------------------------
-
     def check_invariants(self) -> list[str]:
-        """The invariants the A2 spec proves that this state breaks, by name."""
+        """The invariants that this state breaks, by name."""
         broken: list[str] = []
         owed = self.final_archive
         if self.archives_finals and owed is not None and owed.blocked and owed.members is None:
             # I1: with final archives, a blocked final archive is still owed.
             broken.append("I1")
         if self.start is not None and self.stop is not None:
-            # U1: admission keeps a start and a stop apart (step 4 of the spec).
             broken.append("U1")
         exclusive = self.exclusive
         if self.initial_preservation and (
@@ -323,15 +274,6 @@ class GroupLifecycleState:
             # A stop or a reconciliation ends its stop before its check.
             broken.append("stop_under_check")
         return broken
-
-    def checked_combination(self) -> tuple[str, ...]:
-        """:meth:`combination`, followed by the invariants this state breaks."""
-        return (
-            *self.combination(),
-            *(f"violation:{name}" for name in self.check_invariants()),
-        )
-
-    # Preconditions ---------------------------------------------------------
 
     def _expect(self, holds: bool, violation: str) -> bool:
         """Whether a precondition holds; a violation is logged and the caller goes on."""
@@ -353,8 +295,6 @@ class GroupLifecycleState:
 
     def _holding_any(self) -> bool:
         return self.start is not None or self.stop is not None or self.check is not None
-
-    # The start -------------------------------------------------------------
 
     @_transition
     def begin_start_locked(self) -> Hold:
@@ -378,10 +318,9 @@ class GroupLifecycleState:
     def begin_run_locked(self, start_seq: int | None) -> None:
         """Label the run a stopped group is about to start with its request's fence.
 
-        The run that ended is sealed first: the checkpoint of its stop names
-        its label, and may be what the group moves with. A request under a
-        fence at or below it was counted in that label without its work being
-        in the checkpoint, so it is refused; the control plane fences again.
+        A request under a fence at or below the ended run's label was counted in that label
+        without its work being in the checkpoint, so it is refused; the control plane fences
+        again.
         """
         self._expect(self.start is not None, "a run began outside a start")
         run = self.run
@@ -397,11 +336,8 @@ class GroupLifecycleState:
     def join_run_locked(self, start_seq: int | None) -> None:
         """Count a request the caller admitted with ``JOIN_RUN`` in the run's label.
 
-        A fence at or below the sealed one is not counted (U3): the run may
-        be one found going after a restart, sealed at the checkpoint it was
-        found with, and a request fenced before that checkpoint was taken
-        must not label the run as if the checkpoint covered it. The request
-        itself is admitted as before; only the label ignores it.
+        A fence at or below the sealed one is not counted: a request fenced before the
+        checkpoint a run was found with must not label the run as if it were covered.
         """
         run = self.run
         if start_seq is None:
@@ -434,16 +370,9 @@ class GroupLifecycleState:
         """Record that the start's marker completion finished."""
         self.start_completion_pending = False
 
-    # The stop --------------------------------------------------------------
-
     @_transition
     def begin_stop_locked(self, kind: StopHolder, *, check: _LifecycleCheck | None = None) -> Hold:
-        """Mark the group stopping for ``kind``.
-
-        A stop or a reconciliation stops under ``check``, the lifecycle check
-        it holds. An archive request holds the stop with
-        :meth:`hold_archive_locked` instead.
-        """
+        """Mark the group stopping for ``kind``, under the caller's ``check`` if it holds one."""
         self._expect(self.stop is None, f"a {kind.value} stop began while the group was stopping")
         self._expect(self.start is None, f"a {kind.value} stop began while a start was in progress")
         if kind is StopHolder.SHUTDOWN_RETRY:
@@ -490,8 +419,6 @@ class GroupLifecycleState:
         self.generation += 1
         self.condition.notify_all()
 
-    # The exclusive workspace -----------------------------------------------
-
     @_transition
     def begin_exclusive_locked(self, kind: ExclusiveHolder) -> Hold:
         """Take the exclusive workspace; the caller admitted ``MUTATION``."""
@@ -517,11 +444,7 @@ class GroupLifecycleState:
 
     @_transition
     def expect_exclusive_locked(self, hold: Hold) -> None:
-        """Check that the caller still holds the exclusive workspace, as it expects to.
-
-        A caller that lost it keeps it again, as the barrier it rechecks
-        under was always put back.
-        """
+        """Check that the caller still holds the exclusive workspace; one that lost it regains it."""
         held = self._expect(
             self.exclusive is hold,
             "an exclusive workspace was rechecked by a caller not holding it",
@@ -531,11 +454,7 @@ class GroupLifecycleState:
 
     @_transition
     def preserve_initial_locked(self, hold: Hold) -> None:
-        """Keep the initial archive's frozen writers until an accepted STOPPED inspection.
-
-        Only the initial archive holding the exclusive workspace preserves it,
-        so the preservation always has that barrier behind it (I5).
-        """
+        """Keep the initial archive's frozen writers until an accepted STOPPED inspection."""
         self._expect(
             hold is not None
             and self.exclusive is hold
@@ -559,9 +478,7 @@ class GroupLifecycleState:
     def accepted_stopped_locked(self) -> None:
         """An accepted inspection says the container stopped: release a preserved initial archive.
 
-        The preservation and the initial archive's exclusive workspace go
-        together (A2 spec Q2): the stop has kept the frozen bytes. Another
-        holder's exclusive workspace is never released here.
+        Another holder's exclusive workspace is never released here.
         """
         if not self.initial_preservation:
             return
@@ -574,8 +491,6 @@ class GroupLifecycleState:
         if held:
             self.exclusive = None
         self.condition.notify_all()
-
-    # The lifecycle check ---------------------------------------------------
 
     @_transition
     def advance_generation_locked(self) -> int:
@@ -611,16 +526,13 @@ class GroupLifecycleState:
             self.generation += 1
         self.container_lost = True
 
-    # Barriers --------------------------------------------------------------
-
     @_transition
     def owe_final_locked(
         self, members: tuple[SharedMemberManifest, ...] | None, *, blocked: bool = False
     ) -> None:
         """Record the final archive a stop owes for ``members``, blocked or as it was.
 
-        ``members`` is ``None`` when no upload is owed (no final archive is
-        configured): only a block is then recorded.
+        ``members`` is ``None`` when no final archive is configured: only a block is recorded.
         """
         self._expect(self._holding_any(), "a final archive was owed outside a lifecycle operation")
         self._expect(
@@ -682,90 +594,6 @@ def _kind(hold: Hold) -> str:
     return hold.kind if isinstance(hold.kind, str) else hold.kind.value
 
 
-#: How often the per-process combination counts are logged.
-COMBINATION_COUNT_INTERVAL_S: Final = 3600.0
-
-
-class CombinationCounts:
-    """Which lifecycle combinations this process has seen, and how often.
-
-    The first time a combination appears it is logged as
-    ``group_lifecycle_combination``; the counts of every combination observed
-    since the last report are logged as ``group_lifecycle_combination_counts``
-    once :data:`COMBINATION_COUNT_INTERVAL_S` has passed. They corroborate the
-    reachable combinations in the A2 spec, and decide nothing.
-    """
-
-    def __init__(
-        self,
-        *,
-        clock: Callable[[], float] = time.monotonic,
-        interval_s: float = COMBINATION_COUNT_INTERVAL_S,
-    ) -> None:
-        self._clock = clock
-        self._interval_s = interval_s
-        self._lock = threading.Lock()
-        self._seen: set[tuple[str, ...]] = set()
-        self._counts: Counter[tuple[str, ...]] = Counter()
-        self._since = clock()
-
-    def observe(self, combination: tuple[str, ...], *, site: str) -> None:
-        """Count one observation of ``combination`` at ``site``, logging what is due."""
-        with self._lock:
-            first = combination not in self._seen
-            self._seen.add(combination)
-            self._counts[combination] += 1
-            now = self._clock()
-            due = now - self._since >= self._interval_s
-            if due:
-                counts = {render_combination(key): count for key, count in self._counts.items()}
-                self._counts.clear()
-                self._since = now
-        if first:
-            logger.info(
-                "group_lifecycle_combination %s at %s",
-                render_combination(combination),
-                site,
-                extra={
-                    "event": "group_lifecycle_combination",
-                    "combination": render_combination(combination),
-                    "site": site,
-                },
-            )
-        if due:
-            logger.info(
-                "group_lifecycle_combination_counts over %ss: %s",
-                self._interval_s,
-                ", ".join(f"{key}={count}" for key, count in sorted(counts.items())),
-                extra={
-                    "event": "group_lifecycle_combination_counts",
-                    "counts": counts,
-                    "interval_s": self._interval_s,
-                },
-            )
-
-
 def render_combination(combination: tuple[str, ...]) -> str:
     """A combination as one log value: its parts joined by ``+``, or ``idle``."""
     return "+".join(combination) or "idle"
-
-
-#: This process's combination counts.
-COMBINATIONS: Final = CombinationCounts()
-
-
-__all__ = [
-    "COMBINATIONS",
-    "FLAG_NAMES",
-    "START",
-    "CombinationCounts",
-    "ExclusiveHolder",
-    "FinalArchive",
-    "GroupLifecycleState",
-    "Hold",
-    "OrphanFinalization",
-    "RunLabel",
-    "StartOutcome",
-    "StopHolder",
-    "render_combination",
-]

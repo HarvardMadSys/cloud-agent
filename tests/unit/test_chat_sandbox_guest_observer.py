@@ -19,8 +19,6 @@ from cloud_agent_host.observe.guest_observer import (
     GUEST_OBSERVER_ROTATE_BYTES,
     GuestObservation,
     GuestObserverCursor,
-    GuestObserverSnapshot,
-    GuestObserverStatus,
 )
 
 
@@ -32,38 +30,24 @@ def test_retained_guest_journal_rotates_only_without_active_turns(monkeypatch):
             self.pid = 91
             self.size = 0
             self.starts = 0
-            self.restart_choices: list[bool] = []
-
-        def snapshot(self, **_kwargs):
-            return GuestObserverSnapshot(
-                status=GuestObserverStatus(self.pid, 1, 0, 0, 0, self.size),
-                journal_size=self.size,
-                guest_mono_ns=1,
-            )
+            self.idle_begins: list[bool] = []
 
         def start(self):
             self.starts += 1
             self.pid += 1
             self.size = 0
 
-        def rotate_if_needed(self, *, threshold):
-            if self.size < threshold:
-                return False
-            self.start()
-            return True
-
         def begin(
             self,
             *,
             user_uid,
-            restart_if_missing=True,
-            rotate_threshold=None,
+            idle=True,
             measurement_id=None,
         ):
-            self.restart_choices.append(restart_if_missing)
-            # The real controller decides rotation on its opening read.
-            if rotate_threshold is not None:
-                self.rotate_if_needed(threshold=rotate_threshold)
+            self.idle_begins.append(idle)
+            # As the real controller decides on its opening read.
+            if idle and self.size >= GUEST_OBSERVER_ROTATE_BYTES:
+                self.start()
             return GuestObserverCursor(
                 uid=user_uid,
                 observer_pid=self.pid,
@@ -81,7 +65,7 @@ def test_retained_guest_journal_rotates_only_without_active_turns(monkeypatch):
             )
 
     controller = Controller()
-    monkeypatch.setattr(manager, "_guest_observer_controller", lambda _spec, **_kwargs: controller)
+    monkeypatch.setattr(manager, "_guest_observer_controller", lambda _spec: controller)
 
     first = manager.begin_guest_observation(_spec(), user_uid=MEMBER_UID_BASE)
     controller.size = GUEST_OBSERVER_ROTATE_BYTES
@@ -93,7 +77,7 @@ def test_retained_guest_journal_rotates_only_without_active_turns(monkeypatch):
     third = manager.begin_guest_observation(_spec(), user_uid=MEMBER_UID_BASE)
 
     assert controller.starts == 1
-    assert controller.restart_choices == [True, False, True]
+    assert controller.idle_begins == [True, False, True]
     assert third.observer_pid == 92
 
 
@@ -118,8 +102,7 @@ def test_one_containers_observer_begin_never_waits_for_anothers(monkeypatch):
             self,
             *,
             user_uid,
-            restart_if_missing=True,
-            rotate_threshold=None,
+            idle=True,
             measurement_id=None,
         ):
             with guard:
@@ -142,9 +125,7 @@ def test_one_containers_observer_begin_never_waits_for_anothers(monkeypatch):
                 truncated=False,
             )
 
-    monkeypatch.setattr(
-        manager, "_guest_observer_controller", lambda spec, **_kwargs: Controller(spec)
-    )
+    monkeypatch.setattr(manager, "_guest_observer_controller", lambda spec: Controller(spec))
 
     def other_turn():
         cursor = manager.begin_guest_observation(other, user_uid=MEMBER_UID_BASE)
