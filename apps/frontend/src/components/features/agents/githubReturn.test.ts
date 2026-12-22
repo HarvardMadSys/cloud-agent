@@ -25,9 +25,8 @@ describe('the path a trip to GitHub comes back to', () => {
     },
   );
 
-  // The router resolves the path against the page's own address, where a
-  // backslash reads as a slash and a tab or newline is dropped: each of these
-  // names another host, so `router.replace` would leave the app for it.
+  // The router reads a backslash as a slash and drops a tab or newline, so each of these names
+  // another host.
   const elsewhere = ['/\\evil.example', '/\t/evil.example', '/\n/evil.example', '//evil.example'];
 
   it.each(elsewhere)('leaves the app for %j', (path) => {

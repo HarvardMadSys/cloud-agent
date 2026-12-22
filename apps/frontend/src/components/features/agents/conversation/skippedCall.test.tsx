@@ -7,14 +7,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
 import { RUNNING_JOB } from '@/test/agentJobs';
 import { displayEvents } from '../adapt/transcriptFold';
-import type { AgentEvent } from '../types';
 import { EventList, EventRow } from './ChatMessages';
 import type { TranscriptPresentation } from './transcriptPresentation';
 
-// Claude Code answers an edit that would change nothing with an error result,
-// though the file is already as the agent wanted it. The host records that
-// result as skipped (`native_tool_status: skipped`), and every view reads it
-// as Skipped in grey. A call that failed stays red.
+// Claude Code answers an edit that would change nothing with an error result, recorded as skipped.
 
 const jobId = 'ajob_1';
 const DONE_JOB: AgentJobApi = { ...RUNNING_JOB, state: 'succeeded' };
@@ -22,10 +18,6 @@ const DONE_JOB: AgentJobApi = { ...RUNNING_JOB, state: 'succeeded' };
 const NO_CHANGE =
   '<tool_use_error>No changes to make: old_string and new_string are exactly the same.' +
   '</tool_use_error>';
-
-const renderEvent = (event: AgentEvent, _index: number, blockKey: string) => (
-  <EventRow event={event} blockKey={blockKey} />
-);
 
 function stored(id: number, event_type: string, payload: Record<string, unknown>) {
   return { id, attempt_id: 1, seq: id, event_type, payload, created_at: null } as AgentJobEventApi;
@@ -50,7 +42,7 @@ const LOG = [
 
 function renderLog(presentation: TranscriptPresentation) {
   const events = displayEvents(LOG, DONE_JOB);
-  render(<EventList {...{ events, jobId, renderEvent, presentation }} />);
+  render(<EventList {...{ events, jobId, presentation }} />);
 }
 
 function chips(): HTMLElement[] {

@@ -1,10 +1,6 @@
-// Every field of every step `buildTrajectoryStepsWhole` makes of a Claude Code
-// turn, of answers streamed in pieces and of a job's own read. Between them
-// and `trajectorySteps.pinnedCodex.test.ts` they reach each kind of record the
-// build reads: prompts, answer pieces, native messages and their blocks, calls
-// with their results and output, delegated agents, usage, lifecycle and
-// protocol records. A change to how the steps are built must leave all of it
-// as it is, including the order in which each step's fields were set.
+// Every field of every step, the order they are set in included, for a Claude Code turn, answers
+// streamed in pieces and a job's own read; with `trajectorySteps.pinnedCodex.test.ts` this reaches
+// each kind of record the build reads.
 
 import { describe, expect, it } from 'vitest';
 
@@ -168,8 +164,6 @@ describe('buildTrajectoryStepsWhole, field by field', () => {
   });
 });
 
-// What each log reads as today.
-
 const CLAUDE_TURN = [
   {
     key: 'user:a',
@@ -233,11 +227,8 @@ const CLAUDE_TURN = [
     toolKeys: ['tool:a:1:t1'],
     usage: {
       outputTokens: 80,
-      inputTokens: 1200,
       reasoningTokens: null,
       contentTokens: null,
-      cacheReadTokens: 1000,
-      cacheWriteTokens: null,
     },
   },
   {
@@ -282,11 +273,8 @@ const CLAUDE_TURN = [
     toolKeys: ['tool:a:1:t2'],
     usage: {
       outputTokens: null,
-      inputTokens: null,
       reasoningTokens: null,
       contentTokens: null,
-      cacheReadTokens: null,
-      cacheWriteTokens: null,
     },
   },
   {
@@ -333,11 +321,8 @@ const CLAUDE_TURN = [
     delegationParentKey: 'tool:a:1:t2',
     usage: {
       outputTokens: null,
-      inputTokens: null,
       reasoningTokens: null,
       contentTokens: null,
-      cacheReadTokens: null,
-      cacheWriteTokens: null,
     },
   },
   {
@@ -432,11 +417,8 @@ const CLAUDE_TURN = [
     diagnostic: true,
     usage: {
       outputTokens: null,
-      inputTokens: null,
       reasoningTokens: null,
       contentTokens: null,
-      cacheReadTokens: null,
-      cacheWriteTokens: null,
     },
   },
   {
@@ -470,11 +452,8 @@ const CLAUDE_TURN = [
     toolKeys: [],
     usage: {
       outputTokens: null,
-      inputTokens: null,
       reasoningTokens: null,
       contentTokens: null,
-      cacheReadTokens: null,
-      cacheWriteTokens: null,
     },
   },
   {
@@ -570,11 +549,8 @@ const CLAUDE_TURN = [
     toolKeys: [],
     usage: {
       outputTokens: null,
-      inputTokens: null,
       reasoningTokens: null,
       contentTokens: null,
-      cacheReadTokens: null,
-      cacheWriteTokens: null,
     },
   },
   {
@@ -652,11 +628,8 @@ const ANSWER_TURNS = [
     toolKeys: [],
     usage: {
       outputTokens: null,
-      inputTokens: null,
       reasoningTokens: null,
       contentTokens: null,
-      cacheReadTokens: null,
-      cacheWriteTokens: null,
     },
   },
   {
@@ -680,11 +653,8 @@ const ANSWER_TURNS = [
     toolKeys: [],
     usage: {
       outputTokens: null,
-      inputTokens: null,
       reasoningTokens: null,
       contentTokens: null,
-      cacheReadTokens: null,
-      cacheWriteTokens: null,
     },
   },
   {
@@ -730,11 +700,8 @@ const ANSWER_TURNS = [
     toolKeys: [],
     usage: {
       outputTokens: null,
-      inputTokens: null,
       reasoningTokens: null,
       contentTokens: null,
-      cacheReadTokens: null,
-      cacheWriteTokens: null,
     },
   },
   {
@@ -757,11 +724,8 @@ const ANSWER_TURNS = [
     toolKeys: [],
     usage: {
       outputTokens: null,
-      inputTokens: null,
       reasoningTokens: null,
       contentTokens: null,
-      cacheReadTokens: null,
-      cacheWriteTokens: null,
     },
   },
   {
@@ -785,11 +749,8 @@ const ANSWER_TURNS = [
     toolKeys: [],
     usage: {
       outputTokens: null,
-      inputTokens: null,
       reasoningTokens: null,
       contentTokens: null,
-      cacheReadTokens: null,
-      cacheWriteTokens: null,
     },
   },
   {
@@ -832,11 +793,8 @@ const ANSWER_TURNS = [
     toolKeys: [],
     usage: {
       outputTokens: null,
-      inputTokens: null,
       reasoningTokens: null,
       contentTokens: null,
-      cacheReadTokens: null,
-      cacheWriteTokens: null,
     },
   },
 ];
@@ -881,11 +839,8 @@ const JOB_READ = [
     toolKeys: ['tool:j:1:x'],
     usage: {
       outputTokens: 7,
-      inputTokens: 12,
       reasoningTokens: 2,
       contentTokens: 5,
-      cacheReadTokens: null,
-      cacheWriteTokens: 4,
     },
   },
   {
@@ -944,11 +899,8 @@ const JOB_READ_ALONE = [
     toolKeys: ['tool::1:x'],
     usage: {
       outputTokens: 7,
-      inputTokens: 12,
       reasoningTokens: 2,
       contentTokens: 5,
-      cacheReadTokens: null,
-      cacheWriteTokens: 4,
     },
   },
   {

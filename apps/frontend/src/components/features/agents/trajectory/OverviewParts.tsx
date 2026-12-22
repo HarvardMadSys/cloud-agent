@@ -1,9 +1,5 @@
 'use client';
 
-// The pieces of the execution overview around its marks: the projection
-// controls above it, the axis under it with the grid behind the marks, and
-// the breaks a compressed time projection leaves where it took idle time out.
-
 import { Fragment } from 'react';
 
 import { useT } from '@/components/providers';
@@ -12,14 +8,12 @@ import type { Translator } from '@/lib/i18n/translate';
 import type { AxisTick } from './trajectoryAxis';
 import type { DomainRange, TimelineMode, TimelineModel } from './trajectoryTimeline';
 
-/** A control above the picture: quiet, small, and secondary to it. */
 const CONTROL =
   'ui-focus-ring flex h-5 min-w-[1.25rem] items-center justify-center rounded-md px-1.5 text-[12px] leading-none text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent aria-pressed:bg-surface-hover aria-pressed:font-medium aria-pressed:text-foreground';
 
 /** A tick label this close to an edge is aligned to that edge, so it is not cut off. */
 const EDGE_LABEL_FRACTION = 0.04;
 
-/** Steps or Time, and in Time whether idle gaps are compressed. */
 export function OverviewControls({
   mode,
   onModeChange,
@@ -76,7 +70,6 @@ function fractionIn(window: DomainRange, at: number): number {
   return (at - window.start) / Math.max(Number.EPSILON, window.end - window.start);
 }
 
-/** Faint lines behind the marks, one per tick. */
 export function OverviewGrid({ ticks, window }: { ticks: AxisTick[]; window: DomainRange }) {
   return (
     <>
@@ -123,17 +116,14 @@ export function OverviewAxis({ ticks, window }: { ticks: AxisTick[]; window: Dom
   );
 }
 
-/** What a break says when the pointer rests on it. */
-export function breakTitle(t: Translator, removedMs: number): string {
+function breakTitle(t: Translator, removedMs: number): string {
   return t('trajectory.gapRemoved', { duration: formatDuration(removedMs) ?? '' });
 }
 
 /**
- * A break across the lanes wherever a compressed projection took idle time
- * out. Each is two layers. The dashed line is drawn over the marks and lets
- * the pointer through, so a mark that meets the break keeps its hover and its
- * click. The tooltip sits under the marks, where the pointer reaches it
- * wherever no mark is drawn. Render before the marks.
+ * A break across the lanes wherever a compressed projection took idle time out: a line drawn over
+ * the marks that lets the pointer through, and a tooltip layer under them. Render before the
+ * marks.
  */
 export function BreakMarkers({ model }: { model: TimelineModel }) {
   const t = useT();

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AgentThreadEventApi } from '@/lib/api/agents';
+import { stored as storedEvent } from '@/test/storedEvents';
 import { preview } from './trajectory';
 import {
   assistantStep,
@@ -17,24 +18,8 @@ const AT = '2026-08-19T10:00:00.000Z';
 const LATER = '2026-08-19T10:00:03.000Z';
 const NO_TIMING = { source: null, startedAt: null, finishedAt: null, durationMs: null };
 
-function stored(
-  id: number,
-  event_type: string,
-  payload: Record<string, unknown>,
-  over: Partial<AgentThreadEventApi> = {},
-): AgentThreadEventApi {
-  return {
-    id,
-    job_id: 'job-1',
-    turn_no: 2,
-    attempt_id: 1,
-    seq: id,
-    event_type,
-    payload,
-    created_at: AT,
-    ...over,
-  };
-}
+const stored = (...[id, type, payload, over]: Parameters<typeof storedEvent>) =>
+  storedEvent(id, type, payload, { turn_no: 2, created_at: AT, ...over });
 
 function codex(id: number, method: string, params: Record<string, unknown>) {
   return stored(id, 'raw', { protocol: 'codex-app-server', notification: { method, params } });

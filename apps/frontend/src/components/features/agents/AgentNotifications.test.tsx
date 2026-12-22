@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { deferred } from '@/test/deferred';
+import { notificationPage as page, watchedJob as job } from '@/test/notificationState';
 import { act, cleanup, render, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -54,66 +56,12 @@ const list = vi.mocked(getAgentNotificationState);
 const get = vi.mocked(getAgentJob);
 const questions = vi.mocked(listThreadQuestions);
 const notify = vi.fn<(notice: AgentNotice) => boolean>(() => true);
-function job(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
-  return {
-    id: 'job-1',
-    thread_id: 'thread-1',
-    title: 'Fix login',
-    repo: 'owner/repo',
-    state: 'running',
-    current_attempt_id: 10,
-    turn_no: 1,
-    revision: 1,
-    cancel_requested: false,
-    finished_at: null,
-    ...overrides,
-  } as AgentJobApi;
-}
-function page(
-  jobs: AgentJobApi[],
-  next_cursor: string | null = null,
-  overrides: Partial<AgentNotificationStateApi> = {},
-): AgentNotificationStateApi {
-  return {
-    jobs: jobs.map((job) => ({
-      id: job.id,
-      thread_id: job.thread_id!,
-      title: job.title || job.repo || 'Agent task',
-      thread_revision: job.thread_revision ?? 0,
-      repo: job.repo ?? null,
-      state: job.state as AgentNotificationStateApi['jobs'][number]['state'],
-      current_attempt_id: job.current_attempt_id,
-      turn_no: job.turn_no ?? 1,
-      revision: job.revision ?? 0,
-      cancel_requested: job.cancel_requested,
-      finished_at: job.finished_at ?? null,
-      updated_at: job.updated_at ?? null,
-    })),
-    threads: [],
-    deleted_job_ids: [],
-    deleted_thread_ids: [],
-    observed_at: new Date().toISOString(),
-    next_cursor,
-    change_cursor: next_cursor ? null : 'changes',
-    reset_required: false,
-    ...overrides,
-  };
-}
 function snapshot(jobId = 'job-1', attemptId = 10, requestId = 'request-1'): AgentQuestionsApi {
   return {
     job_id: jobId,
     attempt_id: attemptId,
     questions: [{ request_id: requestId, questions: [] }],
   };
-}
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (cause: Error) => void;
-  const promise = new Promise<T>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
 }
 async function mount(options = preferences) {
   let result!: ReturnType<typeof renderHook>;
@@ -182,7 +130,6 @@ describe('owner-wide agent notifications', () => {
     const older = job({
       id: 'older',
       state: 'succeeded',
-      // This predates enablement but falls inside the delayed response window.
       finished_at: '2026-10-11T12:59:58Z',
     });
     await act(async () => vi.advanceTimersByTimeAsync(5_000));
@@ -472,7 +419,6 @@ describe('owner-wide agent notifications', () => {
     list.mockResolvedValueOnce(page([], null, {}));
     await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_STATE_POLL_MS));
     expect(get).toHaveBeenCalledTimes(2);
-    // Already watched, the conversation is read again on its clock's next tick.
     await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_QUESTION_POLL_MS));
     expect(notify).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ kind: 'question', jobId: 'job-1' }),
@@ -1074,7 +1020,6 @@ it('opens the notified job on click without requesting permission automatically'
   expect(requestPermission).not.toHaveBeenCalled();
   userId = undefined;
   await act(async () => cleanup());
-  // An already displayed desktop alert cannot navigate into the previous account.
   expect(close).toHaveBeenCalledTimes(2);
   constructed[0].onclick?.();
   expect(push).toHaveBeenCalledTimes(1);
@@ -1089,7 +1034,6 @@ it('names a chat with no title or repository in the reader’s language', async 
   );
   Object.assign(notification, { permission: 'granted' });
   vi.stubGlobal('Notification', notification);
-  // A temporary workspace has no repository; this one has no title yet either.
   const untitled = page([job({ repo: null })]);
   untitled.jobs[0].title = '';
   list.mockResolvedValue(untitled);
@@ -1105,18 +1049,11 @@ it('names a chat with no title or repository in the reader’s language', async 
 
 describe('a hinted refresh racing an in-flight question read', () => {
   it('re-reads promptly after the aborted read settles instead of waiting for the next poll', async () => {
-    // AgentNotifications.readQuestions holds readingQuestions for the whole
-    // await. invalidate(threadId, true) aborts the read and then calls
-    // clocks.refresh, whose tick calls readQuestions synchronously: that call
-    // used to return early (the flag is still set) and the aborted read only
-    // settled later, so the hint's notification waited for the next 12 s poll.
-    // Intentionally never settled: holding the first read open is what forces
-    // the hint to race it. The abort from invalidate settles it inside act.
+    // The first read stays open, so the hint races it; `invalidate` aborts it inside act.
     const pending = deferred<AgentQuestionsApi>();
     questions.mockReturnValueOnce(pending.promise).mockResolvedValue(snapshot());
 
-    // The hook mounts inside the real provider, so the hint's invalidate has
-    // its listener and the hook's watch is the reader the race runs on.
+    // The real provider, so the hint's invalidation has its listener.
     await act(async () => {
       renderHook(() => useAgentNotifications(userId, preferences, notify), {
         wrapper: ({ children }: { children: ReactNode }) => (
@@ -1127,10 +1064,7 @@ describe('a hinted refresh racing an in-flight question read', () => {
     await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_STATE_POLL_MS));
     expect(questions).toHaveBeenCalledTimes(1);
 
-    // The hint fires while the first read is still in flight: it aborts that
-    // read and asks the clock for a refresh in the same synchronous turn.
-    // The aborted read's finally block runs the retained re-read immediately,
-    // so the notification does not wait for the next 12 s poll.
+    // The aborted read runs the held one at once, not at the next 12 s poll.
     await act(async () => {
       receiveHint('question', 'thread-1');
       await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);

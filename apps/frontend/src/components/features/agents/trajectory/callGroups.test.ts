@@ -48,15 +48,12 @@ describe('groups of repeated calls', () => {
   it('ends a group at another tool, another message, another turn and another to-do', () => {
     const three = (prefix: string, more: Partial<TrajectoryStep> = {}) =>
       ['1', '2', '3'].map((n) => call(`${prefix}${n}`, 'Read', more));
-    // Two messages' calls are two groups, not one of six.
     expect(
       grouped([...three('a'), ...three('b', { parentKey: 'message-2' })]).filter(Boolean),
     ).toEqual(['calls:a1', 'calls:a1', 'calls:a1', 'calls:b1', 'calls:b1', 'calls:b1']);
-    // A turn's first row starts its own.
     expect(
       grouped([call('a', 'Read'), call('b', 'Read'), call('c', 'Read', { turnNo: 2 })]),
     ).toEqual([null, null, null]);
-    // Calls of two to-dos stay under their own headers.
     const steps = [...three('a'), ...three('b')];
     const first = { key: 'section:a1', jobId: 'job', steps: steps.slice(0, 2) } as TodoSection;
     const sectionOf = new Map(first.steps.map((step) => [step.key, first]));

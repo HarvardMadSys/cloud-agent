@@ -8,9 +8,8 @@ import { ForkActionButton } from '../fork/ForkActionButton';
 import type { RecoveryAction, RunRecovery } from './runRecovery';
 
 /**
- * Resume or Retry. One that cannot send now stays on screen marked
- * unavailable, and its tooltip says why. Unavailable is `aria-disabled`, not
- * `disabled`, so the tooltip still shows on hover and focus.
+ * Unavailable is `aria-disabled`, not `disabled`, so the tooltip that says why still shows on
+ * hover and focus.
  */
 function RecoveryButton({
   action,
@@ -42,11 +41,6 @@ function RecoveryButton({
   );
 }
 
-/**
- * The ways on from a run that stopped or failed, on its card: Resume asks the
- * agent to continue, Retry sends the run's message again, and the fork starts
- * a new task from an earlier run, through the page's Fork confirmation.
- */
 export function RunRecoveryActions({ recovery }: { recovery: RunRecovery }) {
   const t = useT();
   const { resume, retry, fork } = recovery;

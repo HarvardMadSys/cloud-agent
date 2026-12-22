@@ -45,17 +45,15 @@ export type ToolActivity =
 
 /** What a delegating call returned, for calls whose result is the delegated agent's answer. */
 export interface DelegationReply {
-  /** The call's recorded result; a background launch returns only a notice. */
+  /** A background launch returns only a notice. */
   state: 'received' | 'background' | 'failed' | 'cancelled' | 'waiting' | 'not_recorded';
   /** The agent status the runtime recorded with the result, verbatim. */
   status?: string;
-  /** The returned text, unwrapped from the runtime's content blocks or task envelope. */
   text?: string;
   /** The stored result is incomplete, so the text is not the whole answer. */
   truncated?: boolean;
 }
 
-/** One delegating call as recorded, whatever the view that holds it. */
 interface DelegationCall {
   tool: string;
   input: unknown;
@@ -72,7 +70,6 @@ interface DelegationCall {
   output?: string;
   isError?: boolean;
   structuredOutput?: unknown;
-  /** The platform marked the stored result as shortened. */
   outputTruncated?: boolean;
 }
 
@@ -94,7 +91,6 @@ export function recordedAgentTargets(value: unknown): string[] {
   );
 }
 
-/** Task lists are accepted only as recorded structured data. */
 export function recordedTasks(value: unknown): ActivityTask[] {
   const parsed = valueOf(value);
   const input = record(parsed);
@@ -119,7 +115,6 @@ export function recordedTasks(value: unknown): ActivityTask[] {
   });
 }
 
-/** A status is shown only when the runtime explicitly recorded an agent state. */
 export function recordedAgentStates(value: unknown): ActivityAgentState[] {
   const input = record(value);
   const states = input.agents_states ?? input.agentsStates ?? input.status;
@@ -149,7 +144,8 @@ export function recordedAgentStates(value: unknown): ActivityAgentState[] {
   });
 }
 
-function toolKey(name: string): string {
+/** A tool's own name in lower case, without an MCP server's prefix. */
+export function toolKey(name: string): string {
   return name.split(/\.|__/).at(-1)?.toLowerCase() ?? '';
 }
 
@@ -167,7 +163,6 @@ const DELEGATION_TITLES = {
   list_agents: 'List subagents',
 } as const;
 
-/** Claude Code's task-list tools, one call each. */
 const TASK_TITLES = {
   taskcreate: 'Create task',
   taskupdate: 'Update task',
@@ -175,10 +170,7 @@ const TASK_TITLES = {
   taskget: 'Task details',
 } as const;
 
-/**
- * Every name `parseToolActivity` gives a call. `ToolActivityDetails` says each
- * in the reader's language.
- */
+/** `ToolActivityDetails` says each in the reader's language. */
 export type ToolActivityTitle =
   | 'Plan'
   | 'Tasks'
@@ -186,11 +178,9 @@ export type ToolActivityTitle =
   | (typeof DELEGATION_TITLES)[keyof typeof DELEGATION_TITLES];
 
 /**
- * Whether a call went to an MCP server rather than to the runtime itself.
- * Claude Code names such a call `mcp__<server>__<tool>`. Codex keeps the
- * tool's own name and records the server beside it, so its server's `task`
- * reads like Codex's own by name alone. A server may name a tool anything, and
- * none of its tools is the runtime's task list or delegation.
+ * Claude Code names an MCP call `mcp__<server>__<tool>`; Codex keeps the tool's own name and
+ * records the server beside it. No MCP tool is the runtime's task list or delegation, whatever its
+ * name.
  */
 function isMcpCall(toolName: string, mcpServer?: string): boolean {
   return toolName.startsWith('mcp__') || Boolean(mcpServer);
@@ -267,8 +257,8 @@ export function parseToolActivity(
   };
 }
 
-// The pinned OpenCode (1.18.9) and Kilo (7.4.17) wrap a task's answer in this
-// envelope; the closing tags are missing when the stored result was cut short.
+// OpenCode and Kilo wrap a task's answer in this envelope; the closing tags are missing when the
+// stored result was cut short.
 const TASK_ENVELOPE =
   /^<task id="[^"]*" state="(running|completed|error)">\n(?:<summary>[^\n]*<\/summary>\n)?<(task_result|task_error)>\n([\s\S]*?)(\n<\/\2>\n<\/task>)?$/;
 const PLATFORM_TRUNCATION = /\n\n\[Content truncated: [^\]\n]*\]$/;
@@ -278,8 +268,7 @@ function returnedText(
   marked: boolean,
 ): { text: string; complete: boolean; envelope?: string } {
   const body = marked ? output.replace(PLATFORM_TRUNCATION, '') : output;
-  // Claude records the answer as content blocks; a block array that still
-  // parses was not cut, even when another field of its event was.
+  // A block array that still parses was not cut, even when another field of its event was.
   const blocks = valueOf(body);
   if (Array.isArray(blocks) && blocks.every((block) => typeof record(block).type === 'string')) {
     const parts = blocks.flatMap((block) => {
@@ -296,10 +285,8 @@ function returnedText(
 }
 
 /**
- * Read what a delegating call returned to the main agent.
- *
- * Only Claude Code's Agent/Task and OpenCode's or Kilo's task return the
- * agent's answer as their own result; other delegation tools return none.
+ * Only Claude Code's Agent/Task and OpenCode's or Kilo's task return the agent's answer as their
+ * own result.
  */
 export function recordedDelegationReply(call: DelegationCall): DelegationReply | undefined {
   if (

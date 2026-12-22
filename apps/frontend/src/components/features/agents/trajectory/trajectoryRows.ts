@@ -1,6 +1,3 @@
-// How the trajectory list draws each step it shows: where a turn starts, and
-// in a fork, which steps it inherited and where its divider goes.
-
 import type { TodoSection } from './planSections';
 import type { TrajectoryStep } from './trajectorySteps';
 
@@ -19,15 +16,12 @@ export interface TrajectoryRow {
   dividerBefore: boolean;
 }
 
-/** Faded, as a step another task ran or no filter keeps, but still read in full on hover. */
 const FADED_TONE = 'opacity-60 hover:opacity-100 focus-within:opacity-100';
 
 /**
- * The rows for the steps on screen. `inherited` holds a fork's inherited
- * steps, which come first in `visible`; the divider goes above the first of
- * the fork's own steps, or after the list when none is on screen
- * (`dividerAfter`). A task that is not a fork passes none. `context` holds the
- * keys of the steps shown only for a match beside them (`withContext`).
+ * The rows for the steps on screen. `inherited` holds a fork's inherited steps, which come first
+ * in `visible`; the divider goes above the first of the fork's own steps, or after the list when
+ * none is on screen. `context` holds the keys of the steps shown only for a match beside them.
  */
 export function trajectoryRows(
   visible: readonly TrajectoryStep[],

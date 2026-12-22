@@ -1,7 +1,3 @@
-// Every field of every step `buildTrajectoryStepsWhole` makes of a Codex turn
-// read from its app-server notifications; `trajectorySteps.pinned.test.ts`
-// pins the other runtimes' records the same way.
-
 import { describe, expect, it } from 'vitest';
 
 import type { AgentThreadEventApi } from '@/lib/api/agents';
@@ -107,8 +103,6 @@ describe('buildTrajectoryStepsWhole, field by field', () => {
   });
 });
 
-// What the log reads as today.
-
 const CODEX_TURN = [
   {
     key: 'runtime:b:1',
@@ -171,11 +165,8 @@ const CODEX_TURN = [
     toolKeys: [],
     usage: {
       outputTokens: null,
-      inputTokens: null,
       reasoningTokens: null,
       contentTokens: null,
-      cacheReadTokens: null,
-      cacheWriteTokens: null,
     },
   },
   {
@@ -365,11 +356,8 @@ const CODEX_TURN = [
     toolKeys: [],
     usage: {
       outputTokens: null,
-      inputTokens: null,
       reasoningTokens: null,
       contentTokens: null,
-      cacheReadTokens: null,
-      cacheWriteTokens: null,
     },
   },
   {
@@ -497,11 +485,8 @@ const CODEX_TURN = [
     toolKeys: [],
     usage: {
       outputTokens: null,
-      inputTokens: null,
       reasoningTokens: null,
       contentTokens: null,
-      cacheReadTokens: null,
-      cacheWriteTokens: null,
     },
   },
   {
@@ -533,11 +518,8 @@ const CODEX_TURN = [
     streaming: false,
     usage: {
       outputTokens: null,
-      inputTokens: null,
       reasoningTokens: null,
       contentTokens: null,
-      cacheReadTokens: null,
-      cacheWriteTokens: null,
     },
   },
   {
@@ -656,11 +638,8 @@ const CODEX_TURN = [
     toolKeys: [],
     usage: {
       outputTokens: null,
-      inputTokens: null,
       reasoningTokens: null,
       contentTokens: null,
-      cacheReadTokens: null,
-      cacheWriteTokens: null,
     },
   },
   {

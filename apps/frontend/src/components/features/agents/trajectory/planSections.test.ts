@@ -1,33 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AgentThreadEventApi } from '@/lib/api/agents';
+import { storedOnClock } from '@/test/storedEvents';
 import { failedCount, lastMessage, planOf, sectionDuration } from './planSections';
 import { buildTrajectorySteps, type TrajectoryStep } from './trajectorySteps';
 import { executionSteps } from './trajectoryStepText';
 
-// Which to-do a step ran for, read from the recorded task calls alone.
-
 let id = 0;
-const second = (n: number) => new Date(Date.UTC(2026, 7, 19, 10, 0, n)).toISOString();
 
-function event(
-  event_type: string,
+const event = (
+  type: string,
   payload: Record<string, unknown>,
   over: Partial<AgentThreadEventApi> = {},
-): AgentThreadEventApi {
-  id += 1;
-  return {
-    id,
-    seq: id,
-    attempt_id: 1,
-    job_id: 'job-1',
-    turn_no: 1,
-    event_type,
-    payload,
-    created_at: second(id),
-    ...over,
-  } as AgentThreadEventApi;
-}
+) => storedOnClock((id += 1), type, payload, over);
 
 interface Options {
   over?: Partial<AgentThreadEventApi>;
@@ -82,7 +67,6 @@ describe('planOf', () => {
       ['1', 'Generate logs'],
       ['2', 'Write analyze.py'],
     ]);
-    // The call that starts a to-do and the one that ends it are its steps.
     expect(sections.map((section) => section.steps.length)).toEqual([3, 4]);
     expect(sections.map(failedCount)).toEqual([0, 1]);
     for (const loose of ['before', 'between', 'after'])
@@ -220,7 +204,6 @@ describe('a run’s to-do list', () => {
     );
     expect(listOf(steps, 'job-1')).toEqual(['#1 A: pending', '#2 B: in_progress', true]);
     expect(listOf(steps, 'job-2')).toEqual(['#1 A: completed', '#2 B: in_progress', true]);
-    // Run 2 recorded no to-do in progress, so its steps belong to none.
     expect(planOf(steps).sections.map(({ jobId }) => jobId)).toEqual(['job-1']);
   });
 
@@ -234,7 +217,6 @@ describe('a run’s to-do list', () => {
     // Run 2 is not loaded: it may have created some.
     const gap = stepsOf(create(1, 'A'), move(1, 'completed', run(3)));
     expect(listOf(gap, 'job-3')).toEqual(['#1 A: completed', false]);
-    // A removed one that no loaded call created.
     const removed = stepsOf(create(1, 'A'), move(2, 'deleted'));
     expect(listOf(removed, 'job-1')?.at(-1)).toBe(false);
   });

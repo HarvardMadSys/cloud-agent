@@ -2,71 +2,13 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { useMemo, useState } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
-import type { AgentThreadEventApi } from '@/lib/api/agents';
-import { TrajectoryView } from './TrajectoryView';
-import type { StepFilter } from './trajectoryNavigation';
-import { buildTrajectorySteps, type StoredEvent } from './trajectorySteps';
-
-// A row reads a common call as what it asked for: a command's description and
-// `$ command`, a read's file and lines, a change's file and the lines it adds
-// and removes. It stays one line; the inspector has the rest.
+import { call } from '@/test/storedEvents';
+import { Harness } from '@/test/trajectoryHarness';
 
 afterEach(cleanup);
 
-function event(over: Partial<AgentThreadEventApi> & { id: number }): AgentThreadEventApi {
-  return {
-    attempt_id: 1,
-    seq: over.id,
-    event_type: 'message',
-    payload: {},
-    created_at: '2026-08-19T10:00:00.000Z',
-    job_id: 'ajob_1',
-    turn_no: 1,
-    ...over,
-  } as AgentThreadEventApi;
-}
-
-/** A call and, when given, the result that answered it. */
-function call(
-  id: number,
-  name: string,
-  input: unknown,
-  result?: { content: string; is_error?: boolean },
-  extra: Record<string, unknown> = {},
-): AgentThreadEventApi[] {
-  const events = [
-    event({ id: id * 2, event_type: 'tool_use', payload: { id: `t${id}`, name, input, ...extra } }),
-  ];
-  if (result) {
-    const payload = { tool_use_id: `t${id}`, ...result };
-    events.push(event({ id: id * 2 + 1, event_type: 'tool_result', payload }));
-  }
-  return events;
-}
-
-function Harness({ events }: { events: StoredEvent[] }) {
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<StepFilter | null>(null);
-  const steps = useMemo(() => buildTrajectorySteps(events), [events]);
-  return (
-    <TrajectoryView
-      events={events}
-      steps={steps}
-      query={query}
-      onQueryChange={setQuery}
-      filter={filter}
-      onFilterChange={setFilter}
-      selectedKey={null}
-      onSelectStep={vi.fn()}
-      onOpenRun={vi.fn()}
-    />
-  );
-}
-
-/** The row of the step whose label reads `label`, the nth such. */
 function row(label: string, nth = 0): HTMLElement {
   return screen.getAllByText(label, { selector: 'span' })[nth].closest('button')!;
 }
@@ -110,7 +52,6 @@ describe('a trajectory row of a common call', () => {
     render(<Harness events={EVENTS} />);
     const bash = row('Bash');
     expect(bash).toHaveTextContent('Run the unit tests$ npm test -- --run→12 passed');
-    // The prompt is drawn, not part of the command's text.
     expect(within(bash).getByText('npm test -- --run')).toBeInTheDocument();
     expect(bash).not.toHaveTextContent('"command"');
     // An ACP agent's call is read by the kind it recorded, under its own title.
@@ -142,7 +83,6 @@ describe('a trajectory row of a common call', () => {
 
   it('reads a change as its file and counts, and a read as its file and lines', () => {
     render(<Harness events={EVENTS} />);
-    // The role, the tool, what it asked for, and its duration: nothing it returned.
     expect(row('Edit')).toHaveTextContent(/^tool\s*Editsrc\/app\.ts\+2 −10ms$/);
     expect(row('Read')).toHaveTextContent(/^tool\s*Readsrc\/router\.tslines 20–590ms$/);
     expect(row('Write')).toHaveTextContent(/^tool\s*Writenotes\.md\+30ms$/);

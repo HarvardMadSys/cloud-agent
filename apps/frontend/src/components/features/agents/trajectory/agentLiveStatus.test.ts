@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentJobEventApi } from '@/lib/api/agents';
 import { toDisplayJob } from '../adapt/jobAdapter';
-import { agentLiveStatus, liveStatusReader } from './agentLiveStatus';
+import { createTurnLogProjector } from '../adapt/turnLog';
+import { liveStatusReader } from './agentLiveStatus';
 import { jobRow } from '@/test/agentJobs';
 
 const job = jobRow({ id: 'job', state: 'running', current_attempt_id: 2 });
+const agentLiveStatus = (...args: Parameters<ReturnType<typeof createTurnLogProjector>>) =>
+  createTurnLogProjector()(...args).liveStatus;
 const liveNote = (...args: Parameters<typeof agentLiveStatus>) => agentLiveStatus(...args)?.note;
 function event(
   id: number,
@@ -272,7 +275,6 @@ describe('live agent status', () => {
     ).toBe('Waiting for first response');
   });
 
-  // Every state but running clears it; succeeded is checked with settled timing below.
   it.each(['queued', 'cancelled'] as const)('clears status for a %s job', (state) => {
     expect(liveNote({ ...job, state }, [event(1, 'tool_use', { id: 'a' })])).toBeUndefined();
   });
@@ -283,7 +285,6 @@ describe('live agent status', () => {
     ).toBeUndefined();
   });
 
-  // cancelled_by_owner is checked with settled timing below.
   it.each(['result', 'workspace_finalizing', 'shared_workspace_settled'])(
     'clears pending activity at %s before the job row catches up',
     (phase) => {
@@ -324,7 +325,6 @@ describe('live agent status', () => {
         event(7, 'lifecycle', { phase: 'turn_started' }),
       ]),
     ).toEqual(['setup', 'setup', 'agent', 'agent', 'settled', 'settled', 'settled']);
-    // The agent's own records end setup, as Codex's turn notification does.
     expect(stages([event(1, 'message', { text: 'Looking.' })])).toEqual(['agent']);
     expect(
       stages([
@@ -395,7 +395,6 @@ describe('live agent status', () => {
     expect(agentLiveStatus(job, events)).toEqual({
       note: 'Running tool call',
       startedAt: later,
-      // The call still running, named and timed by its own start.
       tool: { call: expect.objectContaining({ id: 'b', at: end }) },
     });
 
@@ -533,7 +532,6 @@ describe('live agent status', () => {
       startedAt: start,
       tool: { call: { id: 'cmd', at: start }, output: 'step 1\nstep 2\n' },
     });
-    // Only the end of a long output is kept.
     events.push(delta(5, 'cmd', 'x'.repeat(5000)));
     const output = agentLiveStatus(job, events)?.tool?.output ?? '';
     expect(output).toHaveLength(2000);

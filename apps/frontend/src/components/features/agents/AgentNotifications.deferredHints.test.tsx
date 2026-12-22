@@ -1,13 +1,10 @@
 // @vitest-environment jsdom
+import { deferred } from '@/test/deferred';
+import { notificationPage, watchedJob as job } from '@/test/notificationState';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  getAgentJob,
-  getAgentNotificationState,
-  type AgentJobApi,
-  type AgentNotificationStateApi,
-} from '@/lib/api/agents';
+import { getAgentJob, getAgentNotificationState, type AgentJobApi } from '@/lib/api/agents';
 import { listThreadQuestions, type AgentQuestionsApi } from '@/lib/api/questions';
 import {
   receiveHint,
@@ -40,61 +37,7 @@ const get = vi.mocked(getAgentJob);
 const questions = vi.mocked(listThreadQuestions);
 const notify = vi.fn<(notice: AgentNotice) => boolean>(() => true);
 
-function job(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
-  return {
-    id: 'job-1',
-    thread_id: 'thread-1',
-    title: 'Fix login',
-    repo: 'owner/repo',
-    state: 'running',
-    current_attempt_id: 10,
-    turn_no: 1,
-    revision: 1,
-    cancel_requested: false,
-    finished_at: null,
-    ...overrides,
-  } as AgentJobApi;
-}
-
-function page(
-  jobs: AgentJobApi[],
-  overrides: Partial<AgentNotificationStateApi> = {},
-): AgentNotificationStateApi {
-  return {
-    jobs: jobs.map((item) => ({
-      id: item.id,
-      thread_id: item.thread_id!,
-      title: item.title || item.repo || 'Agent task',
-      thread_revision: item.thread_revision ?? 0,
-      repo: item.repo ?? null,
-      state: item.state as AgentNotificationStateApi['jobs'][number]['state'],
-      current_attempt_id: item.current_attempt_id,
-      turn_no: item.turn_no ?? 1,
-      revision: item.revision ?? 0,
-      cancel_requested: item.cancel_requested,
-      finished_at: item.finished_at ?? null,
-      updated_at: item.updated_at ?? null,
-    })),
-    threads: [],
-    deleted_job_ids: [],
-    deleted_thread_ids: [],
-    observed_at: new Date().toISOString(),
-    next_cursor: null,
-    change_cursor: 'changes',
-    reset_required: false,
-    ...overrides,
-  };
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (cause: Error) => void;
-  const promise = new Promise<T>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
-}
+const page = (jobs: AgentJobApi[]) => notificationPage(jobs);
 
 async function mount() {
   let result!: ReturnType<typeof renderHook>;

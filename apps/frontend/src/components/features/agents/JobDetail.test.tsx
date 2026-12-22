@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { navigation, pageConfig, threadQueue } from '@/test/jobDetailPage';
+import { displayJob } from '@/test/displayJob';
+import { storedOnClock } from '@/test/storedEvents';
+import { offering, TEST_CONNECTION } from '@/test/connectionConfig';
 import { soleTurnConversationState } from '@/test/conversationState';
 import { invocationPage, mcpInvocation } from '@/test/mcp';
-import { terminalListing } from '@/test/terminals';
 import '@testing-library/jest-dom/vitest';
 
 import {
@@ -20,8 +22,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   cancelAgentJob,
-  openAgentTerminal,
-  deleteAgentTerminal,
   getAgentAttemptTelemetry,
   getAgentTrajectoryTimings,
   forkAgentJob,
@@ -33,21 +33,15 @@ import {
   getAgentConfig,
   getAgentJobFiles,
   getAgentJobGit,
-  getAgentJobGitMetadata,
   getAgentJobUsage,
-  getAgentThreadStats,
   listAgentConversations,
   listAgentTerminals,
   pauseAgentGoal,
   setAgentGoal,
-  resumeAgentGoal,
-  resizeAgentTerminal,
   restoreAgentJob,
   renameAgentJob,
   pinAgentJob,
   unpinAgentJob,
-  streamAgentTerminal,
-  writeAgentTerminalInput,
   type AgentJobApi,
   type AgentJobFilesApi,
   type AgentJobUsageApi,
@@ -77,143 +71,42 @@ import { onPlatform } from '@/lib/platformTestSupport';
 import { listThreadQuestions } from '@/lib/api/questions';
 import { jobRow, RUNNING_JOB } from '@/test/agentJobs';
 
-vi.mock('@/lib/api/questions', () => ({
-  listThreadQuestions: vi
-    .fn()
-    .mockResolvedValue({ questions: [], job_id: 'ajob_1', attempt_id: 1 }),
-  answerThreadQuestion: vi.fn(),
-}));
-
 import { installSideChatLocks } from './conversation/sideChatTestSupport';
 import { FirstRunProvider } from './firstRun';
 import { receiveHint } from './agentPush';
 import { transcriptPresentationDefaultKey } from './conversation/transcriptPresentation';
 import { JobDetail } from './JobDetail';
-
-/**
- * The account keeps Standard as its activity level, which draws each step of a
- * finished run as its own row. An account with no choice gets Compact, which
- * folds them behind "Show process". Render the page with `userId={READER}`.
- */
-const READER = 'reader';
-const showStandardActivity = () =>
-  localStorage.setItem(transcriptPresentationDefaultKey(READER), 'standard');
 import { WORKSPACE_WIDTH_STORAGE_KEY } from './job-detail/useJobDetailPanels';
 import { IDLE_QUEUE_POLL_MS } from './composer/usePendingMessages';
 import { watchPullRequestPrompt } from './conversation/watchPullRequest';
 import type { AgentJob } from './types';
+import { listSkills } from '@/lib/api/skills';
+import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+import { deferred } from '@/test/deferred';
 
-const navigation = vi.hoisted(() => ({ push: vi.fn() }));
+/** Keeps Standard, which draws each step of a finished run; Compact, the default, folds them. */
+const READER = 'reader';
+const showStandardActivity = () =>
+  localStorage.setItem(transcriptPresentationDefaultKey(READER), 'standard');
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => navigation,
-  usePathname: () => '/ajob_1',
-}));
-
-vi.mock('@/lib/api/mcp', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/mcp')>()),
-  listMcpInvocations: vi.fn().mockResolvedValue(invocationPage()),
-  decideMcpInvocation: vi.fn(),
-  getMcpThreadBindings: vi.fn().mockResolvedValue({ bindings: [] }),
-  listMcpConnections: vi.fn().mockResolvedValue({ connections: [] }),
-  updateMcpThreadBinding: vi.fn(),
-}));
-
-vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/pendingMessages')>()),
-  submitThreadMessage: vi.fn(),
-  getThreadQueue: vi.fn(),
-  editPendingMessage: vi.fn(),
-  deletePendingMessage: vi.fn(),
-  resumeThreadQueue: vi.fn(),
-  sendPendingMessageNow: vi.fn(),
-}));
-
-/** The queue a conversation with nothing waiting reads back. */
 function emptyQueue(
   threadId: string,
   latestJobId: string | null = null,
   latestJobState: string | null = latestJobId ? 'succeeded' : null,
 ) {
-  return {
+  return threadQueue({
     thread_id: threadId,
-    pending_messages: [],
-    queue_paused_reason: null,
     latest_job_id: latestJobId,
-    latest_turn_no: null,
     latest_job_state: latestJobState,
-  };
+  });
 }
 
-vi.mock('@/lib/api/attachments', () => ({
-  uploadAttachment: vi.fn(),
-  deleteAttachment: vi.fn().mockResolvedValue(undefined),
-}));
-
-import { listSkills } from '@/lib/api/skills';
-import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
-vi.mock('@/lib/api/skills', () => ({ listSkills: vi.fn() }));
-
-vi.mock('@/lib/api/agents', () => ({
-  AGENT_TRAJECTORY_TIMING_BATCH_SIZE: 100,
-  cancelAgentJob: vi.fn(),
-  openAgentTerminal: vi.fn(),
-  deleteAgentTerminal: vi.fn(),
-  forkAgentJob: vi.fn(),
-  getAgentJob: vi.fn(),
-  getAgentJobThread: vi.fn(),
-  listAllAgentThreadEvents: vi.fn(),
-  streamAgentJob: vi.fn().mockResolvedValue(undefined),
-  getAgentConfig: vi.fn(),
-  getAgentJobFiles: vi.fn(),
-  getAgentJobGit: vi.fn(),
-  getAgentJobGitMetadata: vi.fn(),
-  getAgentJobUsage: vi.fn(),
-  getAgentAttemptTelemetry: vi.fn(),
-  getAgentTrajectoryTimings: vi.fn(),
-  getAgentThreadStats: vi.fn(),
-  listAgentConversations: vi.fn(),
-  listAgentTerminals: vi.fn(),
-  resizeAgentTerminal: vi.fn(),
-  restoreAgentJob: vi.fn(),
-  renameAgentJob: vi.fn(),
-  pinAgentJob: vi.fn(),
-  unpinAgentJob: vi.fn(),
-  pauseAgentGoal: vi.fn(),
-  setAgentGoal: vi.fn(),
-  resumeAgentGoal: vi.fn(),
-  clearAgentGoal: vi.fn(),
-  getAgentGoal: vi.fn(),
-  streamAgentTerminal: vi.fn(),
-  writeAgentTerminalInput: vi.fn(),
-}));
-
-const AGENT_CONFIG = agentConfig({
-  repos: ['owner/repository'],
-  runtimes: ['claude-code'],
-  ...offering(['qwen-test', 'glm-test']),
-  github_connected: true,
-});
+const AGENT_CONFIG = pageConfig(offering(['qwen-test', 'glm-test']));
 
 function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
-  return {
-    id: 'ajob_1',
-    threadId: 'ajob_1',
-    turnNo: 1,
-    title: 'Current task',
+  return displayJob({
     prompt: 'Current task\nwith all of its detail.',
     state: 'running',
-    conversationState: soleTurnConversationState(overrides.state ?? 'running'),
-    repo: 'owner/repository',
-    baseRef: 'dev',
-    baseSha: 'abcdef1',
-    branch: 'agent/ajob_1',
-    runtime: 'claude-code',
-    model: 'qwen-test',
-    modelConnectionId: TEST_CONNECTION,
-    sandbox: 'container',
-    attempts: [{ no: 1, status: 'live' }],
-    currentAttemptNo: 1,
     events: [
       { kind: 'lifecycle', text: 'started', attemptNo: 1 },
       {
@@ -234,13 +127,10 @@ function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
         lines: [{ marker: 'add', text: '+fixed' }],
       },
     ],
-    diffStat: { add: 1, del: 0 },
-    gates: [],
     ...overrides,
-  };
+  });
 }
 
-/** A later turn of the conversation, as the thread read returns it. */
 function laterTurn(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
   return {
     ...RUNNING_JOB,
@@ -353,15 +243,35 @@ function measuredUsage(): AgentJobUsageApi {
 const PROVIDED = /a model this deployment provides/;
 
 const HISTORY = [
-  { id: 1, role: 'user' as const, content: 'Earlier question', jobId: 'ajob_0', createdAt: null },
+  { id: 1, role: 'user' as const, content: 'Earlier question', jobId: 'ajob_0' },
   {
     id: 2,
     role: 'assistant' as const,
     content: 'Earlier answer',
     jobId: 'ajob_0',
-    createdAt: null,
   },
 ];
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(getAgentTrajectoryTimings).mockRejectedValue(
+    new APIError('UNKNOWN_ERROR', 'Not found', 405),
+  );
+  vi.mocked(listMcpInvocations).mockResolvedValue(invocationPage());
+  vi.mocked(getThreadQueue).mockImplementation(async (threadId) => emptyQueue(threadId, 'ajob_1'));
+  vi.mocked(getAgentConfig).mockResolvedValue(AGENT_CONFIG);
+  vi.mocked(getAgentJobGit).mockResolvedValue({
+    available: false,
+    branch: '',
+    changes: [],
+    patch: '',
+    commits: [],
+  });
+  sessionStorage.clear();
+  localStorage.clear();
+});
+
+afterEach(() => cleanup());
+
 describe('JobDetail', () => {
   it('opens the latest live question while an older completed turn is being viewed', async () => {
     const job = makeJob({ state: 'done', threadId: 'thread-questions', currentAttemptId: 1 });
@@ -447,8 +357,7 @@ describe('JobDetail', () => {
     openWorkspace();
     expect(screen.queryByRole('tab', { name: /Side chat/ })).not.toBeInTheDocument();
     addSideChat();
-    // This is the first test that opens the code-split SideChat panel. Give a
-    // loaded CI worker time to import it before its session effect starts.
+    // The first test to load the split SideChat panel, slow on a busy CI worker.
     await waitFor(() => expect(forkAgentJob).toHaveBeenCalledTimes(1), { timeout: 5_000 });
     fireEvent.change(screen.getByRole('textbox', { name: 'Message side chat' }), {
       target: { value: 'First draft' },
@@ -674,12 +583,8 @@ describe('JobDetail', () => {
   );
 
   it('waits for the initial queue read before offering to watch a PR', async () => {
-    let finishRead!: (value: Awaited<ReturnType<typeof getThreadQueue>>) => void;
-    vi.mocked(getThreadQueue).mockReturnValue(
-      new Promise((resolve) => {
-        finishRead = resolve;
-      }),
-    );
+    const held = deferred<Awaited<ReturnType<typeof getThreadQueue>>>();
+    vi.mocked(getThreadQueue).mockReturnValue(held.promise);
     render(
       <JobDetail
         job={makeJob({
@@ -695,7 +600,7 @@ describe('JobDetail', () => {
     expect(watch).toBeDisabled();
     fireEvent.click(watch);
     expect(submitThreadMessage).not.toHaveBeenCalled();
-    await act(async () => finishRead(emptyQueue('original-thread', 'ajob_1')));
+    await act(async () => held.resolve(emptyQueue('original-thread', 'ajob_1')));
     await waitFor(() => expect(watch).toBeEnabled());
   });
 
@@ -818,105 +723,99 @@ describe('JobDetail', () => {
     }
   });
 
-  it.each(['running'] as const)(
-    'polls a historical conversation while the latest queue turn is %s until it settles',
-    async (initialState) => {
-      vi.useFakeTimers();
-      try {
-        let latestJobState: string = initialState;
-        vi.mocked(getThreadQueue).mockImplementation(async (threadId) =>
-          emptyQueue(threadId, 'ajob_latest', latestJobState),
-        );
-        render(
-          <JobDetail
-            job={makeJob({
-              state: 'done',
-              conversationState: 'idle',
-              threadId: 'original-thread',
-              prUrl: 'https://github.com/owner/repository/pull/7',
-            })}
-            userId="alice"
-          />,
-        );
-        await act(async () => undefined);
-
-        const watch = screen.getByRole('button', { name: 'Watch PR and merge' });
-        expect(watch).toBeDisabled();
-        const initialReads = vi.mocked(getThreadQueue).mock.calls.length;
-        latestJobState = 'succeeded';
-        await act(async () => vi.advanceTimersByTimeAsync(IDLE_QUEUE_POLL_MS));
-
-        expect(vi.mocked(getThreadQueue).mock.calls.length).toBeGreaterThan(initialReads);
-        expect(watch).toBeEnabled();
-        expect(submitThreadMessage).not.toHaveBeenCalled();
-        const verifiedReads = vi.mocked(getThreadQueue).mock.calls.length;
-        await act(async () => vi.advanceTimersByTimeAsync(IDLE_QUEUE_POLL_MS));
-        expect(getThreadQueue).toHaveBeenCalledTimes(verifiedReads);
-      } finally {
-        cleanup();
-        vi.useRealTimers();
-      }
-    },
-  );
-
-  it.each(['queued'] as const)(
-    'keeps PR watching disabled while an unrelated %s message waits in a paused queue',
-    async (state) => {
-      let messages: PendingMessageApi[] = [
-        {
-          id: 'apmsg_unrelated',
-          thread_id: 'original-thread',
-          position: 1,
-          state,
-          revision: 1,
-          prompt: 'Update the documentation next',
-        },
-      ];
-      vi.mocked(getThreadQueue).mockImplementation(async (threadId) => ({
-        ...emptyQueue(threadId, 'ajob_1'),
-        pending_messages: messages,
-        queue_paused_reason: messages.length ? 'stopped' : null,
-      }));
-      vi.mocked(submitThreadMessage).mockResolvedValue({
-        pending: null,
-        job: { id: 'ajob_watch' },
-      } as never);
+  it('polls a historical conversation while the latest queue turn is running until it settles', async () => {
+    vi.useFakeTimers();
+    try {
+      let latestJobState: string = 'running';
+      vi.mocked(getThreadQueue).mockImplementation(async (threadId) =>
+        emptyQueue(threadId, 'ajob_latest', latestJobState),
+      );
       render(
         <JobDetail
           job={makeJob({
             state: 'done',
+            conversationState: 'idle',
             threadId: 'original-thread',
             prUrl: 'https://github.com/owner/repository/pull/7',
           })}
           userId="alice"
         />,
       );
+      await act(async () => undefined);
 
-      const queue = await screen.findByRole('region', { name: 'Queued messages' });
-      expect(within(queue).getByText('Update the documentation next')).toBeInTheDocument();
       const watch = screen.getByRole('button', { name: 'Watch PR and merge' });
       expect(watch).toBeDisabled();
-      fireEvent.click(watch);
-      expect(submitThreadMessage).not.toHaveBeenCalled();
+      const initialReads = vi.mocked(getThreadQueue).mock.calls.length;
+      latestJobState = 'succeeded';
+      await act(async () => vi.advanceTimersByTimeAsync(IDLE_QUEUE_POLL_MS));
 
-      messages = [];
-      receiveHint('queue', 'original-thread');
-      await waitFor(() => expect(watch).toBeEnabled());
-      expect(screen.queryByRole('region', { name: 'Queued messages' })).not.toBeInTheDocument();
-      fireEvent.click(watch);
-      await waitFor(() =>
-        expect(submitThreadMessage).toHaveBeenCalledWith(
-          'original-thread',
-          {
-            prompt: expect.stringContaining('https://github.com/owner/repository/pull/7'),
-            require_idle: true,
-            expected_latest_job_id: 'ajob_1',
-          },
-          { requestId: 'watch-pr:v2:original-thread:ajob_1' },
-        ),
-      );
-    },
-  );
+      expect(vi.mocked(getThreadQueue).mock.calls.length).toBeGreaterThan(initialReads);
+      expect(watch).toBeEnabled();
+      expect(submitThreadMessage).not.toHaveBeenCalled();
+      const verifiedReads = vi.mocked(getThreadQueue).mock.calls.length;
+      await act(async () => vi.advanceTimersByTimeAsync(IDLE_QUEUE_POLL_MS));
+      expect(getThreadQueue).toHaveBeenCalledTimes(verifiedReads);
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps PR watching disabled while an unrelated queued message waits in a paused queue', async () => {
+    let messages: PendingMessageApi[] = [
+      {
+        id: 'apmsg_unrelated',
+        thread_id: 'original-thread',
+        position: 1,
+        state: 'queued',
+        revision: 1,
+        prompt: 'Update the documentation next',
+      },
+    ];
+    vi.mocked(getThreadQueue).mockImplementation(async (threadId) => ({
+      ...emptyQueue(threadId, 'ajob_1'),
+      pending_messages: messages,
+      queue_paused_reason: messages.length ? 'stopped' : null,
+    }));
+    vi.mocked(submitThreadMessage).mockResolvedValue({
+      pending: null,
+      job: { id: 'ajob_watch' },
+    } as never);
+    render(
+      <JobDetail
+        job={makeJob({
+          state: 'done',
+          threadId: 'original-thread',
+          prUrl: 'https://github.com/owner/repository/pull/7',
+        })}
+        userId="alice"
+      />,
+    );
+
+    const queue = await screen.findByRole('region', { name: 'Queued messages' });
+    expect(within(queue).getByText('Update the documentation next')).toBeInTheDocument();
+    const watch = screen.getByRole('button', { name: 'Watch PR and merge' });
+    expect(watch).toBeDisabled();
+    fireEvent.click(watch);
+    expect(submitThreadMessage).not.toHaveBeenCalled();
+
+    messages = [];
+    receiveHint('queue', 'original-thread');
+    await waitFor(() => expect(watch).toBeEnabled());
+    expect(screen.queryByRole('region', { name: 'Queued messages' })).not.toBeInTheDocument();
+    fireEvent.click(watch);
+    await waitFor(() =>
+      expect(submitThreadMessage).toHaveBeenCalledWith(
+        'original-thread',
+        {
+          prompt: expect.stringContaining('https://github.com/owner/repository/pull/7'),
+          require_idle: true,
+          expected_latest_job_id: 'ajob_1',
+        },
+        { requestId: 'watch-pr:v2:original-thread:ajob_1' },
+      ),
+    );
+  });
 
   it('does not resubmit a matching watch already waiting in the thread queue', async () => {
     const job = makeJob({
@@ -1117,81 +1016,11 @@ describe('JobDetail', () => {
     expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
     expect(decideMcpInvocation).not.toHaveBeenCalled();
   });
-  it.each(['previous-job'])('uses the same queue message with parent %s', async (parentJobId) => {
-    render(<JobDetail job={makeJob({ state: 'queued', events: [], parentJobId })} />);
+  it('says a queued follow-up waits to start', async () => {
+    render(<JobDetail job={makeJob({ state: 'queued', events: [] })} />);
     expect(await screen.findByText('Waiting to start')).toBeInTheDocument();
     expect(screen.queryByText(/Queued after (the )?current run/)).not.toBeInTheDocument();
   });
-
-  beforeEach(() => {
-    vi.mocked(listThreadQuestions)
-      .mockReset()
-      .mockResolvedValue({ questions: [], job_id: 'ajob_1', attempt_id: 1 });
-    vi.mocked(getAgentJob).mockReset();
-    vi.mocked(getAgentTrajectoryTimings)
-      .mockReset()
-      .mockRejectedValue(new APIError('UNKNOWN_ERROR', 'Not found', 405));
-    vi.mocked(getAgentJobThread).mockReset();
-    vi.mocked(listAllAgentThreadEvents).mockReset();
-    vi.mocked(listMcpInvocations).mockReset().mockResolvedValue(invocationPage());
-    vi.mocked(getMcpThreadBindings).mockReset().mockResolvedValue({ bindings: [] });
-    vi.mocked(updateMcpThreadBinding).mockReset();
-    vi.mocked(uploadAttachment).mockReset();
-    vi.mocked(deleteAttachment).mockClear();
-    navigation.push.mockReset();
-    vi.mocked(cancelAgentJob).mockReset();
-    vi.mocked(submitThreadMessage).mockReset();
-    vi.mocked(sendPendingMessageNow).mockReset();
-    vi.mocked(getThreadQueue)
-      .mockReset()
-      .mockImplementation(async (threadId) => emptyQueue(threadId, 'ajob_1'));
-    vi.mocked(forkAgentJob).mockReset();
-    vi.mocked(restoreAgentJob).mockReset();
-    vi.mocked(renameAgentJob).mockReset();
-    vi.mocked(pauseAgentGoal).mockReset();
-    vi.mocked(setAgentGoal).mockReset();
-    vi.mocked(getAgentGoal).mockReset();
-    vi.mocked(resumeAgentGoal).mockReset();
-    vi.mocked(clearAgentGoal).mockReset();
-    vi.mocked(pinAgentJob).mockReset();
-    vi.mocked(unpinAgentJob).mockReset();
-    vi.mocked(getAgentConfig).mockReset();
-    vi.mocked(getAgentConfig).mockResolvedValue(AGENT_CONFIG);
-    vi.mocked(listAgentConversations).mockReset();
-    vi.mocked(getAgentJobFiles).mockReset();
-    vi.mocked(getAgentJobFiles).mockResolvedValue({
-      path: '',
-      kind: 'directory',
-      entries: [],
-    });
-    vi.mocked(getAgentJobGitMetadata).mockReset().mockResolvedValue({
-      available: false,
-      branch: '',
-      changes: [],
-      change_count: 0,
-    });
-    vi.mocked(getAgentJobGit).mockReset();
-    vi.mocked(getAgentJobGit).mockResolvedValue({
-      available: false,
-      branch: '',
-      changes: [],
-      patch: '',
-      commits: [],
-    });
-    // None by default: the stats bar's own file covers what it renders.
-    vi.mocked(getAgentThreadStats).mockReset().mockResolvedValue(null);
-    vi.mocked(getAgentJobUsage).mockReset().mockResolvedValue(null);
-    vi.mocked(openAgentTerminal).mockReset();
-    vi.mocked(deleteAgentTerminal).mockReset();
-    vi.mocked(listAgentTerminals).mockReset().mockResolvedValue(terminalListing());
-    vi.mocked(resizeAgentTerminal).mockReset();
-    vi.mocked(streamAgentTerminal).mockReset();
-    vi.mocked(writeAgentTerminalInput).mockReset();
-    sessionStorage.clear();
-    localStorage.clear();
-  });
-
-  afterEach(() => cleanup());
 
   it('shows the latest turn selection when following up from an older URL', () => {
     render(
@@ -1202,10 +1031,7 @@ describe('JobDetail', () => {
         threadJobs={[laterTurn({ state: 'queued', skills: [] })]}
       />,
     );
-    // The size is still the assertion: this job carries one skill and the
-    // latest turn carries none, so a "1" here would mean the picker had gone
-    // back to reading the URL's turn instead of the conversation's newest one.
-    // (The control moved into the attach menu; what it reports did not change.)
+    // The latest turn carries no skill: a 1 would mean the picker read the URL's turn.
     fireEvent.click(screen.getByRole('button', { name: 'Add to message' }));
     expect(screen.getByRole('menuitem', { name: /Skills\s*0/ })).toBeInTheDocument();
   });
@@ -1220,8 +1046,7 @@ describe('JobDetail', () => {
     );
     expect(await screen.findByLabelText('Model for this run')).toHaveValue('qwen-test');
 
-    // The conversation moved on in place to a turn that ran another model,
-    // chosen in another tab, say. Nothing was picked here, so nothing is pinned.
+    // The conversation moved on to another model; nothing was picked here, so nothing is pinned.
     rerender(
       <JobDetail
         job={makeJob({
@@ -1243,9 +1068,7 @@ describe('JobDetail', () => {
   });
 
   it('manages the goal through its conversation, not through the turn on screen', async () => {
-    // A goal belongs to the conversation, and every route that touches it names
-    // the thread. The turn in the URL is not that identity: a conversation
-    // whose newest turn has been deleted still has a goal.
+    // A goal belongs to the conversation: its newest turn may be deleted.
     vi.mocked(pauseAgentGoal).mockResolvedValue({
       revision: 2,
     });
@@ -1270,12 +1093,8 @@ describe('JobDetail', () => {
   });
 
   it('waits for uploads, keeps them after a failed send, then clears them after success', async () => {
-    let finishUpload!: (value: Awaited<ReturnType<typeof uploadAttachment>>) => void;
-    vi.mocked(uploadAttachment).mockReturnValue(
-      new Promise((resolve) => {
-        finishUpload = resolve;
-      }),
-    );
+    const held = deferred<Awaited<ReturnType<typeof uploadAttachment>>>();
+    vi.mocked(uploadAttachment).mockReturnValue(held.promise);
     vi.mocked(submitThreadMessage)
       .mockRejectedValueOnce(new Error('Try sending again'))
       .mockResolvedValue({ pending: null, job: { id: 'ajob_child' } } as never);
@@ -1294,7 +1113,7 @@ describe('JobDetail', () => {
     expect(screen.getByRole('button', { name: /^(Send|Queue)$/ })).toBeDisabled();
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(submitThreadMessage).not.toHaveBeenCalled();
-    await act(async () => finishUpload({ id: 42 }));
+    await act(async () => held.resolve({ id: 42 }));
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(await screen.findByText('Try sending again')).toBeInTheDocument();
     expect(screen.getByText('spec.txt')).toBeInTheDocument();
@@ -1315,12 +1134,8 @@ describe('JobDetail', () => {
   });
 
   it('pastes clipboard file images and waits for their uploads before sending a follow-up', async () => {
-    let finishUpload!: (value: Awaited<ReturnType<typeof uploadAttachment>>) => void;
-    vi.mocked(uploadAttachment).mockReturnValue(
-      new Promise((resolve) => {
-        finishUpload = resolve;
-      }),
-    );
+    const held = deferred<Awaited<ReturnType<typeof uploadAttachment>>>();
+    vi.mocked(uploadAttachment).mockReturnValue(held.promise);
     vi.mocked(submitThreadMessage).mockResolvedValue({
       pending: null,
       job: { id: 'ajob_child' },
@@ -1351,7 +1166,7 @@ describe('JobDetail', () => {
     expect(submitThreadMessage).not.toHaveBeenCalled();
 
     await act(async () => {
-      finishUpload({ id: 43 });
+      held.resolve({ id: 43 });
     });
     fireEvent.click(screen.getByRole('button', { name: 'Queue' }));
     await waitFor(() =>
@@ -1421,12 +1236,8 @@ describe('JobDetail', () => {
       location: 'remote',
     };
     vi.mocked(getMcpThreadBindings).mockResolvedValue({ bindings: [binding] });
-    let finishSave!: (value: { bindings: McpBindingApi[] }) => void;
-    vi.mocked(updateMcpThreadBinding).mockReturnValue(
-      new Promise((resolve) => {
-        finishSave = resolve;
-      }),
-    );
+    const held = deferred<{ bindings: McpBindingApi[] }>();
+    vi.mocked(updateMcpThreadBinding).mockReturnValue(held.promise);
     render(<JobDetail job={makeJob({ threadId: 'thread-existing' })} />);
     fireEvent.change(screen.getByLabelText('Add a follow-up'), { target: { value: 'Continue' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add to message' }));
@@ -1445,7 +1256,7 @@ describe('JobDetail', () => {
       prompts: {},
     });
     expect(screen.getByRole('button', { name: /^(Send|Queue)$/ })).toBeDisabled();
-    await act(async () => finishSave({ bindings: [{ ...binding, enabled: false }] }));
+    await act(async () => held.resolve({ bindings: [{ ...binding, enabled: false }] }));
     expect(toggle).toHaveAttribute('aria-checked', 'false');
     expect(screen.getByRole('button', { name: /^(Send|Queue)$/ })).toBeEnabled();
   });
@@ -1560,10 +1371,8 @@ describe('JobDetail', () => {
         created_at: null,
       },
     ];
-    let finish!: (events: typeof stored) => void;
-    vi.mocked(listAllAgentThreadEvents).mockReturnValueOnce(
-      new Promise((resolve) => (finish = resolve)),
-    );
+    const held = deferred<typeof stored>();
+    vi.mocked(listAllAgentThreadEvents).mockReturnValueOnce(held.promise);
     const saved: { blob: Blob; name: string }[] = [];
     const created = vi.fn((blob: Blob) => {
       saved.push({ blob, name: '' });
@@ -1586,7 +1395,7 @@ describe('JobDetail', () => {
       expect(listAllAgentThreadEvents).toHaveBeenCalledWith('ajob_1', {
         signal: expect.any(AbortSignal),
       });
-      await act(async () => finish(stored));
+      await act(async () => held.resolve(stored));
       await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
       expect(saved).toHaveLength(1);
       expect(saved[0].name).toBe('task-log-thread-1.ndjson');
@@ -1657,7 +1466,6 @@ describe('JobDetail', () => {
     const { rerender } = render(<JobDetail job={archived} onReload={onReload} />);
     expect(screen.getByText('I found the', { exact: false })).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Add a follow-up' })).not.toBeInTheDocument();
-    // Fork from here stays, unavailable: `JobDetail.fork.test.tsx`.
     expect(screen.getByRole('link', { name: 'Archived tasks' })).toHaveAttribute(
       'href',
       '/archived',
@@ -1669,7 +1477,6 @@ describe('JobDetail', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Unarchive and continue' }));
     await waitFor(() => expect(onReload).toHaveBeenCalledOnce());
     expect(restoreAgentJob).toHaveBeenCalledWith('ajob_1');
-    // Only the refreshed server state reopens the composer.
     expect(screen.queryByRole('textbox', { name: 'Add a follow-up' })).not.toBeInTheDocument();
     rerender(<JobDetail job={{ ...archived, archivedAt: null }} onReload={onReload} />);
     expect(screen.getByRole('textbox', { name: 'Add a follow-up' })).toBeEnabled();
@@ -1790,7 +1597,6 @@ describe('JobDetail', () => {
     const job = makeJob({ turnNo: 2, events: startup, liveStage: 'agent' });
     const view = render(<JobDetail job={job} />);
     const activity = screen.getByLabelText('Agent activity');
-    // The run's status line (`runState`) is all it says, not the sandbox's milestones.
     expect(activity).toHaveTextContent(/^Thinking…·\d+s$/);
     expect(screen.queryByText('Continuing conversation…')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
@@ -1887,7 +1693,6 @@ describe('JobDetail', () => {
     const queue = await screen.findByRole('region', { name: 'Queued messages' });
     expect(within(queue).getByText('Now add a regression test')).toBeInTheDocument();
     expect(within(queue).getByText('1 pending')).toBeInTheDocument();
-    // The message waits; the page stays on the turn it was showing.
     expect(box).toHaveValue('');
     expect(window.location.pathname).toBe('/ajob_1');
     expect(navigation.push).not.toHaveBeenCalled();
@@ -1926,13 +1731,11 @@ describe('JobDetail', () => {
     });
     render(<JobDetail job={makeJob()} />);
 
-    // Once the live turn can take one, the composer says what the chord does.
     expect(await screen.findByText(/⌘ \+ ↵ to add to this run/)).toBeInTheDocument();
     const box = screen.getByLabelText('Add a follow-up');
     fireEvent.change(box, { target: { value: 'then run the linter' } });
     fireEvent.keyDown(box, { key: 'Enter', metaKey: true });
 
-    // The draft goes into the turn; the older message was left for after it.
     await waitFor(() => expect(sendPendingMessageNow).toHaveBeenCalledTimes(1));
     expect(submitThreadMessage).toHaveBeenCalledWith('ajob_1', { prompt: 'then run the linter' });
     expect(sendPendingMessageNow).toHaveBeenCalledWith('ajob_1', 'apmsg_new', 1);
@@ -1949,7 +1752,6 @@ describe('JobDetail', () => {
     const composer = screen.getByLabelText('Add a follow-up');
     fireEvent.change(composer, { target: { value: 'Now add a regression test' } });
 
-    // Shift+Enter and Alt+Enter stay the newline, so the browser keeps them.
     expect(fireEvent.keyDown(composer, { key: 'Enter', shiftKey: true })).toBe(true);
     expect(fireEvent.keyDown(composer, { key: 'Enter', altKey: true })).toBe(true);
     expect(submitThreadMessage).not.toHaveBeenCalled();
@@ -1976,8 +1778,6 @@ describe('JobDetail', () => {
     const composer = screen.getByLabelText('Add a follow-up');
     fireEvent.change(composer, { target: { value: '   ' } });
 
-    // Enter is the send key on this composer and never the newline, so with
-    // nothing to send it does nothing at all. Shift+Enter still breaks the line.
     expect(fireEvent.keyDown(composer, { key: 'Enter' })).toBe(false);
     expect(fireEvent.keyDown(composer, { key: 'Enter', shiftKey: true })).toBe(true);
     expect(submitThreadMessage).not.toHaveBeenCalled();
@@ -1987,8 +1787,7 @@ describe('JobDetail', () => {
     vi.mocked(getAgentConfig).mockResolvedValue({ ...AGENT_CONFIG, ...offering(['glm-test']) });
     render(<JobDetail job={makeJob()} />);
 
-    // Otherwise the control would show the deployment's first model while the
-    // turn still ran on the parent's — the composer lying about the job again.
+    // Not the deployment's first model, while the turn runs on the parent's.
     expect(await screen.findByLabelText('Model for this run')).toHaveValue('qwen-test');
   });
 
@@ -2014,15 +1813,12 @@ describe('JobDetail', () => {
     );
   });
 
-  it.each(['running'] as const)(
-    'keeps the current turn actionable while the conversation is %s',
-    (state) => {
-      render(<JobDetail job={makeJob({ state })} />);
-      expect(screen.getByLabelText('Agent activity')).toHaveTextContent('I found the cause.');
-      expect(screen.queryByText(/Execution history/)).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
-    },
-  );
+  it('keeps the current turn actionable while the conversation is running', () => {
+    render(<JobDetail job={makeJob({ state: 'running' })} />);
+    expect(screen.getByLabelText('Agent activity')).toHaveTextContent('I found the cause.');
+    expect(screen.queryByText(/Execution history/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
+  });
 
   it('preserves the stopped result and follow-up after stopping', () => {
     const job = makeJob();
@@ -2033,12 +1829,11 @@ describe('JobDetail', () => {
     expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
   });
 
-  it.each(['cancelled'] as const)('keeps a historical %s turn free of the Stop action', (state) => {
-    const job = makeJob({ state, conversationState: 'running' });
+  it('keeps a historical cancelled turn free of the Stop action', () => {
+    const job = makeJob({ state: 'cancelled', conversationState: 'running' });
     render(<JobDetail job={job} />);
-    // A historical turn does not gain a Stop action for another turn.
     expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
-    if (state === 'cancelled') expect(screen.getByText('Run stopped')).toBeInTheDocument();
+    expect(screen.getByText('Run stopped')).toBeInTheDocument();
     expect(screen.getByLabelText('Agent activity')).toHaveTextContent('I found the cause.');
   });
 
@@ -2057,7 +1852,6 @@ describe('JobDetail', () => {
           state: 'done',
           workspaceShared: true,
           prUrl,
-          prLabel: 'draft PR 7',
         })}
       />,
     );
@@ -2083,8 +1877,6 @@ describe('JobDetail', () => {
     };
   }
 
-  // The conversation page reads the app's first-run answer, as the layout
-  // provides it; it asks nothing itself.
   function inApp(job: AgentJob) {
     return render(
       <FirstRunProvider userId="alice">
@@ -2105,12 +1897,9 @@ describe('JobDetail', () => {
     expect(await screen.findByText('Your first pull request is ready')).toBeInTheDocument();
     expect(screen.getByText(/ask the agent to push them to the PR/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open PR' })).toHaveAttribute('href', prUrl);
-    // Its milestones say what they mean, this once.
     expect(screen.getByRole('button', { name: 'Review' })).toBeInTheDocument();
     const watch = screen.getByRole('button', { name: 'Watch PR and merge' });
     expect(watch.parentElement).toContainElement(screen.getByRole('link', { name: 'Open PR' }));
-    // A new owner has chosen no activity level, so the run's steps fold; its
-    // milestones, and what they mean, stay in view.
     expect(screen.getByText(/keeps going if you close this page/)).toBeInTheDocument();
   });
 
@@ -2148,7 +1937,6 @@ describe('JobDetail', () => {
       <JobDetail
         job={makeJob({
           state: 'done',
-          workspaceDiffAvailable: true,
           diffFiles: [],
           prUrl: 'https://github.com/owner/repository/pull/7',
         })}
@@ -2174,8 +1962,6 @@ describe('JobDetail', () => {
     );
     const workspace = screen.getByRole('region', { name: 'Task progress' });
     expect(within(workspace).getByRole('link', { name: 'Open PR' })).toHaveAttribute('href', prUrl);
-    // Changes the PR does not hold yet are the agent's to push, not a reason
-    // to refuse watching.
     expect(within(workspace).getByRole('button', { name: 'View changes' })).toBeInTheDocument();
     await waitFor(() =>
       expect(within(workspace).getByRole('button', { name: 'Watch PR and merge' })).toBeEnabled(),
@@ -2203,7 +1989,6 @@ describe('JobDetail', () => {
     const { rerender } = render(<JobDetail job={job} />);
     const outcome = screen.getByRole('region', { name: 'Task progress' });
     expect(within(outcome).getByText(/Send a follow-up to continue/)).toBeInTheDocument();
-    // A stopped run can continue from saved intermediate work.
     expect(screen.getByText(/restores any saved changes/i)).toBeInTheDocument();
     expect(within(outcome).queryByRole('link', { name: 'New task' })).not.toBeInTheDocument();
     rerender(<JobDetail job={{ ...job, nativeState: 'lost' }} />);
@@ -2287,7 +2072,6 @@ describe('JobDetail', () => {
               role: 'assistant',
               content: 'Current answer',
               jobId: 'ajob_1',
-              createdAt: null,
             },
           ],
         })}
@@ -2364,7 +2148,6 @@ describe('JobDetail', () => {
     afterEach(() => vi.unstubAllGlobals());
 
     function transcriptInspectorFixture() {
-      // The chip that opens the inspector is a row of its own in Standard.
       showStandardActivity();
       vi.mocked(getAgentAttemptTelemetry).mockResolvedValue({
         attempt_id: 1,
@@ -2549,7 +2332,6 @@ describe('JobDetail', () => {
       chip.focus();
       fireEvent.click(chip, { detail: 0 });
       const inspector = await screen.findByRole('dialog', { name: 'Step details' });
-      // A sheet over the conversation, which stays laid out but out of reach.
       expect(region.closest('[inert]')).not.toBeNull();
       expect(hidden()).toBe(false);
       resizeTranscript();
@@ -2613,7 +2395,6 @@ describe('JobDetail', () => {
     it('opens beside the transcript when asked and renders only populated sections', () => {
       const view = render(<JobDetail job={makeJob({ events: activityEvents() })} />);
 
-      // Closed when the task loads, so nothing covers the conversation.
       expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
       open();
       const activity = screen.getByRole('region', WINDOW);
@@ -2679,7 +2460,6 @@ describe('JobDetail', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Hide to-dos' }));
 
       view.rerender(<JobDetail job={{ ...job, events: activityEvents() }} />);
-      // Activity that arrives does not open the pane over the transcript.
       expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
       open();
       expect(screen.getByRole('region', WINDOW)).toBeVisible();
@@ -2748,16 +2528,8 @@ describe('JobDetail', () => {
     });
 
     it('shows a subagent’s conversation in place of the chat and returns to it', () => {
-      const record = (id: number, event_type: string, payload: Record<string, unknown>) => ({
-        id,
-        job_id: 'ajob_1',
-        turn_no: 1,
-        attempt_id: 1,
-        seq: id,
-        event_type,
-        payload,
-        created_at: '2026-10-10T12:00:00.000Z',
-      });
+      const record = (id: number, type: string, payload: Record<string, unknown>) =>
+        storedOnClock(id, type, payload, { job_id: 'ajob_1' });
       render(
         <JobDetail
           job={makeJob({ events: activityEvents() })}
@@ -2783,11 +2555,9 @@ describe('JobDetail', () => {
       const card = within(panel)
         .getByRole('region', { name: 'Subagents details' })
         .querySelector('li')!;
-      // Reading the card's instructions does not switch away from the chat.
       fireEvent.click(within(card).getByText('Prompt'));
       expect(screen.queryByRole('region', { name: /^Subagent: / })).not.toBeInTheDocument();
 
-      // Like a session row, the whole card switches to the subagent.
       fireEvent.click(within(card).getByText('Review window interactions'));
       const view = screen.getByRole('region', { name: 'Subagent: Review window interactions' });
       expect(screen.getByRole('button', { name: '← Back to main agent' })).toHaveFocus();
@@ -2803,7 +2573,6 @@ describe('JobDetail', () => {
       expect(screen.queryByRole('region', { name: /^Subagent: / })).not.toBeInTheDocument();
       expect(screen.getByRole('textbox', { name: 'Add a follow-up' })).toBeInTheDocument();
 
-      // The subagent stays selected across tabs: Chat comes back to its conversation.
       fireEvent.click(within(panel).getByRole('button', { name: /^Switch to subagent: / }));
       fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
       fireEvent.click(screen.getByRole('button', { name: 'chat' }));
@@ -2819,16 +2588,12 @@ describe('JobDetail', () => {
         turnNo: number,
         event_type: string,
         payload: Record<string, unknown>,
-      ) => ({
-        id,
-        job_id: jobId,
-        turn_no: turnNo,
-        attempt_id: turnNo * 10,
-        seq: id,
-        event_type,
-        payload,
-        created_at: '2026-10-10T12:00:00.000Z',
-      });
+      ) =>
+        storedOnClock(id, event_type, payload, {
+          job_id: jobId,
+          turn_no: turnNo,
+          attempt_id: turnNo * 10,
+        });
       const launch = {
         id: 'toolu_audit',
         name: 'Agent',
@@ -2892,7 +2657,6 @@ describe('JobDetail', () => {
         />,
       );
 
-      // The earlier turn is not the panel's turn; its call is the way in.
       fireEvent.click(screen.getByRole('button', { name: 'Switch to subagent: Audit old code' }));
       const view = screen.getByRole('region', { name: 'Subagent: Audit old code' });
       expect(view).toHaveTextContent('Look for dead code.');
@@ -2900,7 +2664,6 @@ describe('JobDetail', () => {
       expect(view).not.toHaveTextContent('Main agent summary');
       expect(screen.queryByRole('textbox', { name: 'Add a follow-up' })).not.toBeInTheDocument();
 
-      // While a subagent is open, the trajectory tab shows that subagent's steps.
       fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
       const filter = await screen.findByRole('combobox', { name: 'Show steps from' });
       expect(filter).toHaveTextContent('Run 1 · Audit old code');
@@ -2910,7 +2673,6 @@ describe('JobDetail', () => {
       expect(trajectory).not.toHaveTextContent('pytest -q');
       expect(trajectory).not.toHaveTextContent('Main agent summary');
 
-      // Choosing every agent there is choosing the main conversation in Chat too.
       chooseOption(filter, 'All agents');
       expect(screen.getByRole('region', { name: 'Trajectory' })).toHaveTextContent('pytest -q');
       fireEvent.click(screen.getByRole('button', { name: 'chat' }));
@@ -3092,7 +2854,6 @@ describe('JobDetail', () => {
     expect(screen.getByRole('region', { name: 'Task workspace' })).toBeInTheDocument();
   });
 
-  // One row per platform; the two rows also cover both letter cases.
   it.each([
     ['MacIntel', { key: 'j', metaKey: true }],
     ['Win32', { key: 'J', ctrlKey: true }],
@@ -3121,30 +2882,27 @@ describe('JobDetail', () => {
     expect(screen.queryByRole('region', { name: 'Task workspace' })).not.toBeInTheDocument();
   });
 
-  it.each(['Files'])(
-    'preserves the selected %s tab when toggled with the keyboard and button',
-    (tab) => {
-      render(<JobDetail job={makeJob({ state: 'done' })} />);
-      openWorkspace();
-      const workspaceTabs = within(screen.getByRole('tablist', { name: 'Workspace views' }));
-      fireEvent.click(workspaceTabs.getByRole('tab', { name: new RegExp(`^${tab}`) }));
+  it('preserves the selected Files tab when toggled with the keyboard and button', () => {
+    render(<JobDetail job={makeJob({ state: 'done' })} />);
+    openWorkspace();
+    const workspaceTabs = within(screen.getByRole('tablist', { name: 'Workspace views' }));
+    fireEvent.click(workspaceTabs.getByRole('tab', { name: /^Files/ }));
 
-      fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
-      expect(screen.queryByRole('region', { name: 'Task workspace' })).not.toBeInTheDocument();
-      fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
-      expect(workspaceTabs.getByRole('tab', { name: new RegExp(`^${tab}`) })).toHaveAttribute(
-        'aria-selected',
-        'true',
-      );
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+    expect(screen.queryByRole('region', { name: 'Task workspace' })).not.toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+    expect(workspaceTabs.getByRole('tab', { name: /^Files/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
 
-      fireEvent.click(screen.getByRole('button', { name: 'Close workspace' }));
-      fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
-      expect(workspaceTabs.getByRole('tab', { name: new RegExp(`^${tab}`) })).toHaveAttribute(
-        'aria-selected',
-        'true',
-      );
-    },
-  );
+    fireEvent.click(screen.getByRole('button', { name: 'Close workspace' }));
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+    expect(workspaceTabs.getByRole('tab', { name: /^Files/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
 
   it.each([
     { key: 'j' },
@@ -3158,31 +2916,28 @@ describe('JobDetail', () => {
     expect(screen.queryByRole('region', { name: 'Task workspace' })).not.toBeInTheDocument();
   });
 
-  it.each([['Win32', { ctrlKey: true }]])(
-    'captures the workspace shortcut before a focused editor consumes it on %s: %j',
-    (platform, modifier) => {
-      onPlatform(platform);
-      render(<JobDetail job={makeJob()} />);
-      const composer = screen.getByLabelText('Add a follow-up');
-      // Terminal/editor handlers may stop bubbling or forward Ctrl+J as a newline.
-      const editorKeyDown = vi.fn((event: KeyboardEvent) => event.stopPropagation());
-      composer.addEventListener('keydown', editorKeyDown);
-      composer.focus();
+  it('captures the workspace shortcut before a focused editor consumes it', () => {
+    onPlatform('Win32');
+    render(<JobDetail job={makeJob()} />);
+    const composer = screen.getByLabelText('Add a follow-up');
+    // Terminal/editor handlers may stop bubbling or forward Ctrl+J as a newline.
+    const editorKeyDown = vi.fn((event: KeyboardEvent) => event.stopPropagation());
+    composer.addEventListener('keydown', editorKeyDown);
+    composer.focus();
 
-      try {
-        expect(fireEvent.keyDown(composer, { key: 'j', ...modifier })).toBe(false);
-        expect(screen.getByRole('region', { name: 'Task workspace' })).toBeInTheDocument();
-        expect(fireEvent.keyDown(composer, { key: 'j', ...modifier, repeat: true })).toBe(false);
-        expect(editorKeyDown).not.toHaveBeenCalled();
+    try {
+      expect(fireEvent.keyDown(composer, { key: 'j', ctrlKey: true })).toBe(false);
+      expect(screen.getByRole('region', { name: 'Task workspace' })).toBeInTheDocument();
+      expect(fireEvent.keyDown(composer, { key: 'j', ctrlKey: true, repeat: true })).toBe(false);
+      expect(editorKeyDown).not.toHaveBeenCalled();
 
-        expect(fireEvent.keyDown(composer, { key: 'j' })).toBe(true);
-        expect(editorKeyDown).toHaveBeenCalledOnce();
-        expect(screen.getByRole('region', { name: 'Task workspace' })).toBeInTheDocument();
-      } finally {
-        composer.removeEventListener('keydown', editorKeyDown);
-      }
-    },
-  );
+      expect(fireEvent.keyDown(composer, { key: 'j' })).toBe(true);
+      expect(editorKeyDown).toHaveBeenCalledOnce();
+      expect(screen.getByRole('region', { name: 'Task workspace' })).toBeInTheDocument();
+    } finally {
+      composer.removeEventListener('keydown', editorKeyDown);
+    }
+  });
 
   it('removes the workspace shortcut when leaving the task', () => {
     const { unmount } = render(<JobDetail job={makeJob()} />);
@@ -3203,7 +2958,6 @@ describe('JobDetail', () => {
     expect(seam).toHaveAttribute('aria-controls', 'job-workspace-pane');
     expect(pane.style.getPropertyValue('--job-workspace-width')).toBe('560px');
 
-    // Dragging the seam left widens the workspace and narrows the transcript.
     fireEvent.pointerDown(seam, { button: 0, clientX: 800 });
     fireEvent.pointerMove(window, { clientX: 700 });
     fireEvent.pointerUp(window, { clientX: 700 });
@@ -3227,7 +2981,6 @@ describe('JobDetail', () => {
       <JobDetail
         job={makeJob({
           state: 'done',
-          prLabel: 'draft PR 44',
           prUrl: 'https://github.com/owner/repository/pull/44',
         })}
       />,
@@ -3357,14 +3110,8 @@ describe('JobDetail', () => {
   });
 
   it('says nothing in the Git header while the live workspace is still answering', async () => {
-    let settle: (value: Awaited<ReturnType<typeof getAgentJobGit>>) => void = () => {};
-    vi.mocked(getAgentJobGit)
-      .mockReset()
-      .mockReturnValue(
-        new Promise((resolve) => {
-          settle = resolve;
-        }),
-      );
+    const held = deferred<Awaited<ReturnType<typeof getAgentJobGit>>>();
+    vi.mocked(getAgentJobGit).mockReset().mockReturnValue(held.promise);
 
     render(<JobDetail job={makeJob({ state: 'done' })} />);
     openWorkspace();
@@ -3375,7 +3122,7 @@ describe('JobDetail', () => {
     expect(git).not.toHaveTextContent('Unavailable');
 
     await act(async () => {
-      settle({
+      held.resolve({
         available: true,
         branch: 'agent/ajob_1',
         changes: [],
@@ -3543,8 +3290,6 @@ describe('JobDetail', () => {
 
     const pane = screen.getByLabelText('Workspace files');
     await waitFor(() => expect(pane).toHaveTextContent('# Before'));
-    // Writable is a fact about the workspace, not an invitation: the pane is a
-    // reader, so nothing here can change the run's files.
     expect(pane).not.toHaveTextContent('Live workspace');
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
@@ -3589,13 +3334,9 @@ describe('JobDetail', () => {
       fireEvent.click(await screen.findByRole('button', { name: /private\.txt/ }));
       await screen.findByText('Previous workspace contents');
 
-      let finishRoot!: (value: AgentJobFilesApi) => void;
+      const held = deferred<AgentJobFilesApi>();
       vi.mocked(getAgentJobFiles).mockClear();
-      vi.mocked(getAgentJobFiles).mockReturnValue(
-        new Promise((resolve) => {
-          finishRoot = resolve;
-        }),
-      );
+      vi.mocked(getAgentJobFiles).mockReturnValue(held.promise);
       const nextJob =
         scope === 'conversation' ? { ...job, id: 'ajob_2', threadId: 'thread-2' } : job;
       rerender(<JobDetail job={nextJob} userId={scope === 'account' ? 'owner-2' : 'owner-1'} />);
@@ -3606,7 +3347,7 @@ describe('JobDetail', () => {
       openWorkspace();
       fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
       expect(getAgentJobFiles).toHaveBeenCalledExactlyOnceWith(nextJob.id, '');
-      await act(async () => finishRoot({ path: '', kind: 'directory', entries: [] }));
+      await act(async () => held.resolve({ path: '', kind: 'directory', entries: [] }));
     },
   );
 
@@ -3688,10 +3429,6 @@ describe('JobDetail', () => {
     expect(screen.getByRole('button', { name: 'Fork from here' })).toBeInTheDocument();
   });
 
-  // `/goal` on a conversation that already exists is the thread's own endpoint:
-  // the owner's set is the authorization, and the platform schedules the first
-  // round from it. Nothing is sent to the model, so nothing has to be typed
-  // twice.
   describe('the goal command', () => {
     const OBJECTIVE = 'make the failing suite pass';
 
@@ -3723,19 +3460,14 @@ describe('JobDetail', () => {
 
       await waitFor(() =>
         expect(setAgentGoal).toHaveBeenCalledWith('thread_9', {
-          // No round bound: the goal the owner asked for is bounded by nothing,
-          // and the field is absent rather than filled with a default.
           goal: { objective: OBJECTIVE },
-          // The revision this page read, so a write from another tab is refused
-          // rather than silently overwritten.
+          // So a write from another tab is refused, not silently overwritten.
           revision: 4,
         }),
       );
       expect(vi.mocked(setAgentGoal).mock.calls[0][1].goal).not.toHaveProperty('max_rounds');
-      // The command is not a prompt: the goal starts the work.
       expect(submitThreadMessage).not.toHaveBeenCalled();
       expect(navigation.push).not.toHaveBeenCalled();
-      // Consumed, so the objective is not also left in the box.
       await waitFor(() => expect(box).toHaveValue(''));
     });
 
@@ -3749,8 +3481,7 @@ describe('JobDetail', () => {
       fireEvent.change(box, { target: { value: `/goal ${OBJECTIVE}` } });
       fireEvent.keyDown(box, { key: 'Enter' });
 
-      // Sending the write with no revision at all would mean "overwrite
-      // whatever is there", which is how a first set loses someone else's.
+      // A write with no revision would overwrite whatever is there.
       await waitFor(() => expect(getAgentGoal).toHaveBeenCalledWith('thread_9'));
       await waitFor(() =>
         expect(setAgentGoal).toHaveBeenCalledWith('thread_9', {
@@ -3765,8 +3496,6 @@ describe('JobDetail', () => {
       fireEvent.change(box, { target: { value: '/goal ' } });
       fireEvent.keyDown(box, { key: 'Enter' });
 
-      // Nothing created, nothing sent, and nothing opened over the chat: the
-      // token stays where the owner can finish the sentence.
       expect(await screen.findByText(/Add what .done. means/)).toBeInTheDocument();
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       expect(box).toHaveValue('/goal ');
@@ -3775,9 +3504,7 @@ describe('JobDetail', () => {
     });
 
     it('starts the command inside the box and keeps the caret there', async () => {
-      // The plus menu's Goal row is not a second interaction: it writes the
-      // command into the message box, where the objective would have been typed
-      // anyway, and leaves the caret after it.
+      // The menu's Goal row only writes the command into the message box.
       const box = await composer();
       fireEvent.click(screen.getByRole('button', { name: 'Add to message' }));
       fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: /Goal/ }));
@@ -3824,8 +3551,6 @@ describe('JobDetail', () => {
       fireEvent.change(box, { target: { value: `/goal ${OBJECTIVE}` } });
       fireEvent.keyDown(box, { key: 'Enter' });
 
-      // The revision this page holds is what the server refused, so the goal
-      // has to be read back before the owner can try again.
       await waitFor(() => expect(onReload).toHaveBeenCalled());
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'This goal changed while you were editing it.',
@@ -3835,13 +3560,8 @@ describe('JobDetail', () => {
     it('does not clear a message typed while the command is in flight', async () => {
       // The write is a round trip. Anything typed during it is the owner's next
       // message, and a command that finished late must not delete it.
-      let land: (value: unknown) => void = () => {};
-      vi.mocked(setAgentGoal).mockImplementation(
-        () =>
-          new Promise((resolve) => {
-            land = resolve;
-          }) as never,
-      );
+      const held = deferred<unknown>();
+      vi.mocked(setAgentGoal).mockImplementation(() => held.promise as never);
       const box = await composer();
       fireEvent.change(box, { target: { value: `/goal ${OBJECTIVE}` } });
       fireEvent.keyDown(box, { key: 'Enter' });
@@ -3849,7 +3569,7 @@ describe('JobDetail', () => {
 
       fireEvent.change(box, { target: { value: 'and then update the docs' } });
       await act(async () => {
-        land({ thread_id: 'thread_9', goal: null, revision: 5 });
+        held.resolve({ thread_id: 'thread_9', goal: null, revision: 5 });
       });
 
       expect(box).toHaveValue('and then update the docs');
@@ -3898,17 +3618,13 @@ describe('JobDetail', () => {
     });
 
     it('never turns a menu dismissal into a stop', async () => {
-      // Two keys that both mean "not this": the menu closes on Escape, and the
-      // header's own Stop ends the round. A composer that ran one into the
-      // other would end a run every time someone changed their mind.
+      // Escape closes the menu; it must not also reach the header's Stop.
       const box = await composer();
       fireEvent.change(box, { target: { value: '/go' } });
       fireEvent.keyDown(box, { key: 'Escape' });
       expect(screen.queryByRole('listbox', { name: 'Commands' })).not.toBeInTheDocument();
       expect(cancelAgentJob).not.toHaveBeenCalled();
 
-      // The shortcut itself is live; it is the menu that owns the key while it
-      // is showing.
       fireEvent.keyDown(window, { key: 'Escape' });
       await waitFor(() => expect(cancelAgentJob).toHaveBeenCalledWith('ajob_1'));
     });
@@ -3916,32 +3632,6 @@ describe('JobDetail', () => {
 });
 
 describe('the trajectory tab', () => {
-  beforeEach(() => {
-    // Escape tests here assert no stop; a stop from an earlier describe must not leak in.
-    vi.mocked(cancelAgentJob).mockReset();
-    vi.mocked(getAgentConfig).mockReset().mockResolvedValue(AGENT_CONFIG);
-    vi.mocked(getAgentJobGit).mockReset().mockResolvedValue({
-      available: false,
-      branch: '',
-      changes: [],
-      patch: '',
-      commits: [],
-    });
-    vi.mocked(getAgentJobUsage).mockReset().mockResolvedValue(null);
-    vi.mocked(getAgentThreadStats).mockReset().mockResolvedValue(null);
-    vi.mocked(getAgentAttemptTelemetry).mockReset().mockResolvedValue({
-      attempt_id: 1,
-      attempt_no: 1,
-      continuity_mode: null,
-      context_status: null,
-      duration_ms: null,
-      resources: null,
-    });
-    localStorage.clear();
-  });
-
-  afterEach(() => cleanup());
-
   const STORED_CALL = [
     {
       id: 1,
@@ -3980,7 +3670,6 @@ describe('the trajectory tab', () => {
 
     render(<JobDetail job={job} events={stored} />);
 
-    // Chat first: the reading, with no trajectory chrome.
     expect(screen.queryByLabelText('Search steps')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
@@ -4025,7 +3714,6 @@ describe('the trajectory tab', () => {
     expect(await screen.findByText('user')).toBeInTheDocument();
     expect(within(panel).getByText(/Tool · Run 1 · Step 2/)).toBeInTheDocument();
     expect(within(panel).queryByRole('tab', { name: 'Schema' })).toBeNull();
-    // The result joined its call rather than becoming a second row.
     expect(within(panel).getByText(/2 passed/)).toBeInTheDocument();
     expect(screen.getAllByRole('tab')).toHaveLength(4);
 
@@ -4089,22 +3777,12 @@ describe('the trajectory tab', () => {
 });
 
 describe('sending a follow-up', () => {
-  afterEach(() => cleanup());
-
   it('clears the composer of a chat opened again before its send answered', async () => {
-    // Leaving a chat unmounts its composer, but the send it made still lands.
-    // The composer opened on coming back read the draft while that send was
-    // out; still showing it afterwards offers the same message a second time,
-    // under a new key, since the first one's was retired with its answer.
+    // The composer opened on coming back read the draft while the send was out; the answer must
+    // clear it.
     localStorage.clear();
-    let answer!: (result: ThreadMessageResultApi) => void;
-    vi.mocked(submitThreadMessage)
-      .mockClear()
-      .mockReturnValueOnce(
-        new Promise((resolve) => {
-          answer = resolve;
-        }),
-      );
+    const held = deferred<ThreadMessageResultApi>();
+    vi.mocked(submitThreadMessage).mockClear().mockReturnValueOnce(held.promise);
     const job = makeJob({ state: 'done' });
     const left = render(<JobDetail job={job} userId="alice" />);
     fireEvent.change(screen.getByLabelText('Add a follow-up'), {
@@ -4117,19 +3795,13 @@ describe('sending a follow-up', () => {
     render(<JobDetail job={job} userId="alice" />);
     const box = screen.getByLabelText('Add a follow-up');
     expect(box).toHaveValue('and now the docs');
-    await act(async () => answer({ pending: null, job: { id: 'ajob_next' } } as never));
+    await act(async () => held.resolve({ pending: null, job: { id: 'ajob_next' } } as never));
 
     expect(box).toHaveValue('');
   });
 });
 
 describe('conversation turn navigation', () => {
-  beforeEach(() => {
-    navigation.push.mockReset();
-    vi.mocked(forkAgentJob).mockReset();
-  });
-  afterEach(() => cleanup());
-
   const EARLIER_TURN = {
     jobId: 'ajob_0',
     turnNo: 1,
@@ -4141,25 +3813,21 @@ describe('conversation turn navigation', () => {
         role: 'user' as const,
         content: 'Earlier question',
         jobId: 'ajob_0',
-        createdAt: null,
       },
       {
         id: 2,
         role: 'assistant' as const,
         content: 'Earlier answer',
         jobId: 'ajob_0',
-        createdAt: null,
       },
     ],
     events: [{ kind: 'message' as const, text: 'Earlier answer', attemptNo: 1, sourceEventId: 11 }],
   };
 
-  // Turn two of a conversation that already has turn one behind it.
   function multiTurnJob(overrides: Partial<AgentJob> = {}) {
     return makeJob({ turnNo: 2, historyTurns: [EARLIER_TURN], ...overrides });
   }
 
-  // A settled, shared conversation, where the stored turns offer actions.
   function forkableJob(historyForkable: boolean) {
     return multiTurnJob({
       state: 'done',
@@ -4190,15 +3858,13 @@ describe('conversation turn navigation', () => {
     fireEvent.focus(marks[0]);
     expect(screen.getByRole('tooltip')).toHaveTextContent('Earlier question');
     expect(screen.getByRole('tooltip')).toHaveTextContent('Earlier answer');
-    // Which turn the reader is on is measured a frame after layout rather than
-    // guessed from the focused preview.
+    // The turn being read is measured a frame after layout.
     await waitFor(() => expect(marks[1]).toHaveAttribute('aria-current', 'true'));
   });
 
   it('offers forking on a stored turn as soon as the API says it is ready', () => {
-    // Nothing about the turn's structure changes when the platform finishes
-    // preparing its native session; a cache keyed on counts would keep serving
-    // the stored turn it derived before that, with no Fork button on it.
+    // Only the native session became ready; a cache keyed on counts would keep serving a turn with
+    // no Fork.
     const { container, rerender } = render(<JobDetail job={forkableJob(false)} />);
     const storedTurn = () => {
       const section = container.querySelector('[data-turn-key="ajob_0"]');
@@ -4212,8 +3878,7 @@ describe('conversation turn navigation', () => {
   });
 
   it('renders a stored row that changed without the list growing', () => {
-    // A tool result folding into its call leaves the row count alone and
-    // rewrites the row's content; the body must show what the events say now.
+    // The row count stays the same; only the row's content changes.
     const withOutput = {
       ...EARLIER_TURN,
       events: [
@@ -4239,8 +3904,7 @@ describe('conversation turn navigation', () => {
     const show = turn.getByRole('button', { name: 'Show tool call' });
     fireEvent.click(show);
     const details = () => within(document.getElementById(show.getAttribute('aria-controls')!)!);
-    // A stored call without a result says none was recorded; only a call of
-    // the running turn is still running.
+    // Only a call of the running turn is still running.
     expect(details().getByText('Result not recorded')).toBeInTheDocument();
 
     rerender(<JobDetail job={multiTurnJob({ historyTurns: [withOutput] })} userId={READER} />);
@@ -4255,8 +3919,7 @@ describe('conversation turn navigation', () => {
   it('anchors every rendered turn and row, and jumps inside the chat without navigating, forking or switching attempts', async () => {
     const { container } = renderNavigableChat();
 
-    // The rail addresses turns by job id; the reading position is restored by
-    // row, so both identities have to be on the elements the transcript draws.
+    // The rail addresses turns by job id, the reading position by row.
     const turnKeys = [...container.querySelectorAll('[data-turn-key]')].map((element) =>
       element.getAttribute('data-turn-key'),
     );
@@ -4271,7 +3934,6 @@ describe('conversation turn navigation', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(navigation.push).not.toHaveBeenCalled();
     expect(forkAgentJob).not.toHaveBeenCalled();
-    // The queued frame that recalibrates the mark runs outside this commit.
     await waitFor(() =>
       expect(screen.queryByText('That run could not be located.')).not.toBeInTheDocument(),
     );

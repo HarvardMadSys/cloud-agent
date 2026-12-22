@@ -1,8 +1,7 @@
 'use client';
 
-// The line that stands for a group of repeated calls in the step list: the
-// tool, how many calls, how many failed and how long they took. It opens and
-// folds their rows, which are drawn under it.
+// The line that stands for a group of repeated calls in the step list. It opens and folds their
+// rows.
 
 import { useLayoutEffect, useRef } from 'react';
 

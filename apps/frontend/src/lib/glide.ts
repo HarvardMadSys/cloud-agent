@@ -6,6 +6,7 @@ import {
   motionAllowed,
   UI_DURATION_ENTER_MS,
   UI_DURATION_EXIT_MS,
+  UI_DURATION_FAST_MS,
   UI_DURATION_SMOOTH_MS,
   UI_EASE,
   UI_SHIFT_SM_PX,
@@ -49,6 +50,9 @@ const MOST_NODES = 600;
 const STALE_MS = 400;
 
 const running = new Map<Element, Animation>();
+
+/** When the change now waiting to be laid out was announced, by the page part it is in. */
+const waiting = new WeakMap<Element, number>();
 
 /** How far below its place `element` is drawn now, because it or what holds it is gliding. */
 export function glideShift(element: Element): number {
@@ -256,6 +260,11 @@ function fadeAway(parts: Part[], host: Element, view: Box) {
   });
   for (const { element, box } of shown) {
     const copy = inertCopy(element);
+    // Nor is it a row: what looks one up by its key must not find the copy.
+    for (const row of [copy, ...copy.querySelectorAll(ROWS)]) {
+      row.removeAttribute('data-block-key');
+      row.removeAttribute(GLIDE_ROW);
+    }
     copy.hidden = false;
     Object.assign(copy.style, {
       position: 'absolute',
@@ -283,7 +292,7 @@ function fadeAway(parts: Part[], host: Element, view: Box) {
     .finished.then(remove, remove);
 }
 
-/** Fades in what the change put beside `element`, at each level up to `root`. */
+/** Fades in what the change put beside `element`, in its place, at each level up to `root`. */
 function bringIn(
   element: Element,
   root: Element,
@@ -301,16 +310,19 @@ function bringIn(
     }
   }
   for (const { node, box } of added) {
+    // It waits where something slides across its place, so that the two are
+    // not drawn over each other. The spring has done most of its way by then.
+    const crossed = slides.some(({ to, by }) => {
+      const top = to.top + Math.min(by, 0);
+      const bottom = to.top + to.height + Math.max(by, 0);
+      return top < box.top + box.height && bottom > box.top;
+    });
     node.animate([{ opacity: 0 }, { opacity: 1 }], {
       duration: UI_DURATION_ENTER_MS,
       easing: UI_EASE,
+      delay: crossed ? UI_DURATION_FAST_MS : 0,
+      fill: 'backwards',
     });
-    // It keeps its distance from what slides just above it, which would
-    // otherwise pass over it on the way up.
-    const above = slides
-      .filter(({ to }) => to.top + to.height <= box.top + 1)
-      .reduce<Slide | null>((last, one) => (last && last.to.top > one.to.top ? last : one), null);
-    if (above && !placedApart(node)) slideFrom(node, above.by);
   }
 }
 
@@ -347,11 +359,16 @@ export function glideAround(element: HTMLElement | null, options: GlideOptions =
   const closing = new Set(
     (options.closing ?? []).filter((node): node is Element => !!node && copyable(node)),
   );
+  const began = performance.now();
+  // A second change before the first is drawn is drawn with it, from what the
+  // reader last saw: the page between the two was never on screen.
+  if (began - (waiting.get(root) ?? Number.NEGATIVE_INFINITY) < STALE_MS) return;
   const parts = partsAround(element, root, closing);
   if (!parts) return;
-  const began = performance.now();
+  waiting.set(root, began);
 
   afterLayout(root, () => {
+    waiting.delete(root);
     if (!element.isConnected || performance.now() - began > STALE_MS) return;
     const view = viewOf(scroller);
     const left: Part[] = [];

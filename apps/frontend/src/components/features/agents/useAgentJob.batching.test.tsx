@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { liveTurn, serveTurn } from '@/test/turnReads';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, renderHook, waitFor } from '@testing-library/react';
@@ -7,7 +8,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   getAgentJob,
-  getAgentJobGitMetadata,
   getAgentJobThread,
   listAllAgentThreadEvents,
   streamAgentJob,
@@ -15,38 +15,16 @@ import {
   type AgentThreadApi,
 } from '@/lib/api/agents';
 
-import { jobRow } from '@/test/agentJobs';
 import { event, flushStream, stayOpen } from '@/test/agentStreamTestHelpers';
+import { deferred } from '@/test/deferred';
 import { useAgentJob } from './useAgentJob';
-
-vi.mock('@/lib/api/agents', () => ({
-  getAgentJob: vi.fn(),
-  getAgentJobGitMetadata: vi.fn(),
-  getAgentJobThread: vi.fn(),
-  listAllAgentThreadEvents: vi.fn(),
-  streamAgentJob: vi.fn(),
-}));
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
 });
 
-function runningJob(id: string, threadId: string): AgentJobApi {
-  return jobRow({
-    id,
-    thread_id: threadId,
-    state: 'running',
-    conversation_state: 'running',
-    current_attempt_id: 10,
-    turn_no: 1,
-    task_prompt: 'Task',
-    title: 'Task',
-    title_source: 'manual',
-    runtime: 'codex',
-    model: 'test',
-  });
-}
+const runningJob = (id: string, thread_id: string) => liveTurn({ id, thread_id });
 
 describe('streamed frame batching', () => {
   it('keeps a buffered window off the turn the reader switches to', async () => {
@@ -54,9 +32,6 @@ describe('streamed frame batching', () => {
     const second = runningJob('second-job', 'second-thread');
     const secondEvent = { ...event(5, 'message', { text: 'second turn' }), job_id: second.id };
     vi.mocked(getAgentJob).mockImplementation(async (id) => (id === first.id ? first : second));
-    vi.mocked(getAgentJobGitMetadata).mockResolvedValue({
-      available: false,
-    } as Awaited<ReturnType<typeof getAgentJobGitMetadata>>);
     vi.mocked(getAgentJobThread).mockImplementation(
       async (id) =>
         ({
@@ -79,9 +54,8 @@ describe('streamed frame batching', () => {
 
     rerender({ id: second.id });
     await waitFor(() => expect(result.current.job?.id).toBe(second.id));
-    // The old stream can still deliver while its passive cleanup runs. Every
-    // callback drops an aborted stream whole: its frames must not reach the
-    // new turn's buffer, retarget its active attempt, or reset its backoff.
+    // The old stream can still deliver while its passive cleanup runs; every callback drops an
+    // aborted stream whole.
     const reads = vi.mocked(getAgentJob).mock.calls.length;
     act(() => oldStream.onEvent(event(101, 'message', { text: 'old after switch' })));
     act(() => oldStream.onEvent(event(102, 'lifecycle', { phase: 'started' }, 99)));
@@ -95,30 +69,8 @@ describe('streamed frame batching', () => {
   });
 
   it('commits the frames of one window together', async () => {
-    const job = jobRow({
-      id: 'live-job',
-      thread_id: 'live-thread',
-      state: 'running',
-      conversation_state: 'running',
-      current_attempt_id: 10,
-      turn_no: 1,
-      task_prompt: 'Task',
-      title: 'Task',
-      title_source: 'manual',
-      runtime: 'codex',
-      model: 'test',
-    });
-    vi.mocked(getAgentJob).mockResolvedValue(job);
-    vi.mocked(getAgentJobGitMetadata).mockResolvedValue({
-      available: false,
-    } as Awaited<ReturnType<typeof getAgentJobGitMetadata>>);
-    vi.mocked(getAgentJobThread).mockResolvedValue({
-      thread_id: job.thread_id,
-      jobs: [job],
-      messages: [],
-    } as AgentThreadApi);
-    vi.mocked(listAllAgentThreadEvents).mockResolvedValue([]);
-    vi.mocked(streamAgentJob).mockImplementation(stayOpen);
+    const job = liveTurn();
+    serveTurn(job);
 
     const { result } = renderHook(() => useAgentJob(job.id));
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -143,20 +95,16 @@ describe('streamed frame batching', () => {
       { ...event(2, 'message', { text: 'first two' }), job_id: first.id },
       { ...event(3, 'message', { text: 'second one' }), job_id: second.id, turn_no: 2 },
     ];
-    let returned!: (job: AgentJobApi) => void;
+    const held = deferred<AgentJobApi>();
     vi.mocked(getAgentJob)
       .mockResolvedValueOnce(first)
       .mockResolvedValueOnce(second as AgentJobApi)
-      .mockImplementationOnce(() => new Promise((resolve) => (returned = resolve)));
-    vi.mocked(getAgentJobGitMetadata).mockResolvedValue({
-      available: false,
-    } as Awaited<ReturnType<typeof getAgentJobGitMetadata>>);
+      .mockImplementationOnce(() => held.promise);
     vi.mocked(getAgentJobThread).mockResolvedValue({
       thread_id: 'shared',
       jobs: [first, second],
       messages: [],
     } as unknown as AgentThreadApi);
-    // The first read is complete; every read after it stays out.
     vi.mocked(listAllAgentThreadEvents)
       .mockResolvedValueOnce(rows)
       .mockImplementation(() => new Promise(() => undefined));
@@ -172,7 +120,7 @@ describe('streamed frame batching', () => {
     expect(ownRows()).toEqual([3]);
 
     rerender({ id: first.id });
-    await act(async () => returned(first));
+    await act(async () => held.resolve(first));
 
     expect(result.current.job?.id).toBe(first.id);
     expect(ownRows()).toEqual([1, 2]);

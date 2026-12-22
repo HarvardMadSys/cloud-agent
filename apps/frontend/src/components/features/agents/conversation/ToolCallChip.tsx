@@ -1,15 +1,11 @@
 'use client';
 
-// One recorded call, drawn as a chip in a run of calls: the kind of tool, the
-// tool's name and what it ran on, how long it took, and how it ended as its
-// record says. A name or a command never says the call succeeded, and a
-// received result is only received: it draws no mark, so the marks a reader
-// sees are the calls that failed, were stopped or cancelled, or have no result
-// yet. Only a failed call is red, since only a failure may need the reader to act.
+// One recorded call as a chip. A received result is only received, so it draws no mark, and only a
+// failed call is red.
 
 import { useT } from '@/components/providers';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import type { AgentEvent } from '../types';
+import type { AgentEvent, ToolUseEvent } from '../types';
 import { OutcomeMark, ToolIcon, type CallOutcome } from './activityIcons';
 import { startsSubagent } from './activityOverview';
 import { SubagentSwitch } from './SubagentSwitch';
@@ -18,11 +14,8 @@ import type { TranscriptPresentation } from './transcriptPresentation';
 import { useChanged } from './useArrivals';
 import { formatDuration } from '@/lib/metricFormat';
 
-export type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
-
 export type InspectTranscriptEvent = (event: AgentEvent, jobId: string) => void;
 
-/** How a call ended, from its recorded result and whether the owner stopped its attempt. */
 function callOutcome(event: ToolUseEvent): CallOutcome {
   const state = event.resultState;
   if (state === 'unknown') return 'unknown';
@@ -51,12 +44,10 @@ export function toolResultLabel(event: ToolUseEvent, t: Translator): string {
   return t(OUTCOME_LABELS[callOutcome(event)]);
 }
 
-/** Whether a call failed: the one ending drawn in red, since the reader may need to act on it. */
 export function callFailed(event: ToolUseEvent): boolean {
   return callOutcome(event) === 'failed';
 }
 
-/** The outcomes a reader is told in words as well as by their mark. */
 const SAID_OUTCOMES: ReadonlySet<CallOutcome> = new Set([
   'failed',
   'skipped',
@@ -65,7 +56,6 @@ const SAID_OUTCOMES: ReadonlySet<CallOutcome> = new Set([
   'unknown',
 ]);
 
-/** How a call ended: its mark, and its words where they matter. */
 export function CallOutcomeMark({ event }: { event: ToolUseEvent }) {
   const t = useT();
   const outcome = callOutcome(event);
@@ -78,18 +68,14 @@ export function CallOutcomeMark({ event }: { event: ToolUseEvent }) {
   );
 }
 
-/** A call's recorded duration, when it is long enough to be worth reading: a second or more. */
+/** A call's recorded duration, when it is a second or more. */
 export function callDuration(event: ToolUseEvent): string | null {
   return event.durationMs !== undefined && event.durationMs >= 1000
     ? formatDuration(event.durationMs)
     : null;
 }
 
-/**
- * A call's name and subject as its chip reads them, from `toolSummary`. An MCP
- * tool goes by its own name, with the server it belongs to beside it.
- * Compact shows the name alone.
- */
+/** An MCP tool goes by its own name, with its server beside it. Compact shows the name alone. */
 function chipLabel(event: ToolUseEvent, presentation?: TranscriptPresentation) {
   const summary = toolSummary(event);
   const split = summary.indexOf(': ');
@@ -104,11 +90,7 @@ function chipLabel(event: ToolUseEvent, presentation?: TranscriptPresentation) {
   };
 }
 
-/**
- * A chip's ground: the calls a reader should find first stand out of a run. A
- * stopped or cancelled call did nothing wrong, so it keeps the plain ground and
- * only says how it ended.
- */
+/** A stopped or cancelled call did nothing wrong, so it keeps the plain ground. */
 function chipTone(event: ToolUseEvent, outcome: CallOutcome): string {
   if (outcome === 'failed')
     return 'bg-rose-50 ring-1 ring-inset ring-rose-200 dark:bg-rose-500/10 dark:ring-rose-500/30';
@@ -179,11 +161,6 @@ export function ToolCallChip({
       ) : (
         <span className="min-w-0 max-w-80 truncate">{label}</span>
       )}
-      {event.diffStat ? (
-        <span className="max-w-20 shrink-0 truncate font-mono text-muted" title={event.diffStat}>
-          {event.diffStat}
-        </span>
-      ) : null}
       {duration ? (
         <span className={`shrink-0 tabular-nums text-muted ${timed ? 'ui-enter' : ''}`}>
           {duration}

@@ -33,7 +33,6 @@ export const goalEn = {
   'goal.editCancel': 'Cancel',
   'goal.needsObjective': 'Add what “done” means — e.g. /goal make the unit tests pass',
   'goal.pauseUser': 'you paused it',
-  'goal.pauseFork': 'this task was forked',
   'goal.pauseNeedsInput': 'the agent needs input from you',
   'goal.pauseRoundLimit': 'all rounds used',
   'goal.pauseExecutionFailed': 'a round failed',

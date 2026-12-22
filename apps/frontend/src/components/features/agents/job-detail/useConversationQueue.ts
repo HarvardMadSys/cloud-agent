@@ -12,17 +12,10 @@ import type { AgentJob } from '../types';
 import type { OutgoingMessageView } from './OutgoingMessage';
 
 /**
- * The conversation's waiting messages, with the page kept on its newest turn.
- *
- * A message becomes a turn on the server when the turn in front of it ends.
- * The page follows a turn it asked for, or one that follows the turn it was
- * showing, and then follows that turn's output: the reader asked for it.
- *
- * Any other newer turn a queue read reports moves the page there too, without
- * moving the reader: a goal's next round, a message sent from another tab, or a
- * send whose answer this page never applied. Otherwise the address would keep
- * naming a turn the conversation has moved past, and a reload of it would open
- * that turn instead of the newest.
+ * The conversation's waiting messages, with the page kept on its newest turn. The page follows the
+ * output of a turn it asked for, or of one that follows the turn it was showing. Any other newer
+ * turn a queue read reports moves the page there without moving the reader, so that the address
+ * names the newest turn.
  */
 export function useConversationQueue(job: AgentJob, followLatest: () => void): PendingQueue {
   const followTurn = useCallback(
@@ -33,15 +26,14 @@ export function useConversationQueue(job: AgentJob, followLatest: () => void): P
     [followLatest],
   );
   const viewedJobId = job.id;
-  // The turn shown before the page last moved. The conversation read can move
-  // the page to a new turn before the queue read that announces it.
+  // The turn shown before the page last moved: the conversation read can move the page before the
+  // queue read that announces the turn.
   const shown = useRef({ jobId: viewedJobId, before: null as string | null });
   useEffect(() => {
     if (shown.current.jobId !== viewedJobId)
       shown.current = { jobId: viewedJobId, before: shown.current.jobId };
   }, [viewedJobId]);
   const queue = usePendingMessages({
-    // The queue this page writes to is the one it reads.
     threadId: job.threadId,
     active: hasLiveWork(job),
     onSent: (jobId, how) => {
@@ -52,8 +44,7 @@ export function useConversationQueue(job: AgentJob, followLatest: () => void): P
       else followTurn(jobId);
     },
   });
-  // A read can trail the page: its own send moved it to a turn the last read
-  // had not seen yet. Only a later turn number than the one shown is newer.
+  // A read can trail the page, so only a later turn number than the one shown is newer.
   const newerTurn =
     queue.latestJobId && (queue.latestTurnNo ?? 0) > job.turnNo ? queue.latestJobId : null;
   useEffect(() => {
@@ -77,19 +68,10 @@ function arrived(job: AgentJob, outgoing: Outgoing | null): boolean {
 }
 
 /**
- * A follow-up that starts the conversation's next turn, shown at the end of the
- * transcript from Enter until the page shows that turn.
- *
- * The page draws a turn once it has read the turn and its conversation, a
- * moment after the server has answered. Until then this is the message on
- * screen: marked as sending while the request is out, then as sent. The box
- * is emptied at once and storage keeps its text until the server answers
- * (`ComposerDraftStore.hold`); a failed send puts the text back in the box,
- * so the message is never on screen twice.
- *
- * A message sent while the conversation is busy goes to the queue above the
- * box, whose card shows it once the server has it; the box keeps it until
- * then. If the server started a turn with it after all, it shows here as sent.
+ * A follow-up that starts the conversation's next turn, shown at the end of the transcript from
+ * Enter until the page shows that turn. The box is emptied at once and storage keeps its text
+ * until the server answers (`ComposerDraftStore.hold`); a failed send puts it back. A message sent
+ * while the conversation is busy goes to the queue above the box instead.
  */
 export function useOutgoingMessage({
   job,
@@ -108,7 +90,6 @@ export function useOutgoingMessage({
     if (shownTurn) setOutgoing(null);
   }, [shownTurn]);
 
-  /** `request` sends `sent`; its answer or failure is returned as it came. */
   async function send(sent: ComposerDraftSnapshot, request: Promise<ThreadMessageResultApi>) {
     const prompt = sent.value.trim();
     const startsTurn =

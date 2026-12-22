@@ -34,7 +34,6 @@ function OutgoingBubble({ message }: { message: OutgoingMessageView }) {
   );
 }
 
-/** The message `useOutgoingMessage` keeps on screen, where its turn will start. */
 export function OutgoingMessage({ message }: { message: OutgoingMessageView | null }) {
   const t = useT();
   const place = useRef<HTMLDivElement>(null);
@@ -45,8 +44,8 @@ export function OutgoingMessage({ message }: { message: OutgoingMessageView | nu
           place, the message is drawn where it stood and nothing moves. */}
       <GlideOnChange target={place} on={message ? 1 : 0} enabled={!message} />
       {message ? <OutgoingBubble message={message} /> : null}
-      {/* Mounted, empty, before any send: a screen reader announces a status
-          region's text when it changes, not one that appears already filled. */}
+      {/* Mounted, empty, before any send: a screen reader announces a status region's text when
+          it changes, not one that appears already filled. */}
       <p
         role="status"
         className={sending ? '-mt-2 mb-3 text-right text-[12px] text-secondary' : 'sr-only'}

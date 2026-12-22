@@ -14,10 +14,6 @@ import { choiceLabel, type ModelChoice, type turnModelPicker } from '../composer
 import { Picker } from '../composer/Picker';
 import { sideChatBusy } from './sideChatState';
 
-/**
- * The side chat's message box: its attachments, the draft, the model and
- * effort pickers (or the model it inherits), and its stop and send buttons.
- */
 export function SideChatComposer({
   send,
   attachments,
@@ -56,9 +52,9 @@ export function SideChatComposer({
   /** Set while a message is on its way; a paste then stages no attachment. */
   submission: MutableRefObject<boolean>;
   picker: ReturnType<typeof turnModelPicker>;
-  /** Set once the owner picks a model, so the loaded turn's model does not replace it. */
+  /** Set once the owner picks one, so the loaded turn's does not replace it. */
   pickedModel: MutableRefObject<boolean>;
-  /** Set once the owner picks an effort, so the loaded turn's effort does not replace it. */
+  /** Set once the owner picks one, so the loaded turn's does not replace it. */
   pickedEffort: MutableRefObject<boolean>;
   model: ModelChoice;
   effort: string;

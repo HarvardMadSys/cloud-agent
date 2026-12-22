@@ -20,11 +20,10 @@ type CallbackProblem =
   | 'modelSignIn.missingState'
   | 'modelSignIn.missingCode';
 
-/** What the address says, before anything is sent: the problem with it, if any. */
 function callbackProblem(
   params: { get(name: string): string | null } | null,
 ): CallbackProblem | null {
-  // Read as an outcome, never displayed as sent: anyone can write this link.
+  // Never displayed as sent: anyone can write this link.
   if (params?.get('error')) return 'modelSignIn.denied';
   if (!params?.get('state')) return 'modelSignIn.missingState';
   if (!params?.get('code')) return 'modelSignIn.missingCode';
@@ -32,19 +31,15 @@ function callbackProblem(
 }
 
 /**
- * Where the model provider sends the owner back: its one-time code beside the
- * state this service issued. Both go to the server once, which exchanges them
- * for the owner's key and saves the connection; then back to where the trip
- * started, or to Models. A refresh or Back after it worked carries on instead
- * of sending a spent code again.
+ * Where the model provider sends the owner back with a one-time code, exchanged once by the
+ * server. A refresh or Back after it worked carries on instead of sending a spent code again.
  */
 function ConnectedInner() {
   const t = useT();
   const router = useRouter();
   const params = useSearchParams();
   const started = useRef(false);
-  // A key, or the server's words, translated as it is shown: a change of
-  // language says it again, and the effect below need not depend on `t`.
+  // Translated as it is shown, so the effect below need not depend on `t`.
   const [error, setError] = useState<Message | null>(null);
   const [saved, setSaved] = useState<ModelSignInResult | null>(null);
   const code = params?.get('code') ?? '';

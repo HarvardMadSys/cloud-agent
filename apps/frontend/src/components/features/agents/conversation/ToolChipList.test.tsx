@@ -5,21 +5,14 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentEvent } from '../types';
-import { EventList, EventRow } from './ChatMessages';
+import { EventList } from './ChatMessages';
 import { foldedChips } from './ToolChipList';
 
-// A run's chips wrap rather than scroll sideways, so each one has room; jsdom
-// lays nothing out, so `e2e/tool-call-chips.spec.ts` measures that. These
-// tests pin which chips a long run keeps, how its folds open and close, and
-// that every call keeps the reading anchor `transcriptGeometry` measures.
+// jsdom lays nothing out, so `e2e/tool-call-chips.spec.ts` measures how the chips wrap.
 
 type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
 
 const jobId = 'ajob_1';
-const renderEvent = (event: AgentEvent, _index: number, blockKey: string) => (
-  <EventRow event={event} blockKey={blockKey} />
-);
-
 /** A Read that returned normally. */
 function call(id: number, change: Partial<ToolUseEvent> = {}): ToolUseEvent {
   return {
@@ -50,10 +43,6 @@ function chips(): HTMLElement[] {
   return within(list()).getAllByRole('listitem');
 }
 
-/**
- * What each chip says: the file a call read, the subagent it started, or a
- * fold. A chip reads its tool's name, then what the call ran on.
- */
 function chipText(): string[] {
   return chips().map((chip) =>
     chip
@@ -116,7 +105,7 @@ describe('foldedChips', () => {
 
 describe('the chips of a run', () => {
   it('shows both chips of a run of two, in a list that takes focus', () => {
-    render(<EventList events={calls(2)} jobId={jobId} renderEvent={renderEvent} />);
+    render(<EventList events={calls(2)} jobId={jobId} />);
 
     expect(chipText()).toEqual(files(ids(2)));
     expect(within(list()).queryByRole('button', { name: /more$/ })).not.toBeInTheDocument();
@@ -128,14 +117,14 @@ describe('the chips of a run', () => {
   });
 
   it('shows every chip of a run of three, folding none', () => {
-    render(<EventList events={calls(3)} jobId={jobId} renderEvent={renderEvent} />);
+    render(<EventList events={calls(3)} jobId={jobId} />);
 
     expect(chipText()).toEqual(files(ids(3)));
     expect(within(list()).queryByRole('button', { name: /more$/ })).not.toBeInTheDocument();
   });
 
   it('folds all but the latest two calls into a chip that counts them, keeping every anchor', () => {
-    render(<EventList events={calls(12)} jobId={jobId} renderEvent={renderEvent} />);
+    render(<EventList events={calls(12)} jobId={jobId} />);
 
     expect(chipText()).toEqual(['+10 more', ...files([11, 12])]);
     const fold = chips()[0];
@@ -158,14 +147,7 @@ describe('the chips of a run', () => {
 
   it('opens the fold in place, focuses what it revealed, and closes it again', () => {
     const inspect = vi.fn();
-    render(
-      <EventList
-        events={calls(12)}
-        jobId={jobId}
-        renderEvent={renderEvent}
-        onInspectEvent={inspect}
-      />,
-    );
+    render(<EventList events={calls(12)} jobId={jobId} onInspectEvent={inspect} />);
 
     fireEvent.click(screen.getByRole('button', { name: '+10 more' }));
 
@@ -198,7 +180,6 @@ describe('the chips of a run', () => {
       <EventList
         events={events}
         jobId={jobId}
-        renderEvent={renderEvent}
         onInspectEvent={inspect}
         showActivityDetails={false}
       />,
@@ -232,14 +213,7 @@ describe('the chips of a run', () => {
       // An MCP server may name a tool anything, and none of its tools is delegation.
       call(5, { tool: 'mcp__tracker__task', detail: 'task', input: { description: 'File it' } }),
     ];
-    render(
-      <EventList
-        events={events}
-        jobId={jobId}
-        renderEvent={renderEvent}
-        showActivityDetails={false}
-      />,
-    );
+    render(<EventList events={events} jobId={jobId} showActivityDetails={false} />);
 
     expect(chipText()).toEqual([
       expect.stringMatching(/^spawn_agent /),
@@ -258,7 +232,7 @@ describe('the chips of a run', () => {
       call(9, { resultState: 'cancelled' }),
       ...calls(12, 10),
     ];
-    render(<EventList events={events} jobId={jobId} renderEvent={renderEvent} />);
+    render(<EventList events={events} jobId={jobId} />);
 
     // The one call between the cancelled call and the latest two stays a chip of its own.
     expect(chipText()).toEqual(['+3 more', 'file 4', '+4 more', 'file 9', ...files([10, 11, 12])]);
@@ -269,7 +243,7 @@ describe('the chips of a run', () => {
 
   it('keeps the call a running turn waits on in view as the run grows', () => {
     const waiting = (id: number) => call(id, { resultState: 'waiting', output: undefined });
-    const props = { jobId, renderEvent };
+    const props = { jobId };
     const { rerender } = render(<EventList {...props} events={[...calls(11), waiting(12)]} />);
     const fold = chips()[0];
     expect(chips().at(-1)).toHaveTextContent(/^Read file 12Waiting for result$/);
@@ -284,7 +258,7 @@ describe('the chips of a run', () => {
   });
 
   it('opens a long run in Detailed and folds it again in the other presentations', () => {
-    const props = { events: calls(12), jobId, renderEvent };
+    const props = { events: calls(12), jobId };
     const { rerender } = render(<EventList {...props} presentation="detailed" />);
     expect(chipText()).toEqual([...files(ids(12)), 'Show fewer']);
 
@@ -306,15 +280,7 @@ describe('the chips of a run', () => {
       ...calls(12),
       { kind: 'message', text: 'Every file is read.', sourceEventId: 101 },
     ];
-    render(
-      <EventList
-        events={events}
-        jobId={jobId}
-        renderEvent={renderEvent}
-        presentation="compact"
-        completed
-      />,
-    );
+    render(<EventList events={events} jobId={jobId} presentation="compact" completed />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Show process (13)' }));
     expect(chips()).toHaveLength(3);

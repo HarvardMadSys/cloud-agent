@@ -85,9 +85,8 @@ describe('TurnRail', () => {
   });
 
   it('leaves the tab stop alone while the rail itself holds focus', () => {
-    // The reader arrowed to a mark; the reading position then moves (they
-    // wheeled the transcript, or a new turn arrived). Moving the tab stop would
-    // silently unfocus the mark under them.
+    // Moving the tab stop with the reading position would silently unfocus the mark the reader
+    // arrowed to.
     const { rerender } = render(<TurnRail entries={ENTRIES} activeKey="t1" onNavigate={vi.fn()} />);
     const marks = screen.getAllByRole('button');
     marks[0].focus();
@@ -115,8 +114,7 @@ describe('TurnRail', () => {
   });
 
   it('closes a hovered preview on Escape without letting the key escape', () => {
-    // Escape stops the running task everywhere else in this view. A preview is
-    // not a reason to stop a run, so the rail claims the key while one is open.
+    // Escape stops the running task everywhere else in this view.
     const onStop = vi.fn();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) onStop();
@@ -179,9 +177,7 @@ describe('TurnRail', () => {
   });
 
   it('keeps the preview while the pointer crosses to the card', () => {
-    // The card is not a child of the mark, so reaching it is a leave followed
-    // by an enter. Closing on the leave alone is what made the card unreadable
-    // with a mouse.
+    // The card is not a child of the mark, so reaching it is a leave followed by an enter.
     vi.useFakeTimers();
     try {
       render(<TurnRail entries={ENTRIES} activeKey="t1" onNavigate={vi.fn()} />);

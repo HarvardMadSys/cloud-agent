@@ -41,7 +41,6 @@ function actionRequestId(action: FollowUpAction, threadId: string, latestJobId: 
     : recoveryRequestId(action, threadId, latestJobId);
 }
 
-/** What each action says when its message could not be sent. */
 const ACTION_FAILED: Record<FollowUpAction, TranslationKey> = {
   watchPr: 'watchPr.sendFailed',
   resume: 'outcome.resumeFailed',
@@ -49,10 +48,8 @@ const ACTION_FAILED: Record<FollowUpAction, TranslationKey> = {
 };
 
 /**
- * What the follow-up composer sends: the draft, as the next turn or into the
- * live one, a `/goal` objective, and Watch PR's own message. It also holds the
- * conversation's waiting messages and the sent message the page shows until
- * its turn arrives. A send and Watch PR guard each other through the
+ * What the follow-up composer sends: the draft, as the next turn or into the live one, a `/goal`
+ * objective, and Watch PR's own message. A send and an action guard each other through the
  * follow-up state's request refs.
  */
 export function useFollowUpSend({
@@ -91,14 +88,12 @@ export function useFollowUpSend({
   const { actionAcceptedJobId, setActionAcceptedJobId, setActionError } = followUp;
   // True only while the draft's own command starts (`startCommand`).
   const commandStartingRef = useRef(false);
-  // The skills chosen in the box. Omitted, the next turn keeps the previous turn's.
+  // Omitted, the next turn keeps the previous turn's skills.
   const skillChoice =
     chosenSkills !== null ? { skill_ids: chosenSkills.map((skill) => skill.id) } : {};
-  // The goal this conversation already has, as the page last read it. Every
-  // goal write travels with this revision, so an edit made in another tab is
-  // refused rather than silently overwritten.
+  // Every goal write travels with this goal's revision, so an edit made in another tab is refused
+  // rather than overwritten.
   const currentGoal = job.goal ?? null;
-  // The conversation's waiting messages, and the page moved to each new turn.
   const queue = useConversationQueue(job, scroll.followLatest);
   const outgoing = useOutgoingMessage({ job, queue, draft, followLatest: scroll.followLatest });
   const watchPrPrompt = watchPullRequestPrompt(job);
@@ -121,15 +116,7 @@ export function useFollowUpSend({
     queue,
     modelUnavailable: settings.inheritedUnavailable,
   };
-  const resumeBlocked = resumeBlocker(recoveryInputs);
-  const retryBlocked = retryBlocker(recoveryInputs);
 
-  /**
-   * The plus menu's Goal row: put `/goal ` in the box and leave the caret after
-   * it. Nothing opens, because there is nothing left to open — the band above
-   * the messages is where a goal is read and managed, and this row is how the
-   * sentence that sets one gets started.
-   */
   function insertGoalCommand() {
     setGoalHint(null);
     setFollowUp(withGoalCommand);
@@ -137,27 +124,15 @@ export function useFollowUpSend({
   }
 
   /**
-   * `/goal <objective>` on a conversation that already exists.
-   *
-   * The thread's own endpoint, not a message: the owner's set *is* the
-   * authorization, and the platform schedules the first round from it, so
-   * nothing has to be sent that says "begin". A refusal is thrown rather than
-   * drawn here — the command reports it and keeps the text, because the retry
-   * is the same command.
+   * `/goal <objective>` on an existing conversation: the platform schedules the first round from
+   * the write, so no message is sent. A refusal is thrown, and the command reports it and keeps
+   * the text.
    */
   async function applyGoalObjective(objective: string): Promise<void> {
     try {
-      // No round bound travels with it: the goal the owner asked for is
-      // bounded by nothing. A bound the conversation already carries is a
-      // choice somebody made elsewhere, and replacing the objective does not
-      // silently restate it — nor silently drop it, which is why the field is
-      // simply absent here rather than echoed back.
       await writeGoal(threadId, objective, currentGoal?.revision);
     } catch (cause) {
-      // The revision this page held is the stale thing the server just
-      // refused, so the conversation has to be read back before the owner
-      // tries again. The refusal itself still travels: the command keeps the
-      // text, and the retry is the same command.
+      // Read the goal back, so the owner's retry carries its current revision.
       if (isGoalRevisionConflict(cause)) onReload?.();
       throw cause;
     }
@@ -171,12 +146,7 @@ export function useFollowUpSend({
     await sendDraft(command);
   }
 
-  /**
-   * Whether a send must not start now: a send or Watch PR is already on its
-   * way, the conversation cannot take a message, or the composer is still
-   * uploading, reading files or saving its MCP or SSH choice. It is read when
-   * the send starts: the request refs change without a render.
-   */
+  /** Read when the send starts: the request refs change without a render. */
   function sendBlocked() {
     return (
       sendRequestedRef.current ||
@@ -191,10 +161,8 @@ export function useFollowUpSend({
   }
 
   /**
-   * Run the command the draft holds, if it is one. A command that acts on the
-   * task (`/retry`) starts its own send at once, while this draft's guard is
-   * still held, so the guard lets that one send start. The flag is down again
-   * before the command's first wait.
+   * Run the command the draft holds, if it is one. A command such as `/retry` starts its own send
+   * while this draft's guard is still held, so the guard lets that one start.
    */
   function startCommand(command: GoalCommand): Promise<boolean> {
     commandStartingRef.current = true;
@@ -206,8 +174,8 @@ export function useFollowUpSend({
   }
 
   /**
-   * Whether an action's own message must not start now: another is on its
-   * way, or the draft is, unless the draft is the command starting this one.
+   * Another action is on its way, or the draft is, unless the draft is the command starting this
+   * one.
    */
   function actionSendBlocked() {
     const drafting = sendRequestedRef.current && !commandStartingRef.current;
@@ -224,24 +192,20 @@ export function useFollowUpSend({
     setSubmitting('draft');
     setActionError(null);
     try {
-      // Commands use their own operation and are never queued as messages.
       if (await startCommand(command)) return null;
       if (settings.inheritedUnavailable) return null;
-      // One request whatever the conversation is doing: idle, the message is the
-      // next turn, which ``outgoing`` shows until the page does; busy, it waits in
-      // the queue above the composer. ``queue.apply`` shows the card or moves to the turn.
+      // An idle conversation takes the message as its next turn; a busy one queues it.
       const request = submitThreadMessage(threadId, {
         prompt,
         ...skillChoice,
         ...(attachments.ids.length ? { attachment_ids: attachments.ids } : {}),
-        // Omitted controls inherit the parent's model, source and effort: the
-        // latest turn's, which need not be the one on screen.
+        // Omitted controls inherit from the latest turn, which need not be the one on screen.
         ...composerOverrides(inherited, choice, effort),
       });
       const result = await attachments.whileSending(outgoing.send(snapshot, request));
       if (!composerMounted.current || currentDraftScope.current !== snapshot.scope) return result;
       queue.apply(result);
-      // The queued message retains its uploads; the next draft starts without them.
+      // The queued message retains its uploads.
       setChosenSkills(null);
       attachments.reset();
       return result;
@@ -259,16 +223,14 @@ export function useFollowUpSend({
   }
 
   /**
-   * Cmd/Ctrl+Enter while a turn that can take it is live: the draft goes into
-   * that turn, before the model's next tool call, instead of after it. Only the
-   * draft: what already waits was left for after the turn, and each has its
-   * own ↑ for changing that.
+   * Put the draft into the live turn, before the model's next tool call. What already waits was
+   * left for after the turn.
    */
   async function steerNow(command: GoalCommand) {
     const { scope, value } = draft.capture();
     const drafted = value.trim() ? await sendDraft(command) : null;
     if (!composerMounted.current || currentDraftScope.current !== scope) return;
-    // Nothing to add, or nothing running: the draft simply became the next turn.
+    // Nothing to add, or nothing running: the draft became the next turn.
     if (!drafted?.pending || (drafted.pending.attachments ?? []).length) return;
     const sent = await queue.sendNow(drafted.pending);
     if (!composerMounted.current || currentDraftScope.current !== scope) return;
@@ -281,12 +243,9 @@ export function useFollowUpSend({
   }
 
   /**
-   * Send an action's own message: Watch PR's, Resume's or Retry's. Unsent
-   * text, uploads and composer selections belong to the owner's next message
-   * and stay in place. The message is an idle-only action bound to the
-   * conversation's newest turn, and the server replays its receipt under the
-   * thread lock, including for another tab viewing a different turn of the
-   * same conversation. Fresh requests refuse atomically if its queue changes.
+   * Send an action's own message: Watch PR's, Resume's or Retry's. The owner's unsent draft stays
+   * in place. It is idle-only and bound to the conversation's newest turn; the server replays its
+   * receipt for another tab's same request.
    */
   async function sendAction(
     action: FollowUpAction,
@@ -325,37 +284,30 @@ export function useFollowUpSend({
     if (canWatchPr) await sendAction('watchPr', { prompt: watchPrPrompt });
   }
 
-  /**
-   * Resume and Retry: the next run, with the skills, model and reasoning level
-   * the composer shows for it, as a send of the draft would be.
-   */
-  async function resume() {
-    if (resumeBlocked) return;
-    await sendAction('resume', {
-      prompt: t('outcome.resumePrompt'),
-      ...skillChoice,
-      ...composerOverrides(inherited, choice, effort),
-    });
-  }
-
-  async function retry() {
-    if (retryBlocked) return;
-    await sendAction('retry', {
-      prompt: job.prompt ?? '',
-      ...skillChoice,
-      ...composerOverrides(inherited, choice, effort),
-    });
-  }
+  /** `blocked` says why it cannot run now. */
+  const recovery = (
+    action: 'resume' | 'retry',
+    prompt: string,
+    blocked: ReturnType<typeof resumeBlocker>,
+  ) => ({
+    run: () => {
+      if (blocked) return;
+      void sendAction(action, {
+        prompt,
+        ...skillChoice,
+        ...composerOverrides(inherited, choice, effort),
+      });
+    },
+    blocked,
+  });
 
   return {
     queue,
     outgoing,
     canWatchPr,
     watchPr,
-    /** Ask the agent to continue the stopped run, and why it cannot now. */
-    resume: { run: () => void resume(), blocked: resumeBlocked },
-    /** Send the run's message again as the next run, and why it cannot now. */
-    retry: { run: () => void retry(), blocked: retryBlocked },
+    resume: recovery('resume', t('outcome.resumePrompt'), resumeBlocker(recoveryInputs)),
+    retry: recovery('retry', job.prompt ?? '', retryBlocker(recoveryInputs)),
     insertGoalCommand,
     applyGoalObjective,
     submitFollowUp,

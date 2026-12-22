@@ -1,8 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
+import type { AgentJobApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
+import type { StoredEvent } from '../trajectory/trajectorySteps';
 import { subagentStartedBy, turnActivityOverview } from '../conversation/activityOverview';
 import type { ConversationTurnDescription } from '../conversation/conversationTurnNavigation';
 import type { SubagentOfCall } from '../conversation/SubagentSwitch';
@@ -11,9 +12,8 @@ import { trajectorySubagentOptions } from './trajectorySubagentOptions';
 import type { JobDetailPanels, SubagentTarget } from './useJobDetailPanels';
 
 /**
- * The subagent open in Chat, and what reading it changes: Chat shows its
- * conversation instead of the transcript, the trajectory narrows to its steps,
- * and every delegating call in the transcript can open the one it started.
+ * The subagent open in Chat, and what reading it changes: Chat shows its conversation, the
+ * trajectory narrows to its steps, and every delegating call can open the one it started.
  */
 export function useOpenSubagent({
   panels,
@@ -26,14 +26,13 @@ export function useOpenSubagent({
   panels: JobDetailPanels;
   currentTurn: ConversationTurnDescription;
   historyTurns: ConversationTurnDescription[];
-  events: readonly (AgentJobEventApi | AgentThreadEventApi)[];
+  events: readonly StoredEvent[];
   threadJobs: readonly AgentJobApi[];
   t: Translator;
 }) {
   const { tab, setTab, subagent, setSubagent, trajectorySteps } = panels;
-  // A subagent is named by the turn that started it, so any turn's can be
-  // opened. One that is no longer shown — another attempt was selected —
-  // returns to the Chat it replaced.
+  // A subagent is named by the turn that started it. One no longer shown, because another attempt
+  // was selected, returns to the Chat it replaced.
   const turnOf = useCallback(
     (jobId: string) =>
       jobId === currentTurn.jobId ? currentTurn : historyTurns.find((turn) => turn.jobId === jobId),
@@ -61,8 +60,8 @@ export function useOpenSubagent({
     [events, openSubagent, openSubagentJobId, threadJobs],
   );
   const showingSubagent = tab === 'chat' && openSubagent !== undefined;
-  // Every delegating call reads this through context. It keeps one identity while
-  // the run streams, and reads the turns as they are whenever a call's row is drawn.
+  // Every delegating call reads this through context, so it keeps one identity while the run
+  // streams.
   const turnOfRef = useRef(turnOf);
   turnOfRef.current = turnOf;
   const subagentOfCall = useCallback<SubagentOfCall>(
@@ -86,7 +85,6 @@ export function useOpenSubagent({
       tab === 'trajectory' ? trajectorySubagentOptions([...historyTurns, currentTurn], t) : [],
     [currentTurn, historyTurns, t, tab],
   );
-  // The subagent being read narrows the trajectory to its own steps.
   const shownTrajectorySteps = useMemo(
     () =>
       openSubagent && openSubagentJobId

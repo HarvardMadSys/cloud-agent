@@ -1,11 +1,10 @@
-// One builder per kind of step. Each makes a new step from its records and
-// touches nothing else; the handlers decide where the step goes and which
-// later records join it.
+// One builder per kind of step. Each makes a new step from its records; the handlers decide where
+// the step goes and which later records join it.
 
 import { translate } from '@/lib/i18n/translate';
 import { harnessOf } from './harnessInventory';
 import { asRecord, asText, isTruncatedPayload } from './payload';
-import { preview, toTrajectory, type TrajectoryRow } from './trajectory';
+import { preview, toTrajectoryRow, type TrajectoryRow } from './trajectory';
 import { isRuntimeNotification, notificationHasError, rawNotification } from './trajectoryProtocol';
 import type {
   HarnessInventory,
@@ -27,7 +26,6 @@ import { assistantKeyOf, jobIdOf, scopeOf, toolStepKey, turnNoOf } from './traje
 import { stepName, type StepLabel } from './trajectoryStepText';
 import { OUTCOME_LABEL, OUTCOME_STATUS, outcomeDetail, type StepOutcome } from './runOutcome';
 
-/** A turn's prompt, from the context or from its input record. */
 export function userStep(
   key: string,
   jobId: string,
@@ -58,10 +56,7 @@ export function userStep(
   };
 }
 
-/**
- * A message the owner sent into the running turn, as a user step of its own
- * where the turn took it. `numberSteps` says which step that was during.
- */
+/** A message the owner sent into the running turn, as a user step where the turn took it. */
 export function steerStep(event: StoredEvent, payload: Record<string, unknown>): TrajectoryStep {
   const jobId = jobIdOf(event);
   const key = `steer:${jobId}:${event.attempt_id}:${event.id}`;
@@ -133,10 +128,8 @@ export function toolStep(
   const hasInput = Object.prototype.hasOwnProperty.call(payload, 'input');
   const resultEvents = calls.resultsByCall.get(`${scopeOf(event)}:${callId}`) ?? [];
   const outputs = calls.outputByCall.get(`${scopeOf(event)}:${callId}`) ?? [];
-  // A call id stored twice, or a call answered more than once, leaves the
-  // pairing unverified. The records are all kept, but a status and a duration
-  // would be claims about a pairing the platform cannot prove, so neither is
-  // computed: the step reports what it can, which is that the records exist.
+  // A call id stored twice, or a call answered more than once, leaves the pairing unverified, so no
+  // status or duration is computed.
   const repeatedCall =
     callId !== '' && (calls.callCounts.get(`${scopeOf(event)}:${callId}`) ?? 0) > 1;
   const ambiguous = repeatedCall || resultEvents.length > 1;
@@ -149,8 +142,7 @@ export function toolStep(
     attemptId: event.attempt_id,
     stepNo: 0,
     anchorEventId: event.id,
-    // The call record leads; its answers stay reachable through the same
-    // step, which is what Raw, Result and the truncation marker read.
+    // The call record leads; Raw, Result and the truncation marker read the rest.
     sourceEvents: [event, ...outputs, ...resultEvents],
     lane: 'tools',
     actor: 'tool',
@@ -172,8 +164,8 @@ export function toolStep(
 }
 
 /**
- * A call's interval: none past its start for an ambiguous pairing, and none at
- * all for a call recorded only by its completion.
+ * None past its start for an ambiguous pairing, and none at all for a call recorded only by its
+ * completion.
  */
 function toolTiming(
   event: StoredEvent,
@@ -193,7 +185,6 @@ function toolTiming(
   return timing;
 }
 
-/** A call's name: Shell for a Codex command, the recorded name, or the unnamed-tool name. */
 function toolLabel(
   payload: Record<string, unknown>,
   toolName: string,
@@ -205,7 +196,6 @@ function toolLabel(
       : stepName('unnamedTool');
 }
 
-/** What a call recorded about itself: its name, its MCP server and its arguments. */
 function toolCallFields(
   payload: Record<string, unknown>,
   toolName: string,
@@ -224,7 +214,6 @@ function toolCallFields(
   };
 }
 
-/** What answered a call: its result, its streamed output, and whether the pairing is unproven. */
 function toolOutcomeFields(
   event: StoredEvent,
   payload: Record<string, unknown>,
@@ -276,7 +265,7 @@ export function orphanResultStep(
 }
 
 /** What a record that is no prompt, message or call says about itself. */
-export interface RecordReading {
+interface RecordReading {
   row: TrajectoryRow;
   harness: HarnessInventory | null;
   /** The Codex notification a `raw` record stores. */
@@ -287,9 +276,8 @@ export interface RecordReading {
   diagnostic: boolean;
 }
 
-/** Read a record that is no prompt, message or call, before its step is made or joined. */
 export function readRecord(event: StoredEvent, payload: Record<string, unknown>): RecordReading {
-  const row = toTrajectory([event])[0];
+  const row = toTrajectoryRow(event);
   const harness = harnessOf(payload);
   const notification = rawNotification(event);
   const lifecycleFailure =
@@ -309,7 +297,6 @@ export function readRecord(event: StoredEvent, payload: Record<string, unknown>)
   return { row, harness, notification, lifecycleFailure, runtimeNotification, diagnostic };
 }
 
-/** A record that is no prompt, message or call, as the first of its step. */
 export function eventStep(
   event: StoredEvent,
   payload: Record<string, unknown>,
@@ -345,10 +332,8 @@ export function eventStep(
 }
 
 /**
- * The host's count of an attempt's failed calls, as the step that ends the
- * run: named by how the turn's row says the run ended, with the count beside
- * it. Each call already shows that it failed, so only a run that failed is
- * drawn as one, and a stop is a cancellation.
+ * The host's count of an attempt's failed calls, as the step that ends the run, named by how the
+ * turn's row says the run ended. Only a run that failed is drawn as failed.
  */
 export function outcomeStep(
   event: StoredEvent,
@@ -368,7 +353,6 @@ export function outcomeStep(
   };
 }
 
-/** An event step's line: a runtime record count, a notification's summary, or the row's line. */
 function recordDetail({ row, notification, runtimeNotification }: RecordReading): string {
   const params = asRecord(notification?.params);
   return runtimeNotification

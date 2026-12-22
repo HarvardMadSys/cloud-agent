@@ -1,11 +1,5 @@
 'use client';
 
-// A call that started a subagent, with the calls that subagent made drawn
-// under it: where its work began, then the work, apart from the main agent's
-// own calls and from another subagent's working at the same time. The
-// subagent goes by the task the model gave it, as the subagent pane and the
-// To-dos and subagents pane name it.
-
 import { memo } from 'react';
 
 import { useT } from '@/components/providers';
@@ -16,8 +10,8 @@ import {
   callDuration,
   toolResultLabel,
   type InspectTranscriptEvent,
-  type ToolUseEvent,
 } from './ToolCallChip';
+import type { ToolUseEvent } from '../types';
 import { Status, activityTitle } from './ToolActivityDetails';
 import { RichToolActivity, ToolActivity, type ToolActivityItem } from './ToolRun';
 import { parseToolActivity } from './toolActivity';
@@ -34,12 +28,9 @@ function SubagentCallView({
   jobId,
   onInspectEvent,
 }: {
-  /** The call that started the subagent. */
   event: ToolUseEvent;
   blockKey: string;
-  /** The calls its subagent made, in the order they were recorded. */
   calls: ToolActivityItem[];
-  /** The subagent's recorded state, when its records give one. */
   status?: string;
   /** Whether the starting call draws as its delegation card. */
   rich: boolean;
@@ -99,8 +90,7 @@ function SubagentCallView({
   );
 }
 
-// Drawn again only when the call, its subagent's state or one of its calls
-// changes: a running turn draws its list for every streamed event.
+// A running turn draws its list for every streamed event.
 export const SubagentCall = memo(
   SubagentCallView,
   (previous, next) =>

@@ -7,11 +7,6 @@ import { ForkConfirmDialog, type ForkKind } from './ForkConfirmDialog';
 import { ForkParentProvider } from './ForkParent';
 import type { ForkLineage } from './useForkLineage';
 
-/**
- * What the task page's fork controls share: where a fork came from, whether
- * one is being confirmed or created, why the messages' controls cannot fork
- * now, and the confirmation itself.
- */
 export function ForkProviders({
   lineage,
   phase,

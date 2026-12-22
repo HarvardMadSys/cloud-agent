@@ -110,8 +110,6 @@ describe('the shell read scope', () => {
     const pending = (threadId: string) => !reads[threadId].at(-1)!.aborted;
     read('thread-a');
     read('thread-b');
-    // A new message moves the conversation, a queue hint its waiting messages,
-    // and a rename is the owner's own: none of them changes the turn's questions.
     act(() => {
       receiveThreadChange({ id: 'thread-a', revision: 2, title: 'Fix login' });
       receiveHint('queue', 'thread-a');
@@ -177,7 +175,6 @@ describe('the shell read scope', () => {
     await act(() => vi.advanceTimersByTimeAsync(1));
     expect(page).toHaveBeenCalledTimes(2);
     expect(row).toHaveBeenCalledTimes(2);
-    // Only its own conversation's hint reads one at once.
     act(() => {
       receiveHint('question', 'thread-b');
       vi.advanceTimersByTime(PUSH_BATCH_MS);
@@ -191,7 +188,6 @@ describe('the shell read scope', () => {
     });
     expect(page).toHaveBeenCalledTimes(3);
     expect(row).toHaveBeenCalledTimes(4);
-    // Pushes stopped: the page's own pace returns.
     act(() => setAgentPushLive(false));
     await act(() => vi.advanceTimersByTimeAsync(2_000));
     expect(page).toHaveBeenCalledTimes(4);

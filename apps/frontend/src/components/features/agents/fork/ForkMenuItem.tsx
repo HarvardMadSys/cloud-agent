@@ -7,9 +7,8 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import { ForkSpinner } from './ForkActionButton';
 
 /**
- * The task menu's Fork. When it cannot fork, it stays in the menu marked
- * unavailable, and its tooltip says why. It is `aria-disabled`, not
- * `disabled`, so the arrow keys still reach it and focus shows the reason.
+ * The task menu's Fork. `aria-disabled`, not `disabled`, so the arrow keys still reach it and
+ * focus shows why it cannot fork.
  */
 export function ForkMenuItem({
   blocked,
@@ -17,11 +16,8 @@ export function ForkMenuItem({
   busy,
   onSelect,
 }: {
-  /** Why it cannot fork, or null when it can. */
   blocked: TranslationKey | null;
-  /** The page is creating a fork. */
   forking: boolean;
-  /** Another action in the menu is running. */
   busy: boolean;
   onSelect: () => void;
 }) {
@@ -44,6 +40,6 @@ export function ForkMenuItem({
       {label}
     </button>
   );
-  // A reason the page is creating the fork itself is already in the label.
+  // While forking, the label itself says why.
   return blocked && !forking ? <Tooltip content={t(blocked)}>{item}</Tooltip> : item;
 }

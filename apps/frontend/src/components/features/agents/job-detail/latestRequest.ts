@@ -1,22 +1,8 @@
-// The latest finished request of the conversation's own agent, read from the
-// events the page already holds and streams.
-//
-// The server reads the same request for the Context tab (`GET
-// …/thread/context`, `context_profile.py`), but that read derives a running
-// attempt's whole profile again each time, so only the Context tab asks for
-// it. The size, the window and the compaction here follow the server's rules
-// for each agent, so the header and the tab show the same request:
-//
-// - Claude Code repeats a response's usage on each of its blocks, with the
-//   cache apart, and names the models' windows when a turn ends;
-// - Codex sends its token usage as a notification, whose input holds the
-//   cache, with the window;
-// - pi records one usage event per response, and its window in a snapshot;
-// - OpenCode and Kilo record a finished step in a raw line, and no window.
-//
-// A window is only ever one an agent reported. Until the request's own attempt
-// has reported it, that is the one the same agent last reported for the same
-// model in this conversation. Requests of a delegated agent are not the conversation's.
+// The latest finished request of the conversation's own agent, read from the events the page
+// already holds. The server reads the same request for the Context tab (`context_profile.py`), but
+// derives a running attempt's whole profile each time. The size, the window and the compaction here
+// follow the server's rules for each agent, so the header and the tab agree. A window is only ever
+// one an agent reported.
 
 import { asParsedRecord, asRecord } from '../trajectory/payload';
 import { rawNotification } from '../trajectory/trajectoryProtocol';
@@ -24,19 +10,17 @@ import type { AgentJobApi } from '@/lib/api/agents';
 import { scopeOf, jobIdOf } from '../trajectory/trajectoryStepIdentity';
 import type { StoredEvent } from '../trajectory/trajectorySteps';
 
-/** The tool schemas an attempt's requests sent, sized by the request meter. */
-export interface MeasuredTools {
+interface MeasuredTools {
   count: number;
   /** Estimated from characters. */
   tokens: number;
 }
 
 export interface LatestRequest {
-  /** The request's whole input, cache reads and writes included, as reported. */
+  /** The request's whole input, cache reads and writes included. */
   tokens: number;
-  /** The window the agent reported, or null when it reported none. */
   window: number | null;
-  /** That window was reported by an earlier run on the same agent and model. */
+  /** The window was reported by an earlier run on the same agent and model. */
   windowFromEarlierRun: boolean;
   /** The agent compacted the conversation after this request. */
   compactedAfter: boolean;
@@ -51,7 +35,6 @@ interface Request {
 
 type Payload = Record<string, unknown>;
 
-/** A whole, non-negative count, and null for anything else. */
 function count(value: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
 }
@@ -107,7 +90,6 @@ function rawRequest(event: StoredEvent, payload: Payload): Request | null {
   return splitInput(tokens.input, cache.read, cache.write);
 }
 
-/** The finished request an event reports, or null when it reports none. */
 function requestOf(event: StoredEvent): Request | null {
   const payload = asRecord(event.payload);
   if (payload.parent_tool_use_id || payload.agent_thread_id) return null;
@@ -136,9 +118,8 @@ function byName([a]: [string, unknown], [b]: [string, unknown]): number {
 }
 
 /**
- * Codex sends the same totals again without a new request, for one on a
- * rate-limit update; only a changed total is another request (`_last_codex` on
- * the server).
+ * Codex sends the same totals again without a new request, such as on a rate-limit update
+ * (`_last_codex` on the server).
  */
 function isResent(events: readonly StoredEvent[], index: number): boolean {
   const key = codexUsageKey(events[index]);
@@ -151,7 +132,6 @@ function isResent(events: readonly StoredEvent[], index: number): boolean {
   return false;
 }
 
-/** Whether an event reports that the agent compacted the conversation. */
 function isCompaction(event: StoredEvent): boolean {
   const payload = asRecord(event.payload);
   if (payload.parent_tool_use_id || payload.agent_thread_id) return false;
@@ -189,7 +169,6 @@ function mainWindow(windows: Map<string, number>, model: string | null, snapshot
   return windows.size === 1 ? [...windows.values()][0] : null;
 }
 
-/** What an attempt's events say about its model, its window and the tool schemas it sent. */
 interface AttemptFacts {
   model: string | null;
   window: number | null;
@@ -213,8 +192,8 @@ function attemptFacts(attempt: readonly StoredEvent[]): AttemptFacts {
       const read = snapshot.status === 'ok' || snapshot.status === 'partial';
       snapshotWindow = (read && count(snapshot.context_window)) || snapshotWindow;
     }
-    // The first that offers tools is the agent's own; later ones are a
-    // delegated agent's (`main_prefix` on the server).
+    // The first that offers tools is the agent's own; later ones are a delegated agent's
+    // (`main_prefix` on the server).
     if (payload.phase === 'request_prefix') tools ??= measuredTools(payload.prefix);
   }
   return { model, window: mainWindow(windows, model, snapshotWindow), tools };
@@ -233,7 +212,6 @@ function factEvents(events: readonly StoredEvent[]): Map<string, StoredEvent[]> 
   return byAttempt;
 }
 
-/** What a turn's row says it runs on. */
 export type RunRow = Pick<AgentJobApi, 'id' | 'runtime' | 'model'>;
 
 /** The agent and model an attempt ran, or null when either is unknown. */
@@ -265,9 +243,8 @@ function earlierWindow(
 }
 
 /**
- * The conversation's latest finished request, or null when no event reports
- * one. `jobs` are the conversation's turns: an attempt that has reported no
- * window yet takes the one its agent last reported here for the same model.
+ * The conversation's latest finished request, or null. An attempt that has reported no window yet
+ * takes the one its agent last reported here for the same model.
  */
 export function readLatestRequest(
   events: readonly StoredEvent[],

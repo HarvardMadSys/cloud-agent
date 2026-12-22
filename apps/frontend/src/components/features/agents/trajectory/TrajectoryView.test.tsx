@@ -2,21 +2,18 @@
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { useMemo, useState } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import type { AgentThreadEventApi } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { event } from '@/test/storedEvents';
+import { Harness } from '@/test/trajectoryHarness';
 import { OVERVIEW_EXPANDED_STORAGE_KEY } from './overviewPreference';
 import { TrajectoryView } from './TrajectoryView';
-import type { StepFilter } from './trajectoryNavigation';
-import { buildTrajectorySteps, type StoredEvent, type TurnContext } from './trajectorySteps';
+import { buildTrajectorySteps, type TurnContext } from './trajectorySteps';
 
-// The overview opens folded to its strip until a reader opens it, and the
-// choice is kept. These tests read the full card, as a reader who opened it
-// sees it; `TrajectoryOverviewCard.test.tsx` covers the strip.
+// These tests read the full card; `TrajectoryOverviewCard.test.tsx` covers the strip.
 beforeEach(() => {
   localStorage.setItem(OVERVIEW_EXPANDED_STORAGE_KEY, '1');
 });
@@ -34,19 +31,6 @@ function fallbackPointer(type: string, init: PointerEventInit): PointerEvent {
     Object.defineProperty(event, key, { value, configurable: true });
   }
   return event as PointerEvent;
-}
-
-function event(over: Partial<AgentThreadEventApi> & { id: number }): AgentThreadEventApi {
-  return {
-    attempt_id: 1,
-    seq: over.id,
-    event_type: 'message',
-    payload: {},
-    created_at: '2026-08-19T10:00:00.000Z',
-    job_id: 'ajob_1',
-    turn_no: 1,
-    ...over,
-  } as AgentThreadEventApi;
 }
 
 const EVENTS = [
@@ -73,46 +57,6 @@ const STEERED = [
   event({ id: 4, event_type: 'user_message', payload: { text: 'Also run the linter' } }),
   event({ id: 5, payload: { text: 'The build and the linter pass.' } }),
 ];
-
-/** Query and selection live in the page, so the test drives them the same way. */
-function Harness({
-  events,
-  context,
-  initialQuery = '',
-  onOpenRun = vi.fn(),
-  onSelectStep,
-}: {
-  events: StoredEvent[];
-  /** What the turns' rows say, as the page reads them; none by default. */
-  context?: TurnContext;
-  initialQuery?: string;
-  onOpenRun?: (jobId: string, turnNo: number) => void;
-  onSelectStep?: (key: string) => void;
-}) {
-  const [query, setQuery] = useState(initialQuery);
-  const [filter, setFilter] = useState<StepFilter | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
-  // Memoized the way the page memoizes them: a query change must not rebuild
-  // the steps, or an effect that depends on them would hide the difference
-  // between "the list changed" and "the filter changed".
-  const steps = useMemo(() => buildTrajectorySteps(events, context), [events, context]);
-  return (
-    <TrajectoryView
-      events={events}
-      steps={steps}
-      query={query}
-      onQueryChange={setQuery}
-      filter={filter}
-      onFilterChange={setFilter}
-      selectedKey={selected}
-      onSelectStep={(key) => {
-        setSelected(key);
-        onSelectStep?.(key);
-      }}
-      onOpenRun={onOpenRun}
-    />
-  );
-}
 
 describe('TrajectoryView', () => {
   it('reads as user, assistant tool request, tool input and output with a recorded hierarchy', () => {
@@ -185,7 +129,6 @@ describe('TrajectoryView', () => {
     );
     expect(screen.queryByText('runtime')).not.toBeInTheDocument();
     expect(screen.queryByText('user_message')).not.toBeInTheDocument();
-    // The prompt is the user too, and no steer.
     const prompt = screen.getByText('Fix the build').closest('button')!;
     expect(prompt.querySelector('[data-steer-badge]')).toBeNull();
 
@@ -236,7 +179,6 @@ describe('TrajectoryView', () => {
     fireEvent.click(screen.getByText('Bash'));
 
     expect(onSelect).toHaveBeenCalledTimes(1);
-    // The detail lives in the right-hand inspector, not under the row.
     expect(screen.queryByText('Payload')).toBeNull();
     expect(screen.getByText('Bash').closest('button')).toHaveAttribute('aria-current', 'true');
   });
@@ -247,7 +189,6 @@ describe('TrajectoryView', () => {
     fireEvent.change(screen.getByLabelText('Search steps'), { target: { value: 'cargo' } });
 
     expect(screen.getByText('1 of 2')).toBeInTheDocument();
-    // The step beside the match stays as its context, and says so.
     expect(screen.getByText('the build passes').closest('[data-step-key]')).toHaveTextContent(
       'Context, not a match:',
     );
@@ -263,7 +204,6 @@ describe('TrajectoryView', () => {
     const started = vi.spyOn(toast.default, 'success').mockImplementation(() => '');
 
     render(<Harness events={EVENTS} />);
-    // Named for what it does, with the download icon, so it does not read as a view.
     const button = screen.getByRole('button', { name: 'Download log' });
     expect(button).toHaveAttribute('title', 'Save every event of this task as an .ndjson file');
     expect(button.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
@@ -311,7 +251,6 @@ describe('TrajectoryView', () => {
 
     const buttons = screen.getAllByRole('button', { name: 'Run details ›' });
     expect(buttons).toHaveLength(2);
-    // The overview draws a boundary where each turn starts.
     expect(container.querySelectorAll('[data-turn-boundary]')).toHaveLength(2);
 
     fireEvent.click(buttons[0]);
@@ -351,14 +290,11 @@ describe('TrajectoryView', () => {
     selected.scrollIntoView = firstScroll;
     moved.scrollIntoView = secondScroll;
 
-    // A selection made from the minimap, a hierarchy link or a chat footer has
-    // to reach the row it names.
     view.rerender(
       <TrajectoryView {...props} selectedKey={steps[1].key} events={EVENTS} steps={steps} />,
     );
     expect(secondScroll).toHaveBeenCalledTimes(1);
 
-    // A live event appends a row; the reader keeps the place they scrolled to.
     const grown = [...EVENTS, event({ id: 4, payload: { text: 'and still passing' } })];
     view.rerender(
       <TrajectoryView
@@ -409,7 +345,6 @@ const TIMED_REPLY = [
 ];
 
 describe('TrajectoryView overview', () => {
-  /** The projected layer: its width against the track is the zoom. */
   function domain(): HTMLElement {
     const node = document.querySelector<HTMLElement>('[data-timeline-domain]');
     if (node === null) throw new Error('the overview rendered no domain layer');
@@ -435,7 +370,6 @@ describe('TrajectoryView overview', () => {
     return event.defaultPrevented;
   }
 
-  /** A pointer event, whether or not the environment has a PointerEvent class. */
   function pointer(type: string, init: PointerEventInit): void {
     const event =
       typeof PointerEvent === 'function'
@@ -496,9 +430,7 @@ describe('TrajectoryView overview', () => {
 
     expect(time).toHaveAttribute('aria-pressed', 'true');
     expect(steps).toHaveAttribute('aria-pressed', 'false');
-    // A recorded interval is as wide as it was long, so the mark is a share of
-    // the domain rather than one operation. (The width itself is a `max()`
-    // expression jsdom's CSS parser drops, hence the data attribute.)
+    // The width is a `max()` expression jsdom's CSS parser drops, hence the data attribute.
     const bash = screen.getByRole('button', { name: 'Bash (tool, step 1)' });
     expect(bash).toHaveAttribute('data-recorded-width', 'true');
     expect(bash).not.toHaveAttribute('data-equal-duration');
@@ -529,8 +461,7 @@ describe('TrajectoryView overview', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Time' }));
 
-    // Operations are not milliseconds: the interval that meant five steps must
-    // not be read as five milliseconds.
+    // The interval that meant five steps must not be read as five milliseconds.
     expect(container.querySelectorAll('[data-timeline-focus="outside"]')).toHaveLength(0);
     expect(screen.queryByRole('button', { name: /of 8 · Clear/ })).toBeNull();
   });
@@ -549,8 +480,7 @@ describe('TrajectoryView overview', () => {
     const left = Number.parseFloat(domain().style.left);
     const width = Number.parseFloat(domain().style.width);
     const markLeft = Number.parseFloat((mark as HTMLElement).style.left);
-    // Where the mark lands on the track once the layer's own projection is
-    // applied. On the edge it has no visible width at all.
+    // On the edge the mark has no visible width.
     expect(left + markLeft * (width / 100)).toBeLessThan(100);
   });
 
@@ -572,13 +502,10 @@ describe('TrajectoryView overview', () => {
     withTrackWidth();
     wheel(-100);
     fireEvent.click(document.querySelectorAll<HTMLElement>('[data-step-key]')[0]);
-    // The reader then pans somewhere else entirely.
     pointer('pointerdown', { button: 2, pointerId: 1, clientX: 200, clientY: 10 });
     pointer('pointermove', { pointerId: 1, clientX: 180, clientY: 10 });
     const panned = domain().style.left;
-    // The same coordinate again is no further movement, not the same
-    // displacement applied a second time. (A short pan, so a repeat would not
-    // hide behind the clamp at the end of the run.)
+    // The same coordinate again is no further movement; short, so the clamp does not hide a repeat.
     pointer('pointermove', { pointerId: 1, clientX: 180, clientY: 10 });
     expect(panned).not.toBe('0%');
     expect(domain().style.left).toBe(panned);
@@ -614,8 +541,7 @@ describe('TrajectoryView overview', () => {
     const scroll = vi.fn();
     HTMLElement.prototype.scrollIntoView = scroll;
     try {
-      // The interval covers the first steps and the search hides all of them,
-      // so there is no row to bring into view yet.
+      // The search hides every step of the interval.
       fireEvent.change(screen.getByLabelText('Search steps'), { target: { value: 'step 8' } });
       drag(0, 100);
       expect(screen.getByRole('button', { name: /of 8 · Clear/ })).toBeInTheDocument();
@@ -623,7 +549,6 @@ describe('TrajectoryView overview', () => {
       scroll.mockClear();
       fireEvent.change(screen.getByLabelText('Search steps'), { target: { value: '' } });
 
-      // Clearing the query rebuilds the visible rows, not the steps.
       expect(scroll).toHaveBeenCalled();
     } finally {
       HTMLElement.prototype.scrollIntoView = original;
@@ -664,7 +589,6 @@ describe('TrajectoryView overview', () => {
     render(<Harness events={MANY} />);
     withTrackWidth();
 
-    // Nothing is selected or zoomed yet: cancelling the gesture is all Escape does.
     pointer('pointerdown', { button, pointerId: 1, clientX: 100, clientY: 10 });
     pointer('pointermove', { pointerId: 1, clientX: 250, clientY: 10 });
 
@@ -695,14 +619,13 @@ describe('TrajectoryView overview', () => {
     });
     pointer('pointerup', { pointerId: 1, clientX: 410, clientY: 10 });
 
-    // A gesture that had reached the old end carries on into the steps that
-    // arrived while it was held.
+    // A gesture that had reached the old end carries on into the steps that arrived meanwhile.
     expect(document.querySelectorAll('[data-timeline-focus="inside"]').length).toBeGreaterThan(8);
   });
 });
 
 describe('TrajectoryView in Chinese', () => {
-  // Chinese loads on demand, and these tests read it synchronously.
+  // Loaded first: these tests read Chinese synchronously.
   beforeAll(async () => {
     await loadDictionary('zh-CN');
   });
@@ -721,7 +644,6 @@ describe('TrajectoryView in Chinese', () => {
     expect(within(trajectory).getByRole('heading', { name: '执行概览' })).toBeInTheDocument();
     expect(within(trajectory).getByText(/^\d+ 步$/)).toBeInTheDocument();
     expect(screen.getByRole('group', { name: '概览排列方式' })).toHaveTextContent('步骤时间');
-    // The lanes and their chips share one name, as the rows' badges do.
     expect(screen.getByRole('group', { name: '只显示' })).toHaveTextContent(
       '错误 0用户 0助手 1工具 1其他 0',
     );
@@ -740,7 +662,6 @@ describe('TrajectoryView in Chinese', () => {
     expect(screen.getByRole('region', { name: '时间分布' })).toHaveTextContent('还没有记录时间。');
     expect(screen.getByText('第 1 次运行')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '运行详情 ›' })).toBeInTheDocument();
-    // The tool's own name and output are what was recorded.
     expect(within(toolRow).getByText('Bash')).toBeInTheDocument();
 
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索步骤' }), {
@@ -766,7 +687,6 @@ describe('TrajectoryView in Chinese', () => {
     expect(screen.getByText('1/4')).toBeInTheDocument();
   });
 
-  /** One step of every name the projection gives, and two the records give. */
   const NAMED = [
     event({ id: 1, event_type: 'input', payload: { text: 'Fix the build' } }),
     event({ id: 2, event_type: 'thinking', payload: { text: 'checking the logs' } }),
@@ -795,18 +715,15 @@ describe('TrajectoryView in Chinese', () => {
     fireEvent.change(search, { target: { value: '助手消息' } });
     expect(screen.getByText('1/7')).toBeInTheDocument();
     expect(screen.getByText('the build passes')).toBeInTheDocument();
-    // The marks the search leaves out step back, and the one it matches stays.
     expect(screen.getByRole('button', { name: '助手消息（助手，第 7 步）' })).toHaveClass(
       'opacity-80',
     );
     expect(screen.getByRole('button', { name: '思考（助手，第 2 步）' })).toHaveClass('opacity-20');
 
-    // A kind matches in the words the marks and the details name it by.
     fireEvent.change(search, { target: { value: '事件' } });
     expect(screen.getByText('Host failed')).toBeInTheDocument();
     expect(screen.getByText('1/7')).toBeInTheDocument();
 
-    // English the page does not show matches nothing.
     fireEvent.change(search, { target: { value: 'Assistant message' } });
     expect(screen.getByText('没有与“Assistant message”匹配的步骤。')).toBeInTheDocument();
   });
@@ -836,7 +753,6 @@ describe('TrajectoryView: how a run ended', () => {
     isAttemptActive: () => false,
     attemptOutcome: () => outcome,
   });
-  /** A step's row, and its mark in the overview. */
   const rowAndMark = (text: string) => {
     const row = screen.getByText(text).closest('button')!;
     const mark = document.querySelector(`[data-span-key="${row.dataset.stepKey}"]`);
@@ -853,10 +769,8 @@ describe('TrajectoryView: how a run ended', () => {
     expect(within(row).queryByText('Failed')).toBeNull();
     expect(mark).not.toHaveClass('bg-rose-400');
     expect(mark).toHaveClass('bg-gray-300');
-    // The row has no red edge or tint, and Errors does not count it.
     expect(row.className).not.toMatch(/rose/);
     expect(screen.getByRole('button', { name: 'Errors 1' })).toBeInTheDocument();
-    // The call that failed still says so, in red.
     const call = rowAndMark('Exit code 1');
     expect(within(call.row).getByText('Failed')).toHaveClass('text-rose-600');
     expect(call.mark).toHaveClass('bg-rose-400');
@@ -895,7 +809,6 @@ describe('TrajectoryView: how a run ended', () => {
     const search = screen.getByRole('searchbox', { name: '搜索步骤' });
     fireEvent.change(search, { target: { value: '已恢复' } });
     expect(screen.getByText('1/3')).toBeInTheDocument();
-    // English the page does not show matches nothing.
     fireEvent.change(search, { target: { value: 'recovered' } });
     expect(screen.getByText('没有与“recovered”匹配的步骤。')).toBeInTheDocument();
   });

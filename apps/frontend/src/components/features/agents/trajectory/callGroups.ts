@@ -1,17 +1,14 @@
-// Calls of one tool in a row, made by one message, as one group of the step
-// list. A run that adds six to-dos or reads six files is six rows that say the
-// same thing, so the list folds them under one line that says how many there
-// were, and opens them when asked or when one of them is reached.
+// Calls of one tool in a row, made by one message, folded under one line of the step list.
 
 import type { TodoSection } from './planSections';
 import type { TrajectoryRow } from './trajectoryRows';
 import type { TrajectoryStep } from './trajectorySteps';
 
 /** The fewest calls that fold: two read as fast as the line that would hold them. */
-export const CALL_GROUP_SIZE = 3;
+const CALL_GROUP_SIZE = 3;
 
 export interface CallGroup {
-  /** Stable while calls are added after it: from the key of its first call. */
+  /** From the key of its first call, so it is stable while calls are added after it. */
   key: string;
   steps: TrajectoryStep[];
 }
@@ -44,8 +41,8 @@ function groups(row: TrajectoryRow): boolean {
 }
 
 /**
- * The groups among the rows on screen, and the group of each step in one.
- * Rows of different to-do sections, turns or messages never share a group.
+ * The groups among the rows on screen, by the key of each step in one. Rows of different to-do
+ * sections, turns or messages never share a group.
  */
 export function callGroups(
   rows: readonly TrajectoryRow[],

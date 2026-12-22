@@ -1,10 +1,7 @@
 'use client';
 
-// The tool detail: what one call actually asked for and what came back.
-//
-// Payload and Result are read from the stored events, never from the row
-// preview. A field that was not recorded says so; a field that was recorded as
-// false or 0 is shown as false or 0.
+// What one call actually asked for and what came back, read from the stored events, never from the
+// row preview.
 
 import { useMemo } from 'react';
 
@@ -39,15 +36,11 @@ export function ToolStepDetails({
     () => step.sourceEvents.filter((event) => event.event_type === 'tool_result'),
     [step.sourceEvents],
   );
-  // A step whose records disagree names no single call, so the attempt's own
-  // measurement cannot be attributed to it either. Reading it anyway is what
-  // put the first duplicate's duration back under a status the projection had
-  // already declined to claim.
+  // A step whose records disagree names no single call, so the attempt's own measurement cannot be
+  // attributed to it either.
   const exactTiming =
     !step.ambiguity && telemetry?.timingSource === 'exact' && telemetry.durationMs !== null;
 
-  // The panel stays here for every tab, so a tab switch keeps the same panel
-  // element and its scroll position.
   if (tab === 'payload') {
     return (
       <TabPanel idPrefix={idPrefix} tab="payload">

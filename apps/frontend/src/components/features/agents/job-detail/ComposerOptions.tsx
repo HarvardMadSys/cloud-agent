@@ -19,19 +19,14 @@ import { useComposerPlacement } from '../composer/composerFrame';
 import { iconButtonSize, iconButtonTone } from '../composer/composerMenuStyles';
 
 /**
- * Secondary prompt controls (rewrite, clarification) behind one toolbar
- * button, so the toolbar keeps to attach, model and send.
- *
- * The panel stays mounted while closed: what it holds — a rewrite in
- * flight, its questions, the clarification choice — must survive a toggle.
- * It also stays open while that work is `active`, so its questions and
- * progress are never hidden.
+ * Secondary prompt controls behind one toolbar button. The panel stays mounted while closed,
+ * because a rewrite in flight and its questions must survive a toggle, and stays open while that
+ * work is `active`.
  */
 export function useComposerOptions(active: boolean) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [chosen, setChosen] = useState(false);
-  // A press elsewhere puts the panel away and leaves focus where it went.
   const dismiss = useCallback(() => setChosen(false), []);
   return {
     id,
@@ -70,13 +65,10 @@ export function ComposerOptionsButton({
         aria-expanded={options.open}
         aria-controls={options.id}
         aria-label={t('composer.options')}
-        // Active work keeps the panel open; the button says so rather than
-        // appearing to do nothing.
         disabled={options.forced}
         onClick={options.toggle}
-        // Opening leaves focus here, outside the panel that closes on Escape.
-        // Claim the key here too: on a task page an unclaimed Escape stops the
-        // run, so the press meant to put the options away cancelled the turn.
+        // Focus stays here when the panel opens. Claim Escape here too: on a task page an unclaimed
+        // Escape stops the run.
         onKeyDown={(event) => {
           if (event.key !== 'Escape' || event.defaultPrevented || !options.open) return;
           event.preventDefault();
@@ -126,11 +118,8 @@ class LeaveWhenHidden extends Component<{
 }
 
 /**
- * The panel, a non-modal popover on its button's side. It opens beside the
- * composer box (`useComposerPlacement`) rather than over it, so the draft
- * stays in view next to an improved prompt, and the page under it does not
- * move.
- * Rendered right after its button, so Tab goes from the button into it.
+ * A non-modal popover beside the composer box, so the draft stays in view. Rendered right after
+ * its button, so Tab goes from the button into it.
  */
 export function ComposerOptionsPanel({
   options,
@@ -150,7 +139,6 @@ export function ComposerOptionsPanel({
   const { open, forced, trigger, dismiss } = options;
 
   useEffect(() => {
-    // Work in progress keeps it open; otherwise a press outside puts it away.
     if (!open || forced) return;
     function onPointerDown(event: PointerEvent) {
       const target = event.target as Node;

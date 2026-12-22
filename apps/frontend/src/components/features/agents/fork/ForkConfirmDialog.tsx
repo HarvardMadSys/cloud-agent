@@ -7,13 +7,11 @@ import { useModalDialog } from '@/components/ui/useModalDialog';
 import { ForkIcon, RewindIcon } from '../conversation/messageIcons';
 import { ExitGhost } from '@/lib/exitGhost';
 
-/** What the owner asked for: a Fork, or an Edit & rewind that carries a message. */
 export type ForkKind = 'fork' | 'rewind';
 
 /**
- * The confirmation before a Fork or an Edit & rewind. It says what the new
- * task gets, and that it shares this task's files: a fork has its own agent
- * session but not its own workspace, so rewinding undoes no file change.
+ * A fork has its own agent session but shares this task's files, so rewinding undoes no file
+ * change.
  */
 export function ForkConfirmDialog({
   kind,
