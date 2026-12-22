@@ -367,7 +367,11 @@ services:
     pull_policy: never
     command:
       - uvicorn
-      - cloud_agent.app:create_mcp_app
+      # With private metrics on port 9464, which no tunnel forwards to. Never
+      # publish it beyond loopback. An override that attaches this container to
+      # a network a sandbox shares must run the plain `create_mcp_app`, as the
+      # local stack does; the same goes for the other two relays.
+      - cloud_agent.app:create_measured_mcp_app
       - --factory
       # As the Dockerfile's command: see there.
       - --no-proxy-headers
@@ -425,7 +429,8 @@ services:
     pull_policy: never
     command:
       - uvicorn
-      - cloud_agent.app:create_github_relay_app
+      # With private metrics on port 9464: see the MCP relay's.
+      - cloud_agent.app:create_measured_github_relay_app
       - --factory
       # As the Dockerfile's command: see there.
       - --no-proxy-headers
@@ -496,7 +501,8 @@ services:
     pull_policy: never
     command:
       - uvicorn
-      - cloud_agent.app:create_model_relay_app
+      # With private metrics on port 9464: see the MCP relay's.
+      - cloud_agent.app:create_measured_model_relay_app
       - --factory
       # As the Dockerfile's command: see there.
       - --no-proxy-headers

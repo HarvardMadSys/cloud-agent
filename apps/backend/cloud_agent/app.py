@@ -599,3 +599,34 @@ def create_model_relay_app() -> FastAPI:
 
     app.include_router(model_relay.router)
     return app
+
+
+def _measured_relay(app: FastAPI) -> FastAPI:
+    """Give a relay's application the private metrics listener, for its own container.
+
+    A sandbox's tunnel ends at the relay's own port, so the relay itself gets
+    no route for metrics: they are on a second port, which no tunnel forwards
+    to and Compose does not publish. The port answers on every address of the
+    container, so it is only for a container on the control plane's network
+    alone. One that a sandbox's bridge is attached to runs the plain factory,
+    as the local stack's MCP relay does.
+    """
+    from cloud_agent.metrics import install_metrics
+
+    install_metrics(app, host="0.0.0.0", deployment_values=False)
+    return app
+
+
+def create_measured_mcp_app() -> FastAPI:
+    """Build what the ``mcp-relay`` container runs: :func:`create_mcp_app`, with metrics."""
+    return _measured_relay(create_mcp_app())
+
+
+def create_measured_github_relay_app() -> FastAPI:
+    """Build what ``github-relay`` runs: :func:`create_github_relay_app`, with metrics."""
+    return _measured_relay(create_github_relay_app())
+
+
+def create_measured_model_relay_app() -> FastAPI:
+    """Build what ``model-relay`` runs: :func:`create_model_relay_app`, with metrics."""
+    return _measured_relay(create_model_relay_app())

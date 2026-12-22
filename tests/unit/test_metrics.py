@@ -606,6 +606,45 @@ async def test_an_upload_its_client_abandons_is_not_counted_as_a_server_error() 
     assert _count("/test-upload", "POST", "5xx") == 0
 
 
+@pytest.mark.parametrize("started", [False, True])
+@pytest.mark.parametrize("left", [False, True])
+async def test_a_cancelled_request_is_counted_once_and_only_if_answered_or_abandoned(
+    started, left
+) -> None:
+    """Every message passes through as it is, one read for one read, and so does the cancellation."""
+    message = {"type": "http.disconnect" if left else "http.request"}
+    start = {"type": "http.response.start", "status": 200}
+    reads: list[dict] = []
+    sent: list[dict] = []
+
+    async def receive():
+        reads.append(message)
+        return message
+
+    async def send(outgoing):
+        sent.append(outgoing)
+
+    async def cancelled(scope, receive, send):
+        assert reads == []
+        if started:
+            await send(start)
+        assert await receive() is message
+        raise asyncio.CancelledError
+
+    def counts() -> dict[str, float]:
+        kinds = ("2xx", "4xx", "5xx", "client_disconnect")
+        return {kind: _count("unmatched", "GET", kind) for kind in kinds}
+
+    before = counts()
+    with pytest.raises(asyncio.CancelledError):
+        await HttpMetrics(cancelled)({"type": "http", "method": "GET"}, receive, send)
+    assert reads == [message]
+    assert sent == ([start] if started else [])
+    added = {kind: after - before[kind] for kind, after in counts().items() if after > before[kind]}
+    expected = {"2xx": 1} if started else {"client_disconnect": 1} if left else {}
+    assert added == expected
+
+
 async def test_an_unhandled_error_is_recorded_as_5xx_and_raised() -> None:
     async def broken(scope, receive, send):
         raise RuntimeError("bug")

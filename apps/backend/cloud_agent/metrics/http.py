@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import TYPE_CHECKING
 
@@ -15,8 +16,8 @@ if TYPE_CHECKING:
 UNMATCHED = "unmatched"
 
 #: The status class of a request whose client went away before it was answered,
-#: as in the middle of an upload. No response was sent, so it is no error of
-#: the API's (5xx) and no refusal (4xx).
+#: as in the middle of an upload or of an MCP call's approval wait. No response
+#: was sent, so it is no error of the API's (5xx) and no refusal (4xx).
 CLIENT_DISCONNECT = "client_disconnect"
 
 #: A caller may send any word as a method; the others share the label ``other``.
@@ -70,7 +71,7 @@ class HttpMetrics:
             await self.app(scope, receive, send)
             return
         arrived = time.perf_counter()
-        recorded = False
+        recorded = left = False
 
         def record(status_class: str) -> None:
             nonlocal recorded
@@ -81,15 +82,29 @@ class HttpMetrics:
             if status_class != CLIENT_DISCONNECT:
                 HTTP_DURATION.labels(route, method).observe(time.perf_counter() - arrived)
 
+        async def heard() -> Message:
+            nonlocal left
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                left = True
+            return message
+
         async def watched(message: Message) -> None:
             if message["type"] == "http.response.start" and not recorded:
                 record(f"{message['status'] // 100}xx")
             await send(message)
 
         try:
-            await self.app(scope, receive, watched)
+            await self.app(scope, heard, watched)
         except ClientDisconnect:
             if not recorded:
+                record(CLIENT_DISCONNECT)
+            raise
+        except asyncio.CancelledError:
+            # The MCP relay ends a call this way once it hears that its caller
+            # left. A request cancelled for another reason, as when the server
+            # stops, was not the client's doing and is not counted.
+            if left and not recorded:
                 record(CLIENT_DISCONNECT)
             raise
         except Exception:

@@ -243,19 +243,39 @@ API has no route for them, the edge forwards only to port 8000, and Compose
 publishes 9464 nowhere, so only a container on the control plane's Compose
 network (`cloud-agent`, or `AGENT_NETWORK_NAME`) can scrape it.
 
-**Keep it private.** The listener asks for no credential, and its answer names
-your Hosts and shows how busy they are. Never publish the port on a public
+The MCP, GitHub and model relays are separate processes, and each serves its
+own request and database pool metrics the same way, on port 9464 of its own
+container. The hosts' tunnels forward only to the relays' own ports, so no
+sandbox reaches 9464. If your Compose override attaches a relay's container to
+a network that sandboxes share, set its command back to the application without
+metrics, as `deploy/local/docker-compose.yml` does for the MCP relay:
+`create_mcp_app`, `create_github_relay_app` or `create_model_relay_app`.
+
+**Keep it private.** No listener asks for a credential, and the API's answer
+names your Hosts and shows how busy they are. Never publish the port on a public
 address or add it to a proxy. No label holds an account, task, repository name
 or raw path, or anything else a user supplies.
 
-To scrape it, run Prometheus on that network, with this target:
+To scrape them, run Prometheus on that network, with one job for each process:
 
 ```yaml
 scrape_configs:
   - job_name: cloud-agent
     static_configs:
       - targets: ["control-plane:9464"]
+  - job_name: cloud-agent-mcp-relay
+    static_configs:
+      - targets: ["mcp-relay:9464"]
+  - job_name: cloud-agent-model-relay
+    static_configs:
+      - targets: ["model-relay:9464"]
+  # Only with the github-relay profile.
+  - job_name: cloud-agent-github-relay
+    static_configs:
+      - targets: ["github-relay:9464"]
 ```
+
+The metric names are the same in every process, so select or group by `job`.
 
 A Prometheus that runs on the machine but outside Docker needs the port on
 loopback. Add it in your own Compose override:
@@ -267,6 +287,9 @@ services:
       - "127.0.0.1:9464:9464"
 ```
 
+A relay needs the same, with another port of the machine for each, such as
+`127.0.0.1:9465:9464`.
+
 | Metric | Meaning |
 | --- | --- |
 | `cloud_agent_queued_turns` | Queued turns that wait for a Host. A turn behind an unfinished one of its own chat is not counted. |
@@ -274,9 +297,9 @@ services:
 | `cloud_agent_turn_start_wait_seconds` | Histogram: from when a turn could start (it was sent, or the turn before it ended) to when a Host first took it. |
 | `cloud_agent_turns_finished_total{result}` | Turns that ended as `succeeded`, `failed` or `cancelled`. |
 | `cloud_agent_host_slots_total{host}`, `cloud_agent_host_slots_used{host}` | The slots each Host may fill, and those filled, environment runs included. Only `online` and `draining` Hosts are listed, and a draining one takes no new turns. |
-| `cloud_agent_http_requests_total{route,method,status_class}` | API requests by route template, method and status class (`2xx`). Requests that no route matched share `unmatched`. An upload its client abandoned before any response counts as `client_disconnect`, or as `4xx` if the API was reading a whole JSON body, and never as `5xx`. |
+| `cloud_agent_http_requests_total{route,method,status_class}` | The process's requests by route template, method and status class (`2xx`). Requests that no route matched share `unmatched`. An upload its client abandoned, or an MCP call whose caller left while it waited for approval, counts as `client_disconnect` if no response had begun, and never as `5xx`; an abandoned upload counts as `4xx` if the process was reading a whole JSON body. A streamed answer counts by the status it began with, also when its client stops reading. The GitHub and model relays have one route for everything they forward, `/{path:path}`; a model request whose caller leaves before the provider answers counts as `4xx`. |
 | `cloud_agent_http_request_duration_seconds{route,method}` | Histogram: the time until the response starts, for requests that got one, so an event stream counts as fast however long it stays open. Hosts' long polls wait on purpose. |
-| `cloud_agent_db_pool_connections_in_use`, `cloud_agent_db_pool_connections_max` | Database connections taken, and how many there can be. |
+| `cloud_agent_db_pool_connections_in_use`, `cloud_agent_db_pool_connections_max` | The process's database connections taken, and how many there can be. |
 | `cloud_agent_db_pool_acquire_wait_seconds` | Histogram: how long callers waited for a connection. |
 | `cloud_agent_background_loop_up{loop}` | 1 while a [background loop](#readiness-and-background-loops) runs; 0 when it stopped, waits to be restarted, or crashed more than once in a row and has not yet run for five minutes since. |
 | `cloud_agent_background_loop_restarts_total{loop}` | How often a loop was started again after a crash. |
@@ -290,17 +313,73 @@ fires.
 The loop values list only the loops the API process started, and need no
 database. A loop that logs a failed pass and goes on counts as running. The
 listener opens when the API has finished starting and closes before the loops
-stop, so a scrape during a restart fails instead of showing loops as down.
+stop, so a scrape during a restart fails instead of showing loops as down. The
+relays run a few loops of their own, which no metric reports: a crash of one is
+in the relay's log and goes to the alert webhook.
 
-Counters and histograms start from zero when the API restarts, which `rate()`
+Counters and histograms start from zero when their process restarts, which `rate()`
 and `increase()` allow for. Turn counts come from comparing one read with the
 next, so they miss a turn that ended between the last scrape of one process and
 the first of the next, and a turn deleted before a scrape saw it end. After more
 than an hour without a scrape they also miss turns that both began and ended
 more than an hour before the next one.
 
-The MCP, GitHub and model relays are separate processes and serve no metrics
-yet.
+The relays serve only the `cloud_agent_http_*` and `cloud_agent_db_pool_*`
+metrics. The queue, turn and Host values describe the whole deployment and, like
+the background loop values, come from the API process alone, so nothing is
+counted twice. The GitHub and model
+relays pass answers through, so their status classes and times are largely
+GitHub's and the model providers' own.
+
+## Sample dashboard and alerts
+
+`deploy/monitoring/` holds two samples for the Prometheus metrics of the control
+plane and its relays. Copy them and adapt the copies; no deployment script loads them, and
+Compose starts no Prometheus or Grafana.
+
+| File | Use |
+| --- | --- |
+| [`prometheus-alerts.yml`](../../deploy/monitoring/prometheus-alerts.yml) | List it under `rule_files` in your Prometheus configuration. A comment above each rule explains its limits. |
+| [`grafana-dashboard.json`](../../deploy/monitoring/grafana-dashboard.json) | Import it in Grafana, then pick your Prometheus data source, the job of the API or of one relay, and the node exporter's job at the top. For a relay, the panels on turns, hosts and background loops stay empty. |
+
+The rules expect these names for the scrape jobs:
+
+- `cloud-agent` scrapes the API process, `control-plane:9464`.
+- `cloud-agent-node` scrapes the standard
+  [node exporter](https://github.com/prometheus/node_exporter) on every host and
+  on the database machine. The disk alerts and the disk panel need it. Keep its
+  port private too.
+
+The relays' jobs are optional, under any other names, such as those above.
+
+Before you rely on the alerts:
+
+1. Run `promtool check rules prometheus-alerts.yml` after each edit.
+2. Route the `severity` label, `critical` or `warning`, to your own receivers in
+   Alertmanager. The sample names none.
+3. Watch your normal load for a week, then adjust the limits. The API error
+   alerts need at least ten failures in ten minutes, for host requests on one
+   route, and the slow API alert needs at least 100 requests in 15 minutes, so a
+   very quiet deployment may never reach them. The database pool alert needs at
+   least 100 uses of a connection in ten minutes, and background work counts.
+4. Keep a check that runs on another machine. Prometheus cannot report that its
+   own machine is down.
+
+`CloudAgentHostSlotsFull` counts the free slots of a draining host, which takes
+no new turns, so it can stay silent while one drains.
+`CloudAgentQueuedTurnTooOld` still reports the turns that wait.
+
+The API error alerts do not count the errors that a route already had when its
+first error was scraped, so a single short burst can go unreported. Errors that
+continue are counted. Requests that the client abandoned (`client_disconnect`)
+are left out of the share of failed requests.
+
+`CloudAgentApiErrors` and `CloudAgentApiSlow` read only the job `cloud-agent`.
+A relay that you scrape under another job does not trigger them when the model
+provider or GitHub behind it fails or is slow. `CloudAgentDatabasePoolWaiting`
+covers every process you scrape, each with a pool of its own, and names the job.
+`CloudAgentMetricsDown` watches only `cloud-agent`: to hear of a relay that stops
+answering scrapes, add a copy of the rule with that relay's job.
 
 ## Recovery boundaries
 
@@ -330,48 +409,3 @@ the conversation and job, and each pull request it records as
 `agent_github_relay_pull_request_recorded`. A refusal from GitHub itself, such
 as branch protection, push protection or a missing App permission, appears only
 in the transcript. See [the GitHub relay](operations.md#the-github-relay).
-
-## Sample dashboard and alerts
-
-`deploy/monitoring/` holds two samples for the control plane's Prometheus
-metrics. Copy them and adapt the copies; no deployment script loads them, and
-Compose starts no Prometheus or Grafana.
-
-| File | Use |
-| --- | --- |
-| [`prometheus-alerts.yml`](../../deploy/monitoring/prometheus-alerts.yml) | List it under `rule_files` in your Prometheus configuration. A comment above each rule explains its limits. |
-| [`grafana-dashboard.json`](../../deploy/monitoring/grafana-dashboard.json) | Import it in Grafana, then pick your Prometheus data source and the two scrape jobs at the top. |
-
-The rules expect these names for the scrape jobs:
-
-- `cloud-agent` scrapes the control plane's metrics endpoint.
-- `cloud-agent-node` scrapes the standard
-  [node exporter](https://github.com/prometheus/node_exporter) on every host and
-  on the database machine. The disk alerts and the disk panel need it. Keep its
-  port private too.
-
-Before you rely on the alerts:
-
-1. Run `promtool check rules prometheus-alerts.yml` after each edit.
-2. Route the `severity` label, `critical` or `warning`, to your own receivers in
-   Alertmanager. The sample names none.
-3. Watch your normal load for a week, then adjust the limits. The API error
-   alerts need at least ten failures in ten minutes, for host requests on one
-   route, and the slow API alert needs at least 100 requests in 15 minutes, so a
-   very quiet deployment may never reach them. The database pool alert needs at
-   least 100 uses of a connection in ten minutes, and background work counts.
-4. Keep a check that runs on another machine. Prometheus cannot report that its
-   own machine is down.
-
-`CloudAgentHostSlotsFull` counts the free slots of a draining host, which takes
-no new turns, so it can stay silent while one drains.
-`CloudAgentQueuedTurnTooOld` still reports the turns that wait.
-
-The API error alerts do not count the errors that a route already had when its
-first error was scraped, so a single short burst can go unreported. Errors that
-continue are counted. Requests that the client abandoned (`client_disconnect`)
-are left out of the share of failed requests.
-
-`CloudAgentApiErrors` and `CloudAgentApiSlow` read only the job `cloud-agent`.
-A relay that you scrape under another job does not trigger them when the model
-provider or GitHub behind it fails or is slow.

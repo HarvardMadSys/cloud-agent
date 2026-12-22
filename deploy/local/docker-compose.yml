@@ -185,7 +185,20 @@ services:
 
   # The fixed relay on the discovery network. Group lifecycle attaches this
   # endpoint to each sandbox group's own bridge.
+  #
+  # So this container, unlike production's, is on a sandbox's own network, and
+  # serves no metrics: the plain application, without the second port that
+  # production's command opens. The rest is that command unchanged.
   mcp-relay:
+    command:
+      - uvicorn
+      - cloud_agent.app:create_mcp_app
+      - --factory
+      - --no-proxy-headers
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8001"
     networks:
       - control-plane
       - agent-relays
