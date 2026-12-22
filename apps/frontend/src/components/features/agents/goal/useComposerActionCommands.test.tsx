@@ -9,11 +9,6 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { ComposerCommandMenu } from '../composer/ComposerCommandMenu';
 import { useGoalCommand, type ComposerActions } from './useGoalCommand';
 
-// The commands that act on the task (`/stop`, `/retry`, `/fork`, `/model`,
-// `/diff`, `/export`): each runs its action and is never sent, a draft that
-// goes on after the token is a message, and one that cannot act now says why
-// instead.
-
 afterEach(cleanup);
 
 function Composer({

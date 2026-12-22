@@ -2,70 +2,16 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { useMemo, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentThreadEventApi } from '@/lib/api/agents';
+import { call, event } from '@/test/storedEvents';
+import { Harness } from '@/test/trajectoryHarness';
 import { TrajectoryView } from './TrajectoryView';
-import { filterCounts, type StepFilter } from './trajectoryNavigation';
-import { buildTrajectorySteps, type StoredEvent } from './trajectorySteps';
+import { filterCounts } from './trajectoryNavigation';
+import { buildTrajectorySteps } from './trajectorySteps';
 import { executionSteps } from './trajectoryStepText';
 
-// A row says what a call did in words: a task-list call names the to-do it
-// added or moved instead of printing its arguments as JSON, a failed call's
-// error drops the runtime's wrapper tag, an edit that changed nothing says so,
-// and an assistant step that only made calls says it did rather than show an
-// empty badge.
-
 afterEach(cleanup);
-
-function event(over: Partial<AgentThreadEventApi> & { id: number }): AgentThreadEventApi {
-  return {
-    attempt_id: 1,
-    seq: over.id,
-    event_type: 'message',
-    payload: {},
-    created_at: '2026-08-19T10:00:00.000Z',
-    job_id: 'ajob_1',
-    turn_no: 1,
-    ...over,
-  } as AgentThreadEventApi;
-}
-
-function call(
-  id: number,
-  name: string,
-  input: unknown,
-  result?: { content: string; is_error?: boolean },
-): AgentThreadEventApi[] {
-  const events = [
-    event({ id: id * 2, event_type: 'tool_use', payload: { id: `t${id}`, name, input } }),
-  ];
-  if (result) {
-    const payload = { tool_use_id: `t${id}`, ...result };
-    events.push(event({ id: id * 2 + 1, event_type: 'tool_result', payload }));
-  }
-  return events;
-}
-
-function Harness({ events }: { events: StoredEvent[] }) {
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<StepFilter | null>(null);
-  const steps = useMemo(() => buildTrajectorySteps(events), [events]);
-  return (
-    <TrajectoryView
-      events={events}
-      steps={steps}
-      query={query}
-      onQueryChange={setQuery}
-      filter={filter}
-      onFilterChange={setFilter}
-      selectedKey={null}
-      onSelectStep={vi.fn()}
-      onOpenRun={vi.fn()}
-    />
-  );
-}
 
 function row(label: string): HTMLElement {
   return screen.getAllByText(label, { selector: 'span' })[0].closest('button')!;
@@ -125,7 +71,6 @@ describe('a readable trajectory row', () => {
     expect(
       screen.getAllByText('TaskCreate', { selector: 'span' })[1].closest('button'),
     ).not.toHaveTextContent('Added to-do');
-    // A number id reads like a text one.
     expect(row('TaskUpdate')).toHaveTextContent('To-do #3 → Done');
   });
 
@@ -182,7 +127,6 @@ describe('a readable trajectory row', () => {
         ]}
       />,
     );
-    // The row exists only when the projection keeps the step; when it does, it has words.
     for (const badge of screen.queryAllByText('Assistant', { selector: 'span' })) {
       expect(badge.closest('button')!.textContent!.replace('Assistant', '').trim()).not.toBe('');
     }

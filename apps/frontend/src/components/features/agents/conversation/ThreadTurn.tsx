@@ -92,9 +92,7 @@ function ThreadTurnBody({
   onFork?: () => void;
   onRewind?: (content?: string) => void;
   blockKey?: string;
-  /** How this turn came to exist, and what it reported about the goal. */
   goalTurn?: GoalTurn;
-  /** The files a prompt carried, named over its bubble. */
   attachments?: AttachedFile[];
 }) {
   const t = useT();
@@ -117,12 +115,9 @@ function ThreadTurnBody({
       />
     );
   }
-  if (goalTurn?.source === 'goal') {
-    // Not a bubble, because nobody wrote it. The round's body is the
-    // instruction the platform generated, and it stays in the transcript for
-    // anyone who wants to read it — collapsed, because it is the same standing
-    // text every round and would otherwise be most of what the conversation
-    // appears to be.
+  if (goalTurn) {
+    // Not a bubble, because nobody wrote it. The round's body is the platform's standing
+    // instruction, collapsed because it repeats every round.
     const report = reportKey(goalTurn);
     return (
       <div data-block-key={blockKey} className="my-4">
@@ -159,21 +154,17 @@ function ThreadTurnBody({
     <UserMessage
       text={message.content}
       {...{ blockKey, busy, onRewind, attachments }}
-      // The stored copy of a message sent into the turn does not say which
-      // step it arrived during; its record in the turn's events does.
+      // The stored copy of a message sent into the turn does not say which step it arrived during;
+      // its record in the turn's events does.
       badge={message.midTurn ? <SteerBadge steer={NOT_PLACED} /> : undefined}
     />
   );
 }
 
 /**
- * The badge for what a round said about the goal, or nothing when there is
- * nothing to say.
- *
- * Read from the platform's own parse and never from the message text: a report
- * it could not read is shown as exactly that, and is never a completion. An
- * `absent` parse is a round that reliably made no report, which is a round that
- * simply keeps working.
+ * The badge for what a round said about the goal, or nothing. Read from the platform's own parse:
+ * an unreadable report is shown as that, never as a completion, and an `absent` one is a round
+ * that keeps working.
  */
 function reportKey(turn: GoalTurn): TranslationKey | undefined {
   if (turn.reportParse === 'invalid' || turn.reportParse === 'unavailable') {

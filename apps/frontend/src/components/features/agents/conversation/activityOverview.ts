@@ -9,12 +9,12 @@ import {
   recordedAgentStates,
   recordedAgentTargets,
   recordedDelegationReply,
+  toolKey,
   type DelegationReply,
   type ToolActivity,
 } from './toolActivity';
-import type { AgentEvent } from '../types';
+import type { AgentEvent, ToolUseEvent } from '../types';
 
-type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
 type TaskActivity = Extract<ToolActivity, { kind: 'tasks' }>;
 type DelegationActivity = Extract<ToolActivity, { kind: 'delegation' }>;
 
@@ -31,23 +31,11 @@ export interface ActivityOverview {
   subagents: OverviewSubagent[];
 }
 
-export function hasActivityOverview(overview: ActivityOverview): boolean {
-  return Boolean(overview.taskActivity?.tasks.length || overview.subagents.length);
-}
-
-function toolKey(event: ToolUseEvent): string {
-  return event.tool.split(/\.|__/).at(-1)?.toLowerCase() ?? '';
-}
-
 function isLaunch(event: ToolUseEvent): boolean {
-  return ['agent', 'task', 'spawn_agent'].includes(toolKey(event));
+  return ['agent', 'task', 'spawn_agent'].includes(toolKey(event.tool));
 }
 
-/**
- * Whether a call starts a subagent: the runtime's own delegation, not an MCP
- * tool that shares its name. A run of calls keeps it in view however long the
- * run grows, since it is where a subagent's work begins.
- */
+/** The runtime's own delegation, not an MCP tool that shares its name. */
 export function startsSubagent(event: ToolUseEvent): boolean {
   return (
     isLaunch(event) &&
@@ -74,27 +62,23 @@ function accepted(event: ToolUseEvent): boolean {
 }
 
 function recordedCall(event: ToolUseEvent, index: number): RecordedCall {
-  const output =
-    event.resultState === 'waiting' || event.resultState === 'not_recorded'
-      ? undefined
-      : event.output?.join('\n');
-  const structuredOutput =
-    event.resultState === 'waiting' || event.resultState === 'not_recorded'
-      ? undefined
-      : event.structuredOutput;
-  const key = toolKey(event);
-  return { event, index, key, output, structuredOutput };
+  const answered = event.resultState !== 'waiting' && event.resultState !== 'not_recorded';
+  return {
+    event,
+    index,
+    key: toolKey(event.tool),
+    output: answered ? event.output?.join('\n') : undefined,
+    structuredOutput: answered ? event.structuredOutput : undefined,
+  };
 }
 
-/** Add the row of a subagent launch that failed or was cancelled. */
 function recordFailedLaunch(
   subagents: Map<string, OverviewSubagent>,
   activity: ToolActivity,
   event: ToolUseEvent,
   index: number,
 ): void {
-  // A launch that failed or was interrupted is still delegated work. It
-  // claims no agent identity or state, so it cannot change another row.
+  // It claims no agent identity or state, so it cannot change another row.
   if (activity.kind === 'delegation' && isLaunch(event) && event.resultState !== 'unknown') {
     const id = JSON.stringify([
       event.attemptNo ?? null,
@@ -112,7 +96,6 @@ function recordFailedLaunch(
   }
 }
 
-/** An agent's activity with one call's details over what earlier calls recorded. */
 function mergedDelegation(
   activity: DelegationActivity,
   previous: OverviewSubagent | undefined,
@@ -137,7 +120,6 @@ function mergedDelegation(
   return merged;
 }
 
-/** Merge a delegating call into the row of one agent it names, or into the call's own row. */
 function recordDelegation(
   subagents: Map<string, OverviewSubagent>,
   activity: DelegationActivity,
@@ -164,7 +146,6 @@ function recordDelegation(
   });
 }
 
-/** Add an accepted delegating call to the row of each agent it names, or to its own row. */
 function applyDelegation(
   subagents: Map<string, OverviewSubagent>,
   activity: DelegationActivity,
@@ -193,7 +174,6 @@ function applyDelegation(
   }
 }
 
-/** Read only recorded task/agent data from the caller's selected turn and attempt. */
 export function buildActivityOverview(events: AgentEvent[]): ActivityOverview {
   const taskList: TaskList = { tasks: new Map() };
   const subagents = new Map<string, OverviewSubagent>();
@@ -226,11 +206,7 @@ export function buildActivityOverview(events: AgentEvent[]): ActivityOverview {
 
 const overviews = new WeakMap<AgentEvent[], ActivityOverview>();
 
-/**
- * `buildActivityOverview` for a turn's event list, built once per list. A
- * stored turn keeps its list while the newest one streams, so finding the
- * subagent behind an older call does not read that turn again.
- */
+/** Built once per list: a stored turn keeps its list while the newest one streams. */
 export function turnActivityOverview(events: AgentEvent[]): ActivityOverview {
   let overview = overviews.get(events);
   if (!overview) {
@@ -249,7 +225,6 @@ function sameCall(left: ToolUseEvent, right: ToolUseEvent): boolean {
   );
 }
 
-/** The subagent a delegating call started, if that call is the one that started it. */
 export function subagentStartedBy(
   overview: ActivityOverview,
   event: ToolUseEvent,
@@ -269,9 +244,8 @@ export function subagentStatus(agent: OverviewSubagent): string | undefined {
 }
 
 /**
- * What a delegated agent returned to the main agent: its delegation's reply,
- * or else, as Codex reports a finished agent's answer or its error, the
- * message of its last state that has one.
+ * The delegation's reply, or else the message of its last state that has one, which is how Codex
+ * reports a finished agent's answer or error.
  */
 export function subagentReturn(agent: OverviewSubagent): DelegationReply | undefined {
   const stateAnswer = agent.activity.states.findLast((state) => state.message);
@@ -282,20 +256,15 @@ export function subagentReturn(agent: OverviewSubagent): DelegationReply | undef
   };
 }
 
-/** A top-level call that started a subagent, and the calls that subagent made after it. */
 export interface SubagentLaunch {
-  /** Indices of the subagent's calls, in the order they were recorded. */
   calls: number[];
-  /** The subagent the call started, when its record says enough to show one. */
   agent?: OverviewSubagent;
 }
 
 /**
- * Where a transcript's subagent calls belong: under the call that started
- * their subagent. Keyed by the index of each top-level call that starts one.
- * A subagent's call names its owner, the starting call (Claude) or the thread
- * it started (Codex); a call whose owner is not a starting call earlier in
- * the same attempt stays where it was recorded.
+ * Where a transcript's subagent calls belong, keyed by the index of each top-level call that
+ * starts a subagent. A call whose owner is not an earlier starting call of the same attempt stays
+ * where it was recorded.
  */
 export function subagentLaunches(events: AgentEvent[]): Map<number, SubagentLaunch> {
   const launches = new Map<number, SubagentLaunch>();

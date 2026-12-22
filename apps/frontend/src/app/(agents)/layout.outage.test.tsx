@@ -1,9 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-// The real layout and session gate when the session cannot be read: an admin
-// page keeps the admin sections, and the rest of the app keeps its notice.
-
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { deferred } from '@/test/deferred';
 import { listThreadQuestions, type AgentQuestionsApi } from './questions';
 import {
   createQuestionReadScope,
@@ -8,16 +9,6 @@ import {
 } from './questionReadScope';
 
 vi.mock('./questions', () => ({ listThreadQuestions: vi.fn() }));
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (cause: Error) => void;
-  const promise = new Promise<T>((done, failed) => {
-    resolve = done;
-    reject = failed;
-  });
-  return { promise, resolve, reject };
-}
 
 const SNAPSHOT: AgentQuestionsApi = { job_id: 'job', attempt_id: 1, questions: [] };
 

@@ -32,7 +32,6 @@ function mount(version = RENDERED) {
   );
 }
 
-/** Let `ms` pass, then let the window gain focus. */
 async function focusAfter(ms: number) {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
@@ -113,7 +112,6 @@ describe('NewVersionNotice', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('status')).toHaveTextContent('A new version is available.');
 
-    // Found once, it stays found and asks no more.
     await focusAfter(DEPLOYMENT_CHECK_GAP_MS);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });

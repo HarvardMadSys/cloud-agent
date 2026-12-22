@@ -6,8 +6,8 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAgentTrajectoryTimings, type AgentJobApi } from '@/lib/api/agents';
-import type { AgentThreadEventApi } from '@/lib/api/agents';
 import { APIError } from '@/lib/utils/errors';
+import { event as storedEvent } from '@/test/storedEvents';
 import { OVERVIEW_EXPANDED_STORAGE_KEY } from './overviewPreference';
 import type { StepFilter } from './trajectoryNavigation';
 import { TrajectoryView } from './TrajectoryView';
@@ -29,18 +29,8 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function event(over: Partial<AgentThreadEventApi> & { id: number }): AgentThreadEventApi {
-  return {
-    attempt_id: 1,
-    seq: over.id,
-    event_type: 'message',
-    payload: {},
-    created_at: '2026-08-19T10:00:00.000Z',
-    job_id: 'job-1',
-    turn_no: 1,
-    ...over,
-  } as AgentThreadEventApi;
-}
+const event = (over: Parameters<typeof storedEvent>[0]) =>
+  storedEvent({ job_id: 'job-1', ...over });
 
 const EVENTS = [
   event({
@@ -80,7 +70,6 @@ const JOB = {
 
 const STEPS = buildTrajectorySteps(EVENTS);
 
-/** The view with the filter chip held as the page holds it. */
 function Harness({
   events = EVENTS,
   jobs = [JOB],
@@ -120,11 +109,9 @@ describe('the execution overview strip', () => {
     const toggle = screen.getByRole('button', { name: 'Execution overview' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByRole('heading', { name: 'Execution overview' })).toContainElement(toggle);
-    // No lanes or time breakdown while folded.
     expect(screen.queryByRole('group', { name: /execution overview;/i })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Time breakdown' })).toBeNull();
     expect(strip().querySelector('[data-overview-mini] span')).not.toBeNull();
-    // The card's one length, named for screen readers; its parts are only in the tooltip.
     expect(within(strip()).getByText('Elapsed')).toHaveClass('sr-only');
     expect(within(strip()).getByText('1m 46s')).toBeInTheDocument();
     expect(within(strip()).queryByText('16s')).not.toBeInTheDocument();
@@ -162,7 +149,6 @@ describe('the execution overview strip', () => {
     expect(lines()[2]).toBe('Using tools 16s · Other work —');
     expect(lines()[3]).toBe('— means not available: some attempt has no usable time for it.');
 
-    // With no time at all there is no total to leave anything out of.
     rerender(<Harness jobs={[untimed]} />);
     await waitFor(() => expect(lines()[0]).toBe('Elapsed: —'));
     expect(lines()[1]).toBe('Not available: no loaded run has a recorded time.');
@@ -182,7 +168,6 @@ describe('the execution overview strip', () => {
     expect(screen.getByRole('region', { name: 'Time breakdown' })).toBeInTheDocument();
     expect(localStorage.getItem(OVERVIEW_EXPANDED_STORAGE_KEY)).toBe('1');
 
-    // A later visit finds it open.
     cleanup();
     renderView();
     expect(screen.getByRole('button', { name: 'Execution overview' })).toHaveAttribute(
@@ -209,10 +194,8 @@ describe('the execution overview strip', () => {
 });
 
 describe('the lane names of the open overview', () => {
-  /** The list's chip for a filter, above the steps. */
   const chip = (filter: StepFilter) =>
     document.querySelector<HTMLElement>(`[data-step-filter="${filter}"]`)!;
-  /** The open card's lane name that applies the same chip. */
   const lane = (name: string) =>
     screen
       .getAllByRole('button', { name: new RegExp(`^${name}`) })
@@ -227,13 +210,11 @@ describe('the lane names of the open overview', () => {
     expect(lane('Tools')).toHaveAttribute('aria-pressed', 'true');
     expect(document.querySelectorAll('[data-step-key]:not([data-context-row])')).toHaveLength(1);
 
-    // Folded, the chip and the filtered list stay as they were.
     fireEvent.click(screen.getByRole('button', { name: 'Execution overview' }));
     expect(strip()).toBeInTheDocument();
     expect(chip('tools')).toHaveAttribute('aria-pressed', 'true');
     expect(document.querySelectorAll('[data-step-key]:not([data-context-row])')).toHaveLength(1);
 
-    // Open again, the lane says its chip is on, and the other lane switches it.
     fireEvent.click(screen.getByRole('button', { name: 'Execution overview' }));
     expect(lane('Tools')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(lane('Assistant'));

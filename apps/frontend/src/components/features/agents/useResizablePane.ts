@@ -3,30 +3,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
 
-// Arrow keys nudge the seam; Shift makes the step coarse enough to cross the
-// pane in a few presses.
 const KEY_STEP_PX = 16;
 const KEY_STEP_COARSE_PX = 64;
 
-// Panes in sibling subtrees share the shell's width, so widening the task list
-// leaves the workspace less room. React re-renders don't cross that boundary and
-// a ResizeObserver only reports a container the pane itself is inside, so every
-// pane announces its own resize and the others re-measure.
+// Panes in sibling subtrees share the shell's width, and a ResizeObserver only reports a container
+// the pane itself is inside, so every pane announces its own resize and the others re-measure.
 export const PANE_RESIZE_EVENT = 'agents:pane-resize';
 
-/**
- * Tell every pane to re-measure. Called for each step of a drag, and by anything
- * else that changes how much room is left — collapsing the task list, say.
- */
+/** Tell every pane to re-measure. */
 export function announcePaneResize(): void {
   window.dispatchEvent(new Event(PANE_RESIZE_EVENT));
 }
 
-/** Which side of the resizer the pane being sized sits on. */
 type PaneSide = 'start' | 'end';
 
 export type ResizablePaneOptions = {
-  /** localStorage key holding the last width, in CSS pixels. */
   storageKey: string;
   defaultWidth: number;
   minWidth: number;
@@ -34,10 +25,7 @@ export type ResizablePaneOptions = {
   side: PaneSide;
   /** Cap as a share of the window; the fallback when no container is measured. */
   maxViewportFraction?: number;
-  /**
-   * Width the pane across the seam must keep — the real cap on this one. Needs
-   * `containerRef` attached to the element holding both panes to have any effect.
-   */
+  /** Width the pane across the seam must keep; needs `containerRef` attached. */
   siblingMinWidth?: number;
 };
 
@@ -56,25 +44,14 @@ type PaneResizerProps = {
 export type ResizablePane = {
   width: number;
   dragging: boolean;
-  reset: () => void;
-  /**
-   * Optional: attach to the element holding both panes —
-   * `<div ref={pane.containerRef}>` — to size against it instead of the window.
-   */
+  /** Attach to the element holding both panes to size against it instead of the window. */
   containerRef: (node: HTMLElement | null) => void;
   resizerProps: PaneResizerProps;
 };
 
 const DEFAULT_VIEWPORT_FRACTION = 0.6;
 
-// A drag stops where the pane across the seam would stop being usable. Measuring
-// the shared container is what makes that exact: the transcript's floor has to
-// survive a wide task list too, and only the container knows what is left after
-// the sidebar took its share.
-//
-// This is where the pane can actually reach right now, which is also the number
-// the separator reports as its maximum — announcing the configured `maxWidth`
-// would promise a screen reader a range the drag refuses to enter.
+// How wide the pane can be now, which is also the separator's reported maximum.
 function upperBound(options: ResizablePaneOptions, containerWidth: number): number {
   const {
     minWidth,
@@ -82,8 +59,7 @@ function upperBound(options: ResizablePaneOptions, containerWidth: number): numb
     maxViewportFraction = DEFAULT_VIEWPORT_FRACTION,
     siblingMinWidth = 0,
   } = options;
-  // A container that reports 0 is one that has not been laid out (or is
-  // hidden); fall back to the window rule rather than clamping to the minimum.
+  // A container that reports 0 has not been laid out or is hidden.
   const outerCap =
     containerWidth > 0
       ? containerWidth - siblingMinWidth
@@ -101,18 +77,10 @@ function clampWidth(next: number, options: ResizablePaneOptions, containerWidth:
 }
 
 /**
- * Width state for a drag-resizable pane: pointer drag, keyboard nudges on the
- * separator, double-click reset, and a width persisted per browser.
- *
- * The remembered width and the rendered one are deliberately separate. A pane
- * that no longer fits is rendered narrower, but the width the user picked is
- * kept, so a window that narrows and widens again — or a reload that lands
- * mid-layout, before the shell has its real size — ends up back where they left
- * it instead of ratcheting down to the minimum.
- *
- * Drag tracking runs on `window` rather than through pointer capture so a fast
- * drag that outruns the 5px handle — or leaves it entirely — still resizes, and
- * still ends when the button comes up anywhere on the page.
+ * Width state for a drag-resizable pane: pointer drag, keyboard nudges, double-click reset, and a
+ * width persisted per browser. The picked width is kept apart from the rendered one, so a window
+ * that narrows and widens again ends up back at it. Drag tracking runs on `window`, so a drag that
+ * outruns the handle still resizes and still ends.
  */
 export function useResizablePane(options: ResizablePaneOptions): ResizablePane {
   const { storageKey, defaultWidth, minWidth, maxWidth, side } = options;
@@ -128,7 +96,6 @@ export function useResizablePane(options: ResizablePaneOptions): ResizablePane {
   const containerNodeRef = useRef<HTMLElement | null>(null);
   const observerRef = useRef<ResizeObserver | null>(null);
 
-  /** Render the remembered width, narrowed to whatever the layout allows now. */
   const settle = useCallback(() => {
     const upper = upperBound(optionsRef.current, containerNodeRef.current?.clientWidth ?? 0);
     const clamped = Math.min(Math.max(desiredRef.current, optionsRef.current.minWidth), upper);
@@ -137,8 +104,6 @@ export function useResizablePane(options: ResizablePaneOptions): ResizablePane {
     setReachableMax(upper);
   }, []);
 
-  // A gesture is authoritative: it is already limited by the layout, so the
-  // handle never runs a dead zone where dragging back does nothing.
   const applyGesture = useCallback(
     (next: number) => {
       desiredRef.current = clampWidth(
@@ -152,10 +117,6 @@ export function useResizablePane(options: ResizablePaneOptions): ResizablePane {
     [settle],
   );
 
-  // Watch the container for size changes no one announced. A callback ref is how
-  // React reports the node arriving, changing, or going away, so the observer
-  // follows it without an effect re-checking on every render. Stable identity:
-  // `settle` never changes, so React does not re-run this between renders.
   const containerRef = useCallback(
     (node: HTMLElement | null) => {
       observerRef.current?.disconnect();
@@ -169,30 +130,26 @@ export function useResizablePane(options: ResizablePaneOptions): ResizablePane {
     [settle],
   );
 
-  // Announce once the new width is actually in the DOM, so the panes that
-  // re-measure see this layout and not the one from a frame ago. Only gestures
-  // announce — a pane reacting to someone else's resize must not answer back.
+  // Announce once the new width is in the DOM. Only gestures announce: a pane reacting to another's
+  // resize must not answer back.
   useEffect(() => {
     if (!announceRef.current) return;
     announceRef.current = false;
     announcePaneResize();
   }, [width]);
 
-  // Keyboard resizing persists on every keypress, so held arrows would rewrite
-  // the same value dozens of times a second once the seam reaches a bound.
   const persist = useCallback(() => {
     const value = String(desiredRef.current);
     try {
       if (window.localStorage.getItem(storageKey) === value) return;
       window.localStorage.setItem(storageKey, value);
     } catch {
-      // Blocked storage only loses the remembered width, never the resize.
+      // Blocked storage only loses the remembered width.
     }
   }, [storageKey]);
 
-  // Restore after mount, not during render: the server renders `defaultWidth`,
-  // so reading storage in the initial state would be a hydration mismatch. Only
-  // the pane's own bounds apply here — the layout gets its say in `settle`.
+  // Restore after mount: the server renders `defaultWidth`, so reading storage in the initial state
+  // would be a hydration mismatch.
   useEffect(() => {
     let stored: string | null = null;
     try {
@@ -207,8 +164,6 @@ export function useResizablePane(options: ResizablePaneOptions): ResizablePane {
     settle();
   }, [maxWidth, minWidth, settle, storageKey]);
 
-  // Re-settle whenever the available space changes: a resized window, or another
-  // pane taking a different share of it.
   useEffect(() => {
     window.addEventListener('resize', settle);
     window.addEventListener(PANE_RESIZE_EVENT, settle);
@@ -238,8 +193,7 @@ export function useResizablePane(options: ResizablePaneOptions): ResizablePane {
     };
   }, [applyGesture, drag, persist, side]);
 
-  // Without this, dragging across the transcript selects text under the cursor
-  // and the I-beam flickers over every element the pointer crosses.
+  // Dragging across the transcript would otherwise select text and flicker the cursor.
   useEffect(() => {
     if (!drag) return;
     const { body } = document;
@@ -282,7 +236,6 @@ export function useResizablePane(options: ResizablePaneOptions): ResizablePane {
   return {
     width,
     dragging: drag !== null,
-    reset,
     containerRef,
     resizerProps: {
       role: 'separator',

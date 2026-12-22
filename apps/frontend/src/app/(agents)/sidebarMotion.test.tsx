@@ -10,9 +10,8 @@ import { UI_DURATION_ENTER_MS, UI_DURATION_EXIT_MS, UI_EASE } from '@/lib/motion
 import { useSidebarMotion } from './sidebarMotion';
 
 /**
- * jsdom lays nothing out and runs no Web Animations. These tests stand in for
- * the two things the hook reads, the frame's drawn width and the list's own
- * width, and for the animation the browser would run.
+ * jsdom lays nothing out and runs no Web Animations: these stand in for the drawn widths and the
+ * animation.
  */
 
 const LIST_WIDTH = 260;
@@ -81,10 +80,6 @@ function removeBrowser() {
   vi.unstubAllGlobals();
 }
 
-/**
- * The layout in small: a toggle, and the list inside its frame; with `rail`,
- * the place of the rail a closed list leaves beside the page.
- */
 function Shell({ enabled = true, startCollapsed = false, rail = false }) {
   const [collapsed, setCollapsed] = useState(startCollapsed);
   const motion = useSidebarMotion(collapsed, enabled);
@@ -103,7 +98,7 @@ function Shell({ enabled = true, startCollapsed = false, rail = false }) {
       <button type="button" onClick={() => motion.start(collapsed ? 'close' : 'open')}>
         Ask for no change
       </button>
-      <output data-testid="moving">{String(motion.moving)}</output>
+      <output data-testid="moving">{String(motion.signal.moving)}</output>
       <div ref={motion.frameRef} data-testid="frame">
         {collapsed && !motion.closing ? null : <aside data-testid="list">tasks</aside>}
       </div>
@@ -141,7 +136,6 @@ describe('useSidebarMotion', () => {
     expect(screen.getByTestId('moving')).toHaveTextContent('true');
     expect(animations).toHaveLength(1);
     expect(animations[0].keyframes).toEqual([{ width: `${LIST_WIDTH}px` }, { width: '0px' }]);
-    // A closing list leaves, at the exit's pace.
     expect(animations[0].options).toMatchObject({
       duration: UI_DURATION_EXIT_MS,
       easing: UI_EASE,
@@ -166,7 +160,6 @@ describe('useSidebarMotion', () => {
     expect(list()).toBeInTheDocument();
     expect(frame()).not.toHaveAttribute('inert');
     expect(animations[0].keyframes).toEqual([{ width: '0px' }, { width: `${LIST_WIDTH}px` }]);
-    // An opening one arrives, at the entrance's.
     expect(animations[0].options).toMatchObject({
       duration: UI_DURATION_ENTER_MS,
       easing: UI_EASE,

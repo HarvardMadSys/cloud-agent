@@ -1,8 +1,5 @@
 'use client';
 
-// The header of a to-do's section in the step list: the to-do, how many steps
-// ran for it, how many failed and how long it took. It opens and folds the rows.
-
 import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
@@ -17,7 +14,6 @@ export function todoName(t: Translator, { id, subject }: { id?: string; subject?
   return numbered ? `#${id} ${subject}` : subject;
 }
 
-/** The id of the element that holds a section's rows. */
 export function sectionRowsId(section: TodoSection): string {
   return `trajectory-${encodeURIComponent(section.key)}`;
 }

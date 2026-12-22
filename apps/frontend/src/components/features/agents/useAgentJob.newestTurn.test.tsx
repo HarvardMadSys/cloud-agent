@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '@/test/turnReads';
 import '@testing-library/jest-dom/vitest';
 import { cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -12,15 +13,6 @@ import {
 } from '@/lib/api/agents';
 import { useAgentJob } from './useAgentJob';
 import { jobRow } from '@/test/agentJobs';
-
-vi.mock('@/lib/api/agents', () => ({
-  getAgentJob: vi.fn(),
-  getAgentJobGit: vi.fn(),
-  getAgentJobGitMetadata: vi.fn(),
-  getAgentJobThread: vi.fn(),
-  listAllAgentThreadEvents: vi.fn(),
-  streamAgentJob: vi.fn(),
-}));
 
 // A conversation of two turns: the task, then a follow-up the owner stopped.
 const turn = (no: number, state: AgentJobApi['state']) =>
@@ -74,7 +66,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
 });
 
 it('opens the newest turn when the address names an earlier one, showing nothing of the earlier', async () => {
@@ -84,21 +76,19 @@ it('opens the newest turn when the address names an earlier one, showing nothing
   });
 
   await waitFor(() => expect(onNewerTurn).toHaveBeenCalledWith('job-2'));
-  // A reload of the first turn's address must not draw a conversation that
-  // ends there while its totals count the follow-up: it stays loading instead.
+  // A conversation that ends at the first turn must not be drawn while its totals count the
+  // follow-up.
   expect(result.current.job).toBeNull();
   expect(result.current.loading).toBe(true);
   expect(listAllAgentThreadEvents).not.toHaveBeenCalled();
   expect(getAgentJobGitMetadata).not.toHaveBeenCalled();
 
-  // The page puts the newest turn in its address.
   rerender({ id: 'job-2' });
   await waitFor(() => expect(result.current.loading).toBe(false));
   expect(result.current.job?.id).toBe('job-2');
   expect(result.current.job?.prompt).toBe('Now handle empty input');
   expect(result.current.job?.historyTurns?.map((row) => row.jobId)).toEqual(['job-1']);
   expect(result.current.threadJobs.map((row) => row.id)).toEqual(['job-1', 'job-2']);
-  // What the Changes button counts is read for the turn on screen.
   await waitFor(() => expect(result.current.job?.diffFiles).toEqual(['parser.py']));
   expect(getAgentJobGitMetadata).toHaveBeenCalledWith('job-2');
   expect(onNewerTurn).toHaveBeenCalledOnce();
@@ -145,8 +135,7 @@ it('shows the same turns after opening an early turn of a long conversation as a
   rerender({ id: 'job-40' });
   await waitFor(() => expect(result.current.loading).toBe(false));
 
-  // The first turn, read only to find the newest, is not kept above turn 31
-  // with turns 2 to 30 missing between them.
+  // The first turn, read only to find the newest, is not kept above turn 31.
   expect(result.current.job?.historyTurns?.map((row) => row.jobId)).toEqual(newest);
   expect(result.current.threadJobs.map((row) => row.id)).toEqual([...newest, 'job-40']);
   expect(result.current.history?.hasOlder).toBe(true);

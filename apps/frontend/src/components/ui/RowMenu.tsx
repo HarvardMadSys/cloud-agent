@@ -54,6 +54,7 @@ export function RowMenu({
     menuRef: menu,
     placement: { width },
   });
+  if (items.length === 0) return null;
   return (
     <>
       <button

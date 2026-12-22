@@ -1,13 +1,7 @@
 'use client';
 
-// The harness a lifecycle event reported: what the CLI said it started with.
-//
-// Claude Code composes its system prompt inside the CLI and never puts it on
-// the wire, so no panel can show one. The System Prompt tab says that plainly
-// rather than filling the space with something that merely looks like a prompt.
-// What a runtime does report about itself is the configuration it started
-// under, and that is what these tabs render — quoted from the stored record,
-// never reconstructed from the platform's own intentions.
+// The harness a lifecycle event reported, quoted from the stored record. Claude Code never puts its
+// system prompt on the wire, and the System Prompt tab says so.
 
 import { useT } from '@/components/providers';
 import {
@@ -31,7 +25,6 @@ function Reported({ value, mono = true }: { value: string | null; mono?: boolean
   return <span className={mono ? 'font-mono' : undefined}>{value}</span>;
 }
 
-/** The list of tool names, in the order the runtime reported them. */
 function ToolNames({ harness }: { harness: HarnessInventory }) {
   const t = useT();
   if (harness.tools.length === 0) {

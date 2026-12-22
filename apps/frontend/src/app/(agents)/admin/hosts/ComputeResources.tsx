@@ -16,11 +16,11 @@ import {
   type ComputeServerSnapshot,
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { RowMenu } from '@/components/ui/RowMenu';
 
 import AddComputeServer from './AddComputeServer';
 import ConfirmNothingCreated from './ConfirmNothingCreated';
 import RemoveComputeServer from './RemoveComputeServer';
-import ServerActions from './ServerActions';
 import ServerDetail, { HostFeedback, RemovalSection, type ServerTab } from './ServerDetail';
 import ServersHead from './ServersHead';
 import { OperationList } from './ServerOperations';
@@ -361,7 +361,8 @@ export default function ComputeResources({
           title={panel.name}
           onClose={closeServer}
           actions={
-            <ServerActions
+            <RowMenu
+              label="Server actions"
               items={[{ label: 'Remove server', onSelect: () => setServerTab('remove') }]}
             />
           }
@@ -404,7 +405,7 @@ export default function ComputeResources({
             />
           }
           onClose={closeServer}
-          actions={<ServerActions items={resourceActions} />}
+          actions={<RowMenu label="Server actions" items={resourceActions} />}
         >
           {hostFeedback}
           <ServerDetail

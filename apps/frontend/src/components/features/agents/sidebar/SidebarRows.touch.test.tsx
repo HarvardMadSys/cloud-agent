@@ -32,11 +32,9 @@ const JOB: AgentJob = {
   branch: 'agent/job-1',
   runtime: 'claude-code',
   model: 'model',
-  sandbox: '',
   attempts: [],
   events: [],
   diffFiles: [],
-  gates: [],
 };
 const ROW = {
   key: 'conversation-1',

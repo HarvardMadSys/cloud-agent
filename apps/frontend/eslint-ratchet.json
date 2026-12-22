@@ -15,7 +15,6 @@
         "src/app/(agents)/admin/users/teams/\\[teamId\\]/page.tsx",
         "src/components/features/agents/sidebar/ArchiveProjectSection.tsx",
         "src/components/features/agents/skills/SkillsSection.tsx",
-        "src/components/features/agents/trajectory/trajectory.ts",
         "src/lib/pluginConfiguration.ts"
       ],
       "rules": { "complexity": ["error", 16] }
@@ -24,7 +23,6 @@
       "files": [
         "src/app/(agents)/admin/database/PgAdminTools.tsx",
         "src/components/features/agents/conversation/NativeQuestionPrompt.tsx",
-        "src/components/features/agents/conversation/conversationTurnNavigation.ts",
         "src/components/features/agents/conversation/useNativeQuestions.ts",
         "src/components/features/agents/sidebar/SidebarRows.tsx",
         "src/components/features/agents/workspace/TerminalWorkspace.tsx"
@@ -111,6 +109,10 @@
       ],
       "rules": { "complexity": ["error", 27] }
     },
+    {
+      "files": ["src/components/features/agents/adapt/jobAdapter.ts"],
+      "rules": { "complexity": ["error", 29] }
+    },
     { "files": ["src/lib/codeHighlight.ts"], "rules": { "complexity": ["error", 30] } },
     {
       "files": [
@@ -121,7 +123,6 @@
     },
     {
       "files": [
-        "src/components/features/agents/adapt/jobAdapter.ts",
         "src/components/features/agents/mcp/McpConnectionsSection.tsx",
         "src/components/features/agents/sidebar/ArchivedTasksView.tsx"
       ],
@@ -150,6 +151,7 @@
     {
       "files": [
         "src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx",
+        "src/components/features/agents/goal/GoalBar.tsx",
         "src/components/features/agents/workspace/WorkspaceFiles.tsx"
       ],
       "rules": { "complexity": ["error", 39] }
@@ -157,10 +159,6 @@
     {
       "files": ["src/app/(agents)/admin/settings/ApplicationSettingGroup.tsx"],
       "rules": { "complexity": ["error", 40] }
-    },
-    {
-      "files": ["src/components/features/agents/goal/GoalBar.tsx"],
-      "rules": { "complexity": ["error", 41] }
     },
     {
       "files": ["src/components/features/agents/sidebar/AgentsSidebar.tsx"],

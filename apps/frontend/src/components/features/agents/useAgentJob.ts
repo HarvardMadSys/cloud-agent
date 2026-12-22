@@ -23,27 +23,16 @@ import { usePushedJobReads } from './usePushedJobReads';
 import { useTurnGitMetadata } from './workspace/useTurnGitMetadata';
 
 /**
- * The ceiling of the first pause before a turn's event stream is opened again,
- * and the largest it grows to. Each pause is random in its upper half (`reconnectDelay`).
+ * Bounds of the ceiling of the pause before a turn's event stream is opened again; each pause is
+ * random in its upper half (`reconnectDelay`).
  */
 export const STREAM_RETRY_MIN_MS = 1_000;
 export const STREAM_RETRY_MAX_MS = 30_000;
 
-// Data hooks for the /agents surface.
-//
-// The API client and the adapter were both complete and tested while the UI
-// still rendered fixtures, so this is the wiring between them rather than new
-// behaviour. Two things it deliberately does not do: invent values the API does
-// not return (the adapter decides that), and treat the stream ending as an
-// error — the server's SSE cap is finite by design, so a drop is the expected
-// shape and the client resumes from the last event id.
-
 /**
- * Whether a read of the turn's row says that the turn on screen, still active
- * here, has ended. Such a read is not applied: the turn's own event stream ends
- * it, after delivering its last events and `job_finished`, which reloads the
- * conversation. Applying the read would close that stream before them. While
- * that stream is down, such a read reloads the conversation instead.
+ * Whether a read says that the turn on screen, still active here, has ended. Such a read is not
+ * applied while the turn's stream is open: the stream ends it after delivering its last events,
+ * and applying the read would close the stream before them.
  */
 function endsStreamingTurn(current: AgentJobApi | null, latest: AgentJobApi): boolean {
   return (
@@ -51,7 +40,46 @@ function endsStreamingTurn(current: AgentJobApi | null, latest: AgentJobApi): bo
   );
 }
 
-/** One job, its event log, and its patch — kept live over SSE. */
+/**
+ * Read the turn's row on an interval and when the page is shown again: one read at a time, none
+ * while the page is hidden, and none applied after the conversation is read again.
+ */
+function pollRow(
+  jobId: string,
+  {
+    intervalMs,
+    limit = Infinity,
+    generation,
+  }: { intervalMs: number; limit?: number; generation: { readonly current: number } },
+  apply: (latest: AgentJobApi) => void,
+): () => void {
+  const version = generation.current;
+  let cancelled = false;
+  let requests = 0;
+  let pending = false;
+  const read = () => {
+    if (document.visibilityState === 'hidden' || pending || requests >= limit) return;
+    pending = true;
+    if (++requests >= limit) clearInterval(timer);
+    void getAgentJob(jobId)
+      .then((latest) => {
+        if (!cancelled && generation.current === version) apply(latest);
+      })
+      .catch(() => {})
+      .finally(() => {
+        pending = false;
+      });
+  };
+  const timer = setInterval(read, intervalMs);
+  document.addEventListener('visibilitychange', read);
+  return () => {
+    cancelled = true;
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange', read);
+  };
+}
+
+/** One job, its event log, and its patch, kept live over SSE. */
 export function useAgentJob(
   jobId: string,
   {
@@ -62,23 +90,16 @@ export function useAgentJob(
     active?: boolean;
     hideForkedHistory?: boolean;
     /**
-     * Show the conversation's newest turn instead of `jobId` when that is an
-     * earlier one: called with the newest turn's id, while nothing of the
+     * Called with the conversation's newest turn when `jobId` is an earlier one; nothing of the
      * earlier turn is published and loading stays on.
      */
     onNewerTurn?: (newestJobId: string) => void;
   } = {},
 ): {
   job: AgentJob | null;
-  /** Every turn's stored stream, unfolded — what the trajectory view reads. */
+  /** Every turn's stored stream, unfolded. */
   events: AgentThreadEventApi[];
-  /**
-   * The conversation's turn rows, as the API returned them.
-   *
-   * The display model keeps only what Chat renders, and the inspector needs the
-   * per-turn execution fields it drops — started/finished, attempts, the exact
-   * model. Returning them here avoids a second read of the same thread.
-   */
+  /** The conversation's turn rows, as the API returned them. */
   threadJobs: AgentJobApi[];
   history?: ThreadHistoryControl;
   loading: boolean;
@@ -86,7 +107,6 @@ export function useAgentJob(
   reload: () => void;
 } {
   const [api, setApi] = useState<AgentJobApi | null>(null);
-  // The live turn's rows and the whole conversation's rows, kept append-only.
   const { log, ops: stream } = useStreamLog(jobId);
   const [thread, setThread] = useState<AgentThreadApi | null>(null);
   const [loading, setLoading] = useState(true);
@@ -102,8 +122,8 @@ export function useAgentJob(
     lifecycleEvents: Map<number, AgentThreadEventApi>;
   } | null>(null);
   const generation = useRef(0);
-  // The conversation's log as of its last complete read: reading it again
-  // reads only what was added since and what could still change.
+  // The conversation's log as of its last complete read: reading again reads only what was added
+  // since and what could still change.
   const heldLog = useRef<HeldThreadLog | null>(null);
   const loadedStreamCursor = useRef<{
     jobId: string;
@@ -120,9 +140,8 @@ export function useAgentJob(
     setTick((value) => value + 1);
   }, [jobId, reads]);
 
-  // A read the server did not answer leaves the page as it was, without an
-  // error, and still loading: the shell says it is reconnecting, and this
-  // reads again when `serverReach.ts` asks.
+  // A read the server did not answer leaves the page as it was, still loading, until
+  // `serverReach.ts` asks for a retry.
   const unanswered = useRef(false);
   useEffect(
     () =>
@@ -136,8 +155,8 @@ export function useAgentJob(
     () =>
       onAgentSessionsChanged((change) => {
         if (!active || !jobId) return;
-        // Until this job resolves, its conversation identity is unknown. A job
-        // ID cannot be compared with thread IDs, so invalidate any pending load.
+        // Until this job resolves, its conversation is unknown, so any change invalidates the
+        // pending load.
         const threadId = api?.id === jobId ? api.thread_id : undefined;
         if (threadId && !change.threadIds.includes(threadId)) return;
         if (threadId && change.titleSource === 'generated' && change.title !== undefined) {
@@ -174,7 +193,6 @@ export function useAgentJob(
       events: new Map(seen.current),
       lifecycleEvents: new Map<number, AgentThreadEventApi>(),
     };
-    // Handed to a newer turn: loading stays on until that turn's read answers.
     let movedOn = false;
     unanswered.current = false;
     historyRead.current = read;
@@ -182,18 +200,16 @@ export function useAgentJob(
     const progressive =
       loadedStreamCursor.current?.jobId !== jobId || loadedStreamCursor.current.reads !== reads;
     const publishPage = (page: AgentThreadEventApi[]) => {
-      // A refresh already has a complete transcript. Keep it and its live
-      // appends visible until the replacement snapshot is complete as well.
+      // A refresh keeps the complete transcript and its live appends visible until the replacement
+      // snapshot is complete.
       if (!progressive || cancelled || requestGeneration !== generation.current) return;
       const own = page.filter((event) => event.job_id === jobId);
       stream.merge({ live: own, thread: page });
       own.forEach((event) => seen.current.set(event.id, event));
     };
 
-    // The turn's row is read before its events. A turn stores every event
-    // before it ends, so events read after a row that says it ended are all
-    // of them; read alongside, they could predate an end the row then reports,
-    // and the turn would end on screen without its last events.
+    // The turn's row is read before its events: a turn stores every event before it ends, so events
+    // read after a row that says it ended are all of them.
     const openings = taskOpeningSeq();
     Promise.all([reads.getAgentJob(jobId), readThread(jobId, Boolean(moveToNewer.current))])
       .then(async ([job, foundThread]) => {
@@ -212,9 +228,8 @@ export function useAgentJob(
           moveToNewer.current(newest);
           return null;
         }
-        // Durable messages and the prompt do not depend on downloading the
-        // activity ledger. Keep a live same-turn row authoritative until the
-        // complete snapshot below can end it with all of its final events.
+        // Keep a live same-turn row until the complete snapshot below can end it with all of its
+        // final events.
         setApi((current) =>
           current?.id === jobId ? current : preserveResolvedTaskTitle(current, overlayPushed(job)),
         );
@@ -239,10 +254,8 @@ export function useAgentJob(
       .then((snapshot) => {
         if (!snapshot || cancelled || requestGeneration !== generation.current) return;
         const [job, foundThread, foundEvents] = snapshot;
-        // The existing stream stays open during a same-turn reload. Its events
-        // can arrive after the history snapshot was taken but before this read
-        // returns; replacing state with that snapshot would discard them while
-        // the stream's resume cursor has already advanced past them.
+        // The stream stays open during a same-turn reload and its cursor has already advanced past
+        // events the snapshot may lack, so keep them.
         const merged = new Map(foundEvents.map((event) => [event.id, event]));
         const replay = new Map(read.lifecycleEvents);
         for (const [id, event] of read.events) {
@@ -263,9 +276,8 @@ export function useAgentJob(
         for (const event of ownEvents) cursor = Math.max(cursor, event.id);
         loadedStreamCursor.current = { jobId, reads, cursor };
         let latest = overlayPushed(job);
-        // A queued/running row can also predate the lifecycle frame received
-        // during this read. Apply new frames in stream order, while leaving a
-        // terminal row and a newer attempt authoritative.
+        // An active row can predate a lifecycle frame received during this read. Apply new frames
+        // in stream order, but leave a terminal row and a newer attempt alone.
         if (isActiveJobState(latest.state)) {
           for (const event of [...replay.values()].sort((a, b) => a.id - b.id)) {
             if (latest.current_attempt_id != null && event.attempt_id < latest.current_attempt_id)
@@ -300,42 +312,32 @@ export function useAgentJob(
     };
   }, [active, jobId, reads, readThread, stream, tick]);
 
-  // The detail path reads only a cheap status fingerprint. The full patch and
-  // log belong to the Git panel. Avoid inspecting the prior turn under a new URL;
-  // its status stays on screen until the new turn has its own.
+  // The previous turn's Git status stays on screen until the new turn has its own.
   const state = api?.id === jobId ? api.state : undefined;
   const gitMetadata = useTurnGitMetadata({ active, jobId, threadId: api?.thread_id, state, tick });
 
-  // Live events. Terminal jobs have nothing more to say, so no stream is
-  // opened for them at all.
-  // A metadata push can arrive before the initial history read. Subscribe
-  // after that snapshot, resuming only from this owner's selected turn, so
-  // its stored backlog is not transferred and parsed a second time.
+  // The stream opens only for a live turn and only after the history snapshot, so its stored
+  // backlog is not transferred twice.
   const loadedCursor = loadedStreamCursor.current;
   const isLive =
     isActiveJobState(state) && loadedCursor?.jobId === jobId && loadedCursor.reads === reads;
   const currentTurnNo =
     api?.turn_no ?? thread?.jobs.find((threadJob) => threadJob.id === jobId)?.turn_no ?? 1;
-  // Whether this turn's own stream is open or opening. Only then is the end of
-  // the turn left to it; while it is down, a read saying the turn ended reads
-  // the conversation whole, which ends it with every event it stored.
+  // Whether this turn's own stream is open or opening. Only then is the end of the turn left to it.
   const streaming = useRef(false);
   const streamFailures = useRef(0);
-  // The conversation was read because this turn's stream could not connect,
-  // and that read may have failed too. Once the server answers again, read it
-  // once more rather than leave that failure on screen for the rest of the turn.
+  // The conversation was read because the stream could not connect, and that read may have failed
+  // too: read once more when the server answers again.
   const readWhileDown = useRef(false);
   const [streamAttempt, setStreamAttempt] = useState(0);
   useEffect(() => {
     streamFailures.current = 0;
     readWhileDown.current = false;
   }, [jobId]);
-  // The turn on screen, for the reads below that decide outside a state update.
   const shownApi = useRef<AgentJobApi | null>(null);
   useEffect(() => {
     shownApi.current = api;
   }, [api]);
-  // Apply a read of the turn's row alone, as `endsStreamingTurn` describes.
   const applyRow = useCallback(
     (latest: AgentJobApi) => {
       if (!streaming.current && endsStreamingTurn(shownApi.current, latest)) return reload();
@@ -372,9 +374,7 @@ export function useAgentJob(
         if (historyRead.current?.jobId === jobId) {
           historyRead.current.events.set(event.id, threadEvent);
         }
-        // The stream can replay across a reconnect, so dedupe on the global id
-        // the server assigns rather than assuming each frame is new. A stream
-        // opened again resumes after the newest, not only after the last read.
+        // The stream can replay across a reconnect, so dedupe on the server's event id.
         if (seen.current.has(event.id)) return;
         seen.current.set(event.id, threadEvent);
         if (loadedStreamCursor.current?.jobId === jobId)
@@ -383,15 +383,13 @@ export function useAgentJob(
           historyRead.current.lifecycleEvents.set(event.id, threadEvent);
         }
         stream.queue(event, threadEvent);
-        // The stream is the fastest authority for a queued child becoming active.
         setApi((cur) => (cur?.id === jobId ? applyAgentLifecycleEvent(cur, event) : cur));
       },
       onFinished: () => {
         if (controller.signal.aborted) return;
         finished = true;
         streamFailures.current = 0;
-        // Commit the frames received in this window before the reload replaces
-        // the log with the conversation read that follows them.
+        // Commit the frames received in this window before the reload replaces the log.
         stream.flush();
         reload();
       },
@@ -404,13 +402,10 @@ export function useAgentJob(
         if (controller.signal.aborted || finished) return;
         streaming.current = false;
         const refusal = failure instanceof StreamRefusedError ? failure : undefined;
-        // The stream could not connect, or failed (it reconnects by itself
-        // after a drop mid-stream). Read the conversation again, which ends
-        // the turn if it has ended, and open the stream again after a pause.
-        // After a 429, the cap on this account's open streams, read only the
-        // turn's row: that still ends a turn that ended meanwhile, or whose
-        // pushed end was left to this request, without downloading the turn's
-        // events on every refusal. The pause is at least any `Retry-After`.
+        // The stream could not connect, or failed. Read the conversation, which ends the turn if it
+        // has ended, and open the stream again after a pause. After a 429, the cap on this
+        // account's open streams, read only the turn's row rather than download its events on every
+        // refusal.
         if (refusal?.statusCode === 429) {
           const version = generation.current;
           void getAgentJob(jobId)
@@ -442,105 +437,45 @@ export function useAgentJob(
   usePushedJobReads({ active, jobId, api, setApi, applyRow, generation });
   const pushLive = useAgentPushLive();
 
-  // A claim may recover an earlier failed title, including on a follow-up.
-  // Outlast the server's bounded 120s retry window without waiting for SSE to end.
-  // While pushes flow, the generated title arrives with its conversation's row.
+  // A claim may recover an earlier failed title. Outlast the server's 120s retry window; while
+  // pushes flow, the title arrives with its conversation's row.
   const awaitingTitle =
     api?.id === jobId &&
     taskTitleNeedsGeneration(api) &&
     (state === 'running' || state === 'succeeded');
   useEffect(() => {
-    if (!active || !awaitingTitle || pushLive) return;
-    let cancelled = false;
-    let requests = 0;
-    let pending = false;
-    const version = generation.current;
-    const read = () => {
-      if (document.visibilityState === 'hidden') return;
-      if (pending || requests >= 65) return;
-      pending = true;
-      if (++requests >= 65) clearInterval(timer);
-      void getAgentJob(jobId)
-        .then((latest) => {
-          if (cancelled || generation.current !== version) return;
-          setApi((current) => {
-            if (current?.id !== latest.id) return current;
-            return preserveResolvedTaskTitle(current, {
-              ...current,
-              title: latest.title,
-              title_source: latest.title_source,
-            });
-          });
-          if (latest.title_source === 'generated' && !taskTitleNeedsGeneration(latest)) {
-            // Completed conversations no longer drive sidebar polling. Publish
-            // the recovered title so every navigation list refreshes as well.
-            announceAgentSessionsChanged({
-              threadIds: [latest.thread_id],
-              title: latest.title ?? undefined,
-              titleSource: 'generated',
-            });
-          }
-        })
-        .catch(() => {
-          // A title lookup must never interrupt the running conversation.
-        })
-        .finally(() => {
-          pending = false;
+    if (!active || !awaitingTitle || pushLive) return undefined;
+    return pollRow(jobId, { intervalMs: 2_000, limit: 65, generation }, (latest) => {
+      setApi((current) => {
+        if (current?.id !== latest.id) return current;
+        return preserveResolvedTaskTitle(current, {
+          ...current,
+          title: latest.title,
+          title_source: latest.title_source,
         });
-    };
-    const timer = setInterval(read, 2_000);
-    document.addEventListener('visibilitychange', read);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', read);
-    };
+      });
+      if (latest.title_source === 'generated' && !taskTitleNeedsGeneration(latest)) {
+        // Completed conversations do not drive sidebar polling, so tell every list.
+        announceAgentSessionsChanged({
+          threadIds: [latest.thread_id],
+          title: latest.title ?? undefined,
+          titleSource: 'generated',
+        });
+      }
+    });
   }, [active, awaitingTitle, jobId, pushLive, tick]);
 
-  // A queued or terminal turn's stream cannot report another turn finishing.
-  // Refresh shared activity until this turn takes over or the conversation
-  // has settled.
+  // A queued or terminal turn's stream cannot report another turn finishing, so refresh the row
+  // until the conversation settles. With an active goal, `conversation_state` is idle between
+  // rounds although another round is owed.
   const conversationActive = isActiveConversationState(api?.conversation_state);
-  // An active goal outlives the turn on screen: the previous round has settled
-  // and the next one may not be queued yet, so `conversation_state` alone
-  // reports idle while the platform still owes this conversation a round. The
-  // goal row is the only field that knows, and it is read from this same row.
   const goalActive = hasActiveGoal(api?.goal);
   const metadataActive =
     api?.id === jobId && (goalActive || (state !== 'running' && conversationActive));
   const metadataInterval = pushLive ? PUSH_FALLBACK_POLL_MS : 5_000;
   useEffect(() => {
     if (!active || !jobId || !metadataActive) return undefined;
-    let cancelled = false;
-    let pending = false;
-    const version = generation.current;
-    const read = () => {
-      if (document.visibilityState === 'hidden') return;
-      if (pending) return;
-      pending = true;
-      // These updates change only fields on the job row. Fetching the complete
-      // conversation and event history every five seconds would add load and
-      // briefly reset unrelated UI state for no benefit.
-      void getAgentJob(jobId)
-        .then((latest) => {
-          if (cancelled || generation.current !== version) return;
-          applyRow(latest);
-        })
-        .catch(() => {
-          // This is a background freshness aid. Keep the last good terminal
-          // view on a transient failure and try again on the next interval.
-        })
-        .finally(() => {
-          pending = false;
-        });
-    };
-    const timer = setInterval(read, metadataInterval);
-    document.addEventListener('visibilitychange', read);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', read);
-    };
+    return pollRow(jobId, { intervalMs: metadataInterval, generation }, applyRow);
   }, [active, applyRow, jobId, metadataActive, metadataInterval, tick]);
 
   const visibleThread = useMemo(() => {
@@ -569,10 +504,7 @@ export function useAgentJob(
       historyLoading,
     });
   }, [adapter, api, gitMetadata, historyLoading, log, visibleThread]);
-  // The turn rows come from the thread read, which is a snapshot: a live
-  // attempt replacement updates `api` and would otherwise leave the inspector
-  // reading the attempt that is already gone. The current turn is therefore
-  // read from the live row, and only the other turns come from the snapshot.
+  // The thread read is a snapshot, so the current turn's row comes from the live one.
   const threadJobs = useMemo(() => {
     const rows = thread?.jobs ?? [];
     if (!api) return rows;
@@ -582,8 +514,5 @@ export function useAgentJob(
     merged[index] = api;
     return merged;
   }, [api, thread]);
-  // Both shapes, deliberately: `job.events` is the chat view's *reading* of
-  // the stream — folded, deduplicated, unknown kinds dropped — while the
-  // trajectory needs the rows the platform actually stored.
   return { job, events: log.thread, threadJobs, history, loading, error, reload };
 }

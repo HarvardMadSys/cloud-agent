@@ -31,11 +31,7 @@ const STATUS_LABELS: Record<string, TranslationKey> = {
   notFound: 'toolActivity.status.notFound',
 };
 
-/**
- * The names `parseToolActivity` gives a call, keyed as it gives them. Typed by
- * its `ToolActivityTitle`, so a name added or renamed there must be given its
- * words here.
- */
+/** Typed by `ToolActivityTitle`, so a name added or renamed there must be given its words here. */
 const ACTIVITY_TITLES: Record<ToolActivityTitle, TranslationKey> = {
   Plan: 'toolActivity.title.plan',
   Tasks: 'toolActivity.title.tasks',
@@ -59,10 +55,7 @@ const PROMPT_LABELS: Record<'Prompt' | 'Message', TranslationKey> = {
   Message: 'toolActivity.message',
 };
 
-/**
- * A recorded call's name in the reader's language. The parsed activity keeps
- * its English name, which the overview also compares.
- */
+/** The parsed activity keeps its English name, which the overview also compares. */
 export function activityTitle(t: Translator, title: ToolActivityTitle): string {
   return t(ACTIVITY_TITLES[title]);
 }
@@ -90,13 +83,6 @@ export function Status({ value }: { value?: string }) {
   );
 }
 
-/**
- * A to-do's state: a check once done, a dot while in progress, an empty ring
- * while pending. Those three are said by the mark alone, in words only to a
- * screen reader; any other recorded state keeps its chip, and a to-do with no
- * recorded state shows none.
- */
-/** The statuses a to-do's mark shows on its own; any other is also written out. */
 export const MARKED = new Set(['completed', 'in_progress', 'pending']);
 
 function TaskMark({ status }: { status?: string }) {
@@ -152,7 +138,6 @@ export function ToolActivityDetails({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-xs font-medium text-gray-700 dark:text-gray-200">{title}</h3>
           {tasks.length ? (
-            // "6 of 6" where it is seen; the whole sentence where it is heard.
             <span className="text-[12px] tabular-nums text-muted">
               <span aria-hidden="true">
                 {t('toolActivity.tasksProgress', { completed, total: tasks.length })}
@@ -226,8 +211,6 @@ export function ToolActivityDetails({
     ...new Set([...activity.targets, ...(!isError && output ? recordedAgentTargets(output) : [])]),
   ];
   const named = targets.join(', ');
-  // One row of meta, not one per field: a delegation card carries at most a
-  // handful of recorded details, and the transcript stacks many of them.
   const meta = [
     activity.agentType,
     activity.model,
@@ -280,8 +263,8 @@ export function ToolActivityDetails({
                 <Status value={state.status} />
               </div>
               {state.message ? (
-                // Codex reports a finished agent's answer, or its error, as
-                // the message of the state it returns to the main agent.
+                // Codex reports a finished agent's answer, or its error, as the message of the
+                // state it returns to the main agent.
                 <DelegationReplyDetails
                   reply={{
                     state: state.status === 'errored' ? 'failed' : 'received',
@@ -305,7 +288,6 @@ function ReplyNote({ children }: { children: ReactNode }) {
   return <p className="text-[12px] text-secondary">{children}</p>;
 }
 
-/** What a delegating call returned to the main agent, read only from its recorded result. */
 export function DelegationReplyDetails({
   reply,
   showStatus = true,

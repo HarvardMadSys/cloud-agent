@@ -9,20 +9,16 @@ import { sandboxAsleep } from '../conversationJob';
 import type { AgentJob } from '../types';
 
 /**
- * The branch a new task continuing `job` starts from: the conversation's own
- * once its agent opened a pull request from it, so it is on GitHub, and the
- * branch the task started from otherwise. New task falls back to the
- * repository's default when the branch is no longer there.
+ * The branch a new task continuing `job` starts from: the conversation's own only once its agent
+ * opened a pull request from it, so it is on GitHub.
  */
 function carriedBranch(job: AgentJob): string {
   return job.workspacePrUrl ? job.branch : (job.baseRef ?? '');
 }
 
 /**
- * In place of the message box of a task whose agent session was lost: one
- * way on, a new task with this task's repository, branch, agent and model.
- * The conversation and the files in this sandbox stay here; nothing carries
- * them into the new task, and the text says so.
+ * In place of the message box of a task whose agent session was lost: a new task with this task's
+ * repository, branch, agent and model.
  */
 export function ContinueInNewTask({ job }: { job: AgentJob }) {
   const t = useT();
@@ -47,8 +43,8 @@ export function ContinueInNewTask({ job }: { job: AgentJob }) {
       <Link
         href={`/?repo=${encodeURIComponent(job.repo)}`}
         onClick={carry}
-        // A middle click opens the link in a new tab without a click event;
-        // the draft is in local storage, so that tab reads it too.
+        // A middle click opens the link in a new tab without a click event; that tab reads the
+        // draft from local storage.
         onAuxClick={(event) => {
           if (event.button === 1) carry();
         }}
@@ -61,11 +57,8 @@ export function ContinueInNewTask({ job }: { job: AgentJob }) {
 }
 
 /**
- * While the chat's sandbox is stopped for inactivity: says that sending starts
- * it again, with its files and the agent's session. Gone once a turn is queued
- * or running. It shows above the message box once the reader starts writing,
- * when it bears on what they are about to send, and stays for the visit; until
- * then it takes no room and is only the box's description, read out with it.
+ * While the chat's sandbox is stopped for inactivity: says that sending starts it again. Until the
+ * reader starts writing it takes no room and is only the box's description.
  */
 export function SandboxAsleepNote({
   job,
@@ -78,8 +71,7 @@ export function SandboxAsleepNote({
   writing: boolean;
 }) {
   const t = useT();
-  // Once shown, the note stays for the rest of the visit: hiding it again when
-  // the draft empties would move the transcript each time the owner clears it.
+  // Hiding it again when the draft empties would move the transcript each time the owner clears it.
   const [wrote, setWrote] = useState(writing);
   if (writing && !wrote) setWrote(true);
   if (job.archivedAt || !sandboxAsleep(job)) return null;

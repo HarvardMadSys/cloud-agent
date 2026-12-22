@@ -1,31 +1,23 @@
 'use client';
 
-// The way from a delegating call in the transcript to the conversation of the
-// subagent it started.
-
 import { createContext, useContext } from 'react';
 
 import { useT } from '@/components/providers';
-import type { AgentEvent } from '../types';
+import type { ToolUseEvent } from '../types';
 import { activityTitle } from './ToolActivityDetails';
 import { Chevron } from './activityIcons';
 import type { OverviewSubagent } from './activityOverview';
 
-/**
- * The subagent a delegating call started, when its own conversation can be
- * shown. It carries what the subagent was started for rather than a name, so
- * the switch names it in the reader's language.
- */
+/** The subagent a delegating call started, when its own conversation can be shown. */
 export type SubagentOfCall = (
   jobId: string,
-  event: Extract<AgentEvent, { kind: 'tool_use' }>,
+  event: ToolUseEvent,
 ) =>
   | { activity: Pick<OverviewSubagent['activity'], 'description' | 'title'>; open: () => void }
   | undefined;
 
 /**
- * Supplied by the page around the main conversation, so a delegating call can
- * switch to the subagent it started. Absent elsewhere, including inside a
+ * Supplied by the page around the main conversation; absent elsewhere, including inside a
  * subagent's own conversation.
  */
 export const SubagentLinks = createContext<SubagentOfCall | null>(null);
@@ -35,7 +27,7 @@ export function SubagentSwitch({
   jobId,
   compact = false,
 }: {
-  event: Extract<AgentEvent, { kind: 'tool_use' }>;
+  event: ToolUseEvent;
   jobId?: string;
   compact?: boolean;
 }) {
@@ -43,8 +35,6 @@ export function SubagentSwitch({
   const subagentOf = useContext(SubagentLinks);
   const subagent = jobId && subagentOf ? subagentOf(jobId, event) : undefined;
   if (!subagent) return null;
-  // As the Tasks & subagents window names it: by the task the model gave it,
-  // or else by what the call does.
   const { description, title } = subagent.activity;
   return (
     <button

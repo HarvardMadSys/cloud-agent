@@ -10,7 +10,6 @@ export interface OutgoingMessageView {
   sending: boolean;
 }
 
-/** The message `useOutgoingMessage` keeps on screen, where its turn will start. */
 export function OutgoingMessage({ message }: { message: OutgoingMessageView | null }) {
   const t = useT();
   const sending = message?.sending ?? false;
@@ -23,8 +22,8 @@ export function OutgoingMessage({ message }: { message: OutgoingMessageView | nu
           </div>
         </div>
       ) : null}
-      {/* Mounted, empty, before any send: a screen reader announces a status
-          region's text when it changes, not one that appears already filled. */}
+      {/* Mounted, empty, before any send: a screen reader announces a status region's text when
+          it changes, not one that appears already filled. */}
       <p
         role="status"
         className={sending ? '-mt-2 mb-3 text-right text-[12px] text-secondary' : 'sr-only'}

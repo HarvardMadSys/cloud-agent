@@ -1,17 +1,11 @@
-// The conversation's event log, kept as ascending-id rows.
-//
-// SSE frames and history pages both arrive in id order, so merging is a
-// two-pointer append rather than a sort. The hook keeps one log per view: the
-// turn on screen and every turn of the conversation. Rows are immutable and
-// are never rewritten, so a flush only has to add the rows it received.
+// The conversation's event log, kept as ascending-id rows that are never rewritten.
 
 /** How long streamed frames wait before one state update is committed. */
 export const STREAM_BATCH_MS = 100;
 
 /**
- * `current` and `added` merged by ascending id, with `added` winning a
- * duplicate. Both inputs must already be ascending; that is how the server and
- * the stream deliver them.
+ * `current` and `added`, both ascending as the server and the stream deliver them, merged with
+ * `added` winning a duplicate.
  */
 export function mergeEventRows<T extends { id: number }>(current: T[], added: readonly T[]): T[] {
   if (!added.length) return current;

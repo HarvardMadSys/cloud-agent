@@ -2,9 +2,9 @@ import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
 import { toDisplayEvent } from '../adapt/events';
 import type { AgentEvent } from '../types';
 import { asRecord } from './payload';
-import { projectProtocolEvents, rawNotification } from './trajectoryProtocol';
+import { rawNotification } from './trajectoryProtocol';
 
-/** The notes this module infers. `LiveAgentStatus` says each in the reader's language. */
+/** The notes this module infers; `LiveAgentStatus` says each in the reader's language. */
 export type LiveNote =
   | 'Starting agent'
   | 'Waiting for first response'
@@ -12,24 +12,22 @@ export type LiveNote =
   | 'Waiting for LLM response'
   | 'Receiving LLM response';
 
-/** How much of a running call's output is kept: more than the few lines shown. */
+/** How much of a running call's output is kept. */
 const OUTPUT_TAIL_CHARS = 2000;
 
-/** The call a running status names. */
 export interface LiveTool {
   /** The call as its transcript row reads it; `at` is when it was recorded as started. */
   call: Extract<AgentEvent, { kind: 'tool_use' }>;
   /**
-   * The end of what the call has printed so far. Only a runtime that reports
-   * output while a call runs gives one: Codex, for its commands.
+   * The end of what the call has printed so far, from a runtime that reports output while a call
+   * runs: Codex, for its commands.
    */
   output?: string;
 }
 
 /**
- * How far the live attempt has got: its sandbox still being set up, its agent
- * at work, or its agent's turn over (`SETTLING_PHASES`) while the platform has
- * yet to end the attempt. Like the status, a settled attempt stays settled.
+ * `settled`: the agent's turn is over (`SETTLING_PHASES`) while the platform has yet to end the
+ * attempt.
  */
 export type LiveStage = 'setup' | 'agent' | 'settled';
 
@@ -44,8 +42,8 @@ export interface AgentLiveStatus {
 type LiveJob = Pick<AgentJobApi, 'id' | 'state' | 'current_attempt_id' | 'runtime'>;
 
 /**
- * The live attempt's status, read one projected event at a time, so that a
- * running turn can read only the events it has appended since.
+ * The live attempt's status, read one projected event at a time, so a running turn reads only the
+ * events it has appended since.
  */
 interface LiveStatusReader {
   /** Whether the event is the live attempt's: only those are read. */
@@ -55,7 +53,7 @@ interface LiveStatusReader {
   stage(): LiveStage;
 }
 
-/** A reader of the live attempt's events, or null when the job has no live attempt. */
+/** Null when the job has no live attempt. */
 export function liveStatusReader(job: LiveJob): LiveStatusReader | null {
   if (job.state !== 'running' || job.current_attempt_id == null) return null;
   const attemptId = job.current_attempt_id;
@@ -73,12 +71,12 @@ export function liveStatusReader(job: LiveJob): LiveStatusReader | null {
     reads: (event) =>
       event.attempt_id === attemptId && (!('job_id' in event) || event.job_id === job.id),
     read: (event) => {
-      // Cancellation drains the runtime stream; those late records cannot
-      // make a stopped turn appear active again.
+      // Cancellation drains the runtime stream; late records cannot make a stopped turn appear
+      // active again.
       if (activity.settled) return;
       readActivity(event, pendingTools, activity);
-      // Time the visible activity, not every progress record. Parallel calls and
-      // streaming deltas cannot restart an interval that is still in progress.
+      // Time the visible activity, not every progress record: parallel calls and deltas cannot
+      // restart an interval still in progress.
       const note =
         pendingTools.size > 0
           ? 'Running tool call'
@@ -90,8 +88,8 @@ export function liveStatusReader(job: LiveJob): LiveStatusReader | null {
             : undefined;
         status = note ? { note, ...(startedAt ? { startedAt } : {}) } : undefined;
       }
-      // The call named is the newest still running; a new status only when it
-      // or its output changed, so an unchanged one keeps its identity.
+      // A new status only when the newest running call or its output changed, so an unchanged one
+      // keeps its identity.
       const tool = [...pendingTools.values()].at(-1);
       if (status && tool !== status.tool) {
         const { note: current, startedAt } = status;
@@ -106,13 +104,11 @@ export function liveStatusReader(job: LiveJob): LiveStatusReader | null {
 /** The calls still running, by call identity, in the order they started. */
 type PendingTools = Map<string, LiveTool>;
 
-/** A call as its transcript row reads it. */
 function callRow(event: AgentJobEventApi): LiveTool['call'] {
   const row = toDisplayEvent(event);
   return row?.kind === 'tool_use' ? row : { kind: 'tool_use', tool: '', detail: '' };
 }
 
-/** A running call's output with `text` appended, keeping only its end. */
 function withOutput(tool: LiveTool, text: string): LiveTool {
   const output = `${tool.output ?? ''}${text}`;
   return { ...tool, output: output.slice(-OUTPUT_TAIL_CHARS) };
@@ -120,8 +116,8 @@ function withOutput(tool: LiveTool, text: string): LiveTool {
 
 interface Activity {
   /**
-   * Where the attempt stands with the model: its agent CLI starting, the
-   * model's first response awaited, a later one awaited, or one arriving.
+   * The agent CLI starting, the model's first response awaited, a later one awaited, or one
+   * arriving.
    */
   response: 'starting' | 'first' | 'waiting' | 'streaming' | undefined;
   settled: boolean;
@@ -143,11 +139,9 @@ const RESPONSE_NOTES: Record<NonNullable<Activity['response']>, LiveNote> = {
 };
 
 /**
- * The runtimes whose CLI has not said it started when `turn_started` is
- * recorded. The host starts a CLI after `workspace_ready`, and records
- * `turn_started` once it has handed over the prompt. Every other CLI answers a
- * handshake before that. Claude Code is only spawned by then, and records
- * `init` once it is up and has read the prompt.
+ * The runtimes whose CLI has not said it started when `turn_started` is recorded, once the host
+ * has handed over the prompt. Every other CLI answers a handshake before that; Claude Code records
+ * `init` once it has read the prompt.
  */
 const SELF_ANNOUNCING_RUNTIMES: ReadonlySet<string> = new Set(['claude-code']);
 
@@ -161,7 +155,6 @@ const SETTLING_PHASES = [
   'shared_workspace_settled',
 ];
 
-/** A call's record: it starts running, or it was recorded already finished. */
 function readCall(
   event: AgentJobEventApi,
   payload: Record<string, unknown>,
@@ -179,7 +172,6 @@ function readCall(
   else if (!pendingTools.has(key)) pendingTools.set(key, { call: callRow(event) });
 }
 
-/** What a running command printed so far (`trajectoryProtocol`), added to its call. */
 function readOutput(payload: Record<string, unknown>, pendingTools: PendingTools) {
   const key = `id:${String(payload.tool_use_id)}`;
   const tool = pendingTools.get(key);
@@ -219,12 +211,10 @@ function readActivity(event: AgentJobEventApi, pendingTools: PendingTools, activ
   }
 }
 
-/** The agent has the prompt: the model's first response is awaited, or its next. */
 function awaitResponse(activity: Activity) {
   activity.response = activity.responded ? 'waiting' : 'first';
 }
 
-/** The records between the sandbox getting ready and the agent's first output. */
 function readStart(phase: string, payload: Record<string, unknown>, activity: Activity) {
   if (phase === 'started') {
     activity.processLive = payload.resident_state === 'live';
@@ -269,15 +259,4 @@ function readBoundary(
     activity.response = undefined;
     activity.settled = event.event_type === 'attempt_superseded';
   }
-}
-
-/** Infer current activity and its start from the live attempt's recorded boundaries. */
-export function agentLiveStatus(
-  job: LiveJob,
-  events: AgentJobEventApi[],
-): AgentLiveStatus | undefined {
-  const reader = liveStatusReader(job);
-  if (!reader) return undefined;
-  for (const event of projectProtocolEvents(events.filter(reader.reads))) reader.read(event);
-  return reader.status();
 }

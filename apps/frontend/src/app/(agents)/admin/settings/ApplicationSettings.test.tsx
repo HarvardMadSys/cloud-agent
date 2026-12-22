@@ -14,6 +14,7 @@ import { APIError } from '@/lib/utils/errors';
 
 import ApplicationSettings from './ApplicationSettings';
 import { chooseOption } from '@/components/ui/__tests__/select';
+import { deferred } from '@/test/deferred';
 
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: vi.fn(),
@@ -98,16 +99,6 @@ function snapshot(over: Partial<AgentAdminSettings> = {}): AgentAdminSettings {
     secret_configured: { token: true },
     ...over,
   };
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
 }
 
 function selectCategory(category: string) {

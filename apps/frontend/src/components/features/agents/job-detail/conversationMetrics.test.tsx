@@ -78,7 +78,7 @@ describe('useStepCount', () => {
     built?: TrajectoryStep[] | null;
   }) {
     const tally = useStepCount(getSteps, live, built);
-    return <p>{tally === null ? 'not counted' : `${tally.count} steps`}</p>;
+    return <p>{tally === null ? 'not counted' : `${tally.tools} steps`}</p>;
   }
 
   async function tick(ms = 0) {
@@ -108,15 +108,13 @@ describe('useStepCount', () => {
       };
     };
     const { rerender } = render(<Count getSteps={getter()} live />);
-    // A steady flow: a new step every half second for a minute.
     for (let at = 500; at <= 60_000; at += 500) {
       await tick(500);
       steps = [...steps, step(`s${at}`)];
       rerender(<Count getSteps={getter()} live />);
     }
 
-    // Throttled, not debounced: the flow never pauses, and it is still
-    // counted every window rather than once it stops.
+    // Throttled, not debounced.
     expect(counts).toEqual([
       STEP_COUNT_SETTLE_MS,
       STEP_COUNT_SETTLE_MS + STEP_COUNT_WINDOW_MS,
@@ -148,13 +146,11 @@ describe('useStepCount', () => {
     const { rerender } = render(<Count getSteps={getSteps} live built={[step('a')]} />);
     expect(screen.getByText('1 steps')).toBeInTheDocument();
 
-    // The Trajectory tab's own count follows each event; so does the line's.
     rerender(<Count getSteps={getSteps} live built={STEPS} />);
     expect(screen.getByText('3 steps')).toBeInTheDocument();
     expect(vi.getTimerCount()).toBe(0);
     expect(getSteps).not.toHaveBeenCalled();
 
-    // Leaving the trajectory keeps that count until the next window.
     rerender(<Count getSteps={getSteps} live />);
     await tick(STEP_COUNT_SETTLE_MS);
     expect(screen.getByText('3 steps')).toBeInTheDocument();
@@ -211,7 +207,6 @@ describe('ConversationMetricsProvider', () => {
     );
 
     expect(await screen.findByText('3m 44s | 3')).toBeInTheDocument();
-    // The same number as the Trajectory tab's "Elapsed".
     await waitFor(() =>
       expect(
         screen.getByText('Elapsed', { selector: 'dt' }).parentElement!.querySelector('dd'),
@@ -242,7 +237,6 @@ describe('ConversationMetricsProvider', () => {
       </ConversationMetricsProvider>,
     );
 
-    // Six steps in the trajectory; one of them a tool call.
     expect(await screen.findByText('12s | 1')).toBeInTheDocument();
   });
 
@@ -284,12 +278,10 @@ describe('ConversationMetricsProvider', () => {
     const recorded = () =>
       screen.getByText('Elapsed', { selector: 'dt' }).parentElement!.querySelector('dd');
     expect(recorded()).toHaveTextContent('2m 4s');
-    // What is left out is in the number's tooltip.
     expect(recorded()!.parentElement!.getAttribute('title')).toMatch(
       /leaves out runs that are not loaded/,
     );
 
-    // Loading the older turn makes the sum whole.
     rerender(view([older, newest]));
     expect(await screen.findByText('3m 44s | 3')).toBeInTheDocument();
     expect(recorded()).toHaveTextContent(/^3m 44s$/);
@@ -340,7 +332,6 @@ describe('ConversationMetricsProvider', () => {
     const recorded = () =>
       screen.getByText('Elapsed', { selector: 'dt' }).parentElement!.querySelector('dd');
 
-    // 1m 40s for the first turn and 1m 30s so far for the second, no floor mark.
     await act(() => vi.advanceTimersByTimeAsync(0));
     expect(screen.getByText(/^3m 10s \| /)).toBeInTheDocument();
     expect(recorded()).toHaveTextContent(/^3m 10s/);
@@ -348,7 +339,6 @@ describe('ConversationMetricsProvider', () => {
     await act(() => vi.advanceTimersByTimeAsync(2_000));
     expect(screen.getByText(/^3m 12s \| /)).toBeInTheDocument();
     expect(recorded()).toHaveTextContent(/^3m 12s/);
-    // One read of the turns' timing for both.
     expect(getAgentTrajectoryTimings).toHaveBeenCalledTimes(1);
   });
 
@@ -380,7 +370,6 @@ describe('ConversationMetricsProvider', () => {
     rerender(page([finished, running as AgentJobApi]));
     await act(() => vi.advanceTimersByTimeAsync(0));
 
-    // Before the first tick: 1m 40s and 10s, not 1m 40s and a clamped 0s.
     expect(screen.getByText(/^1m 50s \| /)).toBeInTheDocument();
     expect(
       screen.getByText('Elapsed', { selector: 'dt' }).parentElement!.querySelector('dd'),
@@ -419,7 +408,6 @@ describe('useSteerStep', () => {
       </ConversationMetricsProvider>,
     );
 
-    // Not counted yet: every steer is still to be read.
     expect(screen.getByText('undefined undefined undefined undefined null')).toBeInTheDocument();
     // Counted: a record newer than every counted step is still to be read; an
     // older one that is no listed steer never will be.

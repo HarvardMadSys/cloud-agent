@@ -1,13 +1,7 @@
 'use client';
 
-// The conversation's turn rail and the way back to the
-// newest reply.
-//
-// Presentation only: every component here receives the entries and asks for a
-// jump. Where the jump lands, whether the transcript follows new output and
-// which mark is current are `useConversationScroll`'s to decide, which is what
-// keeps a hover preview from moving the transcript and a click from fighting
-// the stream.
+// The conversation's turn rail and the way back to the newest reply. Presentation only:
+// `useConversationScroll` decides where a jump lands and which mark is current.
 
 import { memo, useCallback, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 
@@ -17,24 +11,17 @@ import { useT } from '@/components/providers';
 import type { ConversationTurnNavigationEntry } from './conversationTurnNavigation';
 
 /**
- * Fixed distance between neighbouring marks, and the height of each mark's hit
- * area. Marks never compress to fit: a conversation taller than the rail
- * scrolls inside it, so a mark stays a 32x24 target instead of becoming a
- * hairline.
+ * Distance between neighbouring marks, and the height of each mark's hit area. Marks never
+ * compress: a longer conversation scrolls inside the rail.
  */
 const TURN_PITCH_PX = 24;
 /** Height of the gradient fade marking a scrollable end of the rail. */
 const FADE_PX = 24;
-/** Tallest the rail may grow; the band it sits in can still be shorter. */
 const RAIL_MAX_HEIGHT_PX = 420;
-/** Visual gap between the rail and the card that previews a mark. */
 const PREVIEW_GAP_PX = 8;
 /**
- * Grace period for the pointer to travel from a mark to the card. The card is
- * not a child of the mark, so any movement between them is a leave followed by
- * an enter, and closing on the leave alone makes the card impossible to reach.
- * Short enough that a pointer leaving for the transcript sees the card gone
- * within 100ms; the card is flush with the rail, so reaching it takes less.
+ * Grace period for the pointer to travel from a mark to the card, which is not its child, so
+ * crossing is a leave followed by an enter.
  */
 const PREVIEW_CLOSE_DELAY_MS = 80;
 const MARK_HIT_WIDTH_PX = 32;
@@ -65,12 +52,10 @@ function markWidth(active: boolean, preview: boolean): number {
   return MARK_WIDTH_PX.resting;
 }
 
-/** Vertical centre of the mark for a turn, in the rail's content coordinates. */
 function markCenter(index: number): number {
   return index * TURN_PITCH_PX + TURN_PITCH_PX / 2;
 }
 
-/** Where the preview card sits, clamped inside the rail's visible band. */
 function previewOffset(index: number, scrollTop: number, railHeight: number): number {
   const centre = markCenter(index) - scrollTop;
   const lowest = Math.max(0, railHeight - PREVIEW_NOMINAL_HEIGHT_PX);
@@ -117,12 +102,7 @@ interface TurnRailProps extends TurnNavigationProps {
   maxHeightPx?: number;
 }
 
-/**
- * The rail of marks beside the transcript.
- *
- * Hidden below two turns: a ladder with one rung is not navigation. Its own
- * scrolling is contained, so a flick over the rail never moves the Chat.
- */
+/** The rail of marks beside the transcript, hidden below two turns. */
 function TurnRailRail({
   entries,
   activeKey,
@@ -139,13 +119,11 @@ function TurnRailRail({
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const markRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const closeTimerRef = useRef<number | null>(null);
-  /** While the pointer works the rail, the active mark must not move under it. */
   const pointerInsideRef = useRef(false);
   const focusInsideRef = useRef(false);
   /**
-   * Whether the reader is working the rail right now. The mark they are on must
-   * not move under the hand or the focus ring, and the ladder must come back to
-   * the current turn once they let go of it.
+   * Whether the reader is working the rail: the mark they are on must not move under the hand or
+   * the focus ring.
    */
   const [interacting, setInteracting] = useState(false);
   const previewId = useId();
@@ -161,12 +139,8 @@ function TurnRailRail({
   }, []);
 
   /**
-   * Let go of the preview, and of the rail's interaction, after a beat.
-   *
-   * Closing on the leave itself would end the preview in the gap between the
-   * rail and the card, which is the one place the pointer has to cross to read
-   * it. Keeping the interaction until the delay elapses also keeps the rail
-   * from sliding the current mark under a pointer that is still on the card.
+   * Closing on the leave itself would end the preview in the gap between the rail and the card.
+   * The interaction lasts as long, so the current mark does not slide under a pointer on the card.
    */
   const schedulePreviewClose = useCallback(() => {
     cancelPreviewClose();
@@ -205,10 +179,8 @@ function TurnRailRail({
 
   useEffect(syncScrollState, [entries.length, syncScrollState]);
 
-  // Tab enters the rail on the turn the reader is already on, rather than on
-  // the first turn of the conversation. While the rail holds focus the reader
-  // owns the tab stop — arrow keys moved it there — so the reading position
-  // must not move it out from under them.
+  // Tab enters the rail on the current turn. While the rail holds focus, the arrow keys own the
+  // tab stop.
   const activeIndex = entries.findIndex((entry) => entry.key === activeKey);
   useEffect(() => {
     if (activeIndex < 0) return;
@@ -217,34 +189,22 @@ function TurnRailRail({
     setFocusIndex(activeIndex);
   }, [activeIndex]);
 
-  // Keep the current mark in view, unless the reader's pointer or keyboard is
-  // working the rail. The effect re-runs when they let go, which is the moment
-  // the current turn has to be brought back into view.
+  // Keep the current mark in view, unless the reader is working the rail; re-runs when they let
+  // go.
   useEffect(() => {
     const scroller = scrollerRef.current;
-    const index = entries.findIndex((entry) => entry.key === activeKey);
-    if (scroller === null || index < 0 || interacting) return;
-    const markTop = markCenter(index);
+    if (scroller === null || activeIndex < 0 || interacting) return;
+    const markTop = markCenter(activeIndex);
     const viewTop = scroller.scrollTop;
     const viewHeight = scroller.clientHeight;
     if (viewHeight <= 0) return;
     if (markTop >= viewTop + FADE_PX && markTop <= viewTop + viewHeight - FADE_PX) return;
-    const target = Math.max(0, markTop - viewHeight / 2);
-    if (typeof scroller.scrollTo === 'function') {
-      try {
-        scroller.scrollTo({ top: target, behavior: 'auto' });
-      } catch {
-        scroller.scrollTop = target;
-      }
-    } else {
-      scroller.scrollTop = target;
-    }
+    scroller.scrollTop = Math.max(0, markTop - viewHeight / 2);
     syncScrollState();
-  }, [activeKey, entries, interacting, syncScrollState]);
+  }, [activeIndex, interacting, syncScrollState]);
 
-  // Escape closes a preview wherever focus happens to be — a hovered mark never
-  // takes focus — and claims the key so that closing a preview cannot also stop
-  // the running task, which is what Escape does everywhere else in this view.
+  // Escape closes a preview wherever focus is, since a hovered mark never takes focus, and claims
+  // the key so that it does not also stop the running task.
   useEffect(() => {
     if (previewKey === null) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -273,8 +233,6 @@ function TurnRailRail({
     <nav
       ref={frameRef}
       aria-label={t('turnNavigation.rail')}
-      // `group/rail`: while the pointer or focus is on the rail, its resting
-      // marks darken, so the marks it can reach are easy to see.
       className="group/rail pointer-events-auto relative w-8 shrink-0"
       style={{ height: Math.min(naturalHeight, maxHeightPx) }}
       onPointerEnter={() => {
@@ -288,29 +246,26 @@ function TurnRailRail({
         syncInteraction();
       }}
       onBlur={(event) => {
-        // Moving between two marks blurs one and focuses the other; only a
-        // focus that left the rail entirely ends the interaction.
+        // Moving between two marks blurs one and focuses the other; only a focus that left the
+        // rail ends the interaction.
         const next = event.relatedTarget instanceof Node ? event.relatedTarget : null;
         if (next !== null && event.currentTarget.contains(next)) return;
         focusInsideRef.current = false;
         syncInteraction();
       }}
       onKeyDown={(event) => {
-        // Arrow keys move between marks and nothing else: the transcript is
-        // not scrolled until the reader commits with Enter or Space.
-        if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
-          event.preventDefault();
-          moveFocus(focusIndex + 1);
-        } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
-          event.preventDefault();
-          moveFocus(focusIndex - 1);
-        } else if (event.key === 'Home') {
-          event.preventDefault();
-          moveFocus(0);
-        } else if (event.key === 'End') {
-          event.preventDefault();
-          moveFocus(entries.length - 1);
-        }
+        // Arrow keys move between marks; the transcript scrolls only on Enter or Space.
+        const next = {
+          ArrowDown: focusIndex + 1,
+          ArrowRight: focusIndex + 1,
+          ArrowUp: focusIndex - 1,
+          ArrowLeft: focusIndex - 1,
+          Home: 0,
+          End: entries.length - 1,
+        }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        moveFocus(next);
       }}
     >
       <div
@@ -324,8 +279,7 @@ function TurnRailRail({
             const active = entry.key === activeKey;
             const previewing = entry.key === previewKey;
             const width = markWidth(active, previewing);
-            // Always one mark in the tab order, even if the list just shrank
-            // under a focus index the reader left further down.
+            // Always one mark in the tab order, even if the list shrank under the focus index.
             const tabStop = index === Math.min(focusIndex, entries.length - 1);
             return (
               <div
@@ -351,12 +305,8 @@ function TurnRailRail({
                     setFocusIndex(index);
                     setPreviewKey(entry.key);
                   }}
-                  onClick={() => {
-                    onNavigate(entry.key);
-                  }}
-                  onPointerEnter={() => {
-                    setPreviewKey(entry.key);
-                  }}
+                  onClick={() => onNavigate(entry.key)}
+                  onPointerEnter={() => setPreviewKey(entry.key)}
                   className="group flex h-full w-full items-center justify-end"
                 >
                   <span
@@ -380,9 +330,8 @@ function TurnRailRail({
         <div
           id={previewId}
           role="tooltip"
-          // Flush with the rail and padded on the side facing it: the padding
-          // is a bridge the pointer can cross, where a positional gap belongs
-          // to neither the rail nor the card and ends the preview in transit.
+          // The padding is a bridge the pointer can cross; a positional gap would end the preview
+          // in transit.
           className="ui-enter pointer-events-auto absolute"
           style={{
             right: '100%',
@@ -403,23 +352,12 @@ function TurnRailRail({
   );
 }
 
-/**
- * Memoized because the rail renders two host elements per turn while the page
- * re-renders on every streamed event: without the guard a long conversation
- * would rebuild every mark per commit.
- */
+/** The page re-renders on every streamed event, and a long conversation has hundreds of marks. */
 export const TurnRail = memo(TurnRailRail);
 
 /**
- * The way back to the newest reply, and the news that there is one.
- *
- * Deliberately two controls' worth of meaning in one: returning to the end is
- * how following resumes, so the count of what was missed never has to be
- * maintained as a number the reader would only ever mis-read.
- *
- * 32px, to fit the 2.5rem gutter Chat's column keeps for the turn rail
- * (`chatColumnPadding`), solid and with a shadow, so it reads as a control
- * over the page. A touch screen gets a 40x44 target around it.
+ * 32px, to fit the 2.5rem gutter Chat's column keeps for the turn rail (`chatColumnPadding`); a
+ * touch screen gets a 40x44 target around it.
  */
 export function BackToBottom({
   hasNewContent,

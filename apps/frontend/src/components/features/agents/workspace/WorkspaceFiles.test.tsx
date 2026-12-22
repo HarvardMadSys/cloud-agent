@@ -13,7 +13,7 @@ import {
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { APIError } from '@/lib/utils/errors';
-import { toDiffFileDetails, toDiffFiles } from '../adapt/diff';
+import { toDiffFileDetails } from '../adapt/diff';
 import type { AgentJob } from '../types';
 import { WorkspaceFiles } from './WorkspaceFiles';
 import { held, press } from '@/test/heldRequest';
@@ -32,11 +32,9 @@ const JOB: AgentJob = {
   branch: 'agent/ajob_workspace',
   runtime: 'claude-code',
   model: 'model',
-  sandbox: '',
   attempts: [],
   events: [],
   diffFiles: [],
-  gates: [],
 };
 
 const binaryFile = (overrides: Partial<AgentJobFileApi> = {}): AgentJobFileApi => ({
@@ -347,7 +345,7 @@ describe('workspace navigation and copying', () => {
     ].join('\n');
     const job = {
       ...JOB,
-      diffFiles: toDiffFiles(patch),
+      diffFiles: toDiffFileDetails(patch).map((file) => file.path),
       diffFileDetails: toDiffFileDetails(patch),
     };
     render(<WorkspaceFiles job={job} active />);
@@ -389,7 +387,7 @@ describe('workspace navigation and copying', () => {
     ].join('\n');
     const job = {
       ...JOB,
-      diffFiles: toDiffFiles(patch),
+      diffFiles: toDiffFileDetails(patch).map((file) => file.path),
       diffFileDetails: toDiffFileDetails(patch),
     };
     render(<WorkspaceFiles job={job} active />);

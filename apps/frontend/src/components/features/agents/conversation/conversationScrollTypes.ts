@@ -1,20 +1,14 @@
-// The scroll controller's types: what `useConversationScroll` takes and what it
-// hands the transcript, the rail and Back to bottom.
-
 export type ConversationScrollMode = 'following' | 'reading' | 'jumping';
 
 export interface ViewportMetrics {
-  /** Reading width of the Chat column in CSS pixels. */
   width: number;
-  /** Full height of the scroll viewport. */
-  height: number;
   /** Height above the sticky composer: what a reader can actually see. */
   readingHeight: number;
   /** Height the sticky composer covers at the foot of the viewport. */
   composerHeight: number;
 }
 
-export interface ConversationScrollViewport extends ViewportMetrics {
+interface ConversationScrollViewport extends ViewportMetrics {
   /** Whether the pointer is precise enough for the rail's thin marks. */
   finePointer: boolean;
 }

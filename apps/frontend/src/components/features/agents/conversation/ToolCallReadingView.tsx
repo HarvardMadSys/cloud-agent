@@ -1,11 +1,5 @@
 'use client';
 
-// How a common tool call reads, from `readToolCall`: a command as `$ command`
-// under its description, with its exit code and the end of what it printed; a
-// read as its file and lines; a write or an edit as its file, the lines it
-// adds and removes, and those lines. A trajectory row draws the one-line
-// form; the inspector and Detailed chat draw the whole call.
-
 import { CHANGE_INK } from '@/components/features/agents/changeInks';
 import { useT } from '@/components/providers';
 import { changeDiff, lastLines, lineRangeText, type ToolCallReading } from './toolCallReading';
@@ -13,16 +7,16 @@ import { changeDiff, lastLines, lineRangeText, type ToolCallReading } from './to
 type ChangeReading = Extract<ToolCallReading, { kind: 'change' }>;
 
 /** The lines of a change drawn before the rest is left to the Payload tab or the record. */
-export const DIFF_LINE_LIMIT = 200;
+const DIFF_LINE_LIMIT = 200;
 /** The lines at the end of a command's output its summary shows. */
-export const OUTPUT_TAIL_LINES = 12;
+const OUTPUT_TAIL_LINES = 12;
 
-/** The lines a change adds and, for an edit, removes. A write's earlier file is not recorded. */
+/** A write's earlier file is not recorded, so it removes nothing. */
 export function DiffCounts({ reading }: { reading: ChangeReading }) {
   const t = useT();
   const { added, removed } = changeDiff(reading);
-  // An edit whose old and new text match changes nothing; `+0 −0` reads as a glitch.
-  // The line counts cannot tell: an edit of only a final line break counts 0 and 0.
+  // An edit whose old and new text match changes nothing. The line counts cannot tell: an edit of
+  // only a final line break counts 0 and 0.
   if (!reading.write && reading.edits.every((edit) => edit.before === edit.after)) {
     return (
       <span className="shrink-0 whitespace-nowrap font-sans text-muted">
@@ -50,11 +44,7 @@ export function DiffCounts({ reading }: { reading: ChangeReading }) {
   );
 }
 
-/**
- * A call's reading on one line: a command's description then `$ command`, a
- * read's file and lines, a change's file and counts. The line is cut by the
- * row that holds it.
- */
+/** A call's reading on one line, cut by the row that holds it. */
 export function ToolCallRowText({ reading }: { reading: ToolCallReading }) {
   const t = useT();
   if (reading.kind === 'command') {
@@ -96,7 +86,6 @@ const DIFF_SIGN = { hunk: '', ctx: ' ', add: '+', del: '-' } as const;
 /** What a screen reader hears before a line the drawn sign marks as added or removed. */
 const DIFF_SPOKEN = { add: 'toolCall.addedLine', del: 'toolCall.removedLine' } as const;
 
-/** A change's lines as a diff, its first `DIFF_LINE_LIMIT` drawn. */
 export function InlineDiff({ reading }: { reading: ChangeReading }) {
   const t = useT();
   const { lines } = changeDiff(reading);
@@ -141,7 +130,6 @@ export function InlineDiff({ reading }: { reading: ChangeReading }) {
   );
 }
 
-/** The exit code a command's records state; only a non-zero one is red. */
 export function ExitCodeBadge({ code }: { code: number }) {
   const t = useT();
   return (
@@ -161,8 +149,8 @@ const BLOCK =
   'max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md border border-gray-200 bg-gray-50 px-2.5 py-2 font-mono text-[12px] leading-relaxed text-gray-800 dark:border-white/10 dark:bg-gray-950 dark:text-gray-200';
 
 /**
- * The end of what a command printed: `stderr` when its caller has it apart,
- * as for a failed command whose runtime recorded the stream, its output otherwise.
+ * The end of what a command printed: `stderr` when the runtime recorded it apart, its output
+ * otherwise.
  */
 export function OutputTail({ output, stderr }: { output?: string; stderr?: string }) {
   const t = useT();
@@ -185,9 +173,7 @@ export function OutputTail({ output, stderr }: { output?: string; stderr?: strin
 }
 
 /**
- * A call's whole reading, for the inspector: what it asked for, and for a
- * command the exit code its result states. The end of what a command printed
- * is the inspector's result preview (`OutputTail`); the Result tab has all of it.
+ * A call's whole reading, for the inspector, whose result preview shows what a command printed.
  */
 export function ToolCallReadingDetails({
   reading,

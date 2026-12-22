@@ -32,10 +32,6 @@ import { ContextMeter } from './ContextMeter';
 import { RunStatusPill } from './RunStatusPill';
 import { useHeaderRows } from './useHeaderRows';
 
-/**
- * Where a Fork, an Edit & rewind or a side chat was copied from, linking back
- * to that conversation, which its address opens at its newest turn.
- */
 function ForkedFrom({ source }: { source: AgentJob['forkedFrom'] }) {
   const t = useT();
   if (!source) return null;
@@ -82,7 +78,6 @@ export function JobDetailHeader({
   onRename: (title: string) => void;
   presentation: TranscriptPresentationState;
   onPresentationChange: (change: TranscriptPresentationChange) => void;
-  /** The to-dos and subagents lists of the shown turn, each with its own toggle on Chat. */
   activity: Pick<
     ActivityPaneState,
     | 'hasTodos'
@@ -96,7 +91,6 @@ export function JobDetailHeader({
   >;
   activityToggleRef: RefObject<HTMLButtonElement>;
   subagentPane: Pick<SubagentPaneState, 'count' | 'visible' | 'toggle'>;
-  /** Where the shown turn's run stands (`runState`): the status pill, and whether Stop applies. */
   run: RunState;
   stopping: boolean;
   onStop: () => void;
@@ -104,8 +98,6 @@ export function JobDetailHeader({
   const t = useT();
   const isArchived = Boolean(job.archivedAt);
   const { tab, setTab, openWorkspace, workspaceOpen, toggleWorkspace, workspaceShortcut } = panels;
-  // One row, the title beside the controls, where the header has the room
-  // (`useHeaderRows`, and `data-rows` in `globals.css`).
   const { oneRow, headerRef, titleRef, probeRef } = useHeaderRows();
   return (
     <header
@@ -113,7 +105,7 @@ export function JobDetailHeader({
       data-rows={oneRow ? 'one' : 'two'}
       className="agent-conversation-header relative z-20 shrink-0 border-b border-border bg-surface px-3 sm:px-4"
     >
-      {/* As wide as the header and 1rem tall, for `useHeaderRows` to observe. */}
+      {/* For `useHeaderRows` to observe. */}
       <span
         ref={probeRef}
         aria-hidden="true"
@@ -163,13 +155,9 @@ export function JobDetailHeader({
         </div>
         <div className="agent-conversation-controls flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pb-1.5">
           <ViewTabs tab={tab} setTab={setTab} />
-          {/* Every control keeps its place as the tab and the run change
-              (`HeaderControls`). */}
           <div className="ml-auto flex max-w-full flex-wrap items-center gap-1">
-            {/* The two controls that come and go lead the row, so a kept place
-                with nothing in it is at the row's start, not between two
-                controls. In a wide window the subagents have a pane of their
-                own beside Chat, and elsewhere a list in the to-dos' window. */}
+            {/* The controls that come and go lead the row, so an empty kept place is at its start.
+                In a wide window the subagents have a pane of their own beside Chat. */}
             <SubagentsSlot shown={subagentPane.count > 0 || activity.hasSubagents}>
               {panels.wideLayout ? (
                 <SubagentPaneToggle
@@ -187,9 +175,7 @@ export function JobDetailHeader({
               )}
             </SubagentsSlot>
             <StopSlot live={isLiveRunState(run)} stopping={stopping} onStop={onStop} />
-            {/* Chat's own controls. Their places stay on the other tabs. A
-                header below 42rem draws the to-dos' toggle before Stop
-                (`globals.css`). */}
+            {/* A header below 42rem draws the to-dos' toggle before Stop (`globals.css`). */}
             <TodosSlot shown={activity.todosShown} empty={!activity.hasTodos}>
               <ActivityToggle
                 kind="todos"

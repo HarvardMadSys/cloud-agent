@@ -2,6 +2,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forkAgentJob } from '@/lib/api/agents';
+import { deferred } from '@/test/deferred';
 import type { AgentJob } from '../types';
 import { useJobRunActions } from './useJobRunActions';
 
@@ -31,8 +32,8 @@ afterEach(() => {
 
 describe('fork completion and page lifetime', () => {
   it.each([false, true])('respects a user leaving while Fork is pending: %s', async (leave) => {
-    let finish!: (value: Awaited<ReturnType<typeof forkAgentJob>>) => void;
-    vi.mocked(forkAgentJob).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const held = deferred<Awaited<ReturnType<typeof forkAgentJob>>>();
+    vi.mocked(forkAgentJob).mockReturnValue(held.promise);
     const job = {
       id: 'source-turn',
       threadId: 'source-chat',
@@ -50,11 +51,10 @@ describe('fork completion and page lifetime', () => {
     expect(forkAgentJob).toHaveBeenCalledWith(job.id);
     if (leave) unmount();
     await act(async () => {
-      finish({ id: 'fork-result', thread_id: 'fork-chat' } as Awaited<
+      held.resolve({ id: 'fork-result', thread_id: 'fork-chat' } as Awaited<
         ReturnType<typeof forkAgentJob>
       >);
     });
-    // The fork is ready either way, and the toast links to it.
     await vi.waitFor(() =>
       expect(toasts.success).toHaveBeenCalledWith(expect.any(Function), {
         id: 'progress',
@@ -93,7 +93,6 @@ describe('fork completion and page lifetime', () => {
       await act(async () => {
         fail(new Error('Late Fork failure'));
       });
-      // The page that asked is gone, so the failure replaces the progress toast.
       await vi.waitFor(() =>
         expect(toasts.error).toHaveBeenCalledWith('Late Fork failure', { id: 'progress' }),
       );
