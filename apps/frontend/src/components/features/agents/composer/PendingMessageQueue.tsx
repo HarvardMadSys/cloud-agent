@@ -1,5 +1,6 @@
 'use client';
 
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 
@@ -34,7 +35,7 @@ function QueueIcon({
   name,
   className = 'h-3 w-3',
 }: {
-  name: 'chevron' | 'edit' | 'delete' | 'attachment' | 'send';
+  name: 'edit' | 'delete' | 'attachment' | 'send';
   className?: string;
 }) {
   return (
@@ -48,7 +49,6 @@ function QueueIcon({
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      {name === 'chevron' ? <path d="m6 9 6 6 6-6" /> : null}
       {name === 'edit' ? (
         <>
           <path d="M4 20h4L18.5 9.5a2.12 2.12 0 0 0-3-3L5 17v3Z" />
@@ -388,10 +388,7 @@ export function PendingMessageQueue({
               onClick={fold.toggle}
               className="-ml-1 flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-xs text-secondary ui-press-wide hover:text-foreground"
             >
-              <QueueIcon
-                name="chevron"
-                className={`h-3 w-3 transition-transform duration-snappy ease-spring-snappy ${fold.shut ? '-rotate-90' : ''}`}
-              />
+              <DisclosureChevron open={!fold.shut} />
               {count === 1 ? t('queue.countOne') : t('queue.countMany', { count: String(count) })}
             </button>
             <FoldedRefusal messages={queue.messages} shut={fold.shut} t={t} />

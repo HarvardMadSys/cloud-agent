@@ -1,5 +1,6 @@
 'use client';
 
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useT } from '@/components/providers';
 import type { AgentJobFileEntryApi, AgentJobFileStatus } from '@/lib/api/agents';
 
@@ -16,21 +17,6 @@ function sortEntries(entries: AgentJobFileEntryApi[]): AgentJobFileEntryApi[] {
     if (leftDir !== rightDir) return leftDir - rightDir;
     return left.name.localeCompare(right.name);
   });
-}
-
-function Caret({ open }: { open: boolean }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2.4}
-      className={`h-3 w-3 shrink-0 text-gray-500 dark:text-gray-400 transition-transform duration-snappy ease-spring-snappy ${open ? 'rotate-90' : ''}`}
-    >
-      <path strokeLinecap="round" strokeLinejoin="round" d="m9 18 6-6-6-6" />
-    </svg>
-  );
 }
 
 function StatusMark({ status }: { status?: AgentJobFileStatus | null }) {
@@ -129,7 +115,11 @@ export function TreeLevel({
                   : 'text-gray-800 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/10'
               }`}
             >
-              {isDirectory ? <Caret open={open} /> : <FileGlyph name={entry.name} />}
+              {isDirectory ? (
+                <DisclosureChevron open={open} className="text-muted" />
+              ) : (
+                <FileGlyph name={entry.name} />
+              )}
               <span className="min-w-0 flex-1 truncate">{entry.name}</span>
               <StatusMark status={entry.status ?? null} />
             </button>

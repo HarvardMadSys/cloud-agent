@@ -1,3 +1,5 @@
+import { Spinner } from '@/components/ui/Spinner';
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import Link from 'next/link';
 import { useEffect, useId, useState, type HTMLAttributes } from 'react';
 import { useT } from '@/components/providers';
@@ -560,23 +562,15 @@ export function ProjectFolder({
           onClick={onToggle}
           className="ui-focus-ring flex min-h-[34px] min-w-0 flex-1 items-center gap-2 rounded-md py-1 pl-2 pr-1 text-left text-[13.5px] font-medium leading-5 text-foreground max-md:min-h-12 [@media(pointer:coarse)]:min-h-12"
         >
-          <svg
-            className={`h-2.5 w-2.5 shrink-0 transition-transform duration-snappy ease-spring-snappy ${active ? 'text-foreground' : 'text-muted'} ${expanded ? '' : '-rotate-90'}`}
-            viewBox="0 0 10 10"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="m2.5 3.75 2.5 2.5 2.5-2.5" />
-          </svg>
+          <DisclosureChevron
+            open={expanded}
+            className={`-mx-0.5 ${active ? 'text-foreground' : 'text-muted'}`}
+          />
           <span className="min-w-0 flex-1 truncate">{projectLabel(repo, t)}</span>
           {!expanded && activeCount > 0 && (
-            <span
-              aria-label={t('sidebar.runningOrQueued', { count: activeCount })}
-              className="h-3 w-3 shrink-0 animate-spin rounded-full border-[1.5px] border-muted/60 border-t-transparent motion-reduce:animate-none"
+            <Spinner
+              label={t('sidebar.runningOrQueued', { count: activeCount })}
+              className="text-muted"
             />
           )}
         </button>

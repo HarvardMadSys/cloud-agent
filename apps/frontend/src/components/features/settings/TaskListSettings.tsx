@@ -1,7 +1,8 @@
 'use client';
 
+import { Switch } from '@/components/ui/Switch';
 import { useAuth, useT } from '@/components/providers';
-import { SettingsGroup, SettingsRow, SettingsSection, Switch } from './layout';
+import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
 import { useSidebarFoldPreference } from '@/components/features/agents/sidebar/sidebarFoldPreference';
 
 export function TaskListSettings() {

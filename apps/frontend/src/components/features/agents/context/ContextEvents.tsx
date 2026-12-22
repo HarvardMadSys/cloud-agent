@@ -5,6 +5,7 @@
 // from characters. Each compaction is joined to the view's record of it and selects its request on
 // the trend.
 
+import { Disclosure } from '@/components/ui/Disclosure';
 import { useState } from 'react';
 import { useLocale } from '@/components/providers';
 import {
@@ -304,10 +305,11 @@ function EventCoverage({ view }: { view: ThreadContextApi }) {
   const rows = view.event_capabilities.filter((row) => row.support !== 'reported');
   if (rows.length === 0) return null;
   return (
-    <details className="mt-2 text-xs">
-      <summary className="ui-focus-ring cursor-pointer rounded text-foreground">
-        {t('context.events.coverage')}
-      </summary>
+    <Disclosure
+      className="mt-2 text-xs"
+      summary={t('context.events.coverage')}
+      summaryClassName="text-foreground"
+    >
       <ul className="mt-1 space-y-1 text-secondary">
         {rows.map((row) => (
           <li key={`${row.runtime}:${row.kind}`}>
@@ -324,6 +326,6 @@ function EventCoverage({ view }: { view: ThreadContextApi }) {
           </li>
         ))}
       </ul>
-    </details>
+    </Disclosure>
   );
 }

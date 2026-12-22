@@ -1,9 +1,9 @@
 'use client';
 
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { memo, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
-import { Chevron } from './activityIcons';
 import { drawsSame } from './drawsSame';
 import { useChanged } from './useArrivals';
 import { ProcessDisclosureState, type DisclosureState } from './transcriptDisclosure';
@@ -39,9 +39,7 @@ function ProcessDisclosure({
             folded ? 'ui-enter [animation-delay:calc(var(--ui-stagger)*2)]' : ''
           }`}
         >
-          <Chevron
-            className={`transition-transform duration-snappy ease-spring-snappy motion-reduce:transition-none ${expanded ? 'rotate-90' : ''}`}
-          />
+          <DisclosureChevron open={expanded} />
           {t(expanded ? 'transcript.hideProcess' : 'transcript.showProcess', { count })}
         </button>
       ) : null}

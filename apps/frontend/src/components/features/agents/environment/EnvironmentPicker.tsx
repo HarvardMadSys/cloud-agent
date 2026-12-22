@@ -1,5 +1,6 @@
 'use client';
 
+import { Disclosure } from '@/components/ui/Disclosure';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
@@ -219,7 +220,7 @@ export function EnvironmentPicker({
         checked={selected === id}
         disabled={!globals}
         onChange={() => setSelected(id)}
-        className="mt-1 accent-[rgb(var(--ui-accent))]"
+        className="mt-1"
       />
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-medium text-foreground">{title}</span>
@@ -301,14 +302,15 @@ export function EnvironmentPicker({
             </fieldset>
           )}
           {!temporary && globals ? (
-            <details className="rounded-lg border border-border">
-              <summary className="cursor-pointer px-3 py-2 font-medium hover:bg-surface-hover">
-                {t('environment.details')}
-              </summary>
-              <div className="border-t border-border p-3">
-                <EffectiveConfiguration globals={globals} environment={env} />
-              </div>
-            </details>
+            <Disclosure
+              row
+              className="rounded-lg border border-border"
+              summary={t('environment.details')}
+              summaryClassName="font-medium"
+              bodyClassName="border-t border-border p-3"
+            >
+              <EffectiveConfiguration globals={globals} environment={env} />
+            </Disclosure>
           ) : null}
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-6 py-3">

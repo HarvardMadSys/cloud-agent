@@ -1,5 +1,6 @@
 'use client';
 
+import { Spinner } from '@/components/ui/Spinner';
 import { useContext, useLayoutEffect } from 'react';
 import { NewTaskOpening } from '@/components/features/agents/composer/NewTaskOpening';
 import { OpeningContext } from '@/components/features/agents/opening';
@@ -81,10 +82,10 @@ function RailFrame() {
   );
 }
 
-function Spinner() {
+function Waiting() {
   return (
     <div className="flex h-full items-center justify-center">
-      <div className="h-8 w-8 animate-spin rounded-full border-2 border-border border-t-accent" />
+      <Spinner size="lg" />
     </div>
   );
 }
@@ -122,12 +123,12 @@ export function OpeningShell({
           <RailFrame />
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-surface">
-              {pathname === '/' ? <NewTaskOpening userId={userId} /> : <Spinner />}
+              {pathname === '/' ? <NewTaskOpening userId={userId} /> : <Waiting />}
             </main>
           </div>
         </div>
       ) : (
-        <Spinner />
+        <Waiting />
       )}
       {/* Last, so that the frame shows once all of it has arrived. */}
       <span hidden className="ui-opening-end" />

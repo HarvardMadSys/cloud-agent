@@ -1,5 +1,6 @@
 'use client';
 
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
@@ -369,10 +370,7 @@ export function ArchiveProjectSection({
             onClick={() => setCollapsed(!collapsed)}
             className={`flex w-full min-w-0 items-center gap-2 ui-press-wide rounded py-1 text-left text-xs font-medium text-gray-700 hover:text-foreground dark:text-gray-200 [@media(pointer:coarse)]:min-h-11 ${ARCHIVE_FOCUS}`}
           >
-            <ArchiveIcon
-              name="chevron"
-              className={`h-3 w-3 shrink-0 text-muted transition-transform duration-snappy ease-spring-snappy ${collapsed ? '' : 'rotate-90'}`}
-            />
+            <DisclosureChevron open={!collapsed} className="text-muted" />
             <ArchiveIcon
               name="folder"
               className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"

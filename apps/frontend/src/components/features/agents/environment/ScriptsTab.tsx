@@ -1,5 +1,6 @@
 'use client';
 
+import { Disclosure } from '@/components/ui/Disclosure';
 import { useT } from '@/components/providers';
 import { suggestEnvironmentScript } from '@/lib/api/environments';
 import type { EnvironmentConfig } from '@/lib/api/environments';
@@ -93,12 +94,9 @@ export function ScriptsTab({
           />
         </section>
       ))}
-      <details className="text-xs text-secondary">
-        <summary className="cursor-pointer select-none hover:text-foreground">
-          {t('environment.platformInfo')}
-        </summary>
+      <Disclosure className="text-xs text-secondary" summary={t('environment.platformInfo')}>
         <p className="mt-2 leading-5">{t('environment.platformDescription')}</p>
-      </details>
+      </Disclosure>
     </div>
   );
 }

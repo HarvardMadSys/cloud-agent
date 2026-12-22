@@ -331,7 +331,7 @@ const COMPONENTS: Components = {
     />
   ),
   input: ({ node: _node, ...props }) => (
-    <input {...props} className="mr-2 h-3.5 w-3.5 translate-y-[2px] accent-accent" />
+    <input {...props} className="mr-2 h-3.5 w-3.5 translate-y-[2px]" />
   ),
   blockquote: ({ node: _node, ...props }) => (
     <blockquote

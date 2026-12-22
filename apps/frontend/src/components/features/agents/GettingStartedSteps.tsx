@@ -1,5 +1,6 @@
 'use client';
 
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -17,7 +18,7 @@ import {
 import { useT } from '@/components/providers';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { ModelConnectionsLink } from '@/components/features/settings/ModelConnectionsLink';
-import { CheckIcon, ChevronIcon } from '@/components/features/settings/icons';
+import { CheckIcon } from '@/components/features/settings/icons';
 
 import { NEW_TASK_PROMPT_ID, useFirstRun, type FirstRunStepId } from './firstRun';
 import { githubAccessUrl, leaveFor } from './githubAccess';
@@ -165,9 +166,7 @@ export function GitHubStep({
         className={className}
       >
         {children}
-        <ChevronIcon
-          className={`h-3.5 w-3.5 shrink-0 text-muted transition-transform ${open ? 'rotate-90' : ''}`}
-        />
+        <DisclosureChevron open={open} className="text-muted" />
       </button>
       {open ? (
         <div id={panelId} className={panelClassName}>

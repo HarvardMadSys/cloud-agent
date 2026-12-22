@@ -1,5 +1,6 @@
 'use client';
 
+import { PopupChevron } from '@/components/ui/PopupChevron';
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
@@ -10,7 +11,6 @@ import type { Translator } from '@/lib/i18n/translate';
 import { USABLE_HEIGHT, useComposerPlacement } from './composerFrame';
 import { TOOLBAR_CONTROL } from './composerMenuStyles';
 import { useDismissOutside } from './Picker';
-import { ToolbarChevron } from './ToolbarChevron';
 import { AUTO_EFFORT, effortLabel, type useOfferedEffort } from './effort';
 import { NEW_MODELS_SECTION } from './NewModelsSection';
 import { ModelChoices, ReasoningChoice } from './RunSettingsChoices';
@@ -177,7 +177,7 @@ export function RunSettings({
             </span>
           </>
         ) : null}
-        <ToolbarChevron open={open} />
+        <PopupChevron open={open} />
       </button>
       {open ? (
         <div

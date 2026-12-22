@@ -1,5 +1,6 @@
 'use client';
 
+import { Switch } from '@/components/ui/Switch';
 import { useEffect, useId, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import { CloseIcon } from '@/components/ui/DialogCloseButton';
@@ -12,7 +13,7 @@ import {
   projectChoice,
   projectFilters,
 } from './contextInsightsPresent';
-import { SettingsRow, Switch } from './layout';
+import { SettingsRow } from './layout';
 import { compactCount } from './usagePresent';
 
 /** How long typing pauses before the search is sent. */

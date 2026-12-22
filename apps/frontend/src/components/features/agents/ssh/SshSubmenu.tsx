@@ -1,5 +1,6 @@
 'use client';
 
+import { Switch } from '@/components/ui/Switch';
 import Link from 'next/link';
 import { useT } from '@/components/providers';
 import { SETTINGS_PATHS } from '@/components/features/settings/navigation';
@@ -10,7 +11,6 @@ import {
   MENU_ROW_STATIC,
   MENU_SCROLL,
 } from '@/components/ui/menuStyles';
-import { SkillSwitch } from '../skills/SkillDialog';
 import type { SshChoice } from './useComposerSsh';
 import { ErrorText } from '@/components/ui/ErrorText';
 
@@ -92,8 +92,9 @@ export function SshSubmenu({
                   </span>
                 </span>
                 {choice.blocked ? null : (
-                  <SkillSwitch
-                    label={choice.name}
+                  <Switch
+                    aria-label={choice.name}
+                    title={choice.name}
                     checked={choice.selected}
                     busy={saving}
                     onChange={(on) => onToggle(choice, on)}

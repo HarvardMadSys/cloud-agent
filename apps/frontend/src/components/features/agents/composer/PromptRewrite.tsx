@@ -1,5 +1,6 @@
 'use client';
 
+import { Spinner } from '@/components/ui/Spinner';
 import { useId, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { say, type TranslationKey } from '@/lib/i18n/translate';
@@ -82,8 +83,8 @@ function RewriteControls({ rewrite, disabled }: { rewrite: Rewrite; disabled: bo
           shown={asking ? working : 'rewrite.button'}
           faces={[
             { key: 'rewrite.button', mark: <ImproveIcon /> },
-            { key: 'rewrite.generating', mark: <Spinner /> },
-            { key: 'rewrite.asking', mark: <Spinner /> },
+            { key: 'rewrite.generating', mark: <Spinner className="text-muted" /> },
+            { key: 'rewrite.asking', mark: <Spinner className="text-muted" /> },
           ]}
         />
       </button>
@@ -96,7 +97,7 @@ function RewriteControls({ rewrite, disabled }: { rewrite: Rewrite; disabled: bo
           checked={rewrite.clarify}
           disabled={disabled || rewrite.active}
           onChange={(event) => rewrite.setClarify(event.target.checked)}
-          className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-accent disabled:cursor-not-allowed"
+          className="h-3.5 w-3.5 shrink-0 cursor-pointer disabled:cursor-not-allowed"
         />
         <label htmlFor={clarifyId} className="cursor-pointer">
           {t('rewrite.clarify')}
@@ -145,15 +146,6 @@ function Faces({ faces, shown }: { faces: readonly Face[]; shown: TranslationKey
         </span>
       ))}
     </span>
-  );
-}
-
-function Spinner() {
-  return (
-    <span
-      aria-hidden="true"
-      className="h-3 w-3 shrink-0 animate-spin rounded-full border-[1.5px] border-muted/60 border-t-transparent motion-reduce:animate-none"
-    />
   );
 }
 
@@ -233,7 +225,10 @@ function RewriteQuestions({ rewrite, disabled }: { rewrite: Rewrite; disabled: b
         >
           <Faces
             shown={rewrite.pending ? 'rewrite.generating' : 'rewrite.generate'}
-            faces={[{ key: 'rewrite.generate' }, { key: 'rewrite.generating', mark: <Spinner /> }]}
+            faces={[
+              { key: 'rewrite.generate' },
+              { key: 'rewrite.generating', mark: <Spinner className="text-muted" /> },
+            ]}
           />
         </button>
       </div>

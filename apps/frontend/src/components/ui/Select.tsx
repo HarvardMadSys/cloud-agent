@@ -1,5 +1,6 @@
 'use client';
 
+import { PopupChevron } from './PopupChevron';
 import {
   forwardRef,
   useEffect,
@@ -66,21 +67,6 @@ interface SelectProps<T extends string> {
 const SEARCH_THRESHOLD = 10;
 const TYPEAHEAD_MS = 500;
 
-function Chevron({ open }: { open: boolean }) {
-  return (
-    <svg
-      aria-hidden
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.6}
-      className={`h-[1.15em] w-[1.15em] shrink-0 text-muted transition-transform ${open ? 'rotate-180' : ''}`}
-    >
-      <path strokeLinecap="round" strokeLinejoin="round" d="m6 8 4 4 4-4" />
-    </svg>
-  );
-}
-
 /** The chosen label, sized like a native select to its longest option. */
 function TriggerValue({
   icon,
@@ -115,7 +101,7 @@ function TriggerValue({
           {shown || ' '}
         </span>
       </span>
-      <Chevron open={open} />
+      <PopupChevron open={open} />
     </span>
   );
 }

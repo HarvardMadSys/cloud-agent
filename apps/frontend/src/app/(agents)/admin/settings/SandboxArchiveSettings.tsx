@@ -69,7 +69,6 @@ const INPUT =
   'ui-input w-full disabled:opacity-50 read-only:border-transparent read-only:bg-transparent read-only:px-0 read-only:shadow-none aria-[invalid=true]:border-status-error';
 
 const CHECK_ROW = 'flex items-start gap-3 border-t border-border/60 py-3.5 first:border-t-0';
-const CHECKBOX = 'ui-focus-ring mt-1 h-4 w-4 shrink-0 rounded accent-accent';
 
 function secretState(configured: boolean): string {
   return configured ? 'Configured · value hidden' : 'Not configured';
@@ -353,7 +352,7 @@ export default function SandboxArchiveSettingsCard({
                 checked={draft.enabled}
                 disabled={busy || !editing}
                 onChange={(event) => set('enabled', event.target.checked)}
-                className={CHECKBOX}
+                className="mt-1"
               />
               <span className="min-w-0">
                 <span className={SETTING_LABEL}>Enable sandbox archives</span>
@@ -373,7 +372,7 @@ export default function SandboxArchiveSettingsCard({
                 checked={draft.enabled && draft.checkpointsEnabled}
                 disabled={busy || !editing || !draft.enabled}
                 onChange={(event) => set('checkpointsEnabled', event.target.checked)}
-                className={CHECKBOX}
+                className="mt-1"
               />
               <span className="min-w-0">
                 <span className={SETTING_LABEL}>Save restorable checkpoints</span>

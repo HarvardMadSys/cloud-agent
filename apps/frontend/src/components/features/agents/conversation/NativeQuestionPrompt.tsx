@@ -150,7 +150,7 @@ function QuestionDialog({
                             }
                             aria-label={option.label}
                             aria-describedby={option.description ? descriptionId : undefined}
-                            className="mt-1 accent-crimson"
+                            className="mt-1"
                             onChange={() =>
                               update(index, {
                                 selected: question.multiple
@@ -185,7 +185,6 @@ function QuestionDialog({
                           disabled={
                             question.multiple && !answer.custom && answer.selected.length >= 20
                           }
-                          className="accent-crimson"
                           onChange={() =>
                             update(index, {
                               custom: !answer.custom,

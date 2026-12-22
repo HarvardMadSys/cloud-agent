@@ -1,5 +1,6 @@
 'use client';
 
+import { Disclosure } from '@/components/ui/Disclosure';
 import Link from 'next/link';
 import { useCallback } from 'react';
 
@@ -134,14 +135,11 @@ function BreakdownBody({
         <Timeline record={record} />
       </div>
 
-      <details className="text-xs">
-        <summary className="cursor-pointer select-none text-secondary hover:text-foreground">
-          Raw record
-        </summary>
+      <Disclosure className="text-xs" summary="Raw record" summaryClassName="text-secondary">
         <pre className="mt-2 max-h-96 overflow-auto rounded-lg bg-surface p-3 font-mono text-xs leading-relaxed text-foreground ring-1 ring-inset ring-border">
           {JSON.stringify(detail, null, 2)}
         </pre>
-      </details>
+      </Disclosure>
     </div>
   );
 }

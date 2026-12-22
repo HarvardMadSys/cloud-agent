@@ -3,6 +3,7 @@
 // An unauthenticated visitor is sent to this app's own `/login`, outside the `(agents)` route group
 // and so not behind this component.
 
+import { Spinner } from '@/components/ui/Spinner';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/components/providers';
@@ -55,7 +56,7 @@ function Waiting({ opening }: { opening: ReactNode }) {
   if (opening) return <>{opening}</>;
   return (
     <div className="flex min-h-screen items-center justify-center">
-      <div className="h-8 w-8 animate-spin rounded-full border-2 border-border border-t-accent" />
+      <Spinner size="lg" />
     </div>
   );
 }

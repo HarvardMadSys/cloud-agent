@@ -1,5 +1,6 @@
 'use client';
 
+import { Disclosure } from '@/components/ui/Disclosure';
 import { useState } from 'react';
 import { useT } from '@/components/providers';
 import { CloseIcon } from '@/components/ui/DialogCloseButton';
@@ -252,16 +253,13 @@ export function VariableEditor({
           <span aria-hidden="true">+</span>
           {t('environment.addVariable')}
         </button>
-        <details className="text-xs text-secondary">
-          <summary className="cursor-pointer select-none hover:text-foreground">
-            {t('environment.rules')}
-          </summary>
+        <Disclosure className="text-xs text-secondary" summary={t('environment.rules')}>
           <ul className="mt-2 max-w-md list-disc space-y-1 pl-4">
             <li>{t('environment.inferenceKeys')}</li>
             <li>{t('environment.reservedKeys')}</li>
             <li>{t('environment.shortSecret')}</li>
           </ul>
-        </details>
+        </Disclosure>
       </div>
     </div>
   );

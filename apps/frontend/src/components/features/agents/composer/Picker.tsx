@@ -1,5 +1,6 @@
 'use client';
 
+import { PopupChevron } from '@/components/ui/PopupChevron';
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { popoverContainer, useAnchoredPopover } from '@/components/ui/anchoredPopover';
@@ -8,7 +9,6 @@ import { MENU_LABEL, MENU_POSITIONED, MENU_SURFACE } from '@/components/ui/menuS
 import { PickerList, type PickerListProps } from './PickerList';
 import { useComposerPlacement } from './composerFrame';
 import { TOOLBAR_CONTROL } from './composerMenuStyles';
-import { ToolbarChevron } from './ToolbarChevron';
 
 /** The menu is wider for a list long enough to search, or with a line of figures a row. */
 function pickerPlacement(wide: boolean) {
@@ -22,10 +22,8 @@ function pickerPlacement(wide: boolean) {
 function pickerClasses(open: boolean, toolbar: boolean) {
   const size = toolbar ? TOOLBAR_CONTROL : 'min-h-8 gap-1.5 rounded-lg px-2 py-1 text-xs';
   return {
-    toolbar,
     button: `ui-focus-ring ui-press-wide inline-flex max-w-full shrink-0 items-center border text-foreground hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-60 [@media(pointer:coarse)]:min-h-11 ${size} ${open ? (toolbar ? 'border-transparent bg-surface-hover' : 'border-border bg-surface-hover') : 'border-transparent'}`,
     value: 'min-w-0 max-w-[11rem] truncate text-left font-medium',
-    chevron: `h-3 w-3 shrink-0 text-muted transition-transform duration-snappy ease-spring-snappy ${open ? 'rotate-180' : ''}`,
   };
 }
 
@@ -113,20 +111,7 @@ function PickerTrigger({
       <span id={`${id}-value`} className={classes.value}>
         {shown}
       </span>
-      {classes.toolbar ? (
-        <ToolbarChevron open={visible} />
-      ) : (
-        <svg
-          aria-hidden
-          viewBox="0 0 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.6}
-          className={classes.chevron}
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" d="m6 8 4 4 4-4" />
-        </svg>
-      )}
+      <PopupChevron open={visible} />
     </button>
   );
 }

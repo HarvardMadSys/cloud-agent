@@ -1,5 +1,6 @@
 'use client';
 
+import { PopupChevron } from '@/components/ui/PopupChevron';
 import Link from 'next/link';
 import {
   useEffect,
@@ -29,7 +30,6 @@ import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import { useComposerPlacement } from './composerFrame';
 import { GitHubMark } from './GitHubMark';
 import { TOOLBAR_CONTROL } from './composerMenuStyles';
-import { ToolbarChevron } from './ToolbarChevron';
 
 // Which repository a new task works on: chosen, never assumed, since a task edits real code and
 // opens a real pull request. The first row is not a repository: a temporary workspace starts empty
@@ -266,7 +266,7 @@ export function RepositoryPicker({
         <span className="min-w-0 max-w-[16rem] truncate">
           {temporary ? shown : value ? name : t('composer.repositoryPlaceholder')}
         </span>
-        <ToolbarChevron open={open} />
+        <PopupChevron open={open} />
       </button>
       {open ? (
         <div

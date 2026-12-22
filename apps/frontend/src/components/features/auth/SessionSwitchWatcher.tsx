@@ -1,5 +1,6 @@
 'use client';
 
+import { Spinner } from '@/components/ui/Spinner';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
 import toast from 'react-hot-toast';
@@ -42,7 +43,7 @@ export function SessionSwitchWatcher({ children }: { children: React.ReactNode }
   if (sessionSwitched && !atStart) {
     return (
       <div className="flex items-center justify-center min-h-screen">
-        <div className="h-12 w-12 animate-spin rounded-full border-4 border-gray-300 dark:border-white/15 border-t-blue-600"></div>
+        <Spinner size="lg" />
       </div>
     );
   }

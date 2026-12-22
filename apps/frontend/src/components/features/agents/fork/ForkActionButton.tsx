@@ -1,5 +1,6 @@
 'use client';
 
+import { Spinner } from '@/components/ui/Spinner';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -16,15 +17,6 @@ const ForkBlockedContext = createContext<TranslationKey | null>(null);
 
 /** Why no message control on the page can fork now, or null (`messageForkBlocked`). */
 export const ForkBlockedProvider = ForkBlockedContext.Provider;
-
-export function ForkSpinner() {
-  return (
-    <span
-      aria-hidden="true"
-      className="h-3 w-3 shrink-0 animate-spin rounded-full border-[1.5px] border-current border-t-transparent motion-reduce:animate-none"
-    />
-  );
-}
 
 /**
  * Fork from here, or Edit & rewind, on a message. Unavailable is `aria-disabled`, not `disabled`:
@@ -67,7 +59,7 @@ export function ForkActionButton({
         }}
         className="ui-focus-ring inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-secondary hover:bg-gray-100 hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent dark:hover:bg-white/10"
       >
-        {pending ? <ForkSpinner /> : icon}
+        {pending ? <Spinner /> : icon}
         {text}
       </button>
     </Tooltip>

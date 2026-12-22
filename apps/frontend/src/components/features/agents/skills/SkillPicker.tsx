@@ -1,5 +1,6 @@
 'use client';
 
+import { Switch } from '@/components/ui/Switch';
 import type { SkillLimits } from '@/lib/skillLimits';
 
 import { getErrorMessage } from '@/lib/utils/errors';
@@ -7,7 +8,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { useEffect, useState, type RefObject } from 'react';
 import { useT } from '@/components/providers';
 import { listSkills, type SelectedSkillApi, type SkillSummaryApi } from '@/lib/api/skills';
-import { SkillErrorMessage, SkillSwitch, SKILL_BUTTON } from './SkillDialog';
+import { SkillErrorMessage, SKILL_BUTTON } from './SkillDialog';
 import { SkillSelectionFrame } from './SkillSelectionFrame';
 
 export function SkillSelectionDialog({
@@ -92,7 +93,7 @@ export function SkillSelectionDialog({
       ) : (
         <div className="divide-y divide-gray-100 dark:divide-white/5">
           {[...skills, ...missing].map((skill) => (
-            <div key={skill.id} className="flex items-center justify-between gap-4 py-3">
+            <div key={skill.id} className="flex items-center justify-between gap-4 py-1.5">
               <div className="min-w-0">
                 <span
                   className="block truncate text-sm font-medium text-gray-900 dark:text-gray-100"
@@ -104,8 +105,9 @@ export function SkillSelectionDialog({
                   <span className="mt-0.5 block text-xs text-secondary">{t('skills.removed')}</span>
                 ) : null}
               </div>
-              <SkillSwitch
-                label={skill.name}
+              <Switch
+                aria-label={skill.name}
+                title={skill.name}
                 checked={checked.has(skill.id)}
                 onChange={(enabled) =>
                   setChecked((old) => {

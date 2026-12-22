@@ -1,4 +1,5 @@
 'use client';
+import { Spinner } from '@/components/ui/Spinner';
 import { useRef, type Ref, type TextareaHTMLAttributes } from 'react';
 import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
 import { SwapFade } from '@/components/ui/SwapFade';
@@ -52,10 +53,7 @@ export function ComposerTextarea({
 }
 function SendMark({ busy }: { busy: boolean }) {
   return busy ? (
-    <span
-      aria-hidden="true"
-      className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent-foreground/40 border-t-accent-foreground motion-reduce:animate-none"
-    />
+    <Spinner />
   ) : (
     <svg
       aria-hidden="true"

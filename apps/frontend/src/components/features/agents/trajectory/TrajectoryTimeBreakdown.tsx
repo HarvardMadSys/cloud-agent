@@ -1,3 +1,4 @@
+import { Disclosure } from '@/components/ui/Disclosure';
 import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
 import type { AgentJobApi } from '@/lib/api/agents';
@@ -82,10 +83,10 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
             ))}
           </dl>
           {attempts.length > 1 ? (
-            <details className="mt-2 text-[12px] text-secondary">
-              <summary className="cursor-pointer">
-                {t('trajectory.time.byAttempt', { count: attempts.length })}
-              </summary>
+            <Disclosure
+              className="mt-2 text-[12px] text-secondary"
+              summary={t('trajectory.time.byAttempt', { count: attempts.length })}
+            >
               <div className="mt-2 max-h-40 overflow-auto">
                 <table className="w-full whitespace-nowrap text-left tabular-nums">
                   <thead>
@@ -122,7 +123,7 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
                   </tbody>
                 </table>
               </div>
-            </details>
+            </Disclosure>
           ) : null}
         </>
       )}

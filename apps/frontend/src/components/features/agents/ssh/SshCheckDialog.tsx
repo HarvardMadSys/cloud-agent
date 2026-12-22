@@ -161,7 +161,7 @@ export function SshCheckDialog({
                           name="fingerprint"
                           checked={fingerprint === key.fingerprint}
                           onChange={() => setFingerprint(key.fingerprint)}
-                          className="mt-1 accent-crimson"
+                          className="mt-1"
                         />
                         <span className="min-w-0">
                           <span className="block break-all font-mono text-xs">

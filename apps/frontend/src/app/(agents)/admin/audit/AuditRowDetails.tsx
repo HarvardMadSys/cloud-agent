@@ -1,3 +1,4 @@
+import { Disclosure } from '@/components/ui/Disclosure';
 import Link from 'next/link';
 
 import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
@@ -120,12 +121,13 @@ export function AuditRowDetails({
           <dt>Changes</dt>
           <dd>
             <ChangeTable changes={changes} definitions={definitions} />
-            <details className="mt-2">
-              <summary className="ui-focus-ring list-item w-fit cursor-pointer rounded font-medium text-secondary hover:text-foreground">
-                Raw JSON
-              </summary>
+            <Disclosure
+              className="mt-2"
+              summary="Raw JSON"
+              summaryClassName="font-medium text-secondary"
+            >
               <pre className={`mt-1 ${PRE}`}>{JSON.stringify(entry.details, null, 2)}</pre>
-            </details>
+            </Disclosure>
           </dd>
         </>
       ) : (

@@ -3,13 +3,14 @@
 // The execution overview above the step list: a one-line strip until the reader opens it, then the
 // full card with its lanes and time breakdown.
 
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useEffect, useId, useLayoutEffect, useRef, type ComponentProps, type Ref } from 'react';
 
 import { useT } from '@/components/providers';
 import type { AgentJobApi } from '@/lib/api/agents';
 import { fadeInPlace, glideAround, glideGround } from '@/lib/glide';
 import { ExecutionOverview } from './ExecutionOverview';
-import { OverviewChevron, OverviewStrip } from './OverviewStrip';
+import { OverviewStrip } from './OverviewStrip';
 import { useOverviewExpanded } from './overviewPreference';
 import { TrajectoryTimeBreakdown } from './TrajectoryTimeBreakdown';
 
@@ -112,7 +113,7 @@ function ExpandedCard({
             title={t('trajectory.overviewFold')}
             className="ui-focus-ring flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] font-medium text-foreground ui-press hover:bg-surface-hover"
           >
-            <OverviewChevron open />
+            <DisclosureChevron open className="text-muted" />
             {t('trajectory.overview')}
           </button>
         </h2>

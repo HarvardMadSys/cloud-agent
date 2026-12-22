@@ -9,6 +9,7 @@
 // application waiting says for how long and offers Review; a team opens that
 // team.
 
+import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import Link from 'next/link';
 import { Fragment, type MouseEvent, type ReactNode } from 'react';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
@@ -189,23 +190,6 @@ function State({ tone, label }: { tone: StatusTone | undefined; label: string })
   return <span className="text-foreground">{label}</span>;
 }
 
-function Chevron({ open, className }: { open: boolean; className: string }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      fill="currentColor"
-      className={`h-3.5 w-3.5 shrink-0 transition-transform duration-snappy ease-spring-snappy ${open ? 'rotate-90' : ''} ${className}`}
-    >
-      <path
-        fillRule="evenodd"
-        d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z"
-        clipRule="evenodd"
-      />
-    </svg>
-  );
-}
-
 function Unverified({ compact }: { compact: boolean }) {
   const t = useT();
   const label = t('adminAccounts.emailUnverified');
@@ -259,7 +243,7 @@ function Identity({
         onClick={onToggle}
         className="ui-focus-ring -my-0.5 -ml-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted hover:bg-surface-hover hover:text-foreground"
       >
-        <Chevron open={open} className={open ? 'text-foreground' : ''} />
+        <DisclosureChevron open={open} className={open ? 'text-foreground' : ''} />
       </button>
       <div className="min-w-0">
         <div className="flex min-w-0 items-center gap-1.5">

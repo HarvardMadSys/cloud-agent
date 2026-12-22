@@ -1,3 +1,4 @@
+import { Disclosure } from '@/components/ui/Disclosure';
 import Link from 'next/link';
 import type { McpCapabilityApi } from '@/lib/api/mcp';
 
@@ -7,10 +8,7 @@ import type { McpCapabilityApi } from '@/lib/api/mcp';
  */
 export function McpProgramTools({ capabilities }: { capabilities: McpCapabilityApi[] }) {
   return (
-    <details className="mt-3">
-      <summary className="w-fit cursor-pointer text-xs text-secondary hover:text-foreground">
-        Tools
-      </summary>
+    <Disclosure className="mt-3" summary="Tools" summaryClassName="text-xs text-secondary">
       <ul className="mt-2 space-y-1">
         {capabilities
           .filter((item) => item.kind === 'tool')
@@ -23,7 +21,7 @@ export function McpProgramTools({ capabilities }: { capabilities: McpCapabilityA
             </li>
           ))}
       </ul>
-    </details>
+    </Disclosure>
   );
 }
 

@@ -3,6 +3,7 @@
 // What one native message produced. Turn totals are deliberately absent: a per-turn number placed
 // on one step reads as this step's cost.
 
+import { Disclosure } from '@/components/ui/Disclosure';
 import { useT } from '@/components/providers';
 import { Markdown } from '@/components/ui/Markdown';
 
@@ -92,14 +93,16 @@ export function AssistantStepDetails({
       <TabPanel idPrefix={idPrefix} tab="preview">
         {blocks.map((block, index) =>
           block.type === 'thinking' ? (
-            <details key={index} className="rounded border border-gray-200 dark:border-white/10">
-              <summary className="cursor-pointer px-3 py-2 text-[12px] text-secondary">
-                {t('stepDetails.thinking')}
-              </summary>
-              <div className="border-t border-gray-100 px-3 py-2 text-[12px] leading-relaxed text-gray-700 dark:border-white/5 dark:text-gray-300">
-                <Markdown text={block.text} />
-              </div>
-            </details>
+            <Disclosure
+              key={index}
+              row
+              className="rounded border border-gray-200 dark:border-white/10"
+              summary={t('stepDetails.thinking')}
+              summaryClassName="text-[12px] text-secondary"
+              bodyClassName="border-t border-gray-100 px-3 py-2 text-[12px] leading-relaxed text-gray-700 dark:border-white/5 dark:text-gray-300"
+            >
+              <Markdown text={block.text} />
+            </Disclosure>
           ) : (
             <div key={index} className="text-[13px] leading-relaxed">
               <Markdown text={block.text} />

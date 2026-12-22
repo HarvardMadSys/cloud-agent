@@ -1,10 +1,10 @@
 'use client';
 
+import { Spinner } from '@/components/ui/Spinner';
 import { useT } from '@/components/providers';
 import { MENU_ROW, menuRowClass } from '@/components/ui/menuStyles';
 import { Tooltip } from '@/components/ui/Tooltip';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { ForkSpinner } from './ForkActionButton';
 
 /**
  * The task menu's Fork. `aria-disabled`, not `disabled`, so the arrow keys still reach it and
@@ -36,7 +36,7 @@ export function ForkMenuItem({
         if (!inactive) onSelect();
       }}
     >
-      {forking ? <ForkSpinner /> : null}
+      {forking ? <Spinner /> : null}
       {label}
     </button>
   );

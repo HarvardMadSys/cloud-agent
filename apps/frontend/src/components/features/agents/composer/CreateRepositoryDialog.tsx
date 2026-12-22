@@ -239,7 +239,7 @@ export function CreateRepositoryDialog({
                   name="visibility"
                   checked={isPrivate}
                   onChange={() => setIsPrivate(true)}
-                  className="mt-1 accent-crimson"
+                  className="mt-1"
                 />
                 <span>
                   {t('repositoryCreate.private')}
@@ -254,7 +254,7 @@ export function CreateRepositoryDialog({
                   name="visibility"
                   checked={!isPrivate}
                   onChange={() => setIsPrivate(false)}
-                  className="mt-1 accent-crimson"
+                  className="mt-1"
                 />
                 <span>
                   {t('repositoryCreate.public')}

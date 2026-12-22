@@ -1,5 +1,6 @@
 'use client';
 
+import { Switch } from '@/components/ui/Switch';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Fragment, useRef, useState } from 'react';
 import { useAuth, useT } from '@/components/providers';
@@ -18,7 +19,7 @@ import {
   type ShortcutBinding,
 } from '@/lib/keyboardShortcuts';
 import { useApplePlatform, useKeyboardShortcuts } from './keyboardShortcutPreferences';
-import { SettingsGroup, SettingsRow, SettingsSection, Switch } from './layout';
+import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
 import { useSingleKeysPreference } from './singleKeysPreference';
 import '@/lib/i18n/dictionaries/settings';
 import '@/lib/i18n/dictionaries/trajectory';

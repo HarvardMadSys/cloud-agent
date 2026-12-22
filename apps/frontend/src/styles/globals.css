@@ -219,6 +219,13 @@
     accent-color: rgb(var(--ui-accent));
   }
 
+  /* One size for every tick box and radio button. */
+  :where(input[type='checkbox'], input[type='radio']) {
+    height: 1rem;
+    width: 1rem;
+    flex-shrink: 0;
+  }
+
   /*
    * Preflight gives a placeholder gray-400, 2.6:1 on white. The selectors are preflight's, so a
    * `placeholder:` class still overrides this.

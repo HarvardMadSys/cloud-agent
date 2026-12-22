@@ -36,38 +36,6 @@ export function SkillIcon({ className }: { className: string }) {
   );
 }
 
-export function SkillSwitch({
-  label,
-  checked,
-  onChange,
-  busy = false,
-}: {
-  label: string;
-  checked: boolean;
-  onChange: (value: boolean) => void;
-  busy?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-label={label}
-      aria-checked={checked}
-      title={label}
-      aria-disabled={busy}
-      onClick={() => {
-        if (!busy) onChange(!checked);
-      }}
-      className={`group/switch inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${SKILL_BUSY} ${checked ? 'bg-gray-900 dark:bg-gray-100' : 'bg-gray-200 dark:bg-gray-700'}`}
-    >
-      <span
-        aria-hidden="true"
-        className={`h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-snappy ease-spring-snappy group-[:active:not(:disabled):not([aria-disabled=true])]/switch:scale-90 dark:bg-gray-900 ${checked ? 'translate-x-4' : ''}`}
-      />
-    </button>
-  );
-}
-
 export function SkillDialog({
   title,
   description,
@@ -176,7 +144,7 @@ export function SkillDefault({
         }}
         disabled={disabled}
         aria-disabled={busy || undefined}
-        className={`mt-1 accent-gray-900 dark:accent-gray-100 ${SKILL_BUSY}`}
+        className={`mt-0.5 ${SKILL_BUSY}`}
       />
       <span>
         Use by default in new tasks
