@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, override
 from uuid import uuid4
 
 from cloud_agent.domain.compute import ADMINISTRATOR_STATED_GONE, provider_resource_absent
-from cloud_agent.ports.compute_resources import ComputeSchedulingSnapshot
+from cloud_agent.ports.compute_resources import ComputeResourceRepository, ComputeSchedulingSnapshot
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.compute_inventory import (
@@ -29,9 +29,10 @@ from cloud_agent.storage.repositories.compute._common import ComputeRepositoryBa
 _STATED_GONE = "An administrator removed this server without its provider's confirmation."
 
 
-class AllocationsMixin(ComputeRepositoryBase):
+class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
     """Allocations, their policy, their inventory, and what observing them finds."""
 
+    @override
     async def create_allocation_operation(
         self,
         *,
@@ -42,7 +43,6 @@ class AllocationsMixin(ComputeRepositoryBase):
         parameters: dict[str, Any],
         requested_by: str | None,
     ) -> dict[str, Any]:
-        """Atomically persist resource identity and its first operation intent."""
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             existing = await self._existing_request(conn, request_id, fingerprint)
@@ -128,30 +128,15 @@ class AllocationsMixin(ComputeRepositoryBase):
                 requested_by=requested_by,
             )
 
+    @override
     async def get_allocation(self, allocation_id: str) -> dict[str, Any] | None:
-        """Read one allocation and its stable node and Host bindings."""
         async with self._pool.acquire() as conn:
             return await self._allocation(conn, allocation_id)
 
+    @override
     async def record_allocation_gone(
         self, *, allocation_id: str, expected_revision: int, quiet_seconds: int
     ) -> int | None:
-        """Record an administrator's statement that a server's machine is gone.
-
-        Nothing asks the provider: this is for a machine its provider cannot
-        confirm gone, because it now refuses the account's credential, say.
-        The server ends as a provider's terminal answer ends it
-        (``observe_allocation``): a stopped group its checkpoint covers goes
-        cold, and the reconciler's reclaim marks the rest lost
-        (``lose_reclaimed_groups``). Its operations that are not running are
-        cancelled, so nothing calls the provider for it again, and a node that
-        has not registered yet never can. An ended server is never reopened
-        (``terminal_proof_stands``).
-
-        Refused, changing nothing, while a Host of the server reported within
-        ``quiet_seconds`` or something else still uses it (``_refuse_ending``).
-        Returns the new revision, or ``None`` when the server had already ended.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             # The dispatcher claims operations under this lock: none starts
@@ -260,18 +245,8 @@ class AllocationsMixin(ComputeRepositoryBase):
         if any(host["drain_fence_active"] for host in hosts):
             raise StorageConflict(ConflictCode.DEPLOYMENT_DRAIN_ACTIVE)
 
+    @override
     async def remove_allocation(self, *, allocation_id: str, expected_revision: int) -> None:  # noqa: PLR0912, PLR0915 complexity baseline, #771
-        """Forget an unused server and its inventory after rechecking dependencies.
-
-        This performs no provider or filesystem action. A releasable resource
-        must already be confirmed absent; an acquisition that never submitted
-        and a disabled attached machine can instead be deregistered locally.
-        User jobs and deleted sandbox audit rows survive the inventory cleanup,
-        and so do ``cold`` groups, which no longer need the machine: any
-        restore-capable host may claim them (``HOST_RETAINED_GROUP``). Once the
-        provider confirms the machine gone, ``lost`` groups survive it too
-        (``GONE_MACHINE_RETAINED_GROUP``).
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn, exclusive=True)
             active = await conn.fetchval(
@@ -489,16 +464,16 @@ class AllocationsMixin(ComputeRepositoryBase):
             )
             await conn.execute("DELETE FROM agent_compute_allocations WHERE id=$1", allocation_id)
 
+    @override
     async def list_allocations(self) -> list[dict[str, Any]]:
-        """Read all managed inventory from one local snapshot."""
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
         ):
             return await load_allocations(conn, _row)
 
+    @override
     async def scheduling_inventory(self) -> ComputeSchedulingSnapshot:
-        """Read the scheduler's allocation and operation views in six bulk queries."""
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
@@ -512,8 +487,8 @@ class AllocationsMixin(ComputeRepositoryBase):
             operations, lifecycle = await load_scheduling_operations(conn, ids, _row)
             return ComputeSchedulingSnapshot(allocations, operations, lifecycle)
 
+    @override
     async def server_inventory(self) -> dict[str, Any]:
-        """Read global placement and resource/Host distribution in one snapshot."""
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
@@ -526,6 +501,7 @@ class AllocationsMixin(ComputeRepositoryBase):
             )
             return {"allocations": allocations, "hosts": hosts, **dict(metadata)}
 
+    @override
     async def record_observation_error(
         self,
         *,
@@ -535,7 +511,6 @@ class AllocationsMixin(ComputeRepositoryBase):
         generation: int | None = None,
         worker_id: str | None = None,
     ) -> None:
-        """A read failure preserves the last measured deadline and its age."""
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             await self._fence(conn, operation_id, generation, worker_id, allocation_id)
@@ -545,6 +520,7 @@ class AllocationsMixin(ComputeRepositoryBase):
                 message,
             )
 
+    @override
     async def record_inventory(
         self,
         *,
@@ -556,11 +532,6 @@ class AllocationsMixin(ComputeRepositoryBase):
         generation: int,
         worker_id: str,
     ) -> bool:
-        """Accept a trusted sandbox manager scan only against the exact fenced topology.
-
-        Retirement closes bindings first. A scan must cover every node and its
-        Host execution environments; an unbound node is unknown, never empty.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             await self._fence(conn, operation_id, generation, worker_id, allocation_id)
@@ -582,6 +553,7 @@ class AllocationsMixin(ComputeRepositoryBase):
             )
             return True
 
+    @override
     async def update_policy(
         self,
         *,
@@ -590,7 +562,6 @@ class AllocationsMixin(ComputeRepositoryBase):
         policy: dict[str, Any],
         management_mode: str | None = None,
     ) -> dict[str, Any]:
-        """Compare-and-swap policy without bypassing a committed release."""
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             row = await conn.fetchrow(
@@ -606,6 +577,7 @@ class AllocationsMixin(ComputeRepositoryBase):
                 raise StorageConflict(ConflictCode.REVISION_CONFLICT)
             return _row(row)
 
+    @override
     async def observe_allocation(
         self,
         *,
@@ -615,7 +587,6 @@ class AllocationsMixin(ComputeRepositoryBase):
         generation: int | None = None,
         worker_id: str | None = None,
     ) -> dict[str, Any]:
-        """Save a fenced observation, keeping a known deadline and any terminal proof."""
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             await self._fence(conn, operation_id, generation, worker_id, allocation_id)
