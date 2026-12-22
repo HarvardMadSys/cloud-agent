@@ -131,16 +131,15 @@ function frameTone(grouped: boolean, range?: 'inside' | 'outside'): string {
   return `${grouped ? 'ml-[15px] border-l border-border' : ''} ${range === 'outside' ? 'opacity-25' : ''}`;
 }
 
-/** Whose step it is, as a badge, with its steer and delegation marks and its label. */
 /**
  * The ink a step's role is named in, which the overview's lanes and the filter
- * chips share (`LANE_TONE`). The 700 shades and the dark 400s clear AA on the
- * page and on a hovered row.
+ * chips share (`LANE_TONE`). Each clears AA on the page and on a
+ * hovered row, which amber-700 does not: a tool's name is orange-700.
  */
 const ACTOR_INK: Record<TrajectoryStep['actor'], string> = {
   user: 'text-sky-700 dark:text-sky-400',
   assistant: 'text-violet-700 dark:text-violet-400',
-  tool: 'text-amber-700 dark:text-amber-400',
+  tool: 'text-orange-700 dark:text-amber-400',
   context: 'text-emerald-700 dark:text-emerald-400',
   system: 'text-muted',
   runtime: 'text-muted',
@@ -150,6 +149,7 @@ const ACTOR_INK: Record<TrajectoryStep['actor'], string> = {
 /** A call's tool in the tools' ink; another event's name in the text's. */
 export const TOOL_INK = ACTOR_INK.tool;
 
+/** Whose step it is, with its steer and delegation marks and its label. */
 function StepName({ step }: { step: TrajectoryStep }) {
   const t = useT();
   const labelTone =

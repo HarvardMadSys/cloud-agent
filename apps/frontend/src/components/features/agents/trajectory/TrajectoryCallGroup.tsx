@@ -61,7 +61,7 @@ export function CallGroupHeader({
           </svg>
         </span>
         {failed > 0 ? (
-          <span className="shrink-0 tabular-nums text-rose-600 dark:text-rose-400">
+          <span className="shrink-0 tabular-nums text-status-error">
             {t('trajectory.section.failed', { count: failed })}
           </span>
         ) : null}
