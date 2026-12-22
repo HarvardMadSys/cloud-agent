@@ -500,7 +500,6 @@ interface HistoryTurnProps {
   presentation?: TranscriptPresentation;
   onInspectEvent?: InspectTranscriptEvent;
   results?: ReactNode;
-  actions?: ReactNode;
   className?: string;
   live?: boolean;
   /** When the turn's newest run started: the newest turn's own job says it. */
@@ -522,7 +521,6 @@ export function historyTurnParts({
   presentation,
   onInspectEvent,
   results,
-  actions,
   className,
   live = false,
   startedAt = turn.startedAt,
@@ -614,7 +612,6 @@ export function historyTurnParts({
     end: (
       <TurnActionRow
         jobId={jobId}
-        actions={actions}
         onOpenRun={onOpenRun ? () => onOpenRun(jobId, turn.displayNo) : undefined}
         className="mb-4"
       />

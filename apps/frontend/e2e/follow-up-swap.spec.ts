@@ -213,7 +213,7 @@ async function watch(page: Page) {
         const sent = [...region.querySelectorAll('p')].find((line) => line.textContent === prompt);
         const above = [...region.querySelectorAll('button, a')].filter(
           (control) =>
-            control.textContent === 'Download workspace' &&
+            control.textContent === 'View execution' &&
             sent &&
             control.compareDocumentPosition(sent) & Node.DOCUMENT_POSITION_FOLLOWING,
         );

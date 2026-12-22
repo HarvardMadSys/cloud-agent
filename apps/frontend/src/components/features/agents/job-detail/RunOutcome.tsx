@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
 import { changedFileCount } from '../workspace/workspaceGitMetadata';
@@ -20,7 +20,7 @@ import type { RunRecovery } from './runRecovery';
 import { RunRecoveryActions } from './RunRecoveryActions';
 
 /** Whether a turn offers the workspace's files: a chat stopped before it ran has none. */
-export function offersDownload(
+function offersDownload(
   job: Pick<AgentJob, 'repo' | 'sandboxId' | 'diffFiles' | 'workspaceChangeCount'>,
 ): boolean {
   return isTemporaryWorkspace(job.repo) && workspaceStarted(job);
@@ -98,19 +98,12 @@ export function WatchPullRequestButton({ onWatchPr }: { onWatchPr?: () => void }
   );
 }
 
-function ViewChangesButton({
-  onOpenDiff,
-  describedBy,
-}: {
-  onOpenDiff: () => void;
-  describedBy?: string;
-}) {
+function ViewChangesButton({ onOpenDiff }: { onOpenDiff: () => void }) {
   const t = useT();
   return (
     <button
       type="button"
       onClick={onOpenDiff}
-      aria-describedby={describedBy}
       className="ui-button ui-button-secondary text-[13px]"
     >
       {t('outcome.viewChanges')}
@@ -118,23 +111,18 @@ function ViewChangesButton({
   );
 }
 
-function hasRunActions(job: AgentJob): boolean {
-  return changedFileCount(job) > 0 || Boolean(turnPullRequestUrl(job)) || offersDownload(job);
-}
-
-/** Says that the Git view and the download show the workspace now, not as this turn left it. */
-function WorkspaceNowNote({ id }: { id: string }) {
-  const t = useT();
-  return (
-    <p id={id} className="text-[12px] text-secondary">
-      {t('outcome.workspaceNow')}
-    </p>
-  );
+/** The actions a settled turn has. Those on the workspace are the last turn's only. */
+function runActionsOf(job: AgentJob, laterTurn: boolean) {
+  return {
+    changes: !laterTurn && changedFileCount(job) > 0,
+    download: !laterTurn && offersDownload(job),
+    prUrl: turnPullRequestUrl(job),
+  };
 }
 
 /**
- * A settled turn's actions, in the order every turn's footer shows them. When a later turn exists,
- * the Git view and download carry the note `StoredTurnActions` gives them.
+ * The settled last turn's actions. The Git view and download read the workspace as it is now, so
+ * no turn above it has them.
  */
 function RunActions({
   job,
@@ -150,16 +138,10 @@ function RunActions({
   laterTurn: boolean;
 }) {
   const t = useT();
-  const noteId = useId();
-  const prUrl = turnPullRequestUrl(job);
-  const changes = changedFileCount(job) > 0;
-  const download = offersDownload(job);
-  const note = laterTurn && (changes || download);
+  const { changes, download, prUrl } = runActionsOf(job, laterTurn);
   return (
     <>
-      {changes ? (
-        <ViewChangesButton onOpenDiff={onOpenDiff} describedBy={note ? noteId : undefined} />
-      ) : null}
+      {changes ? <ViewChangesButton onOpenDiff={onOpenDiff} /> : null}
       {/* A temporary workspace has no repository: its files leave as a download. */}
       {download ? <WorkspaceDownloadButton jobId={job.id} /> : null}
       {prUrl ? (
@@ -176,33 +158,6 @@ function RunActions({
           <WatchPullRequestButton onWatchPr={onWatchPr} />
         </>
       ) : null}
-      {note ? <WorkspaceNowNote id={noteId} /> : null}
-    </>
-  );
-}
-
-/**
- * A stored turn's workspace actions, in the places `RunActions` gives them. They read the
- * workspace as it is now, which the note says.
- */
-export function StoredTurnActions({
-  jobId,
-  changes,
-  download,
-  onOpenDiff,
-}: {
-  jobId: string;
-  changes: boolean;
-  /** `offersDownload`, read for the conversation. */
-  download: boolean;
-  onOpenDiff: () => void;
-}) {
-  const noteId = useId();
-  return (
-    <>
-      {changes ? <ViewChangesButton onOpenDiff={onOpenDiff} describedBy={noteId} /> : null}
-      {download ? <WorkspaceDownloadButton jobId={jobId} /> : null}
-      <WorkspaceNowNote id={noteId} />
     </>
   );
 }
@@ -344,7 +299,7 @@ function StoppedOutcome({
       ) : null}
       <RunGuidance job={job} laterTurn={laterTurn} />
       {recovery ? <RunRecoveryActions recovery={recovery} /> : null}
-      {/* Under an earlier turn the footer's own note says it (`WorkspaceNowNote`). */}
+      {/* An earlier turn has no View changes to explain. */}
       {changedFileCount(job) > 0 && !laterTurn ? (
         <p className="mt-2 text-xs text-secondary">{t('outcome.wholeWorkspace')}</p>
       ) : null}
@@ -403,7 +358,7 @@ export function OutcomeCard({
   /** Shown in the footer in place of actions while the turn runs. */
   status?: ReactNode;
   onOpenRun?: () => void;
-  /** A later turn exists, so the workspace may have changed since this one. */
+  /** A later turn exists, which the page is about to show; the workspace's actions are its. */
   laterTurn?: boolean;
   recovery?: RunRecovery;
 }) {
@@ -425,7 +380,7 @@ export function OutcomeCard({
         jobId={job.id}
         status={status}
         actions={
-          settled && hasRunActions(job) ? (
+          settled && Object.values(runActionsOf(job, laterTurn)).some(Boolean) ? (
             <RunActions
               job={job}
               onOpenDiff={onOpenDiff}

@@ -28,7 +28,6 @@ import {
   type ConversationTurnDescription,
 } from '../conversation/conversationTurnNavigation';
 import {
-  hasSettledTurn,
   type RecordedFileSelection,
   type RecordedTurnOutputs,
 } from '../conversation/recordedTurnOutputs';
@@ -47,10 +46,9 @@ import {
 } from '../conversation/transcriptStatus';
 import type { RunState } from '../runState';
 import type { AgentEvent, AgentJob } from '../types';
-import { changedFileCount } from '../workspace/workspaceGitMetadata';
 import { OutgoingArrival, outgoingTurnParts, type OutgoingMessageView } from './OutgoingMessage';
 import { QueueWaitNotice } from './QueueWaitNotice';
-import { OutcomeCard, StoredTurnActions, offersDownload, type OutcomeSignIn } from './RunOutcome';
+import { OutcomeCard, type OutcomeSignIn } from './RunOutcome';
 import type { RunRecovery } from './runRecovery';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
@@ -92,46 +90,19 @@ function TurnResults({
   );
 }
 
-type StoredTurnProps = Omit<
-  Parameters<typeof historyTurnParts>[0],
-  'results' | 'actions' | 'className'
-> & {
+type StoredTurnProps = Omit<Parameters<typeof historyTurnParts>[0], 'results' | 'className'> & {
   outputs?: RecordedTurnOutputs | null;
   onOpenFile: (selection: RecordedFileSelection) => void;
   /** The conversation, so every turn shares one listing of its images. */
   threadId: string;
   /** Whether the browser may skip laying it out (see `SKIPPABLE_TURN_CLASS`). */
   skippable: boolean;
-  /** Whether the conversation's workspace has changes for the Git view to show. */
-  workspaceChanges: boolean;
-  /** Whether its files can be downloaded. */
-  workspaceDownload: boolean;
-  onOpenDiff: () => void;
 };
 
-function storedTurnParts({
-  outputs,
-  onOpenFile,
-  threadId,
-  skippable,
-  workspaceChanges,
-  workspaceDownload,
-  onOpenDiff,
-  ...props
-}: StoredTurnProps) {
+function storedTurnParts({ outputs, onOpenFile, threadId, skippable, ...props }: StoredTurnProps) {
   const { turn } = props;
-  const actions =
-    hasSettledTurn(turn.state) && (workspaceChanges || workspaceDownload) ? (
-      <StoredTurnActions
-        jobId={turn.jobId}
-        changes={workspaceChanges}
-        download={workspaceDownload}
-        onOpenDiff={onOpenDiff}
-      />
-    ) : undefined;
   return historyTurnParts({
     ...props,
-    actions,
     className: skippable ? SKIPPABLE_TURN_CLASS : STORED_TURN_CLASS,
     results: (
       <TurnResults
@@ -360,9 +331,8 @@ export function JobTranscript({
     forkFrom,
     inspectTranscriptEvent,
     openRecordedFile,
-    openWorkspace,
   });
-  storedTurnActions.current = { forkFrom, inspectTranscriptEvent, openRecordedFile, openWorkspace };
+  storedTurnActions.current = { forkFrom, inspectTranscriptEvent, openRecordedFile };
   const forkStoredTurn = useCallback(
     (anchorJobId: string) => void storedTurnActions.current.forkFrom(anchorJobId),
     [],
@@ -381,9 +351,6 @@ export function JobTranscript({
     (selection: RecordedFileSelection) => storedTurnActions.current.openRecordedFile(selection),
     [],
   );
-  const openStoredDiff = useCallback(() => storedTurnActions.current.openWorkspace('git'), []);
-  const workspaceChanges = changedFileCount(job) > 0;
-  const workspaceDownload = offersDownload(job);
   const threadMessages = currentTurn.messages;
   const visibleEvents = useMemo(
     () => (inPane ? currentTurn.events.filter((event) => !inPane(event)) : currentTurn.events),
@@ -649,9 +616,6 @@ export function JobTranscript({
               onFork={forkWorkspace && offersFork(turn) ? forkStoredTurn : undefined}
               onRewind={rewindAnchorJobId && forkWorkspace ? rewindStoredTurn : undefined}
               onOpenRun={openRun}
-              workspaceChanges={workspaceChanges}
-              workspaceDownload={workspaceDownload}
-              onOpenDiff={openStoredDiff}
             />
           );
         }),

@@ -25,8 +25,6 @@ const LIVE_PATCH = [
   '',
 ].join('\n');
 
-const WORKSPACE_NOW = 'Shows the workspace as it is now; later runs may have changed it.';
-
 function rawJob(id: string, turn: number, overrides: Partial<AgentJobApi> = {}): AgentJobApi {
   return settledTurn(id, turn, {
     thread_id: 'footer-thread',
@@ -121,61 +119,35 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('the footer every turn ends with', () => {
-  it('lays out an earlier turn and the newest one alike, View execution last in both', () => {
-    render(<JobDetail {...conversation()} />);
-    const earlier = footerOf('earlier-turn');
-    const newest = footerOf('newest-turn');
-    for (const [footer, turn] of [
-      [earlier, 'Run 1'],
-      [newest, 'Run 2'],
-    ] as const) {
-      expect(screen.getByRole('region', { name: turn })).toContainElement(footer);
-      const buttons = within(footer).getAllByRole('button');
-      expect(buttons[0]).toHaveAccessibleName('View changes');
-      expect(buttons.at(-1)).toHaveAccessibleName('View execution');
-      const row = buttons.at(-1)!.parentElement!;
-      expect(row.parentElement).toBe(footer);
-      expect(row).toContainElement(buttons[0]);
-      expect(row.lastElementChild).toBe(buttons.at(-1));
-    }
-    const [earlierRun, newestRun] = [earlier, newest].map((footer) =>
-      within(footer).getByRole('button', { name: 'View execution' }),
-    );
-    expect(earlierRun.className).toBe(newestRun.className);
-    // Only the earlier turn's Git view has moved on since it ended.
-    expect(earlier).toHaveTextContent(WORKSPACE_NOW);
-    expect(newest).not.toHaveTextContent(WORKSPACE_NOW);
-  });
-
-  it('keeps an earlier turn’s View changes while the next turn runs, and says what it opens', async () => {
-    render(
-      <JobDetail
-        {...conversation({ state: 'running', conversation_state: 'running' }, { calls: 1 })}
-      />,
-    );
-    const earlier = footerOf('earlier-turn');
-    const viewChanges = within(earlier).getByRole('button', { name: 'View changes' });
-    expect(viewChanges).toHaveAccessibleDescription(WORKSPACE_NOW);
-    expect(
-      within(footerOf('newest-turn')).queryByRole('button', { name: 'View changes' }),
-    ).not.toBeInTheDocument();
-
-    fireEvent.click(viewChanges);
-    expect(screen.getByRole('region', { name: 'Task workspace' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /^Git/ })).toHaveAttribute('aria-selected', 'true');
-    await waitFor(() => expect(getAgentJobGit).toHaveBeenCalled());
-  });
-
-  it('keeps an earlier turn’s workspace download, from that turn', () => {
+  it('ends every turn with View execution, and only the last one with the workspace’s actions', () => {
     const workspace = { repo: TEMPORARY_WORKSPACE, sandbox_id: 'asbx_1' };
     render(<JobDetail {...conversation(workspace, { earlier: workspace })} />);
-    const download = within(footerOf('earlier-turn')).getByRole('button', {
-      name: 'Download workspace',
-    });
-    expect(download).toBeInTheDocument();
-    expect(
-      within(footerOf('newest-turn')).getByRole('button', { name: 'Download workspace' }),
-    ).toBeInTheDocument();
+    const names = (jobId: string) =>
+      within(footerOf(jobId))
+        .getAllByRole('button')
+        .map((button) => button.textContent);
+    expect(screen.getByRole('region', { name: 'Run 1' })).toContainElement(
+      footerOf('earlier-turn'),
+    );
+    expect(names('earlier-turn')).toEqual(['View execution']);
+    expect(names('newest-turn')).toEqual(['View changes', 'Download workspace', 'View execution']);
+  });
+
+  it('gives no turn the workspace’s actions while the next one runs', () => {
+    const workspace = { repo: TEMPORARY_WORKSPACE, sandbox_id: 'asbx_1' };
+    render(
+      <JobDetail
+        {...conversation(
+          { ...workspace, state: 'running', conversation_state: 'running' },
+          { calls: 1, earlier: workspace },
+        )}
+      />,
+    );
+    const transcript = screen.getByRole('region', { name: 'Task progress' });
+    expect(within(transcript).queryByRole('button', { name: 'View changes' })).toBeNull();
+    expect(within(transcript).queryByRole('button', { name: 'Download workspace' })).toBeNull();
+    // The header still opens the workspace.
+    expect(screen.getByRole('button', { name: /^Changes/ })).toBeEnabled();
   });
 
   it('leaves saying a running turn is in progress to the transcript’s status line, above its call count', async () => {
@@ -250,14 +222,11 @@ describe('the footer every turn ends with', () => {
     expect(screen.getByRole('button', { name: 'Hide' })).toHaveFocus();
   });
 
-  it('says an earlier turn opened at its own URL shows the workspace as it is now', () => {
+  it('leaves the workspace’s actions to the newest turn while the page still shows an earlier one', () => {
     render(<JobDetail {...conversation({}, { openAt: 'earlier' })} />);
     expect(document.querySelector('[data-block-key="newest-turn:footer"]')).toBeNull();
-    const footer = footerOf('earlier-turn');
-    expect(
-      within(footer).getByRole('button', { name: 'View changes' }),
-    ).toHaveAccessibleDescription(WORKSPACE_NOW);
-    expect(within(footer).getAllByRole('button').at(-1)).toHaveAccessibleName('View execution');
+    const buttons = within(footerOf('earlier-turn')).getAllByRole('button');
+    expect(buttons.map((button) => button.textContent)).toEqual(['View execution']);
   });
 
   it('keeps a stopped turn’s actions in its footer, under the card that says why', () => {
@@ -278,6 +247,5 @@ describe('the footer every turn ends with', () => {
     expect(within(footer).getByRole('button', { name: 'Download workspace' })).toBeInTheDocument();
     expect(within(footer).getAllByRole('button').at(-1)).toHaveAccessibleName('View execution');
     expect(card.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(footer).not.toHaveTextContent(WORKSPACE_NOW);
   });
 });

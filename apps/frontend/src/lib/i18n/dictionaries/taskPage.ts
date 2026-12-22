@@ -140,7 +140,6 @@ export const taskPageEn = english({
     'This task’s sandbox was deleted, or lost with the server it ran on, so this task can’t continue.',
   'outcome.contextLost': 'This task’s agent session was lost, so this task can’t continue.',
   'outcome.viewChanges': 'View changes',
-  'outcome.workspaceNow': 'Shows the workspace as it is now; later runs may have changed it.',
   'outcome.resume': 'Resume',
   'outcome.resumeHint': 'Ask the agent to continue from where this run stopped',
   'outcome.resuming': 'Resuming…',

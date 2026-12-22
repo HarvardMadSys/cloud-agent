@@ -15,7 +15,7 @@ test.beforeEach(async ({ request, page }) => {
 
 test.afterEach(noUnknownCalls);
 
-test('a follow-up shows at once, once, and the changes stay until its run starts', async ({
+test('a follow-up shows at once, once, and the header keeps the changes until its run starts', async ({
   page,
   request,
 }) => {
@@ -38,7 +38,7 @@ test('a follow-up shows at once, once, and the changes stay until its run starts
   await expect(outgoing.getByText('Sending…', { exact: true })).toBeVisible();
   await expect(box).toHaveValue('');
   await expect(changes).toBeVisible();
-  await expect(viewChanges).toBeVisible();
+  await expect(viewChanges).toHaveCount(0);
 
   await release(request, 'message');
   await expect(page).toHaveURL(/\/followup-1$/);
@@ -46,13 +46,13 @@ test('a follow-up shows at once, once, and the changes stay until its run starts
   await expect(transcript.getByText('Sending…', { exact: true })).toHaveCount(0);
   await expect(sent).toHaveCount(1);
   await expect(changes).toBeVisible();
-  await expect(viewChanges).toBeVisible();
+  await expect(viewChanges).toHaveCount(0);
 
   await release(request, 'thread');
   await expect(transcript.getByText('Waiting to start', { exact: true })).toBeVisible();
   await expect(sent).toHaveCount(1);
   await expect(changes).toBeVisible();
-  await expect(viewChanges).toBeVisible();
+  await expect(viewChanges).toHaveCount(0);
   expect((await state(request)).messages).toEqual([
     expect.objectContaining({ id: 'followup-1', prompt: PROMPT }),
   ]);
