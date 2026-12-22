@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UI_DURATION_EXIT_MS } from '@/lib/motion';
@@ -50,14 +50,41 @@ describe('ToastProvider', () => {
     expect(place.style.transform).toBe('translateY(94px)');
   });
 
-  it('keeps toasts while one has the focus, and lets them go after', async () => {
-    render(<ToastProvider />);
-    act(() => void toast.custom(<button type="button">Undo</button>));
-    await act(async () => screen.getByText('Undo').focus());
+  it('keeps toasts while the pointer is on one, and lets them go after', async () => {
+    const { container } = render(<ToastProvider />);
+    // jsdom has no pointer: the list says whether it is hovered.
+    let hovered = true;
+    const list = container.querySelector('[data-toasts]')!;
+    vi.spyOn(list, 'matches').mockImplementation(() => hovered);
+    act(() => void toast.success('Saved'));
+    await act(async () => void fireEvent.pointerOver(shell('Saved')));
     await pass(10_000);
+    expect(shell('Saved').dataset.state).toBe('shown');
+    hovered = false;
+    await act(async () => void fireEvent.pointerOut(shell('Saved')));
+    await pass(3900);
+    expect(shell('Saved').dataset.state).toBe('shown');
+    await pass(100);
+    await pass(UI_DURATION_EXIT_MS);
+    expect(screen.queryByText('Saved')).toBeNull();
+  });
+
+  it('gives a toast shown again as focus leaves it its own time, and no more', async () => {
+    render(<ToastProvider />);
+    const show = (duration: number) => act(() => void toast.success(body, { id: 'one', duration }));
+    const body = () => (
+      <button type="button" onFocus={() => show(Infinity)} onBlur={() => show(8000)}>
+        Undo
+      </button>
+    );
+    show(8000);
+    await act(async () => screen.getByText('Undo').focus());
+    await pass(30_000);
     expect(shell('Undo').dataset.state).toBe('shown');
     await act(async () => screen.getByText('Undo').blur());
-    await pass(4000);
+    await pass(7900);
+    expect(shell('Undo').dataset.state).toBe('shown');
+    await pass(100);
     await pass(UI_DURATION_EXIT_MS);
     expect(screen.queryByText('Undo')).toBeNull();
   });

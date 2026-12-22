@@ -53,10 +53,10 @@ export function useToastTop(shown: boolean): number {
 }
 
 /**
- * Stops the toasts' timers while the pointer or the focus is on one. It is
- * read from the page at each change rather than from enter and leave events: a
- * toast dismissed under the pointer sends no leave, and every later toast
- * would then stay for good.
+ * Stops the toasts' timers while the pointer is on one. It is read from the page at each move
+ * rather than from enter and leave events: a toast dismissed under the pointer sends no leave, and
+ * every later toast would then stay for good. Focus is left to the toasts that have a button
+ * (`ActionToast`): the library adds the length of a pause to a toast shown again during it too.
  */
 export function useHeldTimers(
   list: RefObject<HTMLElement | null>,
@@ -65,26 +65,23 @@ export function useHeldTimers(
 ) {
   const latest = useRef(timers);
   latest.current = timers;
+  const [held, setHeld] = useState(false);
   useLayoutEffect(() => {
     if (!shown) return undefined;
-    let held = false;
-    const hold = (now: boolean) => {
-      if (now === held) return;
-      held = now;
-      if (now) latest.current.startPause();
-      else latest.current.endPause();
-    };
-    const read = () => {
-      const toasts = list.current;
-      hold(!!toasts && (toasts.matches(':hover') || toasts.contains(document.activeElement)));
-    };
-    const events = ['pointerover', 'pointerout', 'focusin', 'focusout'] as const;
-    // After the event, when the page knows where the focus went.
-    const later = () => queueMicrotask(read);
-    for (const event of events) document.addEventListener(event, later);
+    // After the event, when the page answers `:hover` for the new place.
+    const read = () => queueMicrotask(() => setHeld(list.current?.matches(':hover') ?? false));
+    document.addEventListener('pointerover', read);
+    document.addEventListener('pointerout', read);
     return () => {
-      for (const event of events) document.removeEventListener(event, later);
-      hold(false);
+      document.removeEventListener('pointerover', read);
+      document.removeEventListener('pointerout', read);
+      setHeld(false);
     };
   }, [shown, list]);
+  // From an effect, so `endPause` comes from a render that knows of the pause.
+  useLayoutEffect(() => {
+    if (!held) return undefined;
+    latest.current.startPause();
+    return () => latest.current.endPause();
+  }, [held]);
 }
