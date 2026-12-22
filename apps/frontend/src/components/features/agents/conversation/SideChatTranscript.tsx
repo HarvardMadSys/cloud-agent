@@ -27,7 +27,13 @@ export function SideChatTranscript({
       <ThreadHistoryButton history={history} />
       {active &&
         turns.map((turn) => (
-          <HistoryTurn key={turn.key} turn={turn} busy={false} live={turn === liveTurn} />
+          <HistoryTurn
+            key={turn.key}
+            turn={turn}
+            busy={false}
+            live={turn === liveTurn}
+            startedAt={turn.jobId === current?.id ? current.startedAt : turn.startedAt}
+          />
         ))}
       {turns.length && current && ownerRunNote(current) ? (
         <p className="py-2 text-xs text-secondary">{ownerRunNote(current!)}</p>

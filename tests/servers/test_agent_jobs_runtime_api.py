@@ -588,6 +588,8 @@ async def test_job_detail_keeps_each_retry_s_telemetry_on_its_attempt(
     assert (first["attempt_id"], first["attempt_no"]) == (100, 1)
     assert first["duration_ms"] == 3_000
     assert second["duration_ms"] == 9_000
+    assert first["started_at"] == started.isoformat()
+    assert second["started_at"] == newest_started.isoformat()
     assert "resources" not in first and "resources" not in second
     # Existing clients still receive the newest attempt at the top level.
     assert job["telemetry_attempt_id"] == 101

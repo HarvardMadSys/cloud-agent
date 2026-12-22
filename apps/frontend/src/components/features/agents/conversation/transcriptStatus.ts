@@ -146,8 +146,23 @@ function recordedSpan(from?: string | null, to?: string | null): number | undefi
   return Number.isFinite(start) && Number.isFinite(end) && end >= start ? end - start : undefined;
 }
 
-/** From the first milestone to the first ready one. */
-export function setupDuration(phases: readonly LifecycleEvent[]): number | undefined {
+/** How long a sandbox took to be ready, in ms, with its two parts. */
+export interface SetupSpans {
+  /** From the host claiming the turn until the sandbox was ready. */
+  whole?: number;
+  /** Until the container ran, which its first milestone records. */
+  container?: number;
+  /** From there, preparing the workspace. */
+  workspace?: number;
+}
+
+export function setupSpans(
+  phases: readonly LifecycleEvent[],
+  claimedAt: number | null | undefined,
+): SetupSpans {
   const ready = phases.find((phase) => READY_PHASES.has(phase.text));
-  return recordedSpan(phases[0]?.at, ready?.at);
+  const workspace = recordedSpan(phases[0]?.at, ready?.at);
+  if (claimedAt == null || workspace === undefined) return { workspace };
+  const container = Date.parse(phases[0].at ?? '') - claimedAt;
+  return { whole: container + workspace, container, workspace };
 }

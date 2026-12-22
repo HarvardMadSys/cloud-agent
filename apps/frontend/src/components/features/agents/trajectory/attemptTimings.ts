@@ -19,6 +19,8 @@ export interface AttemptTiming {
   key: string;
   turnNo: number;
   attemptNo: number | null;
+  /** When a host claimed the turn for it: absent while it may still be read, null if not said. */
+  startedAt?: string | null;
   durationMs: number | null;
   toolsMs: number | null;
   otherMs: number | null;
@@ -93,16 +95,20 @@ function toolTiming(
   return { toolsMs, approximate: toolsMs !== null && toolsMs > 0 && !exact };
 }
 
-/** Resource totals belong only to the attempt explicitly named by the job. */
+/**
+ * Resource totals belong only to the attempt explicitly named by the job. `trajectory` is null
+ * until the read for these jobs has ended, and leaves out the turns it failed for.
+ */
 function attemptTimings(
   jobs: AgentJobApi[],
-  trajectory: Map<string, AgentTrajectoryJobTimingApi>,
+  trajectory: Map<string, AgentTrajectoryJobTimingApi> | null,
 ): AttemptTiming[] {
   return jobs.flatMap((job) => {
-    const compact = trajectory.get(job.id);
+    const compact = trajectory?.get(job.id);
     const attempts: Array<{
       attempt_id: number;
       attempt_no: number | null;
+      started_at?: string | null;
       duration_ms: number | null;
     }> = [...(compact?.attempts ?? job.attempt_telemetry ?? [])];
     const selected = job.telemetry_attempt_id;
@@ -132,6 +138,7 @@ function attemptTimings(
         key: `${job.id}:${attempt.attempt_id}`,
         turnNo: job.turn_no,
         attemptNo: attempt.attempt_no,
+        startedAt: attempt.started_at ?? (trajectory ? null : undefined),
         durationMs,
         toolsMs,
         approximate,
@@ -243,7 +250,7 @@ export function useAttemptTimings(jobs: AgentJobApi[]): AttemptTiming[] {
   }, [jobs]);
 
   return useMemo(
-    () => attemptTimings(jobs, loaded?.source === jobs ? loaded.trajectory : new Map()),
+    () => attemptTimings(jobs, loaded?.source === jobs ? loaded.trajectory : null),
     [jobs, loaded],
   );
 }

@@ -10,12 +10,15 @@ import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';
 import { useNow } from '@/lib/useNow';
 import { lifecyclePhaseLabel } from '../adapt/events';
+import { useClaimedAt } from '../job-detail/claimedAt';
+import { runClock } from '../runState';
 import { useChanged } from './useArrivals';
 import type { AgentEvent } from '../types';
 import {
   lifecycleNeedsAttention,
-  setupDuration,
+  setupSpans,
   type LifecycleEvent,
+  type SetupSpans,
   type SetupState,
 } from './transcriptStatus';
 
@@ -151,23 +154,44 @@ export function LifecycleRow({
   );
 }
 
-function SetupTime({ phases, running }: { phases: LifecycleEvent[]; running: boolean }) {
+/**
+ * The seconds since the run was claimed, as the header's pill counts them, or since the setup's
+ * first milestone while no claim is known.
+ */
+function SetupClock({ claimedAt, milestone }: { claimedAt?: number | null; milestone?: string }) {
   const [observedAt] = useState(() => Date.now());
-  const now = useNow(running);
-  if (!running) {
-    const took = setupDuration(phases);
-    return took !== undefined && took >= 1000 ? (
-      <span className="tabular-nums text-muted">{formatDuration(took)}</span>
-    ) : null;
-  }
-  const startedAt = Date.parse(phases[0]?.at ?? '');
-  const from = Number.isFinite(startedAt) ? startedAt : observedAt;
-  const seconds = Math.max(0, Math.floor((now - from) / 1000));
+  const now = useNow(true);
+  const recorded = Date.parse(milestone ?? '');
+  const from = claimedAt ?? (Number.isFinite(recorded) ? recorded : observedAt);
   return (
     <span role="timer" aria-live="off" className="tabular-nums text-muted">
-      {formatDuration(seconds * 1000)}
+      {runClock(now - from)}
     </span>
   );
+}
+
+/**
+ * How long the sandbox took, over the time the clock counted. The preparation of the workspace
+ * alone, which leaves out starting the container, goes by its own name.
+ */
+function SetupTook({ whole, workspace }: SetupSpans) {
+  const t = useT();
+  const took = whole ?? workspace;
+  if (took === undefined || took < 1000) return null;
+  const duration = formatDuration(took)!;
+  return (
+    <span className="tabular-nums text-muted">
+      {whole === undefined ? t('runStatus.workspaceTook', { duration }) : duration}
+    </span>
+  );
+}
+
+function setupParts({ container, workspace }: SetupSpans, t: Translator): string | undefined {
+  const parts = [formatDuration(container), formatDuration(workspace)];
+  if (parts[1] === null) return undefined;
+  return parts[0] === null
+    ? t('runStatus.setupWorkspace', { workspace: parts[1] })
+    : t('runStatus.setupParts', { container: parts[0], workspace: parts[1] });
 }
 
 function firstRunCaptions(phases: LifecycleEvent[], t: Translator): string[] {
@@ -184,15 +208,23 @@ function firstRunCaptions(phases: LifecycleEvent[], t: Translator): string[] {
 export function SandboxSetupRow({
   phases,
   state,
+  jobId,
+  startedAt,
   firstRun = false,
 }: {
   phases: { event: LifecycleEvent; blockKey: string }[];
   state: SetupState;
+  jobId: string;
+  /** When the turn's newest run started, as its row says. */
+  startedAt?: string | null;
   firstRun?: boolean;
 }) {
   const t = useT();
   const events = phases.map(({ event }) => event);
   const running = state === 'running';
+  const milestone = events[0]?.at ?? undefined;
+  const claimedAt = useClaimedAt(jobId, startedAt, milestone);
+  const spans = setupSpans(events, claimedAt);
   const captions = firstRun ? firstRunCaptions(events, t) : [];
   return (
     <Captioned blockKey={phases[0]?.blockKey} captions={captions}>
@@ -204,10 +236,12 @@ export function SandboxSetupRow({
           className="pointer-events-none absolute inset-0"
         />
       ))}
-      <div className={`${ROW} pt-2`}>
+      <div className={`${ROW} pt-2`} title={running ? undefined : setupParts(spans, t)}>
         <StatusMark mark={running ? 'working' : 'done'} />
         <span>{t(running ? 'runStatus.settingUp' : 'runStatus.sandboxReady')}</span>
-        <SetupTime phases={events} running={running} />
+        {running ? <SetupClock {...{ claimedAt, milestone }} /> : null}
+        {/* Not a figure that its own read is about to replace. */}
+        {running || claimedAt === null ? null : <SetupTook {...spans} />}
       </div>
     </Captioned>
   );

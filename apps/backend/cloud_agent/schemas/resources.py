@@ -304,6 +304,8 @@ class AgentAttemptSummary(BaseModel):
     attempt_no: int
     continuity_mode: Literal["hot", "warm_native"] | None = None
     context_status: Literal["new", "live", "restored", "lost"] | None = None
+    # When a host claimed the turn, before its container was started.
+    started_at: str | None = None
     duration_ms: int | None = None
 
 

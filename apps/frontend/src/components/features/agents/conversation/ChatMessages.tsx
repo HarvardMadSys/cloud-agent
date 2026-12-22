@@ -62,6 +62,8 @@ type RowContext = {
   isCompactActivity: (event: AgentEvent, index: number) => boolean;
   /** The turn is running and shows its live attempt, so its newest status is current. */
   live: boolean;
+  /** When the turn's newest run started, as its row says. */
+  startedAt?: string | null;
   /** The first turn of the owner's first conversation: milestones say what they mean. */
   firstRun: boolean;
   /** The last row drawn, which a status that is still current must be. */
@@ -209,7 +211,7 @@ function processSections(
  * are.
  */
 function setupRow(context: RowContext, start: number) {
-  const { events, jobId, presentation, skipped, live, firstRun } = context;
+  const { events, jobId, presentation, skipped, live, startedAt, firstRun } = context;
   const run = presentation === 'detailed' ? null : setupRun(events, start, skipped, live);
   if (!run) return null;
   const phases = run.indices.map((index) => ({
@@ -218,7 +220,7 @@ function setupRow(context: RowContext, start: number) {
   }));
   const row: TranscriptRow = {
     key: phases[0].blockKey,
-    node: <SandboxSetupRow phases={phases} state={run.state} firstRun={firstRun} />,
+    node: <SandboxSetupRow {...{ phases, jobId, startedAt, firstRun }} state={run.state} />,
     // A first run's milestones stay in view when the run's steps fold.
     foldable: run.state === 'ready' && !firstRun,
     process: true,
@@ -263,6 +265,7 @@ export function EventList({
   presentation,
   completed = false,
   live = false,
+  startedAt,
   firstRun = false,
   onInspectEvent,
   finalMessage = -1,
@@ -285,6 +288,8 @@ export function EventList({
   /** Only a recorded completed turn may fold. */
   completed?: boolean;
   live?: boolean;
+  /** When the turn's newest run started, as its row says. */
+  startedAt?: string | null;
   firstRun?: boolean;
   onInspectEvent?: InspectTranscriptEvent;
 }) {
@@ -308,6 +313,7 @@ export function EventList({
         !launches.has(index) &&
         (!richActivity || !parseToolActivity(event.tool, event.input, event.mcpServer))),
     live,
+    startedAt,
     firstRun,
     last: lastDrawnRow(events, hidden),
   };
@@ -495,6 +501,7 @@ export function HistoryTurn({
   actions,
   className,
   live = false,
+  startedAt = turn.startedAt,
 }: {
   turn: ConversationTurnDescription;
   rewindAnchorJobId?: string;
@@ -509,6 +516,8 @@ export function HistoryTurn({
   actions?: ReactNode;
   className?: string;
   live?: boolean;
+  /** When the turn's newest run started: the newest turn's own job says it. */
+  startedAt?: string | null;
 }) {
   const { jobId } = turn;
   const lastEventMessageIndex = turn.events.findLastIndex((event) => event.kind === 'message');
@@ -549,6 +558,7 @@ export function HistoryTurn({
           presentation={presentation}
           completed={isSuccessfulState(turn.state)}
           live={live}
+          startedAt={startedAt}
           onInspectEvent={onInspectEvent}
           renderEvent={(event, index, blockKey) => (
             <EventRow

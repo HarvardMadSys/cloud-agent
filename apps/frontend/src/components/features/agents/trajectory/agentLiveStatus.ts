@@ -1,6 +1,8 @@
 import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
 import { toDisplayEvent } from '../adapt/events';
+import { toolKind } from '../conversation/toolSummary';
 import type { AgentEvent } from '../types';
+import { bridgeToolOutput } from './bridgeToolOutput';
 import { asRecord } from './payload';
 import { rawNotification } from './trajectoryProtocol';
 
@@ -19,11 +21,16 @@ export interface LiveTool {
   /** The call as its transcript row reads it; `at` is when it was recorded as started. */
   call: Extract<AgentEvent, { kind: 'tool_use' }>;
   /**
-   * The end of what the call has printed so far, from a runtime that reports output while a call
-   * runs: Codex, for its commands.
+   * The end of what the call has printed so far, from a runtime that reports a command's output
+   * while it runs (`REPORTS_OUTPUT`).
    */
   output?: string;
+  /** The command has printed more than its records hold, so the newest output is not known. */
+  outputCut?: boolean;
 }
+
+/** The runtimes whose events carry a command's output before it ends. */
+export const REPORTS_OUTPUT: ReadonlySet<string> = new Set(['codex', 'opencode', 'kilo']);
 
 /**
  * `settled`: the agent's turn is over (`SETTLING_PHASES`) while the platform has yet to end the
@@ -179,6 +186,21 @@ function readOutput(payload: Record<string, unknown>, pendingTools: PendingTools
     pendingTools.set(key, withOutput(tool, payload.text));
 }
 
+/** OpenCode and Kilo report all of a command's output again with each piece. */
+function readBridgeOutput(event: AgentJobEventApi, pendingTools: PendingTools) {
+  if (pendingTools.size === 0) return;
+  const report = bridgeToolOutput(event);
+  const key = `id:${report?.callId}`;
+  const tool = report && pendingTools.get(key);
+  if (!tool || toolKind(tool.call) !== 'command') return;
+  const { printed } = report;
+  if (printed === undefined) {
+    if (!tool.outputCut) pendingTools.set(key, { call: tool.call, outputCut: true });
+  } else if (printed.slice(-OUTPUT_TAIL_CHARS) !== (tool.output ?? '')) {
+    pendingTools.set(key, withOutput({ call: tool.call }, printed));
+  }
+}
+
 /** The records of the agent's own work. */
 const AGENT_RECORDS = ['tool_use', 'tool_result', 'tool_output', 'message', 'thinking'];
 
@@ -244,6 +266,7 @@ function readBoundary(
       activity.settled = true;
     }
   } else if (event.event_type === 'raw') {
+    readBridgeOutput(event, pendingTools);
     const notification = rawNotification(event);
     if (notification?.method === 'turn/started') {
       activity.begun = true;

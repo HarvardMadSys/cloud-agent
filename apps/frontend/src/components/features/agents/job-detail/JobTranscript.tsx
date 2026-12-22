@@ -489,6 +489,7 @@ export function JobTranscript({
             presentation={presentation}
             completed={isSuccessfulState(job.state)}
             live={live}
+            startedAt={job.startedAt}
             firstRun={firstRun}
             onInspectEvent={hasStoredEvents ? inspectTranscriptEvent : undefined}
             showActivityDetails={false}

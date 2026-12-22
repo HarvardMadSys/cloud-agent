@@ -65,6 +65,7 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'liveStatus.runningTool': '正在运行工具调用',
   'liveStatus.running': '正在运行',
   'liveStatus.output': '最新输出',
+  'liveStatus.outputLater': '输出过长，无法在此实时显示。命令结束后会显示。',
   'liveStatus.waiting': '正在思考…',
   'liveStatus.receiving': '正在接收 LLM 响应',
   'liveStatus.finishing': '正在收尾…',
@@ -84,6 +85,9 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
 
   'runStatus.settingUp': '正在准备沙箱…',
   'runStatus.sandboxReady': '沙箱已就绪',
+  'runStatus.setupParts': '启动容器用时 {container}，准备工作区用时 {workspace}',
+  'runStatus.setupWorkspace': '准备工作区用时 {workspace}',
+  'runStatus.workspaceTook': '准备工作区用时 {duration}',
   'runStatus.providerBusy': '模型提供方繁忙。',
   'runStatus.providerUnavailable': '模型提供方暂时不可用。',
   'runStatus.providerWasBusy': '模型提供方繁忙。',

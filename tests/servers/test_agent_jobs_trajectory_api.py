@@ -88,11 +88,13 @@ async def test_trajectory_telemetry_batches_attempt_timing_without_detail(
         "attempt_no": 1,
         "continuity_mode": None,
         "context_status": "new",
+        "started_at": started.isoformat(),
         "duration_ms": 1_234,
         "tool_time_ms": 400,
         "tool_calls_truncated": False,
         "tool_timing_exact": True,
     }
+    assert attempt_two["started_at"] == (started + timedelta(seconds=2)).isoformat()
     assert attempt_two["duration_ms"] is None
     assert attempt_two["tool_time_ms"] is None
     assert attempt_two["tool_calls_truncated"] is True
