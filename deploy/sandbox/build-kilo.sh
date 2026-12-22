@@ -31,8 +31,28 @@ git -C "${source_dir}" apply --check "${patch_file}"
 git -C "${source_dir}" apply "${patch_file}"
 cd "${source_dir}"
 bun install --frozen-lockfile --filter @kilocode/cli --filter @kilocode/kilo-console
-KILO_VERSION=7.4.17 KILO_CHANNEL=latest \
-    bun run packages/opencode/script/build.ts --single --skip-install
+
+# build.ts, which takes about a minute, has stopped for good without an error
+# after `building ...`. It then downloads Bubblewrap with no time limit, compiles
+# it with Zig and the CLI with Bun, all without output. A build that never ends
+# is never cached, so that machine meets it again. The Bubblewrap files are
+# listed, which shows the step it stopped in, and removed: build.ts clears its
+# own output but takes a half-extracted source as whole.
+export KILO_BWRAP_CACHE=/tmp/kilo-bubblewrap
+build_cli() {
+    KILO_VERSION=7.4.17 KILO_CHANNEL=latest timeout --kill-after=10s 5m \
+        bun run packages/opencode/script/build.ts --single --skip-install
+}
+status=0
+build_cli || status=$?
+if [ "${status}" -eq 124 ] || [ "${status}" -eq 137 ]; then
+    echo 'The Kilo build stalled for 5 minutes or was killed; trying once more. Bubblewrap files so far:' >&2
+    ls -l "${KILO_BWRAP_CACHE}" >&2 || true
+    rm -rf "${KILO_BWRAP_CACHE}"
+    build_cli
+elif [ "${status}" -ne 0 ]; then
+    exit "${status}"
+fi
 platform="$(bun -e 'process.stdout.write(process.platform + "-" + process.arch)')"
 mkdir -p "${output_dir}"
 cp -a "packages/opencode/dist/@kilocode/cli-${platform}/bin" "${output_dir}/bin"
