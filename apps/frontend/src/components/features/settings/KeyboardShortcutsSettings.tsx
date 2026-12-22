@@ -46,7 +46,12 @@ function Keys({ id, chord }: { id?: string; chord: string }) {
       {chord.split(' + ').map((key, index) => (
         <Fragment key={index}>
           {index > 0 ? <span className="sr-only"> + </span> : null}
-          <kbd className={KEYCAP}>{key}</kbd>
+          {/* `f e` is two keys, pressed one after the other. */}
+          {key.split(' ').map((cap, at) => (
+            <kbd key={at} className={KEYCAP}>
+              {cap}
+            </kbd>
+          ))}
         </Fragment>
       ))}
     </span>

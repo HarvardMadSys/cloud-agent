@@ -193,7 +193,7 @@ function Messages({
         </ErrorText>
       ) : null}
       {!configured ? (
-        <p className="mt-3 text-[13px] leading-5 text-muted">{t('ssh.unconfigured')}</p>
+        <p className="mt-3 text-[13px] leading-5 text-secondary">{t('ssh.unconfigured')}</p>
       ) : null}
     </>
   );

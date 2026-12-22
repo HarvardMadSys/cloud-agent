@@ -163,7 +163,7 @@ export function ProfileSettings() {
           ref={heading}
           id="profile-heading"
           tabIndex={-1}
-          className="text-[13px] font-medium leading-5 text-muted focus:outline-none"
+          className="text-[13px] font-medium leading-5 text-secondary focus:outline-none"
         >
           {t('settings.profile.title')}
         </h2>

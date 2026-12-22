@@ -100,7 +100,7 @@ function PhoneRemoveForm({ account, options, onChanged, onDone, onCancel }: Form
   return (
     <form className="space-y-3" onSubmit={submit} onKeyDown={escapeCancels(busy, onCancel)}>
       <ActionError error={error} code={code} provider={options?.sign_in_provider} />
-      <p className="text-sm text-muted">{t('security.removePhoneExplain')}</p>
+      <p className="text-sm text-secondary">{t('security.removePhoneExplain')}</p>
       <OwnerProofFields
         account={account}
         purpose="remove_phone"
@@ -171,7 +171,7 @@ function ProviderLinkForm({
   return (
     <form className="space-y-3" onSubmit={submit} onKeyDown={escapeCancels(busy, onCancel)}>
       {error && <RowNotice error>{error}</RowNotice>}
-      <p className="text-sm text-muted">{t('providerSignIn.linkExplain', { name })}</p>
+      <p className="text-sm text-secondary">{t('providerSignIn.linkExplain', { name })}</p>
       <OwnerProofFields
         account={account}
         purpose="link_provider"
@@ -215,7 +215,7 @@ function ProviderUnlinkForm({
   return (
     <form className="space-y-3" onSubmit={submit} onKeyDown={escapeCancels(busy, onCancel)}>
       {error && <RowNotice error>{error}</RowNotice>}
-      <p className="text-sm text-muted">{t('providerSignIn.unlinkExplain', { name })}</p>
+      <p className="text-sm text-secondary">{t('providerSignIn.unlinkExplain', { name })}</p>
       <OwnerProofFields
         account={account}
         purpose="unlink_provider"

@@ -29,12 +29,12 @@ export function ContextCompositionChart({ composition }: { composition: ContextC
         {t('contextInsights.composition')}
       </h3>
       {recorded.total_tokens === 0 ? (
-        <p className="mt-0.5 text-[13px] leading-5 text-muted">
+        <p className="mt-0.5 text-[13px] leading-5 text-secondary">
           {t('contextInsights.composition.none')}
         </p>
       ) : (
         <div className="min-w-0">
-          <p className="mt-0.5 text-[13px] leading-5 text-muted">
+          <p className="mt-0.5 text-[13px] leading-5 text-secondary">
             {t('contextInsights.composition.recorded')}
             <span aria-hidden="true"> · </span>
             <span className="tabular-nums text-foreground">
@@ -45,14 +45,14 @@ export function ContextCompositionChart({ composition }: { composition: ContextC
           </p>
           <Bar parts={parts} label={t('contextInsights.composition.recorded')} />
           <Legend parts={parts} />
-          <p className="mt-3 max-w-2xl text-pretty text-[12px] leading-[1.125rem] text-muted">
+          <p className="mt-3 max-w-2xl text-pretty text-[12px] leading-[1.125rem] text-secondary">
             {t('contextInsights.composition.coverage', {
               profiled: recorded.turns_profiled.toLocaleString(locale),
               turns: recorded.turns.toLocaleString(locale),
             })}
             {recorded.turns_truncated > 0 ? ` · ${truncated}` : ''}
           </p>
-          <p className="mt-1 max-w-2xl text-pretty text-[12px] leading-[1.125rem] text-muted">
+          <p className="mt-1 max-w-2xl text-pretty text-[12px] leading-[1.125rem] text-secondary">
             {t('contextInsights.composition.recordedNote')}
           </p>
         </div>
@@ -88,7 +88,7 @@ function Legend({ parts }: { parts: CompositionSlice[] }) {
     <ul className="mt-3 grid grid-cols-1 gap-x-8 gap-y-1 text-[13px] leading-5 sm:grid-cols-2">
       {parts.map((part) => (
         <li key={part.key} className="flex items-center justify-between gap-2">
-          <span className="flex min-w-0 items-center gap-1.5 text-muted">
+          <span className="flex min-w-0 items-center gap-1.5 text-secondary">
             <span
               aria-hidden="true"
               className={`h-2 w-2 shrink-0 rounded-full ${sliceColor(part)}`}

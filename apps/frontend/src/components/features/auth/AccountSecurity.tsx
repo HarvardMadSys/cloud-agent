@@ -237,7 +237,7 @@ function AccountSummary({
           {isAdmin && <SettingsBadge>{t('security.administrator')}</SettingsBadge>}
         </p>
         {name !== account.label && (
-          <p className="mt-0.5 break-all text-[13px] leading-5 text-muted">{account.label}</p>
+          <p className="mt-0.5 break-all text-[13px] leading-5 text-secondary">{account.label}</p>
         )}
       </div>
     </div>

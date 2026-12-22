@@ -95,7 +95,7 @@ export function ContextActivityHeatmap({
       <h3 className="text-sm font-medium leading-5 text-foreground">
         {t('contextInsights.heatmap')}
       </h3>
-      <p className="mt-0.5 max-w-lg text-pretty text-[13px] leading-5 text-muted">
+      <p className="mt-0.5 max-w-lg text-pretty text-[13px] leading-5 text-secondary">
         {t('contextInsights.heatmap.note')}
       </p>
       <div
@@ -125,7 +125,7 @@ export function ContextActivityHeatmap({
         ))}
       </div>
       {tip ? <CellTip tip={tip} /> : null}
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted">
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-secondary">
         <span className="flex items-center gap-1" aria-hidden="true">
           {t('contextInsights.heatmap.less')}
           {LEVEL_CLASS.map((className) => (

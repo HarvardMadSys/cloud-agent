@@ -206,7 +206,7 @@ function ModelRow({
         <dl className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-4 gap-y-1">
           {lines.map((line) => (
             <div key={line.runtime} className="contents">
-              <dt className="break-words text-muted">{line.name}</dt>
+              <dt className="break-words text-secondary">{line.name}</dt>
               <dd
                 className={`text-pretty break-words ${line.works ? 'text-foreground/80' : 'text-status-warning'}`}
               >
@@ -219,7 +219,7 @@ function ModelRow({
         </dl>
       ) : null}
       {status.runtimes.length ? (
-        <div className="text-muted">
+        <div className="text-secondary">
           {effortLines(status, t).map((line) => (
             <p key={line} className="max-w-lg text-pretty">
               {line}

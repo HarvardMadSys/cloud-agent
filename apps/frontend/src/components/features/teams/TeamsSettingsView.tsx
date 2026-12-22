@@ -29,7 +29,7 @@ export function TeamsSettingsView() {
   if (state.user?.id) return <Teams key={state.user.id} />;
   return (
     <SettingsPage title={t('teams.title')} description={t('teams.description')}>
-      <p className="mt-6 text-sm text-muted">{t('teams.signIn')}</p>
+      <p className="mt-6 text-sm text-secondary">{t('teams.signIn')}</p>
     </SettingsPage>
   );
 }

@@ -97,15 +97,15 @@ function ServerDetails({
   return (
     <div id={id}>
       <dl className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13px] leading-5">
-        <dt className="text-muted">{connection.transport === 'stdio' ? 'Command' : 'URL'}</dt>
+        <dt className="text-secondary">{connection.transport === 'stdio' ? 'Command' : 'URL'}</dt>
         <dd className="break-all font-mono text-foreground">
           {connection.url ?? connection.argv.join(' ')}
         </dd>
-        <dt className="text-muted">Connection</dt>
+        <dt className="text-secondary">Connection</dt>
         <dd className="break-words text-foreground">{connectionKind(connection.location)}</dd>
         {connection.server_name ? (
           <>
-            <dt className="text-muted">Server</dt>
+            <dt className="text-secondary">Server</dt>
             <dd className="break-words text-foreground">
               {connection.server_name} {connection.server_version}
             </dd>
@@ -113,13 +113,13 @@ function ServerDetails({
         ) : null}
         {connection.protocol_version ? (
           <>
-            <dt className="text-muted">Protocol</dt>
+            <dt className="text-secondary">Protocol</dt>
             <dd className="break-words text-foreground">{connection.protocol_version}</dd>
           </>
         ) : null}
         {connection.has_credential ? (
           <>
-            <dt className="text-muted">Credential stored</dt>
+            <dt className="text-secondary">Credential stored</dt>
             <dd className="break-words text-foreground">
               {connection.account_label ?? connection.secret_hint}
             </dd>
@@ -486,7 +486,7 @@ export function McpConnectionsSection({
                             void authorize(connection, clientId.trim(), clientSecret || undefined);
                           }}
                         >
-                          <p className="break-words text-[13px] leading-5 text-muted">
+                          <p className="break-words text-[13px] leading-5 text-secondary">
                             {form.message}
                           </p>
                           {form.redirectUri ? (
@@ -525,7 +525,7 @@ export function McpConnectionsSection({
                               className="ui-input mt-1.5 w-full"
                             />
                           </label>
-                          <p className="mt-1.5 text-[13px] leading-5 text-muted">
+                          <p className="mt-1.5 text-[13px] leading-5 text-secondary">
                             Required for Slack and Google Drive. Leave blank if your provider uses a
                             public client.
                           </p>

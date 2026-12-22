@@ -66,7 +66,7 @@ function StepRow({
         as="li"
         title={
           <>
-            <span aria-hidden="true" className="font-normal text-muted">
+            <span aria-hidden="true" className="font-normal text-secondary">
               {title}
             </span>
             <span className="sr-only">{t('gettingStarted.stepDone', { step: label })}</span>

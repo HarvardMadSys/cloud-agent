@@ -472,7 +472,7 @@ export function EnvironmentManager() {
                             className={`grid gap-3 ${teams.length ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}
                           >
                             <label className="space-y-1 text-sm">
-                              <span className="text-muted">{t('environment.name')}</span>
+                              <span className="text-secondary">{t('environment.name')}</span>
                               <input
                                 className="ui-input w-full"
                                 value={copyName}
@@ -480,7 +480,7 @@ export function EnvironmentManager() {
                               />
                             </label>
                             <label className="space-y-1 text-sm">
-                              <span className="text-muted">{t('environment.repository')}</span>
+                              <span className="text-secondary">{t('environment.repository')}</span>
                               <Select
                                 className="ui-input block w-full"
                                 value={copyRepo}
@@ -501,7 +501,7 @@ export function EnvironmentManager() {
                             ) : null}
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
-                            <p className="mr-auto max-w-lg text-pretty text-[13px] leading-5 text-muted">
+                            <p className="mr-auto max-w-lg text-pretty text-[13px] leading-5 text-secondary">
                               {t('environment.copySecrets')}
                             </p>
                             <button

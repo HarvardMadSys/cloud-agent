@@ -36,7 +36,7 @@ export function SettingsSection({
       {title || action ? (
         <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1">
           {title ? (
-            <h2 id={headingId} className="text-[13px] font-medium leading-5 text-muted">
+            <h2 id={headingId} className="text-[13px] font-medium leading-5 text-secondary">
               {title}
             </h2>
           ) : (
@@ -46,7 +46,7 @@ export function SettingsSection({
         </div>
       ) : null}
       {description ? (
-        <p className="mt-0.5 max-w-xl text-pretty text-[13px] leading-5 text-muted">
+        <p className="mt-0.5 max-w-xl text-pretty text-[13px] leading-5 text-secondary">
           {description}
         </p>
       ) : null}
@@ -127,7 +127,7 @@ export function SettingsRow({
           {description ? (
             <div
               id={descriptionId}
-              className={`max-w-lg text-pretty break-words text-[13px] leading-5 text-muted ${title ? 'mt-0.5' : ''}`}
+              className={`max-w-lg text-pretty break-words text-[13px] leading-5 text-secondary ${title ? 'mt-0.5' : ''}`}
             >
               {description}
             </div>

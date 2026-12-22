@@ -162,8 +162,8 @@ function SettingsOfferedGroup({
       data-offered-models={marked}
       className={`${className} min-w-0`}
     >
-      {title ? <p className="text-[13px] font-medium leading-5 text-muted">{title}</p> : null}
-      <p className="mt-0.5 max-w-xl text-pretty text-[13px] leading-5 text-muted">{hint}</p>
+      {title ? <p className="text-[13px] font-medium leading-5 text-secondary">{title}</p> : null}
+      <p className="mt-0.5 max-w-xl text-pretty text-[13px] leading-5 text-secondary">{hint}</p>
       <SettingsGroup as="ul">{children}</SettingsGroup>
       {status ? (
         <p role="status" className="mt-3 text-[13px] leading-5 text-muted">
@@ -199,7 +199,7 @@ function CompactGroup({
     >
       {title ? <p className="text-sm font-medium">{title}</p> : null}
       <ul className="divide-y divide-border">{children}</ul>
-      <p className="text-xs leading-5 text-muted">{hint}</p>
+      <p className="text-xs leading-5 text-secondary">{hint}</p>
       {status ? (
         <p role="status" className="text-xs text-muted">
           {status}

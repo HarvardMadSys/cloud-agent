@@ -30,7 +30,7 @@ export function SettingsPage({
           >
             {title}
           </h1>
-          <p className="mt-2 max-w-xl text-pretty text-[15px] leading-[1.375rem] text-muted">
+          <p className="mt-2 max-w-xl text-pretty text-[15px] leading-[1.375rem] text-secondary">
             {description}
           </p>
         </div>

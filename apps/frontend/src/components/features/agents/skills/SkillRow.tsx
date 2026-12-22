@@ -98,7 +98,7 @@ export function SkillRow({
       <span
         aria-hidden="true"
         title="Automatically enable skills in new tasks"
-        className="text-[13px] leading-5 text-muted"
+        className="text-[13px] leading-5 text-secondary"
       >
         Auto-use
       </span>

@@ -126,7 +126,10 @@ export function ModelIdsField({
 
   return (
     <div>
-      <label htmlFor={`${id}-model`} className="block text-[13px] font-medium leading-5 text-muted">
+      <label
+        htmlFor={`${id}-model`}
+        className="block text-[13px] font-medium leading-5 text-secondary"
+      >
         {t('connections.models')}
       </label>
       {models.length ? (
@@ -174,7 +177,7 @@ export function ModelIdsField({
           {t('connections.invalid.model')}
         </ErrorText>
       ) : null}
-      <p id={`${id}-hint`} className="mt-1 text-[13px] leading-5 text-muted">
+      <p id={`${id}-hint`} className="mt-1 text-[13px] leading-5 text-secondary">
         {t('connections.modelsHint', { max })}
       </p>
       {suggest ? (

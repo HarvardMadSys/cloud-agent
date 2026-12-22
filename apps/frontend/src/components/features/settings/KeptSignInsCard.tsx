@@ -104,7 +104,7 @@ export function KeptSignInsCard() {
               role="status"
               data-focus={NONE}
               tabIndex={-1}
-              className="px-4 py-3.5 text-[13px] leading-5 text-muted outline-none"
+              className="px-4 py-3.5 text-[13px] leading-5 text-secondary outline-none"
             >
               {t('subscription.keptNone')}
             </p>

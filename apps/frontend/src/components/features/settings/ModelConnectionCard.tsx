@@ -201,7 +201,7 @@ function CardSays({
   return (
     <>
       {status ? (
-        <p role="status" className="mt-3 text-[13px] leading-5 text-muted">
+        <p role="status" className="mt-3 text-[13px] leading-5 text-secondary">
           {t(status)}
         </p>
       ) : null}
@@ -399,7 +399,7 @@ export function ModelConnectionCard({
               {t(connection.enabled ? 'connections.enabled' : 'connections.disabled')}
             </StatusText>
           </div>
-          <p className="mt-0.5 break-all font-mono text-[13px] leading-5 text-muted">
+          <p className="mt-0.5 break-all font-mono text-[13px] leading-5 text-secondary">
             {connection.base_url}
           </p>
         </div>

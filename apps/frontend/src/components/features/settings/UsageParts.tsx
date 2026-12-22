@@ -79,7 +79,7 @@ export function Tile({
 }) {
   return (
     <div className={`min-w-0 bg-surface px-4 py-3.5 ${CELL_LINES}`}>
-      <dt className="truncate text-[13px] leading-5 text-muted">{label}</dt>
+      <dt className="truncate text-[13px] leading-5 text-secondary">{label}</dt>
       <dd
         className={`mt-0.5 break-words leading-7 text-foreground ${
           words
@@ -90,7 +90,7 @@ export function Tile({
         {value}
       </dd>
       {detail ? (
-        <dd title={detail} className="mt-0.5 text-pretty text-[13px] leading-5 text-muted">
+        <dd title={detail} className="mt-0.5 text-pretty text-[13px] leading-5 text-secondary">
           {detail}
         </dd>
       ) : null}

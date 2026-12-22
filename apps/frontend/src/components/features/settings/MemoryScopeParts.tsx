@@ -141,7 +141,7 @@ export function ClearConfirm({
   return (
     <div role="group" aria-label={title} className="mt-3 px-4">
       <p className="text-sm font-medium leading-5 text-foreground">{title}</p>
-      <p className="mt-0.5 max-w-lg text-pretty text-[13px] leading-5 text-muted">
+      <p className="mt-0.5 max-w-lg text-pretty text-[13px] leading-5 text-secondary">
         {t('settings.memory.confirmDescription')}
       </p>
       <div className="mt-2.5 flex flex-wrap gap-2">
@@ -199,7 +199,7 @@ export function MemoryRow({
           onSave();
         }}
       >
-        <label htmlFor={editorId} className="text-[13px] font-medium leading-5 text-muted">
+        <label htmlFor={editorId} className="text-[13px] font-medium leading-5 text-secondary">
           {t('settings.memory.editLabel')}
         </label>
         <textarea
@@ -236,7 +236,7 @@ export function MemoryRow({
       </form>
     ) : removing ? (
       <div className="flex flex-wrap items-center gap-2">
-        <span className="mr-1 text-[13px] leading-5 text-muted">
+        <span className="mr-1 text-[13px] leading-5 text-secondary">
           {t('settings.memory.removeTitle')}
         </span>
         <button

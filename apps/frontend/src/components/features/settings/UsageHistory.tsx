@@ -263,7 +263,7 @@ function UsageByModel({ usage }: { usage: OwnerTokenUsage }) {
         <caption className="px-4 pb-1 pt-4 text-left text-sm font-medium leading-5 text-foreground">
           {t('settings.usage.byModel')}
         </caption>
-        <thead className="text-[13px] text-muted">
+        <thead className="text-[13px] text-secondary">
           <tr>
             <th scope="col" className="py-1.5 pl-4 pr-3 font-normal">
               {t('settings.usage.model')}

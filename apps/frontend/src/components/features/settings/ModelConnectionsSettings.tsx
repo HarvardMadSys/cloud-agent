@@ -147,7 +147,7 @@ function ListState({
         <p className="mt-3 text-[13px] leading-5 text-muted">{t('common.loading')}</p>
       ) : null}
       {unavailable ? (
-        <p className="mt-3 text-[13px] leading-5 text-muted">{t('connections.unavailable')}</p>
+        <p className="mt-3 text-[13px] leading-5 text-secondary">{t('connections.unavailable')}</p>
       ) : null}
     </>
   );

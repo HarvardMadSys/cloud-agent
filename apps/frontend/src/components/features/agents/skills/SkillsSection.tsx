@@ -116,7 +116,7 @@ function SkillDetails({
         skill && !loading ? (
           removing ? (
             <>
-              <p className="w-full pb-2 text-sm leading-6 text-muted">
+              <p className="w-full pb-2 text-sm leading-6 text-secondary">
                 Remove this skill from your library? Existing conversations keep their saved
                 version.
               </p>
@@ -176,7 +176,7 @@ function SkillDetails({
         </p>
       ) : skill ? (
         <>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-secondary">
             <span>{SOURCE_LABELS[skill.source]}</span>
             <span>· Version {skill.content_revision ?? skill.revision}</span>
             {skill.source_revision ? <span>· {skill.source_revision.slice(0, 7)}</span> : null}

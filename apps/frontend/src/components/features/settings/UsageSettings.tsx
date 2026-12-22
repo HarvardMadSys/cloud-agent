@@ -318,7 +318,7 @@ function ContainerPlace({ container, nowMs }: { container: OwnerContainer; nowMs
   }
   if (!container.repo && !when) return null;
   return (
-    <p className="flex min-w-0 flex-wrap gap-x-1.5 text-[13px] leading-5 text-muted">
+    <p className="flex min-w-0 flex-wrap gap-x-1.5 text-[13px] leading-5 text-secondary">
       {container.repo ? <span className="min-w-0 truncate">{container.repo}</span> : null}
       {container.repo && when ? <span aria-hidden="true">·</span> : null}
       {when ? <span>{when}</span> : null}

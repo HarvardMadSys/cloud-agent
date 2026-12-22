@@ -119,7 +119,10 @@ function Field({
   const id = useId();
   return (
     <div>
-      <label htmlFor={`${id}-input`} className="block text-[13px] font-medium leading-5 text-muted">
+      <label
+        htmlFor={`${id}-input`}
+        className="block text-[13px] font-medium leading-5 text-secondary"
+      >
         {label}
       </label>
       {children(problem ? id : undefined, `${id}-input`)}
@@ -298,7 +301,7 @@ export function ModelConnectionForm({
               />
             )}
           </Field>
-          <p id={keyHint} className="-mt-2.5 text-[13px] leading-5 text-muted">
+          <p id={keyHint} className="-mt-2.5 text-[13px] leading-5 text-secondary">
             {t('connections.secretHint')}
           </p>
           <ModelIdsField
@@ -319,7 +322,7 @@ export function ModelConnectionForm({
         </fieldset>
         <div role="status" aria-live="polite">
           {busy && verify ? (
-            <p className="text-[13px] leading-5 text-muted">{t('connections.verifying')}</p>
+            <p className="text-[13px] leading-5 text-secondary">{t('connections.verifying')}</p>
           ) : null}
         </div>
         {error ? (
@@ -346,7 +349,7 @@ export function ModelConnectionForm({
           </button>
         </div>
         {verify ? (
-          <p className="max-w-xl text-pretty text-[13px] leading-5 text-muted">
+          <p className="max-w-xl text-pretty text-[13px] leading-5 text-secondary">
             {t('connections.billing')}
           </p>
         ) : null}

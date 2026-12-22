@@ -53,13 +53,17 @@ export function AvatarGuide() {
         </svg>
       </summary>
       <div className="px-4 pb-4">
-        <p className="mb-3 max-w-xl text-[13px] leading-5 text-muted">{t('avatarGuide.choice')}</p>
-        <p className="max-w-xl text-[13px] leading-5 text-muted">{t('avatarGuide.generation')}</p>
+        <p className="mb-3 max-w-xl text-[13px] leading-5 text-secondary">
+          {t('avatarGuide.choice')}
+        </p>
+        <p className="max-w-xl text-[13px] leading-5 text-secondary">
+          {t('avatarGuide.generation')}
+        </p>
         <dl className="mt-4 grid gap-4 text-[13px] leading-5 sm:grid-cols-2">
           {(['character', 'theme', 'badges', 'default'] as const).map((aspect) => (
             <div key={aspect}>
               <dt className="font-medium text-foreground">{t(`avatarGuide.${aspect}`)}</dt>
-              <dd className="mt-0.5 text-muted">{t(`avatarGuide.${aspect}Description`)}</dd>
+              <dd className="mt-0.5 text-secondary">{t(`avatarGuide.${aspect}Description`)}</dd>
             </div>
           ))}
         </dl>
@@ -68,7 +72,7 @@ export function AvatarGuide() {
         </h3>
         <ul className="mt-3 grid gap-3 text-xs sm:grid-cols-2">
           {WORK_AREAS.map(([area, color, path]) => (
-            <li key={area} className="flex items-center gap-2 text-muted">
+            <li key={area} className="flex items-center gap-2 text-secondary">
               <span
                 aria-hidden="true"
                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white ${color}`}
@@ -90,7 +94,9 @@ export function AvatarGuide() {
             </li>
           ))}
         </ul>
-        <p className="mt-4 max-w-xl text-xs leading-5 text-muted">{t('avatarGuide.controls')}</p>
+        <p className="mt-4 max-w-xl text-xs leading-5 text-secondary">
+          {t('avatarGuide.controls')}
+        </p>
       </div>
     </details>
   );

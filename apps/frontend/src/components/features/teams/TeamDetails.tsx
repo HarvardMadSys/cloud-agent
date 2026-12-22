@@ -437,7 +437,7 @@ function Person({ person }: { person: TeamPerson & { you?: boolean } }) {
           {person.you ? <SettingsBadge>{t('teams.members.you')}</SettingsBadge> : null}
         </span>
         {person.display_name && person.email && person.email !== person.display_name ? (
-          <span className="block break-words text-[13px] font-normal leading-5 text-muted">
+          <span className="block break-words text-[13px] font-normal leading-5 text-secondary">
             {person.email}
           </span>
         ) : null}
@@ -690,7 +690,9 @@ function Confirm({
   return (
     <div role="group" aria-label={title} className={bare ? '' : DETAILS}>
       <p className="text-sm font-medium leading-5 text-foreground">{title}</p>
-      <p className="mt-0.5 max-w-lg text-pretty text-[13px] leading-5 text-muted">{description}</p>
+      <p className="mt-0.5 max-w-lg text-pretty text-[13px] leading-5 text-secondary">
+        {description}
+      </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className={DANGER} disabled={busy} onClick={onConfirm}>
           {confirmLabel}

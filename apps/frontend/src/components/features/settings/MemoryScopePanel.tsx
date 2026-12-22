@@ -472,7 +472,7 @@ function ArchivedSection({
             <DisclosureChevron open={open} />
           </button>
           {open ? (
-            <p className="max-w-lg text-pretty px-4 pb-3 pt-1 text-[13px] leading-5 text-muted">
+            <p className="max-w-lg text-pretty px-4 pb-3 pt-1 text-[13px] leading-5 text-secondary">
               {t('settings.memory.archivedHint')}
             </p>
           ) : null}
@@ -486,7 +486,7 @@ function ArchivedSection({
               key={memory.id}
               as="li"
               plain
-              title={<span className="whitespace-pre-wrap text-muted">{memory.content}</span>}
+              title={<span className="whitespace-pre-wrap text-secondary">{memory.content}</span>}
             >
               <button
                 type="button"
@@ -506,7 +506,7 @@ function ArchivedSection({
               type="button"
               aria-disabled={pending}
               onClick={onMore}
-              className={`ui-focus-ring flex min-h-11 w-full items-center px-4 text-left text-[13px] font-medium text-muted -outline-offset-2 transition-colors hover:bg-surface-hover hover:text-foreground motion-reduce:transition-none ${BUSY}`}
+              className={`ui-focus-ring flex min-h-11 w-full items-center px-4 text-left text-[13px] font-medium text-secondary -outline-offset-2 transition-colors hover:bg-surface-hover hover:text-foreground motion-reduce:transition-none ${BUSY}`}
             >
               {t('sidebar.loadMore')}
             </button>

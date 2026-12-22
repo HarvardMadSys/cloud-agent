@@ -377,7 +377,7 @@ function ConversationRow({
           </Link>
           {row.archived ? <SettingsBadge>{t('settings.usage.archived')}</SettingsBadge> : null}
         </div>
-        <p className="mt-0.5 truncate text-[13px] text-muted">
+        <p className="mt-0.5 truncate text-[13px] text-secondary">
           {[row.repo, row.runtimes.join(', '), row.models.join(', ')].filter(Boolean).join(' · ')}
         </p>
         <p className="text-[13px] text-muted">
@@ -417,7 +417,7 @@ function ConversationRow({
           </>
         )}
         {row.attempts_profiled < row.attempts ? (
-          <p className="text-[13px] text-muted">
+          <p className="text-[13px] text-secondary">
             {t('contextInsights.partlyProfiled', {
               profiled: row.attempts_profiled.toLocaleString(locale),
               attempts: row.attempts.toLocaleString(locale),
@@ -475,7 +475,7 @@ function ColumnHeads() {
   return (
     <li
       aria-hidden="true"
-      className={`hidden bg-surface px-4 py-2 text-[13px] leading-5 text-muted sm:grid ${ROW_GRID}`}
+      className={`hidden bg-surface px-4 py-2 text-[13px] leading-5 text-secondary sm:grid ${ROW_GRID}`}
     >
       {heads.map((key, index) => (
         <span key={key} className={index > 1 ? 'text-right' : ''}>
@@ -489,7 +489,7 @@ function ColumnHeads() {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <p className="flex items-baseline justify-between gap-2 text-[13px] sm:block sm:text-right">
-      <span className="text-muted sm:hidden">{label}</span>
+      <span className="text-secondary sm:hidden">{label}</span>
       <span className="tabular-nums text-sm text-foreground">{value}</span>
     </p>
   );

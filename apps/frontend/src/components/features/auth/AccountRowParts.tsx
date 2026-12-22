@@ -50,7 +50,7 @@ export function RowNotice({ error, children }: { error?: boolean; children: Reac
   return (
     <p
       role={error ? 'alert' : 'status'}
-      className={`max-w-lg text-pretty text-[13px] leading-5 ${error ? 'text-status-error' : 'text-muted'}`}
+      className={`max-w-lg text-pretty text-[13px] leading-5 ${error ? 'text-status-error' : 'text-secondary'}`}
     >
       {children}
     </p>
@@ -117,7 +117,7 @@ export function AccountRow({
       }
     >
       {value ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 break-words text-[13px] leading-5 text-muted">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 break-words text-[13px] leading-5 text-secondary">
           {value}
         </div>
       ) : null}
@@ -241,7 +241,7 @@ export function OwnerProofFields({
     );
   // Signed in only with the provider: having signed in recently is the proof.
   if (account.provider_linked) return null;
-  return <p className="text-sm text-muted">{t('security.noProof')}</p>;
+  return <p className="text-sm text-secondary">{t('security.noProof')}</p>;
 }
 
 /**
