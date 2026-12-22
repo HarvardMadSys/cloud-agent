@@ -14,7 +14,7 @@ test.beforeEach(async ({ page, request }) => {
         connectionView({
           id: 'mconn_fixture',
           name: 'Fixture',
-          base_url: 'https://staging.freeinference.example.org/v1/compatible',
+          base_url: 'https://staging.modelgateway.example.org/v1/compatible',
           model_status: [chatOnly('fixture-chat'), messagesOnly('fixture-messages')],
         }),
       ]),
