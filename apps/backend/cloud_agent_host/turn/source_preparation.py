@@ -367,17 +367,20 @@ def _run_git_within(
                 ended.wait(max(_CLONE_WATCH_INTERVAL_S, 4 * (time.monotonic() - started)))
 
         watcher = threading.Thread(target=watch, daemon=True, name="git-checkout-budget")
-        watcher.start()
         try:
+            watcher.start()
             stdout, stderr = process.communicate(timeout=_GIT_TIMEOUT_S)
         except BaseException:
             # What subprocess.run does on a timeout or an interrupt, for the
-            # whole group; leaving the block then reaps git.
+            # whole group; leaving the block then reaps git. A watcher that
+            # could not start ends git too: nothing would hold it to a limit.
             kill_group()
             raise
         finally:
             ended.set()
-            watcher.join()
+            # Joining a thread that never started raises, hiding why it did not.
+            if watcher.ident is not None:
+                watcher.join()
     if abandoned.is_set():
         raise WorktreeError("the clone was abandoned before it finished")
     if over.is_set() or _checkout_bytes(cwd) > max_bytes:
