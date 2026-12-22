@@ -1,8 +1,11 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { box, configure, emit, event, noUnknownCalls, taskHeader } from './fixture';
+import { chooseLevel, evidence, stepRow, workLines } from './chatLevels';
+import { box, configure, emit, event, noUnknownCalls, taskHeader, view } from './fixture';
 import { expect, test } from './network-change';
 
 const COMMAND = 'for i in 1 2 3 4 5 6; do echo "step $i"; sleep 5; done';
+/** The command's row, which says what it runs. */
+const TITLE = `Run ${COMMAND}`;
 
 function runningTurn() {
   return [
@@ -41,50 +44,51 @@ test.afterEach(noUnknownCalls);
 test.describe('in an 884px window', () => {
   test.use({ viewport: { width: 884, height: 685 } });
 
-  test('one line says which command runs and for how long since it started', async ({
+  test('one row says which command runs and for how long since it started', async ({
     page,
     request,
   }) => {
     await run(request);
     await openRunningTurn(page);
-    const status = page.getByRole('status', { name: 'Agent status' });
-    await expect(status).toHaveText(`Running ${COMMAND}`);
-    const elapsed = page.getByRole('timer', { name: 'Elapsed activity time' });
+    const row = stepRow(page, TITLE);
+    await expect(row.locator('[data-step-result]')).toHaveText('Running');
+    // The row's clock is the only one. A screen reader hears the command from the status.
+    const elapsed = view(page).locator('[role="timer"]');
     await expect(elapsed).toHaveText(/^\d+s$/);
+    await expect(row.locator('[role="timer"]')).toHaveCount(1);
     expect(Number.parseInt((await elapsed.textContent()) ?? '', 10)).toBeGreaterThanOrEqual(12);
+    await expect(page.getByRole('status', { name: 'Agent status' })).toHaveText(
+      `Running ${COMMAND}`,
+    );
     await expect(page.getByText('In progress', { exact: true })).toHaveCount(0);
-    // The Detailed transcript lists its details.
-    await page.getByRole('button', { name: /^Activity/ }).click();
-    await page.getByRole('menuitemradio', { name: /^Detailed/ }).click();
-    await expect(
-      page.getByText('Still running. The result appears here when the call ends.'),
-    ).toBeVisible();
+    // Open, it says where the result will be.
+    await chooseLevel(page, 'Detailed');
+    await expect(evidence(page, TITLE)).toContainText(
+      'Still running. The result appears here when the call ends.',
+    );
   });
 });
 
-for (const { width, view } of [
-  { width: 884, view: 'Compact' },
-  { width: 404, view: 'Standard' },
-]) {
-  test(`usage that arrives mid-run does not move the tool call’s chip (${view}, ${width}px)`, async ({
+for (const { width, level } of [
+  { width: 884, level: 'Compact' },
+  { width: 404, level: 'Standard' },
+] as const) {
+  test(`usage that arrives mid-run does not move what the agent is doing (${level}, ${width}px)`, async ({
     page,
     request,
   }) => {
     // A transcript that scrolls keeps the reader's place by changing its scroll offset, which hides
-    // a row inserted above the toggle; this one fits in its window.
+    // a row inserted above the running call; this one fits in its window.
     await page.setViewportSize({ width, height: 900 });
     await run(request);
     await openRunningTurn(page);
-    await page.getByRole('button', { name: /^Activity/ }).click();
-    await page.getByRole('menuitemradio', { name: new RegExp(`^${view}`) }).click();
-    await expect(page.getByRole('menu')).toHaveCount(0);
-    const transcript = page.getByRole('region', { name: 'Task progress', exact: true });
+    await chooseLevel(page, level);
     expect(
-      await transcript.evaluate((view) => view.scrollHeight - view.clientHeight),
+      await view(page).evaluate((region) => region.scrollHeight - region.clientHeight),
     ).toBeLessThanOrEqual(0);
-    const toggle = page.getByRole('list', { name: 'Tool calls' }).getByRole('listitem').first();
-    await expect(toggle).toBeVisible();
-    const before = await box(toggle);
+    const doing = level === 'Compact' ? workLines(page) : stepRow(page, TITLE);
+    await expect(doing).toContainText(TITLE);
+    const before = await box(doing);
 
     await expect
       .poll(async () => (await emit(request, { job: 'source' })).changeStreams)
@@ -98,7 +102,7 @@ for (const { width, view } of [
       /^Ran on a model this deployment provides/,
     );
     await expect(page.getByText('12K input tokens')).toHaveCount(0);
-    const after = await box(toggle);
+    const after = await box(doing);
     expect(after.y).toBeCloseTo(before.y, 0);
     expect(after.x).toBeCloseTo(before.x, 0);
   });
@@ -122,7 +126,7 @@ for (const width of [1440, 1280, 1024, 884, 404]) {
     }
     const tabs = await middle(page.getByRole('navigation', { name: 'Run views' }));
     for (const control of [
-      page.getByRole('button', { name: /^Activity: Compact/ }),
+      page.getByRole('button', { name: /^Activity: Standard/ }),
       page.getByRole('button', { name: /^Stop/ }),
       page.locator('button[aria-controls="job-workspace-pane"]'),
     ]) {
@@ -130,8 +134,8 @@ for (const width of [1440, 1280, 1024, 884, 404]) {
     }
     expect((await box(header)).height).toBeLessThanOrEqual(idle.height + 0.5);
 
-    const activity = page.getByRole('button', { name: 'Activity: Compact', exact: true });
-    await expect(activity).toHaveAttribute('title', 'Activity: Compact');
+    const activity = page.getByRole('button', { name: 'Activity: Standard', exact: true });
+    await expect(activity).toHaveAttribute('title', 'Activity: Standard');
     expect((await box(activity)).width).toBeLessThan(64);
   });
 }

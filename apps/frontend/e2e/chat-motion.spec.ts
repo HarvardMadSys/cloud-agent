@@ -1,4 +1,5 @@
 import { type APIRequestContext, type Page } from '@playwright/test';
+import { chooseLevel, stepRow, workLines, type Level } from './chatLevels';
 import { playbackRate, pressTwice, settled } from './motion';
 import { expect, test } from './network-change';
 
@@ -122,7 +123,6 @@ test('a reply arriving in a run slides the status under it, and leaves nothing b
 }) => {
   await running(page, request);
   const status = page.getByRole('status', { name: 'Agent status' });
-  await follow(page, 'Reasoning');
   const before = (await status.boundingBox())!.y;
   await page.evaluate(() => {
     const seen: number[] = [];
@@ -145,20 +145,48 @@ test('a reply arriving in a run slides the status under it, and leaves nothing b
   await expect(page.locator('[data-block-key]').last()).toHaveCSS('transform', 'none');
 });
 
-test('when a run ends its steps fade away and the answer slides into their place', async ({
+/** What the agent said, not the copy of a row that fades out. */
+const reply = (page: Page) => page.locator('[data-block-key]').getByText(REPLY, { exact: true });
+
+for (const level of ['Compact', 'Standard'] as Level[]) {
+  test(`when a run ends its steps and its answer stay where they are, in ${level}`, async ({
+    page,
+    request,
+  }) => {
+    await running(page, request, [...steps, event(7, 'message', { text: REPLY })]);
+    await chooseLevel(page, level);
+    const work = level === 'Compact' ? workLines(page) : stepRow(page, 'Read parser.ts');
+    await settled(page.locator('body'));
+    const before = (await work.boundingBox())!.y;
+    await follow(page, REPLY);
+    await finish(request);
+    await expect(page.getByRole('status', { name: 'Agent status' })).toHaveCount(0);
+    await expect(reply(page)).toBeVisible();
+    const { first, last, between } = await path(page);
+    expect(last).toBeCloseTo(first, 0);
+    expect(between).toBe(0);
+    expect((await work.boundingBox())!.y).toBeCloseTo(before, 0);
+    if (level === 'Compact') await expect(work).toHaveText('1 step');
+    await expect(page.locator('[data-exit-ghost]')).toHaveCount(0);
+  });
+}
+
+test('a lower level chosen while a run goes on fades its steps away, and the reply slides into their place', async ({
   page,
   request,
 }) => {
   await running(page, request, [...steps, event(7, 'message', { text: REPLY })]);
+  await chooseLevel(page, 'Detailed');
+  await settled(page.locator('body'));
   await follow(page, REPLY);
   // Slow enough that a busy machine draws the slide too.
   await playbackRate(page, 0.1);
-  await finish(request);
-  await expect(page.getByRole('button', { name: /^Show process/ }).first()).toBeVisible();
+  await chooseLevel(page, 'Compact');
+  await expect(workLines(page)).toHaveText(['1 step']);
   const { first, last, between } = await path(page);
   expect(last).toBeLessThan(first - 10);
   expect(between).toBeGreaterThan(2);
-  await expect(page.locator('[data-exit-ghost]')).toHaveCount(0);
+  await expect(page.locator('[data-exit-ghost], [data-gliding]')).toHaveCount(0);
 });
 
 test('a disclosure holds its toggle still, moves the rest, and turns round midway', async ({
@@ -167,7 +195,8 @@ test('a disclosure holds its toggle still, moves the rest, and turns round midwa
 }) => {
   await running(page, request, [...steps, event(7, 'message', { text: REPLY })]);
   await finish(request);
-  const toggle = page.getByRole('button', { name: /^(Show|Hide) process/ }).first();
+  await chooseLevel(page, 'Compact');
+  const toggle = workLines(page);
   await expect(toggle).toBeVisible();
   await settled(page.locator('body'));
   const held = (await toggle.boundingBox())!.y;
@@ -181,10 +210,7 @@ test('a disclosure holds its toggle still, moves the rest, and turns round midwa
 
   // Closed, and opened again before that has ended: each slide starts from where the reply was
   // drawn at the press, and it lands where it was.
-  const [closing, reopening] = await pressTwice(
-    toggle,
-    page.locator('[data-block-key]').getByText(REPLY, { exact: true }),
-  );
+  const [closing, reopening] = await pressTwice(toggle, reply(page));
   expect(closing.pressedAt).toBeCloseTo(opened.last, 0);
   expect(closing.startsAt).toBeCloseTo(closing.pressedAt, 0);
   expect(reopening.pressedAt).toBeGreaterThan(opened.first + 10);
@@ -211,11 +237,12 @@ test('a sent message rises into the conversation once', async ({ page, request }
 test('with reduced motion nothing slides and no copy is drawn', async ({ page, request }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await running(page, request, [...steps, event(7, 'message', { text: REPLY })]);
+  await chooseLevel(page, 'Compact');
   await follow(page, REPLY);
   await finish(request);
-  const toggle = page.getByRole('button', { name: /^Show process/ }).first();
-  await expect(toggle).toBeVisible();
-  await toggle.click();
+  await expect(page.getByRole('status', { name: 'Agent status' })).toHaveCount(0);
+  await workLines(page).click();
+  await expect(stepRow(page, 'Read parser.ts')).toBeVisible();
   await expect(page.locator('[data-exit-ghost], [data-gliding]')).toHaveCount(0);
   expect((await path(page)).between).toBe(0);
 });

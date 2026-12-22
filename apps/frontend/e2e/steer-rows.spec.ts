@@ -1,4 +1,5 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { chooseLevel, stepRows, workLines } from './chatLevels';
 import { configure, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
@@ -102,4 +103,17 @@ test('a short message’s bubble stays as wide as what was sent', async ({ page,
   expect(bubbleBox.width).toBeLessThan(badgeBox.width);
   expect(Math.abs(bubbleBox.x + bubbleBox.width - (badgeBox.x + badgeBox.width))).toBeLessThan(1);
   expect(badgeBox.y + badgeBox.height).toBeLessThanOrEqual(bubbleBox.y);
+});
+
+test('a message sent while the turn ran stays in view when Compact folds the work before it', async ({
+  page,
+  request,
+}) => {
+  await open(page, request, LONG);
+  await expect(stepRows(page)).toHaveCount(11);
+  await chooseLevel(page, 'Compact');
+  await expect(workLines(page)).toHaveText(['11 steps']);
+  await expect(page.locator('[data-steer-badge]')).toHaveText(MARK);
+  await expect(page.getByText(LONG, { exact: true })).toBeVisible();
+  await expect(page.getByText('Done.', { exact: true })).toBeVisible();
 });
