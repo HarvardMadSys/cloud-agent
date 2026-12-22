@@ -4,6 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { clearAccountResources } from '@/components/features/profile/accountResource';
 import { getAdminQueueStatus } from '@/lib/api/queueStatus';
 
 import { AdminQueueNotice, queueNoticeText } from './AdminQueueNotice';
@@ -58,6 +59,7 @@ describe('admin queue outage notice', () => {
     await waitFor(() => expect(getAdminQueueStatus).toHaveBeenCalled());
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     cleanup();
+    clearAccountResources();
     vi.mocked(getAdminQueueStatus).mockRejectedValueOnce(new Error('403'));
     render(<AdminQueueNotice />);
     await waitFor(() => expect(getAdminQueueStatus).toHaveBeenCalledTimes(2));

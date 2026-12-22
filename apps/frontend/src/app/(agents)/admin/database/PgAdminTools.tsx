@@ -1,8 +1,10 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ExternalIcon } from '@/components/features/settings/icons';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { getDatabaseTools, setupPgAdmin, type DatabaseTools } from '@/lib/api/adminDatabase';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { settingsChanged, settingsChangeFailed } from '../adminReads';
 import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { accessDenied } from '../shared';
 
@@ -142,6 +144,7 @@ function SetupForm({
   onDenied: () => void;
   onConflict: () => void;
 }) {
+  const account = useSignedInAccount();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -163,11 +166,15 @@ function SetupForm({
     setError(null);
     try {
       const next = await setupPgAdmin(email, password, controller.signal);
+      // The server saves pgAdmin's address in the settings.
+      settingsChanged(account);
       if (controller.signal.aborted) return;
       setPassword('');
       setConfirmation('');
       onCreated(next);
     } catch (cause: unknown) {
+      // It saves the address before the steps that can fail.
+      settingsChangeFailed(account, controller.signal, cause);
       if (controller.signal.aborted) return;
       if (accessDenied(cause)) {
         onDenied();

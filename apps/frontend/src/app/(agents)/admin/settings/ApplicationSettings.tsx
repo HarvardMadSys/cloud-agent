@@ -1,16 +1,18 @@
 'use client';
 
+import { CancelledError, QueryClient, useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import {
-  getAgentAdminSettings,
   setAgentAdminSettings,
   type AdminSettingDefinition,
   type AdminSettingValue,
-  type AgentAdminSettings,
 } from '@/lib/api/adminSettings';
+import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
+import { adminSettingsQuery, readAdminSettings, saveAdminSettings } from '../adminReads';
 import { AdvancedSettings, usePendingEditors } from '../SettingsSection';
 import { accessDenied } from '../shared';
 import { ApplicationSettingGroup } from './ApplicationSettingGroup';
@@ -45,8 +47,19 @@ export function useApplicationSettings({
   recoveryToken,
   onRevealCategory,
 }: ApplicationSettingsOptions = {}) {
-  const [snapshot, setSnapshot] = useState<AgentAdminSettings | null>(null);
+  const account = useSignedInAccount();
+  // What a recovery token reads stays in a cache of its own, which goes with the page.
+  const [client] = useState(() => (recoveryToken ? new QueryClient() : appQueryClient));
+  const settingsQuery = useMemo(
+    () => adminSettingsQuery(account, recoveryToken),
+    [account, recoveryToken],
+  );
+  // `load` does every read: the shared answer shows at once, and opening the editor reads again.
+  const { data: snapshot = null } = useQuery({ ...settingsQuery, enabled: false }, client);
   const [loading, setLoading] = useState(true);
+  // Whether a read made for this editor has answered. Until then the values shown may be old ones
+  // that another page read, and no review of them is applied.
+  const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
   // Only a failed read is the page's to show, with Retry. A refused save is its group's, beside the
@@ -74,20 +87,29 @@ export function useApplicationSettings({
 
   const load = useCallback(async () => {
     if (writing.current) return;
-    request.current?.abort();
+    // An unanswered read of this editor's starts over; one that another view began is joined.
+    if (request.current) {
+      request.current.abort();
+      void client.cancelQueries({ queryKey: settingsQuery.queryKey });
+    }
     const controller = new AbortController();
     request.current = controller;
     try {
-      const next = await getAgentAdminSettings(controller.signal, recoveryToken);
+      await readAdminSettings(client, account, controller.signal, recoveryToken);
       if (controller.signal.aborted) return;
-      setSnapshot(next);
+      setConfirmed(true);
       setLoadError(null);
     } catch (cause) {
-      if (!controller.signal.aborted && !revokedBy(cause)) setLoadError(getErrorMessage(cause));
+      // The session ended, and the page goes with it.
+      if (controller.signal.aborted || cause instanceof CancelledError) return;
+      if (!revokedBy(cause)) setLoadError(getErrorMessage(cause));
     } finally {
-      if (!controller.signal.aborted) setLoading(false);
+      if (!controller.signal.aborted) {
+        request.current = null;
+        setLoading(false);
+      }
     }
-  }, [revokedBy, recoveryToken]);
+  }, [revokedBy, client, account, recoveryToken, settingsQuery]);
 
   useEffect(() => {
     if (denied) return;
@@ -164,9 +186,10 @@ export function useApplicationSettings({
     const controller = new AbortController();
     request.current = controller;
     try {
-      const next = await setAgentAdminSettings(changes, revision, controller.signal, recoveryToken);
+      await saveAdminSettings(client, account, controller.signal, () =>
+        setAgentAdminSettings(changes, revision, controller.signal, recoveryToken),
+      );
       if (controller.signal.aborted) return { saved: false };
-      setSnapshot(next);
       // The answer is the current settings, so a read that failed before no longer matters.
       setLoadError(null);
       setGoverningDrafts((previous) => withoutKeys(previous, Object.keys(changes)));
@@ -221,6 +244,7 @@ export function useApplicationSettings({
 
   return {
     snapshot,
+    confirmed,
     loading,
     busy,
     denied,
@@ -290,7 +314,7 @@ export function ApplicationSettingsFeedback({ settings }: { settings: Applicatio
     settings;
   return (
     <>
-      {loading && (
+      {loading && !snapshot && (
         <p role="status" className={NOTICE_MUTED}>
           Loading application settings…
         </p>

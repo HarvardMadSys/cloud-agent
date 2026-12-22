@@ -20,7 +20,10 @@ import AccountsPage from './page';
 import { daysWaiting } from './UserTable';
 
 const auth = vi.hoisted(() => ({ state: { user: { id: 'admin' } }, refreshUser: vi.fn() }));
-vi.mock('@/components/providers/AuthProvider', () => ({ useAuth: () => auth }));
+vi.mock('@/components/providers/AuthProvider', () => ({
+  useAuth: () => auth,
+  useSignedInAccount: () => auth.state.user.id,
+}));
 vi.mock('@/lib/api/accounts', () => ({ listAccounts: vi.fn(), updateAccount: vi.fn() }));
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),

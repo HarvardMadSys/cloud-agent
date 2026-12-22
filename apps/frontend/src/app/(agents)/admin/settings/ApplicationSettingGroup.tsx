@@ -52,6 +52,8 @@ const INPUT_CLASS =
   'ui-input w-full disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-status-error';
 const BUTTON_CLASS = 'ui-button ui-button-secondary';
 const GITHUB_APP_PRIVATE_KEY = 'github_app_private_key';
+const NOT_READ =
+  'The current settings could not be read, so the values above may be out of date. Go back to editing and select Retry application settings.';
 
 /**
  * Says which key takes precedence, without claiming that every process has applied it or that a
@@ -122,6 +124,7 @@ function ReviewChanges({
 }) {
   // A newer read means settings were saved since the review opened.
   const stale = !!settings.snapshot && settings.snapshot.revision !== review.snapshot.revision;
+  const unread = !settings.confirmed && settings.loadError !== null;
   const reset = review.reset;
   const unlinked = unlinkedByReview(review);
   const links = useProviderLinks(unlinked);
@@ -129,7 +132,7 @@ function ReviewChanges({
     <ReviewChangesDialog
       rows={reviewRows(review, unlinked ? <IssuerChangeImpact {...links} /> : null)}
       busy={settings.busy}
-      held={links.counting}
+      held={links.counting || !settings.confirmed}
       onClose={onClose}
       onConfirm={onConfirm}
       returnFocus={returnFocus}
@@ -141,7 +144,7 @@ function ReviewChanges({
           : 'These changes apply across the deployment after settings synchronize. Check the values before applying.'
       }
       confirmLabel={reset ? (reset.secret ? 'Clear secret' : 'Restore default') : undefined}
-      stale={stale ? CHANGED_SINCE_REVIEW : null}
+      stale={stale ? CHANGED_SINCE_REVIEW : unread ? NOT_READ : null}
       refusal={refusal}
     />
   );

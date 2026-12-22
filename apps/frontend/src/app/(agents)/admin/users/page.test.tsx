@@ -15,6 +15,7 @@ const auth = vi.hoisted(() => ({
 }));
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => auth,
+  useSignedInAccount: () => auth.state.user.id,
 }));
 vi.mock('@/lib/api/accounts', () => ({ listAccounts: vi.fn(), updateAccount: vi.fn() }));
 // The filters live in the address bar; the page writes them with replaceState.

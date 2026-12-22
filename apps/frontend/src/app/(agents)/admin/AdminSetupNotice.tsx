@@ -1,25 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
 
-import { getAgentAdminSettings, type AgentAdminSettings } from '@/lib/api/adminSettings';
+import { useAdminSetup } from './adminReads';
 
 export function AdminSetupNotice() {
-  const [setup, setSetup] = useState<AgentAdminSettings['setup']>();
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void getAgentAdminSettings(controller.signal)
-      .then((snapshot) => {
-        if (!controller.signal.aborted) setSetup(snapshot.setup);
-      })
-      .catch(() => {
-        // A failed read gives no basis to say that settings are missing.
-      });
-    return () => controller.abort();
-  }, []);
-
+  // Undefined when the read failed, which gives no basis to say that settings are missing.
+  const setup = useAdminSetup();
   if (!setup?.required) return null;
   const features = setup.groups.filter((group) => group.needs_setup).map((group) => group.label);
   return (
