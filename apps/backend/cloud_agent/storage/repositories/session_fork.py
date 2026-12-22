@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.domain.execution import CANCELLED, SUCCEEDED, TERMINAL_STATES
@@ -38,7 +39,7 @@ from cloud_agent.storage._sql.sandbox_transitions import (
 from cloud_agent.storage.repositories.goals import new_goal_id
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import AsyncIterator, Iterator
     from datetime import datetime
 
     import asyncpg
@@ -108,6 +109,22 @@ def _copy_batches(copies: list[dict[str, Any]], limit: int) -> Iterator[str]:
         size += len(encoded) + 1  # the copy, and the comma or bracket after it
     if batch:
         yield f"[{','.join(batch)}]"
+
+
+@asynccontextmanager
+async def _committing_refusals(conn: Any) -> AsyncIterator[None]:
+    """A transaction that a refused Fork commits before the refusal leaves.
+
+    A refusal check may write: the revoked-host check hands a covered group on.
+    """
+    refusal: ForkRefused | None = None
+    async with conn.transaction():
+        try:
+            yield
+        except ForkRefused as refused:
+            refusal = refused
+    if refusal is not None:
+        raise refusal
 
 
 def _refuse_if(code: ForkRefusalCode | None) -> None:
@@ -218,7 +235,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
             raise ValueError("session fork idempotency key is invalid")
         operation_id = new_session_fork_id()
         target_thread_id = new_thread_id()
-        async with self._pool.acquire() as conn, conn.transaction():
+        async with self._pool.acquire() as conn, _committing_refusals(conn):
             await lock_compute_entry(conn)
             # Serializes a request racing itself before either can miss the row below.
             await conn.execute(
