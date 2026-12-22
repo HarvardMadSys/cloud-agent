@@ -264,6 +264,8 @@ export const trajectoryZhCN: Record<keyof typeof trajectoryEn, string> = {
   'stepDetails.runtimeReport': '运行时报告',
   'stepDetails.thinkingBlocks.one': '{count} 个已记录的思考块，打开“预览”查看。',
   'stepDetails.thinkingBlocks.other': '{count} 个已记录的思考块，打开“预览”查看。',
+  'stepDetails.initWithoutHarness':
+    '运行时在启动这个会话时没有报告系统提示词，也没有列出工具，所以此步骤没有“系统提示词”和“工具”标签页。',
   'stepDetails.noHarness': '此步骤没有记录 CLI 的启动报告。',
   'stepDetails.noTools': '运行时没有列出任何工具。',
   'stepDetails.toolsReported': 'CLI 列出的名称（{count}）',

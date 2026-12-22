@@ -101,6 +101,16 @@ function stepAttemptNo(
   return turnAttemptNumbers(record, loaded).get(step.attemptId);
 }
 
+/** A session start whose runtime reported no harness, as pi's never does. */
+function reportsNoHarness(step: TrajectoryStep): boolean {
+  const event = step.sourceEvents[0];
+  return (
+    event?.event_type === 'lifecycle' &&
+    event.payload?.phase === 'init' &&
+    event.payload.harness === undefined
+  );
+}
+
 function EventStepDetails({
   step,
   tab,
@@ -171,6 +181,9 @@ function EventStepDetails({
         ) : null}
       </DetailRows>
       <TruncationNote payload={payload} />
+      {reportsNoHarness(step) ? (
+        <p className="text-[12px] text-secondary">{t('stepDetails.initWithoutHarness')}</p>
+      ) : null}
       {step.kind === 'user' ? (
         <Markdown text={step.inputText ?? ''} />
       ) : (
