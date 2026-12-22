@@ -27,7 +27,7 @@ from cloud_agent.api.mcp_connections_shared import (
 )
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.authorization import binding_from_selection
-from cloud_agent.mcp.binding_aliases import binding_aliases
+from cloud_agent.mcp.binding_aliases import binding_aliases, default_alias
 from cloud_agent.mcp.models import ConnectionStatus
 from cloud_agent.mcp.registry import resolve_connection
 
@@ -86,14 +86,6 @@ class ReplaceBindingsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     bindings: list[BindingRequest] = Field(default_factory=list)
-
-
-def _default_alias(row: Mapping[str, Any], index: int) -> str:
-    """A stable alias derived from the connection, used when none is given."""
-    template = str(row.get("template") or "").strip()
-    if template:
-        return f"{template}{index + 1}" if index else template
-    return f"mcp{row['id']}"
 
 
 async def _require_thread(
@@ -165,7 +157,7 @@ async def _save_thread_bindings(
     await _require_thread(job_store, thread_id=thread_id, user_id=user["user_id"])
     prepared: list[dict[str, Any]] = []
     aliases: list[tuple[int, str | None, str]] = []
-    for index, item in enumerate(body.bindings):
+    for item in body.bindings:
         row = await job_store.mcp.get_mcp_connection(
             connection_id=item.connection_id, user_id=user["user_id"]
         )
@@ -187,7 +179,7 @@ async def _save_thread_bindings(
         binding = binding_from_selection(
             thread_id=thread_id,
             connection=connection,
-            alias=item.alias or _default_alias(row, index),
+            alias=item.alias or default_alias(row),
             rules=rules,
             resources={name: _parse_policy(value) for name, value in item.resources.items()},
             prompts={name: _parse_policy(value) for name, value in item.prompts.items()},
@@ -211,7 +203,7 @@ async def _save_thread_bindings(
                 "prompt_rules": {k: v.value for k, v in binding.prompt_rules.items()},
             }
         )
-        aliases.append((item.connection_id, item.alias, _default_alias(row, index)))
+        aliases.append((item.connection_id, item.alias, default_alias(row)))
     try:
         reserved = []
         if merge:
