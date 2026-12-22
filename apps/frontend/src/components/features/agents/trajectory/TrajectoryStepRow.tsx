@@ -126,7 +126,7 @@ export function TurnHeader({
   );
 }
 
-/** What surrounds a row: the guide line of an open group of calls, and the fade outside an interval. */
+/** What surrounds a row: an open group's guide line, and the fade outside an interval. */
 function frameTone(grouped: boolean, range?: 'inside' | 'outside'): string {
   return `${grouped ? 'ml-[15px] border-l border-border' : ''} ${range === 'outside' ? 'opacity-25' : ''}`;
 }
