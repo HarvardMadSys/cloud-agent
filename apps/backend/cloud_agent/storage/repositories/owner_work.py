@@ -18,10 +18,11 @@ touched.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.domain.pending_messages import QUEUE_PAUSED_STOPPED
 from cloud_agent.domain.sandbox_group import GroupState, sql_list
+from cloud_agent.ports.accounts import OwnerWorkTermination
 from cloud_agent.storage._sql.goals import PAUSE_GOALS_SQL
 from cloud_agent.storage._sql.pending_messages import PAUSE_QUEUE_SQL
 from cloud_agent.storage._sql.sandbox import lock_memberships
@@ -55,19 +56,17 @@ ORDER BY g.id
 """
 
 
-class PostgresOwnerWorkRepository:
+class PostgresOwnerWorkRepository(OwnerWorkTermination):
     """Ends one owner's queued, running and resident work."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
+    @override
     async def end_owner_work(self, user_id: str) -> dict[str, Any]:
-        """Cancel queued turns, ask running ones to stop and release residencies.
-
-        Lock order is conversation deletion's: the owner's conversations in id
-        order, then their turns, then their memberships in thread order.
-        """
+        # Lock order is conversation deletion's: the owner's conversations in id
+        # order, then their turns, then their memberships in thread order.
         async with self._pool.acquire() as conn, conn.transaction():
             thread_ids = [
                 row["id"]

@@ -8,11 +8,12 @@ they were, and only the class holding them changed.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.domain.execution import CANCELLED, SUCCEEDED, TERMINAL_STATES
 from cloud_agent.domain.ids import new_job_id, new_session_fork_id, new_thread_id
 from cloud_agent.domain.sandbox_group import DELETED_GROUP_STATES
+from cloud_agent.ports.session_fork import SessionForkRepository
 from cloud_agent.storage._sql.compute_admission import host_compute_admission, lock_compute_entry
 from cloud_agent.storage._sql.hosts import refuse_start_on_revoked_host
 from cloud_agent.storage._sql.jobs import JOB_SELECT, read_job
@@ -183,7 +184,7 @@ def _settled_group_refusal(row: Any, source: Any, latest_settled: Any) -> str | 
     return None
 
 
-class PostgresSessionForkRepository:
+class PostgresSessionForkRepository(SessionForkRepository):
     """Forking a retained chat: prepare, materialize, finalize, reap."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
@@ -205,6 +206,7 @@ class PostgresSessionForkRepository:
             result["error"] = "idempotency_conflict"
         return result
 
+    @override
     async def prepare_session_fork(
         self,
         *,
@@ -213,13 +215,6 @@ class PostgresSessionForkRepository:
         idempotency_key: str,
         side_chat: bool = False,
     ) -> dict[str, Any] | None:
-        """Fence a settled native boundary and reserve an invisible child.
-
-        ``side_chat`` marks the child as a side chat of the source's
-        conversation (``agent_threads.side_chat_of``), which the owner's lists
-        leave out. A side chat of a side chat belongs to the same conversation.
-        A replay keeps the child its key made, marked as it was.
-        """
         if not idempotency_key or len(idempotency_key) > 256 or "\x00" in idempotency_key:
             raise ValueError("session fork idempotency key is invalid")
         operation_id = new_session_fork_id()
@@ -497,6 +492,7 @@ class PostgresSessionForkRepository:
             )
             return await self._session_fork_details(conn, operation_id)
 
+    @override
     async def establish_session_fork_residencies(
         self,
         *,
@@ -504,7 +500,6 @@ class PostgresSessionForkRepository:
         coordinator_token: str,
         ttl_seconds: float,
     ) -> dict[str, Any] | None:
-        """Create/recover the two independent process credentials for a fork."""
         if not coordinator_token or len(coordinator_token) > 256 or "\x00" in coordinator_token:
             raise ValueError("session fork coordinator token is invalid")
         async with self._pool.acquire() as conn, conn.transaction():
@@ -625,6 +620,7 @@ class PostgresSessionForkRepository:
                 },
             }
 
+    @override
     async def claim_session_fork_materialization(
         self,
         *,
@@ -632,15 +628,6 @@ class PostgresSessionForkRepository:
         coordinator_token: str,
         lease_seconds: float,
     ) -> bool:
-        """Lease the one external native mutation for a PREPARING saga.
-
-        Idempotency-key insertion is serialized in :meth:`prepare_session_fork`,
-        but its HTTP handler necessarily leaves that transaction before minting
-        credentials and calling the host. This second durable fence prevents
-        two workers handling the same request from rotating both member
-        residencies and invoking the native fork concurrently. An abandoned
-        coordinator can be taken over after the bounded lease.
-        """
         if not coordinator_token or len(coordinator_token) > 256 or "\x00" in coordinator_token:
             raise ValueError("session fork coordinator token is invalid")
         if lease_seconds <= 0:
@@ -674,13 +661,13 @@ class PostgresSessionForkRepository:
             )
         return claimed is not None
 
+    @override
     async def release_session_fork_materialization(
         self,
         *,
         operation_id: str,
         coordinator_token: str,
     ) -> bool:
-        """Release a coordinator that failed before any host mutation began."""
         async with self._pool.acquire() as conn, conn.transaction():
             locked = await conn.fetchval(
                 "SELECT id FROM agent_session_forks "
@@ -704,6 +691,7 @@ class PostgresSessionForkRepository:
             )
         return released is not None
 
+    @override
     async def record_session_fork_materialized(
         self,
         *,
@@ -711,7 +699,6 @@ class PostgresSessionForkRepository:
         coordinator_token: str,
         receipt: dict[str, Any],
     ) -> dict[str, Any] | None:
-        """Persist a validated host receipt before exposing the child chat."""
         async with self._pool.acquire() as conn, conn.transaction():
             operation = await conn.fetchrow(
                 "SELECT * FROM agent_session_forks WHERE id = $1 FOR UPDATE",
@@ -803,8 +790,8 @@ class PostgresSessionForkRepository:
             )
             return await self._session_fork_details(conn, operation_id)
 
+    @override
     async def finalize_session_fork(self, *, operation_id: str) -> dict[str, Any] | None:
-        """Atomically create the visible child history, membership and native edge."""
         anchor_id: str | None = None
         async with self._pool.acquire() as conn, conn.transaction():
             operation = await conn.fetchrow(
@@ -1004,17 +991,10 @@ class PostgresSessionForkRepository:
         async with self._pool.acquire() as conn:
             return await read_job(conn, anchor_id)
 
+    @override
     async def reap_stalled_session_forks(
         self, *, stall_seconds: float = 900.0
     ) -> list[dict[str, Any]]:
-        """Recover durable native-fork receipts or fail an ambiguous attempt.
-
-        ``materialized`` has a validated host receipt and is safe to finalize.
-        A stale ``preparing`` operation has no receipt the control plane can
-        trust, so it is failed without exposing its hidden target. Its exact
-        source/target residency generations are lapsed for member-scoped host
-        cleanup; siblings are never touched.
-        """
         actions: list[dict[str, Any]] = []
         async with self._pool.acquire() as conn, conn.transaction():
             candidates = await conn.fetch(

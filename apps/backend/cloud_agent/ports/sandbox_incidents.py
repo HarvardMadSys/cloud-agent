@@ -36,7 +36,8 @@ class SandboxIncidentRepository(Protocol):
         the running turns the row concerns: every member's, or only
         ``thread_id``'s. It is appended, lease-fenced, in the transaction that
         stores the row, so either both happen or neither does, and a row
-        stored once is never notified twice.
+        stored once is never notified twice. Once that commits, those turns'
+        streams are woken to read it.
         """
         ...
 

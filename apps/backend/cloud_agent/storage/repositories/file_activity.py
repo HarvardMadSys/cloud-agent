@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.file_activity.aggregate import (
     build_operations_page,
@@ -37,6 +37,7 @@ from cloud_agent.file_activity.models import (
     OperationsCursor,
 )
 from cloud_agent.file_activity.scan import ScanResult, scan_operations
+from cloud_agent.ports.file_activity import FileActivityQueries
 from cloud_agent.storage._sql.file_activity import (
     FILE_ACTIVITY_COVERAGE_SQL,
     FILE_ACTIVITY_CWD_SQL,
@@ -68,7 +69,7 @@ def _decoded(row: Any) -> dict[str, Any]:
     }
 
 
-class PostgresFileActivityQueries:
+class PostgresFileActivityQueries(FileActivityQueries):
     """A conversation's recorded file operations, read on demand and bounded."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
@@ -212,6 +213,7 @@ class PostgresFileActivityQueries:
                     deadline=deadline,
                 )
 
+    @override
     async def file_activity(
         self,
         *,
@@ -223,12 +225,6 @@ class PostgresFileActivityQueries:
         cursor: str | None,
         limit: int,
     ) -> FileActivityView | None:
-        """One page of the caller's conversation File Activity, or None.
-
-        The cursor is bound to this conversation, sort, filter and search, so a
-        page from another list is refused instead of continuing from a
-        position that means something else.
-        """
         scope = list_scope(thread=job_id, sort=sort, filter=filter_key, q=q, view="files")
         try:
             parsed = decode_cursor(cursor, FileActivityCursor, scope)
@@ -260,6 +256,7 @@ class PostgresFileActivityQueries:
         )
         return view
 
+    @override
     async def file_operations(
         self,
         *,
@@ -269,7 +266,6 @@ class PostgresFileActivityQueries:
         cursor: str | None,
         limit: int,
     ) -> FileOperationsPage | None:
-        """One page of one file's recorded operations, newest first, or None."""
         scope = list_scope(thread=job_id, path=path, view="operations")
         try:
             parsed = decode_cursor(cursor, OperationsCursor, scope)

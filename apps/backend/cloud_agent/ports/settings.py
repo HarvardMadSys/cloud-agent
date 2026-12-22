@@ -25,6 +25,7 @@ class SettingsRepository(Protocol):
         """Atomically merge encoded changes and return revision, current and previous values.
 
         With ``expected_revision``, raise ``SettingsRevisionConflict`` unless
-        the stored settings are still at that revision.
+        the stored settings are still at that revision. The check holds the row
+        lock, so two updates reviewed against one revision cannot both apply.
         """
         ...
