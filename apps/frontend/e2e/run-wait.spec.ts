@@ -67,8 +67,8 @@ test('the sandbox’s setup has one clock, from the run’s start until it is re
   await expect(row).toHaveText(/^Sandbox ready/);
   const took = await seconds(row);
   expect(took).toBeGreaterThanOrEqual(20);
-  // The header's clock is the same run's, so it cannot be behind.
-  expect(await seconds(pill(page))).toBeGreaterThanOrEqual(Math.floor(took));
+  // The header counts the same run in whole seconds, so it is there by its next tick.
+  await expect.poll(() => seconds(pill(page))).toBeGreaterThanOrEqual(Math.floor(took));
 });
 
 /** What OpenCode's shell tool sends for each piece a command prints: all it has printed so far. */
