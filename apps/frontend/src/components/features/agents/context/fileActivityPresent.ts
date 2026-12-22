@@ -13,6 +13,7 @@ import type {
   FilePathBasis,
 } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import { CHIP } from '@/components/features/agents/chipInks';
 
 export const SORT_LABEL: Record<FileActivitySort, TranslationKey> = {
   active: 'files.sort.active',
@@ -49,16 +50,16 @@ export const STATUS_LABEL: Record<FileOperationStatus, TranslationKey> = {
 
 /**
  * The colour of an operation's status word. A failed, running or unanswered
- * call is marked amber; an edit with nothing to change or a call stopped on
- * purpose did not fail, so it keeps the row's grey.
+ * call is marked in the warning colour, an amber; an edit with nothing to
+ * change or a call stopped on purpose did not fail, so it keeps the row's grey.
  */
 export const STATUS_TONE: Record<FileOperationStatus, string> = {
   succeeded: '',
-  failed: 'text-amber-600 dark:text-amber-400',
+  failed: 'text-status-warning',
   skipped: '',
   cancelled: '',
-  pending: 'text-amber-600 dark:text-amber-400',
-  not_recorded: 'text-amber-600 dark:text-amber-400',
+  pending: 'text-status-warning',
+  not_recorded: 'text-status-warning',
 };
 
 export const BASIS_LABEL: Record<FilePathBasis, TranslationKey> = {
@@ -138,15 +139,19 @@ export function operationChurn(operation: FileOperationApi): LineChurn | null {
   };
 }
 
-/** File icons are a label, never activity evidence; they come from the kind. */
+/**
+ * File icons are a label, never activity evidence; they come from the kind. A
+ * file of no known kind takes the neutral chip as a text file does: its label,
+ * the file's extension, names it.
+ */
 export const KIND_MARK: Record<string, string> = {
-  code: 'bg-sky-500/15 text-sky-600 dark:text-sky-300',
-  data: 'bg-amber-500/15 text-amber-600 dark:text-amber-300',
-  markup: 'bg-violet-500/15 text-violet-600 dark:text-violet-300',
-  image: 'bg-pink-500/15 text-pink-600 dark:text-pink-300',
-  shell: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300',
-  text: 'bg-slate-500/15 text-slate-600 dark:bg-slate-400/20 dark:text-slate-300',
-  other: 'bg-slate-500/10 text-muted dark:bg-slate-400/15',
+  code: CHIP.sky,
+  data: CHIP.amber,
+  markup: CHIP.violet,
+  image: CHIP.pink,
+  shell: CHIP.emerald,
+  text: CHIP.slate,
+  other: CHIP.slate,
 };
 
 /** A stable key for one recorded operation. */
