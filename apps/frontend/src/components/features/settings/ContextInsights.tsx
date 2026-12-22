@@ -19,11 +19,12 @@ import {
 } from '@/lib/api/ownerUsage';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { contextHref, contextBar } from '../agents/context/contextPresent';
-import { ContextActivityHeatmap } from './ContextActivityHeatmap';
+import { ContextActivityHeatmap, HeatmapFrame } from './ContextActivityHeatmap';
 import { Bar, ContextCompositionChart } from './ContextCompositionChart';
 import { ContextInsightsFilterBar, ContextProjectGroups } from './ContextInsightsFilters';
 import { NO_FILTERS, hasFilters, recordedSlices } from './contextInsightsPresent';
 import { SettingsBadge, SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { CompositionOutline } from './UsageOutlines';
 import {
   FOOTNOTE,
   LIST_ROW,
@@ -141,6 +142,8 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
     sort,
     filters,
   );
+  // Nothing has answered or failed yet.
+  const first = !page && !error;
   // Only the first page is kept as `page`; later pages add rows, not charts.
   const projects = page?.projects ?? [];
   const nowMs = page ? Date.parse(page.generated_at) : 0;
@@ -183,6 +186,12 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
           />
         ) : null}
         {page?.composition ? <ContextCompositionChart composition={page.composition} /> : null}
+        {first ? (
+          <>
+            <HeatmapFrame />
+            <CompositionOutline />
+          </>
+        ) : null}
         {page && rows.length === 0 && !loading ? (
           <SettingsRow description={t('contextInsights.empty')} />
         ) : null}
@@ -208,11 +217,14 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
           />
         )}
       </SettingsGroup>
-      <div className="mt-3 space-y-1">
-        <RangeNote period={page?.period} bars={false} />
-        <InsightsNotes page={page} />
-        <p className={FOOTNOTE}>{t('contextInsights.semantics')}</p>
-      </div>
+      {/* Under a list whose length is not known until then. */}
+      {first ? null : (
+        <div className="mt-3 space-y-1">
+          <RangeNote period={page?.period} bars={false} />
+          <InsightsNotes page={page} />
+          <p className={FOOTNOTE}>{t('contextInsights.semantics')}</p>
+        </div>
+      )}
     </SettingsSection>
   );
 }
@@ -269,9 +281,10 @@ function InsightsTiles({ page, loading }: { page: ContextInsightsPage | null; lo
     value === undefined ? '—' : value.toLocaleString(locale);
   let observed: string | undefined;
   let subagents: string | undefined;
-  if (summary) {
+  // With a dash until it is read, so that the row has its height.
+  if (summary || loading) {
     observed = t('contextInsights.conversationsObserved', {
-      count: count(summary.conversations_observed),
+      count: count(summary?.conversations_observed),
     });
   }
   if (summary && summary.subagent_requests > 0) {

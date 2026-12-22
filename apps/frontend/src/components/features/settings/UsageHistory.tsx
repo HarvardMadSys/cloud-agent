@@ -13,6 +13,7 @@ import {
 import type { AdminUsageAggregate } from '@/lib/api/adminUsage';
 import { UsageChart } from './UsageChart';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { ByModelOutline } from './UsageOutlines';
 import { FOOTNOTE, LoadError, RangeNote, StatStrip, Tile, errorKey } from './UsageParts';
 import {
   cachedShare,
@@ -34,13 +35,17 @@ const DURATION_UNIT: Record<'hours' | 'minutes', TranslationKey> = {
   minutes: 'settings.usage.minutes',
 };
 
-/** Both halves of the range's history; each one fails on its own. */
+/**
+ * Both halves of the range's history; each one fails on its own. `settled` once both have answered
+ * or failed for the first time.
+ */
 function useHistory(range: UsageRangePreset, attempt: number) {
   const [tokens, setTokens] = useState<OwnerTokenUsage | null>(null);
   const [resources, setResources] = useState<OwnerResourceHistory | null>(null);
   const [tokenError, setTokenError] = useState<TranslationKey | null>(null);
   const [resourceError, setResourceError] = useState<TranslationKey | null>(null);
   const [loading, setLoading] = useState(true);
+  const [settled, setSettled] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -65,32 +70,37 @@ function useHistory(range: UsageRangePreset, attempt: number) {
       ),
     ];
     void Promise.all(reads).then(() => {
-      if (!controller.signal.aborted) setLoading(false);
+      if (controller.signal.aborted) return;
+      setLoading(false);
+      setSettled(true);
     });
     return () => controller.abort();
   }, [range, attempt]);
-  return { tokens, resources, tokenError, resourceError, loading };
+  return { tokens, resources, tokenError, resourceError, loading, settled };
 }
 
 export function UsageHistory({
   range,
   action,
   description,
+  onRead,
 }: {
   range: UsageRangePreset;
   action?: React.ReactNode;
   description?: React.ReactNode;
+  /** Called once both halves of the first range have answered or failed. */
+  onRead?: () => void;
 }) {
   const { t } = useLocale();
   const [attempt, setAttempt] = useState(0);
-  const { tokens, resources, tokenError, resourceError, loading } = useHistory(range, attempt);
+  const { tokens, resources, tokenError, resourceError, loading, settled } = useHistory(
+    range,
+    attempt,
+  );
+  useEffect(() => {
+    if (settled) onRead?.();
+  }, [settled, onRead]);
   const retry = () => setAttempt((value) => value + 1);
-  const period = tokens?.period ?? resources?.period ?? null;
-  const totals = resources?.totals;
-  const hours = (seconds: number) => {
-    const { unit, value } = duration(seconds);
-    return `${value} ${t(DURATION_UNIT[unit])}`;
-  };
   return (
     <SettingsSection
       id="settings-usage-history"
@@ -102,27 +112,47 @@ export function UsageHistory({
         {tokenError ? <LoadError error={tokenError} onRetry={retry} /> : null}
         {resourceError ? <LoadError error={resourceError} onRetry={retry} /> : null}
         <HistoryTiles tokens={tokens} resources={resources} loading={loading} />
-        {tokens || resources ? (
+        {tokens || resources || !settled ? (
           <UsageChart
-            days={chartDays(tokens?.days, resources?.days)}
-            bucket={period?.bucket ?? 'day'}
+            days={settled ? chartDays(tokens?.days, resources?.days) : null}
+            bucket={(tokens?.period ?? resources?.period)?.bucket ?? 'day'}
           />
         ) : null}
         {tokens ? <UsageByModel usage={tokens} /> : null}
+        {settled || tokens || tokenError ? null : <ByModelOutline />}
       </SettingsGroup>
-      <div className="mt-3 space-y-1">
-        <RangeNote period={period} />
-        {totals && partlyMeasured(totals) ? (
-          <p className={FOOTNOTE}>
-            {t('settings.usage.partlyMeasured', {
-              measured: hours(totals.measured_seconds),
-              running: hours(totals.running_seconds),
-            })}
-          </p>
-        ) : null}
-        <DayNote generatedAt={resources?.generated_at ?? tokens?.generated_at} />
-      </div>
+      {/* Under a table whose length is not known until then. */}
+      {settled ? <HistoryNotes tokens={tokens} resources={resources} /> : null}
     </SettingsSection>
+  );
+}
+
+function HistoryNotes({
+  tokens,
+  resources,
+}: {
+  tokens: OwnerTokenUsage | null;
+  resources: OwnerResourceHistory | null;
+}) {
+  const { t } = useLocale();
+  const totals = resources?.totals;
+  const hours = (seconds: number) => {
+    const { unit, value } = duration(seconds);
+    return `${value} ${t(DURATION_UNIT[unit])}`;
+  };
+  return (
+    <div className="mt-3 space-y-1">
+      <RangeNote period={tokens?.period ?? resources?.period} />
+      {totals && partlyMeasured(totals) ? (
+        <p className={FOOTNOTE}>
+          {t('settings.usage.partlyMeasured', {
+            measured: hours(totals.measured_seconds),
+            running: hours(totals.running_seconds),
+          })}
+        </p>
+      ) : null}
+      <DayNote generatedAt={resources?.generated_at ?? tokens?.generated_at} />
+    </div>
   );
 }
 
@@ -161,7 +191,7 @@ function HistoryTiles({
         value={dash(summary ? compactCount(tokenTotal(summary)) : null)}
         detail={tokenDetail ?? t('settings.usage.tokensReported')}
       />
-      <CacheTile usage={summary} />
+      <CacheTile usage={summary} waiting={loading && !summary} />
       <ReasoningTile usage={summary} />
       <Tile
         label={t('settings.usage.runningTime')}
@@ -200,11 +230,20 @@ function DayNote({ generatedAt }: { generatedAt: string | undefined }) {
   );
 }
 
-/** How much of the input was read from the cache; a dash unless both sides are fully known. */
-function CacheTile({ usage }: { usage: AdminUsageAggregate | undefined }) {
+/**
+ * How much of the input was read from the cache; a dash unless both sides are fully known. While
+ * `waiting`, its line is there with dashes, so the row has its height.
+ */
+function CacheTile({
+  usage,
+  waiting,
+}: {
+  usage: AdminUsageAggregate | undefined;
+  waiting: boolean;
+}) {
   const { t } = useLocale();
   const share = usage ? cachedShare(usage) : null;
-  let detail: string | undefined;
+  let detail = waiting ? t('settings.usage.cacheReadOf', { read: '—', in: '—' }) : undefined;
   if (share !== null && usage?.totals) {
     detail = t('settings.usage.cacheReadOf', {
       read: compactCount(usage.totals.cache_read),

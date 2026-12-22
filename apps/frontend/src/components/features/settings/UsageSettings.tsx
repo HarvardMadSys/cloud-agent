@@ -11,8 +11,10 @@ import {
   type OwnerContainerList,
   type UsageRangePreset,
 } from '@/lib/api/ownerUsage';
+import { BelowRead } from './BelowRead';
 import { ContextInsights } from './ContextInsights';
 import { UsageHistory } from './UsageHistory';
+import { ContainersOutline } from './UsageOutlines';
 import {
   SettingsBadge,
   SettingsGroup,
@@ -71,33 +73,46 @@ const STATE_COUNT: Record<ContainerState, TranslationKey> = {
   unavailable: 'settings.usage.stateCount.unavailable',
 };
 
-/** Your containers now, then history and context insights over one shared range. */
+/**
+ * Your containers now, then history and context insights over one shared range. All are read at
+ * once; each is drawn when the lists above it have their length.
+ */
 export function UsageSettings() {
   const { t } = useLocale();
   const [range, setRange] = useState<UsageRangePreset>('7d');
+  const [containersRead, setContainersRead] = useState(false);
+  const [historyRead, setHistoryRead] = useState(false);
+  const onContainersRead = useCallback(() => setContainersRead(true), []);
+  const onHistoryRead = useCallback(() => setHistoryRead(true), []);
   return (
     <>
-      <Containers />
-      <UsageHistory
-        range={range}
-        description={<span id="settings-usage-range-note">{t('usage.range.scopeNote')}</span>}
-        action={
-          <div
-            role="group"
-            aria-label={t('usage.range.scope')}
-            aria-describedby="settings-usage-range-note"
-          >
-            <RangeSelect id="settings-usage-range" value={range} onChange={setRange} />
-          </div>
-        }
-      />
-      <ContextInsights range={range} />
+      <Containers onRead={onContainersRead} />
+      <BelowRead ready={containersRead}>
+        <UsageHistory
+          range={range}
+          description={<span id="settings-usage-range-note">{t('usage.range.scopeNote')}</span>}
+          action={
+            <div
+              role="group"
+              aria-label={t('usage.range.scope')}
+              aria-describedby="settings-usage-range-note"
+            >
+              <RangeSelect id="settings-usage-range" value={range} onChange={setRange} />
+            </div>
+          }
+          onRead={onHistoryRead}
+        />
+      </BelowRead>
+      <BelowRead ready={containersRead && historyRead}>
+        <ContextInsights range={range} />
+      </BelowRead>
     </>
   );
 }
 
-function Containers() {
-  const { t, locale } = useLocale();
+/** `onRead` is called once the first read has answered or failed. */
+function Containers({ onRead }: { onRead: () => void }) {
+  const { t } = useLocale();
   const [list, setList] = useState<OwnerContainerList | null>(null);
   const [containers, setContainers] = useState<OwnerContainer[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -176,56 +191,34 @@ function Containers() {
     }
   }
 
-  const title = t('settings.usage.containers');
-  if (!list) {
-    return (
-      <SettingsSection id="settings-usage-containers" title={title}>
-        <SettingsGroup>
-          {error ? (
-            <LoadError error={error} onRetry={() => void refresh()} />
-          ) : (
-            <div aria-label={t('settings.usage.loading')} className="bg-surface px-4 py-3.5">
-              <div className="h-5 w-24 animate-pulse rounded bg-surface-hover motion-reduce:animate-none" />
-              <div className="mt-1.5 h-6 w-16 animate-pulse rounded bg-surface-hover motion-reduce:animate-none" />
-            </div>
-          )}
-        </SettingsGroup>
-      </SettingsSection>
-    );
-  }
+  const read = list !== null || error !== null;
+  useEffect(() => {
+    if (read) onRead();
+  }, [read, onRead]);
 
-  const states = STATE_ORDER.filter((state) => (list.counts[state] ?? 0) > 0);
-  const { current } = list;
-  const [memoryNow, memoryUnit] = formatMemory(current.memory_bytes).split(' ');
+  const unmeasured = list?.current.unmeasured ?? 0;
   return (
-    <SettingsSection id="settings-usage-containers" title={title}>
+    <SettingsSection id="settings-usage-containers" title={t('settings.usage.containers')}>
+      {read ? null : (
+        <p role="status" className="sr-only">
+          {t('settings.usage.loading')}
+        </p>
+      )}
       <SettingsGroup>
-        <StatStrip>
-          <Tile
-            label={t('settings.usage.total')}
-            value={list.total_count.toLocaleString(locale)}
-            detail={states
-              .map((state) => t(STATE_COUNT[state], { count: list.counts[state] ?? 0 }))
-              .join(' · ')}
-          />
-          <Tile
-            label={t('settings.usage.cpuNow')}
-            value={decimal(current.cpu_cores)}
-            unit={t('settings.usage.cores')}
-          />
-          <Tile label={t('settings.usage.memoryNow')} value={memoryNow} unit={memoryUnit} />
-        </StatStrip>
+        {list || !error ? <ContainerTiles list={list} /> : null}
         {error ? <LoadError error={error} onRetry={() => void refresh()} /> : null}
-        {containers.length === 0 ? (
+        {read ? null : <ContainersOutline />}
+        {list && containers.length === 0 ? (
           <SettingsRow description={t('settings.usage.empty')} />
-        ) : (
+        ) : null}
+        {containers.length > 0 ? (
           <ul ref={rowList} className="divide-y divide-border">
             {containers.map((container) => (
               <ContainerRow key={container.id} container={container} nowMs={nowMs} />
             ))}
           </ul>
-        )}
-        {cursor ? (
+        ) : null}
+        {list && cursor ? (
           <button
             type="button"
             onClick={() => void showMore()}
@@ -238,12 +231,47 @@ function Containers() {
           </button>
         ) : null}
       </SettingsGroup>
-      {current.unmeasured > 0 ? (
+      {unmeasured > 0 ? (
         <p className={`mt-3 ${FOOTNOTE}`}>
-          {t('settings.usage.unmeasured', { count: current.unmeasured })}
+          {t('settings.usage.unmeasured', { count: unmeasured })}
         </p>
       ) : null}
     </SettingsSection>
+  );
+}
+
+/** The totals; dashes in the same places until they are read. */
+function ContainerTiles({ list }: { list: OwnerContainerList | null }) {
+  const { t, locale } = useLocale();
+  if (!list) {
+    return (
+      <StatStrip busy>
+        {/* An account with containers has a line of states under their number. */}
+        <Tile label={t('settings.usage.total')} value="—" detail={'\u00a0'} />
+        <Tile label={t('settings.usage.cpuNow')} value="—" />
+        <Tile label={t('settings.usage.memoryNow')} value="—" />
+      </StatStrip>
+    );
+  }
+  const { counts, current } = list;
+  const states = STATE_ORDER.filter((state) => (counts[state] ?? 0) > 0);
+  const [memoryNow, memoryUnit] = formatMemory(current.memory_bytes).split(' ');
+  return (
+    <StatStrip busy={false}>
+      <Tile
+        label={t('settings.usage.total')}
+        value={list.total_count.toLocaleString(locale)}
+        detail={states
+          .map((state) => t(STATE_COUNT[state], { count: counts[state] ?? 0 }))
+          .join(' · ')}
+      />
+      <Tile
+        label={t('settings.usage.cpuNow')}
+        value={decimal(current.cpu_cores)}
+        unit={t('settings.usage.cores')}
+      />
+      <Tile label={t('settings.usage.memoryNow')} value={memoryNow} unit={memoryUnit} />
+    </StatStrip>
   );
 }
 

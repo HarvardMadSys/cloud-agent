@@ -1,6 +1,11 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './network-change';
-import { routeOwnerUsage } from './usageSettingsFixtures';
+import {
+  BUSY_ACCOUNT,
+  NEW_ACCOUNT,
+  routeOwnerUsage,
+  type UsageRead,
+} from './usageSettingsFixtures';
 
 // Settings > Usage in the production build, at the widths where its labels,
 // units and columns were cut or wrapped: beside the task list on a desktop and
@@ -123,3 +128,98 @@ test('the chart switcher is one row on a phone and scrolls to the measure chosen
   await expect(memory).toBeFocused();
   await expect(memory).toBeInViewport({ ratio: 1 });
 });
+
+/** The tile each answer fills. */
+const FILLS: Record<UsageRead, [string, string]> = {
+  containers: ['Containers', 'Total'],
+  tokens: ['History', 'Tokens'],
+  resources: ['History', 'Container running time'],
+  context: ['Context insights', 'Tasks'],
+};
+
+/** How far down the page each heading, tile and chart now drawn begins. */
+async function places(page: Page) {
+  const found = await page.evaluate(() => {
+    const main = document.querySelector('main')!;
+    return [...main.querySelectorAll('h2, h3, dt, section > [aria-hidden].h-36')]
+      .filter((node) => node.getClientRects().length > 0)
+      .map((node) => {
+        const section = node.closest('[aria-labelledby]')?.querySelector('h2')?.textContent;
+        const name = node.matches('h2, h3, dt') ? node.textContent : 'chart';
+        return [
+          `${section}: ${name}`,
+          Math.round(node.getBoundingClientRect().top + main.scrollTop),
+        ] as const;
+      });
+  });
+  return new Map(found);
+}
+
+for (const { width, height } of [
+  { width: 1084, height: 685 },
+  { width: 400, height: 800 },
+]) {
+  for (const [who, account] of [
+    ['with containers and runs', BUSY_ACCOUNT],
+    ['that has run nothing', NEW_ACCOUNT],
+  ] as const) {
+    for (const order of [
+      ['containers', 'tokens', 'resources', 'context'],
+      ['context', 'resources', 'tokens', 'containers'],
+    ] as const) {
+      test(`an account ${who}, ${width}px, ${order[0]} first: nothing drawn moves as answers land`, async ({
+        page,
+      }) => {
+        const sent = new Set<UsageRead>();
+        const gates = new Map<UsageRead, () => void>();
+        const answers = new Map(
+          order.map((read) => [read, new Promise<void>((open) => gates.set(read, open))]),
+        );
+        await page.unrouteAll();
+        await routeOwnerUsage(page, account, (read) => {
+          sent.add(read);
+          return answers.get(read)!;
+        });
+        await page.addInitScript(() => {
+          const shifts: number[] = [];
+          Object.assign(window, { shifts });
+          new PerformanceObserver((list) => {
+            for (const entry of list.getEntries())
+              shifts.push((entry as PerformanceEntry & { value: number }).value);
+          }).observe({ type: 'layout-shift' });
+        });
+        await page.setViewportSize({ width, height });
+        await page.goto('/settings/usage');
+        await expect(page.getByRole('heading', { name: 'Containers' })).toBeVisible();
+        await expect.poll(() => sent.size).toBe(4);
+        await expect(page.getByText('You have no containers yet.')).toHaveCount(0);
+
+        let before = await places(page);
+        for (const read of order) {
+          gates.get(read)!();
+          const [section, label] = FILLS[read];
+          await expect(
+            page
+              .locator('section[aria-labelledby]', {
+                has: page.locator(`h2:text-is("${section}")`),
+              })
+              .locator('dt', { hasText: new RegExp(`^${label}$`) })
+              .locator('xpath=following-sibling::dd[1]'),
+          ).not.toHaveText('—');
+          if (read === 'containers') await expect(history(page)).toBeVisible();
+          const after = await places(page);
+          // The line of states kept under the total closes up where there is no container.
+          if (width === 400 && account === NEW_ACCOUNT && read === 'containers')
+            before.delete('Containers: Memory now');
+          for (const [name, top] of before) expect(after.get(name), name).toBe(top);
+          before = after;
+        }
+        expect([...before.keys()]).toContain('Context insights: Composition');
+        const shifted = await page.evaluate(() =>
+          (window as unknown as { shifts: number[] }).shifts.reduce((sum, value) => sum + value, 0),
+        );
+        expect(shifted).toBeLessThan(0.01);
+      });
+    }
+  }
+}

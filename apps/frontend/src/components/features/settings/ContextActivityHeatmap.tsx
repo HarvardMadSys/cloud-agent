@@ -3,7 +3,7 @@
 // Turns per UTC day over the selected range, one cell a day, Monday at the top. Choosing a day
 // lists its conversations; choosing it again shows every day.
 
-import { useCallback, useState } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers';
 import type { ContextActivityDay } from '@/lib/api/ownerUsage';
 import {
@@ -82,49 +82,11 @@ export function ContextActivityHeatmap({
   const first = view.weeks[0];
   const last = view.weeks[view.weeks.length - 1];
   return (
-    <section aria-label={t('contextInsights.heatmap')} className="bg-surface px-4 py-4">
-      <h3 className="text-sm font-medium leading-5 text-foreground">
-        {t('contextInsights.heatmap')}
-      </h3>
-      <p className="mt-0.5 max-w-lg text-pretty text-[13px] leading-5 text-secondary">
-        {t('contextInsights.heatmap.note')}
-      </p>
-      <div
-        className="mt-3 flex items-start gap-1 overflow-x-auto pb-1"
-        onPointerOver={(event) => show(event.target as Element)}
-        onPointerLeave={() => setTip(null)}
-      >
-        <WeekdayLabels />
-        {view.weeks.map((week, index) => (
-          <div key={week.start} className="flex shrink-0 flex-col gap-1">
-            {/* As wide as a cell: a month's name runs over the next columns. */}
-            <span aria-hidden="true" className="relative h-3 w-3.5">
-              <span className="absolute left-0 top-0 whitespace-nowrap text-[12px] leading-3 text-muted">
-                {monthLabel(week, view.weeks[index - 1], view.weeks[index + 1], locale)}
-              </span>
-            </span>
-            {week.cells.map((cell) => (
-              <Cell
-                key={cell.day}
-                cell={cell}
-                selected={selected === cell.day}
-                onSelect={onSelect}
-                onTip={show}
-              />
-            ))}
-          </div>
-        ))}
-      </div>
-      {tip ? <CellTip tip={tip} /> : null}
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-secondary">
-        <span className="flex items-center gap-1" aria-hidden="true">
-          {t('contextInsights.heatmap.less')}
-          {LEVEL_CLASS.map((className) => (
-            <span key={className} className={`h-2.5 w-2.5 rounded-sm ${className}`} />
-          ))}
-          {t('contextInsights.heatmap.more')}
-        </span>
-        {view.partial ? (
+    <HeatmapFrame
+      tip={tip ? <CellTip tip={tip} /> : null}
+      onPoint={show}
+      pager={
+        view.partial ? (
           <span className="flex flex-wrap items-center gap-2">
             <span>
               {t('contextInsights.heatmap.window', {
@@ -149,7 +111,76 @@ export function ContextActivityHeatmap({
               {t('contextInsights.heatmap.later')}
             </button>
           </span>
-        ) : null}
+        ) : null
+      }
+    >
+      {view.weeks.map((week, index) => (
+        <div key={week.start} className="flex shrink-0 flex-col gap-1">
+          {/* As wide as a cell: a month's name runs over the next columns. */}
+          <span aria-hidden="true" className="relative h-3 w-3.5">
+            <span className="absolute left-0 top-0 whitespace-nowrap text-[12px] leading-3 text-muted">
+              {monthLabel(week, view.weeks[index - 1], view.weeks[index + 1], locale)}
+            </span>
+          </span>
+          {week.cells.map((cell) => (
+            <Cell
+              key={cell.day}
+              cell={cell}
+              selected={selected === cell.day}
+              onSelect={onSelect}
+              onTip={show}
+            />
+          ))}
+        </div>
+      ))}
+    </HeatmapFrame>
+  );
+}
+
+/** Everything about the heatmap but its weeks, which it stands without until they are read. */
+export function HeatmapFrame({
+  children,
+  pager,
+  tip,
+  onPoint,
+}: {
+  children?: ReactNode;
+  pager?: ReactNode;
+  tip?: ReactNode;
+  /** The pointer is over this element of the grid, or has left it. */
+  onPoint?: (target: Element | null) => void;
+}) {
+  const { t } = useLocale();
+  return (
+    <section
+      aria-label={t('contextInsights.heatmap')}
+      aria-busy={!children}
+      className="bg-surface px-4 py-4"
+    >
+      <h3 className="text-sm font-medium leading-5 text-foreground">
+        {t('contextInsights.heatmap')}
+      </h3>
+      <p className="mt-0.5 max-w-lg text-pretty text-[13px] leading-5 text-secondary">
+        {t('contextInsights.heatmap.note')}
+      </p>
+      <div
+        className="mt-3 flex items-start gap-1 overflow-x-auto pb-1"
+        onPointerOver={(event) => onPoint?.(event.target as Element)}
+        onPointerLeave={() => onPoint?.(null)}
+      >
+        <WeekdayLabels />
+        {children}
+      </div>
+      {tip}
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-secondary">
+        <span className="flex items-center gap-1" aria-hidden="true">
+          {t('contextInsights.heatmap.less')}
+          {LEVEL_CLASS.map((className) => (
+            <span key={className} className={`h-2.5 w-2.5 rounded-sm ${className}`} />
+          ))}
+          {t('contextInsights.heatmap.more')}
+        </span>
+        {pager}
       </div>
     </section>
   );
