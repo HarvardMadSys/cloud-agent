@@ -12,9 +12,11 @@ import { formatTokens } from '@/lib/metricFormat';
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex min-w-0 items-baseline gap-1.5">
-      <dt className="text-muted">{label}</dt>
-      <dd className="font-medium tabular-nums text-foreground">{value}</dd>
+    <div className="min-w-0">
+      <dt className="text-[13px] leading-5 text-muted">{label}</dt>
+      <dd className="mt-1 text-xl font-semibold leading-7 tracking-[-0.02em] tabular-nums text-foreground">
+        {value}
+      </dd>
     </div>
   );
 }
@@ -35,7 +37,7 @@ export function ContextOverview({ view }: { view: ThreadContextApi }) {
   const live = view.latest?.turn_active ? view.latest : null;
   return (
     <div className="text-xs">
-      <dl className="flex flex-wrap gap-x-5 gap-y-1">
+      <dl className="flex flex-wrap gap-x-12 gap-y-3">
         {live ? <Fact label={t('context.latestRequest')} value={size(live.point)} /> : null}
         <Fact label={t('context.requests')} value={requests} />
         <Fact label={t('context.peak')} value={size(view.peak)} />

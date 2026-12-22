@@ -1,14 +1,14 @@
 'use client';
 
-// Timing Stats: where the executions' time went, as a ring with the
-// conversation's Elapsed in the centre and a strip of the time in order.
+// Timing Stats: where the executions' time went, as a share bar with the
+// conversation's Elapsed over the bar and a strip of the time in order.
 // Elapsed is the Trajectory's number (the same attempts, summed),
-// so the two tabs show one length. The ring divides it: the slices below
+// so the two tabs show one length. The bar divides it: the slices below
 // divide each execution's recorded span, and Start-up and wrap-up is the rest
 // of Elapsed. That slice is drawn only when every turn is loaded, every attempt
 // has ended and has its length, and Elapsed is longer than the spans; only then
-// does the ring add up to the centre. Otherwise the ring is the spans alone, and
-// on a partly loaded page the card's notes and the centre's tooltip say that
+// does the bar add up to the total. Otherwise the bar is the spans alone, and
+// on a partly loaded page the card's notes and the total's tooltip say that
 // turns are left out. Layout adapted from
 // bowenliang123/dsh-context `statsTiming.tsx` and `timingStrip.tsx`
 // (Apache-2.0, commit 32982aa6aa2c70fbda6b81281de98a72ea625001). The numbers
@@ -28,7 +28,7 @@ import { attemptSum, attemptTotal, leavesOutRuns } from '../../trajectory/attemp
 import { elapsedNote } from '../../trajectory/useTimeBreakdown';
 import type { CardNote } from '../CardInfo';
 import { DashCard, shareText } from './DashCard';
-import { Donut } from './Donut';
+import { ShareBar } from './ShareBar';
 import { SliceList, type SliceRow } from './SliceList';
 import { TIMING_SWATCH } from './palette';
 import { TIMING_DOM_MAX, TIMING_ORDER, bandAt, stripBands, stripGradient } from './timingModel';
@@ -75,7 +75,7 @@ function useElapsed(timing: ThreadTimingApi | null): {
 
 /**
  * Rows of the legend: measured kinds, block times that were not measured, and
- * Start-up and wrap-up when `overheadMs` is known. Shares are of the ring.
+ * Start-up and wrap-up when `overheadMs` is known. Shares are of the bar.
  */
 export function timingRows(
   timing: ThreadTimingApi,
@@ -124,7 +124,7 @@ export function timingRows(
   return rows;
 }
 
-/** The card's notes: what its centre and slices time, and what they leave out. */
+/** The card's notes: what its total and slices time, and what they leave out. */
 function timingNotes(timing: ThreadTimingApi | null, overhead: boolean, t: Translator): CardNote[] {
   const notes: CardNote[] = [
     { term: t('dashboard.timing.tools'), text: t('metric.toolRuns') },
@@ -169,10 +169,10 @@ export function TimingStats({
   const segments = [
     ...TIMING_ORDER.map((kind) => ({
       key: kind,
-      stroke: TIMING_SWATCH[kind].stroke,
+      bg: TIMING_SWATCH[kind].bg,
       value: timing.totals[kind] ?? 0,
     })),
-    { key: 'overhead', stroke: TIMING_SWATCH.overhead.stroke, value: elapsed.overheadMs ?? 0 },
+    { key: 'overhead', bg: TIMING_SWATCH.overhead.bg, value: elapsed.overheadMs ?? 0 },
   ];
   const counted = (count: number, one: TranslationKey, other: TranslationKey) =>
     count === 1 ? t(one) : t(other, { count: count.toLocaleString(locale) });
@@ -184,22 +184,20 @@ export function TimingStats({
   }
   return (
     <DashCard title={t('dashboard.timing.title')} notes={notes}>
-      <div className="flex flex-wrap items-center gap-3">
-        <Donut
-          segments={segments}
-          centerTop={elapsed.text}
-          centerSub={t('dashboard.timing.elapsed')}
-          centerTip={elapsedTip}
-          hoverKey={hover}
-          onHoverKey={setHover}
-        />
-        <SliceList
-          rows={timingRows(timing, t, elapsed.overheadMs)}
-          hoverKey={hover}
-          onHoverKey={setHover}
-          label={t('dashboard.timing.title')}
-        />
-      </div>
+      <ShareBar
+        segments={segments}
+        total={elapsed.text}
+        sub={t('dashboard.timing.elapsed')}
+        tip={elapsedTip}
+        hoverKey={hover}
+        onHoverKey={setHover}
+      />
+      <SliceList
+        rows={timingRows(timing, t, elapsed.overheadMs)}
+        hoverKey={hover}
+        onHoverKey={setHover}
+        label={t('dashboard.timing.title')}
+      />
       <TimingStrip timing={timing} hover={hover} onHover={setHover} />
       <p className="mt-1 text-[12px] tabular-nums text-muted">
         {t('dashboard.timing.counts', {
@@ -243,13 +241,13 @@ function TimingStrip({
     ? `${t(LABEL[band.kind])} ${formatDuration(band.ms) ?? ''} · ${new Date(band.start).toLocaleTimeString(locale)}`
     : '';
   // No mark at the end: the strip's length is the recorded spans, not Elapsed,
-  // and the ring's centre is the one total.
+  // and the figure over the bar is the one total.
   const ticks = [0, 0.25, 0.5, 0.75];
   return (
     <div className="mt-3" role="img" aria-label={t('dashboard.timing.strip')}>
       <div className="relative">
         <div
-          className="relative h-3 w-full overflow-hidden rounded bg-surface-muted"
+          className="relative h-1.5 w-full overflow-hidden rounded-full bg-surface-hover"
           onMouseMove={(event) => {
             const rect = event.currentTarget.getBoundingClientRect();
             if (rect.width <= 0) return;

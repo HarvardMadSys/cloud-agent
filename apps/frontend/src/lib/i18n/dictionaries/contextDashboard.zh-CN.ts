@@ -25,7 +25,7 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.cat.folded': '更早的条目（已合并）',
 
   'dashboard.tokens.title': 'Token 统计',
-  'dashboard.tokens.basis': '圆环统计的是什么',
+  'dashboard.tokens.basis': '总数统计的是什么',
   'dashboard.tokens.recorded': '估算',
   'dashboard.tokens.recordedTip':
     '存下的文字按类别统计，每一项只算一次；再加上最近一次运行的请求发出的系统提示词和工具定义。都按字符数估算。',

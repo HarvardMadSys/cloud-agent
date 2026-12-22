@@ -1,4 +1,4 @@
-// One palette for every Context surface: the Token Stats ring, the trend's
+// One palette for every Context surface: the Token Stats bar, the trend's
 // areas, the window card's bar, the browser's accordion and the events' dots.
 // The structure follows bowenliang123/dsh-context `src/client/categories.ts`
 // (`CATS`, Apache-2.0, commit 32982aa6aa2c70fbda6b81281de98a72ea625001); keys

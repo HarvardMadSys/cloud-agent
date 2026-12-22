@@ -15,10 +15,10 @@ import { ConversationMetricsProvider } from '../../job-detail/conversationMetric
 import type { TrajectoryStep } from '../../trajectory/trajectorySteps';
 import { TimingStats } from './TimingStats';
 
-// The ring adds a Start-up and wrap-up slice, the part of Elapsed outside the
+// The bar adds a Start-up and wrap-up slice, the part of Elapsed outside the
 // recorded spans, only when that part is known: every turn loaded, every
 // attempt ended with its length, and Elapsed longer than the spans. Otherwise
-// the ring is the spans alone and claims no total; ContextDashboard.test.tsx
+// the bar is the spans alone and claims no total; ContextDashboard.test.tsx
 // covers the case where it does add up.
 
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
@@ -99,7 +99,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-describe('Timing stats ring', () => {
+describe('Timing stats bar', () => {
   it('draws no start-up and wrap-up while a turn is not loaded, and says what the centre leaves out', async () => {
     show(turns(6_000), [OLDER_TURN_STEP]);
     expect(await screen.findByText('12s')).toBeInTheDocument();

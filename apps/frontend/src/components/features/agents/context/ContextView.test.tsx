@@ -618,7 +618,7 @@ describe('ContextView', () => {
     expect(
       (await screen.findAllByText('No model request sizes are recorded for this task.')).length,
     ).toBeGreaterThan(0);
-    // No request: no donut, no strip, no window share.
+    // No request: no bar, no strip, no window share.
     expect(screen.queryByText(/%/, { selector: 'b' })).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Request details' })).not.toBeInTheDocument();
     // Nothing observed: the counts are unknown, not zero.

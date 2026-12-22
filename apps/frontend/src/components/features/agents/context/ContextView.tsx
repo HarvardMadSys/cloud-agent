@@ -113,7 +113,7 @@ function ContextViewBody({ job, onOpenPoint, onOpenTurn }: ContextViewProps) {
     trendRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
   };
   return (
-    <div className="mx-auto grid w-full max-w-6xl gap-3 pb-8">
+    <div className="mx-auto grid w-full max-w-6xl gap-6 pb-8">
       <ContextOverview view={view} />
       <ContextDashboard
         job={job}

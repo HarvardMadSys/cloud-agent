@@ -83,5 +83,5 @@ export function stripGradient(bands: readonly StripBand[], only: TimingKind | nu
     .join(', ')})`;
 }
 
-/** The ring's order. */
+/** The bar's order. */
 export const TIMING_ORDER: TimingKind[] = ['reasoning', 'text', 'toolarg', 'tools', 'unsplit'];

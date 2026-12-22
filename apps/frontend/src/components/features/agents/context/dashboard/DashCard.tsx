@@ -4,7 +4,10 @@ import type { ReactNode } from 'react';
 import { TERM_CLASS } from '@/components/ui/Term';
 import { CardInfo, type CardNote } from '../CardInfo';
 
-/** One dashboard card: a titled surface with an optional control on the right. */
+/**
+ * One dashboard section: a title over a hairline, with an optional control on
+ * the right. It has no frame of its own: the space around it sets it apart.
+ */
 export function DashCard({
   title,
   notes = [],
@@ -20,10 +23,10 @@ export function DashCard({
   className?: string;
 }) {
   return (
-    <section className={`min-w-0 rounded-xl border border-border bg-surface p-3 ${className}`}>
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+    <section className={`min-w-0 border-t border-border pt-4 ${className}`}>
+      <div className="mb-3 flex min-h-7 flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <div className="flex items-center gap-1">
-          <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+          <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-foreground">{title}</h3>
           <CardInfo card={title} notes={notes} />
         </div>
         {aside}
@@ -46,11 +49,7 @@ export function Toggle<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <div
-      role="group"
-      aria-label={label}
-      className="inline-flex rounded-md bg-surface-muted p-0.5 text-[12px]"
-    >
+    <div role="group" aria-label={label} className="inline-flex gap-3 text-[13px]">
       {options.map((option) => (
         <button
           key={option.value}
@@ -59,9 +58,9 @@ export function Toggle<T extends string>({
           disabled={option.disabled}
           title={option.tip}
           onClick={() => onChange(option.value)}
-          className={`ui-focus-ring rounded px-2 py-0.5 [@media(pointer:coarse)]:min-h-11 ${
+          className={`ui-focus-ring rounded py-0.5 transition-colors duration-[var(--ui-duration-fast)] [@media(pointer:coarse)]:min-h-11 ${
             value === option.value
-              ? 'bg-surface font-semibold text-foreground shadow-sm'
+              ? 'font-medium text-foreground'
               : 'text-muted hover:text-foreground'
           } disabled:cursor-not-allowed disabled:opacity-50`}
         >

@@ -198,7 +198,7 @@ describe('TokenStats, reported', () => {
 });
 
 describe('TokenStats, estimated', () => {
-  it('names the ring an estimate, its counts in the reported counts’ format', () => {
+  it('names the total an estimate, its counts in the reported counts’ format', () => {
     const card = show(makeStats());
     fireEvent.click(within(card).getByRole('button', { name: 'Estimated' }));
 
