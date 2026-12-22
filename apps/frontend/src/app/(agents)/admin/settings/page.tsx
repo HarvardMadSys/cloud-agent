@@ -137,6 +137,9 @@ function categoriesShown(
   return [...groups.keys()].filter((category) => !HOSTED_CATEGORIES.has(category));
 }
 
+/** Another page may have read the settings already: a read that is under way then hides nothing. */
+const isUnread = ({ loading, snapshot }: ApplicationSettingsState) => loading && !snapshot;
+
 /** Whether a tab with its own cards shows application settings too, or will once they are read. */
 function hostsApplicationSettings(settings: ApplicationSettingsState, tab: string): boolean {
   if (settings.snapshot) return hostedCategories(settings, tab).length > 0;
@@ -624,8 +627,8 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
                 tab="sandbox"
                 selected={selectedTab === 'sandbox'}
               />
-              <CardsLoading when={applicationSettings.loading} />
-              <Below ready={!applicationSettings.loading} className={SETTING_GROUP}>
+              <CardsLoading when={isUnread(applicationSettings)} />
+              <Below ready={!isUnread(applicationSettings)} className={SETTING_GROUP}>
                 <CardsLoading when={loading} />
                 {pool &&
                   (definitions.length > 0 ? (

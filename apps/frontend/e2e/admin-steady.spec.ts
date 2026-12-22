@@ -149,6 +149,65 @@ test.describe('a list that is read again', () => {
   });
 });
 
+test('notices known from one page are at the foot of the next as it opens', async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  const replies = { queue: ALARM, settings: settings(true) };
+  await openInTurn(page, '/admin/users', readsOf('/admin/users'), 'few', replies);
+  const setup = page.getByText('Administrator setup required: Account mail links.');
+  const place = async () => [await turnsNotStarting(page).boundingBox(), await setup.boundingBox()];
+  const before = await place();
+  await page.evaluate(() => {
+    window.layoutShifts = [];
+    window.layoutStep = 'Servers';
+  });
+  await page
+    .getByRole('navigation', { name: 'Admin sections' })
+    .getByRole('link', { name: 'Servers', exact: true })
+    .click();
+  // Its own reads are still held, so only the shared answers can show the notices.
+  await expect(page.getByRole('heading', { name: 'Servers', level: 1 })).toBeVisible();
+  await expect(page.locator('[data-outline="admin:servers"]')).toBeVisible();
+  expect(await place()).toEqual(before);
+  await step(page, 'end');
+  await expectSteady(page);
+});
+
+test('the bar that reviews an edited setting sticks above the notices', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  const replies = { queue: ALARM, settings: settings(true) };
+  await openInTurn(page, '/admin/settings', readsOf('/admin/settings'), 'few', replies);
+  await page.getByRole('tabpanel').getByRole('button', { name: /^Edit/ }).first().click();
+  await page.getByRole('tabpanel').getByRole('textbox').first().fill('changed');
+  const review = page.getByRole('button', { name: /^Review .* changes$/ });
+  await expect(review).toBeInViewport({ ratio: 1 });
+  const bar = (await review.locator('xpath=..').boundingBox())!;
+  const notice = (await turnsNotStarting(page).boundingBox())!;
+  expect(bar.y + bar.height).toBeLessThanOrEqual(notice.y);
+});
+
+test('a control that takes the focus is scrolled out from under the notices', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  const replies = { queue: ALARM, settings: settings(true) };
+  await openInTurn(page, '/admin/users', readsOf('/admin/users'), 'many', replies);
+  await page.getByRole('combobox', { name: 'Account state' }).focus();
+  const covered: string[] = [];
+  for (let press = 0; press < 40; press += 1) {
+    await page.keyboard.press('Tab');
+    const under = await page.evaluate(() => {
+      const control = document.activeElement!;
+      const { x, y, width, height } = control.getBoundingClientRect();
+      const top = document.elementFromPoint(x + width / 2, y + height / 2);
+      return top?.closest('[role=alert], [role=status]') ? control.outerHTML.slice(0, 120) : null;
+    });
+    if (under) covered.push(under);
+  }
+  expect(covered).toEqual([]);
+  // It went far enough for the page to scroll.
+  expect(
+    await page.locator('#agents-workspace').evaluate((main) => main.scrollTop),
+  ).toBeGreaterThan(0);
+});
+
 test('the end of a page is clear of the notices once it is scrolled to', async ({ page }) => {
   await page.setViewportSize(PHONE);
   const replies = { queue: ALARM, settings: settings(true) };

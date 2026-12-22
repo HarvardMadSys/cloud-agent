@@ -541,8 +541,9 @@ describe('application category tabs', () => {
   it('keeps focus outside the tabs when the application categories finish loading', async () => {
     const pending = deferred<AgentAdminSettings>();
     vi.mocked(getAgentAdminSettings).mockReturnValueOnce(pending.promise);
+    window.history.replaceState(null, '', '/admin/settings?tab=missing');
     renderSettings();
-    screen.getByRole('tab', { name: 'General' }).focus();
+    screen.getByRole('tab', { name: 'Application' }).focus();
     const outside = document.body.appendChild(document.createElement('button'));
     outside.focus();
     await act(async () => pending.resolve(applicationSnapshot()));
@@ -554,9 +555,8 @@ describe('application category tabs', () => {
   it('moves focus to the first remaining category when polling removes the focused tab', async () => {
     vi.useFakeTimers();
     renderSettings();
-    const name = 'Future / category ✓';
-    const removedTab = await vi.waitFor(() => screen.getByRole('tab', { name }));
-    selectSettingsTab(name);
+    await vi.waitFor(() => selectSettingsTab('Future / category ✓'));
+    const removedTab = screen.getByRole('tab', { name: 'Future / category ✓' });
     removedTab.focus();
     const current = applicationSnapshot();
     vi.mocked(getAgentAdminSettings).mockResolvedValueOnce({

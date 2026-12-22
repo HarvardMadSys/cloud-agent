@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useCut } from './AdminPageHeader';
@@ -10,16 +10,39 @@ import { useCut } from './AdminPageHeader';
 const Place = createContext<HTMLElement | null | undefined>(undefined);
 
 /**
+ * Keeps what the notices would cover clear of them: the bar that reviews an edited setting sticks
+ * above them, and the page scrolls a control that takes the focus out from under them.
+ */
+function useRoomFor(place: HTMLElement | null) {
+  useLayoutEffect(() => {
+    const canvas = place?.parentElement;
+    if (!place || !canvas || typeof ResizeObserver === 'undefined') return undefined;
+    const scroller = canvas.closest<HTMLElement>('#agents-workspace');
+    const observer = new ResizeObserver(() => {
+      const height = `${place.offsetHeight}px`;
+      canvas.style.setProperty('--console-notices', height);
+      scroller?.style.setProperty('scroll-padding-bottom', height);
+    });
+    observer.observe(place);
+    return () => {
+      observer.disconnect();
+      scroller?.style.removeProperty('scroll-padding-bottom');
+    };
+  }, [place]);
+}
+
+/**
  * A console page over the place for the notices any page may show. They are read after the page is
  * drawn and there usually are none, so they stick to the foot of the page: over it, one that
  * arrives would push all of it down.
  */
 export function AdminNoticePlace({ children }: { children: ReactNode }) {
   const [place, setPlace] = useState<HTMLElement | null>(null);
+  useRoomFor(place);
   return (
     <Place.Provider value={place}>
       {children}
-      {/* Over a table's sticky cells, and under the bar that reviews an edited setting. */}
+      {/* Over a table's sticky cells. */}
       <div
         ref={setPlace}
         className="pointer-events-none sticky bottom-0 z-[25] mx-auto w-full max-w-[1440px] px-4 pb-4 empty:hidden sm:px-5 lg:px-6"

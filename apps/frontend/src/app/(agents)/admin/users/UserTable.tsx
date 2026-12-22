@@ -414,8 +414,9 @@ function UserRow({
         open ? 'bg-surface-muted' : DATA_ROW
       }`}
     >
-      {/* Above the sticky cells of the rows under it while its account's card is open. */}
-      <td className={`${DATA_TD} ${STICKY} has-[[data-account-card]]:z-20 ${sticky}`}>
+      {/* Above the sticky cells of the rows under it, and the console's notices, while its
+          account's card is open. */}
+      <td className={`${DATA_TD} ${STICKY} has-[[data-account-card]]:z-30 ${sticky}`}>
         <Identity
           account={account}
           open={open}
