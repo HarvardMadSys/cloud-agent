@@ -867,6 +867,16 @@ msgstr "容纳聊天栏和侧边面板的那一行是只有一行的网格。聊
 
 #: ../developer/web-app.md
 msgid ""
+"The composer's sticky block, its status line included, takes in the chat "
+"column's 16px bottom padding (`JobComposer.tsx`). The block ends at the "
+"transcript's lower edge both at the end and while the reader scrolls "
+"back, so the box stays where it is between the two. Sitting above that "
+"padding, the block dropped 16px as the reader began to scroll back and "
+"rose again at the end."
+msgstr "输入框的吸底区块（连同其状态行）把聊天栏底部 16px 的内边距也包了进来（`JobComposer.tsx`）。无论对话记录停在末尾，还是读者正往回滚，这个区块都止于对话记录的下边缘，所以输入框在两种状态之间保持不动。以前它位于这段内边距之上，读者一开始往回滚，区块就下沉 16px，回到末尾时又升回来。"
+
+#: ../developer/web-app.md
+msgid ""
 "[`steady-layout.spec.ts`](../../apps/frontend/e2e/steady-layout.spec.ts) "
 "checks these in a browser at 1046x685, with a run streaming."
 msgstr "[`steady-layout.spec.ts`](../../apps/frontend/e2e/steady-layout.spec.ts) 在浏览器中以 1046x685 的窗口、在运行持续输出时检查以上各点。"

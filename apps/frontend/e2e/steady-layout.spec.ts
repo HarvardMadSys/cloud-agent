@@ -320,6 +320,33 @@ test.describe('in a 1046x685 window', () => {
     expect(after.y + after.height).toBeCloseTo(before.y + before.height, 0);
   });
 
+  test('the composer stays where it rests while the transcript scrolls back', async ({
+    page,
+    request,
+  }) => {
+    await configure(request, { jobs: { source: RUNNING }, threadEvents: { source: steps(12) } });
+    await open(page);
+    const transcript = page.getByRole('region', { name: 'Task progress', exact: true });
+    const end = (node: Element) => node.scrollHeight - node.clientHeight - node.scrollTop;
+    await expect.poll(() => transcript.evaluate(end)).toBeLessThan(1);
+    const resting = await box(composer(page));
+    // The composer stuck to the transcript's lower edge 16px below where it
+    // rests at the end, so it dropped as a reader began to scroll back, and
+    // rose again at the end. Scrolling the box itself into view, as Playwright
+    // does when it retries a click on it, moved it the same way.
+    for (const by of [-6, -16, -40, -400]) {
+      await transcript.evaluate((node, distance) => node.scrollBy(0, distance), by);
+      const shown = await box(composer(page));
+      expect(shown.y).toBeCloseTo(resting.y, 0);
+      expect(shown.height).toBeCloseTo(resting.height, 0);
+    }
+    await transcript.evaluate((node) => node.scrollTo(0, node.scrollHeight));
+    await followUp(page).evaluate((node) => node.scrollIntoView({ block: 'end', inline: 'end' }));
+    expect(await transcript.evaluate(end)).toBeGreaterThan(16);
+    const shown = await box(composer(page));
+    expect(shown.y).toBeCloseTo(resting.y, 0);
+  });
+
   test('on the Trajectory tab the composer is one line until it is used, and the steps get the room', async ({
     page,
     request,
