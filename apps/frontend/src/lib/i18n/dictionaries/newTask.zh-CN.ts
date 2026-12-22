@@ -5,10 +5,11 @@ import type { newTaskEn } from './newTask';
 
 export const newTaskZhCN: Record<keyof typeof newTaskEn, string> = {
   'composer.heading': '让 Agent 做什么？',
+  'composer.subheading': '在隔离沙箱里运行。',
   'composer.subheadingFirstVisit':
     '描述一个任务。Agent 在隔离沙箱里改你仓库的副本，你让它开 PR 时再开。',
   'composer.subheadingTemporary': '描述一个任务。Agent 在一个从空目录开始的隔离沙箱里工作。',
-  'composer.placeholder': '描述一个任务，例如：“给设置页加一个深色模式开关”',
+  'composer.placeholder': '描述一个任务',
   'composer.repository': '项目',
   'composer.repositoryPlaceholder': '选择项目',
   'composer.repositorySearch': '搜索仓库…',

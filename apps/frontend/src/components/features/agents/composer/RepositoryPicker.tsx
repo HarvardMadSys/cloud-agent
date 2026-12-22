@@ -24,6 +24,8 @@ import {
   MENU_SEARCH_INPUT,
 } from '@/components/ui/menuStyles';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
+import { TOOLBAR_CONTROL } from './composerMenuStyles';
+import { ToolbarChevron } from './ToolbarChevron';
 import { useComposerMenuLayout } from './useComposerMenuLayout';
 
 // Which repository a new task works on — chosen, never assumed.
@@ -51,19 +53,21 @@ function splitRepository(repo: string): [string, string] {
 }
 
 /** A box: a temporary workspace's sandbox, with no repository behind it. */
+const PROJECT_MARK = 'h-4 w-4 shrink-0 group-data-[chosen=true]:text-muted';
+
 function TemporaryMark({ className }: { className: string }) {
   return (
     <svg
       className={className}
-      viewBox="0 0 24 24"
+      viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.8}
+      strokeWidth={1.3}
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d="m4 7.5 8-4 8 4v9l-8 4-8-4v-9Z" />
-      <path d="m4 7.5 8 4 8-4M12 11.5v9" />
+      <path d="M8 1.75 13.5 4.9v6.2L8 14.25 2.5 11.1V4.9L8 1.75Z" />
+      <path d="M2.5 4.9 8 8l5.5-3.1M8 8v6.25" />
     </svg>
   );
 }
@@ -274,14 +278,16 @@ export function RepositoryPicker({
             : value || t('composer.repositoryPlaceholder')
         }
         onClick={() => onOpenChange(!open)}
-        className={`ui-focus-ring inline-flex min-h-10 min-w-0 max-w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11 ${
+        // A chosen project's mark is quiet beside its name.
+        data-chosen={Boolean(value)}
+        className={`ui-focus-ring group inline-flex min-w-0 max-w-full items-center font-medium transition-colors hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11 ${TOOLBAR_CONTROL} ${
           open ? 'bg-surface-hover' : ''
         } ${value ? 'text-foreground' : 'text-accent'}`}
       >
         {temporary ? (
-          <TemporaryMark className="h-3.5 w-3.5 shrink-0" />
+          <TemporaryMark className={PROJECT_MARK} />
         ) : (
-          <GitHubMark className="h-3.5 w-3.5 shrink-0" />
+          <GitHubMark className={PROJECT_MARK} />
         )}
         {/* The name alone: the owner repeats across most rows and would take
             the room the name needs. The title, accessible name and menu rows
@@ -289,16 +295,7 @@ export function RepositoryPicker({
         <span className="min-w-0 max-w-[16rem] truncate">
           {temporary ? shown : value ? name : t('composer.repositoryPlaceholder')}
         </span>
-        <svg
-          aria-hidden
-          viewBox="0 0 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.6}
-          className="h-3 w-3 shrink-0 text-muted"
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" d="m6 8 4 4 4-4" />
-        </svg>
+        <ToolbarChevron open={open} />
       </button>
       {open ? (
         <div

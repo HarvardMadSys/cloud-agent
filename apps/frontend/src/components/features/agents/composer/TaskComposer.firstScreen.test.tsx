@@ -20,7 +20,6 @@ import { getUserProfile } from '@/lib/api/userProfile';
 import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
 
 import { githubAccessUrl, leaveFor } from '../githubAccess';
-import { keysHintStorageKey } from './keysHint';
 import { TaskComposer } from './TaskComposer';
 
 // What New task offers before anything is typed: a task box named on itself
@@ -130,32 +129,20 @@ describe('the task box', () => {
     const box = await taskBox();
     expect(box).toHaveAttribute('aria-label', 'What should the agent do?');
     expect(box).not.toHaveAttribute('aria-labelledby');
-    expect(box).toHaveAttribute(
-      'placeholder',
-      'Describe a task, e.g. “Add a dark-mode toggle to the settings page”',
-    );
+    expect(box).toHaveAttribute('placeholder', 'Describe a task');
     // The page's heading stays, and the box is named the same.
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
       'What should the agent do?',
     );
-    // The keys hint, which the box points at, is still beside it.
+    // The keys hint still describes it.
     expect(box).toHaveAccessibleDescription(/Enter to run · Shift \+ Enter for a new line/);
   });
 
-  // For someone still learning the box: gone once they have started a few
-  // tasks from it in this browser, though the box is still described by it.
-  it('shows its keys hint until three tasks have started from it', async () => {
-    const first = render(<TaskComposer />);
-    const hint = 'Enter to run · Shift + Enter for a new line';
-    expect(await screen.findByText(hint)).toBeVisible();
-    localStorage.setItem(keysHintStorageKey('alice'), '2');
-    first.unmount();
-    const second = render(<TaskComposer />);
-    expect(await screen.findByText(hint)).toBeVisible();
-    localStorage.setItem(keysHintStorageKey('alice'), '3');
-    second.unmount();
+  // Run's mark and title say the key, so the line is for a screen reader alone.
+  it('is described by its keys, which are not drawn under it', async () => {
     render(<TaskComposer />);
     const box = await taskBox();
+    const hint = 'Enter to run · Shift + Enter for a new line';
     expect(screen.getByText(hint)).not.toBeVisible();
     expect(box).toHaveAccessibleDescription(expect.stringContaining(hint));
   });
@@ -372,7 +359,9 @@ describe('around the task box', () => {
     await taskBox();
     const chip = screen.getByRole('button', { name: 'Agent, model and reasoning' });
 
-    await waitFor(() => expect(chip).toHaveAccessibleDescription(/ New models available$/));
+    // The dot is for the eye; the description says how many.
+    await waitFor(() => expect(chip).toHaveAccessibleDescription(/ 2 new models available$/));
+    expect(chip.querySelector('[data-new-models]')).not.toBeNull();
     // No line, no list and no Add compete with the box and its suggestions.
     expect(screen.queryByRole('button', { name: /new models? available/ })).toBeNull();
     expect(screen.queryByRole('region', { name: 'New models' })).toBeNull();
@@ -381,7 +370,8 @@ describe('around the task box', () => {
     fireEvent.click(chip);
     const section = await screen.findByRole('region', { name: 'New models' });
     expect(within(section).getAllByText('New')).toHaveLength(2);
-    expect(chip).not.toHaveAccessibleDescription(/New models available/);
+    expect(chip).not.toHaveAccessibleDescription(/new models? available/);
+    expect(chip.querySelector('[data-new-models]')).toBeNull();
   });
 });
 

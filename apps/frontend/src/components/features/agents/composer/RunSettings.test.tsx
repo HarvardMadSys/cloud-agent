@@ -10,7 +10,7 @@ import { SegmentedChoice } from './SegmentedChoice';
 
 afterEach(cleanup);
 
-function Settings({ models, unseen = false }: { models: string[]; unseen?: boolean }) {
+function Settings({ models, unseen = 0 }: { models: string[]; unseen?: number }) {
   const [open, setOpen] = useState(false);
   const [agent, setAgent] = useState('codex');
   const [model, setModel] = useState('');
@@ -130,15 +130,42 @@ describe('RunSettings', () => {
   });
 
   it('marks the chip with a dot that says new models are on offer', () => {
-    const { container, rerender } = render(<Settings models={['glm-5.4']} unseen />);
-    expect(chip()).toHaveAccessibleDescription('codex · Choose model New models available');
-    expect(chip()).toHaveAttribute('title', expect.stringMatching(/· New models available$/));
+    const { container, rerender } = render(<Settings models={['glm-5.4']} unseen={3} />);
+    expect(chip()).toHaveAccessibleDescription('codex · Choose model 3 new models available');
+    expect(chip()).toHaveAttribute('title', expect.stringMatching(/· 3 new models available$/));
     expect(container.querySelector('[data-new-models]')).not.toBeNull();
     // The panel says so too, as focus enters it.
-    expect(openPanel()).toHaveAccessibleDescription('New models available');
+    expect(openPanel()).toHaveAccessibleDescription('3 new models available');
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    rerender(<Settings models={['glm-5.4']} unseen={1} />);
+    expect(chip()).toHaveAccessibleDescription('codex · Choose model 1 new model available');
+    openPanel();
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     rerender(<Settings models={['glm-5.4']} />);
     expect(container.querySelector('[data-new-models]')).toBeNull();
     expect(chip()).toHaveAccessibleDescription('codex · Choose model');
+  });
+
+  // The chip draws the agent and the model; Auto, the default level, is for
+  // the description and the title, and a chosen level is drawn after them.
+  it('leaves Auto off the chip’s face and keeps it in its description', () => {
+    const settings = (level: string, quiet: boolean) => (
+      <RunSettings
+        open={false}
+        onOpenChange={() => {}}
+        summary={['Codex', 'glm-5.4', level]}
+        quiet={quiet}
+      >
+        {null}
+      </RunSettings>
+    );
+    const { rerender } = render(settings('Auto', true));
+    const face = () => chip().querySelector('[aria-hidden]:not(svg)');
+    expect(chip()).toHaveAccessibleDescription('Codex · glm-5.4 · Auto');
+    expect(chip()).toHaveAttribute('title', 'Agent, model and reasoning: Codex · glm-5.4 · Auto');
+    expect(face()).toHaveTextContent(/^Codexglm-5\.4$/);
+    rerender(settings('High', false));
+    expect(chip()).toHaveAccessibleDescription('Codex · glm-5.4 · High');
+    expect(face()).toHaveTextContent(/^Codexglm-5\.4 · High$/);
   });
 });

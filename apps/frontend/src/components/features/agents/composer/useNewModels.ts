@@ -75,8 +75,8 @@ export function useNewModels(config: AgentConfigApi | null, hidden: boolean) {
   );
 
   return {
-    /** Whether the chip shows its dot: some new model has not been seen. */
-    unseen: unseen.length > 0,
+    /** How many new models have not been seen; the chip shows its dot while any has not. */
+    unseen: unseen.length,
     /** What the panel lists, each marked New: the new models, seen or not on this visit. */
     offers: listed,
     onAdded,

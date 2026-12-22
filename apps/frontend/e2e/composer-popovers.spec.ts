@@ -149,7 +149,7 @@ for (const where of ['new task', 'task page'] as const) {
   });
 }
 
-test('on New task the + and Prompt options tooltips show below, clear of the project row', async ({
+test('on New task the + and Prompt options tooltips show below, clear of the text and the row', async ({
   page,
 }) => {
   await page.setViewportSize(LAPTOP);
@@ -174,7 +174,7 @@ test('on New task the + and Prompt options tooltips show below, clear of the pro
 });
 
 for (const [where, resting] of [
-  ['new task', 4],
+  ['new task', 3],
   ['task page', 1],
 ] as const) {
   test(`the box grows from ${resting} line(s) to eight, then scrolls, with no resize grip (${where})`, async ({
@@ -188,10 +188,10 @@ for (const [where, resting] of [
     const height = () => field.evaluate((element) => element.getBoundingClientRect().height);
     const scrolls = () => field.evaluate((element) => element.scrollHeight > element.clientHeight);
 
-    // New task keeps its four-line box at rest, the page's subject; a task's
+    // New task keeps its three-line box at rest, the page's subject; a task's
     // box is one line.
     const rest = await height();
-    expect(rest).toBeCloseTo(resting * LINE + (where === 'new task' ? 20 : 16), 0);
+    expect(rest).toBeCloseTo(resting * LINE + (where === 'new task' ? 24 : 16), 0);
     for (const count of [1, 3, 5, 8]) {
       await field.fill(lines(count));
       expect(await height()).toBeCloseTo(rest + (Math.max(count, resting) - resting) * LINE, 0);
@@ -242,6 +242,15 @@ test('a suggestion chip starts its part of the request in the box, once', async 
   await field.fill('Fix the login error');
   const chip = page.getByRole('button', { name: 'Include a failure reproduction' });
   await expect(chip).toBeInViewport({ ratio: 1 });
+  // One line under the chips: where they come from, or the pointed chip's
+  // advice, which wraps inside the room the line keeps, so nothing moves.
+  const note = page.locator('[data-suggestion-note]');
+  await expect(note).toHaveText('Suggested from your recent requests');
+  const [chipAt, noteAt] = [await box(chip), await box(note)];
+  await chip.hover();
+  await expect(note).toContainText(NOTE);
+  expect(await box(note)).toEqual(noteAt);
+  expect(await box(chip)).toEqual(chipAt);
   await chip.click();
   await expect(field).toHaveValue('Fix the login error\nSteps to reproduce: ');
   await expect(field).toBeFocused();
@@ -283,10 +292,14 @@ test.describe('on a touch screen', () => {
     const field = await newTask(page);
     const region = page.getByRole('region', { name: 'Suggestions for your next request' });
     await expect(region.getByText(NOTE, { exact: false })).toBeHidden();
+    // Until then the line under the chips says where they come from.
+    const note = region.locator('[data-suggestion-note]');
+    await expect(note).toHaveText('Suggested from your recent requests');
     const chip = page.getByRole('button', { name: 'Include a failure reproduction' });
     await chip.tap();
     await expect(field).toHaveValue('Steps to reproduce: ');
     await expect(region.getByText(NOTE, { exact: false }).last()).toBeVisible();
+    await expect(note).toContainText(NOTE);
   });
 });
 
@@ -405,7 +418,7 @@ test('in a window too short beside the composer, Prompt options opens over it, o
   const composer = page.locator('.ui-composer');
   await composer.evaluate((element) => element.scrollIntoView({ block: 'center' }));
   const around = await box(composer);
-  expect(around.y).toBeLessThan(60);
+  expect(around.y).toBeLessThan(70);
   expect(around.y + around.height).toBeGreaterThan(300);
   await page.getByRole('button', { name: 'Prompt options' }).click();
   const panel = page.getByRole('dialog', { name: 'Prompt options' });

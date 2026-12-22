@@ -2,10 +2,11 @@ import { type Page } from '@playwright/test';
 import { expect, test } from './network-change';
 
 // New task's first screen, measured in a browser: the task box is what the
-// page is for, so it starts in the top third of a laptop window with its
-// controls and Run above the fold, and a phone shows the whole box on its
-// first screen. The page once put a 220px avatar and a 205px notice about new
-// models above the box, which left 115px of the box in view at 1084 x 685.
+// page is for, so under the avatar and the heading it still starts in the top
+// two fifths of a laptop window with its controls and Run above the fold, and
+// a phone shows the whole box on its first screen. The page once put a 220px
+// avatar and a 205px notice about new models above the box, which left 115px
+// of the box in view at 1084 x 685.
 //
 // Everything that can stand above or around the box is on: a first visit (the
 // longer subheading), no GitHub connection, and new models on offer.
@@ -75,22 +76,22 @@ async function arrive(page: Page) {
   await page.goto('/');
   const box = page.getByRole('textbox', { name: 'What should the agent do?' });
   await expect(box).toBeVisible();
-  await expect(box).toHaveAttribute('placeholder', /^Describe a task, e\.g\. /);
+  await expect(box).toHaveAttribute('placeholder', 'Describe a task');
   // Marked once the offer is read: the last thing that could change the first screen.
   await expect(
     page.getByRole('button', { name: 'Agent, model and reasoning' }),
-  ).toHaveAccessibleDescription(/ New models available$/);
+  ).toHaveAccessibleDescription(/ 3 new models available$/);
   return box;
 }
 
-test('the task box starts in the top third of a laptop window, Run above the fold', async ({
+test('the task box starts in the top two fifths of a laptop window, Run above the fold', async ({
   page,
 }) => {
   await page.setViewportSize(FIRST_SCREEN);
   const box = await arrive(page);
 
   const top = (await box.boundingBox())!.y;
-  expect(top).toBeLessThanOrEqual(FIRST_SCREEN.height / 3);
+  expect(top).toBeLessThanOrEqual(FIRST_SCREEN.height * 0.4);
   await expect(box).toBeInViewport({ ratio: 1 });
   for (const control of [
     page.getByRole('button', { name: /^Project:/ }),
@@ -102,13 +103,15 @@ test('the task box starts in the top third of a laptop window, Run above the fol
   const composer = (await page.locator('.ui-composer').boundingBox())!;
   expect(composer.y + composer.height).toBeLessThanOrEqual(FIRST_SCREEN.height);
   // The new models are a dot on the run settings chip, with nothing below the
-  // box for them, and the keys hint stays beside it.
+  // box for them. Nor is the keys hint drawn there: it describes the box, and
+  // Run carries the Return key's mark.
   const dot = page
     .getByRole('button', { name: 'Agent, model and reasoning' })
     .locator('[data-new-models]');
   await expect(dot).toBeVisible();
   await expect(page.getByRole('button', { name: /new models? available/ })).toHaveCount(0);
-  await expect(page.getByText('Enter to run · Shift + Enter for a new line')).toBeInViewport();
+  await expect(page.getByText('Enter to run · Shift + Enter for a new line')).toBeHidden();
+  await expect(box).toHaveAccessibleDescription(/Enter to run/);
   // With a mouse, the caret is already in the box.
   await expect(box).toBeFocused();
 });
