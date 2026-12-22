@@ -33,6 +33,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from datetime import datetime
 
+    import asyncpg
+
 #: True when sandbox ``g`` has members and its owner deleted every one of
 #: their chats. A failed Fork's placeholder is tombstoned the same way.
 _EVERY_CHAT_DELETED_SQL = """
@@ -99,8 +101,101 @@ WHERE g.host = $5
 """
 
 
+async def _lock_group_to_stop(
+    conn: asyncpg.Connection,
+    sandbox_id: str,
+    *,
+    fence: Mapping[str, Any],
+    eligible_sql: str = "TRUE",
+) -> asyncpg.Record | str:
+    """Lock a group that can stop now and return its row, else the request's answer.
+
+    ``fence`` is the group's columns as the caller last read them, and
+    ``eligible_sql`` what must hold of group ``g`` for this kind of stop. A
+    stop already requested answers ``accepted``: there is nothing to write.
+    """
+    await conn.execute("SET LOCAL statement_timeout = '5s'")
+    # The same membership -> group order as reservation, Fork and
+    # reconciliation. Claims hold a shared group lock until committed.
+    await conn.fetch(
+        "SELECT thread_id FROM agent_thread_sandbox_memberships "
+        "WHERE sandbox_id = $1 ORDER BY thread_id FOR UPDATE",
+        sandbox_id,
+    )
+    group = await conn.fetchrow(
+        f"""
+        SELECT g.id, g.user_id, g.host, g.generation, g.container_id, g.last_activity_at,
+               g.state, g.stop_requested_at, g.active_operation_count,
+               g.terminal_count, g.terminal_count_observed_at, NOW() AS observed_at,
+               ({eligible_sql}) AS eligible
+        FROM agent_sandboxes g WHERE g.id = $1 FOR UPDATE
+        """,
+        sandbox_id,
+    )
+    if group is None:
+        return "not_found"
+    if any(group[column] != value for column, value in fence.items()) or not group["eligible"]:
+        return "stale"
+    if group["state"] == "stopping" and group["stop_requested_at"] is not None:
+        return "accepted"
+    if group["state"] != "running":
+        return "not_running"
+    busy = await conn.fetchval(_GROUP_WORK_PENDING_SQL, sandbox_id)
+    if busy or group["active_operation_count"]:
+        return "busy"
+    return group
+
+
 class GroupStopMixin(SandboxRepositoryBase):
     """Request and fence the stop of a sandbox group."""
+
+    async def _mark_stop_requested(
+        self,
+        conn: asyncpg.Connection,
+        group: asyncpg.Record,
+        *,
+        event_type: str,
+        source: str,
+        actor_id: str,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        """Record the request and write its marker, on a group locked to stop."""
+        await self._record_trajectory_event(
+            conn,
+            group=group,
+            event_type=event_type,
+            source=source,
+            actor_id=actor_id,
+            from_state="running",
+            to_state="stopping",
+            details=details,
+        )
+        await conn.execute(REQUEST_GROUP_STOP_SQL, group["id"])
+
+    async def _request_sweep_stop(
+        self,
+        *,
+        sandbox_id: str,
+        generation: int,
+        container_id: str,
+        actor_id: str,
+        eligible_sql: str,
+        event_type: str,
+    ) -> str:
+        """Ask for the stop a background sweep decided on, if the group still qualifies."""
+        async with self._pool.acquire() as conn, conn.transaction():
+            group = await _lock_group_to_stop(
+                conn,
+                sandbox_id,
+                fence={"generation": generation, "container_id": container_id},
+                eligible_sql=eligible_sql,
+            )
+            if isinstance(group, str):
+                return group
+            await self._mark_stop_requested(
+                conn, group, event_type=event_type, source="system", actor_id=actor_id
+            )
+        return "accepted"
 
     async def request_admin_stop(
         self,
@@ -119,36 +214,17 @@ class GroupStopMixin(SandboxRepositoryBase):
         until Docker confirms the stop. No container or workspace is deleted.
         """
         async with self._pool.acquire() as conn, conn.transaction():
-            await conn.execute("SET LOCAL statement_timeout = '5s'")
-            # The same membership -> group order as reservation, Fork and
-            # reconciliation. Claims hold a shared group lock until committed.
-            await conn.fetch(
-                "SELECT thread_id FROM agent_thread_sandbox_memberships "
-                "WHERE sandbox_id = $1 ORDER BY thread_id FOR UPDATE",
+            group = await _lock_group_to_stop(
+                conn,
                 sandbox_id,
+                fence={
+                    "generation": generation,
+                    "container_id": container_id,
+                    "last_activity_at": last_activity_at,
+                },
             )
-            group = await conn.fetchrow(
-                "SELECT id, user_id, host, generation, container_id, last_activity_at, state, "
-                "stop_requested_at, active_operation_count, "
-                "terminal_count, terminal_count_observed_at, NOW() AS observed_at "
-                "FROM agent_sandboxes WHERE id = $1 FOR UPDATE",
-                sandbox_id,
-            )
-            if group is None:
-                return "not_found"
-            if (
-                group["generation"] != generation
-                or group["container_id"] != container_id
-                or group["last_activity_at"] != last_activity_at
-            ):
-                return "stale"
-            if group["state"] == "stopping" and group["stop_requested_at"] is not None:
-                return "accepted"
-            if group["state"] != "running":
-                return "not_running"
-            busy = await conn.fetchval(_GROUP_WORK_PENDING_SQL, sandbox_id)
-            if busy or group["active_operation_count"]:
-                return "busy"
+            if isinstance(group, str):
+                return group
             if group["terminal_count"]:
                 return "terminals_open"
             terminal_observed = group["terminal_count_observed_at"]
@@ -158,19 +234,13 @@ class GroupStopMixin(SandboxRepositoryBase):
                 or (group["observed_at"] - terminal_observed).total_seconds() > 90
             ):
                 return "activity_unknown"
-            await self._record_trajectory_event(
+            await self._mark_stop_requested(
                 conn,
-                group=group,
+                group,
                 event_type="admin_stop_requested",
                 source="admin",
                 actor_id=actor_id,
-                from_state="running",
-                to_state="stopping",
                 details={"container_present": True},
-            )
-            await conn.execute(
-                REQUEST_GROUP_STOP_SQL,
-                sandbox_id,
             )
             # Stop and its audit receipt commit together; a receipt that cannot
             # be written is counted, never allowed to fail the stop.
@@ -227,47 +297,15 @@ class GroupStopMixin(SandboxRepositoryBase):
         heartbeat retries. Nothing is deleted here: once the stop is observed,
         the sandbox deletion request takes over.
         """
-        async with self._pool.acquire() as conn, conn.transaction():
-            await conn.execute("SET LOCAL statement_timeout = '5s'")
-            await conn.fetch(
-                "SELECT thread_id FROM agent_thread_sandbox_memberships "
-                "WHERE sandbox_id = $1 ORDER BY thread_id FOR UPDATE",
-                sandbox_id,
-            )
-            group = await conn.fetchrow(
-                f"""
-                SELECT g.*, ({_EVERY_CHAT_DELETED_SQL}) AS every_chat_deleted
-                FROM agent_sandboxes g WHERE g.id = $1 FOR UPDATE
-                """,
-                sandbox_id,
-            )
-            if group is None:
-                return "not_found"
-            if group["generation"] != generation or group["container_id"] != container_id:
-                return "stale"
-            if not group["every_chat_deleted"] or group["deletion_state"] != "none":
-                return "stale"
-            if group["state"] == "stopping" and group["stop_requested_at"] is not None:
-                return "accepted"
-            if group["state"] != "running":
-                return "not_running"
-            busy = await conn.fetchval(_GROUP_WORK_PENDING_SQL, sandbox_id)
-            if busy or group["active_operation_count"]:
-                return "busy"
-            await self._record_trajectory_event(
-                conn,
-                group=group,
-                event_type="deleted_sessions_stop_requested",
-                source="system",
-                actor_id=actor_id,
-                from_state="running",
-                to_state="stopping",
-            )
-            await conn.execute(
-                REQUEST_GROUP_STOP_SQL,
-                sandbox_id,
-            )
-        return "accepted"
+        return await self._request_sweep_stop(
+            sandbox_id=sandbox_id,
+            generation=generation,
+            container_id=container_id,
+            actor_id=actor_id,
+            # A failed deletion counts here, unlike in ``UNDELETED_GROUP_SQL``.
+            eligible_sql=f"({_EVERY_CHAT_DELETED_SQL}) AND g.deletion_state = {DeletionState.NONE.sql}",
+            event_type="deleted_sessions_stop_requested",
+        )
 
     async def sandboxes_moving_out(self, *, limit: int = 50) -> list[dict[str, Any]]:
         """List running groups on Hosts moving out, oldest activity first.
@@ -300,48 +338,14 @@ class GroupStopMixin(SandboxRepositoryBase):
         group to a later pass; nothing running is ever interrupted, and the
         Host refuses while a terminal is open there.
         """
-        async with self._pool.acquire() as conn, conn.transaction():
-            await conn.execute("SET LOCAL statement_timeout = '5s'")
-            await conn.fetch(
-                "SELECT thread_id FROM agent_thread_sandbox_memberships "
-                "WHERE sandbox_id = $1 ORDER BY thread_id FOR UPDATE",
-                sandbox_id,
-            )
-            group = await conn.fetchrow(
-                f"""
-                SELECT g.*, {MOVING_OUT_HOST_SQL.format(host="g.host")} AS moving_out,
-                       {UNDELETED_GROUP_SQL} AS undeleted
-                FROM agent_sandboxes g WHERE g.id = $1 FOR UPDATE
-                """,
-                sandbox_id,
-            )
-            if group is None:
-                return "not_found"
-            if group["generation"] != generation or group["container_id"] != container_id:
-                return "stale"
-            if not group["moving_out"] or not group["undeleted"]:
-                return "stale"
-            if group["state"] == "stopping" and group["stop_requested_at"] is not None:
-                return "accepted"
-            if group["state"] != "running":
-                return "not_running"
-            busy = await conn.fetchval(_GROUP_WORK_PENDING_SQL, sandbox_id)
-            if busy or group["active_operation_count"]:
-                return "busy"
-            await self._record_trajectory_event(
-                conn,
-                group=group,
-                event_type="move_out_stop_requested",
-                source="system",
-                actor_id=actor_id,
-                from_state="running",
-                to_state="stopping",
-            )
-            await conn.execute(
-                REQUEST_GROUP_STOP_SQL,
-                sandbox_id,
-            )
-        return "accepted"
+        return await self._request_sweep_stop(
+            sandbox_id=sandbox_id,
+            generation=generation,
+            container_id=container_id,
+            actor_id=actor_id,
+            eligible_sql=f"{MOVING_OUT_HOST_SQL.format(host='g.host')} AND {UNDELETED_GROUP_SQL}",
+            event_type="move_out_stop_requested",
+        )
 
     async def release_moving_out_groups(self) -> list[str]:
         """Hand every covered stopped group on a Host moving out to another Host."""
