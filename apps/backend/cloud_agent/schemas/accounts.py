@@ -7,13 +7,14 @@ flag or a version the route did not ask for.
 from __future__ import annotations
 
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from cloud_agent.domain.accounts import (
     MAX_PURPOSE_CHARS,
     MAX_REASON_CHARS,
+    MAX_RUNNING_TURNS,
     AdminAction,
 )
 from cloud_agent.schemas._datetimes import (
@@ -389,6 +390,21 @@ class SameNameAccounts(BaseModel):
     )
 
 
+RunningTurnsMode = Literal["default", "unlimited", "limited"]
+
+
+class AccountRunningTurns(BaseModel):
+    """How many turns the account may run at once, and who says so."""
+
+    #: ``default``: the deployment's cap applies. ``unlimited`` and
+    #: ``limited`` are the account's own and replace it.
+    mode: RunningTurnsMode
+    #: The account's own cap; ``None`` unless ``mode`` is ``limited``.
+    limit: int | None
+    #: The deployment's cap; ``None`` when it sets no limit.
+    default_limit: int | None
+
+
 class AccountEntry(BaseModel):
     """One account as the administration page lists it."""
 
@@ -417,6 +433,7 @@ class AccountEntry(BaseModel):
     #: review. Read by the administration list and the one-account read only;
     #: ``None`` elsewhere, and when no other account has the name.
     same_name: SameNameAccounts | None = None
+    running_turns: AccountRunningTurns
 
 
 class AdminAccountsResponse(BaseModel):
@@ -447,6 +464,20 @@ class AccountNotesRequest(_Request):
     admin_note: str | None = Field(default=None, max_length=MAX_REASON_CHARS)
     suspension_message: str | None = Field(default=None, max_length=MAX_REASON_CHARS)
     expected_version: int = Field(ge=1, le=2**62)
+
+
+class AccountRunningTurnsRequest(_Request):
+    """The account's cap on running turns: the deployment's, none, or a number of its own."""
+
+    mode: RunningTurnsMode
+    limit: int | None = Field(default=None, ge=1, le=MAX_RUNNING_TURNS)
+    expected_version: int = Field(ge=1, le=2**62)
+
+    @model_validator(mode="after")
+    def _limit_belongs_to_limited(self) -> Self:
+        if (self.mode == "limited") != (self.limit is not None):
+            raise ValueError("limit is required with mode 'limited' and refused with any other")
+        return self
 
 
 class LoginEventEntry(BaseModel):

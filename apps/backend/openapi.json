@@ -186,6 +186,9 @@
             ],
             "title": "Reviewed By"
           },
+          "running_turns": {
+            "$ref": "#/components/schemas/AccountRunningTurns"
+          },
           "same_name": {
             "anyOf": [
               {
@@ -241,7 +244,8 @@
           "status",
           "is_admin",
           "waitlist",
-          "created_at"
+          "created_at",
+          "running_turns"
         ],
         "title": "AccountEntry",
         "type": "object"
@@ -512,6 +516,89 @@
           "expected_version"
         ],
         "title": "AccountNotesRequest",
+        "type": "object"
+      },
+      "AccountRunningTurns": {
+        "description": "How many turns the account may run at once, and who says so.",
+        "properties": {
+          "default_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Limit"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "mode": {
+            "enum": [
+              "default",
+              "unlimited",
+              "limited"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "limit",
+          "default_limit"
+        ],
+        "title": "AccountRunningTurns",
+        "type": "object"
+      },
+      "AccountRunningTurnsRequest": {
+        "additionalProperties": false,
+        "description": "The account's cap on running turns: the deployment's, none, or a number of its own.",
+        "properties": {
+          "expected_version": {
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "mode": {
+            "enum": [
+              "default",
+              "unlimited",
+              "limited"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "expected_version"
+        ],
+        "title": "AccountRunningTurnsRequest",
         "type": "object"
       },
       "AccountTeam": {
@@ -40174,6 +40261,75 @@
           }
         },
         "summary": "Annotate Account",
+        "tags": [
+          "admin-accounts"
+        ]
+      }
+    },
+    "/v1/admin/accounts/{account_id}/running-turns": {
+      "patch": {
+        "description": "Set how many turns the account may run at once, in place of the deployment's cap.\n\n``default`` removes the account's own cap, ``unlimited`` sets no limit, and\n``limited`` takes ``limit``. A lower cap stops no running turn.",
+        "operationId": "set_account_running_turns_v1_admin_accounts__account_id__running_turns_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountRunningTurnsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Account Running Turns",
         "tags": [
           "admin-accounts"
         ]

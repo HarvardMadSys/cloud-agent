@@ -82,8 +82,14 @@ from cloud_agent.domain.accounts import (
 )
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.accounts import BrowserFull
-from cloud_agent.schemas.accounts import AccountEntry, AccountIdentity, WaitlistEntry
+from cloud_agent.schemas.accounts import (
+    AccountEntry,
+    AccountIdentity,
+    AccountRunningTurns,
+    WaitlistEntry,
+)
 from cloud_agent.schemas.session import SessionUserResponse
+from cloud_agent.settings import integer_setting
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterable
@@ -565,6 +571,16 @@ def account_entry(record: AccountRecord) -> AccountEntry:
         deleted_at=record.deleted_at,
         erased_at=record.erased_at,
         reviewed_by=record.reviewed_by,
+        running_turns=_running_turns(record.max_running_turns),
+    )
+
+
+def _running_turns(own: int | None) -> AccountRunningTurns:
+    """The stored cap, whose ``0`` is no limit, in the words the API keeps apart."""
+    return AccountRunningTurns(
+        mode="default" if own is None else "limited" if own else "unlimited",
+        limit=own or None,
+        default_limit=integer_setting("turns.max_running_per_user") or None,
     )
 
 

@@ -23,7 +23,11 @@ class HostPoolRepository(Protocol):
     """Port: the runner-host pool and its enrollment."""
 
     async def autoscaling_observation(
-        self, *, expected_deployment_sha: str, max_running_turns_per_user: int = 0
+        self,
+        *,
+        expected_deployment_sha: str,
+        max_running_turns_per_user: int = 0,
+        running_turn_exceptions: bool = False,
     ) -> dict[str, Any]:
         """Observe new-group demand and capacity without claiming work.
 
@@ -42,12 +46,13 @@ class HostPoolRepository(Protocol):
         hands it out until the backoff ends. ``backoff_new_group_jobs`` counts
         those apart, because the pool is not idle while one waits.
 
-        With ``max_running_turns_per_user`` above zero, each owner's waiting
-        turns count, in either number, only up to the places that cap leaves
-        them: another host could not start the rest. Places go to the oldest
-        turns first, including those of chats with a sandbox that a host could
-        start now. The caller reads it from
-        the ``turns.max_running_per_user`` setting.
+        With ``max_running_turns_per_user`` above zero, or while
+        ``running_turn_exceptions`` says an account may have a cap of its own,
+        each owner's waiting turns count, in either number, only up to the
+        places the owner's cap leaves them: another host could not start the
+        rest. Places go to the oldest turns first, including those of chats
+        with a sandbox that a host could start now. The caller reads the first
+        from the ``turns.max_running_per_user`` setting.
         """
         ...
 

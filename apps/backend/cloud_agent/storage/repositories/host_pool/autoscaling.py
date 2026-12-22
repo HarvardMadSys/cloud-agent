@@ -22,6 +22,7 @@ from cloud_agent.storage._sql.hosts import (
 )
 from cloud_agent.storage._sql.jobs import runnable_queued_turn
 from cloud_agent.storage._sql.sandbox import restore_claim_due
+from cloud_agent.storage._sql.turn_caps import running_places
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 from cloud_agent_shared.sandbox_restore import MAX_RESTORE_ATTEMPTS
@@ -200,18 +201,21 @@ async def _within_running_turns_cap(
     conn: Any,
     turns: Sequence[Any],
     *,
-    cap: int,
+    default: int,
+    exceptions: bool,
     ready_hosts: dict[str, _HostCapacity],
     restores: bool,
 ) -> list[Any]:
-    """Those of the waiting ``turns`` that the cap on running turns lets start.
+    """Those of the waiting ``turns`` that their owner's cap on running turns lets start.
 
     An owner's free places go to their waiting turns oldest first, as a claim
     hands them out. A turn whose chat already has a sandbox takes its place
     too, although no new Host is for it, but only when a free slot waits for it
     on one of ``ready_hosts``, the Hosts this observation counts as capacity.
-    Turns in claim backoff come after all of those. With no cap, ``0``, every
-    one of ``turns`` is kept.
+    Turns in claim backoff come after all of those. ``default`` is the
+    deployment's cap, which an account's own replaces; with neither, every one
+    of ``turns`` is kept. The follow-ups of an owner without a limit use up
+    free slots too, as they would when claimed.
 
     ``ready_hosts`` passed every condition of a claim of a new group, which are
     those of a claim of a retained turn and more, so this errs one way: a Host
@@ -221,28 +225,23 @@ async def _within_running_turns_cap(
     in the demand, and at worst a server is added that they do not need. The
     other error would leave a new chat waiting for a server nobody adds.
     """
-    if not cap or not turns:
+    if not (default or exceptions) or not turns:
         return list(turns)
     owners = list({row["user_id"] for row in turns})
-    running = await conn.fetch(
-        "SELECT user_id, COUNT(*) AS count FROM agent_jobs "
-        "WHERE state = 'running' AND user_id = ANY($1::text[]) GROUP BY user_id",
-        owners,
-    )
-    places = dict.fromkeys(owners, cap)
-    for row in running:
-        places[row["user_id"]] -= int(row["count"])
+    places = await running_places(conn, owners, default=default)
     retained = await conn.fetch(_RETAINED_TURNS_SQL, owners)
     waiting = [(False, row["created_at"], row["id"], True, row) for row in retained]
     waiting += [(not row["claimable"], row["created_at"], row["id"], False, row) for row in turns]
     ready = dict(ready_hosts)
     kept: list[Any] = []
     for _backoff, _created_at, _id, has_sandbox, turn in sorted(waiting, key=lambda w: w[:3]):
-        if places[turn["user_id"]] <= 0:
+        left = places[turn["user_id"]]
+        if left == 0:
             continue
         if has_sandbox and not _take_ready_slot(turn, ready, restores=restores):
             continue
-        places[turn["user_id"]] -= 1
+        if left is not None:
+            places[turn["user_id"]] = left - 1
         if not has_sandbox:
             kept.append(turn)
     return kept
@@ -252,7 +251,11 @@ class AutoscalingMixin(HostPoolBase):
     """Observe the pool for the autoscaler."""
 
     async def autoscaling_observation(
-        self, *, expected_deployment_sha: str, max_running_turns_per_user: int = 0
+        self,
+        *,
+        expected_deployment_sha: str,
+        max_running_turns_per_user: int = 0,
+        running_turn_exceptions: bool = False,
     ) -> dict[str, Any]:
         """Read the durable, content-free signal used by compute autoscaling.
 
@@ -261,7 +264,7 @@ class AutoscalingMixin(HostPoolBase):
         now (:func:`runnable_queued_turn`), of a thread with no sandbox
         membership, is demand here. One in claim backoff is not, but it is
         counted apart: the pool is not idle while it waits. While running turns
-        per user are capped, the turns their owner has no place for are in
+        are capped, the turns their owner has no place for are in
         neither count, places going to the oldest turns first, those of
         retained chats that a Host counted here can start included (:func:`_within_running_turns_cap`). Capacity is the
         effective claim ceiling (the lower of reported and desired slots), after
@@ -409,7 +412,8 @@ class AutoscalingMixin(HostPoolBase):
             job_rows = await _within_running_turns_cap(
                 conn,
                 job_rows,
-                cap=max_running_turns_per_user,
+                default=max_running_turns_per_user,
+                exceptions=running_turn_exceptions,
                 ready_hosts=ready_hosts,
                 restores=archive_policy is not None and archive_policy.enabled,
             )

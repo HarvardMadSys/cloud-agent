@@ -243,7 +243,11 @@ class HostPool:
         self.slot_writes: list[tuple[str, int | None]] = []
 
     async def autoscaling_observation(
-        self, *, expected_deployment_sha: str, max_running_turns_per_user: int = 0
+        self,
+        *,
+        expected_deployment_sha: str,
+        max_running_turns_per_user: int = 0,
+        running_turn_exceptions: bool = False,
     ) -> dict[str, Any]:
         assert expected_deployment_sha == "deployment-sha"
         assert max_running_turns_per_user == 0

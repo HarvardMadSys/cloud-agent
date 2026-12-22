@@ -340,6 +340,13 @@ const PROVIDED_SENTENCES: Record<string, Sentence> = {
   'agent.operator_model_connection.delete': (details) => `Deleted ${providedConnection(details)}`,
 };
 
+/** An account's own cap on running turns as recorded: a number, `no limit` or `default`. */
+function runningTurns(value: unknown): string {
+  const cap = record(value).running_turns;
+  if (count(cap) !== null) return String(cap);
+  return cap === 'no limit' ? 'no limit' : 'the default';
+}
+
 /** "deploy-bot", or the token's id when its name was not recorded. */
 function tokenName(details: Details, entry: AdminAuditLogEntry): string {
   return text(details.name) ?? text(details.token_id) ?? entry.target_id;
@@ -374,6 +381,8 @@ const TOKEN_SENTENCES: Record<string, Sentence> = {
 const SENTENCES: Record<string, Sentence> = {
   ...ACCOUNT_SENTENCES,
   ...PROVIDED_SENTENCES,
+  'agent.local_account.set_running_turns': (details, _host, _definitions, entry) =>
+    `Set ${subject(entry)}'s running turns limit to ${runningTurns(details.to)} (was ${runningTurns(details.from)})`,
   ...TOKEN_SENTENCES,
   'agent.local_login_events.purge': (details, _host, _definitions, entry) => {
     const days = count(details.older_than_days);

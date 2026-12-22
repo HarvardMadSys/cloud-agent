@@ -1315,6 +1315,7 @@ async def test_a_host_credential_names_the_claiming_machine(claim_client):
             "host_credential_hash": hash_secret(credential),
             "expected_deployment_sha": "deployment-under-test",
             "max_running_turns_per_user": 0,
+            "running_turn_exceptions": True,
             "claim_attestation": {
                 "sandbox_runtime": "io.containerd.kata.v2",
                 "sandbox_image_digest": None,
@@ -1323,8 +1324,7 @@ async def test_a_host_credential_names_the_claiming_machine(claim_client):
                 # stored selection against this, and an absent key would be
                 # indistinguishable from "this host offers nothing".
                 "runtime_versions_available": {},
-                # Non-CLI helpers (currently the Claude Agent SDK fork
-                # helper) are attested separately from runtime binaries.
+                # Non-CLI helpers (the Agent SDK fork helper), apart from runtime binaries.
                 "helper_versions": {},
                 "runner_capabilities": [],
                 "sandbox_archive_settings_applied_revision": None,

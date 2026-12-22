@@ -9,7 +9,9 @@ is an account of this system all the same. There is no mode to choose.
 
 Administrators work in **Admin → Users**. **People** lists every account with
 its application state, account state, teams, last sign-in and last activity,
-and **Review** opens an account's actions, note and sign-in history. Each
+and **Review** opens an account's actions, note,
+[limit on running turns](operations.md#running-turns-per-user) and sign-in
+history. Each
 account also has a page of its own, `/admin/users/<account id>`, which its name
 in the list opens and which shows the same, and below it what the account has
 connected ([below](#what-an-account-has-connected)). An application waiting for
@@ -635,6 +637,7 @@ repeating a password or token.
 | `GET /v1/admin/accounts` | Search (`q`) and filter (`status`, `account_status`, `team`, `sort`), with counts per state and per pair of states (`admission:revoked,status:active`). Each account has its teams and `last_active_at`; an application waiting for review also has `same_name`, the number of other accounts with its name and the first three of them |
 | `GET /v1/admin/accounts/{id}` | One account as the list shows it, for its page; 404 `not_found` for an id no account has |
 | `PATCH /v1/admin/accounts/{id}` | `approve`, `reject`, `revoke`, `suspend`, `restore`, `grant_admin`, `revoke_admin`, `delete` (**Close account** in the console) or `resume` (**Reopen account**), at `expected_version`. Approval and rejection are mailed |
+| `PATCH /v1/admin/accounts/{id}/running-turns` | The account's own [limit on running turns](operations.md#running-turns-per-user), at `expected_version`: `{mode: "default"}` follows the setting, `{mode: "unlimited"}` sets no limit, and `{mode: "limited", limit}` sets a number. Each account read answers it as `running_turns`, with the setting as `default_limit` (`null` for no limit) |
 | `PATCH /v1/admin/accounts/{id}/notes`, `GET /{id}/login-events`, `POST /{id}/erase`, `GET /{id}/teams`, `POST /{id}/teams/{team}/transfer` | The note (never shown to the account) and the suspension message (shown at sign-in), sign-in history, erasure, and the teams a closed account owns |
 | `GET /v1/admin/accounts/{id}/impact`, `GET /v1/admin/accounts/provider-links?issuer=` | What withdrawing access, suspending, closing or erasing the account would reach, counted now ([below](#what-an-action-reaches)); the accounts linked at an issuer, which the review of an Issuer change counts. Both only read |
 | `GET /v1/admin/accounts/{id}/credentials` | [What the account has connected](#what-an-account-has-connected), read-only and without any secret; 404 `not_found` for an id no account has |
