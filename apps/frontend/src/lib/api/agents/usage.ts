@@ -1,15 +1,12 @@
+import type { ApiSchemas } from '../generated';
 import { getJsonOrNull } from '../request';
 
-export type AgentUsageStatus = 'pending' | 'available' | 'partial' | 'unavailable';
+export type AgentUsageStatus = keyof NonNullable<
+  ApiSchemas['AdminUsageAggregate']['status_counts']
+>;
 
 /** A metric nothing reported is null, never zero. `reasoning` is part of `tokens_out`. */
-export interface AgentUsageTotalsApi {
-  tokens_in: number | null;
-  tokens_out: number | null;
-  cache_read: number | null;
-  cache_write: number | null;
-  reasoning: number | null;
-}
+export type AgentUsageTotalsApi = ApiSchemas['UsageSums'];
 
 /** Across the job's retries; a counter that no call reported is null. */
 export interface AgentJobUsageApi {

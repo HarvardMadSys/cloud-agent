@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 21:55+0000\n"
+"POT-Creation-Date: 2026-12-22 22:27+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -649,7 +649,16 @@ msgid ""
 "artifact that check leaves; the fixture's name and control-plane URL "
 "reach the app only when it starts."
 msgstr ""
-"如果某个测试失败的那次尝试遇到了 `net::ERR_NETWORK_CHANGED`，它会再运行一次，并报告为不稳定（flaky）；共享的 CI runner 在其他任务启动容器时会改变网络地址。其他任何失败仍然是失败（`apps/frontend/e2e/network-change.ts`）。失败时会在 `apps/frontend/test-results/` 中保留截图和 trace，在 `apps/frontend/playwright-report/` 中保留 HTML 报告。在本地运行时会为每个测试记录 trace，并保留失败测试的 trace。CI 不为任何测试的首次尝试记录 trace，因为那会占去整套测试四分之一的时间；它会把最先失败的十个测试再运行一次，只为记录 trace。这份 trace 来自第二次尝试，所以对于时好时坏的测试，它记录的可能是一次通过的运行。构建成功后，`CLOUD_AGENT_E2E_SKIP_BUILD=1 npm run test:browser` 可以不重新构建就再次运行这些用例；改了应用代码之后要重新构建。`node e2e/server.mjs --build-only` 只构建并校验根变体，不启动它。它和 `scripts/check-runtime-site-config.mjs` 一样在构建时不带站点身份，所以这套测试也可以在那项检查留下的根产物里运行；fixture 的名称和控制平面 URL 只在应用启动时才传给它。"
+"如果某个测试失败的那次尝试遇到了 `net::ERR_NETWORK_CHANGED`，它会再运行一次，并报告为不稳定（flaky）；共享的 CI"
+" runner 在其他任务启动容器时会改变网络地址。其他任何失败仍然是失败（`apps/frontend/e2e/network-"
+"change.ts`）。失败时会在 `apps/frontend/test-results/` 中保留截图和 trace，在 "
+"`apps/frontend/playwright-report/` 中保留 HTML 报告。在本地运行时会为每个测试记录 "
+"trace，并保留失败测试的 trace。CI 不为任何测试的首次尝试记录 "
+"trace，因为那会占去整套测试四分之一的时间；它会把最先失败的十个测试再运行一次，只为记录 trace。这份 trace "
+"来自第二次尝试，所以对于时好时坏的测试，它记录的可能是一次通过的运行。构建成功后，`CLOUD_AGENT_E2E_SKIP_BUILD=1 "
+"npm run test:browser` 可以不重新构建就再次运行这些用例；改了应用代码之后要重新构建。`node e2e/server.mjs"
+" --build-only` 只构建并校验根变体，不启动它。它和 `scripts/check-runtime-site-config.mjs` "
+"一样在构建时不带站点身份，所以这套测试也可以在那项检查留下的根产物里运行；fixture 的名称和控制平面 URL 只在应用启动时才传给它。"
 
 #: ../developer/development.md:230
 msgid "Run CI locally"
@@ -1084,6 +1093,16 @@ msgstr ""
 
 #: ../developer/development.md:481
 msgid ""
+"The web client's schema types, `apps/frontend/src/lib/api/generated.ts`, "
+"are generated from the snapshot. Run `npm run generate:api-types` in "
+"`apps/frontend` and commit the result; the frontend tests fail while the "
+"file differs from what the snapshot generates."
+msgstr ""
+"Web 客户端的 schema 类型文件 `apps/frontend/src/lib/api/generated.ts` 由这个快照生成。在 "
+"`apps/frontend` 中运行 `npm run generate:api-types` 并提交结果；只要该文件与快照生成的内容不一致，前端测试就会失败。"
+
+#: ../developer/development.md:486
+msgid ""
 "Review the diff and explain its compatibility implications in the pull "
 "request. The surface tests also reject duplicate registrations and "
 "overlapping agent surface routers. The snapshot records a change; the "
@@ -1092,7 +1111,7 @@ msgstr ""
 "审查差异，并在 pull request 中说明兼容性影响。接口面测试还会拒绝重复注册和互相重叠的 agent "
 "接口路由。快照只记录变化；是否兼容由行为测试和审查决定。"
 
-#: ../developer/development.md:486
+#: ../developer/development.md:491
 msgid ""
 "The shared protocols in `apps/backend/cloud_agent_shared/` are a separate"
 " contract between the control plane and hosts. When you change them, "
@@ -1101,11 +1120,11 @@ msgstr ""
 "`apps/backend/cloud_agent_shared/` "
 "中的共享协议是控制平面与主机之间的另一份契约。修改它时，要一起审查协议版本、能力和运行时版本固定值。"
 
-#: ../developer/development.md:490
+#: ../developer/development.md:495
 msgid "Packaging and documentation"
 msgstr "打包与文档"
 
-#: ../developer/development.md:492
+#: ../developer/development.md:497
 msgid ""
 "When you add or move a package, review package discovery in "
 "`pyproject.toml`, the mypy and linter roots, Docker `COPY` paths, and the"
@@ -1118,7 +1137,7 @@ msgstr ""
 " `.github/workflows/ci.yml` 中的路径分类器。仅凭本地导入无法证明构建出的镜像包含了它的依赖；CI "
 "会构建并启动部分镜像，它的分类器测试会从 Dockerfile 推导共享包的路径。"
 
-#: ../developer/development.md:498
+#: ../developer/development.md:503
 msgid ""
 "Schema changes are explicit Alembic revisions on the chain that starts at"
 " `apps/backend/migrations/versions/0141_schema_baseline.py` ([why it "
@@ -1135,7 +1154,7 @@ msgstr ""
 " 下的各个部分从不修改：schema 的改动总是一个新的修订。服务启动时从不创建或修改 schema，也没有可用于自动生成的 SQLAlchemy"
 " 模型元数据。[数据库 schema](database-schema.md) 逐一说明了每张表，也列出了改动 schema 的步骤。"
 
-#: ../developer/development.md:507
+#: ../developer/development.md:512
 msgid "Update the guide that owns a changed configuration, command or behavior:"
 msgstr "改动了配置、命令或行为时，更新负责它的指南："
 
@@ -1187,7 +1206,7 @@ msgstr "发布产物与验证"
 msgid "[Release guide](../../deploy/release/README.md)"
 msgstr "[发布指南](../../deploy/release/README.md)"
 
-#: ../developer/development.md:517
+#: ../developer/development.md:522
 #, python-brace-format
 msgid ""
 "This site is built with Sphinx and MyST from `docs/developer/`. List a "
@@ -1208,7 +1227,7 @@ msgstr ""
 "`make docs-verify`；CI 的 Docs Build "
 "任务运行的是同一个目标。本站也以简体中文发布，所以修改英文后要同时更新译文（见[翻译文档](translations.md)）。"
 
-#: ../developer/development.md:527
+#: ../developer/development.md:532
 msgid ""
 "Design records go in [`docs/agents/specs/`](../agents/specs/) under the "
 "rules in [AGENTS.md](../../AGENTS.md#4-workflow). When the implementation"

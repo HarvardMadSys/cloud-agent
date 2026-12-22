@@ -189,5 +189,6 @@ def test_the_served_openapi_is_the_committed_contract(served: dict[str, Any]) ->
         f"pathlib.Path('{CONTRACT_FILE.relative_to(REPO_ROOT)}').write_text("
         "json.dumps(create_app().openapi(), sort_keys=True, indent=2, "
         'ensure_ascii=False) + \\"\\n\\")"\n'
+        "then run `npm run generate:api-types` in apps/frontend for the web client's types,\n"
         "and say in the pull request what moved."
     )
