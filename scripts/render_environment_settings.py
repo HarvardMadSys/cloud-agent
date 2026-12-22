@@ -18,7 +18,13 @@ BEGIN = "<!-- host-settings:begin: generated, edit the registry instead -->"
 END = "<!-- host-settings:end -->"
 
 #: How each unit reads after a number.
-_UNITS = {"seconds": " seconds", "MiB": " MiB", "KiB": " KiB", "count": "", "millicores": " millicores"}
+_UNITS = {
+    "seconds": " seconds",
+    "MiB": " MiB",
+    "KiB": " KiB",
+    "count": "",
+    "millicores": " millicores",
+}
 
 
 def _amount(setting: HostSetting, value: int) -> str:
