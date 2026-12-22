@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatFailStopped
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
+from cloud_agent_host.guest_json import load_guest_json
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
@@ -162,16 +163,19 @@ class GuestNetworkCheckMixin:
             timeout_s=45,
         )
         try:
-            problems = json.loads(result.stdout.decode(errors="replace").strip() or "null")
-        except json.JSONDecodeError:
+            problems = load_guest_json(result.stdout.decode(errors="replace").strip() or "null")
+        except ValueError:
             problems = None
         if result.returncode == 0 and problems == []:
             return
-        detail = (
-            "; ".join(map(str, problems))
+        # The check prints strings. Anything else is not its answer, and may be
+        # nested too deeply even for ``str``.
+        named = (
+            [item for item in problems if isinstance(item, str)]
             if isinstance(problems, list)
-            else result.stderr.decode(errors="replace").strip()[:300]
+            else []
         )
+        detail = "; ".join(named)[:2000] or result.stderr.decode(errors="replace").strip()[:300]
         try:
             stopped = self._containers.stop(
                 spec,

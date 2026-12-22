@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, override
 
 from cloud_agent_host.container.chat_sandbox import CHAT_STATE_DIR, MEMBER_UID_BASE
 from cloud_agent_host.drivers import DriverError
+from cloud_agent_host.guest_json import load_guest_json
 from cloud_agent_host.member_setup.member_homes import (
     PRIVATE_MEMBER_HOME_PROLOGUE,
     member_state_dir,
@@ -179,7 +180,7 @@ if root.is_dir():
             if len(first) > 1_000_000:
                 raise SystemExit(43)
             item = json.loads(first)
-        except (OSError, UnicodeError, json.JSONDecodeError):
+        except (OSError, ValueError, RecursionError):
             continue
         payload = item.get("payload") if isinstance(item, dict) else None
         if not isinstance(payload, dict) or payload.get("forked_from_id") != source_id:
@@ -206,8 +207,8 @@ print(json.dumps(sorted(children), separators=(",", ":")))
             + result.stderr.decode("utf-8", "replace")[-300:]
         )
     try:
-        value = json.loads(result.stdout.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        value = load_guest_json(result.stdout.decode("utf-8"))
+    except ValueError as exc:
         raise DriverError("Codex fork recovery inventory returned invalid JSON") from exc
     if (
         not isinstance(value, list)
