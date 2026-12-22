@@ -16,9 +16,10 @@ team (``FOR UPDATE``), then its members, as every team write does.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.domain.accounts import AccountTransitionRefused
+from cloud_agent.ports.accounts import AccountTeams
 from cloud_agent.storage._sql.local_accounts import locked_account, write_audit
 
 if TYPE_CHECKING:
@@ -53,13 +54,13 @@ ORDER BY m.user_id, (t.owner_user_id = m.user_id) DESC, (m.role = 'admin') DESC,
 """
 
 
-class TeamsMixin:
+class TeamsMixin(AccountTeams):
     """Teams of an account; mixed into the local-account repository."""
 
     _pool: asyncpg.Pool
 
+    @override
     async def team_memberships(self, account_ids: list[str]) -> dict[str, list[dict[str, Any]]]:
-        """The active teams each listed account is in, owned ones first, with its role."""
         if not account_ids:
             return {}
         async with self._pool.acquire() as conn:
@@ -71,27 +72,15 @@ class TeamsMixin:
             )
         return teams
 
+    @override
     async def owned_teams(self, account_id: str) -> list[dict[str, Any]]:
-        """The active teams the account owns, each with its other active members."""
         async with self._pool.acquire() as conn, conn.transaction(isolation="repeatable_read"):
             return await _owned(conn, account_id)
 
+    @override
     async def transfer_owned_team(
         self, *, account_id: str, team_id: str, user_id: str, actor_id: str, admin_ip: str
     ) -> list[dict[str, Any]]:
-        """Hand a deleted account's team to one of its active members; the teams it still owns.
-
-        The new owner takes the team as from the owner's own transfer: the
-        team's pending links and requests are closed, its revision moves on,
-        and the team's audit records the administrator who did it. The old
-        owner stays a member until the account is erased.
-
-        Raises:
-            AccountTransitionRefused: ``invalid_transition`` for an account
-                that is not deleted (or already erased), ``team_not_owned``
-                for a team it does not own, ``not_a_member`` for someone not
-                an active member of it.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             current = await locked_account(conn, account_id)
             if current.status != "deleted" or current.erased_at is not None:

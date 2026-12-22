@@ -178,23 +178,27 @@ class AccountBroadcasts(Protocol):
     async def broadcast_detail(
         self, *, broadcast_id: str, limit: int, offset: int
     ) -> tuple[dict[str, Any], list[dict[str, Any]], int] | None:
-        """One broadcast, a page of its recipients and their total."""
+        """One broadcast, a page of its recipients and their total; ``None`` if unknown."""
         ...
 
     async def cancel_broadcast(
         self, *, broadcast_id: str, actor_id: str, admin_ip: str
     ) -> str | None:
-        """Cancel a scheduled broadcast; its status after."""
+        """Cancel a scheduled broadcast; its status after, or ``None`` if unknown.
+
+        Only a broadcast still waiting to be sent can be cancelled; the status
+        returned says what it is otherwise.
+        """
         ...
 
     async def claim_due_broadcast(self) -> dict[str, Any] | None:
-        """Claim one broadcast that is due, or whose sender stopped."""
+        """Claim one broadcast that is due, or whose sender stopped; ``None`` if none."""
         ...
 
     async def pending_broadcast_recipients(
         self, *, broadcast_id: str, limit: int
     ) -> list[dict[str, Any]]:
-        """The next pending recipients, with whether each may still be mailed."""
+        """The next recipients still pending, with whether each may still be mailed."""
         ...
 
     async def hold_broadcast_claim(self, *, broadcast_id: str, claim_token: str) -> bool:
@@ -208,11 +212,19 @@ class AccountBroadcasts(Protocol):
         claim_token: str,
         outcomes: list[tuple[str, str, str | None]],
     ) -> bool:
-        """Record each handled recipient's outcome while the claim is this sender's."""
+        """Record each handled recipient's ``(account_id, status, error)`` while the claim is this sender's.
+
+        The claim is refreshed as it records; ``False`` (nothing recorded) once
+        another sender took it over.
+        """
         ...
 
     async def finish_broadcast(self, *, broadcast_id: str, claim_token: str) -> str | None:
-        """Close a fully handled broadcast; its final status, or ``None`` if the claim was lost."""
+        """Close a fully handled broadcast; its final status, or ``None`` if the claim was lost.
+
+        The status is ``failed`` if nothing was sent and something failed. When
+        the claim is no longer this sender's, its new holder closes it.
+        """
         ...
 
 
@@ -230,7 +242,19 @@ class AccountTeams(Protocol):
     async def transfer_owned_team(
         self, *, account_id: str, team_id: str, user_id: str, actor_id: str, admin_ip: str
     ) -> list[dict[str, Any]]:
-        """Hand a deleted account's team to one of its active members; the teams it still owns."""
+        """Hand a deleted account's team to one of its active members; the teams it still owns.
+
+        The new owner takes the team as from the owner's own transfer: the
+        team's pending links and requests are closed, its revision moves on,
+        and the team's audit records the administrator who did it. The old
+        owner stays a member until the account is erased.
+
+        Raises:
+            AccountTransitionRefused: ``invalid_transition`` for an account
+                that is not deleted (or already erased), ``team_not_owned``
+                for a team it does not own, ``not_a_member`` for someone not
+                an active member of it.
+        """
         ...
 
 
