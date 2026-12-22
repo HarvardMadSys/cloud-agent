@@ -656,8 +656,8 @@ tooltip has the whole text
 
 The new turn's workspace status cannot be read until a host takes the turn:
 the server answers `available: false`. Until the turn leaves the queue, or a
-read of it finds the workspace, the header's **Changes** count and the
-previous turn's **View changes** keep the status the previous turn read.
+read of it finds the workspace, the header's **Changes** count keeps the
+status the previous turn read.
 
 Sources: [`useConversationQueue.ts`](../../apps/frontend/src/components/features/agents/job-detail/useConversationQueue.ts),
 [`useComposerDraft.ts`](../../apps/frontend/src/components/features/agents/composer/useComposerDraft.ts)
@@ -1131,7 +1131,8 @@ subagents** pane lists the subagents instead
 ### The turn footer
 
 Every turn ends with the same row, whether it is stored or the newest and
-whatever its state. Its actions are on the left, always in this order:
+whatever its state. An earlier turn's row has **View execution** only. The
+last turn's actions, once it settles, are on the left, always in this order:
 **View changes**, **Download workspace**, **Open PR**, **Review**, **Watch
 PR and merge** and **View execution**. A card that says why
 a turn stopped or failed, or that a first pull request is ready, sits above
@@ -1162,11 +1163,14 @@ says so in the conversation. That note sits below the row while the turn runs,
 so a note that arrives mid-run adds nothing above its calls. Once the turn
 settles, it moves under its newest reply.
 
-The Git view and the download read the conversation's workspace as it is now.
-An earlier turn keeps both once a newer turn starts, and a note under them
-says they show the workspace now. Its own recorded changes and pull request
-stay in its recorded results. Review and Watch PR and merge start a new turn,
-so only the newest turn offers them. The row's `data-block-key` is the turn's
+The Git view and the download read the conversation's workspace as it is now,
+and no earlier version of it is kept, so only the last turn offers them. While
+a newer turn is queued or runs, no turn does: the header's **Changes** opens
+the workspace, whose Git tab has the download of a task in Scratch. An earlier
+turn opened at its own address is the last one on that page, so it keeps both,
+with a note that they show the workspace now. A turn's own recorded changes and
+pull request stay in its recorded results. Review and Watch PR and merge start
+a new turn, so only the newest turn offers them. The row's `data-block-key` is the turn's
 job id followed by `:footer`.
 
 Sources: [`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx),

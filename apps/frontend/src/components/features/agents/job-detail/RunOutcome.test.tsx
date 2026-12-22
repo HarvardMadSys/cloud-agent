@@ -11,7 +11,7 @@ import { RUNNING_JOB } from '@/test/agentJobs';
 
 import { toDisplayJob } from '../adapt/jobAdapter';
 import type { AgentJob } from '../types';
-import { OutcomeCard, StoredTurnActions } from './RunOutcome';
+import { OutcomeCard } from './RunOutcome';
 
 // `../JobDetail.test.tsx` covers the English.
 
@@ -76,10 +76,10 @@ it('offers a stopped run’s ways on in Chinese, and says Changes is the whole w
   expect(screen.getByRole('button', { name: '从第 1 次运行 Fork' })).toBeInTheDocument();
 });
 
-it('says in Chinese that an earlier turn’s changes are the workspace as it is now', async () => {
+it('says in Chinese that the changes on an earlier turn’s own page are the workspace as it is now', async () => {
   render(
     <LocaleProvider>
-      <StoredTurnActions jobId="ajob_0" changes download={false} onOpenDiff={vi.fn()} />
+      <OutcomeCard job={turn('cancelled')} onOpenDiff={vi.fn()} laterTurn />
     </LocaleProvider>,
   );
   const note = '显示的是工作区现在的状态，之后的运行可能已经改动过。';

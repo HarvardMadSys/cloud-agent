@@ -20,7 +20,7 @@ import type { RunRecovery } from './runRecovery';
 import { RunRecoveryActions } from './RunRecoveryActions';
 
 /** Whether a turn offers the workspace's files: a chat stopped before it ran has none. */
-export function offersDownload(
+function offersDownload(
   job: Pick<AgentJob, 'repo' | 'sandboxId' | 'diffFiles' | 'workspaceChangeCount'>,
 ): boolean {
   return isTemporaryWorkspace(job.repo) && workspaceStarted(job);
@@ -133,8 +133,8 @@ function WorkspaceNowNote({ id }: { id: string }) {
 }
 
 /**
- * A settled turn's actions, in the order every turn's footer shows them. When a later turn exists,
- * the Git view and download carry the note `StoredTurnActions` gives them.
+ * The settled last turn's actions. The Git view and download read the workspace as it is now, so
+ * no turn above it has them. On an earlier turn's own page they carry a note that says so.
  */
 function RunActions({
   job,
@@ -177,32 +177,6 @@ function RunActions({
         </>
       ) : null}
       {note ? <WorkspaceNowNote id={noteId} /> : null}
-    </>
-  );
-}
-
-/**
- * A stored turn's workspace actions, in the places `RunActions` gives them. They read the
- * workspace as it is now, which the note says.
- */
-export function StoredTurnActions({
-  jobId,
-  changes,
-  download,
-  onOpenDiff,
-}: {
-  jobId: string;
-  changes: boolean;
-  /** `offersDownload`, read for the conversation. */
-  download: boolean;
-  onOpenDiff: () => void;
-}) {
-  const noteId = useId();
-  return (
-    <>
-      {changes ? <ViewChangesButton onOpenDiff={onOpenDiff} describedBy={noteId} /> : null}
-      {download ? <WorkspaceDownloadButton jobId={jobId} /> : null}
-      <WorkspaceNowNote id={noteId} />
     </>
   );
 }

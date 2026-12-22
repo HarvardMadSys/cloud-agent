@@ -48,7 +48,7 @@ export function ContinueInNewTask({ job }: { job: AgentJob }) {
         onAuxClick={(event) => {
           if (event.button === 1) carry();
         }}
-        className="ui-button ui-button-primary shrink-0 text-[13px]"
+        className="ui-button ui-button-secondary shrink-0 text-[13px]"
       >
         {t('composer.continueInNewTask')}
       </Link>
