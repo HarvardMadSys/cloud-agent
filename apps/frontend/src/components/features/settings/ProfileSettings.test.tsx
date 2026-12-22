@@ -560,7 +560,7 @@ describe('Profile settings', () => {
     render(<ProfileSettings />);
     await screen.findByText('Could not load your profile. Please try again.');
     expect(screen.getByLabelText('First name')).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await screen.findByDisplayValue('Alice');
     expect(screen.getByLabelText('First name')).toBeEnabled();
   });

@@ -19,7 +19,7 @@ import {
 import { SubscriptionSignIn, type SubscriptionSignInTarget } from './SubscriptionSignIn';
 import { TerminalPane } from './TerminalPane';
 import { loadTerminalRuntime } from './terminalRuntime';
-import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 // xterm's cell box for this pane's font and the chrome around it, as a first guess:
 // `fitAddon.fit()` measures once the pane mounts, but a close guess keeps the first prompt from
@@ -503,19 +503,13 @@ export function TerminalWorkspace({
         }}
       />
       {error ? (
-        <ErrorText
-          role="alert"
+        <RetryNotice
+          message={say(t, error)}
+          // A terminal opened while the listing was out hides the empty state's Retry, and nothing
+          // more opens until the listing lands.
+          onRetry={loadFailed && visible.length ? retryLoad : undefined}
           className="mb-2 shrink-0 rounded-lg bg-red-50 dark:bg-red-500/10 px-3 py-2 text-xs"
-        >
-          {say(t, error)}
-          {/* A terminal opened while the listing was out hides the empty
-              state's Retry, and nothing more opens until the listing lands. */}
-          {loadFailed && visible.length ? (
-            <button type="button" onClick={retryLoad} className="ml-2 underline">
-              {t('common.retry')}
-            </button>
-          ) : null}
-        </ErrorText>
+        />
       ) : null}
       {visible.length ? (
         <div

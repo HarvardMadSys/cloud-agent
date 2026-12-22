@@ -10,6 +10,7 @@ import type {
   HostSettingDefinition,
 } from '@/lib/api/admin';
 import { getAgentRunnerHosts, listAdminAuditLog } from '@/lib/api/admin';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
@@ -23,7 +24,7 @@ import {
   Status,
   TABLE_SCROLL,
 } from '../console';
-import { AdminRequired, LoadMore, RetryAlert, Time } from '../shared';
+import { AdminRequired, LoadMore, Time } from '../shared';
 import { SideScroll } from '../SideScroll';
 import { useCursorPages } from '../useCursorPages';
 import { useQueryFilters } from '../users/filters';
@@ -110,9 +111,7 @@ export default function AdminAuditLogPage() {
           {failures && failures.count > 0 && <WriteFailures failures={failures} />}
 
           {error && (
-            <div className="[&>*]:mt-0">
-              <RetryAlert onRetry={reload}>{error}</RetryAlert>
-            </div>
+            <RetryNotice className="text-sm" message={error} label="Retry" onRetry={reload} />
           )}
 
           {loading && (

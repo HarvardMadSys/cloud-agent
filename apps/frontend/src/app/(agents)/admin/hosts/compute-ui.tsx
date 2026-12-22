@@ -9,6 +9,7 @@ import type {
   ComputeOperation,
 } from '@/lib/api/compute';
 import { Select } from '@/components/ui/Select';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 import { BackArrow, FINE_PRINT, SECTION_HEADING, Status, type StatusTone } from '../console';
 import { SETTING_LABEL, SETTING_ROW } from '../settings/settingRows';
@@ -181,14 +182,6 @@ export function Reasons({ reasons }: { reasons: BlockedReason[] }) {
   );
 }
 
-export function ErrorNotice({ error }: { error: string | null }) {
-  return error ? (
-    <p role="alert" className="my-3 break-words text-sm leading-6 text-status-error">
-      {error}
-    </p>
-  ) : null;
-}
-
 /**
  * A labelled field as a form row: the label on one side, the field on the
  * other, a hairline between rows. The label wraps the field, so its text names
@@ -330,13 +323,14 @@ export function ProviderFields({
                     </span>
                   )}
                   {errors[field.key] && (
-                    <span
+                    <ErrorText
+                      as="span"
                       id={`${id}-${field.key}-error`}
                       role="alert"
-                      className="block text-xs leading-5 text-status-error"
+                      className="block text-xs leading-5"
                     >
                       {errors[field.key]}
-                    </span>
+                    </ErrorText>
                   )}
                 </>
               )

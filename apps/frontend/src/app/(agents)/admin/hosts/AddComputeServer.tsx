@@ -16,6 +16,7 @@ import {
   type ServerRequest,
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 import {
   credentialChoice,
@@ -26,11 +27,10 @@ import {
   SETUP_SECTION,
   type CredentialDraft,
 } from './ComputeCredentials';
-import { FINE_PRINT, SECTION_HEADING } from '../console';
+import { FINE_PRINT, Notice, SECTION_HEADING } from '../console';
 import {
   buttonClass,
   CHECK_ROW,
-  ErrorNotice,
   Field,
   FORM_ROW,
   initialFields,
@@ -150,9 +150,9 @@ function SandboxStorage({
               {hint}
             </p>
             {error && (
-              <p id={`${id}-error`} role="alert" className="text-xs leading-5 text-status-error">
+              <ErrorText id={`${id}-error`} role="alert" className="text-xs leading-5">
                 {error}
-              </p>
+              </ErrorText>
             )}
           </>
         }
@@ -544,9 +544,9 @@ export default function AddComputeServer({
                   until it passes.
                 </p>
                 {accountError && (
-                  <p role="alert" className="mt-2 text-sm leading-6 text-status-error">
+                  <ErrorText role="alert" className="mt-2 text-sm leading-6">
                     {accountError}
-                  </p>
+                  </ErrorText>
                 )}
               </>
             )}
@@ -601,7 +601,9 @@ export default function AddComputeServer({
           </button>
         </div>
       </fieldset>
-      <ErrorNotice error={error} />
+      <Notice error className="my-3">
+        {error}
+      </Notice>
     </form>
   );
 }

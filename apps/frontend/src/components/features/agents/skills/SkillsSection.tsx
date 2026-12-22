@@ -1,6 +1,5 @@
 'use client';
 
-import { ErrorText } from '@/components/ui/ErrorText';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useEffect, useState } from 'react';
@@ -25,6 +24,7 @@ import { SkillImportDialog } from './SkillImportDialog';
 import { useSkillLibrary } from './useSkillLibrary';
 import { SkillRow, SOURCE_LABELS, type SkillAction } from './SkillRow';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 const ROW_BUTTON = 'min-h-8 [@media(pointer:coarse)]:min-h-11';
 
@@ -312,20 +312,12 @@ export function SkillsSection() {
           </p>
         ) : null}
         {listError ? (
-          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5">
-            <ErrorText role="alert" className="min-w-0 break-words">
-              {listError}
-            </ErrorText>
-            {error ? (
-              <button
-                type="button"
-                onClick={() => void reload()}
-                className={`ui-button ui-button-ghost ${ROW_BUTTON}`}
-              >
-                Try again
-              </button>
-            ) : null}
-          </div>
+          <RetryNotice
+            className="mt-3 text-[13px] leading-5"
+            message={listError}
+            label="Retry"
+            onRetry={error ? () => void reload() : undefined}
+          />
         ) : null}
         {loading ? (
           <SettingsGroup>

@@ -12,11 +12,12 @@ import {
   type AdminUsageFilters,
 } from '@/lib/api/adminUsage';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
-import { FILTER_ROW, FINE_PRINT, HEAD_ACTIONS, PAGE_HEAD, PAGE_STACK } from '../console';
-import { accessDenied, AdminRequired, ErrorNotice, ICON_BUTTON, TOOLBAR_SELECT } from '../shared';
+import { FILTER_ROW, FINE_PRINT, HEAD_ACTIONS, Notice, PAGE_HEAD, PAGE_STACK } from '../console';
+import { accessDenied, AdminRequired, ICON_BUTTON, TOOLBAR_SELECT } from '../shared';
 import { DailyChart } from './DailyChart';
 import { IDENTITY_LABELS, notFinal, previousWindow, shortDay } from './dashboard';
 import { costHint, Headline, showsCost } from './Headline';
@@ -199,19 +200,15 @@ function UsageView({
           />
 
           {linkError ? (
-            <ErrorNotice>{linkError} Choose a window to read a selection instead.</ErrorNotice>
+            <Notice error>{linkError} Choose a window to read a selection instead.</Notice>
           ) : (
             error && (
-              <ErrorNotice>
-                {error}
-                {current ? (
-                  ' The numbers below are from the previous read.'
-                ) : (
-                  <button type="button" className="ml-3 underline" onClick={refresh}>
-                    Retry
-                  </button>
-                )}
-              </ErrorNotice>
+              <RetryNotice
+                className="text-sm"
+                message={current ? `${error} The numbers below are from the previous read.` : error}
+                label="Retry"
+                onRetry={current ? undefined : refresh}
+              />
             )
           )}
 

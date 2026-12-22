@@ -352,7 +352,7 @@ describe('UsageSettings', () => {
     expect(await screen.findByText('Could not load usage.')).toBeInTheDocument();
     await waitFor(async () => expect(await tile('Container running time')).toBe('10 h'));
     vi.mocked(getOwnerTokens).mockResolvedValue(tokens());
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(async () => expect(await tile('Model cost')).toBe('Your provider'));
   });
 
@@ -730,9 +730,9 @@ describe('UsageSettings through a change of language', () => {
     switchable();
     await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(3));
     expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
-      'Could not load usage.Try again',
-      'This usage is too large to sum. Choose a shorter range.Try again',
-      'Usage could not be read right now. Try again.Try again',
+      'Could not load usage.Retry',
+      'This usage is too large to sum. Choose a shorter range.Retry',
+      'Usage could not be read right now. Try again.Retry',
     ]);
 
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));

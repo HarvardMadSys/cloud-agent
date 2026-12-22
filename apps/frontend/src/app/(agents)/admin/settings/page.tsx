@@ -15,6 +15,8 @@ import {
 } from '@/lib/api/adminArchiveSettings';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 import AgentVersions, { agentName } from './AgentVersions';
 import {
@@ -48,7 +50,7 @@ import {
   type SettingsSearchItem,
 } from './settingsSearchIndex';
 import {
-  NOTICE_ERROR,
+  NOTICE,
   NOTICE_MUTED,
   SETTING_GROUP,
   SETTINGS_COLUMNS,
@@ -500,28 +502,21 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
               }
             />
             {showHostStatus && loadError && (
-              <div
-                role="alert"
-                className={`${NOTICE_ERROR} flex items-center justify-between gap-4`}
-              >
-                <span>{loadError}</span>
-                <button
-                  type="button"
-                  onClick={() => void load()}
-                  disabled={busy}
-                  className="shrink-0 font-medium underline disabled:opacity-40"
-                >
-                  Retry
-                </button>
-              </div>
+              <RetryNotice
+                className={NOTICE}
+                message={loadError}
+                label="Retry"
+                busy={busy}
+                onRetry={() => void load()}
+              />
             )}
             {Object.entries(refusals).map(
               ([subject, { tab, message, bucket }]) =>
                 tab === selectedTab &&
                 !bucket && (
-                  <p key={subject} role="alert" className={NOTICE_ERROR}>
+                  <ErrorText key={subject} role="alert" className={NOTICE}>
                     {message}
-                  </p>
+                  </ErrorText>
                 ),
             )}
             {notice?.tab === selectedTab && (

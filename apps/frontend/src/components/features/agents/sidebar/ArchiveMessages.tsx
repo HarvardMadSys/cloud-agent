@@ -2,11 +2,10 @@
 
 import Link from 'next/link';
 import { useLocale } from '@/components/providers';
-import { ErrorText } from '@/components/ui/ErrorText';
 import { FLIP_KEY } from '@/lib/useFlipRows';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { ARCHIVE_FOCUS, ArchiveIcon } from './ArchiveControls';
 
-const SOFT_BUTTON = 'ui-button ui-button-secondary text-[13px]';
 export const TEXT_BUTTON = `ui-press-wide rounded px-1 py-1 text-xs font-medium ui-link disabled:opacity-50 ${ARCHIVE_FOCUS}`;
 
 /** What the last action on the archive did. */
@@ -101,14 +100,11 @@ export function ArchiveEmpty({ filtered, onClear }: { filtered: boolean; onClear
 export function ArchiveLoadFailed({ onRetry }: { onRetry: () => void }) {
   const { t } = useLocale();
   return (
-    <div
-      role="alert"
-      className="rounded-xl border border-red-100 p-6 text-center dark:border-red-500/20"
-    >
-      <ErrorText className="text-xs">{t('archive.loadFailed')}</ErrorText>
-      <button type="button" onClick={onRetry} className={`mt-3 ${SOFT_BUTTON}`}>
-        {t('archive.retry')}
-      </button>
-    </div>
+    <RetryNotice
+      layout="center"
+      className="rounded-xl border border-status-error/20 p-6 text-xs"
+      message={t('archive.loadFailed')}
+      onRetry={onRetry}
+    />
   );
 }

@@ -27,6 +27,7 @@ import {
   StatusText,
   type StatusTone,
 } from '@/components/features/settings/layout';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 interface CapabilityCounts {
   tool_count: number;
@@ -392,26 +393,18 @@ export function McpConnectionsSection({
           </p>
         ) : null}
         {error ? (
-          <ErrorText
-            as="div"
-            role="alert"
-            className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5"
-          >
-            <span className="min-w-0 break-words">{error}</span>
-            <button
-              type="button"
-              disabled={busy.size > 0}
-              onClick={() => {
-                setError(null);
-                void load().catch((cause: unknown) =>
-                  setError(failureText(cause, 'Could not load your servers.')),
-                );
-              }}
-              className={QUIET}
-            >
-              Refresh
-            </button>
-          </ErrorText>
+          <RetryNotice
+            className="mt-3 text-[13px] leading-5"
+            message={error}
+            label="Refresh"
+            busy={busy.size > 0}
+            onRetry={() => {
+              setError(null);
+              void load().catch((cause: unknown) =>
+                setError(failureText(cause, 'Could not load your servers.')),
+              );
+            }}
+          />
         ) : null}
         <SettingsGroup as="ul">
           {loading && !data ? (

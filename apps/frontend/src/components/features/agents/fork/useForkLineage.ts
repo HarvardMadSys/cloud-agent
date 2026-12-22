@@ -108,7 +108,7 @@ export function useForkLineage({
   }, [anchorJobId]);
 
   // Kept when the trajectory closes: a copied turn never changes. A failed read is forgotten, so
-  // opening the trajectory or Try again (`attempt`) reads again.
+  // opening the trajectory or Retry (`attempt`) reads again.
   const started = useRef<{ anchorJobId: string; controller: AbortController } | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(

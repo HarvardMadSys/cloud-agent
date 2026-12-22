@@ -16,6 +16,7 @@ import {
   type ComputeProvider,
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 import ComputeConnectionForm from './ComputeConnectionForm';
 import {
@@ -27,14 +28,13 @@ import {
 import {
   buttonClass,
   confirmDangerClass,
-  ErrorNotice,
   Field,
   inputClass,
   primaryClass,
   Reasons,
   WARNING_TEXT,
 } from './compute-ui';
-import { SECTION_HEADING, Status } from '../console';
+import { Notice, SECTION_HEADING, Status } from '../console';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
 import SshKeyFacts from './SshKeyFacts';
 import SshKeyName from './SshKeyName';
@@ -288,7 +288,12 @@ function ConnectionList({
   }, [heading, refocus]);
 
   if (!saved) {
-    if (loadError) return <ErrorNotice error={loadError} />;
+    if (loadError)
+      return (
+        <Notice error className="my-3">
+          {loadError}
+        </Notice>
+      );
     return <p className="text-sm text-secondary">Loading accounts and SSH keys…</p>;
   }
   // Accounts, then keys, each in the order the control plane lists them.
@@ -424,7 +429,9 @@ function ConnectionList({
 
   return (
     <div ref={list} className="space-y-6">
-      <ErrorNotice error={loadError} />
+      <Notice error className="my-3">
+        {loadError}
+      </Notice>
       <div className="space-y-3">
         <GroupHeading id={ACCOUNTS_HEADING} title="Cloud accounts">
           <p>
@@ -531,7 +538,9 @@ function AddConnectionForm({
           onChange={setDraft}
           suggestedName={suggested}
         />
-        <ErrorNotice error={error} />
+        <Notice error className="my-3">
+          {error}
+        </Notice>
         <div className="flex flex-wrap gap-2 pb-4 pt-2">
           <button className={primaryClass} type="submit">
             {busy ? 'Saving…' : 'Save and check'}
@@ -598,7 +607,9 @@ function GenerateKeyForm({
             onChange={(event) => setName(event.target.value)}
           />
         </Field>
-        <ErrorNotice error={error} />
+        <Notice error className="my-3">
+          {error}
+        </Notice>
         <div className="flex flex-wrap gap-2 pb-4 pt-2">
           <button className={primaryClass} type="submit">
             {busy ? 'Generating…' : 'Generate and check'}
@@ -714,9 +725,9 @@ function ConnectionRow({
         )}
       />
       {refusal && (
-        <p role="alert" className="text-sm leading-6 text-status-error">
+        <ErrorText role="alert" className="text-sm leading-6">
           {refusal}
-        </p>
+        </ErrorText>
       )}
       {editing && (
         <ComputeConnectionForm
@@ -754,7 +765,9 @@ function ConnectionRow({
               Cancel
             </button>
           </div>
-          <ErrorNotice error={error} />
+          <Notice error className="my-3">
+            {error}
+          </Notice>
         </div>
       )}
     </li>

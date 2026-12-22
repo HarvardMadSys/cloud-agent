@@ -72,7 +72,6 @@ export const commandExecutionsZhCN: Record<keyof typeof commandExecutionsEn, str
   'executions.empty': '本任务还没有记录到命令执行。',
   'executions.noMatch': '没有匹配当前筛选条件的命令。',
   'executions.loadError': '命令执行读取失败。',
-  'executions.retry': '重试',
   'executions.coverage': '覆盖最近 {covered} 次执行，共记录 {total} 次。',
   'executions.coverageAll': '共记录 {total} 次执行。',
   'executions.coveragePartial': '结果读取达到上限，较晚的结果可能遗漏。',

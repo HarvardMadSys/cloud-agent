@@ -14,6 +14,7 @@ import {
   type AdminConversationMatch,
   type AdminConversationsPage,
 } from '@/lib/api/adminConversations';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { ActivityFilters } from './ActivityFilters';
 import { queryFromSelection, selectionFromQuery, type ActivitySelection } from './filters';
 
@@ -25,6 +26,7 @@ import {
   DATA_TABLE,
   DATA_TD,
   DATA_TH,
+  Notice,
   NUMERIC,
   PAGE_HEAD,
   PAGE_STACK,
@@ -35,7 +37,7 @@ import { TurnResults } from '../runs/AllRuns';
 import { RunStatus } from '../runs/RunStatus';
 import { UserCell } from '../runs/UserCell';
 import { SandboxResults } from '../sandboxes/SandboxResults';
-import { AdminRequired, ago, ErrorNotice, LoadMore, timeTitle } from '../shared';
+import { AdminRequired, ago, LoadMore, timeTitle } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 
 /**
@@ -177,7 +179,7 @@ function ConversationsList() {
 
         {view.error ? (
           // A broken link has nothing to retry: the URL has to change.
-          <ErrorNotice>{view.error}</ErrorNotice>
+          <Notice error>{view.error}</Notice>
         ) : level === 'sandboxes' ? (
           <SandboxResults onDenied={onDenied} />
         ) : level === 'sessions' ? (
@@ -231,14 +233,12 @@ function SessionResults({
   return (
     <>
       {error && (
-        <ErrorNotice>
-          {error}
-          {!page && (
-            <button type="button" className="ml-3 underline" onClick={reload}>
-              Retry
-            </button>
-          )}
-        </ErrorNotice>
+        <RetryNotice
+          className="text-sm"
+          message={error}
+          label="Retry"
+          onRetry={page ? undefined : reload}
+        />
       )}
       {loading ? (
         <p role="status" className="text-sm text-muted">

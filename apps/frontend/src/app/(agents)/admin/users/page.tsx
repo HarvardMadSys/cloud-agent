@@ -5,13 +5,12 @@
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
-import { AccountNotice } from '@/components/features/auth/AccountFrame';
 import { listAccounts, type AccountEntry } from '@/lib/api/accounts';
 import type { ErasureResult } from '@/lib/api/accountAdmin';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
-import { HEAD_ACTIONS, PAGE_HEAD, PAGE_STACK } from '../console';
+import { HEAD_ACTIONS, Notice, PAGE_HEAD, PAGE_STACK } from '../console';
 import { ErasureSummary, SUMMARY } from './AccountActions';
 import { AccountPanel } from './AccountPanel';
 import { AccountTools } from './AccountTools';
@@ -133,7 +132,7 @@ function Rows({
   if (error)
     return (
       <div className="py-2">
-        <AccountNotice error>{error}</AccountNotice>
+        <Notice error>{error}</Notice>
       </div>
     );
   if (accounts.length === 0)

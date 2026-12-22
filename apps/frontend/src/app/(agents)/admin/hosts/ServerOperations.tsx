@@ -9,9 +9,9 @@ import {
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { Status } from '../console';
+import { Notice, Status } from '../console';
 import { Time } from '../shared';
-import { buttonClass, ErrorNotice, operationTone, PanelSection, WARNING_TEXT } from './compute-ui';
+import { buttonClass, operationTone, PanelSection, WARNING_TEXT } from './compute-ui';
 import { ServerFixes } from './ServerCheckNotice';
 
 // The server's newest setup, when it stopped on reasons a retry can get past.
@@ -100,7 +100,9 @@ function StoppedSetup({
             Show the operation
           </button>
         </div>
-        <ErrorNotice error={error} />
+        <Notice error className="my-3">
+          {error}
+        </Notice>
       </div>
     </PanelSection>
   );

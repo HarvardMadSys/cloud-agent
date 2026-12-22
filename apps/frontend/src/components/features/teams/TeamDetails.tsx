@@ -37,6 +37,7 @@ import {
   type TeamPerson,
 } from '@/lib/api/teams';
 import { APIError } from '@/lib/utils/errors';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import {
   DANGER,
   DETAILS,
@@ -131,12 +132,11 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
 
   if (loadFailed) {
     return (
-      <ErrorText as="div" role="alert" className="flex flex-wrap items-center gap-3 text-sm">
-        {t('teams.loadFailed')}
-        <button type="button" className={SECONDARY} onClick={() => setReload((v) => v + 1)}>
-          {t('teams.retry')}
-        </button>
-      </ErrorText>
+      <RetryNotice
+        className="text-sm"
+        message={t('teams.loadFailed')}
+        onRetry={() => setReload((v) => v + 1)}
+      />
     );
   }
   if (members === null) {

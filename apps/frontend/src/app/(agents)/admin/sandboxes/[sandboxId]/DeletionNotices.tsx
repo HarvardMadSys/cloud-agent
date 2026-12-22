@@ -1,8 +1,8 @@
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 
-import { FINE_PRINT } from '../../console';
+import { FINE_PRINT, Notice } from '../../console';
 import { isDeletionPending } from '../sandboxActions';
-import { ErrorNotice, number, Time } from '../../shared';
+import { number, Time } from '../../shared';
 
 const NOTE = 'max-w-4xl text-sm leading-5';
 
@@ -54,13 +54,13 @@ export function DeletionNotices({ sandbox }: { sandbox: AdminSandbox }) {
       )}
 
       {state === 'failed' && (
-        <ErrorNotice>
+        <Notice error>
           Deletion failed:{' '}
           {sandbox.deletion_error ?? 'The archive could not be verified. Confirm again to retry.'}
-        </ErrorNotice>
+        </Notice>
       )}
       {isDeletionPending(sandbox) && sandbox.deletion_error && (
-        <ErrorNotice>Deletion is waiting to retry: {sandbox.deletion_error}</ErrorNotice>
+        <Notice error>Deletion is waiting to retry: {sandbox.deletion_error}</Notice>
       )}
       {sandbox.deletion_archive_key && <DeletionReceipt sandbox={sandbox} />}
     </>

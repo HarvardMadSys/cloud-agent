@@ -62,5 +62,5 @@ it('does not say there is no server before the list is read, or when it cannot b
   expect(screen.queryByRole('link', { name: 'Add MCP server' })).not.toBeInTheDocument();
   rerender(submenu({ error: 'Could not read the servers.' }));
   expect(screen.queryByText('No MCP servers connected yet.')).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
 });
