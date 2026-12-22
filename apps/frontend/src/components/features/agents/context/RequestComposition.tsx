@@ -33,7 +33,7 @@ import {
 } from './requestPresent';
 
 export function Note({ children }: { children: React.ReactNode }) {
-  return <p className="mt-2 text-xs text-muted">{children}</p>;
+  return <p className="mt-2 text-xs text-secondary">{children}</p>;
 }
 
 function Bar({ segments, label }: { segments: BarSegment[]; label: string }) {
@@ -162,7 +162,7 @@ function NativeSnapshot({
           />
         ))}
         {hidden.map((key) => (
-          <li key={key} className="flex justify-between gap-2 text-muted">
+          <li key={key} className="flex justify-between gap-2 text-secondary">
             <span>{t(categoryLabel(key))}</span>
             <span>{t('contextRequest.native.notExposed')}</span>
           </li>
@@ -177,7 +177,7 @@ function CategoryRow({ name, value }: { name: string; value: string }) {
   const { t } = useLocale();
   return (
     <li className="flex items-center justify-between gap-2">
-      <span className="flex min-w-0 items-center gap-1.5 text-muted">
+      <span className="flex min-w-0 items-center gap-1.5 text-secondary">
         <span
           aria-hidden="true"
           className={`h-2 w-2 shrink-0 rounded-full ${CATEGORY_COLOR[name] ?? CATEGORY_COLOR.other}`}
@@ -204,15 +204,15 @@ function NativeEntries({ snapshot }: { snapshot: NativeSnapshotApi }) {
           <li key={`${entry.category}:${entry.label}:${index}`} className="px-2 py-1.5">
             <div className="flex items-baseline justify-between gap-2">
               <span className="min-w-0 truncate text-foreground" title={entry.label}>
-                <span className="text-muted">{t(categoryLabel(entry.category))} · </span>
+                <span className="text-secondary">{t(categoryLabel(entry.category))} · </span>
                 {entry.label}
-                {entry.source ? <span className="text-muted"> · {entry.source}</span> : null}
+                {entry.source ? <span className="text-secondary"> · {entry.source}</span> : null}
               </span>
               {entry.tokens === null ? null : (
                 <span className="shrink-0 tabular-nums">{formatTokens(entry.tokens)}</span>
               )}
             </div>
-            {entry.preview ? <p className="truncate text-muted">{entry.preview}</p> : null}
+            {entry.preview ? <p className="truncate text-secondary">{entry.preview}</p> : null}
           </li>
         ))}
       </ul>
@@ -286,7 +286,7 @@ function FilterChip({
       className={`ui-focus-ring rounded-md border px-2 py-1 [@media(pointer:coarse)]:min-h-11 ${
         active
           ? 'border-accent bg-surface font-medium text-foreground'
-          : 'border-border text-muted hover:bg-surface-hover'
+          : 'border-border text-secondary hover:bg-surface-hover'
       }`}
     >
       {children}
@@ -318,14 +318,14 @@ export function EntryRow({
     <li className="px-2 py-1.5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="min-w-0 truncate text-foreground" title={label}>
-          <span className="text-muted">{t(categoryLabel(entry.category))} · </span>
+          <span className="text-secondary">{t(categoryLabel(entry.category))} · </span>
           {label}
           <span className="text-muted">
             {' '}
             · {t('contextRequest.entry.turn', { turn: entry.turn_no })}
           </span>
           {entry.truncated ? (
-            <span className="ml-1 rounded border border-border px-1 text-[12px] text-muted">
+            <span className="ml-1 rounded border border-border px-1 text-[12px] text-secondary">
               {t('contextRequest.entry.clipped')}
             </span>
           ) : null}
@@ -337,7 +337,7 @@ export function EntryRow({
         </span>
         <span className="shrink-0 tabular-nums">{formatTokens(entry.tokens)}</span>
       </div>
-      <p className="truncate text-muted">{entry.preview}</p>
+      <p className="truncate text-secondary">{entry.preview}</p>
       <div className="mt-1 flex flex-wrap gap-2">
         {entry.event_id !== null ? (
           <button
@@ -419,7 +419,7 @@ function EntryContent({ jobId, eventId }: { jobId: string; eventId: number }) {
         {text}
       </pre>
       {last ? (
-        <p className="mt-0.5 text-[12px] text-muted">
+        <p className="mt-0.5 text-[12px] text-secondary">
           {t('contextRequest.entry.of', {
             shown: text.length.toLocaleString(locale),
             total: last.total_chars.toLocaleString(locale),
@@ -461,7 +461,7 @@ export function Excluded({ rebuilt }: { rebuilt: ReconstructedCompositionApi }) 
   if (rebuilt.events_capped) lines.push(t('contextRequest.capped'));
   if (lines.length === 0) return null;
   return (
-    <div className="mt-2 text-xs text-muted">
+    <div className="mt-2 text-xs text-secondary">
       <p className="font-medium text-foreground">{t('contextRequest.excluded')}</p>
       <ul className="mt-0.5 space-y-0.5">
         {lines.map((line) => (

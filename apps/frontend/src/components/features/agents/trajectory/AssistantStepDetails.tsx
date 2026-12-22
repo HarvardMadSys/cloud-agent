@@ -55,7 +55,7 @@ function ToolCallList({
             <span className="shrink-0 font-medium text-gray-800 dark:text-gray-200">
               {stepLabel(t, tool)}
             </span>
-            <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-gray-500 dark:text-gray-400">
+            <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-secondary">
               <ToolStepText step={tool} />
             </span>
             {tool.status === 'failed' ? (
@@ -96,7 +96,7 @@ export function AssistantStepDetails({
         {blocks.map((block, index) =>
           block.type === 'thinking' ? (
             <details key={index} className="rounded border border-gray-200 dark:border-white/10">
-              <summary className="cursor-pointer px-3 py-2 text-[12px] text-gray-500 dark:text-gray-400">
+              <summary className="cursor-pointer px-3 py-2 text-[12px] text-secondary">
                 {t('stepDetails.thinking')}
               </summary>
               <div className="border-t border-gray-100 px-3 py-2 text-[12px] leading-relaxed text-gray-700 dark:border-white/5 dark:text-gray-300">
@@ -117,7 +117,7 @@ export function AssistantStepDetails({
             <ToolCallList tools={tools} onSelectStep={onSelectStep} />
           </DetailSection>
         ) : null}
-        <p className="text-[12px] text-muted">{t('stepDetails.storedNote')}</p>
+        <p className="text-[12px] text-secondary">{t('stepDetails.storedNote')}</p>
       </TabPanel>
     );
   }
@@ -126,7 +126,7 @@ export function AssistantStepDetails({
     return (
       <TabPanel idPrefix={idPrefix} tab="raw">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-gray-500 dark:text-gray-400">
+          <p className="text-secondary">
             {t(
               step.sourceEvents.length === 1
                 ? 'stepDetails.composedOf.one'
@@ -143,7 +143,7 @@ export function AssistantStepDetails({
                 t,
               )
             }
-            className="rounded border border-gray-200 px-2 py-0.5 text-[12px] text-gray-500 hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100"
+            className="rounded border border-gray-200 px-2 py-0.5 text-[12px] text-secondary hover:border-gray-300 hover:text-foreground dark:border-white/10 dark:hover:border-white/20"
           >
             {t('stepDetails.copyAll')}
           </button>
@@ -158,7 +158,7 @@ export function AssistantStepDetails({
             />
           ))}
         </div>
-        <p className="text-[12px] text-muted">{t('stepDetails.rawNote')}</p>
+        <p className="text-[12px] text-secondary">{t('stepDetails.rawNote')}</p>
       </TabPanel>
     );
   }
@@ -206,7 +206,7 @@ export function AssistantStepDetails({
           <EmptyNote>{t('stepDetails.noContent')}</EmptyNote>
         ) : null}
         {thinkingBlocks > 0 ? (
-          <p className="text-[12px] text-muted">
+          <p className="text-[12px] text-secondary">
             {t(
               thinkingBlocks === 1
                 ? 'stepDetails.thinkingBlocks.one'

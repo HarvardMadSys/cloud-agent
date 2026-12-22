@@ -79,7 +79,7 @@ export function SettingsSectionNav({
               className={`min-h-11 shrink-0 rounded-lg border px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson dark:focus-visible:ring-crimson-light lg:min-h-9 lg:border-transparent ${
                 active
                   ? 'border-accent bg-surface text-foreground shadow-subtle'
-                  : 'border-border text-muted hover:bg-surface-hover hover:text-foreground'
+                  : 'border-border text-secondary hover:bg-surface-hover hover:text-foreground'
               }`}
             >
               {label}
@@ -158,7 +158,7 @@ export function SettingsSectionHeader({ tab, action }: { tab: SettingsTab; actio
       <div lang={tab.lang} className="min-w-0">
         <h2 className="text-lg font-semibold tracking-tight text-foreground">{tab.label}</h2>
         {description && (
-          <p className="mt-1 max-w-3xl text-sm leading-6 text-muted">{description}</p>
+          <p className="mt-1 max-w-3xl text-sm leading-6 text-secondary">{description}</p>
         )}
       </div>
       {action}

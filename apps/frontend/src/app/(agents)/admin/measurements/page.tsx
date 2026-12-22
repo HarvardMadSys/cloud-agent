@@ -110,7 +110,7 @@ function MeasurementsView() {
         <div className="mt-6 flex flex-wrap items-end justify-between gap-4">
           <div>
             <h2 className="sr-only">Measurements</h2>
-            <p className="max-w-2xl text-sm leading-6 text-muted">
+            <p className="max-w-2xl text-sm leading-6 text-secondary">
               How long sandbox startup, terminal opening and file access take,{' '}
               <span
                 className="cursor-help underline decoration-dotted underline-offset-2"

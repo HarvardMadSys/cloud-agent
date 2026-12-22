@@ -88,9 +88,7 @@ function Section({
       {title && (
         <div>
           <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-50">{title}</h2>
-          {description && (
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{description}</p>
-          )}
+          {description && <p className="mt-1 text-sm text-secondary">{description}</p>}
         </div>
       )}
       {children}
@@ -196,9 +194,7 @@ export default function ComputeSettings({
                 onChanged={() => void reload()}
               />
             ) : (
-              <p className="text-sm text-gray-500 dark:text-gray-400">
-                Loading accounts and SSH keys…
-              </p>
+              <p className="text-sm text-secondary">Loading accounts and SSH keys…</p>
             )}
           </Section>
         </>

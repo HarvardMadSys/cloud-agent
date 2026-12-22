@@ -88,7 +88,7 @@ function RangeBar({
         <p id="settings-usage-range-scope" className="text-sm font-medium text-foreground">
           {t('usage.range.scope')}
         </p>
-        <p id="settings-usage-range-note" className="text-xs text-muted">
+        <p id="settings-usage-range-note" className="text-xs text-secondary">
           {t('usage.range.scopeNote')}
         </p>
       </div>
@@ -218,13 +218,13 @@ function Containers() {
         <Tile label={t('settings.usage.memoryNow')} value={formatMemory(current.memory_bytes)} />
       </dl>
       {current.unmeasured > 0 ? (
-        <p className="mt-2 text-xs text-muted">
+        <p className="mt-2 text-xs text-secondary">
           {t('settings.usage.unmeasured', { count: current.unmeasured })}
         </p>
       ) : null}
       {error ? <LoadError error={error} onRetry={() => void refresh()} /> : null}
       {containers.length === 0 ? (
-        <p className="mt-3 text-sm text-muted">{t('settings.usage.empty')}</p>
+        <p className="mt-3 text-sm text-secondary">{t('settings.usage.empty')}</p>
       ) : (
         <ul ref={rowList} className="mt-3 divide-y divide-border rounded-lg border border-border">
           {containers.map((container) => (
@@ -272,7 +272,7 @@ function ContainerRow({ container, nowMs }: { container: OwnerContainer; nowMs: 
     >
       <div className="min-w-0">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-muted">
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-secondary">
             <span aria-hidden="true" className={`h-2 w-2 rounded-full ${DOT[container.state]}`} />
             {t(STATE_LABEL[container.state])}
           </span>
@@ -305,7 +305,7 @@ function ContainerRow({ container, nowMs }: { container: OwnerContainer; nowMs: 
           ) : null}
         </div>
         {container.repo ? (
-          <p className="mt-0.5 truncate text-xs text-muted">{container.repo}</p>
+          <p className="mt-0.5 truncate text-xs text-secondary">{container.repo}</p>
         ) : null}
       </div>
       <div className="shrink-0 text-xs text-muted sm:text-right">

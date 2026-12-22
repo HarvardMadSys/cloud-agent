@@ -434,7 +434,7 @@ export function JobTranscript({
           />
         )}
 
-        {runNote ? <p className="mb-2 text-xs text-muted">{runNote}</p> : null}
+        {runNote ? <p className="mb-2 text-xs text-secondary">{runNote}</p> : null}
 
         {job.attempts.length > 1 ? (
           <details
@@ -445,13 +445,13 @@ export function JobTranscript({
               }
             }}
           >
-            <summary className="cursor-pointer text-gray-500 dark:text-gray-400">
+            <summary className="cursor-pointer text-secondary">
               {t('conversation.executionHistory', { count: job.attempts.length })}
               {attemptNo !== liveAttempt
                 ? ` · ${t('conversation.viewingExecution', { number: attemptNo })}`
                 : ''}
             </summary>
-            <p className="mt-2 text-muted">{t('conversation.executionHistoryHint')}</p>
+            <p className="mt-2 text-secondary">{t('conversation.executionHistoryHint')}</p>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {job.attempts.map((attempt) => (
                 <button
@@ -464,7 +464,7 @@ export function JobTranscript({
                   className={`rounded-md px-2 py-1 ${
                     attempt.no === attemptNo
                       ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900'
-                      : 'bg-gray-100 dark:bg-white/5 text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-white/15'
+                      : 'bg-gray-100 dark:bg-white/5 text-secondary hover:bg-gray-200 dark:hover:bg-white/15'
                   }`}
                 >
                   {attempt.no} · {attempt.status}

@@ -78,7 +78,7 @@ function ConnectedInner() {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-4">
         <h1 className="text-xl font-semibold">{t('modelSignIn.failedTitle')}</h1>
-        <p role="alert" className="max-w-md text-center text-sm text-muted">
+        <p role="alert" className="max-w-md text-center text-sm text-secondary">
           {say(t, error)}
         </p>
         <Link href={SETTINGS_PATHS.models} className="ui-button ui-button-secondary min-h-11">
@@ -94,7 +94,7 @@ function ConnectedInner() {
         <h1 className="text-xl font-semibold">
           {t('modelSignIn.savedTitle', { name: saved.connection.name })}
         </h1>
-        <p className="max-w-md text-center text-sm text-muted">
+        <p className="max-w-md text-center text-sm text-secondary">
           {t('modelSignIn.skipped', { models: saved.skipped_models.join(', ') })}
         </p>
         <button
@@ -110,7 +110,7 @@ function ConnectedInner() {
 
   return (
     <div className="flex h-full items-center justify-center p-4">
-      <p role="status" className="text-sm text-muted">
+      <p role="status" className="text-sm text-secondary">
         {t('modelSignIn.finishing')}
       </p>
     </div>

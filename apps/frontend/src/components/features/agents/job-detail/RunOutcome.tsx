@@ -47,22 +47,14 @@ function RunGuidance({ job, laterTurn }: { job: AgentJob; laterTurn: boolean }) 
   }
   // Stopped before a host took it: nothing ran, so there is nothing to continue from.
   if (job.state === 'cancelled' && !workspaceStarted(job)) {
-    return (
-      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-        {t('outcome.stoppedBeforeStart')}
-      </p>
-    );
+    return <p className="mt-1 text-xs text-secondary">{t('outcome.stoppedBeforeStart')}</p>;
   }
   if (job.state === 'cancelled') {
-    return (
-      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-        {t('outcome.stoppedFollowUp')}
-      </p>
-    );
+    return <p className="mt-1 text-xs text-secondary">{t('outcome.stoppedFollowUp')}</p>;
   }
   if (job.state === 'failed') {
     return (
-      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+      <p className="mt-1 text-xs text-secondary">
         {t(
           job.failureCause === 'repository_too_large'
             ? 'outcome.repositoryLimit'
@@ -134,7 +126,7 @@ function hasRunActions(job: AgentJob): boolean {
 function WorkspaceNowNote({ id }: { id: string }) {
   const t = useT();
   return (
-    <p id={id} className="text-[12px] text-muted">
+    <p id={id} className="text-[12px] text-secondary">
       {t('outcome.workspaceNow')}
     </p>
   );
@@ -246,9 +238,7 @@ function FirstRunOutcome() {
         <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
           {t('firstRun.doneTitle')}
         </p>
-        <p className="mt-0.5 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-          {t('firstRun.doneBody')}
-        </p>
+        <p className="mt-0.5 text-xs leading-relaxed text-secondary">{t('firstRun.doneBody')}</p>
       </div>
     </div>
   );
@@ -317,7 +307,7 @@ function SignInRequiredCard({ job, signIn }: { job: AgentJob; signIn: OutcomeSig
               account: signIn.account,
             })}
           </p>
-          <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+          <p className="mt-0.5 text-xs text-secondary">
             {t(
               starting && signIn.resend === 'auto'
                 ? 'subscription.startRuns'
@@ -367,17 +357,13 @@ function StoppedOutcome({
         {t(job.state === 'failed' ? 'outcome.failed' : 'outcome.stopped')}
       </p>
       {runNote ? (
-        <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400 [overflow-wrap:anywhere]">
-          {runNote}
-        </p>
+        <p className="mt-0.5 text-xs text-secondary [overflow-wrap:anywhere]">{runNote}</p>
       ) : null}
       <RunGuidance job={job} laterTurn={laterTurn} />
       {recovery ? <RunRecoveryActions recovery={recovery} /> : null}
       {/* Under an earlier turn the footer's own note says it (`WorkspaceNowNote`). */}
       {job.diffFiles.length > 0 && !laterTurn ? (
-        <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-          {t('outcome.wholeWorkspace')}
-        </p>
+        <p className="mt-2 text-xs text-secondary">{t('outcome.wholeWorkspace')}</p>
       ) : null}
     </div>
   );

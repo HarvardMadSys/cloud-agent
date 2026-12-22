@@ -114,7 +114,7 @@ function CreateForm() {
   return (
     <form onSubmit={(event) => void submit(event)} className="ui-card mt-6 max-w-2xl p-4 sm:p-6">
       <h2 className="text-base font-semibold">Create the GitHub App</h2>
-      <p className="mt-2 text-sm leading-6 text-muted">
+      <p className="mt-2 text-sm leading-6 text-secondary">
         GitHub registers the App with the permissions and callback this deployment needs, then sends
         you back here. Its ID, OAuth client, private key and installation link are saved together;
         nothing is copied by hand.
@@ -146,7 +146,7 @@ function CreateForm() {
         required
         onChange={(event) => setName(event.target.value)}
       />
-      <p className="mt-1 text-xs text-muted">
+      <p className="mt-1 text-xs text-secondary">
         Unique on GitHub. Users see it when they connect and in agents&apos; commits.
       </p>
       <fieldset className="mt-5">
@@ -189,7 +189,7 @@ function CreateForm() {
         />
         <span>
           Any GitHub account can install it
-          <span className="block text-xs text-muted">
+          <span className="block text-xs text-secondary">
             Needed for users to install it on their own accounts. Leave it off for an App used only
             on the owner&apos;s repositories.
           </span>
@@ -259,12 +259,12 @@ function Finish({ code, state }: { code: string; state: string }) {
   return (
     <div className="ui-card mt-6 max-w-2xl p-4 sm:p-6">
       <h2 className="text-base font-semibold">{created.name} is set up</h2>
-      <p className="mt-2 text-sm leading-6 text-muted">
+      <p className="mt-2 text-sm leading-6 text-secondary">
         App {created.app_id}
         {created.owner ? `, owned by ${created.owner},` : ''} is saved with its private key and
         OAuth client. Users can now connect GitHub from Integrations.
       </p>
-      <p className="mt-2 text-sm leading-6 text-muted">
+      <p className="mt-2 text-sm leading-6 text-secondary">
         Next, install it on the accounts or organizations whose repositories agents should work on.
       </p>
       <div className="mt-6 flex flex-wrap gap-3">
@@ -296,7 +296,7 @@ export default function GitHubAppSetupPage() {
   if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) {
     return (
       <section lang="en" className={ADMIN_PAGE}>
-        <p role="alert" className="mt-6 text-sm text-muted">
+        <p role="alert" className="mt-6 text-sm text-secondary">
           Only administrators can set up the GitHub App.
         </p>
       </section>

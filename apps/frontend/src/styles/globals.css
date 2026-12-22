@@ -23,7 +23,15 @@
     --ui-surface-raised: 255 255 255;
     --ui-surface-muted: 248 248 250;
     --ui-surface-hover: 240 240 243;
+    /* Three text inks. The foreground is the primary ink: titles, body copy,
+       the agent's replies, values and what the user typed. The secondary ink
+       is for descriptions, labels, table cells, navigation and menu items and
+       tool-call text. The muted ink is the tertiary one, for timestamps,
+       durations, counts, keyboard hints and placeholders. The secondary ink
+       is zinc-700 here, 0.44 of the way from the foreground to the muted ink
+       in contrast on a log scale; the dark theme's sits at the same step. */
     --ui-foreground: 24 24 27;
+    --ui-ink-secondary: 63 63 70;
     --ui-muted: 107 107 116;
     --ui-border: 228 228 231;
     --ui-border-strong: 161 161 170;
@@ -76,6 +84,7 @@
     --ui-surface-muted: 19 19 22;
     --ui-surface-hover: 39 39 44;
     --ui-foreground: 244 244 245;
+    --ui-ink-secondary: 204 204 210;
     --ui-muted: 161 161 170;
     --ui-border: 48 48 54;
     --ui-border-strong: 113 113 122;
@@ -228,7 +237,7 @@
   }
 
   .ui-button-ghost {
-    @apply text-muted;
+    @apply text-secondary;
   }
 
   .ui-button-danger {
@@ -297,7 +306,7 @@
 
   /* A small heading over a group of rows: a sidebar section, a menu group. */
   .ui-section-label {
-    @apply text-[12px] font-semibold uppercase tracking-[0.06em] text-muted;
+    @apply text-[12px] font-semibold uppercase tracking-[0.06em] text-secondary;
   }
 
   .ui-card {
@@ -305,7 +314,7 @@
   }
 
   .ui-tab {
-    @apply min-h-8 border-b-2 border-transparent text-muted transition-colors;
+    @apply min-h-8 border-b-2 border-transparent text-secondary transition-colors;
   }
 
   .ui-tab:hover {
@@ -390,7 +399,7 @@
   }
 
   .auth-method-tab {
-    @apply min-h-9 border border-transparent text-muted hover:text-foreground;
+    @apply min-h-9 border border-transparent text-secondary hover:text-foreground;
   }
 
   .auth-method-tab[aria-selected='true'] {

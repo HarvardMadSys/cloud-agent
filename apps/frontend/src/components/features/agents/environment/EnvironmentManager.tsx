@@ -268,7 +268,7 @@ export function EnvironmentManager() {
           >
             {t('environment.sectionTitle')}
           </h2>
-          <p className="mt-1 max-w-2xl text-sm leading-6 text-muted">
+          <p className="mt-1 max-w-2xl text-sm leading-6 text-secondary">
             {t('environment.description')}
           </p>
         </div>
@@ -286,7 +286,7 @@ export function EnvironmentManager() {
       <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-border px-3 py-2.5">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-foreground">{t('environment.globalVariables')}</p>
-          <p className="text-xs text-muted">
+          <p className="text-xs text-secondary">
             {variableCount(t, globals.variables.length)} · {t('environment.globalScope')}
           </p>
         </div>
@@ -306,13 +306,13 @@ export function EnvironmentManager() {
         </p>
       ) : null}
       {items?.length === 0 ? (
-        <p className="mt-4 rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted">
+        <p className="mt-4 rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-secondary">
           {t('environment.empty')}
         </p>
       ) : null}
       {sorted.map(([repo, environments]) => (
         <div key={repo} className="mt-5">
-          <h3 className="mb-1.5 truncate text-xs font-medium text-muted" title={repo}>
+          <h3 className="mb-1.5 truncate text-xs font-medium text-secondary" title={repo}>
             {repo}
           </h3>
           <ul className="divide-y divide-border rounded-lg border border-border">
@@ -467,7 +467,7 @@ export function EnvironmentManager() {
                         className={`grid gap-2 ${teams.length ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}
                       >
                         <label className="space-y-1 text-sm">
-                          <span className="text-muted">{t('environment.name')}</span>
+                          <span className="text-secondary">{t('environment.name')}</span>
                           <input
                             className="ui-input w-full"
                             value={copyName}
@@ -475,7 +475,7 @@ export function EnvironmentManager() {
                           />
                         </label>
                         <label className="space-y-1 text-sm">
-                          <span className="text-muted">{t('environment.repository')}</span>
+                          <span className="text-secondary">{t('environment.repository')}</span>
                           <Select
                             className="ui-input block w-full"
                             value={copyRepo}
@@ -495,7 +495,7 @@ export function EnvironmentManager() {
                           />
                         ) : null}
                       </div>
-                      <p className="text-xs text-muted">{t('environment.copySecrets')}</p>
+                      <p className="text-xs text-secondary">{t('environment.copySecrets')}</p>
                       <div className="flex justify-end gap-2">
                         <button
                           type="button"

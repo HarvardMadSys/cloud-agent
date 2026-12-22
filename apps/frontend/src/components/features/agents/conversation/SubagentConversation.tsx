@@ -117,7 +117,7 @@ export function SubagentConversation({
 
       {activity.prompt ? (
         <div aria-label={t('subagent.instructions')}>
-          <p className="ml-auto w-fit max-w-[88%] text-[12px] text-muted">
+          <p className="ml-auto w-fit max-w-[88%] text-[12px] text-secondary">
             {t('subagent.fromMain')}
           </p>
           <UserMessage text={activity.prompt} />
@@ -151,7 +151,7 @@ export function SubagentConversation({
         </div>
       ) : null}
       {!answered && !returned && events.length === 0 ? (
-        <p className="py-2 text-[13px] text-gray-500 dark:text-gray-400">{t('subagent.empty')}</p>
+        <p className="py-2 text-[13px] text-secondary">{t('subagent.empty')}</p>
       ) : null}
     </section>
   );

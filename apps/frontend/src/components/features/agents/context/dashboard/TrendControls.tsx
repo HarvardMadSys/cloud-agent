@@ -49,7 +49,7 @@ export function advancedInUse(state: TrendState, applies: Applies): number {
 }
 
 const CONTROL_ON = 'bg-accent-subtle font-semibold text-accent';
-const CONTROL_OFF = 'bg-surface-muted text-muted';
+const CONTROL_OFF = 'bg-surface-muted text-secondary';
 
 function controlClass(on: boolean): string {
   return `ui-focus-ring rounded-md px-2 py-0.5 text-[12px] [@media(pointer:coarse)]:min-h-11 ${

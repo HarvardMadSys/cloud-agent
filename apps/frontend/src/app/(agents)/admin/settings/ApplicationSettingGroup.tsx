@@ -505,10 +505,10 @@ export function ApplicationSettingGroup({
                   text={help}
                   guide={field.guide}
                   about={field.label}
-                  className="mt-1 break-words text-xs leading-5 text-muted"
+                  className="mt-1 break-words text-xs leading-5 text-secondary"
                 />
                 {editable && !field.secret && (
-                  <p className="mt-2 break-words text-xs text-muted">
+                  <p className="mt-2 break-words text-xs text-secondary">
                     Default: {valueLabel(key, field.default) || '(empty)'}
                   </p>
                 )}
@@ -540,7 +540,7 @@ export function ApplicationSettingGroup({
                           )
                         )}
                         {field.read_only && (
-                          <span className="ml-2 text-xs text-muted">Read only</span>
+                          <span className="ml-2 text-xs text-secondary">Read only</span>
                         )}
                       </div>
                     ) : field.kind === 'boolean' ? (
@@ -607,7 +607,7 @@ export function ApplicationSettingGroup({
                   </button>
                 )}
                 {offersMultiline(field, showInput) && (
-                  <label className="mt-2 flex min-h-9 cursor-pointer items-center gap-2 text-xs text-muted">
+                  <label className="mt-2 flex min-h-9 cursor-pointer items-center gap-2 text-xs text-secondary">
                     <input
                       type="checkbox"
                       checked={multiline[key] ?? value.includes('\n')}

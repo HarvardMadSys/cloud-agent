@@ -98,7 +98,7 @@ function ProviderChoice({
       >
         {t(leaving ? 'providerSignIn.leaving' : 'providerSignIn.continue', { name })}
       </button>
-      <p className="text-center text-xs leading-5 text-muted">
+      <p className="text-center text-xs leading-5 text-secondary">
         {t('providerSignIn.termsBefore', { name })}{' '}
         <Link className={TERMS_LINK} href="/terms">
           {t('providerSignIn.termsLink')}
@@ -106,7 +106,9 @@ function ProviderChoice({
         {t('providerSignIn.termsAfter')}
       </p>
       {existingHint && (
-        <p className="text-xs leading-5 text-muted">{t('providerSignIn.existingHint', { name })}</p>
+        <p className="text-xs leading-5 text-secondary">
+          {t('providerSignIn.existingHint', { name })}
+        </p>
       )}
       {error && <AccountNotice error>{say(t, error)}</AccountNotice>}
     </div>

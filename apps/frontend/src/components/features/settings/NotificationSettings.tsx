@@ -77,8 +77,10 @@ export function NotificationSettings() {
       <h2 id="settings-notifications" className="text-base font-semibold text-foreground">
         {t('settings.notifications.title')}
       </h2>
-      <p className="mt-3 text-sm leading-6 text-muted">{t('settings.notifications.description')}</p>
-      <p aria-live="polite" className="mt-2 text-sm text-muted">
+      <p className="mt-3 text-sm leading-6 text-secondary">
+        {t('settings.notifications.description')}
+      </p>
+      <p aria-live="polite" className="mt-2 text-sm text-secondary">
         {t(guidance)}
       </p>
       <div className="mt-3 flex flex-wrap gap-2">

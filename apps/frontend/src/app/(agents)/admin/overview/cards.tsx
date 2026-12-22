@@ -53,7 +53,7 @@ export function PendingApplicationsCard({ read, onRetry }: CardProps<AdminOvervi
         ) : (
           <>
             <Headline>{number(pending.count)}</Headline>
-            <p className="mt-1 text-[13px] text-muted">
+            <p className="mt-1 text-[13px] text-secondary">
               {pending.count === 1 ? 'Application' : 'Applications'} waiting for review.
               {pending.oldest_submitted_at && (
                 <>
@@ -99,7 +99,7 @@ export function FailedTurnsCard({ read, onRetry }: CardProps<AdminOverview>) {
         ) : (
           <>
             <Headline>{number(failed.count)}</Headline>
-            <p className="mt-1 text-[13px] text-muted">
+            <p className="mt-1 text-[13px] text-secondary">
               {failed.count === 1 ? 'Turn' : 'Turns'} created in the last 24 hours that failed. A
               turn still running is not counted until it ends.
             </p>
@@ -158,7 +158,7 @@ function Servers({ servers }: { servers: ServerSummary[] }) {
       )}
       {leases.length > 0 && (
         <div className="mt-4">
-          <h3 className="text-xs font-medium text-muted">Leases ending first</h3>
+          <h3 className="text-xs font-medium text-secondary">Leases ending first</h3>
           <ul aria-label="Leases ending first" className="mt-1.5 space-y-1.5">
             {leases.map((server) => (
               <li key={server.key} className="flex items-center justify-between gap-3 text-[13px]">
@@ -217,7 +217,7 @@ function TopUsers({ usage }: { usage: AdminOverviewTopUsers }) {
     <>
       <table className="mt-3 w-full table-fixed text-[13px]">
         <thead>
-          <tr className="text-left text-xs text-muted">
+          <tr className="text-left text-xs text-secondary">
             <th scope="col" className="pb-1 font-medium">
               User
             </th>
@@ -256,7 +256,10 @@ function TopUsers({ usage }: { usage: AdminOverviewTopUsers }) {
         </tbody>
       </table>
       {unfinished.clauses.length > 0 && (
-        <p className="mt-3 text-xs text-muted" title={unfinished.detail.join('\n') || undefined}>
+        <p
+          className="mt-3 text-xs text-secondary"
+          title={unfinished.detail.join('\n') || undefined}
+        >
           Not final: {unfinished.clauses.join(' · ')}.
         </p>
       )}
@@ -329,7 +332,7 @@ function SensitiveAction({
     <li className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-0.5 py-2 text-[13px] sm:grid-cols-[9rem_minmax(0,1fr)_auto]">
       <span
         title={actor.title}
-        className={`truncate text-xs sm:text-[13px] ${actor.tone ? TONE[actor.tone] : 'text-muted'}`}
+        className={`truncate text-xs sm:text-[13px] ${actor.tone ? TONE[actor.tone] : 'text-secondary'}`}
       >
         {actor.label}
       </span>

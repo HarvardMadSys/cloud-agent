@@ -207,7 +207,7 @@ export function EnvironmentSteps({ steps }: { steps: EnvironmentStep[] }) {
                   {step.output}
                 </pre>
               ) : (
-                <p className="text-xs text-muted">{t('environment.noOutput')}</p>
+                <p className="text-xs text-secondary">{t('environment.noOutput')}</p>
               )}
             </div>
           </details>

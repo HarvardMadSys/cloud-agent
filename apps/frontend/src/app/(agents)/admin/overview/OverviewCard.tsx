@@ -51,7 +51,7 @@ export function OverviewCard<T>({
             {title}
           </h2>
           {scope && (
-            <p className="text-xs text-muted" title={scopeTitle}>
+            <p className="text-xs text-secondary" title={scopeTitle}>
               {scope}
             </p>
           )}
@@ -129,5 +129,5 @@ export function Headline({ children }: { children: ReactNode }) {
 
 /** A card's line when there is nothing to count. */
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="mt-3 text-[13px] text-muted">{children}</p>;
+  return <p className="mt-3 text-[13px] text-secondary">{children}</p>;
 }

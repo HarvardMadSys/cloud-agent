@@ -75,7 +75,7 @@ export function DatabaseBackup({ trackRequest, onDenied }: DatabaseAccessProps) 
         itself. Saved secrets stay encrypted under the settings root key, which it does not include.
       </p>
       {!status && !error && (
-        <p role="status" className="mt-5 text-sm text-gray-500 dark:text-gray-400">
+        <p role="status" className="mt-5 text-sm text-secondary">
           Checking backup download…
         </p>
       )}
@@ -105,7 +105,7 @@ export function DatabaseBackup({ trackRequest, onDenied }: DatabaseAccessProps) 
           >
             {downloading ? 'Preparing backup…' : 'Download backup'}
           </button>
-          <p className="mt-3 text-xs leading-5 text-gray-500 dark:text-gray-400">
+          <p className="mt-3 text-xs leading-5 text-secondary">
             Restore it with pg_restore 17 or newer. Each download is recorded in the audit log.
           </p>
         </>

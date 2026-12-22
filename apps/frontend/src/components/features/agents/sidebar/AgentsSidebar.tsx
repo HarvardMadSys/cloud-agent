@@ -642,7 +642,7 @@ export function AgentsSidebar({
             className={`ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 transition-colors [@media(pointer:coarse)]:min-h-11 ${
               pathname === '/archived'
                 ? 'bg-surface-hover font-medium text-foreground'
-                : 'text-muted hover:bg-surface-hover hover:text-foreground'
+                : 'text-secondary hover:bg-surface-hover hover:text-foreground'
             }`}
           >
             <svg

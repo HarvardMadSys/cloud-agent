@@ -97,7 +97,7 @@ function TurnPreview({ entry }: { entry: ConversationTurnNavigationEntry }) {
         {entry.promptPreview || t('turnNavigation.emptyPreview')}
       </div>
       {entry.responsePreview ? (
-        <div className="mt-1 line-clamp-3 break-words text-xs leading-[18px] text-gray-500 dark:text-gray-400">
+        <div className="mt-1 line-clamp-3 break-words text-xs leading-[18px] text-secondary">
           {entry.responsePreview}
         </div>
       ) : null}

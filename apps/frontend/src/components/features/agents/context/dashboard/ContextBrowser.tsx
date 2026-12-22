@@ -173,7 +173,7 @@ function Carried({
   const baseKeys = baseEntries ? new Set(baseEntries.map(itemKey)) : null;
   return (
     <>
-      <p className="mt-1 text-[12px] text-muted">
+      <p className="mt-1 text-[12px] text-secondary">
         {t('dashboard.window.parts')}{' '}
         <span className="font-medium tabular-nums text-foreground">
           {formatTokens(ledger.estimate)}
@@ -222,7 +222,7 @@ function Carried({
       <BoundaryNote rebuilt={rebuilt} />
       {/* Where the numbers come from, and what was left out: on request. */}
       <details className="mt-2 text-xs">
-        <summary className="ui-focus-ring cursor-pointer rounded text-muted [@media(pointer:coarse)]:min-h-11">
+        <summary className="ui-focus-ring cursor-pointer rounded text-secondary [@media(pointer:coarse)]:min-h-11">
           {t('dashboard.browser.sources')}
         </summary>
         <ProviderInput request={composition.request} />
@@ -396,7 +396,7 @@ function CategoryRow({
             </p>
           ) : null}
           {shown.length === 0 && category.entries > 0 ? (
-            <p className="mt-1 text-[12px] text-muted">{t('dashboard.browser.noMatch')}</p>
+            <p className="mt-1 text-[12px] text-secondary">{t('dashboard.browser.noMatch')}</p>
           ) : null}
           <ul className="mt-1 divide-y divide-border rounded border border-border empty:hidden">
             {shown.map((entry) => (

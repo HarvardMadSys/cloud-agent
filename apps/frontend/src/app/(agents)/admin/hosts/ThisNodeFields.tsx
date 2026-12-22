@@ -83,7 +83,7 @@ export default function ThisNodeFields({
               {keyName ?? (addingKey ? 'A new key, added below' : 'None chosen yet')}
             </p>
           )}
-          <p className="text-xs text-gray-500 dark:text-gray-400">
+          <p className="text-xs text-secondary">
             Every server signs in with this key.{' '}
             <a className="underline underline-offset-2" href={`#${SSH_KEY_SECTION}`}>
               Change it under SSH key

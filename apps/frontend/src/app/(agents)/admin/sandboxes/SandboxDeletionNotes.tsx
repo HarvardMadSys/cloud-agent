@@ -64,7 +64,7 @@ export function SandboxDeletionNotes({
 /** The S3 archive a deletion uploaded: its key, and its checksum and size when known. */
 export function DeletionArchiveReceipt({ sandbox }: { sandbox: AdminSandbox }) {
   return (
-    <div className="mt-2 break-all text-xs text-gray-500 dark:text-gray-400">
+    <div className="mt-2 break-all text-xs text-secondary">
       <p>
         S3 archive: <code>{sandbox.deletion_archive_key}</code>
       </p>

@@ -46,7 +46,7 @@ export function TestTab({
         (runVersion.revision !== value.revision || runVersion.global !== globals.revision)));
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted">{t('environment.testHelp')}</p>
+      <p className="text-sm text-secondary">{t('environment.testHelp')}</p>
       {run ? (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -78,11 +78,11 @@ export function TestTab({
           {run.detail ? <ErrorText className="text-sm">{run.detail}</ErrorText> : null}
           <EnvironmentSteps steps={run.steps} />
           {snapshotsEnabled && run.state === 'succeeded' && value.setup_script ? (
-            <p className="text-xs text-muted">{t('environment.snapshot.prebuildAfterTest')}</p>
+            <p className="text-xs text-secondary">{t('environment.snapshot.prebuildAfterTest')}</p>
           ) : null}
         </div>
       ) : (
-        <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted">
+        <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-secondary">
           {t('environment.noTest')}
         </p>
       )}

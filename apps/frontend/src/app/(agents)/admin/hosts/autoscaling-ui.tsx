@@ -106,7 +106,7 @@ export function RegisteredHostKeys() {
   return (
     <div className="rounded-xl border border-border bg-surface p-3 text-sm">
       <span className="font-medium">SSH host-key checking</span>
-      <span className="mt-1 block text-muted">
+      <span className="mt-1 block text-secondary">
         Registered by each node at first boot (required)
       </span>
     </div>

@@ -28,7 +28,7 @@ function NotRecordedRow({ category }: { category: string }) {
           aria-hidden="true"
           className="h-2 w-2 shrink-0 rounded-full border border-dashed border-muted"
         />
-        <span className="text-muted">{t(labelOf(category))}</span>
+        <span className="text-secondary">{t(labelOf(category))}</span>
       </span>
       <span className={`text-muted ${TERM_CLASS}`}>{t('dashboard.notRecorded')}</span>
     </li>
@@ -74,7 +74,7 @@ function SystemPromptRow({ prefix, total }: { prefix: MeasuredPrefixApi | null; 
                 aria-hidden="true"
                 className="h-2 w-2 shrink-0 rounded-full border border-dashed border-muted"
               />
-              <span className="text-muted">{t(labelOf('system_prompt'))}</span>
+              <span className="text-secondary">{t(labelOf('system_prompt'))}</span>
             </span>
           )}
         </span>
@@ -85,7 +85,7 @@ function SystemPromptRow({ prefix, total }: { prefix: MeasuredPrefixApi | null; 
         )}
       </button>
       {open ? (
-        <div className="border-t border-border px-2 pb-2 text-[12px] text-muted">
+        <div className="border-t border-border px-2 pb-2 text-[12px] text-secondary">
           <p className="mt-1">{known}</p>
           <p className="mt-1">{t('dashboard.browser.prefix.systemNoText')}</p>
         </div>
@@ -143,7 +143,9 @@ function ToolSchemasRow({ prefix, total }: { prefix: MeasuredPrefixApi; total?: 
       </button>
       {open ? (
         <div className="border-t border-border px-2 pb-2">
-          <p className="mt-1 text-[12px] text-muted">{t('dashboard.browser.prefix.toolList')}</p>
+          <p className="mt-1 text-[12px] text-secondary">
+            {t('dashboard.browser.prefix.toolList')}
+          </p>
           <ul className="mt-1 space-y-0.5">
             {prefix.tools.map((tool, index) => (
               <li key={`${tool.label}-${index}`} className="flex justify-between gap-2">
@@ -157,7 +159,7 @@ function ToolSchemasRow({ prefix, total }: { prefix: MeasuredPrefixApi; total?: 
             ))}
           </ul>
           {prefix.tools_omitted > 0 ? (
-            <p className="mt-1 text-[12px] text-muted">
+            <p className="mt-1 text-[12px] text-secondary">
               {t('dashboard.browser.prefix.omitted', { count: prefix.tools_omitted })}
             </p>
           ) : null}

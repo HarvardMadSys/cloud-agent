@@ -257,7 +257,7 @@ function Words({ shown, label }: { shown: Shown; label?: string }) {
       {secondary && ' '}
       {secondary && (
         <span
-          className={`min-w-0 truncate text-[0.92em] text-muted ${shown.idOnly ? 'font-mono' : ''}`}
+          className={`min-w-0 truncate text-[0.92em] text-secondary ${shown.idOnly ? 'font-mono' : ''}`}
         >
           {secondary}
         </span>

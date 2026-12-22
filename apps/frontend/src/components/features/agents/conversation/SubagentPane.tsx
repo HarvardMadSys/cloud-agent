@@ -148,7 +148,7 @@ function SubagentBox({
       >
         {activity.prompt ? (
           <details className="text-xs">
-            <summary className="cursor-pointer text-gray-500 dark:text-gray-400">
+            <summary className="cursor-pointer text-secondary">
               {t('subagent.instructions')}
             </summary>
             <div className="mt-1 text-gray-700 dark:text-gray-300">
@@ -178,7 +178,7 @@ function SubagentBox({
           </div>
         ) : null}
         {!answered && !returned && events.length === 0 ? (
-          <p className="py-1 text-xs text-gray-500 dark:text-gray-400">{t('subagent.empty')}</p>
+          <p className="py-1 text-xs text-secondary">{t('subagent.empty')}</p>
         ) : null}
       </div>
     </article>

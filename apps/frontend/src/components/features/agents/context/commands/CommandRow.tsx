@@ -61,7 +61,7 @@ export function CommandRow({
             {t('executions.background')}
           </span>
         ) : null}
-        <span className="shrink-0 text-[12px] text-muted" title={rowFacts(execution, t)}>
+        <span className="shrink-0 text-[12px] text-secondary" title={rowFacts(execution, t)}>
           {t(STATUS_LABEL[execution.status])}
           {execution.exit_code != null ? ` ${execution.exit_code}` : ''}
           {execution.tool_error ? ' !' : ''}
@@ -102,7 +102,7 @@ export function CommandRow({
           </time>
         ) : null}
         <span
-          className="w-14 shrink-0 truncate text-right font-mono text-[12px] text-muted"
+          className="w-14 shrink-0 truncate text-right font-mono text-[12px] text-secondary"
           title={execution.program ?? undefined}
         >
           {execution.program}
@@ -188,7 +188,7 @@ function CommandDetails({
       <dl className="grid gap-1">
         <DetailFacts execution={execution} />
         <div className="min-w-0">
-          <dt className="text-[12px] text-muted">{t('executions.details.command')}</dt>
+          <dt className="text-[12px] text-secondary">{t('executions.details.command')}</dt>
           <dd className="mt-0.5">
             <pre className="mt-0.5 max-h-28 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] leading-snug text-foreground">
               {command}
@@ -197,14 +197,14 @@ function CommandDetails({
         </div>
         {execution.cwd ? (
           <div className="min-w-0">
-            <dt className="text-[12px] text-muted">{t('executions.details.cwd')}</dt>
+            <dt className="text-[12px] text-secondary">{t('executions.details.cwd')}</dt>
             <dd className="mt-0.5 break-all font-mono text-[12px] text-foreground">
               {execution.cwd}
             </dd>
           </div>
         ) : null}
         <div className="min-w-0">
-          <dt className="text-[12px] text-muted">{t('executions.details.result')}</dt>
+          <dt className="text-[12px] text-secondary">{t('executions.details.result')}</dt>
           <dd className="mt-0.5">
             <span className="mr-2 text-[12px] text-muted">
               {execution.exit_code != null
@@ -220,10 +220,10 @@ function CommandDetails({
                 {output}
               </pre>
             ) : (
-              <p className="text-muted">{t('executions.details.noOutput')}</p>
+              <p className="text-secondary">{t('executions.details.noOutput')}</p>
             )}
             {execution.output_truncated && nextOffset === null ? (
-              <p className="mt-1 text-[12px] text-muted">{t('executions.details.truncated')}</p>
+              <p className="mt-1 text-[12px] text-secondary">{t('executions.details.truncated')}</p>
             ) : null}
             {canLoad ? (
               <button
@@ -282,7 +282,7 @@ function DetailFacts({ execution }: { execution: CommandExecutionApi }) {
   if (execution.command_truncated) facts.push(t('executions.details.commandTruncated'));
   if (facts.length === 0) return null;
   return (
-    <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[12px] text-muted">
+    <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[12px] text-secondary">
       {facts.map((fact) => (
         <span key={fact}>{fact}</span>
       ))}

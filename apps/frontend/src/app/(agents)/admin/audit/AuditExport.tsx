@@ -129,7 +129,10 @@ export function AuditExport({
           Cancel
         </button>
       )}
-      <p role="status" className="min-w-0 basis-full text-xs text-muted sm:basis-auto sm:flex-1">
+      <p
+        role="status"
+        className="min-w-0 basis-full text-xs text-secondary sm:basis-auto sm:flex-1"
+      >
         <ExportStatus state={state} />
       </p>
     </div>

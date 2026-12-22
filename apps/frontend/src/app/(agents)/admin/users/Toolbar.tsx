@@ -44,7 +44,10 @@ function Views({
   const t = useT();
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span aria-hidden className="mr-1 text-[12px] font-medium uppercase tracking-wide text-muted">
+      <span
+        aria-hidden
+        className="mr-1 text-[12px] font-medium uppercase tracking-wide text-secondary"
+      >
         {t('adminAccounts.viewsLabel')}
       </span>
       <div role="group" aria-label={t('adminAccounts.counts')} className="flex flex-wrap gap-1.5">
@@ -64,7 +67,7 @@ function Views({
               className={`ui-focus-ring inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] font-medium transition-colors ${
                 active
                   ? 'border-foreground bg-foreground text-surface'
-                  : 'border-border bg-surface text-muted hover:border-border-strong hover:text-foreground'
+                  : 'border-border bg-surface text-secondary hover:border-border-strong hover:text-foreground'
               }`}
             >
               {t(view.label)}
@@ -101,7 +104,7 @@ function DensityToggle({
 }) {
   const t = useT();
   return (
-    <div className="flex items-center gap-2 text-[12px] text-muted">
+    <div className="flex items-center gap-2 text-[12px] text-secondary">
       <span aria-hidden className="hidden sm:inline">
         {t('adminAccounts.density')}
       </span>
@@ -119,7 +122,7 @@ function DensityToggle({
             className={`ui-focus-ring rounded px-2.5 py-1 font-medium transition-colors ${
               density === option.value
                 ? 'bg-surface text-foreground shadow-subtle'
-                : 'text-muted hover:text-foreground'
+                : 'text-secondary hover:text-foreground'
             }`}
           >
             {t(option.label)}
@@ -226,7 +229,7 @@ export function Toolbar({
           <button
             type="button"
             onClick={clear}
-            className="ui-focus-ring h-8 rounded-md px-2 text-[12px] font-medium text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
+            className="ui-focus-ring h-8 rounded-md px-2 text-[12px] font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
           >
             {t('adminAccounts.clearFilters')}
           </button>

@@ -73,7 +73,7 @@ export function BrowserAccounts() {
                 <p className="break-all text-sm font-medium">
                   {account.user_name || account.label}
                 </p>
-                <p className="text-xs text-muted">
+                <p className="text-xs text-secondary">
                   {account.user_name ? `${account.label} · ` : ''}
                   {/* Signed out first: the account in use stays the active one when its
                       session ends elsewhere, and its row then offers Sign in. */}
@@ -131,7 +131,7 @@ export function BrowserAccounts() {
       )}
       <div className="flex flex-wrap gap-2">
         {full ? (
-          <p className="text-xs text-muted">
+          <p className="text-xs text-secondary">
             {t('accounts.full', { count: accounts?.max_accounts ?? 5 })}
           </p>
         ) : (

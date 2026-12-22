@@ -298,7 +298,7 @@ export function SshServersSection({ heading }: { heading?: RefObject<HTMLHeading
       className="ui-card mt-6 bg-surface px-3 sm:px-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 py-3">
-        <p className="min-w-0 flex-1 text-xs leading-5 text-muted">{t('ssh.risk')}</p>
+        <p className="min-w-0 flex-1 text-xs leading-5 text-secondary">{t('ssh.risk')}</p>
         <button
           ref={addButton}
           type="button"
@@ -337,13 +337,13 @@ export function SshServersSection({ heading }: { heading?: RefObject<HTMLHeading
           </button>
         </div>
       ) : null}
-      {!configured ? <p className="pb-3 text-sm text-muted">{t('ssh.unconfigured')}</p> : null}
+      {!configured ? <p className="pb-3 text-sm text-secondary">{t('ssh.unconfigured')}</p> : null}
       {loading && servers.length === 0 ? (
         <p role="status" className="border-t border-border py-3 text-sm text-muted">
           {t('common.loading')}
         </p>
       ) : servers.length === 0 && configured && !error ? (
-        <p className="border-t border-border py-3 text-sm text-muted">{t('ssh.empty')}</p>
+        <p className="border-t border-border py-3 text-sm text-secondary">{t('ssh.empty')}</p>
       ) : null}
       <ul>
         {servers.map((server) => (
@@ -366,14 +366,14 @@ export function SshServersSection({ heading }: { heading?: RefObject<HTMLHeading
                     {t(statusLabel(server))}
                   </span>
                 </h3>
-                <p className="mt-1 break-words font-mono text-xs text-muted">
+                <p className="mt-1 break-words font-mono text-xs text-secondary">
                   {server.username}@{server.address}:{server.port}
                   {server.pinned_address && server.pinned_address !== server.address
                     ? ` (${server.pinned_address})`
                     : ''}
                 </p>
                 {server.description ? (
-                  <p className="mt-1 break-words text-sm text-muted">{server.description}</p>
+                  <p className="mt-1 break-words text-sm text-secondary">{server.description}</p>
                 ) : null}
                 {server.last_check_message ? (
                   <p className="mt-1 break-words text-sm text-amber-700 dark:text-amber-400">

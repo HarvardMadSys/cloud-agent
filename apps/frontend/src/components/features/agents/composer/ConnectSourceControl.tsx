@@ -58,9 +58,7 @@ export function ConnectSourceControl({
       </span>
       <div className="min-w-0 flex-1">
         <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-50">{title}</h2>
-        <p className="mt-0.5 text-[13px] leading-relaxed text-gray-500 dark:text-gray-400">
-          {body}
-        </p>
+        <p className="mt-0.5 text-[13px] leading-relaxed text-secondary">{body}</p>
       </div>
       {unavailable ? null : onAction ? (
         <button type="button" onClick={onAction} disabled={pending} className={actionClass}>

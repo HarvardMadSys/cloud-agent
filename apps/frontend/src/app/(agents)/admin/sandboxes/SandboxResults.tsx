@@ -190,7 +190,7 @@ export function SandboxResults({
           )}
         </h2>
         <div className="flex flex-wrap items-center gap-3">
-          <label className="text-sm text-gray-500 dark:text-gray-400">
+          <label className="text-sm text-secondary">
             State
             <Select
               aria-label="Sandbox state"
@@ -205,7 +205,7 @@ export function SandboxResults({
               options={STATE_OPTIONS}
             />
           </label>
-          <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+          <label className="flex items-center gap-2 text-sm text-secondary">
             <input
               type="checkbox"
               checked={autoRefresh}
@@ -226,12 +226,12 @@ export function SandboxResults({
           </button>
         </div>
       </div>
-      <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
+      <p className="mt-2 text-sm text-secondary">
         Includes idle containers retained between turns. Choose All states to inspect stopped or
         lost sandboxes. {autoRefresh ? 'Refreshes every 30 seconds.' : 'Automatic refresh paused.'}
       </p>
       <div className="mt-5 flex flex-wrap items-end gap-3">
-        <label className="min-w-52 flex-1 text-xs text-gray-500 dark:text-gray-400">
+        <label className="min-w-52 flex-1 text-xs text-secondary">
           Search sandboxes
           <input
             type="search"
@@ -245,7 +245,7 @@ export function SandboxResults({
             className="mt-1 block w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 dark:border-white/10 dark:bg-gray-900 dark:text-gray-100"
           />
         </label>
-        <label className="text-xs text-gray-500 dark:text-gray-400">
+        <label className="text-xs text-secondary">
           Host
           <Select
             aria-label="Sandbox host"
@@ -259,7 +259,7 @@ export function SandboxResults({
             ]}
           />
         </label>
-        <label className="text-xs text-gray-500 dark:text-gray-400">
+        <label className="text-xs text-secondary">
           Activity
           <Select<SandboxActivityFilter>
             aria-label="Sandbox activity"
@@ -274,7 +274,7 @@ export function SandboxResults({
             ]}
           />
         </label>
-        <label className="text-xs text-gray-500 dark:text-gray-400">
+        <label className="text-xs text-secondary">
           Sort by
           <Select
             aria-label="Sort sandboxes"
@@ -310,7 +310,7 @@ export function SandboxResults({
           </button>
         )}
       </div>
-      <label className="mt-3 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+      <label className="mt-3 flex items-center gap-2 text-xs text-secondary">
         <input
           type="checkbox"
           checked={includeArchived}
@@ -342,7 +342,7 @@ export function SandboxResults({
         </ErrorNotice>
       )}
       {loading && (
-        <p role="status" className="mt-4 text-sm text-gray-500 dark:text-gray-400">
+        <p role="status" className="mt-4 text-sm text-secondary">
           {snapshot ? 'Refreshing' : 'Loading'}{' '}
           {stateFilter === 'running' ? 'running sandboxes…' : 'sandboxes…'}
         </p>
@@ -357,13 +357,11 @@ export function SandboxResults({
       />
       {snapshot &&
         (snapshot.sandboxes.length === 0 ? (
-          <p className="mt-8 text-sm text-gray-500 dark:text-gray-400">
+          <p className="mt-8 text-sm text-secondary">
             {stateFilter === 'running' ? 'No running sandboxes.' : 'No sandboxes.'}
           </p>
         ) : visibleSandboxes.length === 0 ? (
-          <p className="mt-8 text-sm text-gray-500 dark:text-gray-400">
-            No sandboxes match your filters.
-          </p>
+          <p className="mt-8 text-sm text-secondary">No sandboxes match your filters.</p>
         ) : (
           <SandboxesTable
             sandboxes={visibleSandboxes}
@@ -430,7 +428,7 @@ function SandboxesTable({
     >
       <table className="w-full min-w-[950px] text-left text-sm">
         <caption className="sr-only">Sandboxes across users and hosts</caption>
-        <thead className="bg-surface-muted text-xs text-muted">
+        <thead className="bg-surface-muted text-xs text-secondary">
           <tr className="border-b border-border">
             <th scope="col" className="px-3 py-3">
               <input
@@ -547,7 +545,7 @@ function SandboxRowView({
             {name}
           </button>
           <span
-            className="mt-1 block truncate text-xs text-gray-500 dark:text-gray-400"
+            className="mt-1 block truncate text-xs text-secondary"
             title={sandbox.repo ?? 'Scratch'}
           >
             {sandbox.repo ?? 'Scratch'}
@@ -559,7 +557,7 @@ function SandboxRowView({
             {sandbox.id}
           </span>
           <span
-            className="mt-1 block truncate font-mono text-xs text-gray-500 dark:text-gray-400"
+            className="mt-1 block truncate font-mono text-xs text-secondary"
             title={sandbox.container_id ?? undefined}
           >
             {sandbox.container_name}
@@ -571,7 +569,7 @@ function SandboxRowView({
           )}
           <SandboxIncidentBadge sandbox={sandbox} />
         </th>
-        <td className="max-w-40 px-3 py-3 text-xs text-gray-500 dark:text-gray-400">
+        <td className="max-w-40 px-3 py-3 text-xs text-secondary">
           <AccountName id={sandbox.user_id} />
           <HostName
             host={sandbox.host}
@@ -591,7 +589,7 @@ function SandboxRowView({
             formatted={formatCpu(usage?.cpu_cores)}
             label={`CPU quota for ${name}`}
           />
-          <span className="mt-1 block whitespace-nowrap text-gray-500 dark:text-gray-400">
+          <span className="mt-1 block whitespace-nowrap text-secondary">
             {sandbox.cpu_limit} CPU quota
           </span>
         </td>

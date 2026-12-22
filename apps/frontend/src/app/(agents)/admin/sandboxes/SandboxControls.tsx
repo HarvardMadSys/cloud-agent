@@ -35,9 +35,7 @@ export function SandboxControls(props: ControlProps) {
   const { controlsBlocked } = props.actionState;
   return (
     <>
-      {controlsBlocked && (
-        <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">{controlsBlocked}</p>
-      )}
+      {controlsBlocked && <p className="mt-3 text-xs text-secondary">{controlsBlocked}</p>}
       <StopControl {...props} />
       <InventoryControl {...props} />
       <DeleteControl {...props} />
@@ -67,7 +65,7 @@ function StopControl({
         {pendingAction === 'stop' ? 'Requesting stop…' : 'Stop idle sandbox'}
       </button>
       {!controlsBlocked && (
-        <p className="text-xs text-gray-500 dark:text-gray-400">
+        <p className="text-xs text-secondary">
           {stopBlocked ??
             `Affects ${sandbox.member_count === 1 ? 'its 1 member session' : `all ${sandbox.member_count} member sessions`}. The server checks that the sandbox is still idle.`}
         </p>
@@ -105,7 +103,7 @@ function InventoryControl({
                 : 'Remove from inventory'}
       </button>
       {!controlsBlocked && (
-        <p className="text-xs text-gray-500 dark:text-gray-400">
+        <p className="text-xs text-secondary">
           {inventoryBlocked ??
             (sandbox.archived_at
               ? 'Makes this sandbox visible in the admin inventory again.'
@@ -146,7 +144,7 @@ function DeleteControl({ actionState, pendingAction, busy, loading, onAction }: 
               : 'Archive to S3 and delete'}
       </button>
       {!controlsBlocked && (forceDelete || deleteBlocked !== stopBlocked) && (
-        <p className="text-xs text-gray-500 dark:text-gray-400">
+        <p className="text-xs text-secondary">
           {deleteBlocked ??
             (forceDelete
               ? 'Asks the server to verify that this exact container is already stopped or dead, and idle. It will not stop a running container, and S3 archival is still required before deletion.'
@@ -191,7 +189,7 @@ function DiscardControl({
           {pendingAction === 'discard' ? 'Requesting deletion…' : 'Delete without archive'}
         </button>
         {!controlsBlocked && discardText !== null && (
-          <p className="text-xs text-gray-500 dark:text-gray-400">{discardText}</p>
+          <p className="text-xs text-secondary">{discardText}</p>
         )}
       </div>
       {typing && (

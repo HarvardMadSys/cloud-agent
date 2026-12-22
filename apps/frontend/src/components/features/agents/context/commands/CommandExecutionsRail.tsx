@@ -94,7 +94,7 @@ function Fact({
   return (
     <div className="min-w-0 rounded-md bg-surface-muted px-1.5 py-1" title={title}>
       <dd className={`truncate text-sm font-bold leading-tight tabular-nums ${colour}`}>{value}</dd>
-      <dt className="mt-0.5 truncate text-[12px] text-muted">{label}</dt>
+      <dt className="mt-0.5 truncate text-[12px] text-secondary">{label}</dt>
     </div>
   );
 }
@@ -179,7 +179,7 @@ export function Programs({
         ))}
       </ul>
       {programs.length === 0 ? (
-        <p className="mt-2 text-[12px] text-muted">{t('executions.noMatch')}</p>
+        <p className="mt-2 text-[12px] text-secondary">{t('executions.noMatch')}</p>
       ) : null}
     </div>
   );
@@ -251,7 +251,7 @@ export function Attention({
               disabled={!row.onClick}
               className="ui-focus-ring flex w-full items-baseline gap-1.5 rounded px-1 py-0.5 text-left text-[12px] enabled:hover:bg-surface-hover disabled:cursor-default"
             >
-              <span className="w-20 shrink-0 text-[12px] text-muted">{row.label}</span>
+              <span className="w-20 shrink-0 text-[12px] text-secondary">{row.label}</span>
               <span className="min-w-0 flex-1 truncate font-mono text-foreground">{row.value}</span>
               <span className="shrink-0 tabular-nums text-foreground">{row.count}</span>
             </button>
@@ -278,7 +278,7 @@ export function Coverage({ page, shown }: { page: ThreadCommandsApi; shown: numb
     ? ` ${t('executions.page.more', { count: String(remaining) })}`
     : '';
   return (
-    <div className="mt-1 flex flex-none flex-wrap gap-x-2 gap-y-0.5 text-[12px] leading-tight text-muted">
+    <div className="mt-1 flex flex-none flex-wrap gap-x-2 gap-y-0.5 text-[12px] leading-tight text-secondary">
       <p>
         {coverage.truncated
           ? t('executions.coverage', { covered, total })

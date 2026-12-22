@@ -77,18 +77,18 @@ export function WaitlistPanel() {
     <div className="mx-auto w-full max-w-lg space-y-5 p-6">
       <div>
         {/* Its email, else the name it signs in with: a login name or a phone. */}
-        <p className="break-all text-sm text-muted">
+        <p className="break-all text-sm text-secondary">
           {state.user?.email || state.user?.identity?.label}
         </p>
         <h1 className="mt-2 text-2xl font-semibold">{t('waitlist.title', named)}</h1>
-        <p className="mt-2 text-sm leading-6 text-muted">{t('waitlist.description')}</p>
+        <p className="mt-2 text-sm leading-6 text-secondary">{t('waitlist.description')}</p>
       </div>
       {error && <AccountNotice error>{error}</AccountNotice>}
       {entry ? (
         <>
           <div className="rounded-xl border border-border bg-surface p-4" role="status">
             <h2 className="font-medium">{t(`waitlist.status.${entry.status}`)}</h2>
-            <p className="mt-2 text-sm leading-6 text-muted">
+            <p className="mt-2 text-sm leading-6 text-secondary">
               {t(`waitlist.body.${entry.status}`, named)}
             </p>
             {entry.review_reason && (
@@ -100,7 +100,9 @@ export function WaitlistPanel() {
               {t('waitlist.openAgent', named)}
             </Link>
           ) : entry.status === 'pending' ? (
-            <p className="whitespace-pre-wrap break-words text-sm text-muted">{entry.purpose}</p>
+            <p className="whitespace-pre-wrap break-words text-sm text-secondary">
+              {entry.purpose}
+            </p>
           ) : (
             <form onSubmit={submit} className="space-y-4">
               <AccountField

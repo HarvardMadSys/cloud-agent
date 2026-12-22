@@ -136,7 +136,7 @@ export function ChangedFilesStack({
         aria-label={t('gitPanel.fileList')}
         className="agent-git-file-list border-b border-gray-200 bg-gray-50/60 dark:border-white/10 dark:bg-gray-900/60"
       >
-        <div className="flex items-center px-3 py-2.5 text-xs text-gray-500 dark:text-gray-400">
+        <div className="flex items-center px-3 py-2.5 text-xs text-secondary">
           <span>{label}</span>
           <span className="ml-auto font-mono">{t('jobPage.changes')}</span>
         </div>
@@ -156,7 +156,7 @@ export function ChangedFilesStack({
         </div>
       </nav>
       <div ref={stack} className="agent-git-files min-w-0 bg-white dark:bg-gray-900">
-        <div className="agent-git-file-picker items-center gap-3 border-b border-border bg-surface-muted px-3 text-xs text-muted">
+        <div className="agent-git-file-picker items-center gap-3 border-b border-border bg-surface-muted px-3 text-xs text-secondary">
           <span className="shrink-0 whitespace-nowrap">{label}</span>
           <Select
             aria-label={t('gitPanel.jumpToFile')}

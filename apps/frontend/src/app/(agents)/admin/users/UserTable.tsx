@@ -185,7 +185,7 @@ function AccessState({ account }: { account: AccountEntry }) {
 /** A state as a pill when it has a tone, as quiet text when it is the normal one. */
 function Status({ tone, label }: { tone: Tone | undefined; label: string }) {
   if (tone) return <StatusPill tone={tone}>{label}</StatusPill>;
-  return <span className="text-[13px] text-muted">{label}</span>;
+  return <span className="text-[13px] text-secondary">{label}</span>;
 }
 
 function Chevron({ open, className }: { open: boolean; className: string }) {
@@ -299,7 +299,7 @@ function Identity({
           </ListedAccountName>
         </div>
         {!compact && (
-          <div className="flex min-w-0 items-center gap-2 text-[12px] text-muted">
+          <div className="flex min-w-0 items-center gap-2 text-[12px] text-secondary">
             <span className={labelClass} title={label}>
               {label}
             </span>
@@ -368,7 +368,7 @@ function TeamsCell({
               className="ui-focus-ring inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-surface px-1.5 py-px text-[12px] text-foreground hover:bg-surface-hover"
             >
               <span className="truncate">{team.name}</span>
-              {role && <span className="shrink-0 text-muted">{t(role)}</span>}
+              {role && <span className="shrink-0 text-secondary">{t(role)}</span>}
             </Link>
           </li>
         );
@@ -500,13 +500,17 @@ export function AccountFacts({ account }: { account: AccountEntry }) {
     <dl className="grid gap-x-6 gap-y-3 text-[13px] sm:grid-cols-2 lg:grid-cols-3">
       {facts.map(([label, value]) => (
         <div key={label} className="min-w-0">
-          <dt className="text-[12px] font-medium uppercase tracking-wide text-muted">{t(label)}</dt>
+          <dt className="text-[12px] font-medium uppercase tracking-wide text-secondary">
+            {t(label)}
+          </dt>
           <dd className="mt-0.5 break-words text-foreground">{value}</dd>
         </div>
       ))}
       {notes.map(([label, value]) => (
         <div key={label} className="min-w-0 sm:col-span-2 lg:col-span-3">
-          <dt className="text-[12px] font-medium uppercase tracking-wide text-muted">{t(label)}</dt>
+          <dt className="text-[12px] font-medium uppercase tracking-wide text-secondary">
+            {t(label)}
+          </dt>
           <dd className="mt-0.5 whitespace-pre-wrap break-words text-foreground">{value}</dd>
         </div>
       ))}
@@ -514,7 +518,7 @@ export function AccountFacts({ account }: { account: AccountEntry }) {
   );
 }
 
-const SUMMARY_LABEL = 'text-[12px] font-medium uppercase tracking-wide text-muted';
+const SUMMARY_LABEL = 'text-[12px] font-medium uppercase tracking-wide text-secondary';
 
 /** What an account's row says, for its own page: its access, its state, its teams and its days. */
 export function AccountSummary({ account }: { account: AccountEntry }) {
@@ -554,7 +558,7 @@ export function AccountSummary({ account }: { account: AccountEntry }) {
           </div>
         ))}
       </dl>
-      <p className="mt-3 text-[12px] text-muted">
+      <p className="mt-3 text-[12px] text-secondary">
         {t('adminAccounts.lastActiveNote', { hint: t('adminAccounts.lastActiveHint') })}
       </p>
     </>
@@ -588,7 +592,7 @@ export function UserTable({
     // read and used without panning across every column.
     <SideScroll className="overflow-x-auto [container-type:inline-size]">
       <table className="min-w-full text-sm [&>tbody>tr:last-child]:border-b-0">
-        <thead className="border-b border-border bg-surface-muted text-muted">
+        <thead className="border-b border-border bg-surface-muted text-secondary">
           <tr>
             <th
               scope="col"

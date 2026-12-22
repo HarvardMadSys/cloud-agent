@@ -14,11 +14,7 @@ export function SandboxStatus({ sandbox }: { sandbox: AdminSandbox }) {
   const executing = sandbox.active_attempt_count > 0;
   return (
     <>
-      <span
-        className={
-          executing ? 'text-blue-700 dark:text-blue-400' : 'text-gray-500 dark:text-gray-400'
-        }
-      >
+      <span className={executing ? 'text-blue-700 dark:text-blue-400' : 'text-secondary'}>
         {deletion === 'deleted'
           ? 'deleted'
           : sandbox.state !== 'running'

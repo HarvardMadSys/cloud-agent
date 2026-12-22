@@ -183,20 +183,18 @@ export function SkillImportDialog({
               className={SKILL_FIELD}
             />
           </label>
-          <p className="mt-3 whitespace-pre-wrap text-sm text-gray-500 dark:text-gray-400">
-            {preview.description}
-          </p>
+          <p className="mt-3 whitespace-pre-wrap text-sm text-secondary">{preview.description}</p>
           {preview.source_url ? (
             <a
               href={preview.source_url}
               target="_blank"
               rel="noreferrer"
-              className="mt-2 block break-all text-xs text-gray-500 underline dark:text-gray-400"
+              className="mt-2 block break-all text-xs text-secondary underline"
             >
               {preview.source_url}
             </a>
           ) : null}
-          <div className="mt-5 flex justify-between text-xs text-gray-500 dark:text-gray-400">
+          <div className="mt-5 flex justify-between text-xs text-secondary">
             <span>SKILL.md</span>
             {preview.source_revision ? (
               <span>Revision {preview.source_revision.slice(0, 7)}</span>
@@ -205,7 +203,7 @@ export function SkillImportDialog({
           <pre className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-xl border border-gray-200 bg-gray-50 p-4 text-xs leading-relaxed text-gray-800 dark:border-white/10 dark:bg-gray-950 dark:text-gray-200">
             {preview.instructions}
           </pre>
-          <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+          <p className="mt-3 text-xs text-secondary">
             Imports the instructions in SKILL.md. Referenced files and scripts are not included.
           </p>
           <SkillDefault checked={defaultEnabled} onChange={setDefaultEnabled} disabled={busy} />
@@ -227,7 +225,7 @@ export function SkillImportDialog({
                   setMode(value);
                   setError(null);
                 }}
-                className={`border-b-2 pb-3 text-sm ${mode === value ? 'border-gray-900 font-medium text-gray-900 dark:border-gray-100 dark:text-gray-100' : 'border-transparent text-gray-500 dark:text-gray-400'}`}
+                className={`border-b-2 pb-3 text-sm ${mode === value ? 'border-gray-900 font-medium text-gray-900 dark:border-gray-100 dark:text-gray-100' : 'border-transparent text-secondary'}`}
               >
                 {value === 'github' ? 'GitHub' : 'Upload SKILL.md'}
               </button>
@@ -244,7 +242,7 @@ export function SkillImportDialog({
                 placeholder="https://github.com/your-org/skills/tree/main/code-review"
                 className={SKILL_FIELD}
               />
-              <span className="mt-2 block text-xs font-normal text-gray-500 dark:text-gray-400">
+              <span className="mt-2 block text-xs font-normal text-secondary">
                 Link to a skill folder or SKILL.md. Private repositories need access through your
                 connected GitHub account.
               </span>
@@ -259,7 +257,7 @@ export function SkillImportDialog({
                 onChange={(event) => setFile(event.target.files?.[0] ?? null)}
                 className={SKILL_FIELD}
               />
-              <span className="mt-2 block text-xs font-normal text-gray-500 dark:text-gray-400">
+              <span className="mt-2 block text-xs font-normal text-secondary">
                 {limits ? `Up to ${formatBytes(limits.max_skill_bytes)}. ` : ''}Include YAML
                 frontmatter with name and description, followed by Markdown instructions.
               </span>

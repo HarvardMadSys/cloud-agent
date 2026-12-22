@@ -42,7 +42,7 @@ export function HistoryTab({
       {t('environment.loading')}
     </p>
   ) : history.length === 0 ? (
-    <p className="text-sm text-muted">{t('environment.historyEmpty')}</p>
+    <p className="text-sm text-secondary">{t('environment.historyEmpty')}</p>
   ) : (
     <ol className="space-y-2">
       {history.map((version) => (
@@ -72,7 +72,7 @@ export function HistoryTab({
                   {version.variables.map((v) => (
                     <li key={v.name} className="flex gap-2">
                       <code className="text-foreground">{v.name}</code>
-                      <span className="truncate text-muted">
+                      <span className="truncate text-secondary">
                         {v.secret ? t('environment.secret') : v.value}
                       </span>
                     </li>
@@ -82,7 +82,7 @@ export function HistoryTab({
               {SCRIPTS.map(([key, label]) =>
                 version[key] ? (
                   <div key={key}>
-                    <p className="mb-1 text-xs text-muted">{t(label)}</p>
+                    <p className="mb-1 text-xs text-secondary">{t(label)}</p>
                     <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-md bg-surface-muted p-2 font-mono text-xs">
                       {version[key]}
                     </pre>
@@ -90,7 +90,7 @@ export function HistoryTab({
                 ) : null,
               )}
               {version.actions.length ? (
-                <p className="text-xs text-muted">
+                <p className="text-xs text-secondary">
                   {t('environment.tab.actions')}: {version.actions.map((a) => a.name).join(', ')}
                 </p>
               ) : null}

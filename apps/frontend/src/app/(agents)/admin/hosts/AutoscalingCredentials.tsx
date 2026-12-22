@@ -65,7 +65,7 @@ export default function AutoscalingCredentials({
         />
       </Field>
       {providerLocked && (
-        <p className="text-xs text-muted">
+        <p className="text-xs text-secondary">
           Release every auto-scaled Host before the pool grows with another provider.
         </p>
       )}
@@ -101,7 +101,7 @@ export default function AutoscalingCredentials({
       </Field>
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">Deployment profiles</legend>
-        <p className="text-xs text-muted">
+        <p className="text-xs text-secondary">
           {policy.deployment_profiles.length} selected; {requiredProfiles} required at this maximum.
         </p>
         <div className="grid gap-2 sm:grid-cols-2">
@@ -129,7 +129,7 @@ export default function AutoscalingCredentials({
         </div>
       </fieldset>
       {snapshot.profile_reservations.length > 0 && (
-        <p className="text-xs text-muted">
+        <p className="text-xs text-secondary">
           Reserved now:{' '}
           {snapshot.profile_reservations
             .map((reservation) => reservation.deployment_profile)

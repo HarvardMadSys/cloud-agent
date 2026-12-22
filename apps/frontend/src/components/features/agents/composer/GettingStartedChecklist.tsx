@@ -27,7 +27,7 @@ export function GettingStartedChecklist() {
       aria-labelledby={headingId}
       className="mt-6 rounded-xl border border-border bg-surface-raised px-3 pb-2 pt-2.5 shadow-xs"
     >
-      <div className="flex items-center justify-between gap-2 pl-2 text-xs text-muted">
+      <div className="flex items-center justify-between gap-2 pl-2 text-xs text-secondary">
         <h2 id={headingId} className="text-[13px] font-medium text-foreground">
           {t('gettingStarted.title')}
         </h2>

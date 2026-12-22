@@ -51,7 +51,7 @@ function ChangedList({
   }));
 
   if (rows.length === 0) {
-    return <p className="px-3 py-4 text-[12px] text-muted">{t('workspaceFiles.noChanges')}</p>;
+    return <p className="px-3 py-4 text-[12px] text-secondary">{t('workspaceFiles.noChanges')}</p>;
   }
 
   return (
@@ -75,13 +75,13 @@ function ChangedList({
           <span className="min-w-0 flex-1">
             <span className="block break-all">{basename(row.path)}</span>
             {dirname(row.path) ? (
-              <span className="mt-0.5 block break-all text-[12px] text-muted">
+              <span className="mt-0.5 block break-all text-[12px] text-secondary">
                 {dirname(row.path)}
               </span>
             ) : null}
           </span>
           {row.stat ? (
-            <span aria-hidden="true" className="shrink-0 font-mono text-[12px] text-muted">
+            <span aria-hidden="true" className="shrink-0 font-mono text-[12px] text-secondary">
               <span className={CHANGE_INK.added}>+{row.stat.add}</span>{' '}
               <span className={CHANGE_INK.deleted}>−{row.stat.del}</span>
             </span>
@@ -339,7 +339,7 @@ export function WorkspaceFiles({
               {basename(selected)}
             </span>
             {dirname(selected) ? (
-              <span className="mt-0.5 block break-all text-[12px] text-muted">
+              <span className="mt-0.5 block break-all text-[12px] text-secondary">
                 {dirname(selected)}
               </span>
             ) : null}
@@ -351,7 +351,7 @@ export function WorkspaceFiles({
         )}
 
         {sourceLabel ? (
-          <span className="ml-auto shrink-0 rounded bg-white dark:bg-gray-900 px-2 py-0.5 text-[12px] text-muted ring-1 ring-gray-200 dark:ring-white/10">
+          <span className="ml-auto shrink-0 rounded bg-white dark:bg-gray-900 px-2 py-0.5 text-[12px] text-secondary ring-1 ring-gray-200 dark:ring-white/10">
             {sourceLabel}
           </span>
         ) : null}
@@ -389,7 +389,7 @@ export function WorkspaceFiles({
         <button
           type="submit"
           disabled={!pathInput || !active}
-          className="ui-focus-ring shrink-0 rounded-md px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50"
+          className="ui-focus-ring shrink-0 rounded-md px-3 py-1.5 text-xs font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50"
         >
           {t('workspaceFiles.openPath')}
         </button>
@@ -449,7 +449,7 @@ export function WorkspaceFiles({
                         setMode(next);
                         tabRefs.current[next]?.focus();
                       }}
-                      className="ui-focus-ring my-1.5 min-h-7 rounded-md px-2 font-medium text-muted transition-colors hover:text-foreground aria-selected:bg-surface-hover aria-selected:text-foreground [@media(pointer:coarse)]:min-h-11"
+                      className="ui-focus-ring my-1.5 min-h-7 rounded-md px-2 font-medium text-secondary transition-colors hover:text-foreground aria-selected:bg-surface-hover aria-selected:text-foreground [@media(pointer:coarse)]:min-h-11"
                     >
                       {t(key === 'files' ? 'workspaceFiles.allFiles' : 'jobPage.changes')}
                       {key === 'changes' && job.diffFiles.length ? (
@@ -489,10 +489,7 @@ export function WorkspaceFiles({
                   >
                     {t('workspaceFiles.root')}
                   </button>
-                  <span
-                    title={directoryPath}
-                    className="min-w-0 truncate font-mono text-gray-500 dark:text-gray-400"
-                  >
+                  <span title={directoryPath} className="min-w-0 truncate font-mono text-secondary">
                     {directoryPath}
                   </span>
                 </div>

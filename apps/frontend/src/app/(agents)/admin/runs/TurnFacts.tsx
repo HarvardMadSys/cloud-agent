@@ -81,7 +81,7 @@ export function TurnFacts({
     <dl className={`${CARD} mt-5 grid grid-cols-2 gap-5 p-5 text-sm lg:grid-cols-3`}>
       {facts.map(([label, value]) => (
         <div key={label} className="min-w-0">
-          <dt className="text-xs text-gray-500 dark:text-gray-400">{label}</dt>
+          <dt className="text-xs text-secondary">{label}</dt>
           <dd className="mt-1 break-words text-gray-800 dark:text-gray-200">{value}</dd>
         </div>
       ))}

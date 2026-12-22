@@ -81,7 +81,7 @@ export function ToolTimingTab({ step, telemetry, exactTiming }: TimingProps) {
   return (
     <>
       <ToolTimingRows step={step} telemetry={telemetry} exactTiming={exactTiming} />
-      {timingNote ? <p className="text-[12px] text-muted">{timingNote}</p> : null}
+      {timingNote ? <p className="text-[12px] text-secondary">{timingNote}</p> : null}
     </>
   );
 }

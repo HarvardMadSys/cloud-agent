@@ -50,7 +50,7 @@ export function McpPermissionsDialog({
             <h2 id={`${id}-title`} className="text-lg font-semibold text-foreground">
               {t('attach.mcpPermissions')}
             </h2>
-            <p id={`${id}-description`} className="mt-1 text-sm text-muted">
+            <p id={`${id}-description`} className="mt-1 text-sm text-secondary">
               {t('attach.mcpPermissionsHint')}
             </p>
           </div>
@@ -58,7 +58,7 @@ export function McpPermissionsDialog({
             type="button"
             data-close
             onClick={onClose}
-            className="ui-focus-ring shrink-0 rounded-lg px-2 py-1 text-sm text-muted hover:text-foreground"
+            className="ui-focus-ring shrink-0 rounded-lg px-2 py-1 text-sm text-secondary hover:text-foreground"
           >
             {t('attach.mcpPermissionsClose')}
           </button>

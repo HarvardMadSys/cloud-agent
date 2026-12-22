@@ -73,11 +73,11 @@ export function Card({
 export function Tile({ label, value, detail }: { label: string; value: string; detail?: string }) {
   return (
     <div className="min-w-0 rounded-lg border border-border px-3 py-2">
-      <dt className="text-xs text-muted">{label}</dt>
+      <dt className="text-xs text-secondary">{label}</dt>
       <dd className="mt-0.5 break-words text-base font-semibold tabular-nums text-foreground sm:text-lg">
         {value}
       </dd>
-      {detail ? <dd className="mt-0.5 truncate text-xs text-muted">{detail}</dd> : null}
+      {detail ? <dd className="mt-0.5 truncate text-xs text-secondary">{detail}</dd> : null}
     </div>
   );
 }
@@ -171,7 +171,7 @@ export function RangeNote({
     text = t('usage.range.span', span);
   }
   return (
-    <p role="note" className="mt-2 text-xs text-muted">
+    <p role="note" className="mt-2 text-xs text-secondary">
       {bars ? `${text} ${t(BUCKET_NOTE[period.bucket])}` : text}
     </p>
   );

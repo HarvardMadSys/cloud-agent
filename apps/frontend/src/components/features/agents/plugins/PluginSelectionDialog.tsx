@@ -117,7 +117,7 @@ export function PluginSelectionDialog({
           <h2 id={`${id}-title`} className="text-lg font-semibold text-foreground">
             {t('plugins.title')}
           </h2>
-          <p id={`${id}-description`} className="mt-1 text-sm text-muted">
+          <p id={`${id}-description`} className="mt-1 text-sm text-secondary">
             {t('plugins.description', { runtime })}
           </p>
         </div>
@@ -137,7 +137,7 @@ export function PluginSelectionDialog({
                   <div className="min-w-0 flex-1">
                     <p className="break-words text-sm font-medium text-foreground">{item.plugin}</p>
                     {item.marketplace ? (
-                      <p className="mt-1 break-all text-xs text-muted">{item.marketplace}</p>
+                      <p className="mt-1 break-all text-xs text-secondary">{item.marketplace}</p>
                     ) : null}
                   </div>
                   <button
@@ -155,7 +155,7 @@ export function PluginSelectionDialog({
               ))}
             </ul>
           ) : (
-            <p className="mb-5 text-sm text-muted">{t('plugins.empty')}</p>
+            <p className="mb-5 text-sm text-secondary">{t('plugins.empty')}</p>
           )}
           <form onSubmit={add} className="space-y-4">
             <label className="block text-sm font-medium text-foreground" htmlFor={`${id}-plugin`}>
@@ -178,7 +178,7 @@ export function PluginSelectionDialog({
                 className="ui-focus-ring mt-1 w-full rounded-lg border border-border bg-transparent px-3 py-2 text-sm disabled:opacity-50"
               />
               {nativeMarketplace ? null : (
-                <span className="mt-1 block text-xs font-normal text-muted">
+                <span className="mt-1 block text-xs font-normal text-secondary">
                   {t('plugins.packageHint')}
                 </span>
               )}
@@ -204,7 +204,7 @@ export function PluginSelectionDialog({
                   spellCheck={false}
                   className="ui-focus-ring mt-1 w-full rounded-lg border border-border bg-transparent px-3 py-2 text-sm disabled:opacity-50"
                 />
-                <span className="mt-1 block text-xs font-normal text-muted">
+                <span className="mt-1 block text-xs font-normal text-secondary">
                   {t('plugins.marketplaceHint')}
                 </span>
               </label>
@@ -222,7 +222,7 @@ export function PluginSelectionDialog({
               >
                 {t('plugins.add')}
               </button>
-              <p className="text-xs text-muted">{t('plugins.limit', { limit: MAX_PLUGINS })}</p>
+              <p className="text-xs text-secondary">{t('plugins.limit', { limit: MAX_PLUGINS })}</p>
             </div>
           </form>
         </div>

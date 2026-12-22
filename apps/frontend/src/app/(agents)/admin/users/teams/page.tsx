@@ -183,7 +183,7 @@ function AdminTeams() {
                 className={`ui-focus-ring min-h-9 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
                   item.key === state
                     ? 'bg-surface text-foreground shadow-subtle'
-                    : 'text-muted hover:bg-surface-hover hover:text-foreground'
+                    : 'text-secondary hover:bg-surface-hover hover:text-foreground'
                 }`}
               >
                 {item.label}
@@ -212,11 +212,11 @@ function AdminTeams() {
             Loading…
           </p>
         ) : teams.length === 0 ? (
-          !error && <p className="mt-8 text-sm text-muted">{nothingFound(state, query)}</p>
+          !error && <p className="mt-8 text-sm text-secondary">{nothingFound(state, query)}</p>
         ) : (
           <div className={`${CARD} mt-6 overflow-x-auto`}>
             <table className="w-full min-w-[720px] text-left text-sm">
-              <thead className="border-b border-border text-xs text-muted">
+              <thead className="border-b border-border text-xs text-secondary">
                 <tr>
                   <th scope="col" className="px-4 py-3 font-medium">
                     Team

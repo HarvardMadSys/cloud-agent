@@ -42,4 +42,4 @@ export const COMPOSER_MENU_HEADING = MENU_HEADING;
 export const COMPOSER_MENU_ROW = MENU_ROW;
 
 export const COMPOSER_MENU_DETAIL =
-  'ml-auto min-w-0 truncate text-right text-xs font-normal text-muted';
+  'ml-auto min-w-0 truncate text-right text-xs font-normal text-secondary';

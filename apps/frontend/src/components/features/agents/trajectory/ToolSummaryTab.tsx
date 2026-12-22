@@ -247,9 +247,7 @@ export function ToolSummaryTab({
                   <span className="min-w-0 flex-1 truncate text-gray-700 dark:text-gray-300">
                     {stepLabel(t, child)}
                   </span>
-                  <span className="shrink-0 text-gray-500 dark:text-gray-400">
-                    {t(STATUS_LABEL[child.status])}
-                  </span>
+                  <span className="shrink-0 text-secondary">{t(STATUS_LABEL[child.status])}</span>
                 </button>
               </li>
             ))}

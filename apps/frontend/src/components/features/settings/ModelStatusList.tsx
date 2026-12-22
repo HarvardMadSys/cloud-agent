@@ -111,19 +111,21 @@ export function ModelStatusList({
           tabIndex={focus ? -1 : undefined}
         >
           <p className="break-all font-mono text-[13px]">{status.model}</p>
-          <p className={`text-xs ${status.runtimes.length ? 'text-muted' : 'text-status-warning'}`}>
+          <p
+            className={`text-xs ${status.runtimes.length ? 'text-secondary' : 'text-status-warning'}`}
+          >
             {status.runtimes.length
               ? t('connections.agents', { agents: connectionAgentNames(status.runtimes) })
               : (notUsable ?? t('connections.notUsable'))}
           </p>
           {unavailableLines(status, t).map((line) => (
-            <p key={line} className="text-xs text-muted">
+            <p key={line} className="text-xs text-secondary">
               {line}
             </p>
           ))}
           {efforts ? <EffortLines status={status} /> : null}
           {detail?.(status.model) ? (
-            <p className="text-xs text-muted">{detail(status.model)}</p>
+            <p className="text-xs text-secondary">{detail(status.model)}</p>
           ) : null}
           {action?.(status)}
         </li>
@@ -137,7 +139,7 @@ function EffortLines({ status }: { status: ModelStatus }) {
   return (
     <>
       {effortLines(status, t).map((line) => (
-        <p key={line} className="text-xs text-muted">
+        <p key={line} className="text-xs text-secondary">
           {line}
         </p>
       ))}

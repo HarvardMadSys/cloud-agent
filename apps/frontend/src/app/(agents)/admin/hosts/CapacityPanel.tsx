@@ -114,7 +114,7 @@ export default function CapacityPanel({
           <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px]">
             {sources.length > 1 ? (
               <span className="inline-flex items-center gap-1.5">
-                <label htmlFor={switcherId} className="text-gray-500 dark:text-gray-400">
+                <label htmlFor={switcherId} className="text-secondary">
                   Curve source
                 </label>
                 <Select
@@ -126,7 +126,7 @@ export default function CapacityPanel({
                 />
               </span>
             ) : source === null ? (
-              <span className="text-gray-500 dark:text-gray-400">
+              <span className="text-secondary">
                 No enrollment reports capacity for this server.
               </span>
             ) : null}
@@ -196,7 +196,7 @@ export default function CapacityPanel({
         // Nothing to draw. When the read failed, the error above already says
         // so and this would only be a second, vaguer telling of it.
         error === null ? (
-          <p className="mt-4 text-xs text-gray-500 dark:text-gray-400">
+          <p className="mt-4 text-xs text-secondary">
             No history is available for this server yet.
           </p>
         ) : null
@@ -224,9 +224,7 @@ export default function CapacityPanel({
               stale={stale}
             />
           </div>
-          {loading && (
-            <p className="mt-2 text-[12px] text-gray-500 dark:text-gray-400">Refreshing history…</p>
-          )}
+          {loading && <p className="mt-2 text-[12px] text-secondary">Refreshing history…</p>}
         </>
       )}
 
@@ -248,9 +246,7 @@ export default function CapacityPanel({
           </p>
         </div>
         {sandboxes.explanation !== null && (
-          <p className="mt-1 text-[12px] text-gray-500 dark:text-gray-400">
-            {sandboxes.explanation}
-          </p>
+          <p className="mt-1 text-[12px] text-secondary">{sandboxes.explanation}</p>
         )}
         {panelReasons.length > 0 && (
           <ul className="mt-1.5 space-y-0.5 text-[12px] text-amber-700 dark:text-amber-300">
@@ -271,7 +267,7 @@ export default function CapacityPanel({
                 className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-3 py-2"
               >
                 <span className="font-medium text-gray-800 dark:text-gray-200">{line.host}</span>
-                <span className="truncate font-mono text-gray-500 dark:text-gray-400">
+                <span className="truncate font-mono text-secondary">
                   {line.namespace ?? 'no namespace'}
                 </span>
                 <span className="ml-auto tabular-nums text-gray-700 dark:text-gray-300">

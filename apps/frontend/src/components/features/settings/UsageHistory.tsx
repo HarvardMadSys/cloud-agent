@@ -159,7 +159,7 @@ function HistoryTiles({
         />
       </dl>
       {totals && partlyMeasured(totals) ? (
-        <p className="mt-2 text-xs text-muted">
+        <p className="mt-2 text-xs text-secondary">
           {t('settings.usage.partlyMeasured', {
             measured: hours(totals.measured_seconds),
             running: hours(totals.running_seconds),
@@ -178,12 +178,12 @@ function DayNote({ generatedAt }: { generatedAt: string | undefined }) {
   const dayStart = generatedAt ? utcMidnightLocal(Date.parse(generatedAt), locale) : null;
   return (
     <>
-      <p className="mt-4 text-xs text-muted">
+      <p className="mt-4 text-xs text-secondary">
         {dayStart
           ? t('settings.usage.utcNoteLocal', { time: dayStart })
           : t('settings.usage.utcNote')}
       </p>
-      <p className="mt-1 text-xs text-muted">{t('settings.usage.reportedNote')}</p>
+      <p className="mt-1 text-xs text-secondary">{t('settings.usage.reportedNote')}</p>
     </>
   );
 }
@@ -231,7 +231,7 @@ function UsageByModel({ usage }: { usage: OwnerTokenUsage }) {
   const { t } = useLocale();
   const rows = [...usage.by_model.groups, ...(usage.by_model.other ? [usage.by_model.other] : [])];
   if (rows.length === 0) {
-    return <p className="mt-4 text-sm text-muted">{t('settings.usage.noData')}</p>;
+    return <p className="mt-4 text-sm text-secondary">{t('settings.usage.noData')}</p>;
   }
   const other = usage.by_model.other;
   return (
@@ -240,7 +240,7 @@ function UsageByModel({ usage }: { usage: OwnerTokenUsage }) {
         <caption className="mb-1 text-left text-sm font-semibold text-foreground">
           {t('settings.usage.byModel')}
         </caption>
-        <thead className="text-xs text-muted">
+        <thead className="text-xs text-secondary">
           <tr className="border-b border-border">
             <th scope="col" className="py-1.5 pr-3 font-medium">
               {t('settings.usage.model')}

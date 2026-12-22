@@ -160,7 +160,7 @@ export function TimingStats({
   if (!timing || timing.active_ms <= 0) {
     return (
       <DashCard title={t('dashboard.timing.title')} notes={notes}>
-        <p className="text-xs text-muted">
+        <p className="text-xs text-secondary">
           {t(loading ? 'context.loading' : 'dashboard.timing.empty')}
         </p>
       </DashCard>

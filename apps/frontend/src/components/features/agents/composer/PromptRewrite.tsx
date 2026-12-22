@@ -45,7 +45,7 @@ export function PromptRewrite({
       ) : null}
       {rewrite.applied ? (
         <div className="flex flex-wrap items-center gap-x-2 text-xs">
-          <p role="status" className="text-muted">
+          <p role="status" className="text-secondary">
             {t('rewrite.applied')}
           </p>
           <button
@@ -81,7 +81,7 @@ function RewriteControls({ rewrite, disabled }: { rewrite: Rewrite; disabled: bo
         aria-busy={asking || undefined}
         title={t('rewrite.hint')}
         onClick={() => void rewrite.rewrite()}
-        className="ui-focus-ring inline-flex min-h-7 items-center rounded-lg px-2 py-1 text-xs font-medium text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-wait aria-busy:opacity-100 [@media(pointer:coarse)]:min-h-11"
+        className="ui-focus-ring inline-flex min-h-7 items-center rounded-lg px-2 py-1 text-xs font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-wait aria-busy:opacity-100 [@media(pointer:coarse)]:min-h-11"
       >
         <Faces
           shown={asking ? working : 'rewrite.button'}
@@ -94,7 +94,7 @@ function RewriteControls({ rewrite, disabled }: { rewrite: Rewrite; disabled: bo
       </button>
       {/* Tied to its label by id, not only by nesting, so every reader
           names it by its words rather than by its value, "on". */}
-      <span className="flex min-h-7 items-center gap-2 text-xs text-muted max-[480px]:order-last max-[480px]:basis-full [@media(pointer:coarse)]:min-h-11">
+      <span className="flex min-h-7 items-center gap-2 text-xs text-secondary max-[480px]:order-last max-[480px]:basis-full [@media(pointer:coarse)]:min-h-11">
         <input
           id={clarifyId}
           type="checkbox"
@@ -209,7 +209,7 @@ function RewriteQuestions({ rewrite, disabled }: { rewrite: Rewrite; disabled: b
         <h3 id={`${id}-heading`} className="text-sm font-medium text-foreground">
           {t('rewrite.questionsTitle')}
         </h3>
-        <p className="mt-1 text-xs text-muted">{t('rewrite.questionsHint')}</p>
+        <p className="mt-1 text-xs text-secondary">{t('rewrite.questionsHint')}</p>
       </div>
       {rewrite.questions.map((question, index) => (
         <label key={`${index}-${question}`} className="block text-xs font-medium text-foreground">
@@ -276,7 +276,7 @@ function RewritePreview({ rewrite }: { rewrite: Rewrite }) {
         <h3 id={`${id}-heading`} className="text-sm font-medium text-foreground">
           {t('rewrite.previewTitle')}
         </h3>
-        <p id={`${id}-hint`} role="status" className="mt-1 text-xs text-muted">
+        <p id={`${id}-hint`} role="status" className="mt-1 text-xs text-secondary">
           {t('rewrite.previewHint')}
         </p>
       </div>

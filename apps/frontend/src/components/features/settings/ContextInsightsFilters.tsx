@@ -147,7 +147,7 @@ export function ContextProjectGroups({
       : ` · ${t('contextInsights.group.peak', { tokens: compactCount(project.peak_prompt_tokens) })}`;
   return (
     <div className="mt-3">
-      <p className="text-xs text-muted">{t('contextInsights.groups.note')}</p>
+      <p className="text-xs text-secondary">{t('contextInsights.groups.note')}</p>
       <ul className="mt-2 divide-y divide-border rounded-lg border border-border">
         {orderedProjects(projects).map((project) => (
           <li

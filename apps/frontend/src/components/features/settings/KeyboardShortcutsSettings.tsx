@@ -66,7 +66,9 @@ function ShortcutRow({
     <div className="flex flex-col gap-2 border-t border-border py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
       <div className="min-w-0">
         <h2 className="text-sm font-medium text-foreground">{label}</h2>
-        <p className="mt-1 text-xs leading-5 text-muted">{t(`settings.shortcuts.${action}Help`)}</p>
+        <p className="mt-1 text-xs leading-5 text-secondary">
+          {t(`settings.shortcuts.${action}Help`)}
+        </p>
       </div>
       <div className="shrink-0 sm:max-w-[60%]">
         <div className="flex flex-wrap items-center gap-2">
@@ -143,7 +145,7 @@ function ShortcutRow({
               onChange(null);
               finish();
             }}
-            className="ui-focus-ring min-h-11 rounded-lg px-3 text-xs text-muted hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+            className="ui-focus-ring min-h-11 rounded-lg px-3 text-xs text-secondary hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
           >
             {t('settings.shortcuts.disable')}
           </button>
@@ -174,7 +176,7 @@ export function KeyboardShortcutsSettings() {
       className="ui-card mt-6 bg-surface p-3 sm:p-4"
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <p id="shortcut-recording-help" className="text-xs leading-5 text-muted">
+        <p id="shortcut-recording-help" className="text-xs leading-5 text-secondary">
           {t('settings.shortcuts.recordingHelp', { modifier: modifierName(apple) })}
         </p>
         <button
@@ -203,7 +205,7 @@ export function KeyboardShortcutsSettings() {
         <dl className="mt-2 grid gap-x-6 gap-y-2 text-xs sm:grid-cols-2">
           {builtInShortcuts(apple).map(([action, keys]) => (
             <div key={action} className="flex items-start justify-between gap-3">
-              <dt className="leading-5 text-muted">{t(`settings.shortcuts.${action}`)}</dt>
+              <dt className="leading-5 text-secondary">{t(`settings.shortcuts.${action}`)}</dt>
               <dd className="shrink-0 rounded border border-border bg-surface-muted px-1.5 py-0.5 text-foreground">
                 <kbd className="font-mono">{keys}</kbd>
               </dd>
@@ -223,7 +225,7 @@ export function KeyboardShortcutsSettings() {
             />
             {t('settings.shortcuts.singleKeys')}
           </label>
-          <p id="shortcut-single-keys-help" className="text-xs leading-5 text-muted">
+          <p id="shortcut-single-keys-help" className="text-xs leading-5 text-secondary">
             {t('settings.shortcuts.singleKeysHelp', { modifier: modifierName(apple) })}
           </p>
         </div>
@@ -233,7 +235,7 @@ export function KeyboardShortcutsSettings() {
         <dl className="mt-2 grid gap-x-6 gap-y-2 text-xs sm:grid-cols-2">
           {TRAJECTORY_KEYS.map(({ action, key }) => (
             <div key={action} className="flex items-start justify-between gap-3">
-              <dt className="leading-5 text-muted">{t(TRAJECTORY_KEY_LABELS[action])}</dt>
+              <dt className="leading-5 text-secondary">{t(TRAJECTORY_KEY_LABELS[action])}</dt>
               <dd className="shrink-0">
                 <KeyCaps keys={key} />
               </dd>

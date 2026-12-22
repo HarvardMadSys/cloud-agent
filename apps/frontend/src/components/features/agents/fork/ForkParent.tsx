@@ -109,7 +109,7 @@ export function TrajectoryForkDivider({ inherited }: { inherited: InheritedSteps
       {parent.turnNo > 0 ? (
         <span className="text-muted">{t('fork.atTurn', { turn: parent.turnNo })}</span>
       ) : null}
-      <span className="basis-full text-muted sm:basis-auto">
+      <span className="basis-full text-secondary sm:basis-auto">
         {t(INHERITED_NOTE[inherited.status])}
       </span>
       {inherited.retry ? (

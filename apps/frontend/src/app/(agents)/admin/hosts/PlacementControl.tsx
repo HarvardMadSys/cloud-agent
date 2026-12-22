@@ -57,7 +57,7 @@ export default function PlacementControl({
           ]}
         />
       </div>
-      <p className="mt-3 text-sm leading-6 text-muted">
+      <p className="mt-3 text-sm leading-6 text-secondary">
         All new sandboxes use this location. Existing sandboxes stay on their current server.
       </p>
       {selectionUnavailable && (

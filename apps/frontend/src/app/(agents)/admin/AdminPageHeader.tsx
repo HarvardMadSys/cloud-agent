@@ -30,7 +30,7 @@ export function AdminPageHeader({
       </h1>
       {/* One line high, the (i) too: on a touch screen its larger target
           overhangs the line rather than making it taller. */}
-      <div className="mt-1 flex h-5 max-w-3xl items-center gap-1 text-[13px] leading-5 text-muted">
+      <div className="mt-1 flex h-5 max-w-3xl items-center gap-1 text-[13px] leading-5 text-secondary">
         <span ref={line} className="min-w-0 truncate">
           {description}
         </span>

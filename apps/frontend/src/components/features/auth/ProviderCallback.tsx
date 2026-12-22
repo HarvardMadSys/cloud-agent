@@ -172,7 +172,7 @@ export function ProviderCallback() {
   const linking = trip?.kind === 'link';
   return (
     <AccountFrame title={t(linking ? 'security.title' : 'account.login')}>
-      <p role="status" className="text-sm text-muted">
+      <p role="status" className="text-sm text-secondary">
         {status
           ? say(t, status)
           : t(linking ? 'providerSignIn.finishingLink' : 'providerSignIn.finishing')}

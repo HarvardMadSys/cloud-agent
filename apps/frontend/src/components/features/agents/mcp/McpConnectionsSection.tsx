@@ -293,7 +293,7 @@ export function McpConnectionsSection({
           <h2 id="mcp-servers-heading" className="text-base font-semibold text-foreground">
             MCP servers
           </h2>
-          <p className="mt-1 text-sm leading-6 text-muted">
+          <p className="mt-1 text-sm leading-6 text-secondary">
             Connect once. Enabled servers are available automatically in your tasks.
           </p>
         </div>
@@ -373,7 +373,7 @@ export function McpConnectionsSection({
               </svg>
             </span>
             <p className="text-sm font-semibold text-foreground">Your tools, in every task</p>
-            <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-muted">
+            <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-secondary">
               Browse MCP servers or paste an MCP JSON configuration to get started.
             </p>
           </div>
@@ -414,7 +414,7 @@ export function McpConnectionsSection({
                       {state}
                     </span>
                   </div>
-                  <p className="mt-2 break-all text-xs leading-5 text-muted">
+                  <p className="mt-2 break-all text-xs leading-5 text-secondary">
                     {cardSummary(connection, active)}
                   </p>
                 </div>
@@ -481,7 +481,9 @@ export function McpConnectionsSection({
                     void authorize(connection, clientId.trim(), clientSecret || undefined);
                   }}
                 >
-                  <p className="break-words text-sm leading-6 text-muted">{clientIdFor.message}</p>
+                  <p className="break-words text-sm leading-6 text-secondary">
+                    {clientIdFor.message}
+                  </p>
                   {clientIdFor.redirectUri ? (
                     <label className="mt-3 block text-sm font-medium text-foreground">
                       Register this OAuth redirect URI with your provider
@@ -519,7 +521,7 @@ export function McpConnectionsSection({
                         className="ui-input mt-2 min-h-11 w-full"
                       />
                     </label>
-                    <p className="mt-2 text-xs text-muted">
+                    <p className="mt-2 text-xs text-secondary">
                       Required for Slack and Google Drive. Leave blank if your provider uses a
                       public client.
                     </p>
@@ -533,7 +535,7 @@ export function McpConnectionsSection({
                   </div>
                 </form>
               ) : null}
-              <details className="group mt-2 text-xs text-muted">
+              <details className="group mt-2 text-xs text-secondary">
                 <summary className="ui-focus-ring flex min-h-11 w-fit cursor-pointer items-center gap-2 rounded-lg px-1 font-medium hover:text-foreground">
                   <svg
                     aria-hidden="true"

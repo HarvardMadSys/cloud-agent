@@ -222,7 +222,7 @@ function TermsDialog({ consent, scroll }: { consent: TermsConsentState; scroll: 
           <p
             id={`${id}-hint`}
             aria-live="polite"
-            className="text-[13px] leading-5 text-muted [@media(max-height:32rem)]:text-xs [@media(max-height:32rem)]:leading-4"
+            className="text-[13px] leading-5 text-secondary [@media(max-height:32rem)]:text-xs [@media(max-height:32rem)]:leading-4"
           >
             {hintFor(consent, t)}
           </p>
@@ -294,7 +294,7 @@ export function TermsConsent({ consent }: { consent: TermsConsentState }) {
         <StatusIcon agreed={consent.agreed} />
         <div className="min-w-0">
           <p className="text-sm font-medium text-foreground">{t('terms.title')}</p>
-          <p aria-live="polite" className="mt-0.5 text-[13px] leading-5 text-muted">
+          <p aria-live="polite" className="mt-0.5 text-[13px] leading-5 text-secondary">
             {t(STATUS_KEYS[consent.status])}
           </p>
         </div>

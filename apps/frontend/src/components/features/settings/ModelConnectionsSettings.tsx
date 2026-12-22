@@ -232,7 +232,7 @@ function Connections() {
   const offerOf = useCardOffers(data, available);
   return (
     <>
-      <p className="mt-1.5 max-w-2xl text-sm leading-6 text-muted">
+      <p className="mt-1.5 max-w-2xl text-sm leading-6 text-secondary">
         {t('connections.description')}
       </p>
       {failed ? (
@@ -249,7 +249,7 @@ function Connections() {
       ) : null}
       {!data && !failed ? <p className="mt-3 text-sm text-muted">{t('common.loading')}</p> : null}
       {data && !available ? (
-        <p className="mt-3 text-sm text-muted">{t('connections.unavailable')}</p>
+        <p className="mt-3 text-sm text-secondary">{t('connections.unavailable')}</p>
       ) : null}
       <ModelSignInCard
         list={data}
@@ -280,7 +280,7 @@ function Connections() {
         />
       ) : null}
       {data?.connections.length === 0 && !editing ? (
-        <p className="mt-4 text-sm text-muted">{t('connections.empty')}</p>
+        <p className="mt-4 text-sm text-secondary">{t('connections.empty')}</p>
       ) : null}
       <div ref={cards} className="mt-4 space-y-3">
         {data?.connections.map((connection, index, all) => (

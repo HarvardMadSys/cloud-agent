@@ -174,7 +174,9 @@ export default function ProvidedModelsSettings({
       >
         {t('adminModels.title')}
       </h2>
-      <p className="mt-1 max-w-3xl text-sm leading-6 text-muted">{t('adminModels.description')}</p>
+      <p className="mt-1 max-w-3xl text-sm leading-6 text-secondary">
+        {t('adminModels.description')}
+      </p>
       {list ? <DeploymentNotices list={list} /> : null}
       {error ? <LoadProblem error={error} onRetry={list ? undefined : () => void load()} /> : null}
       <div role="status" aria-live="polite">
@@ -201,7 +203,7 @@ export default function ProvidedModelsSettings({
         />
       ) : null}
       {idle && connections.length === 0 ? (
-        <p className="mt-4 text-sm text-muted">{t('adminModels.empty')}</p>
+        <p className="mt-4 text-sm text-secondary">{t('adminModels.empty')}</p>
       ) : null}
       <div className="mt-4 space-y-3">
         {connections.map((connection) => (

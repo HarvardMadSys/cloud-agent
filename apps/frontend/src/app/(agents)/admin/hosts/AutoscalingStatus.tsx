@@ -9,7 +9,7 @@ import { Reasons } from './compute-ui';
 function Count({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="rounded-xl border border-border bg-surface px-3 py-3">
-      <dt className="text-xs text-muted">{label}</dt>
+      <dt className="text-xs text-secondary">{label}</dt>
       <dd className="mt-1 text-lg font-semibold">{value}</dd>
     </div>
   );
@@ -43,7 +43,7 @@ export default function AutoscalingStatus({
       </dl>
       <dl className="space-y-2 text-sm">
         <div className="flex justify-between gap-4">
-          <dt className="text-muted">Queue pressure</dt>
+          <dt className="text-secondary">Queue pressure</dt>
           <dd className="text-right">
             {snapshot.runtime.queue_pressure} waiting
             {snapshot.runtime.pressure_since && (
@@ -55,7 +55,7 @@ export default function AutoscalingStatus({
           </dd>
         </div>
         <div className="flex justify-between gap-4">
-          <dt className="text-muted">Last decision</dt>
+          <dt className="text-secondary">Last decision</dt>
           <dd className="text-right">
             {formatDecision(snapshot.runtime.last_decision)}
             {snapshot.runtime.last_decision_at && (
@@ -67,7 +67,7 @@ export default function AutoscalingStatus({
           </dd>
         </div>
         <div className="flex justify-between gap-4">
-          <dt className="text-muted">Cooldown</dt>
+          <dt className="text-secondary">Cooldown</dt>
           <dd className="text-right">
             {snapshot.runtime.cooldown_until ? (
               <>
@@ -91,11 +91,11 @@ export default function AutoscalingStatus({
                 <span className="font-medium">{member.host ?? member.allocation_id}</span>
                 <span>{member.moving_out ? `${member.state}, moving out` : member.state}</span>
               </div>
-              <p className="mt-1 text-xs text-muted">
+              <p className="mt-1 text-xs text-secondary">
                 {member.deployment_profile} · {memberSlots(member, snapshot)}
               </p>
               {member.latest_operation_message && (
-                <p className="mt-1 text-xs text-muted">{member.latest_operation_message}</p>
+                <p className="mt-1 text-xs text-secondary">{member.latest_operation_message}</p>
               )}
             </li>
           ))}

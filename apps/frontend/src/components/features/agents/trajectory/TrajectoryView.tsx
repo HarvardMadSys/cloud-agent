@@ -278,9 +278,7 @@ export function TrajectoryView({
   if (allSteps.length === 0 && !subagentFilter && !inherited) {
     return (
       <>
-        <p className="py-8 text-center text-[13px] text-gray-500 dark:text-gray-400">
-          {t('trajectory.noEvents')}
-        </p>
+        <p className="py-8 text-center text-[13px] text-secondary">{t('trajectory.noEvents')}</p>
         {liveRow}
       </>
     );
@@ -378,7 +376,7 @@ export function TrajectoryView({
         />
         {planView.dividerAfter ? divider : null}
         {visible.length === 0 ? (
-          <p className="px-3 py-6 text-center text-[12px] text-muted">
+          <p className="px-3 py-6 text-center text-[12px] text-secondary">
             {emptyListNote(t, { total: steps.length, subagentFilter, query })}
           </p>
         ) : null}

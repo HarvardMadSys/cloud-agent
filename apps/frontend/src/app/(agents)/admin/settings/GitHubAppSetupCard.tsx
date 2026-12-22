@@ -22,7 +22,7 @@ export default function GitHubAppSetupCard({ snapshot }: { snapshot: AgentAdminS
     <div className="mt-5 rounded-xl border border-border bg-surface-muted p-4">
       <h3 className="text-sm font-semibold">GitHub App</h3>
       {appId ? (
-        <p className="mt-1 text-sm text-muted">
+        <p className="mt-1 text-sm text-secondary">
           Uses GitHub App {appId}.
           {installUrl && (
             <>
@@ -39,7 +39,7 @@ export default function GitHubAppSetupCard({ snapshot }: { snapshot: AgentAdminS
           )}
         </p>
       ) : (
-        <p className="mt-1 text-sm text-muted">
+        <p className="mt-1 text-sm text-secondary">
           Not set up. Users cannot connect GitHub, and agents clone public repositories only.
         </p>
       )}
@@ -52,7 +52,7 @@ export default function GitHubAppSetupCard({ snapshot }: { snapshot: AgentAdminS
         <a href={GITHUB_APP_SETUP_PATH} className="ui-button ui-button-primary min-h-11 px-5">
           {appId ? 'Replace the GitHub App' : 'Create the GitHub App'}
         </a>
-        <span className="text-xs text-muted">
+        <span className="text-xs text-secondary">
           GitHub registers it with the permissions this deployment needs. To use an App you
           registered yourself, fill in the fields below.
         </span>

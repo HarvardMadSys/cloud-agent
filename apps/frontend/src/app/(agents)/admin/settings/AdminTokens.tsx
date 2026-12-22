@@ -73,7 +73,7 @@ function useAdminTokens(onAccessDenied?: (cause: unknown) => void) {
 function Fact({ term, children }: { term: string; children: ReactNode }) {
   return (
     <div className="min-w-0">
-      <dt className="text-xs text-muted">{term}</dt>
+      <dt className="text-xs text-secondary">{term}</dt>
       <dd className="mt-0.5 break-words text-sm text-foreground">{children}</dd>
     </div>
   );
@@ -100,7 +100,7 @@ function LastUsed({ token }: { token: AdminToken }) {
       <time dateTime={token.last_used_at} title={dateTime(token.last_used_at)}>
         {ago(token.last_used_at)}
       </time>
-      {token.last_used_ip && <span className="text-muted"> from {token.last_used_ip}</span>}
+      {token.last_used_ip && <span className="text-secondary"> from {token.last_used_ip}</span>}
     </>
   );
 }
@@ -128,7 +128,7 @@ function TokenCard({ token, onRevoke }: { token: AdminToken; onRevoke: () => voi
               {badge.label}
             </span>
           </p>
-          <p className="mt-1 break-words text-sm text-muted">{token.purpose}</p>
+          <p className="mt-1 break-words text-sm text-secondary">{token.purpose}</p>
         </div>
         {revocable && (
           <button
@@ -141,7 +141,7 @@ function TokenCard({ token, onRevoke }: { token: AdminToken; onRevoke: () => voi
           </button>
         )}
       </div>
-      {note && <p className="mt-2 text-xs text-muted">{note}</p>}
+      {note && <p className="mt-2 text-xs text-secondary">{note}</p>}
       <dl className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-x-4 gap-y-2">
         <Fact term="Owner">
           <Owner token={token} />
@@ -220,7 +220,7 @@ export default function AdminTokensSettings({
           Create token
         </button>
       </div>
-      <p className="mt-1 max-w-3xl text-xs text-gray-500 dark:text-gray-400">
+      <p className="mt-1 max-w-3xl text-xs text-secondary">
         A token stops working when it expires, when it is revoked, when its owner is no longer an
         administrator, or when the deployment&apos;s session secret is rotated.{' '}
         <LearnMore guide="local-accounts.md#admin-tokens" about="admin tokens" />
@@ -245,7 +245,7 @@ export default function AdminTokensSettings({
         </p>
       )}
       {list && list.tokens.length === 0 && (
-        <p className="mt-4 text-sm text-muted">No admin tokens yet.</p>
+        <p className="mt-4 text-sm text-secondary">No admin tokens yet.</p>
       )}
       {list && list.tokens.length > 0 && (
         <ul className="mt-4 space-y-3">

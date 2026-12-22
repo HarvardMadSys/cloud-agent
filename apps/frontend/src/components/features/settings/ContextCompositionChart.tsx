@@ -27,7 +27,7 @@ export function ContextCompositionChart({ composition }: { composition: ContextC
     <section aria-label={t('contextInsights.composition')} className="mt-4">
       <h4 className="text-xs font-semibold text-foreground">{t('contextInsights.composition')}</h4>
       {recorded.total_tokens === 0 ? (
-        <p className="mt-1 text-xs text-muted">{t('contextInsights.composition.none')}</p>
+        <p className="mt-1 text-xs text-secondary">{t('contextInsights.composition.none')}</p>
       ) : (
         <div className="mt-2 min-w-0 rounded-lg border border-border p-3">
           <p className="text-xs font-medium text-foreground">
@@ -40,14 +40,14 @@ export function ContextCompositionChart({ composition }: { composition: ContextC
           </p>
           <Bar parts={parts} label={t('contextInsights.composition.recorded')} />
           <Legend parts={parts} />
-          <p className="mt-2 text-[12px] text-muted">
+          <p className="mt-2 text-[12px] text-secondary">
             {t('contextInsights.composition.coverage', {
               profiled: recorded.turns_profiled.toLocaleString(locale),
               turns: recorded.turns.toLocaleString(locale),
             })}
             {recorded.turns_truncated > 0 ? ` · ${truncated}` : ''}
           </p>
-          <p className="mt-1 text-[12px] text-muted">
+          <p className="mt-1 text-[12px] text-secondary">
             {t('contextInsights.composition.recordedNote')}
           </p>
         </div>
@@ -83,7 +83,7 @@ function Legend({ parts }: { parts: CompositionSlice[] }) {
     <ul className="mt-2 grid grid-cols-1 gap-x-6 gap-y-0.5 text-xs sm:grid-cols-2">
       {parts.map((part) => (
         <li key={part.key} className="flex items-center justify-between gap-2">
-          <span className="flex min-w-0 items-center gap-1.5 text-muted">
+          <span className="flex min-w-0 items-center gap-1.5 text-secondary">
             <span
               aria-hidden="true"
               className={`h-2 w-2 shrink-0 rounded-full ${sliceColor(part)}`}

@@ -73,7 +73,7 @@ export function DeleteSandboxSection({
           >
             Archive and delete sandbox
           </h3>
-          <p className="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+          <p className="mt-1 text-xs leading-relaxed text-secondary">
             Uploads and verifies workspace files and native session history in S3 before deleting
             the retained container. Live native resume will no longer be available. A sandbox still
             recorded as running is deleted only after the host proves that exact container is
@@ -102,15 +102,13 @@ export function DeleteSandboxSection({
           </button>
         </div>
       </div>
-      <p className="mt-3 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+      <p className="mt-3 text-xs leading-relaxed text-secondary">
         {discardDescription(
           sandbox,
           'Delete without archive destroys the host copy. It does not upload workspace files or native session history.',
         )}
       </p>
-      {deleteBlocked && (
-        <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">{deleteBlocked}</p>
-      )}
+      {deleteBlocked && <p className="mt-3 text-xs text-secondary">{deleteBlocked}</p>}
       {typing && (
         <div className="mt-4">
           <TypedConfirmation

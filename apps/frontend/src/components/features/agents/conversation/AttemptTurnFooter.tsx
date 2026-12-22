@@ -81,12 +81,12 @@ export function AttemptTurnFooter({
         disclosure={disclosure}
       />
       {enabled && !result ? (
-        <p role="status" className="text-xs text-zinc-500 dark:text-zinc-400">
+        <p role="status" className="text-xs text-secondary">
           {t('turnFooter.loadingAttempt')}
         </p>
       ) : null}
       {result?.failed ? (
-        <p role="status" className="text-xs text-zinc-500 dark:text-zinc-400">
+        <p role="status" className="text-xs text-secondary">
           {t('turnFooter.attemptUnavailable')}{' '}
           <button type="button" onClick={() => setRetry((value) => value + 1)}>
             {t('common.retry')}

@@ -72,7 +72,7 @@ export function OutcomeMessage({ text }: { text: string }) {
           aria-expanded={expanded}
           aria-controls={id}
           onClick={() => setExpanded(!expanded)}
-          className="ui-focus-ring mt-1 rounded px-1 py-0.5 text-muted transition-colors hover:text-foreground"
+          className="ui-focus-ring mt-1 rounded px-1 py-0.5 text-secondary transition-colors hover:text-foreground"
         >
           {t(expanded ? 'trajectory.outcomeCard.showLess' : 'trajectory.outcomeCard.showMore')}
         </button>

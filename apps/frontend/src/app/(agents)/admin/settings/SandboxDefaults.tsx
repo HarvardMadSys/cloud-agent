@@ -125,7 +125,7 @@ export default function SandboxDefaults({
   return (
     <div className="ui-card mt-6 p-4 sm:p-6">
       <h2 className="text-lg font-semibold tracking-tight text-foreground">Sandbox defaults</h2>
-      <p className="mt-2 text-sm leading-6 text-muted">
+      <p className="mt-2 text-sm leading-6 text-secondary">
         Defaults for every server. Individual servers can override these values.
       </p>
       <div className="mt-4">
@@ -272,7 +272,7 @@ function SectionEditor({
           if (!busy && changed.length) prepare();
         }}
       >
-        <p className="px-4 pt-3 text-xs leading-5 text-muted sm:px-5">{section.description}</p>
+        <p className="px-4 pt-3 text-xs leading-5 text-secondary sm:px-5">{section.description}</p>
         {section.groups.map((group) => (
           <div key={group.title}>
             <h4 className="px-4 pt-4 text-sm font-semibold text-foreground sm:px-5">
@@ -361,9 +361,9 @@ function DefaultRow({
           text={definition.description}
           guide={definition.guide}
           about={definition.label}
-          className="mt-1 break-words text-xs leading-5 text-muted"
+          className="mt-1 break-words text-xs leading-5 text-secondary"
         />
-        <p className="mt-1 text-xs leading-5 text-muted">{rollout}</p>
+        <p className="mt-1 text-xs leading-5 text-secondary">{rollout}</p>
       </div>
       <div className="min-w-0">
         {editing ? (
@@ -464,7 +464,7 @@ function AmountEditor({
       ) : (
         <p
           id={`${id}-note`}
-          className={`mt-2 text-xs leading-5 ${effect ? 'text-status-warning' : 'text-muted'}`}
+          className={`mt-2 text-xs leading-5 ${effect ? 'text-status-warning' : 'text-secondary'}`}
         >
           {effect ??
             (draft.amount === ''

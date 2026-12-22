@@ -96,7 +96,7 @@ export function ProtectedRoute({
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 px-6 text-center">
         <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">{t(text.title)}</h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400" role="alert">
+        <p className="text-sm text-secondary" role="alert">
           {t(text.body)}
         </p>
         {state.error === 'configuration' && (
@@ -123,7 +123,7 @@ export function ProtectedRoute({
         <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
           {t('sessionGate.signInUnavailableTitle')}
         </h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400" role="alert">
+        <p className="text-sm text-secondary" role="alert">
           {t('sessionGate.signInUnavailable')}
         </p>
         <Link href="/setup" className="text-sm underline">

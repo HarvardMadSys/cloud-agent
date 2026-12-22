@@ -61,12 +61,10 @@ function RecordedResult({
   if (isStopNotice(event.resultState, event.outputIsError)) {
     return (
       <div className="space-y-2">
-        <p className="text-xs text-muted">{t('transcript.noOutputBeforeStop')}</p>
+        <p className="text-xs text-secondary">{t('transcript.noOutputBeforeStop')}</p>
         {detailed ? (
           <>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              {t('transcript.agentNotice')}
-            </p>
+            <p className="text-xs text-secondary">{t('transcript.agentNotice')}</p>
             <pre
               className={`${CARD_RESULT_BLOCK} bg-gray-100 text-gray-700 dark:bg-gray-900 dark:text-gray-300`}
             >
@@ -105,7 +103,7 @@ function CardCallDetails({
       open={expanded}
       onToggle={(toggle) => onExpandedChange(toggle.currentTarget.open)}
     >
-      <summary className="cursor-pointer text-xs text-gray-500 dark:text-gray-400">
+      <summary className="cursor-pointer text-xs text-secondary">
         {t('transcript.callDetails')}
       </summary>
       {expanded ? (
@@ -176,12 +174,12 @@ function RichToolActivityView({
               {toolSummary(event)}
             </button>
           ) : (
-            <span className="break-all font-mono text-[12px] text-gray-500 dark:text-gray-400">
+            <span className="break-all font-mono text-[12px] text-secondary">
               {toolSummary(event)}
             </span>
           )}
           <span
-            className={`ml-auto text-[12px] ${callFailed(event) ? 'text-red-700 dark:text-red-300' : 'text-gray-500 dark:text-gray-400'}`}
+            className={`ml-auto text-[12px] ${callFailed(event) ? 'text-red-700 dark:text-red-300' : 'text-secondary'}`}
           >
             {resultLabel}
           </span>
@@ -240,7 +238,7 @@ function ToolActivityBody({
         only the width its chips need, so a run whose chips fit on one row with
         the toggle has it beside them; one that does not puts it below them.
       */}
-      <div className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1.5 py-1 text-xs text-gray-500 dark:text-gray-400">
+      <div className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1.5 py-1 text-xs text-secondary">
         <ToolChipList
           items={tools}
           expanded={allChips}

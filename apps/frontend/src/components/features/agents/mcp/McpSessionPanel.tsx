@@ -249,7 +249,7 @@ function CapabilityList({
         const key = selectionKey(group.kind);
         return (
           <div key={group.kind} className="mt-3">
-            <h4 className="text-[12px] font-semibold uppercase tracking-[0.08em] text-muted">
+            <h4 className="text-[12px] font-semibold uppercase tracking-[0.08em] text-secondary">
               {group.label}
             </h4>
             {items.map((capability) => (
@@ -262,9 +262,7 @@ function CapabilityList({
                     {capability.name}
                   </p>
                   {capability.description ? (
-                    <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                      {capability.description}
-                    </p>
+                    <p className="mt-0.5 text-xs text-secondary">{capability.description}</p>
                   ) : null}
                 </div>
                 <PolicyControl
@@ -564,9 +562,7 @@ function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProp
   }
 
   if (!active && !loaded) {
-    return (
-      <p className="text-sm text-gray-500 dark:text-gray-400">Open this panel to load tools.</p>
-    );
+    return <p className="text-sm text-secondary">Open this panel to load tools.</p>;
   }
 
   return (
@@ -575,7 +571,7 @@ function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProp
         <section aria-labelledby="mcp-approvals">
           <h3
             id="mcp-approvals"
-            className="text-[12px] font-semibold uppercase tracking-[0.08em] text-muted"
+            className="text-[12px] font-semibold uppercase tracking-[0.08em] text-secondary"
           >
             Tool requests
           </h3>
@@ -597,7 +593,7 @@ function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProp
                 {invocation.capability_name} · {invocation.status}
               </p>
               {invocation.always_allow_status ? (
-                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                <p className="mt-1 text-xs text-secondary">
                   {invocation.always_allow_status === 'pending'
                     ? 'Always allow was recorded. The permission will save after waiting calls advance; you can leave this page.'
                     : invocation.always_allow_status === 'applied'
@@ -606,9 +602,7 @@ function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProp
                 </p>
               ) : null}
               {invocation.guidance ? (
-                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  {invocation.guidance}
-                </p>
+                <p className="mt-1 text-xs text-secondary">{invocation.guidance}</p>
               ) : null}
             </div>
           ))}
@@ -634,7 +628,7 @@ function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProp
           <h3 id="mcp-selection" className="text-sm font-semibold text-gray-900 dark:text-gray-100">
             MCP servers
           </h3>
-          <div className="flex gap-3 text-xs text-gray-500 dark:text-gray-400">
+          <div className="flex gap-3 text-xs text-secondary">
             <Link href="/settings/plugins" className="hover:underline">
               Manage servers
             </Link>
@@ -648,7 +642,7 @@ function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProp
             </button>
           </div>
         </div>
-        <p className="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400">
+        <p className="mt-2 text-xs leading-5 text-secondary">
           Connected servers are available automatically. Your agent calls their tools without
           asking, unless you deny a tool below.
         </p>
@@ -692,7 +686,7 @@ function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProp
                   <p className="font-medium text-gray-900 dark:text-gray-50">
                     {binding.connection_label}
                   </p>
-                  <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                  <p className="mt-0.5 text-xs text-secondary">
                     {!binding.enabled
                       ? 'Off for this task'
                       : !binding.available
@@ -725,7 +719,7 @@ function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProp
                 <McpProgramTools capabilities={binding.capabilities} />
               ) : binding.capabilities.length ? (
                 <details className="mt-3">
-                  <summary className="w-fit cursor-pointer text-xs text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100">
+                  <summary className="w-fit cursor-pointer text-xs text-secondary hover:text-foreground">
                     Tools and permissions
                   </summary>
                   <CapabilityList
@@ -746,7 +740,7 @@ function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProp
                     <button
                       type="button"
                       onClick={() => savePermissions(binding, true)}
-                      className="text-xs text-gray-500 hover:underline dark:text-gray-400"
+                      className="text-xs text-secondary hover:underline"
                     >
                       Reset to allow every tool
                     </button>

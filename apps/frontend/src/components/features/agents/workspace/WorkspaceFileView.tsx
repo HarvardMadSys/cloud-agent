@@ -51,7 +51,7 @@ function firstLines(text: string, limit: number): { text: string; cut: boolean }
 function PreviewLimit() {
   const t = useT();
   return (
-    <p className="px-4 py-3 text-[12px] text-muted">
+    <p className="px-4 py-3 text-[12px] text-secondary">
       {t('workspaceFiles.previewLimited', { count: MAX_PREVIEW_LINES.toLocaleString() })}
     </p>
   );
@@ -113,7 +113,7 @@ function CodeView({ path, content }: { path: string; content: string }) {
 
 export function PaneMessage({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex h-full items-center justify-center px-6 py-16 text-center text-sm text-muted">
+    <div className="flex h-full items-center justify-center px-6 py-16 text-center text-sm text-secondary">
       {children}
     </div>
   );
@@ -210,7 +210,7 @@ function MarkdownViewToggle({
           type="button"
           aria-pressed={view === option}
           onClick={() => onChange(option)}
-          className="rounded px-2 py-0.5 font-medium text-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus aria-pressed:bg-surface aria-pressed:text-foreground aria-pressed:shadow-xs"
+          className="rounded px-2 py-0.5 font-medium text-secondary hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus aria-pressed:bg-surface aria-pressed:text-foreground aria-pressed:shadow-xs"
         >
           {t(option === 'preview' ? 'workspaceFiles.preview' : 'workspaceFiles.source')}
         </button>
@@ -238,7 +238,7 @@ function FileMeta({
   const t = useT();
   const contents = !file.binary && !file.truncated ? file.content : null;
   return (
-    <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-gray-100 bg-surface px-4 py-1.5 text-[12px] text-muted dark:border-white/5">
+    <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-gray-100 bg-surface px-4 py-1.5 text-[12px] text-secondary dark:border-white/5">
       <span>{formatFileSize(file.size)}</span>
       {file.status ? (
         <span className={`font-medium ${statusClass(file.status)}`}>{file.status}</span>

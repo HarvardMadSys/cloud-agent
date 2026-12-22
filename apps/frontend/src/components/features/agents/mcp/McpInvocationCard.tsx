@@ -115,7 +115,7 @@ function HeldCapabilityDetails({ invocation }: { invocation: McpInvocationApi })
         <p className="mt-0.5 max-h-24 overflow-y-auto whitespace-pre-line">{description}</p>
       ) : null}
       {hints.length ? (
-        <p className="mt-1 text-gray-500 dark:text-gray-400">Server hints: {hints.join(' · ')}</p>
+        <p className="mt-1 text-secondary">Server hints: {hints.join(' · ')}</p>
       ) : null}
     </div>
   );

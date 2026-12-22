@@ -55,7 +55,9 @@ export function ProvidedModelsCard({ sources }: { sources: ProvidedModelSourceAp
     >
       {sources.map((source) => (
         <div key={source.id}>
-          {named ? <h2 className="pt-3 text-xs font-medium text-muted">{source.name}</h2> : null}
+          {named ? (
+            <h2 className="pt-3 text-xs font-medium text-secondary">{source.name}</h2>
+          ) : null}
           <ul aria-label={source.name} className="divide-y divide-border">
             {source.models.map((model) => (
               <li key={model} className="flex min-h-11 items-center break-all py-2 text-sm">

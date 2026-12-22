@@ -314,7 +314,7 @@ function GoalEditor({
         }
       }}
     >
-      <label htmlFor={fieldId} className="mb-1.5 block text-xs text-gray-500 dark:text-gray-400">
+      <label htmlFor={fieldId} className="mb-1.5 block text-xs text-secondary">
         {t('goal.objective')}
       </label>
       <textarea
@@ -416,7 +416,7 @@ function GoalAction({
       className={`inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 ${
         tone === 'primary'
           ? 'bg-crimson text-white hover:bg-crimson-dark'
-          : 'text-gray-500 hover:bg-gray-200/60 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100'
+          : 'text-secondary hover:bg-gray-200/60 hover:text-foreground dark:hover:bg-white/10'
       }`}
     >
       {children}

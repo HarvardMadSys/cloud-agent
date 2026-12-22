@@ -98,7 +98,7 @@ export function AuthFormFrame({
             >
               {title}
             </h2>
-            {description && <p className="mt-2 text-sm leading-6 text-muted">{description}</p>}
+            {description && <p className="mt-2 text-sm leading-6 text-secondary">{description}</p>}
             <div className="mt-7 space-y-5">{children}</div>
           </section>
         </div>

@@ -10,7 +10,7 @@ export function ThreadHistoryButton({ history }: { history?: ThreadHistoryContro
   const t = useT();
   if (!history?.hasOlder) return null;
   return (
-    <div className="px-4 py-2 text-center text-xs text-muted">
+    <div className="px-4 py-2 text-center text-xs text-secondary">
       <button
         type="button"
         className="ui-focus-ring rounded px-2 py-1 underline"

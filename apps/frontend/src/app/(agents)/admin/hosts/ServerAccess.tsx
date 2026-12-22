@@ -64,7 +64,7 @@ export default function ServerAccess({
       <h3 className="text-sm font-semibold">Accounts & SSH keys</h3>
       {editor ? (
         <>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
+          <p className="text-sm text-secondary">
             Editing {editor.name}
             {sharing > 1 ? `. Used by ${sharing} servers; changes apply to all of them.` : '.'}
           </p>
@@ -87,7 +87,7 @@ export default function ServerAccess({
             <div key={connection.id} className="space-y-2 p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                  <p className="text-xs text-secondary">
                     {credentialLabel(
                       connection.provider_id,
                       catalog.providers.find((provider) => provider.id === connection.provider_id)
@@ -151,7 +151,7 @@ export default function ServerAccess({
                 </div>
               </div>
               {usesRegisteredHostKey(allocation, connection) && (
-                <p className="text-sm text-gray-500 dark:text-gray-400">
+                <p className="text-sm text-secondary">
                   This server registers its SSH host key at first boot.
                 </p>
               )}
@@ -165,14 +165,10 @@ export default function ServerAccess({
             </div>
           ))}
           {saved.length < ids.length && (
-            <p className="p-4 text-sm text-gray-500 dark:text-gray-400">
-              Some access settings could not be loaded.
-            </p>
+            <p className="p-4 text-sm text-secondary">Some access settings could not be loaded.</p>
           )}
           {ids.length === 0 && (
-            <p className="p-4 text-sm text-gray-500 dark:text-gray-400">
-              No saved access settings for this server.
-            </p>
+            <p className="p-4 text-sm text-secondary">No saved access settings for this server.</p>
           )}
         </div>
       )}

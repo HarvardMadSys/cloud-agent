@@ -160,7 +160,7 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
   );
   return (
     <Card id="settings-context-insights" title={t('contextInsights.title')} action={controls}>
-      <p className="mt-1 text-sm text-muted">{t('contextInsights.description')}</p>
+      <p className="mt-1 text-sm text-secondary">{t('contextInsights.description')}</p>
       <RangeNote period={page?.period} bars={false} />
       {error ? <LoadError error={error} onRetry={retry} /> : null}
       <ContextInsightsFilterBar
@@ -214,7 +214,7 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
           {t(loadingMore ? 'settings.usage.loadingMore' : 'contextInsights.showMore')}
         </button>
       ) : null}
-      <p className="mt-4 text-xs text-muted">{t('contextInsights.semantics')}</p>
+      <p className="mt-4 text-xs text-secondary">{t('contextInsights.semantics')}</p>
     </Card>
   );
 }
@@ -280,13 +280,13 @@ function InsightsNotes({ page, empty }: { page: ContextInsightsPage | null; empt
         </p>
       )}
       {summary.deleted_conversation_runs > 0 ? (
-        <p className="mt-2 text-xs text-muted">
+        <p className="mt-2 text-xs text-secondary">
           {t('contextInsights.deleted', {
             count: summary.deleted_conversation_runs.toLocaleString(locale),
           })}
         </p>
       ) : null}
-      {empty ? <p className="mt-3 text-sm text-muted">{t('contextInsights.empty')}</p> : null}
+      {empty ? <p className="mt-3 text-sm text-secondary">{t('contextInsights.empty')}</p> : null}
     </>
   );
 }
@@ -332,7 +332,7 @@ function ConversationRow({
             </span>
           ) : null}
         </div>
-        <p className="mt-0.5 truncate text-xs text-muted">
+        <p className="mt-0.5 truncate text-xs text-secondary">
           {[row.repo, row.runtimes.join(', '), row.models.join(', ')].filter(Boolean).join(' · ')}
         </p>
         <p className="text-xs text-muted">
@@ -372,7 +372,7 @@ function ConversationRow({
           </>
         )}
         {row.attempts_profiled < row.attempts ? (
-          <p className="text-xs text-muted">
+          <p className="text-xs text-secondary">
             {t('contextInsights.partlyProfiled', {
               profiled: row.attempts_profiled.toLocaleString(locale),
               attempts: row.attempts.toLocaleString(locale),
@@ -428,7 +428,10 @@ function ColumnHeads() {
     'contextInsights.col.cache',
   ];
   return (
-    <li aria-hidden="true" className={`hidden px-3 py-1.5 text-xs text-muted sm:grid ${ROW_GRID}`}>
+    <li
+      aria-hidden="true"
+      className={`hidden px-3 py-1.5 text-xs text-secondary sm:grid ${ROW_GRID}`}
+    >
       {heads.map((key, index) => (
         <span key={key} className={index > 1 ? 'text-right' : ''}>
           {t(key)}
@@ -441,7 +444,7 @@ function ColumnHeads() {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <p className="flex items-baseline justify-between gap-2 text-xs sm:block sm:text-right">
-      <span className="text-muted sm:hidden">{label}</span>
+      <span className="text-secondary sm:hidden">{label}</span>
       <span className="tabular-nums text-sm text-foreground">{value}</span>
     </p>
   );

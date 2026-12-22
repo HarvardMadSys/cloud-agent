@@ -78,7 +78,7 @@ export function SessionStatistics({ statistics }: { statistics: AdminSessionStat
           ))}
         </dl>
       ) : (
-        <p className={`${CARD} mt-4 p-5 text-sm text-gray-500 dark:text-gray-400`}>
+        <p className={`${CARD} mt-4 p-5 text-sm text-secondary`}>
           Unavailable: the turn recorded no agent activity to estimate them from.
         </p>
       )}

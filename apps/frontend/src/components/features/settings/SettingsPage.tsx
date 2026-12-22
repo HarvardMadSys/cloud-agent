@@ -27,7 +27,7 @@ export function SettingsPage({
           >
             {title}
           </h1>
-          <p className="mt-1.5 max-w-2xl text-sm leading-6 text-muted">{description}</p>
+          <p className="mt-1.5 max-w-2xl text-sm leading-6 text-secondary">{description}</p>
         </div>
       </header>
       {children}

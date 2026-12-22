@@ -98,11 +98,11 @@ export function TurnScreenshots({ job }: { job: ScreenshotTurn }) {
   const shown = images.slice(-SHOWN);
   return (
     <section aria-label={t('turnScreenshots.title')} className="mt-3">
-      <h3 className="text-[12px] font-semibold uppercase tracking-[0.08em] text-muted">
+      <h3 className="text-[12px] font-semibold uppercase tracking-[0.08em] text-secondary">
         {t('turnScreenshots.title')}
       </h3>
       {images.length > SHOWN ? (
-        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+        <p className="mt-1 text-xs text-secondary">
           {t('turnScreenshots.earlier', { count: images.length - SHOWN })}
         </p>
       ) : null}
@@ -144,7 +144,7 @@ function Thumbnail({
         // eslint-disable-next-line @next/next/no-img-element
         <img src={url} alt="" className="h-full w-full object-cover object-top" />
       ) : (
-        <span className="flex h-full items-center justify-center px-2 text-center text-[12px] text-muted">
+        <span className="flex h-full items-center justify-center px-2 text-center text-[12px] text-secondary">
           {failed ? t('turnScreenshots.failed') : t('workspaceFiles.loadingImage')}
         </span>
       )}
@@ -177,7 +177,7 @@ function ScreenshotDialog({
         className="ui-card flex max-h-full w-full max-w-5xl flex-col gap-3 p-4"
       >
         <div className="flex items-center gap-3">
-          <h2 id={titleId} className="min-w-0 flex-1 truncate font-mono text-xs text-muted">
+          <h2 id={titleId} className="min-w-0 flex-1 truncate font-mono text-xs text-secondary">
             {image.path}
           </h2>
           <button

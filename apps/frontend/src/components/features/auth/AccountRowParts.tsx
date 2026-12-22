@@ -96,7 +96,7 @@ export function AccountRow({
       <div className="flex items-center justify-between gap-4">
         <div className="grid min-h-8 min-w-0 flex-1 content-center gap-1 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4">
           <span className="text-sm font-medium text-foreground">{label}</span>
-          <div className="flex min-w-0 flex-wrap items-center gap-2 break-words text-sm text-muted">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 break-words text-sm text-secondary">
             {value}
           </div>
         </div>
@@ -236,7 +236,7 @@ export function OwnerProofFields({
     );
   // Signed in only with the provider: having signed in recently is the proof.
   if (account.provider_linked) return null;
-  return <p className="text-sm text-muted">{t('security.noProof')}</p>;
+  return <p className="text-sm text-secondary">{t('security.noProof')}</p>;
 }
 
 /**

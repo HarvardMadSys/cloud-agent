@@ -23,7 +23,7 @@ function MemberCard({ member }: { member: TeamMember }) {
         </span>
       )}
       {member.roles.length > 0 && (
-        <ul className="mt-5 max-w-full space-y-2 break-words text-sm leading-7 text-muted sm:text-[15px]">
+        <ul className="mt-5 max-w-full space-y-2 break-words text-sm leading-7 text-secondary sm:text-[15px]">
           {member.roles.map((role, index) => (
             <li key={index}>{localizedText(role, locale)}</li>
           ))}
@@ -74,7 +74,7 @@ export function TeamPage() {
             <span className="text-accent">{branding.appName}</span>
             {headingAfter}
           </h2>
-          <p className="mx-auto mt-6 max-w-2xl text-balance text-base leading-7 text-muted sm:text-lg sm:leading-8">
+          <p className="mx-auto mt-6 max-w-2xl text-balance text-base leading-7 text-secondary sm:text-lg sm:leading-8">
             {t('team.intro')}
           </p>
         </section>
@@ -88,7 +88,7 @@ export function TeamPage() {
             ))}
           </ul>
         ) : (
-          <p className="mt-10 text-center text-sm text-muted">{t('team.none')}</p>
+          <p className="mt-10 text-center text-sm text-secondary">{t('team.none')}</p>
         )}
       </main>
     </PublicPageFrame>

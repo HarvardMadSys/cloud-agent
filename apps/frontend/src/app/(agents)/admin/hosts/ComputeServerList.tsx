@@ -24,7 +24,7 @@ export function State({ label }: { label: string }) {
   const inactive = ['Disconnected', 'Not created', 'Released', 'disabled'].includes(label);
   return (
     <span
-      className={`inline-flex items-center gap-2 text-sm ${ready ? 'text-status-success' : inactive ? 'text-gray-500 dark:text-gray-400' : 'text-amber-700 dark:text-amber-300'}`}
+      className={`inline-flex items-center gap-2 text-sm ${ready ? 'text-status-success' : inactive ? 'text-secondary' : 'text-amber-700 dark:text-amber-300'}`}
     >
       <span
         aria-hidden="true"
@@ -91,7 +91,7 @@ function ServerRow({
             </span>
           )}
         </div>
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-secondary">
           <State label={status} />
           <span aria-hidden="true">·</span>
           <span>{source}</span>
@@ -220,7 +220,7 @@ export default function ComputeServerList({
             <button
               type="button"
               aria-pressed={showReleased}
-              className="ml-auto rounded-lg px-3 py-2 text-xs font-medium text-muted hover:bg-surface-hover hover:text-foreground"
+              className="ml-auto rounded-lg px-3 py-2 text-xs font-medium text-secondary hover:bg-surface-hover hover:text-foreground"
               onClick={() => setShowReleased((current) => !current)}
             >
               {showReleased ? 'Hide released' : `Show released (${releasedCount})`}
@@ -231,7 +231,7 @@ export default function ComputeServerList({
       {!inventory && !serverGroups ? (
         <p className="p-10 text-center text-sm text-muted">Loading servers…</p>
       ) : shownAllocations.length + shownExisting.length === 0 ? (
-        <p className="p-10 text-center text-sm text-muted">
+        <p className="p-10 text-center text-sm text-secondary">
           {search || providerFilter
             ? 'No matching servers.'
             : releasedCount > 0 && !showReleased

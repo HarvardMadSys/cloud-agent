@@ -333,7 +333,7 @@ export function ContextTrend({
         className="ui-focus-ring relative rounded"
       >
         {n === 0 ? (
-          <p className="py-8 text-center text-xs text-muted">{t('context.empty')}</p>
+          <p className="py-8 text-center text-xs text-secondary">{t('context.empty')}</p>
         ) : null}
         {n > 0 ? (
           <TrendPlot
@@ -555,7 +555,7 @@ function TrendTip({
       {column.cats ? (
         <p className="tabular-nums text-foreground">
           {/* The line above is reported; what follows is not, and says so. */}
-          <span className="text-muted">{t('dashboard.window.parts')}</span>{' '}
+          <span className="text-secondary">{t('dashboard.window.parts')}</span>{' '}
           {keys
             .map((key, k) => ({ key, value: column.cats![k] }))
             .filter((part) => part.value !== 0)
@@ -563,10 +563,10 @@ function TrendTip({
             .join(' · ')}
         </p>
       ) : (
-        <p className="text-muted">{t('dashboard.trend.noCategories')}</p>
+        <p className="text-secondary">{t('dashboard.trend.noCategories')}</p>
       )}
       {overlay === 'duration' ? (
-        <p className="text-muted">
+        <p className="text-secondary">
           {column.stepMs !== null
             ? t('dashboard.trend.stepTime', { ms: formatDuration(column.stepMs) ?? '—' })
             : t('dashboard.trend.noDuration')}
@@ -600,7 +600,7 @@ function Legend({
   const windows = delta ? [] : [...new Set(windowRuns(visible).map((run) => run.window))];
   const gap = !delta && dna === null && gapRuns(visible, Number, Number).length > 0;
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted">
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-secondary">
       {keys.map((key) => (
         <span key={key} className="inline-flex items-center gap-1">
           <span aria-hidden="true" className={`h-2 w-2 rounded-sm ${swatchOf(key).bg}`} />
