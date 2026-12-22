@@ -14,6 +14,7 @@ import random
 import sys
 import threading
 import time
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -77,6 +78,7 @@ from cloud_agent_host.service.local_settings import (
 )
 from cloud_agent_host.service.measurement_sender import _enqueue_delivery
 from cloud_agent_host.service.profiling_policy import ProfilingPolicySync
+from cloud_agent_host.service.retained_sandbox_stop import RetainedSandboxStopWorker
 from cloud_agent_host.service.runner_stop import (
     STOPPING as _STOPPING,
     drain_on_sigterm as _drain_on_sigterm,
@@ -91,6 +93,9 @@ from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
+
+    from cloud_agent_host.environment_tests import EnvironmentTestWorker
+    from cloud_agent_host.service.enrollment import HostIdentity
 
 # Log records keep the name they had while all of this was runner.py.
 logger = get_logger("cloud_agent_host.runner")
@@ -314,135 +319,6 @@ def _retained_sandbox_heartbeat_rows(
             flush=True,
         )
         return None
-
-
-_RETAINED_STOP_COMMAND_MAX = 128
-
-
-_RetainedStopKey = tuple[str, int, int]
-
-
-class _RetainedSandboxStopWorker:
-    """Keep synchronous sandbox manager stops off the host-heartbeat thread.
-
-    The control plane repeats a durable stop fence until Docker reports the
-    group stopped. Exact duplicate fences are ignored and overflow is left for
-    a later heartbeat. Closing discards pending work but joins the one request
-    already in flight, including a bounded synchronous final archive.
-    """
-
-    def __init__(
-        self,
-        apply: Callable[[list[dict[str, Any]]], None],
-        *,
-        max_commands: int = _RETAINED_STOP_COMMAND_MAX,
-    ) -> None:
-        if max_commands < 1:
-            raise ValueError("retained stop worker capacity must be positive")
-        self._apply = apply
-        self._max_commands = max_commands
-        self._condition = threading.Condition()
-        self._pending: dict[_RetainedStopKey, dict[str, Any]] = {}
-        self._active: set[_RetainedStopKey] = set()
-        self._closed = False
-        self._thread: threading.Thread | None = None
-
-    @staticmethod
-    def _key(command: dict[str, Any]) -> _RetainedStopKey | None:
-        thread_id = command.get("thread_id")
-        generation = command.get("generation")
-        activation = command.get("activation_generation")
-        if (
-            not isinstance(thread_id, str)
-            or not thread_id
-            or isinstance(generation, bool)
-            or not isinstance(generation, int)
-            or generation < 1
-            or isinstance(activation, bool)
-            or not isinstance(activation, int)
-            or activation < 0
-        ):
-            return None
-        return thread_id, generation, activation
-
-    def submit(self, commands: list[dict[str, Any]]) -> None:
-        """Admit unique exact fences without ever waiting for sandbox manager I/O."""
-        invalid = 0
-        overflow = 0
-        with self._condition:
-            if self._closed:
-                return
-            for command in commands:
-                key = self._key(command)
-                if key is None:
-                    invalid += 1
-                    continue
-                if key in self._pending or key in self._active:
-                    continue
-                if len(self._pending) + len(self._active) >= self._max_commands:
-                    overflow += 1
-                    continue
-                self._pending[key] = dict(command)
-            if self._pending and self._thread is None:
-                self._thread = threading.Thread(
-                    target=self._run,
-                    daemon=True,
-                    name="agent-retained-sandbox-stop",
-                )
-                self._thread.start()
-            self._condition.notify_all()
-        if invalid:
-            logger.warning(
-                "agent_retained_stop_command_invalid",
-                extra={"event": "agent_retained_stop_command_invalid", "count": invalid},
-            )
-        if overflow:
-            logger.warning(
-                "agent_retained_stop_queue_full",
-                extra={
-                    "event": "agent_retained_stop_queue_full",
-                    "count": overflow,
-                    "capacity": self._max_commands,
-                },
-            )
-
-    def close(self) -> None:
-        """Seal intake, abandon pending durable commands, and join active I/O."""
-        with self._condition:
-            self._closed = True
-            dropped = len(self._pending)
-            self._pending.clear()
-            self._condition.notify_all()
-            thread = self._thread
-        if dropped:
-            logger.info(
-                "agent_retained_stop_shutdown_drop",
-                extra={"event": "agent_retained_stop_shutdown_drop", "count": dropped},
-            )
-        if thread is not None and thread is not threading.current_thread():
-            thread.join()
-
-    def _run(self) -> None:
-        while True:
-            with self._condition:
-                while not self._pending:
-                    if self._closed:
-                        return
-                    self._condition.wait()
-                key = next(iter(self._pending))
-                command = self._pending.pop(key)
-                self._active.add(key)
-            try:
-                self._apply([command])
-            except Exception:
-                logger.exception(
-                    "agent_retained_stop_worker_failed",
-                    extra={"event": "agent_retained_stop_worker_failed"},
-                )
-            finally:
-                with self._condition:
-                    self._active.discard(key)
-                    self._condition.notify_all()
 
 
 def _stop_retained_sandboxes(commands: list[dict[str, Any]]) -> None:
@@ -671,7 +547,607 @@ def _attest_host(
     return qualification, stamp, host, host_default
 
 
-def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
+@dataclass(frozen=True)
+class _HostConfig:
+    """What this host was started with, once every prerequisite has been checked."""
+
+    base_url: str
+    worker_id: str
+    lease_ttl: float
+    agent_timeout_s: float
+    backend: SandboxBackend
+    host: str
+    #: The limit this host serves until an operator's number replaces it.
+    host_default: int
+    tick_s: float
+
+
+@dataclass
+class _HostStatus:
+    """What the claim loop changes and the heartbeat thread reads on every beat."""
+
+    #: What this host can run, replaced when a qualification refresh changes it.
+    stamp: dict[str, Any]
+    #: The limit this host is willing to serve right now. Held across beats so
+    #: a control plane that is briefly unreachable leaves the host running what
+    #: it last confirmed rather than falling back to a default nobody chose.
+    limit: int
+    qualification_error: str = ""
+
+
+def _turn_pool(
+    config: _HostConfig,
+    qualification: HostQualification | None,
+    spawn_turn: Callable[[dict[str, Any]], LaunchResult] | None,
+) -> tuple[TurnSpare, TurnPool]:
+    """The turns this host runs, and the child it keeps ready for the next one."""
+    # The child the next turn goes to, started after each handover so its
+    # imports are done before that claim (turn_launch). Only _spawn_turn
+    # starts one, so a host given its own launcher never has one.
+    spare = TurnSpare(
+        base_url=config.base_url,
+        worker_id=config.worker_id,
+        lease_ttl=config.lease_ttl,
+        agent_timeout_s=config.agent_timeout_s,
+        host=config.host,
+    )
+    launch = spawn_turn or (
+        lambda payload: _spawn_turn(
+            payload,
+            base_url=config.base_url,
+            worker_id=str(payload.get("_worker_id") or config.worker_id),
+            lease_ttl=config.lease_ttl,
+            agent_timeout_s=config.agent_timeout_s,
+            host=config.host,
+            qualification=qualification,
+            spare=spare,
+        )
+    )
+    return spare, TurnPool(launch=launch)
+
+
+def _admin_settings(
+    config: _HostConfig, services: contextlib.ExitStack
+) -> tuple[RuntimeSettings, SandboxArchiveRuntimeSettings]:
+    """The settings an admin controls, each relayed to this host's sandbox manager."""
+    # The runtime settings an admin sets on the Servers page, over this host's
+    # own. Adopted from each heartbeat answer on the heartbeat thread, which
+    # also hands the sandbox manager its share; read here as each turn is handed over.
+    # Until the first answer, every setting is this host's own, which is also
+    # what an unreachable control plane leaves in place.
+    try:
+        settings_sandbox_manager: SandboxManagerClient | None = sandbox_manager_from_env()
+    except Exception:
+        settings_sandbox_manager = None
+    if settings_sandbox_manager is not None:
+        services.callback(settings_sandbox_manager.close)
+    runtime_settings = RuntimeSettings(
+        _runner_local_settings(config.agent_timeout_s, config.lease_ttl),
+        sandbox_manager=None
+        if settings_sandbox_manager is None
+        else settings_sandbox_manager.apply_host_settings,
+    )
+    archive_settings = SandboxArchiveRuntimeSettings(
+        None
+        if settings_sandbox_manager is None
+        else settings_sandbox_manager.apply_sandbox_archive_settings
+    )
+    return runtime_settings, archive_settings
+
+
+def _install_profiling_policy(
+    config: _HostConfig, identity: HostIdentity, services: contextlib.ExitStack
+) -> ProfilingPolicySync | None:
+    """Govern this process's profiling, or return ``None`` when that cannot be set up."""
+    # The policy sync is installed *before* the host starts taking work, so
+    # there is no window in which this process could select an operation
+    # without a policy to check it against. Until the first answer arrives the
+    # store holds nothing, which reads as "not collecting" -- a restart is a
+    # Stop, never an accidental continuation.
+    policy_sync: ProfilingPolicySync | None = None
+    try:
+        # The sandbox manager client is the real one, built from this host's own
+        # environment. Without it the runner would know what to collect and the
+        # sandbox manager -- a separate container that shares no memory with it -- would
+        # never hear, so every file and terminal sample would arrive with its
+        # container sub-stages missing. A host that has no sandbox manager configured
+        # passes ``None`` and still syncs its own configuration.
+        try:
+            sandbox_manager_client: SandboxManagerClient | None = sandbox_manager_from_env()
+        except Exception:
+            sandbox_manager_client = None
+            logger.info(
+                "agent_profiling_sandbox_manager_unconfigured",
+                extra={"event": "agent_profiling_sandbox_manager_unconfigured"},
+            )
+        policy_sync = ProfilingPolicySync(
+            base_url=config.base_url,
+            credential=identity.credential,
+            host=identity.host,
+            sandbox_manager=sandbox_manager_client,
+        )
+        policy_sync.install()
+    except Exception:
+        # A host that cannot sync a *monitoring* configuration still serves
+        # turns. Reporting the failure is enough; refusing to run would make an
+        # experiment's plumbing a prerequisite for the product. What was built
+        # for it is closed: the sync owns both clients once it exists.
+        logger.warning("agent_profiling_policy_unavailable", exc_info=True)
+        try:
+            if policy_sync is not None:
+                policy_sync.stop()
+            elif sandbox_manager_client is not None:
+                sandbox_manager_client.close()
+        except Exception:
+            # Nor does a close that fails: the host serves without it.
+            logger.warning("agent_profiling_policy_close_failed", exc_info=True)
+        policy_sync = None
+    if policy_sync is not None:
+        services.callback(policy_sync.stop)
+    return policy_sync
+
+
+def _runtime_downloads(
+    backend: SandboxBackend,
+    runtime_settings: RuntimeSettings,
+    services: contextlib.ExitStack,
+    *,
+    wake: Callable[[], None],
+) -> RuntimeDownloads | None:
+    """The worker that downloads agent versions, or ``None`` without a container backend."""
+    # The agent versions an admin updated to from the Settings page, kept as
+    # local images beside the sandbox image. Only a container backend has an
+    # image to build them on; any other host reports none and is never asked.
+    if not isinstance(backend, ContainerBackend):
+        return None
+    offered = backend.downloaded_versions
+
+    def downloaded() -> None:
+        # Offered on the next beat, not an interval later, and not from a
+        # menu read before the download finished; a version removed is
+        # withdrawn the same way.
+        offered.invalidate()
+        wake()
+
+    downloads = RuntimeDownloads(
+        docker=backend.docker_binary,
+        image=backend.image,
+        namespace=backend.sandbox_namespace,
+        image_menu=backend.image_menu,
+        network=os.environ.get(ENV_RUNTIME_DOWNLOAD_NETWORK, "").strip()
+        or DEFAULT_DOWNLOAD_NETWORK,
+        registry=os.environ.get(ENV_RUNTIME_REGISTRY_URL, "").strip() or None,
+        container_runtime=backend.runtime or None,
+        # Package code there gets what this host's next sandbox would: the
+        # size an admin set, read as each download starts.
+        sandbox_settings=runtime_settings.turn_settings,
+        on_change=downloaded,
+    )
+    services.callback(downloads.stop)
+    # A menu too long to report keeps these first (``version_stamp``).
+    offered.targets = downloads.targets
+    return downloads
+
+
+def _host_heartbeat(
+    config: _HostConfig,
+    identity: HostIdentity,
+    status: _HostStatus,
+    turns: TurnPool,
+    *,
+    runtime_settings: RuntimeSettings,
+    archive_settings: SandboxArchiveRuntimeSettings,
+    capacity: HostCapacityCollector | None,
+    downloads: RuntimeDownloads | None,
+    retained_stop_worker: RetainedSandboxStopWorker,
+    beat_sandbox_manager: _HostBeatSandboxManager,
+) -> HostHeartbeat:
+    """The heartbeat: what each beat reports, and what its answer changes here."""
+    backend, stamp = config.backend, status.stamp
+
+    def apply_archive_settings(settings: dict[str, Any]) -> None:
+        """Relay policy and immediately report loss or gain of confirmation."""
+        before = archive_settings.report()
+        try:
+            archive_settings.apply(settings)
+        finally:
+            if archive_settings.report() != before:
+                pool.wake()
+
+    pool = HostHeartbeat(
+        base_url=config.base_url,
+        identity=identity,
+        sandbox_manager_url=_sandbox_manager_url_from_env(),
+        # Read per beat: the limit is what this host will actually allow, and
+        # the control plane admits claims against the lower of it and the
+        # operator's number.
+        slots_total=lambda: status.limit,
+        launch_error=lambda: status.qualification_error or turns.launch_error,
+        # Read per beat: the claim loop replaces ``status.stamp`` when a
+        # qualification refresh changes what this host can run.
+        capabilities=lambda: _environment_host_capabilities(backend, status.stamp),
+        runner_version=_runner_version(),
+        sandbox_runtime=stamp.get("sandbox_runtime"),
+        sandbox_image_digest=stamp.get("sandbox_image_digest"),
+        runtime_versions=stamp.get("runtime_versions"),
+        # Read per beat: the image's own menu, plus whatever has been
+        # downloaded since this runner started, as last listed; each beat
+        # past a few seconds lists it again in the background.
+        runtime_versions_available=lambda: backend.version_stamp().get(
+            "runtime_versions_available"
+        ),
+        runtime_downloads_report=None if downloads is None else downloads.report,
+        on_runtime_downloads=None if downloads is None else downloads.apply,
+        config_reports=None if downloads is None else downloads.registry_report,
+        on_runtime_registry=None if downloads is None else downloads.set_registry,
+        readiness_marker=_shared_live_ready_file(),
+        retained_sandbox_beats=lambda: _retained_sandbox_heartbeat_rows(beat_sandbox_manager),
+        # Read per beat, so the age it carries is the age it had when the beat
+        # was built. ``None`` before the first sample, and once the newest one
+        # is older than the protocol allows: an unsent observation reads as
+        # stale on the page, which is the truth.
+        capacity_beats=None if capacity is None else lambda: capacity.latest()[0],
+        settings_report=runtime_settings.report,
+        sandbox_archive_settings_report=archive_settings.report,
+        # A changed report goes out now rather than an interval later, so the
+        # admin page stops saying "applying" as soon as it is true.
+        on_settings=lambda admin: pool.wake() if runtime_settings.apply(admin) else None,
+        on_sandbox_archive_settings=apply_archive_settings,
+        on_residencies_lost=lambda lost: _handle_host_residencies_lost(lost, beat_sandbox_manager),
+        on_retained_sandboxes_stop=retained_stop_worker.submit,
+    )
+    return pool
+
+
+def _start_services(
+    config: _HostConfig,
+    identity: HostIdentity,
+    status: _HostStatus,
+    turns: TurnPool,
+    qualification: HostQualification | None,
+    environment_tests: EnvironmentTestWorker | None,
+    services: contextlib.ExitStack,
+) -> _ClaimLoop:
+    """Start what runs beside the turns, and return the claim loop, ready to run.
+
+    Each service registers its stop on ``services`` as it starts, so the caller
+    can stop whatever has started when a later step here fails.
+    """
+    runtime_settings, archive_settings = _admin_settings(config, services)
+
+    capacity = _start_host_capacity_collector(config.backend)
+    if capacity is not None:
+        services.callback(capacity.stop)
+    policy_sync = _install_profiling_policy(config, identity, services)
+
+    retained_stop_worker = RetainedSandboxStopWorker(_stop_retained_sandboxes)
+    services.callback(retained_stop_worker.close)
+
+    downloads = _runtime_downloads(
+        config.backend,
+        runtime_settings,
+        services,
+        # ``pool`` is built below, before the downloads start.
+        wake=lambda: pool.wake(),
+    )
+
+    beat_sandbox_manager = _HostBeatSandboxManager()
+    services.callback(beat_sandbox_manager.close)
+    pool = _host_heartbeat(
+        config,
+        identity,
+        status,
+        turns,
+        runtime_settings=runtime_settings,
+        archive_settings=archive_settings,
+        capacity=capacity,
+        downloads=downloads,
+        retained_stop_worker=retained_stop_worker,
+        beat_sandbox_manager=beat_sandbox_manager,
+    )
+    services.callback(pool.stop)
+    if environment_tests is not None:
+        # First to stop, so it is registered last.
+        services.callback(environment_tests.close)
+    if policy_sync is not None:
+        # Its own loop as well as the beat's answer: the answer only arrives
+        # when a beat does, and a Stop must not wait out the heartbeat interval
+        # to be noticed.
+        policy_sync.start()
+    if downloads is not None:
+        downloads.start()
+    pool.start()
+    settings_deadline = time.monotonic() + FIRST_SETTINGS_WAIT_S
+    _drain_on_sigterm()
+
+    print(
+        f"agent runner {config.worker_id} serving host {identity.host} (enrolled; "
+        f"sandbox backend: {config.backend.name}; up to {status.limit} turn(s) at once until the "
+        "control plane says otherwise)",
+        flush=True,
+    )
+
+    # One keep-alive client for the claims, the waits between them and a turn
+    # handed back. Each used to open a connection of its own: with the
+    # environment-test claim, three in every idle cycle. Credentials still go
+    # per request, so a rotated host credential is used at once and a release
+    # sends its own turn's token.
+    host_client = keepalive_client()
+    return _ClaimLoop(
+        config=config,
+        identity=identity,
+        status=status,
+        turns=turns,
+        qualification=qualification,
+        pool=pool,
+        environment_tests=environment_tests,
+        runtime_settings=runtime_settings,
+        archive_settings=archive_settings,
+        settings_deadline=settings_deadline,
+        client=host_client,
+    )
+
+
+@dataclass
+class _ClaimLoop:
+    """Claims turns while this host is under its limit, and hands each to a child."""
+
+    config: _HostConfig
+    identity: HostIdentity
+    status: _HostStatus
+    turns: TurnPool
+    qualification: HostQualification | None
+    pool: HostHeartbeat
+    environment_tests: EnvironmentTestWorker | None
+    runtime_settings: RuntimeSettings
+    archive_settings: SandboxArchiveRuntimeSettings
+    #: When to stop waiting for the first heartbeat answer's settings.
+    settings_deadline: float
+    client: httpx.Client
+    work: _WorkWaiter = field(init=False)
+    refusals: ClaimRefusals = field(init=False)
+    #: Whether the loop ended because the control plane rejected this host.
+    rejected: bool = False
+    claims: int = 0
+
+    def run(self) -> None:
+        """Claim until this host is told to stop or its credential is rejected."""
+        # Built here, so the caller closes the client even if these cannot be built.
+        self.work = _WorkWaiter(
+            base_url=self.config.base_url, interval_s=self.config.tick_s, client=self.client
+        )
+        self.refusals = ClaimRefusals(self.config.tick_s)
+        while True:
+            self._report_finished_turns()
+            if self._must_stop():
+                break
+            self._follow_requested_limit()
+            if self._waited_before_claiming():
+                continue
+            self._claim_and_hand_over()
+
+    def _report_finished_turns(self) -> None:
+        for finished in self.turns.reap():
+            logger.info(
+                "agent_turn_finished",
+                extra={
+                    "event": "agent_turn_finished",
+                    "job_id": finished.job_id,
+                    "attempt_id": finished.attempt_id,
+                    "exit_code": finished.exit_code,
+                },
+            )
+
+    def _must_stop(self) -> bool:
+        if _STOPPING.is_set():
+            print(
+                "agent runner: stopping; turns already running finish first",
+                file=sys.stderr,
+                flush=True,
+            )
+            return True
+        if self.pool.removed.is_set():
+            print(
+                "agent runner: this host's credential was rejected; not claiming further work",
+                file=sys.stderr,
+                flush=True,
+            )
+            self.rejected = True
+            return True
+        return False
+
+    def _follow_requested_limit(self) -> None:
+        # Whatever the last successful beat carried, including nothing:
+        # clearing the number on the admin page is an instruction like any
+        # other, and a host that only followed numbers it could parse went
+        # on serving the old one until its container was replaced.
+        #
+        # No special case is needed to survive an outage. A failed beat
+        # raises before it reads the answer, so ``slots_desired`` keeps the
+        # value it last carried and this follows it unchanged.
+        confirmed = requested_slots(self.identity.slots_desired)
+        target = self.config.host_default if confirmed is None else confirmed
+        if target != self.status.limit:
+            logger.info(
+                "agent_host_concurrency_changed",
+                extra={
+                    "event": "agent_host_concurrency_changed",
+                    "host": self.identity.host,
+                    "was": self.status.limit,
+                    "now": target,
+                    "source": "host_default" if confirmed is None else "control_plane",
+                    "running": self.turns.running(),
+                },
+            )
+            self.status.limit = target
+            # The scheduler admits against the number on the host row, so
+            # a change this host has applied should be there now rather
+            # than up to an interval from now.
+            self.pool.wake()
+
+    def _waited_before_claiming(self) -> bool:
+        """Whether something held this pass back; if so, the wait for it is over."""
+        tick_s, limit = self.config.tick_s, self.status.limit
+        if not self.pool.claimable:
+            time.sleep(tick_s)
+            return True
+        test_slots = int(self.environment_tests is not None and self.environment_tests.busy)
+        if not self.turns.may_claim(max(0, limit - test_slots)):
+            # A turn's child exiting or an environment test ending ends this wait at once,
+            # and nothing else does; the tick is the fallback. No API poll or retry is added.
+            self.turns.wait_for_slot(min(tick_s, 1.0) if self.turns.running() >= limit else tick_s)
+            return True
+        if not self._refresh_qualification() or not self._claims_allowed():
+            time.sleep(tick_s)
+            return True
+        return False
+
+    def _refresh_qualification(self) -> bool:
+        """Renew the proof of this host's runtime; ``False`` when it cannot be had now."""
+        if self.qualification is None:
+            return True
+        try:
+            self.qualification.refresh()
+            self.status.stamp = self.qualification.backend.version_stamp()
+        except SandboxError as exc:
+            # Reported once per reason. The retry already backs off
+            # inside refresh(); a traceback and an extra beat on every
+            # poll would only bury the first report.
+            error = f"runtime qualification failed: {exc}"
+            if error != self.status.qualification_error:
+                self.status.qualification_error = error
+                logger.warning("agent_runtime_qualification_failed", exc_info=True)
+                self.pool.wake()
+            return False
+        if self.status.qualification_error:
+            self.status.qualification_error = ""
+            self.pool.wake()
+        return True
+
+    def _claims_allowed(self) -> bool:
+        """Whether the deployment and both sets of admin settings are in place."""
+        # Always gate claims after refreshing the image attestation. A
+        # cached invalid image must not prevent qualification of a repair.
+        # Keep the old control plane safe during a parallel rollout. It
+        # does not enforce this generation's exact-SHA attestation, so this
+        # host stays idle until its own checks complete.
+        if not _shared_live_deployment_ready(self.config.backend, self.status.stamp):
+            return False
+        # A host that restarted can claim before its first heartbeat answer
+        # arrives, and a turn claimed then would run with this host's own
+        # settings rather than an admin's. Wait for that answer, but only so
+        # long: claiming must not come to depend on the heartbeat.
+        if not self.runtime_settings.adopted and time.monotonic() < self.settings_deadline:
+            return False
+        # Archive policy is a stop-safety boundary. The sandbox manager must
+        # explicitly confirm the complete DB revision, including an
+        # explicit disabled policy, before this process creates work.
+        return self.archive_settings.ready
+
+    def _claim_and_hand_over(self) -> None:
+        # A distinct lease owner per turn. Fencing never reads this
+        # string, but "which turn is stuck" stops being answerable the
+        # moment two concurrent turns report the same name — which is
+        # exactly when it is worth asking.
+        self.claims += 1
+        turn_worker_id = f"{self.config.worker_id}-{self.claims}"
+        # Selected before the request: the wait for a claim is part of
+        # the startup a user feels.
+        # The slot is claimed here and not in the child, so one attempt
+        # costs one sample however the turn is actually executed.
+        measurement = operation_profiling.start_operation(
+            operation=STARTUP_OPERATION,
+            host=self.config.host,
+            worker_id=turn_worker_id,
+        )
+        answer = self._claim(turn_worker_id, measurement)
+        if answer is None:
+            return
+        attestation, payload = answer
+
+        recovered = self.refusals.answered()
+        if recovered is not None:
+            print(f"agent runner: {recovered}", file=sys.stderr, flush=True)
+        if payload is None:
+            # Nothing was claimed, so there is no startup to measure and
+            # the poll must not spend a slot.
+            operation_profiling.discard(measurement)
+            if self.environment_tests is not None:
+                self.environment_tests.poll(self.pool.credential, attestation, self.work.answer)
+            self.work.wait(self.pool.credential)
+            return
+
+        _hand_over_turn(
+            payload,
+            turns=self.turns,
+            base_url=self.config.base_url,
+            worker_id=turn_worker_id,
+            measurement=_bound_measurement(measurement, payload),
+            host_settings=self.runtime_settings.turn_settings(),
+            client=self.client,
+        )
+
+    def _claim(
+        self, turn_worker_id: str, measurement: operation_profiling.Measurement | None
+    ) -> tuple[dict[str, Any], dict[str, Any] | None] | None:
+        """The proof this host presented and the turn it got, if any.
+
+        ``None`` when the claim failed: that is reported, its measurement
+        discarded and its wait over.
+        """
+        tick_s = self.config.tick_s
+        try:
+            with operation_profiling.span(measurement, "claim"):
+                # Built once a pass: after an empty claim, the
+                # environment-test claim presents this same proof.
+                attestation = claim_attestation(
+                    self.config.backend,
+                    sandbox_archive_settings_applied_revision=self.archive_settings.report(),
+                    host_settings=self.runtime_settings.turn_settings(),
+                )
+                payload = claim_payload(
+                    base_url=self.config.base_url,
+                    host_credential=self.pool.credential,
+                    worker_id=turn_worker_id,
+                    # The lease an admin set, adopted from the latest
+                    # heartbeat answer; this host's own until then.
+                    lease_ttl=self.runtime_settings.turn_settings().get(
+                        "lease_ttl_s", self.config.lease_ttl
+                    ),
+                    attestation=attestation,
+                    client=self.client,
+                )
+        except ClaimUnreachable as exc:
+            operation_profiling.discard(measurement)
+            print(
+                f"agent runner: control plane unreachable, retrying: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
+            time.sleep(tick_s)
+            return None
+        except httpx.HTTPStatusError as exc:
+            # The control plane answered and refused: wait longer each time
+            # it does, and say why only when the reason changes.
+            operation_profiling.discard(measurement)
+            delay, report = self.refusals.refused(exc.response)
+            if report is not None:
+                print(
+                    f"agent runner: claim refused: {report}; retrying with backoff",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            time.sleep(delay)
+            return None
+        except Exception as exc:
+            operation_profiling.discard(measurement)
+            print(f"agent runner: claim failed unexpectedly: {exc}", file=sys.stderr, flush=True)
+            time.sleep(tick_s)
+            return None
+        return attestation, payload
+
+
+def run_forever(
     *,
     base_url: str,
     worker_id: str,
@@ -706,6 +1182,16 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
     qualification, stamp, host, host_default = _attest_host(
         backend, host=host, own_launcher=spawn_turn is not None
     )
+    config = _HostConfig(
+        base_url=base_url,
+        worker_id=worker_id,
+        lease_ttl=lease_ttl,
+        agent_timeout_s=agent_timeout_s,
+        backend=backend,
+        host=host,
+        host_default=host_default,
+        tick_s=tick_s,
+    )
 
     identity = ensure_enrolled(
         base_url=base_url,
@@ -716,30 +1202,8 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
         runner_version=_runner_version(),
     )
 
-    qualification_error = ""
-    # The child the next turn goes to, started after each handover so its
-    # imports are done before that claim (turn_launch). Only _spawn_turn
-    # starts one, so a host given its own launcher never has one.
-    spare = TurnSpare(
-        base_url=base_url,
-        worker_id=worker_id,
-        lease_ttl=lease_ttl,
-        agent_timeout_s=agent_timeout_s,
-        host=host,
-    )
-    launch = spawn_turn or (
-        lambda payload: _spawn_turn(
-            payload,
-            base_url=base_url,
-            worker_id=str(payload.get("_worker_id") or worker_id),
-            lease_ttl=lease_ttl,
-            agent_timeout_s=agent_timeout_s,
-            host=host,
-            qualification=qualification,
-            spare=spare,
-        )
-    )
-    turns = TurnPool(launch=launch)
+    status = _HostStatus(stamp=stamp, limit=host_default)
+    spare, turns = _turn_pool(config, qualification, spawn_turn)
     from cloud_agent_host.environment_tests import EnvironmentTestWorker
 
     environment_tests = (
@@ -747,10 +1211,6 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
         if isinstance(backend, ContainerBackend)
         else None
     )
-    # The limit this host is willing to serve right now. Held across beats so
-    # a control plane that is briefly unreachable leaves the host running what
-    # it last confirmed rather than falling back to a default nobody chose.
-    limit = host_default
 
     # Each service registers its stop as it starts, so whatever has started is
     # stopped however this ends: a failure before the claim loop no longer
@@ -762,396 +1222,12 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
     # so a stopping runner never waits on a Docker daemon it no longer needs.
     services = contextlib.ExitStack()
     try:
-        # The runtime settings an admin sets on the Servers page, over this host's
-        # own. Adopted from each heartbeat answer on the heartbeat thread, which
-        # also hands the sandbox manager its share; read here as each turn is handed over.
-        # Until the first answer, every setting is this host's own, which is also
-        # what an unreachable control plane leaves in place.
-        try:
-            settings_sandbox_manager: SandboxManagerClient | None = sandbox_manager_from_env()
-        except Exception:
-            settings_sandbox_manager = None
-        if settings_sandbox_manager is not None:
-            services.callback(settings_sandbox_manager.close)
-        runtime_settings = RuntimeSettings(
-            _runner_local_settings(agent_timeout_s, lease_ttl),
-            sandbox_manager=None
-            if settings_sandbox_manager is None
-            else settings_sandbox_manager.apply_host_settings,
+        loop = _start_services(
+            config, identity, status, turns, qualification, environment_tests, services
         )
-        archive_settings = SandboxArchiveRuntimeSettings(
-            None
-            if settings_sandbox_manager is None
-            else settings_sandbox_manager.apply_sandbox_archive_settings
-        )
-
-        capacity = _start_host_capacity_collector(backend)
-        if capacity is not None:
-            services.callback(capacity.stop)
-        # The policy sync is installed *before* the host starts taking work, so
-        # there is no window in which this process could select an operation
-        # without a policy to check it against. Until the first answer arrives the
-        # store holds nothing, which reads as "not collecting" -- a restart is a
-        # Stop, never an accidental continuation.
-        policy_sync: ProfilingPolicySync | None = None
-        try:
-            # The sandbox manager client is the real one, built from this host's own
-            # environment. Without it the runner would know what to collect and the
-            # sandbox manager -- a separate container that shares no memory with it -- would
-            # never hear, so every file and terminal sample would arrive with its
-            # container sub-stages missing. A host that has no sandbox manager configured
-            # passes ``None`` and still syncs its own configuration.
-            try:
-                sandbox_manager_client: SandboxManagerClient | None = sandbox_manager_from_env()
-            except Exception:
-                sandbox_manager_client = None
-                logger.info(
-                    "agent_profiling_sandbox_manager_unconfigured",
-                    extra={"event": "agent_profiling_sandbox_manager_unconfigured"},
-                )
-            policy_sync = ProfilingPolicySync(
-                base_url=base_url,
-                credential=identity.credential,
-                host=identity.host,
-                sandbox_manager=sandbox_manager_client,
-            )
-            policy_sync.install()
-        except Exception:
-            # A host that cannot sync a *monitoring* configuration still serves
-            # turns. Reporting the failure is enough; refusing to run would make an
-            # experiment's plumbing a prerequisite for the product. What was built
-            # for it is closed: the sync owns both clients once it exists.
-            logger.warning("agent_profiling_policy_unavailable", exc_info=True)
-            try:
-                if policy_sync is not None:
-                    policy_sync.stop()
-                elif sandbox_manager_client is not None:
-                    sandbox_manager_client.close()
-            except Exception:
-                # Nor does a close that fails: the host serves without it.
-                logger.warning("agent_profiling_policy_close_failed", exc_info=True)
-            policy_sync = None
-        if policy_sync is not None:
-            services.callback(policy_sync.stop)
-
-        retained_stop_worker = _RetainedSandboxStopWorker(_stop_retained_sandboxes)
-        services.callback(retained_stop_worker.close)
-
-        def apply_archive_settings(settings: dict[str, Any]) -> None:
-            """Relay policy and immediately report loss or gain of confirmation."""
-            before = archive_settings.report()
-            try:
-                archive_settings.apply(settings)
-            finally:
-                if archive_settings.report() != before:
-                    pool.wake()
-
-        # The agent versions an admin updated to from the Settings page, kept as
-        # local images beside the sandbox image. Only a container backend has an
-        # image to build them on; any other host reports none and is never asked.
-        downloads: RuntimeDownloads | None = None
-        if isinstance(backend, ContainerBackend):
-            offered = backend.downloaded_versions
-
-            def downloaded() -> None:
-                # Offered on the next beat, not an interval later, and not from a
-                # menu read before the download finished; a version removed is
-                # withdrawn the same way.
-                offered.invalidate()
-                pool.wake()
-
-            downloads = RuntimeDownloads(
-                docker=backend.docker_binary,
-                image=backend.image,
-                namespace=backend.sandbox_namespace,
-                image_menu=backend.image_menu,
-                network=os.environ.get(ENV_RUNTIME_DOWNLOAD_NETWORK, "").strip()
-                or DEFAULT_DOWNLOAD_NETWORK,
-                registry=os.environ.get(ENV_RUNTIME_REGISTRY_URL, "").strip() or None,
-                container_runtime=backend.runtime or None,
-                # Package code there gets what this host's next sandbox would: the
-                # size an admin set, read as each download starts.
-                sandbox_settings=runtime_settings.turn_settings,
-                on_change=downloaded,
-            )
-            services.callback(downloads.stop)
-            # A menu too long to report keeps these first (``version_stamp``).
-            offered.targets = downloads.targets
-
-        beat_sandbox_manager = _HostBeatSandboxManager()
-        services.callback(beat_sandbox_manager.close)
-        pool = HostHeartbeat(
-            base_url=base_url,
-            identity=identity,
-            sandbox_manager_url=_sandbox_manager_url_from_env(),
-            # Read per beat: the limit is what this host will actually allow, and
-            # the control plane admits claims against the lower of it and the
-            # operator's number.
-            slots_total=lambda: limit,
-            launch_error=lambda: qualification_error or turns.launch_error,
-            # Read per beat: the claim loop replaces ``stamp`` when a qualification
-            # refresh changes what this host can run.
-            capabilities=lambda: _environment_host_capabilities(backend, stamp),
-            runner_version=_runner_version(),
-            sandbox_runtime=stamp.get("sandbox_runtime"),
-            sandbox_image_digest=stamp.get("sandbox_image_digest"),
-            runtime_versions=stamp.get("runtime_versions"),
-            # Read per beat: the image's own menu, plus whatever has been
-            # downloaded since this runner started, as last listed; each beat
-            # past a few seconds lists it again in the background.
-            runtime_versions_available=lambda: backend.version_stamp().get(
-                "runtime_versions_available"
-            ),
-            runtime_downloads_report=None if downloads is None else downloads.report,
-            on_runtime_downloads=None if downloads is None else downloads.apply,
-            config_reports=None if downloads is None else downloads.registry_report,
-            on_runtime_registry=None if downloads is None else downloads.set_registry,
-            readiness_marker=_shared_live_ready_file(),
-            retained_sandbox_beats=lambda: _retained_sandbox_heartbeat_rows(beat_sandbox_manager),
-            # Read per beat, so the age it carries is the age it had when the beat
-            # was built. ``None`` before the first sample, and once the newest one
-            # is older than the protocol allows: an unsent observation reads as
-            # stale on the page, which is the truth.
-            capacity_beats=None if capacity is None else lambda: capacity.latest()[0],
-            settings_report=runtime_settings.report,
-            sandbox_archive_settings_report=archive_settings.report,
-            # A changed report goes out now rather than an interval later, so the
-            # admin page stops saying "applying" as soon as it is true.
-            on_settings=lambda admin: pool.wake() if runtime_settings.apply(admin) else None,
-            on_sandbox_archive_settings=apply_archive_settings,
-            on_residencies_lost=lambda lost: _handle_host_residencies_lost(
-                lost, beat_sandbox_manager
-            ),
-            on_retained_sandboxes_stop=retained_stop_worker.submit,
-        )
-        services.callback(pool.stop)
-        if environment_tests is not None:
-            # First to stop, so it is registered last.
-            services.callback(environment_tests.close)
-        if policy_sync is not None:
-            # Its own loop as well as the beat's answer: the answer only arrives
-            # when a beat does, and a Stop must not wait out the heartbeat interval
-            # to be noticed.
-            policy_sync.start()
-        if downloads is not None:
-            downloads.start()
-        pool.start()
-        settings_deadline = time.monotonic() + FIRST_SETTINGS_WAIT_S
-        _drain_on_sigterm()
-
-        print(
-            f"agent runner {worker_id} serving host {identity.host} (enrolled; "
-            f"sandbox backend: {backend.name}; up to {limit} turn(s) at once until the "
-            "control plane says otherwise)",
-            flush=True,
-        )
-
-        # One keep-alive client for the claims, the waits between them and a turn
-        # handed back. Each used to open a connection of its own: with the
-        # environment-test claim, three in every idle cycle. Credentials still go
-        # per request, so a rotated host credential is used at once and a release
-        # sends its own turn's token.
-        host_client = keepalive_client()
         immediate = False
-        rejected = False
-        claims = 0
         try:
-            # Inside the try, so the client is closed even if these cannot be built.
-            work = _WorkWaiter(base_url=base_url, interval_s=tick_s, client=host_client)
-            refusals = ClaimRefusals(tick_s)
-            while True:
-                for finished in turns.reap():
-                    logger.info(
-                        "agent_turn_finished",
-                        extra={
-                            "event": "agent_turn_finished",
-                            "job_id": finished.job_id,
-                            "attempt_id": finished.attempt_id,
-                            "exit_code": finished.exit_code,
-                        },
-                    )
-                if _STOPPING.is_set():
-                    print(
-                        "agent runner: stopping; turns already running finish first",
-                        file=sys.stderr,
-                        flush=True,
-                    )
-                    break
-                if pool.removed.is_set():
-                    print(
-                        "agent runner: this host's credential was rejected; not claiming further work",
-                        file=sys.stderr,
-                        flush=True,
-                    )
-                    rejected = True
-                    break
-
-                # Whatever the last successful beat carried, including nothing:
-                # clearing the number on the admin page is an instruction like any
-                # other, and a host that only followed numbers it could parse went
-                # on serving the old one until its container was replaced.
-                #
-                # No special case is needed to survive an outage. A failed beat
-                # raises before it reads the answer, so ``slots_desired`` keeps the
-                # value it last carried and this follows it unchanged.
-                confirmed = requested_slots(identity.slots_desired)
-                target = host_default if confirmed is None else confirmed
-                if target != limit:
-                    logger.info(
-                        "agent_host_concurrency_changed",
-                        extra={
-                            "event": "agent_host_concurrency_changed",
-                            "host": identity.host,
-                            "was": limit,
-                            "now": target,
-                            "source": "host_default" if confirmed is None else "control_plane",
-                            "running": turns.running(),
-                        },
-                    )
-                    limit = target
-                    # The scheduler admits against the number on the host row, so
-                    # a change this host has applied should be there now rather
-                    # than up to an interval from now.
-                    pool.wake()
-
-                if not pool.claimable:
-                    time.sleep(tick_s)
-                    continue
-                test_slots = int(environment_tests is not None and environment_tests.busy)
-                if not turns.may_claim(max(0, limit - test_slots)):
-                    # A turn's child exiting or an environment test ending ends this wait at once,
-                    # and nothing else does; the tick is the fallback. No API poll or retry is added.
-                    turns.wait_for_slot(min(tick_s, 1.0) if turns.running() >= limit else tick_s)
-                    continue
-                if qualification is not None:
-                    try:
-                        qualification.refresh()
-                        stamp = qualification.backend.version_stamp()
-                    except SandboxError as exc:
-                        # Reported once per reason. The retry already backs off
-                        # inside refresh(); a traceback and an extra beat on every
-                        # poll would only bury the first report.
-                        error = f"runtime qualification failed: {exc}"
-                        if error != qualification_error:
-                            qualification_error = error
-                            logger.warning("agent_runtime_qualification_failed", exc_info=True)
-                            pool.wake()
-                        time.sleep(tick_s)
-                        continue
-                    if qualification_error:
-                        qualification_error = ""
-                        pool.wake()
-                # Always gate claims after refreshing the image attestation. A
-                # cached invalid image must not prevent qualification of a repair.
-                # Keep the old control plane safe during a parallel rollout. It
-                # does not enforce this generation's exact-SHA attestation, so this
-                # host stays idle until its own checks complete.
-                if not _shared_live_deployment_ready(backend, stamp):
-                    time.sleep(tick_s)
-                    continue
-                # A host that restarted can claim before its first heartbeat answer
-                # arrives, and a turn claimed then would run with this host's own
-                # settings rather than an admin's. Wait for that answer, but only so
-                # long: claiming must not come to depend on the heartbeat.
-                if not runtime_settings.adopted and time.monotonic() < settings_deadline:
-                    time.sleep(tick_s)
-                    continue
-                # Archive policy is a stop-safety boundary. The sandbox manager must
-                # explicitly confirm the complete DB revision, including an
-                # explicit disabled policy, before this process creates work.
-                if not archive_settings.ready:
-                    time.sleep(tick_s)
-                    continue
-
-                # A distinct lease owner per turn. Fencing never reads this
-                # string, but "which turn is stuck" stops being answerable the
-                # moment two concurrent turns report the same name — which is
-                # exactly when it is worth asking.
-                claims += 1
-                turn_worker_id = f"{worker_id}-{claims}"
-                # Selected before the request: the wait for a claim is part of
-                # the startup a user feels.
-                # The slot is claimed here and not in the child, so one attempt
-                # costs one sample however the turn is actually executed.
-                measurement = operation_profiling.start_operation(
-                    operation=STARTUP_OPERATION,
-                    host=host,
-                    worker_id=turn_worker_id,
-                )
-                try:
-                    with operation_profiling.span(measurement, "claim"):
-                        # Built once a pass: after an empty claim, the
-                        # environment-test claim presents this same proof.
-                        attestation = claim_attestation(
-                            backend,
-                            sandbox_archive_settings_applied_revision=archive_settings.report(),
-                            host_settings=runtime_settings.turn_settings(),
-                        )
-                        payload = claim_payload(
-                            base_url=base_url,
-                            host_credential=pool.credential,
-                            worker_id=turn_worker_id,
-                            # The lease an admin set, adopted from the latest
-                            # heartbeat answer; this host's own until then.
-                            lease_ttl=runtime_settings.turn_settings().get(
-                                "lease_ttl_s", lease_ttl
-                            ),
-                            attestation=attestation,
-                            client=host_client,
-                        )
-                except ClaimUnreachable as exc:
-                    operation_profiling.discard(measurement)
-                    print(
-                        f"agent runner: control plane unreachable, retrying: {exc}",
-                        file=sys.stderr,
-                        flush=True,
-                    )
-                    time.sleep(tick_s)
-                    continue
-                except httpx.HTTPStatusError as exc:
-                    # The control plane answered and refused: wait longer each time
-                    # it does, and say why only when the reason changes.
-                    operation_profiling.discard(measurement)
-                    delay, report = refusals.refused(exc.response)
-                    if report is not None:
-                        print(
-                            f"agent runner: claim refused: {report}; retrying with backoff",
-                            file=sys.stderr,
-                            flush=True,
-                        )
-                    time.sleep(delay)
-                    continue
-                except Exception as exc:
-                    operation_profiling.discard(measurement)
-                    print(
-                        f"agent runner: claim failed unexpectedly: {exc}",
-                        file=sys.stderr,
-                        flush=True,
-                    )
-                    time.sleep(tick_s)
-                    continue
-
-                recovered = refusals.answered()
-                if recovered is not None:
-                    print(f"agent runner: {recovered}", file=sys.stderr, flush=True)
-                if payload is None:
-                    # Nothing was claimed, so there is no startup to measure and
-                    # the poll must not spend a slot.
-                    operation_profiling.discard(measurement)
-                    if environment_tests is not None:
-                        environment_tests.poll(pool.credential, attestation, work.answer)
-                    work.wait(pool.credential)
-                    continue
-
-                _hand_over_turn(
-                    payload,
-                    turns=turns,
-                    base_url=base_url,
-                    worker_id=turn_worker_id,
-                    measurement=_bound_measurement(measurement, payload),
-                    host_settings=runtime_settings.turn_settings(),
-                    client=host_client,
-                )
+            loop.run()
         except KeyboardInterrupt:
             immediate = True
         finally:
@@ -1163,10 +1239,10 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
                 try:
                     services.close()
                 finally:
-                    host_client.close()
+                    loop.client.close()
     finally:
         services.close()
-    if rejected:
+    if loop.rejected:
         _stay_down()
     return 0
 
