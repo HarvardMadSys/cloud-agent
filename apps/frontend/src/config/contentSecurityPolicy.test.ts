@@ -83,6 +83,12 @@ describe('contentSecurityPolicy', () => {
     expect(directives(policy).get('connect-src')).toEqual(["'self'", 'https://api.example.org']);
   });
 
+  it("shows the control plane's photos from a cross-origin API without HTTPS", () => {
+    const policy = contentSecurityPolicy({ ...BASE, apiBase: 'http://localhost:8000' });
+
+    expect(directives(policy).get('img-src')).toContain('http://localhost:8000');
+  });
+
   it('adds evaluated code only for next dev', () => {
     const development = directives(
       contentSecurityPolicy({ ...BASE, apiBase: '/api', development: true }),

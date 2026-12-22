@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { agentApiBase } from './env';
 import { NEUTRAL_SITE_CONFIG, parseSavedAppearance, withDeployment } from './site';
 
 const saved = {
@@ -14,16 +15,27 @@ const saved = {
 };
 
 describe('saved public site settings', () => {
-  it('preserves HTTPS/inline portraits and drops unsupported image URLs without losing the member', () => {
+  it('keeps HTTPS and served portraits and drops every other image URL without losing the member', () => {
+    const served = `/v1/agent/site-config/photos/${'0a'.repeat(32)}`;
+    const shown = new Map([
+      ['https://example.org/ada.jpg', 'https://example.org/ada.jpg'],
+      [served, `${agentApiBase}${served}`],
+    ]);
     for (const photoUrl of [
-      'https://example.org/ada.jpg',
+      ...shown.keys(),
       'http://example.org/ada.jpg',
       'javascript:alert(1)',
+      // An image itself would be in the HTML of every page.
       'data:image/jpeg;base64,/9j/2Q==',
       'data:image/svg+xml;base64,PHN2Zy8+',
       'data:image/jpeg;base64,not-base64!',
       'data:image/jpeg;base64,',
       'https://user:pass@example.org/ada.jpg',
+      `/${served}`,
+      `${served}/../../../session/me`,
+      `${served}?next=1`,
+      '/v1/agent/site-config/photos/ada',
+      '/v1/session/me',
     ]) {
       const config = parseSavedAppearance({
         ...saved,
@@ -31,11 +43,7 @@ describe('saved public site settings', () => {
       });
       const member = config?.content?.team[0];
       expect(member?.name).toBe('Ada');
-      expect(member?.photoUrl).toBe(
-        photoUrl === 'https://example.org/ada.jpg' || photoUrl === 'data:image/jpeg;base64,/9j/2Q=='
-          ? photoUrl
-          : undefined,
-      );
+      expect(member?.photoUrl).toBe(shown.get(photoUrl));
     }
   });
 

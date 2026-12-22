@@ -4,6 +4,8 @@
 // The output is an explicit allowlist, never a spread of `process.env` or of an answer: a field not
 // named below cannot reach the browser.
 
+import { agentApiBase } from './env';
+
 /** An empty URL hides its link. */
 export interface SiteBranding {
   appName: string;
@@ -20,7 +22,7 @@ type LocalizedText = Readonly<Record<string, string>>;
 
 export interface TeamMember {
   name: string;
-  /** HTTPS or an inline raster image. */
+  /** HTTPS, or the control plane's address for a photo that the site files carry. */
   photoUrl?: string;
   website: string;
   badge: LocalizedText;
@@ -196,16 +198,12 @@ function parseMember(value: unknown): TeamMember[] {
   ];
 }
 
+// Named by its content, so a browser keeps it (`api/site_config.py`).
+const SERVED_PHOTO = /^\/v1\/agent\/site-config\/photos\/[0-9a-f]{64}$/;
+
+/** Never the image itself: this configuration is in every document. */
 function optionalPhotoUrl(value: unknown): string {
-  if (
-    typeof value === 'string' &&
-    /^data:image\/(?:jpeg|png|webp);base64,(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
-      value,
-    ) &&
-    !value.endsWith(',')
-  ) {
-    return value;
-  }
+  if (typeof value === 'string' && SERVED_PHOTO.test(value)) return `${agentApiBase}${value}`;
   const url = optionalHttpUrl(value);
   if (!url) return '';
   const parsed = new URL(url);

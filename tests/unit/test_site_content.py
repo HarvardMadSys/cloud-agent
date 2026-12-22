@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import base64
 import os
 from typing import TYPE_CHECKING
 
+import httpx
 import pytest
-from fastapi import HTTPException, Response
+from fastapi import FastAPI, HTTPException, Response
 
 from cloud_agent.api import admin_settings, auth, site_config
+from cloud_agent.app import create_app, create_mcp_app
 from cloud_agent.deployment import site_content
 
 if TYPE_CHECKING:
@@ -74,10 +77,72 @@ async def test_site_config_publishes_a_configured_portrait(site_dir: Path) -> No
     assert published["team"][0]["photoUrl"] == "https://example.org/ada.jpg"
 
 
-def test_inline_raster_photo_is_preserved_without_reencoding() -> None:
-    photo = "data:image/jpeg;base64,/9j/2Q=="
-    _, members = site_content.parse_site_yaml(f"members:\n  - name: Ada\n    photo_url: {photo}\n")
-    assert members[0].public()["photoUrl"] == photo
+def _client(app: FastAPI) -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+
+
+def _write_photos(site_dir: Path, *photos: str) -> None:
+    members = "".join(f"  - name: M{i}\n    photo_url: {url}\n" for i, url in enumerate(photos))
+    (site_dir / "site.yaml").write_text("members:\n" + members)
+
+
+@pytest.mark.parametrize("media_type", ["image/jpeg", "image/png", "image/webp"])
+async def test_an_inline_photo_is_served_as_a_file_browsers_keep(
+    site_dir: Path, media_type: str
+) -> None:
+    """Every page reads the site configuration, so the bytes are never in it."""
+    raw = b"\xff\xd8\xff" + bytes(range(256)) * 20
+    encoded = base64.b64encode(raw).decode()
+    _write_photos(site_dir, f"data:{media_type};base64,{encoded}")
+
+    async with _client(create_app()) as client:
+        config = await client.get("/v1/agent/site-config")
+        path = config.json()["content"]["team"][0]["photoUrl"]
+        photo = await client.get(path)
+
+    assert encoded not in config.text
+    assert photo.status_code == 200
+    assert photo.content == raw
+    assert photo.headers["Content-Type"] == media_type
+    assert photo.headers["Cache-Control"] == "public, max-age=31536000, immutable"
+    assert photo.headers["X-Content-Type-Options"] == "nosniff"
+    assert photo.headers["Content-Security-Policy"] == "default-src 'none'; sandbox"
+
+
+def test_a_photo_address_changes_with_its_bytes_and_its_type(site_dir: Path) -> None:
+    _write_photos(
+        site_dir,
+        "data:image/jpeg;base64,/9j/2Q==",
+        "data:image/jpeg;base64,/9j/2g==",
+        "data:image/png;base64,/9j/2Q==",
+    )
+    team = site_content.site_content().team
+    assert len({member.public()["photoUrl"] for member in team}) == 3
+
+
+async def test_only_a_photo_the_site_shows_now_is_served(site_dir: Path) -> None:
+    _write_photos(site_dir, "data:image/jpeg;base64,/9j/2Q==", "https://example.org/ada.jpg")
+    team = (await site_config.site_config(Response()))["content"]["team"]
+    address = team[0]["photoUrl"]
+    unknown = "<img src=x onerror=alert(1)>"
+
+    async with _client(create_app()) as client:
+        answers = [
+            await client.get(f"{site_content.PHOTO_PATH}{digest}")
+            for digest in ("0" * 64, unknown, "example.org", address.rsplit("/", 1)[1][:-1])
+        ]
+        _write_photos(site_dir, "https://example.org/ada.jpg")
+        answers.append(await client.get(address))
+
+    for answer in answers:
+        assert answer.status_code == 404
+        assert answer.json()["detail"]["error"] == {
+            "type": "not_found",
+            "message": "No such photo.",
+        }
+        assert answer.headers["Cache-Control"] == "no-store"
+    async with _client(create_mcp_app()) as client:
+        assert (await client.get(address)).status_code == 404
 
 
 @pytest.mark.parametrize(
