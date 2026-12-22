@@ -1,16 +1,10 @@
 import type { AdminUsageAggregate, AdminUsageBreakdown, AdminUsageDay } from './adminUsage';
+import type { ApiSchemas } from './generated';
 import { getJson, withQuery } from './request';
 
 const USAGE = '/v1/agent/usage';
 
-export type ContainerState =
-  | 'starting'
-  | 'running'
-  | 'stopping'
-  | 'stopped'
-  | 'stored'
-  | 'deleting'
-  | 'unavailable';
+export type ContainerState = ApiSchemas['OwnerContainer']['state'];
 
 interface OwnerContainerChat {
   /** The chat's latest turn, which a chat link opens. */
@@ -48,23 +42,14 @@ export interface OwnerContainerList {
   next_cursor: string | null;
 }
 
-export interface OwnerResourceTotals {
-  running_seconds: number;
-  /** Running time covered by samples; CPU and memory describe only this. */
-  measured_seconds: number;
-  cpu_core_seconds: number;
-  memory_byte_seconds: number;
-}
-
-export interface OwnerResourceDay extends OwnerResourceTotals {
-  date: string;
-  until: string;
-}
+/** `measured_seconds` is the running time covered by samples; CPU and memory describe only it. */
+export type OwnerResourceTotals = ApiSchemas['OwnerResourceTotals'];
+export type OwnerResourceDay = ApiSchemas['OwnerResourceDay'];
 
 /** UTC days. */
-export type UsageRangePreset = 'today' | '7d' | '30d' | 'all';
+export type UsageRangePreset = ApiSchemas['UsageRange']['preset'];
 export const USAGE_RANGE_PRESETS: readonly UsageRangePreset[] = ['today', '7d', '30d', 'all'];
-export type UsageBucket = 'day' | 'week' | 'month';
+export type UsageBucket = ApiSchemas['UsageRange']['bucket'];
 
 export interface UsageRange {
   preset: UsageRangePreset;
@@ -98,16 +83,7 @@ export const CONTEXT_SORTS: readonly ContextSort[] = ['recent', 'peak', 'compact
  * Recorded content is an estimate that counts each stored item once; the reported sizes are the
  * CLI's, summed over requests, so retained text counts once per request.
  */
-export type RecordedCategory =
-  | 'turn_prompts'
-  | 'platform_context'
-  | 'user_messages'
-  | 'assistant'
-  | 'reasoning'
-  | 'tool_calls'
-  | 'tool_results'
-  | 'compaction_summary'
-  | 'injected';
+export type RecordedCategory = ApiSchemas['RecordedShare']['key'];
 
 export interface ContextComposition {
   recorded: {

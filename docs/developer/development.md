@@ -478,6 +478,11 @@ PY
 uv run pytest -q tests/unit/test_api_surface_contract.py
 ```
 
+The web client's schema types, `apps/frontend/src/lib/api/generated.ts`, are
+generated from the snapshot. Run `npm run generate:api-types` in
+`apps/frontend` and commit the result; the frontend tests fail while the file
+differs from what the snapshot generates.
+
 Review the diff and explain its compatibility implications in the pull
 request. The surface tests also reject duplicate registrations and overlapping
 agent surface routers. The snapshot records a change; the behavioral tests and

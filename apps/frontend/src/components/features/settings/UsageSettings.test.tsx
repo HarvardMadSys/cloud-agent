@@ -169,6 +169,7 @@ function resources(): OwnerResourceHistory {
     days: [
       {
         date: '2026-10-15',
+        since: '2026-10-15T00:00:00Z',
         until: '2026-10-15T12:00:00Z',
         running_seconds: 10 * 3600,
         measured_seconds: 4 * 3600,

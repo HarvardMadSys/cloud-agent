@@ -1,4 +1,5 @@
 import type { AgentUsageStatus, AgentUsageTotalsApi } from './agents';
+import type { ApiSchemas } from './generated';
 import { getJson, withQuery } from './request';
 
 const USAGE = '/admin/agent/usage';
@@ -6,7 +7,7 @@ const USAGE = '/admin/agent/usage';
 /** An unreported metric is null, never zero. */
 type AdminUsageTotals = AgentUsageTotalsApi;
 
-type AdminUsageUnknownRows = Record<keyof AdminUsageTotals, number>;
+type AdminUsageUnknownRows = ApiSchemas['UsageUnknownRows'];
 
 export interface AdminUsageAggregate {
   run_count: number;
@@ -36,10 +37,7 @@ export interface AdminUsageDay {
 }
 
 /** An account's own state and its application's. */
-export interface AdminUsageAccount {
-  status: 'active' | 'suspended' | 'deleted';
-  admission: 'not_applied' | 'pending' | 'approved' | 'rejected' | 'revoked';
-}
+export type AdminUsageAccount = ApiSchemas['AdminUsageAccount'];
 
 /**
  * From the model relay's records at listed prices, over whole UTC days, in micro-dollars. Not a
@@ -57,12 +55,7 @@ export interface AdminUsageProvidedCost {
   previous: AdminUsagePreviousCost;
 }
 
-export interface AdminUsagePreviousCost {
-  first_day: string;
-  last_day: string;
-  cost_microusd: number;
-  requests: number;
-}
+export type AdminUsagePreviousCost = ApiSchemas['AdminUsagePreviousCost'];
 
 export interface AdminUsage {
   summary: AdminUsageAggregate;

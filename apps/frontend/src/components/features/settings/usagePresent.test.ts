@@ -52,6 +52,7 @@ function tokenDay(date: string, usage = aggregate()): AdminUsageDay {
 function resourceDay(date: string, overrides: Partial<OwnerResourceDay> = {}): OwnerResourceDay {
   return {
     date,
+    since: `${date}T00:00:00Z`,
     until: new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString(),
     running_seconds: 7200,
     measured_seconds: 3600,
