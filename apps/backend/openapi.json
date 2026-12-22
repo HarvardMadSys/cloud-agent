@@ -22588,6 +22588,36 @@
         "title": "PutArchiveObject",
         "type": "object"
       },
+      "ReadinessView": {
+        "description": "Whether the control plane is ready, and the checks that say it is not.",
+        "properties": {
+          "failed": {
+            "items": {
+              "enum": [
+                "database",
+                "background_loops"
+              ],
+              "type": "string"
+            },
+            "title": "Failed",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "failed"
+        ],
+        "title": "ReadinessView",
+        "type": "object"
+      },
       "RebuildInput": {
         "additionalProperties": false,
         "description": "Which branch's head to build the installation snapshot from.",
@@ -38699,7 +38729,7 @@
     },
     "/healthz": {
       "get": {
-        "description": "Liveness only — deliberately not readiness.\n\nA readiness probe here would have to decide what a degraded control\nplane is (no mail transport? no git credential?), and every answer to that\nbelongs to whoever operates it.",
+        "description": "Liveness only — deliberately not readiness.\n\nIt answers while the process serves requests, whatever else is wrong.\n`/readyz` also asks the database and the essential background loops.\nNeither says anything about a degraded control plane (no mail transport,\nno git credential): what counts as one belongs to whoever operates it.",
         "operationId": "healthz_healthz_get",
         "responses": {
           "200": {
@@ -38718,6 +38748,35 @@
           }
         },
         "summary": "Healthz"
+      }
+    },
+    "/readyz": {
+      "get": {
+        "description": "Readiness: the database answers and the essential background loops run.\n\nFor deployment checks and monitoring. Do not restart the control plane on\nit: a restart does not bring back a database.",
+        "operationId": "readyz_readyz_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessView"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Readyz"
       }
     },
     "/v1/admin/account-mail": {

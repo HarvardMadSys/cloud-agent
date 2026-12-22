@@ -210,16 +210,20 @@ def _install_environment_errors(app: FastAPI) -> None:
         app.add_exception_handler(failure, environment_failure)
 
 
-def _install_healthz(app: FastAPI) -> None:
-    """Mount the liveness probe."""
+def _install_probes(app: FastAPI) -> None:
+    """Mount the liveness probe and, from its own module, the readiness one."""
+    from cloud_agent.api import readiness
+
+    app.include_router(readiness.router)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
         """Liveness only — deliberately not readiness.
 
-        A readiness probe here would have to decide what a degraded control
-        plane is (no mail transport? no git credential?), and every answer to that
-        belongs to whoever operates it.
+        It answers while the process serves requests, whatever else is wrong.
+        `/readyz` also asks the database and the essential background loops.
+        Neither says anything about a degraded control plane (no mail transport,
+        no git credential): what counts as one belongs to whoever operates it.
         """
         return {"status": "ok"}
 
@@ -414,7 +418,7 @@ def create_app() -> FastAPI:
         app.include_router(local_router)
     app.include_router(site_config.router)
 
-    _install_healthz(app)
+    _install_probes(app)
 
     return app
 

@@ -199,6 +199,40 @@ can be verified, and every request that needs it is refused:
 Saving a different key is a replacement: running turns end at their next
 heartbeat, and every host must enroll again.
 
+## Readiness and background loops
+
+`GET /healthz` answers 200 while the API process serves requests. `GET /readyz`
+also checks what the control plane needs to do its work, and answers 503 when a
+check fails, or 200 when none does:
+
+| `failed` contains | Meaning |
+| --- | --- |
+| `database` | The database gave no answer within two seconds, the wait for a free connection of the API's pool included. |
+| `background_loops` | `reaper_task` (ends the attempts of hosts that went away), `settings_task` (applies saved settings to this process) or `account_access_task` (stops the work of an owner whose access ended) is not running, or crashed more than once in a row and has not yet run for five minutes since. |
+
+```json
+{"status": "unavailable", "failed": ["database"]}
+```
+
+Point external monitoring at it, and alert after a few failures in a row: a
+restarting loop or a busy pool can fail one check. Through the edge its path is
+`/api/readyz`. It needs no credential, names only the check, and asks the
+database at most once a second however many callers there are. The log event
+`agent_not_ready` names the loops. A single crash fails the check only until the loop restarts, a
+second later. Do not restart the API when it fails: a
+restart does not repair a database, and a crashed loop is restarted without it.
+`deploy.sh` waits on `/healthz`: the API does not start without its database,
+and the first answer after a start comes before the loops have done a pass.
+
+Every listener restarts a background loop that crashes, after 1 second and then
+twice as long for each crash in a row, up to 60 seconds. A loop that ran for
+five minutes before it crashed starts again at 1 second. Each crash is logged as
+`agent_background_task_failed` with its traceback and each restart as
+`agent_background_task_restarted`. The alert webhook described above receives
+the event `background_loop_failed` with the loop's name in `details`, and never
+the error. Each process sends it for a loop at most once per alert reminder
+interval. A loop that keeps crashing needs its cause fixed: read the traceback.
+
 ## Recovery boundaries
 
 The [backup and recovery runbook](disaster-recovery.md) covers retention and
