@@ -1,13 +1,6 @@
-// Tests for the conversation's turn directory.
-//
-// What matters here is that the ladder and the transcript cannot disagree: one
-// mark per rendered turn, in order, previewing the words that turn actually
-// shows — and never a mark for a turn the page does not draw.
-
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  conversationNavigationScope,
   describeConversationTurns,
   describeCurrentTurn,
   describeHistoryTurns,
@@ -35,11 +28,9 @@ function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
     branch: 'agent/ajob_1',
     runtime: 'claude-code',
     model: 'qwen-test',
-    sandbox: '',
     attempts: [{ no: 1, status: 'live' }],
     events: [],
     diffFiles: [],
-    gates: [],
     ...overrides,
   };
 }
@@ -50,7 +41,7 @@ function message(
   content: string,
   jobId: string,
 ): AgentThreadMessage {
-  return { id, role, content, jobId, createdAt: null };
+  return { id, role, content, jobId };
 }
 
 function historyTurn(
@@ -72,8 +63,7 @@ describe('previewText', () => {
   });
 
   it('never cuts a grapheme cluster in half', () => {
-    // A ZWJ family is one character to a reader and four code points to a
-    // string; slicing by index would leave half of a person on the card.
+    // A ZWJ family is one character to a reader and four code points to a string.
     const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}';
     expect(previewText(family.repeat(60), PROMPT_PREVIEW_LIMIT)).toBe(
       `${family.repeat(PROMPT_PREVIEW_LIMIT - 1)}…`,
@@ -173,8 +163,6 @@ describe('describeConversationTurns', () => {
   });
 
   it('renders a durable reply even when it carries no prompt of its own', () => {
-    // The prompt flag decides whether the separate prompt card stands down; it
-    // must not decide whether the turn's own rows are drawn at all.
     const job = makeJob({
       historyTurns: [earlier],
       historyIncludesPrompt: false,
@@ -205,8 +193,7 @@ describe('describeConversationTurns', () => {
   });
 
   it('withholds the reply of a stored turn that is still running', () => {
-    // The previous turn can still be running behind a queued one; its mark
-    // must not promise an answer it has not finished writing.
+    // The previous turn can still be running behind a queued one.
     const live = historyTurn(
       'ajob_0',
       1,
@@ -223,8 +210,7 @@ describe('describeConversationTurns', () => {
   });
 
   it('keeps a forked turn in the durable copy the transcript renders', () => {
-    // A fork copies messages without an event log, so the prompt lives in the
-    // message list and the separate prompt card stands down.
+    // A fork copies messages without an event log, so the prompt lives in the message list.
     const job = makeJob({
       historyTurns: [earlier],
       historyIncludesPrompt: true,
@@ -294,9 +280,8 @@ describe('describeConversationTurns', () => {
   });
 
   it('draws a message sent into the newest turn once, where its log placed it', () => {
-    // A settled turn whose log has no reply draws its stored copy above its
-    // activity. That copy holds the message sent into the turn, which the log
-    // also shows where the turn took it.
+    // The stored copy holds the message sent into the turn, which the log also shows where the
+    // turn took it.
     const prompt = message(7, 'user', 'Current task', 'ajob_1');
     const sentInto = { ...message(8, 'user', 'also check the docs', 'ajob_1'), midTurn: true };
     const steer: AgentEvent = {
@@ -401,14 +386,6 @@ describe('DOM identity', () => {
     // identity it has.
     expect(eventBlockKey('ajob_1', withoutId, 3)).toBe('ajob_1:ei3');
   });
-
-  it('keys the reading position by the conversation, not the newest turn', () => {
-    expect(conversationNavigationScope(makeJob({ threadId: 'thread-1' }))).toEqual({
-      conversationKey: 'thread-1',
-      throughJobId: 'ajob_1',
-    });
-    expect(conversationNavigationScope(makeJob()).conversationKey).toBe('ajob_1');
-  });
 });
 
 describe('sameNavigationEntries', () => {
@@ -472,10 +449,8 @@ describe('previewText work is bounded by the budget', () => {
   });
 
   it('stops reading a reply once the budget is full', async () => {
-    // A reply is routinely tens of thousands of characters while the preview
-    // is the first line of it. Clustering all of it, on every streamed token
-    // and every keystroke, is what made a long conversation slow to draw; this
-    // pins the bound rather than a wall-clock threshold, so it cannot flake.
+    // Pins the bound on how much of a long reply is clustered, not a wall-clock threshold, so it
+    // cannot flake.
     const original = Intl.Segmenter;
     let read = 0;
     class CountingSegmenter {

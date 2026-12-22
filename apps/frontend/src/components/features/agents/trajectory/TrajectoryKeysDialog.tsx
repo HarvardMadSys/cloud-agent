@@ -1,7 +1,6 @@
 'use client';
 
-// The Trajectory tab's keys, opened with `?` or the list's `?` button. Escape
-// closes it before any layer under it, as every dialog does.
+// The Trajectory tab's keys, opened with `?` or the list's `?` button.
 
 import Link from 'next/link';
 import { useId, useRef } from 'react';
@@ -11,7 +10,7 @@ import { useT } from '@/components/providers';
 import { KeyCaps } from '@/components/ui/KeyCaps';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { SETTINGS_PATHS } from '@/components/features/settings/navigation';
-import { TRAJECTORY_KEYS, TRAJECTORY_KEY_LABELS } from '@/lib/keyboardShortcuts';
+import { TRAJECTORY_KEYS } from '@/lib/keyboardShortcuts';
 import { ExitGhost } from '@/lib/exitGhost';
 
 function KeysPanel({ singleKeys, onClose }: { singleKeys: boolean; onClose: () => void }) {
@@ -51,7 +50,7 @@ function KeysPanel({ singleKeys, onClose }: { singleKeys: boolean; onClose: () =
         <dl className="mt-3 space-y-1 text-sm">
           {TRAJECTORY_KEYS.map(({ action, key }) => (
             <div key={action} className="flex items-center justify-between gap-3">
-              <dt className="text-foreground">{t(TRAJECTORY_KEY_LABELS[action])}</dt>
+              <dt className="text-foreground">{t(`trajectory.keys.${action}`)}</dt>
               <dd className="shrink-0">
                 <KeyCaps keys={key} />
               </dd>

@@ -1,9 +1,3 @@
-// The one line a turn shows when something went wrong in its sandbox.
-//
-// The control plane appends a `lifecycle` event, phase `sandbox_incident`, to
-// the running turns an incident concerns ("Sandbox incidents" in docs/developer/operations.md).
-// It says what happened in plain words: no limit, no exit code, no advice.
-
 const LINES: Record<string, (alias: string, crashed: boolean) => string> = {
   out_of_memory: () => 'The environment ran out of memory, and some processes were stopped.',
   container_exited: () =>
@@ -14,7 +8,10 @@ const LINES: Record<string, (alias: string, crashed: boolean) => string> = {
       : `${alias} could not start, so its tools were not available.`,
 };
 
-/** The line for one incident; a kind this release does not know reads generically. */
+/**
+ * The line for a `sandbox_incident` event ("Sandbox incidents" in docs/developer/operations.md);
+ * an unknown kind reads generically.
+ */
 export function sandboxIncidentMessage(payload: Record<string, unknown>): string {
   const kind = typeof payload.incident === 'string' ? payload.incident : '';
   const alias =

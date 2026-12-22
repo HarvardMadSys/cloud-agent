@@ -1,6 +1,3 @@
-// The Chinese for `./notifications.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { notificationsEn } from './notifications';
 
 export const notificationsZhCN: Record<keyof typeof notificationsEn, string> = {

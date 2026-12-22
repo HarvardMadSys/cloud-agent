@@ -12,6 +12,7 @@ import {
 } from '@/lib/api/agents';
 import { CreateRepositoryDialog } from './CreateRepositoryDialog';
 import { agentConfig } from '@/test/connectionConfig';
+import { deferred } from '@/test/deferred';
 
 vi.mock('@/lib/api/agents', () => ({
   createGitHubRepository: vi.fn(),
@@ -33,16 +34,8 @@ const config = (repos: string[] = []): AgentConfigApi =>
 const repository = (accessible = false): CreatedGitHubRepository => ({
   repo: 'alice/new-project',
   web_url: 'https://github.com/alice/new-project',
-  default_branch: 'main',
   accessible,
 });
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((finish) => {
-    resolve = finish;
-  });
-  return { promise, resolve };
-}
 function submit(name = 'new-project') {
   const input = screen.getByRole('textbox', { name: 'Repository name' });
   fireEvent.change(input, { target: { value: name } });

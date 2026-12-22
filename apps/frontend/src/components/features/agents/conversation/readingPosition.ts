@@ -1,43 +1,36 @@
-// Where a reader is and where a move lands: the arithmetic behind
-// `useConversationScroll`, in pure functions so that what decides where a click
-// lands, which mark is current and what holds still is testable without a
-// browser. The boxes it works on come from `transcriptGeometry`.
+// Where a reader is and where a move lands: the pure arithmetic behind `useConversationScroll`, on
+// the boxes `transcriptGeometry` reads.
 
 import type { BlockBox, TurnBox } from './transcriptGeometry';
 
 /** Distance between the turn's opening and the top of the reading area. */
 export const TURN_SCROLL_OFFSET_PX = 24;
-/** Reading line from the top of the visible area, capped so a tall window does not push it down. */
+/**
+ * Reading line from the top of the visible area, capped so a tall window does not push it down.
+ */
 const READING_LINE_MAX_PX = 96;
 const READING_LINE_FRACTION = 0.2;
 
 /**
- * Where the reader is, in terms that survive a layout change.
- *
- * A row under the reading line is the precise answer; the turn that owns it is
- * kept beside the row so a row that disappears — an attempt switch, a folded
- * tool result — still falls back inside the turn the reader was reading.
+ * Where the reader is, in terms that survive a layout change: a row under the reading line, and
+ * its turn as the fallback when that row disappears.
  */
 export interface ReadingAnchor {
   blockKey?: string;
   turnKey: string;
-  /** Position of that turn in the transcript, for the clamped fallback. */
   turnIndex: number;
   /** The anchored element's top minus the scroll offset when it was captured. */
   offset: number;
 }
 
-/** What the reader can see besides the reading line. */
 interface ReadingView {
   /** Bottom of the visible area, in content coordinates. */
   bottom: number;
-  /** The anchor the reader had before this one. */
   previous: ReadingAnchor | null;
 }
 
 type AnchorTurn = Pick<TurnBox, 'key' | 'top' | 'skipped'>;
 
-/** Which attempt the transcript is showing, and for which turn. */
 interface AttemptSelection {
   jobId: string;
   /** Display number of the selected attempt; 0 means "every attempt". */
@@ -45,12 +38,8 @@ interface AttemptSelection {
 }
 
 /**
- * Whether a change of attempt should hold the reader's position.
- *
- * Only the reader choosing an older run is a reading position. The selection
- * also moves on its own — a queued turn starts and gains its first attempt, a
- * retry arrives and becomes the live one — and that must not stop the newest
- * output from being followed, which is what counting every change did.
+ * Whether a change of attempt should hold the reader's position. Only the reader choosing an older
+ * run does; a selection that moved by itself keeps following the newest output.
  */
 export function shouldHoldReading(
   previous: AttemptSelection,
@@ -62,40 +51,30 @@ export function shouldHoldReading(
 ): boolean {
   if (previous.jobId !== next.jobId) return false;
   if (previous.attemptNo === next.attemptNo) return false;
-  // Not something the reader asked for: the turn moved on by itself.
   if (chosenAttemptNo !== next.attemptNo) return false;
-  // Asking for the newest run is not settling on a fixed older one.
   return next.attemptNo !== 0 && next.attemptNo !== liveAttemptNo;
 }
 
-/** Clamp a desired scroll offset to what the container can actually reach. */
 export function clampScrollTop(top: number, maxScroll: number): number {
   if (!Number.isFinite(top)) return 0;
   return Math.min(Math.max(top, 0), Math.max(0, maxScroll));
 }
 
-/** Maximum scroll offset of a container, never negative. */
 export function maxScrollTop(scrollHeight: number, clientHeight: number): number {
   return Math.max(0, scrollHeight - clientHeight);
 }
 
-/** Where a click on a turn's mark should land. */
 export function turnScrollTop(anchorTop: number, maxScroll: number): number {
   return clampScrollTop(anchorTop - TURN_SCROLL_OFFSET_PX, maxScroll);
 }
 
-/** Where the reading line sits, in content coordinates, for a given scroll offset. */
 export function readingLine(scrollTop: number, readingHeight: number): number {
   return scrollTop + Math.min(READING_LINE_MAX_PX, READING_LINE_FRACTION * readingHeight);
 }
 
 /**
- * The turn the reader is on.
- *
- * The last turn that starts at or above the reading line, so a long turn stays
- * current after its own question has scrolled off the top. At the end of the
- * transcript the newest turn wins outright: short content that cannot be
- * scrolled far enough to line up would otherwise leave an older mark lit.
+ * The last turn that starts at or above the reading line. At the end the newest turn wins
+ * outright: short content cannot be scrolled far enough to line up.
  */
 export function activeTurnKey(
   turns: readonly Pick<TurnBox, 'key' | 'top'>[],
@@ -112,7 +91,6 @@ export function activeTurnKey(
   return active;
 }
 
-/** An anchor on `row`, or on the opening of turn `turnIndex` when there is no row. */
 function anchorOn(
   turns: readonly AnchorTurn[],
   turnIndex: number,
@@ -141,12 +119,9 @@ function anchorTop(
 }
 
 /**
- * The anchor when the reading line falls in a stored turn the browser has not
- * laid out: blank on screen, and about to take its real size, which moves
- * everything below it. What the reader does see stays put: the anchor they
- * already had while it is on screen (a jump's target), else the first laid-out
- * turn below the line on screen (what find in page revealed), else the opening
- * of the turn itself.
+ * The anchor when the reading line falls in a turn the browser has not laid out, which is about to
+ * take its real size and move everything below it: the previous anchor while it is on screen, else
+ * the first laid-out turn below the line on screen, else the opening of the turn itself.
  */
 function skippedTurnAnchor(
   turns: readonly AnchorTurn[],
@@ -166,11 +141,8 @@ function skippedTurnAnchor(
 }
 
 /**
- * The anchor a layout change should restore, or null when nothing is anchored.
- *
- * The row is the last one at or above the reading line within the turn under
- * it, never a row of an earlier turn: a stored turn between the two can still
- * take its real size and move one without the other.
+ * The anchor a layout change should restore, or null. The row is never one of an earlier turn: a
+ * stored turn between the two can still take its real size and move one without the other.
  */
 export function readingAnchorOf(
   turns: readonly AnchorTurn[],
@@ -189,8 +161,6 @@ export function readingAnchorOf(
   const turnTop = turns[turnIndex].top;
   let row: BlockBox | null = null;
   for (const block of blocks) {
-    // Read only to restore an anchor in a turn the browser skips; its rows'
-    // places are not where the reader sees anything.
     if (block.skipped) continue;
     if (block.top > line) break;
     if (block.top >= turnTop) row = block;
@@ -199,11 +169,8 @@ export function readingAnchorOf(
 }
 
 /**
- * The scroll offset that puts a reading anchor back where it was.
- *
- * A missing row falls back to the opening of the turn it belonged to, and a
- * missing turn to the nearest one still on the page — a definite landing spot,
- * never the end of the transcript.
+ * The scroll offset that puts an anchor back. A missing row falls back to the opening of its turn,
+ * and a missing turn to the nearest one, never the end.
  */
 export function restoreScrollTop(
   anchor: ReadingAnchor,
@@ -218,8 +185,7 @@ export function restoreScrollTop(
   }
   const turn = turns.find((candidate) => candidate.key === anchor.turnKey);
   if (turn !== undefined) {
-    // When no row was available, the turn itself was the original anchor.
-    // Preserve its offset instead of treating it as a missing-row fallback.
+    // The turn itself was the anchor, so its offset holds.
     if (anchor.blockKey === undefined) return clampScrollTop(turn.top - anchor.offset, maxScroll);
     return turnScrollTop(turn.top, maxScroll);
   }
@@ -234,11 +200,9 @@ export interface LiveEnd {
 }
 
 /**
- * The live end of a page `scrollHeight` tall, or null without turns: the
- * newest stored turn and the turn after it. That stored turn can still be
- * running behind a queued one, and `JobTranscript` always lays it out. Every
- * older stored turn is finished, so its size changes only when it takes its
- * real size as the reader nears it.
+ * The newest stored turn and the turn after it, since that stored turn can still be running behind
+ * a queued one. An older stored turn changes size only when it takes its real size as the reader
+ * nears it.
  */
 export function liveEndOf(
   turns: readonly Pick<TurnBox, 'key' | 'top'>[],
@@ -249,10 +213,8 @@ export function liveEndOf(
 }
 
 /**
- * Whether output the reader has not seen arrived between two measurements of
- * the live end: it grew, or a newer turn began. A stored turn that takes its
- * real size as the reader nears it grows the page too, but above the live end.
- * Without both measurements, any growth counts.
+ * Whether unseen output arrived between two measurements: the live end grew, or a newer turn
+ * began. Without both measurements, any growth counts.
  */
 export function grewAtLiveEnd(before: LiveEnd | null, after: LiveEnd | null): boolean {
   if (before === null || after === null || before.turnKey !== after.turnKey) return true;

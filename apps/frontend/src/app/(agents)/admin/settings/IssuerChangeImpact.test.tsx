@@ -21,7 +21,6 @@ const links = vi.mocked(getProviderLinks);
 
 const ISSUER = 'https://id.example.edu';
 
-/** The sign-in provider's Issuer and Client ID, as the registry names them. */
 function provider(issuer: string): AgentAdminSettings {
   return {
     revision: 1,
@@ -53,7 +52,6 @@ function provider(issuer: string): AgentAdminSettings {
 
 function counted(over: Partial<ProviderLinks>): ProviderLinks {
   return {
-    issuer: ISSUER,
     accounts: 0,
     administrators: 0,
     provider_only: 0,
@@ -62,7 +60,6 @@ function counted(over: Partial<ProviderLinks>): ProviderLinks {
   };
 }
 
-/** Change `label` to `value` and open the review of the Sign-in provider group. */
 async function review(label: string, value: string): Promise<HTMLElement> {
   await screen.findByRole('heading', { name: 'Sign-in provider' });
   fireEvent.click(screen.getByRole('button', { name: 'Edit Sign-in provider settings' }));
@@ -134,7 +131,7 @@ describe('how many accounts an Issuer change unlinks', () => {
         'Could not count the accounts linked at the current issuer: Service unavailable',
       ),
     ).toBeVisible();
-    // The save checks nothing about links; the administrator has been told the count is missing.
+    // The administrator has been told the count is missing.
     expect(within(dialog).getByRole('button', { name: 'Apply changes' })).toBeEnabled();
   });
   it('counts again when the review is opened again', async () => {

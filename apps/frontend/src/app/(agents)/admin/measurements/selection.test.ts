@@ -53,13 +53,6 @@ describe('selection and links', () => {
     expect(selectionFromQuery('run=&job_id=').selection).toEqual(EMPTY_SELECTION);
   });
 
-  it('opens an old paged link at its first page instead of failing', () => {
-    // A cursor is a position, not a filter: dropping it widens nothing.
-    const { selection, error } = selectionFromQuery('run=run-1&after=msm_9');
-    expect(error).toBeNull();
-    expect(selectionQuery(selection)).toBe('run=run-1');
-  });
-
   it('writes a canonical query, repeats as repeats, and false as a value', () => {
     expect(
       selectionQuery({
@@ -100,7 +93,6 @@ describe('selection and links', () => {
       'Partly measured only',
     ]);
     expect(chips[1].clear).toEqual({ attempt_id: null });
-    // The operation has its own menu, so it is not a chip as well.
     expect(filterChips({ ...EMPTY_SELECTION, operation: ['files.list'] })).toEqual([]);
   });
 });

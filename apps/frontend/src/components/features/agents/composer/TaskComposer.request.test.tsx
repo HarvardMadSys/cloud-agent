@@ -19,12 +19,8 @@ import { chooseIn } from '@/test/runSettings';
 
 import { TaskComposer } from './TaskComposer';
 
-// The exact create request a new task sends, byte for byte, for each kind of
-// choice the composer holds: where it runs, the branch, the environment, the
-// skills, uploads, MCP servers, SSH servers, plugins, the reasoning level, and
-// a plain Run or `/goal`. Each case drives the composer as a person would and
-// compares the serialized body, so a change in a value, a key that appears or
-// goes, or the order of the keys fails it.
+// The exact create request, byte for byte, for each kind of choice the composer holds, so that a
+// change in a value, a key or the keys' order fails.
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/' }));
@@ -158,19 +154,14 @@ function mcpConnection() {
 
 /** What the composer holds when Run is pressed; anything left out is untouched. */
 interface Choices {
-  /** A scratch workspace, a repository, or a repository whose branch list failed. */
   where: 'scratch' | 'repository' | 'repositoryWithoutBranches';
-  /** The repository's default environment, or "No environment". */
   environment?: 'default' | 'none';
-  /** Left at the account defaults, every skill switched off, or one of two. */
   skills?: 'defaults' | 'none' | 'one';
   attachment?: boolean;
   mcp?: boolean;
   ssh?: boolean;
   plugin?: boolean;
-  /** "High" in the Reasoning control instead of Auto. */
   effort?: boolean;
-  /** `/goal <objective>` in the box instead of a plain task. */
   goal?: boolean;
 }
 
@@ -194,9 +185,7 @@ beforeEach(() => {
     .mockResolvedValue({ connections: [mcpConnection()], templates: [] });
   vi.mocked(getMcpConnectionCapabilities)
     .mockReset()
-    .mockResolvedValue([
-      { kind: 'tool', name: 'search_pages', description: '', input_schema: {}, annotations: {} },
-    ]);
+    .mockResolvedValue([{ kind: 'tool', name: 'search_pages', description: '' }]);
   vi.mocked(listSshServers)
     .mockReset()
     .mockResolvedValue({
@@ -205,12 +194,7 @@ beforeEach(() => {
     });
   vi.mocked(uploadAttachment)
     .mockReset()
-    .mockImplementation(async (file, path) => ({
-      id: 41,
-      path: path ?? file.name,
-      size_bytes: file.size,
-      content_type: 'text/plain',
-    }));
+    .mockImplementation(async () => ({ id: 41 }));
   vi.mocked(createAgentJob)
     .mockReset()
     .mockResolvedValue({ id: 'new-job' } as AgentJobApi);
@@ -238,7 +222,6 @@ async function chooseRepository(branches: boolean) {
   if (branches) {
     await screen.findByLabelText('Branch');
   } else {
-    // The failed list leaves no branch to pick, and the request names none.
     await waitFor(() => expect(listRepoBranches).toHaveBeenCalledWith('owner/repository'));
     await act(async () => {});
   }

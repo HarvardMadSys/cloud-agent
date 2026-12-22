@@ -13,25 +13,16 @@ import {
 import { useKeptModels } from '@/components/features/settings/useKeptModels';
 
 /**
- * New models the deployment's sign-in provider keeps for this service, for the
- * new task's run settings (`newModels`): a dot on the chip while some are
- * unseen, and the models themselves in the panel, each marked New with an Add.
- *
- * A model is seen once its row has been in view in the panel, its Add has
- * had focus, or it was added (`markSeen`, from `NewModelsSection`). Seen
- * models are remembered in this browser, as Not now on the old line under
- * the composer remembered them, so the dot goes once all are seen and
- * Settings → Models no longer marks them New. The panel keeps listing the
- * ones seen on this visit until the page is left; after that they are offered
- * in Settings → Models alone. `hidden` reads nothing: the agent then runs on
- * its owner's own plan, not on a connection.
+ * New models the deployment's sign-in provider keeps for this service, for the new task's run
+ * settings. Seen ones are remembered in this browser; the panel keeps listing the ones seen on this
+ * visit until the page is left. `hidden` reads nothing: the agent then runs on its owner's own
+ * plan.
  */
 export function useNewModels(config: AgentConfigApi | null, hidden: boolean) {
   const offers = useKeptModels(
     !hidden && config?.model_connections_enabled === true && config.kept_models,
   );
   const [seen, setSeen] = useState<string[]>(setAsideModels);
-  // Seen on this visit, so the panel goes on listing them.
   const [fresh, setFresh] = useState<string[]>([]);
   // Models added from the panel, until the offers are read again without them.
   const [added, setAdded] = useState<AddedModel[]>([]);
@@ -77,7 +68,6 @@ export function useNewModels(config: AgentConfigApi | null, hidden: boolean) {
   return {
     /** How many new models have not been seen; the chip shows its dot while any has not. */
     unseen: unseen.length,
-    /** What the panel lists, each marked New: the new models, seen or not on this visit. */
     offers: listed,
     onAdded,
     markSeen,

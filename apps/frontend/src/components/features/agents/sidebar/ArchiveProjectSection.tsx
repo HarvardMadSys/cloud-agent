@@ -43,7 +43,7 @@ function ArchiveSessionReviewBadge({ session }: { session: AgentSessionApi }) {
     currentAttemptId: session.job.current_attempt_id,
     cancelRequested: session.job.cancel_requested,
   });
-  return <SessionReviewBadge review={review} />;
+  return <SessionReviewBadge shown={review} />;
 }
 
 /** One archived task: its title, when it was archived, and what can be done with it. */
@@ -302,8 +302,7 @@ export function ArchiveProjectSection({
     }
     void refreshRevealedRows()
       .then((result) => {
-        if (!result) return;
-        if (controller.signal.aborted) return;
+        if (!result || controller.signal.aborted) return;
         setSessions(result.sessions);
         setCursor(result.next_cursor);
         setLoading(false);

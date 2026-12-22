@@ -56,9 +56,7 @@ type AccountField = [
   extra?: { secret?: true; choices?: string[]; sent_to?: string[] },
 ];
 
-// A slice of the server's account registry: both built-in mail transports, phone
-// sign-in with its Tencent fields, the credentials they share, and an unrelated
-// captcha field. Labels match the registry.
+// A slice of the server's account registry; labels match it.
 const ACCOUNT_FIELDS: AccountField[] = [
   ['accounts.signup_enabled', 'Open sign-up', 'boolean', true],
   ['accounts.email_provider', 'Email provider', 'string', 'smtp'],
@@ -132,12 +130,10 @@ export function accountProviderSnapshot(
   };
 }
 
-/** Every agent's update state, with no server waiting on the agent package registry. */
 export function upgrades(runtimes: RuntimeUpgradeItem[]): RuntimeUpgrades {
   return { runtimes, registry_waiting_on: [] };
 }
 
-/** Archive settings as the server answers before an administrator enables them. */
 export function sandboxArchiveSettings(
   over: Partial<SandboxArchiveSettings> = {},
 ): SandboxArchiveSettings {
@@ -159,11 +155,7 @@ export function sandboxArchiveSettings(
   };
 }
 
-/**
- * The compute API as the Settings page tests mock it. Every read is left
- * unanswered until a test answers it: the Compute tab's sections other than
- * CloudLab's defaults have their own tests, Chameleon's defaults included.
- */
+/** Every read is left unanswered until a test answers it. */
 export function computeApiMock() {
   const unanswered = () => vi.fn(() => new Promise<never>(() => {}));
   return {
@@ -178,10 +170,6 @@ export function computeApiMock() {
   };
 }
 
-/**
- * The admin tokens API as the Settings page tests mock it: no token yet. The
- * Admin tokens section has its own tests.
- */
 export function tokensMock() {
   return {
     listAdminTokens: vi.fn(async () => ({

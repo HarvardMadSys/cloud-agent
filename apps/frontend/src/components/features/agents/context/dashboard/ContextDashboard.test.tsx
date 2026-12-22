@@ -25,6 +25,8 @@ import { ConversationMetricsProvider } from '../../job-detail/conversationMetric
 import { ContextDashboard } from './ContextDashboard';
 import { advancedInUse, type TrendState } from './TrendControls';
 
+const TREND_REF = { current: null };
+
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
   getRequestComposition: vi.fn(),
@@ -55,7 +57,6 @@ function point(index: number, overrides: Partial<ContextPointApi> = {}): Context
     after_compaction: false,
     categories: [100 * (index + 1), 200 * (index + 1)],
     step_ms: 1000,
-    usage_id: `r${index}`,
     ...overrides,
   };
 }
@@ -63,25 +64,16 @@ function point(index: number, overrides: Partial<ContextPointApi> = {}): Context
 function view(): ThreadContextApi {
   const requests = [0, 1, 2, 3].map((i) => point(i));
   return {
-    thread_id: 't',
     generated_at: '2026-10-29T12:00:00Z',
-    capabilities: [],
-    latest: { point: requests[3], window_share: 0.02, compacted_after: false, turn_active: false },
+    latest: { point: requests[3], compacted_after: false, turn_active: false },
     peak: requests[3],
     turns: [],
     requests,
     compactions: [],
-    largest_changes: [],
     coverage: {
-      turns: 2,
-      attempts: 2,
       attempts_observed: 2,
       main_requests: 4,
       subagent_requests: 0,
-      compactions: 0,
-      compactions_unknown_outcome: 0,
-      points_omitted: 0,
-      unparsed_raw: 0,
     },
     events: [],
     event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
@@ -89,7 +81,6 @@ function view(): ThreadContextApi {
     event_capabilities: [],
     category_keys: KEYS,
     tokens: {
-      basis: 'chars_cjk_v1',
       recorded: [
         { key: 'user', tokens: 400, items: 2 },
         { key: 'tool_results', tokens: 800, items: 3 },
@@ -99,19 +90,6 @@ function view(): ThreadContextApi {
       turns_read: 2,
       turns: 2,
       truncated: false,
-      provider: {
-        requests: 4,
-        input_tokens: 10_000,
-        cache_read_tokens: 6_000,
-        cache_write_tokens: 1_000,
-        output_tokens: 40,
-        output_unreported: 0,
-        subagent_requests: 0,
-        subagent_input_tokens: 0,
-        subagent_output_tokens: 0,
-        cache_hit: 0.6,
-      },
-      reported_by: 'provider',
     },
   };
 }
@@ -162,15 +140,12 @@ function composition(eventId: number): RequestCompositionApi {
   const request = view().requests.find((p) => p.event_id === eventId)!;
   const n = request.index + 1;
   return {
-    thread_id: 't',
     request,
     runtime: 'codex',
     native: null,
     native_relation: null,
     native_status: 'not_offered',
     reconstructed: {
-      basis: 'stored_events_transcript_order',
-      token_basis: 'chars_cjk_v1',
       categories: [
         { key: 'user_messages', entries: 1, chars: 8, tokens: 6, truncated_entries: 0 },
         { key: 'tool_results', entries: n, chars: 400 * n, tokens: 100 * n, truncated_entries: 0 },
@@ -182,7 +157,6 @@ function composition(eventId: number): RequestCompositionApi {
           event_id: null,
           job_id: 'j',
           turn_no: 1,
-          chars: 8,
           tokens: 6,
           preview: 'hello',
           truncated: false,
@@ -199,15 +173,13 @@ function composition(eventId: number): RequestCompositionApi {
           truncated: false,
         })),
       ],
-      entries_total: n + 1,
       entries_omitted: 0,
-      estimated_tokens: 6 + 100 * n,
       boundary: null,
       excluded: {
-        compacted: { entries: 0, chars: 0 },
-        superseded_attempts: { entries: 0, chars: 0 },
-        subagent: { entries: 0, chars: 0 },
-        this_request_output: { entries: 0, chars: 0 },
+        compacted: { entries: 0 },
+        superseded_attempts: { entries: 0 },
+        subagent: { entries: 0 },
+        this_request_output: { entries: 0 },
       },
       copied_turns: 0,
       events_capped: false,
@@ -217,16 +189,10 @@ function composition(eventId: number): RequestCompositionApi {
 
 /** The request meter's measurement: a 1k system prompt and 2k of tool schemas. */
 const PREFIX: MeasuredPrefixApi = {
-  source: 'member_request_meter',
-  token_basis: 'chars_cjk_v1',
-  event_id: 7,
-  protocol: 'anthropic_messages',
-  mode: 'passthrough',
   system_chars: 4000,
   system_tokens: 1000,
   system_parts: 1,
   tool_count: 3,
-  tool_chars: 8000,
   tool_tokens: 2000,
   tools: [],
   tools_omitted: 0,
@@ -270,7 +236,6 @@ function Harness({
   /** The conversation's turn rows, which the page's metrics read the runs' Elapsed from. */
   jobs?: AgentJobApi[];
 }) {
-  // The selection is held as ContextView holds it.
   const [selected, setSelected] = useState<number | null>(null);
   const dashboard = (
     <ContextDashboard
@@ -283,6 +248,9 @@ function Harness({
       onSelect={setSelected}
       onOpenPoint={vi.fn()}
       onOpenTurn={vi.fn()}
+      statsStatus="ready"
+      runUsage={null}
+      trendRef={TREND_REF}
     />
   );
   if (!jobs) return dashboard;
@@ -309,10 +277,8 @@ function card(title: string): HTMLElement {
   return screen.getByRole('heading', { name: title }).closest('section')!;
 }
 
-/** The card's one-line warning near a full window. */
 const NEAR_FULL = /of the window used; compaction may follow/;
 
-/** The card's notes, opened with its (i); a second call reads them again. */
 function notesOf(section: HTMLElement): HTMLElement {
   if (!screen.queryByRole('dialog')) {
     fireEvent.click(within(section).getByRole('button', { name: /^About / }));
@@ -320,19 +286,16 @@ function notesOf(section: HTMLElement): HTMLElement {
   return screen.getByRole('dialog');
 }
 
-/** Opens the trend's Advanced views, where Delta, DNA, Duration and Adaptive are. */
 function openAdvanced(trend: HTMLElement) {
   fireEvent.click(within(trend).getByRole('button', { name: 'Advanced' }));
 }
 
 beforeEach(() => {
   vi.mocked(getThreadContextTiming).mockResolvedValue(TIMING);
-  // The turn rows carry their own timing; the compact read is not served.
   vi.mocked(getAgentTrajectoryTimings).mockRejectedValue(
     new APIError('UNKNOWN_ERROR', 'Not found', 405),
   );
   vi.mocked(getThreadContextDna).mockImplementation(async (_job, from, to) => ({
-    basis: 'chars_cjk_v1',
     requests: Array.from({ length: to - from + 1 }, (_, i) => ({
       index: from + i,
       event_id: 100 + from + i,
@@ -346,7 +309,6 @@ beforeEach(() => {
       folded_items: 0,
       folded_tokens: 0,
     })),
-    events_capped: false,
   }));
   vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) =>
     composition(eventId),
@@ -364,13 +326,11 @@ describe('ContextDashboard', () => {
     show();
     const timing = card('Timing stats');
     expect(await within(timing).findByText('Tool runs')).toBeInTheDocument();
-    // One line on the card; the notes have the whole sentence, in its own number.
     expect(notesOf(timing)).toHaveTextContent('1 call had no result and no time.');
     expect(
       within(timing).getByText('2 executions · 3 tool calls · 1 without a time'),
     ).toBeInTheDocument();
     expect(getThreadContextTiming).toHaveBeenCalledTimes(1);
-    // What tool runs count, and the Trajectory number it differs from.
     expect(within(timing).getByText('Tool runs').closest('li')!.title).toMatch(
       /The Trajectory’s Using tools times the same calls in the sandbox/,
     );
@@ -391,9 +351,7 @@ describe('ContextDashboard', () => {
     expect(overhead).toHaveTextContent('2s');
     expect(overhead).toHaveTextContent('17%');
     expect(overhead.title).toMatch(/^Each run’s time before its first recorded event/);
-    // The shares are of the bar, which adds up to the total.
     expect(within(timing).getByText('Tool runs').closest('li')).toHaveTextContent('33%');
-    // The strip's axis names no second total.
     expect(within(timing).queryByText('10s')).not.toBeInTheDocument();
     expect(within(timing).queryByText(/active/i)).not.toBeInTheDocument();
   });
@@ -425,7 +383,6 @@ describe('ContextDashboard', () => {
   it('switches the token basis between reported usage and estimated content', async () => {
     show();
     const tokens = card('Token stats');
-    // Reported first: the conversation's totals, as each turn's usage line reads them.
     expect(within(tokens).getByRole('button', { name: 'Reported' })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -438,7 +395,6 @@ describe('ContextDashboard', () => {
       'aria-pressed',
       'true',
     );
-    // The estimates replace the reported counts in the bar.
     expect(within(tokens).getAllByText('1.2k').length).toBeGreaterThan(0);
     expect(within(tokens).queryByText('6k')).not.toBeInTheDocument();
   });
@@ -477,7 +433,6 @@ describe('ContextDashboard', () => {
     });
     await vi.waitFor(() => expect(pending.has(102)).toBe(true));
     await act(async () => pending.get(103)?.(composition(103)));
-    // Request 4's reply arrives after request 3 was chosen: not shown.
     expect(within(browser).queryByText('406')).not.toBeInTheDocument();
     await act(async () => pending.get(102)?.(composition(102)));
     expect(within(browser).queryByText('306')).toBeInTheDocument();
@@ -492,21 +447,17 @@ describe('ContextDashboard', () => {
     show();
     const latest = card('What the agent sees now');
     const browser = card('Context browser');
-    // Request 4: the measured prefix (3k), the platform's skills (50) and the
-    // stored items (406), one total in both cards.
     const sentence = '3.5k';
     expect(await within(latest).findByText(sentence)).toBeInTheDocument();
     expect(within(browser).getByText(sentence)).toBeInTheDocument();
     expect(vi.mocked(getRequestComposition).mock.calls.filter(([, id]) => id === 103)).toHaveLength(
       1,
     );
-    // The window card's bar lists the parts the browser lists.
     for (const label of ['System prompt', 'Tool schemas', 'Skills', 'Tool results']) {
       expect(within(latest).getByText(label)).toBeInTheDocument();
       expect(within(browser).getAllByText(label).length).toBeGreaterThan(0);
     }
     expect(within(latest).queryByText('not recorded')).not.toBeInTheDocument();
-    // What the platform added has a size and no items to search.
     fireEvent.click(within(browser).getByRole('button', { name: /Skills/ }));
     expect(within(browser).getByText(/of this is text the platform added/)).toBeInTheDocument();
     expect(within(browser).queryByRole('searchbox')).not.toBeInTheDocument();
@@ -552,13 +503,11 @@ describe('ContextDashboard', () => {
       ),
     ).toBeInTheDocument();
 
-    // Not kept: shown again, it is read again.
     stored = true;
     fireEvent.keyDown(chart(), { key: 'ArrowRight' });
     fireEvent.keyDown(chart(), { key: 'ArrowLeft' });
     expect(await within(card('Selected request')).findByText('206')).toBeInTheDocument();
 
-    // Run 1 is over: a new read of the view does not read its requests again.
     const before = [reads(100), reads(101)];
     await act(async () => {
       rerender(
@@ -594,8 +543,6 @@ describe('ContextDashboard', () => {
             tokens: 0,
           })),
           entries: [],
-          entries_total: 0,
-          estimated_tokens: 0,
         },
       };
     });
@@ -634,12 +581,10 @@ describe('ContextDashboard', () => {
       'title',
       expect.stringMatching(/billing, not more content/),
     );
-    // The browser's own navigation moves the trend's strip too.
     const browser = card('Context browser');
     fireEvent.click(within(browser).getByRole('button', { name: 'Previous request' }));
     expect(within(strip).getByText('Request 3 · run 2 · 3k')).toBeInTheDocument();
     expect(await within(browser).findByText('Request 3 · run 2')).toBeInTheDocument();
-    // No second full-width detail panel.
     expect(screen.getAllByRole('group', { name: 'Request details' })).toHaveLength(1);
   });
 
@@ -674,7 +619,6 @@ describe('ContextDashboard', () => {
         expect(root).toHaveAttribute('data-layout', layout);
         const browser = card('Context browser');
         const trend = card('Context trend');
-        // Wide: the browser beside the window and trend; otherwise below them.
         if (layout === 'wide') {
           expect(browser.parentElement?.className).toMatch(/grid-cols-/);
         } else {
@@ -699,7 +643,6 @@ describe('ContextDashboard', () => {
         job_id: `t${1 + Math.floor(i / 2)}`,
         attempt_id: 1 + Math.floor(i / 2),
         event_id: 100 + i,
-        usage_id: null,
       }),
     );
     data.latest = { ...data.latest!, point: data.requests[259] };
@@ -719,6 +662,10 @@ describe('ContextDashboard', () => {
             onSelect={setSelected}
             onOpenPoint={vi.fn()}
             onOpenTurn={vi.fn()}
+            stats={null}
+            statsStatus="ready"
+            runUsage={null}
+            trendRef={TREND_REF}
           />
         </>
       );
@@ -737,7 +684,6 @@ describe('ContextDashboard', () => {
     expect(within(trend).getByText(/Run 3 · Requests 2/)).toBeInTheDocument();
     const strip = within(trend).getByRole('group', { name: 'Request details' });
     expect(within(strip).getByText('Request 5 · run 3 · 5k')).toBeInTheDocument();
-    // Arrow keys move turn columns, and select that turn's own last request.
     fireEvent.keyDown(
       within(trend).getByRole('group', { name: /Context chart\. Columns: 130\./ }),
       {
@@ -746,7 +692,6 @@ describe('ContextDashboard', () => {
     );
     expect(within(trend).getByText(/Run 4 · Requests 2/)).toBeInTheDocument();
     expect(within(strip).getByText('Request 8 · run 4 · 8k')).toBeInTheDocument();
-    // The browser shows the same exact request.
     expect(
       await within(card('Context browser')).findByText('Request 8 · run 4'),
     ).toBeInTheDocument();
@@ -766,15 +711,14 @@ describe('ContextDashboard', () => {
     expect(within(trend).getByRole('button', { name: 'DNA' })).toBeDisabled();
     const strip = within(trend).getByRole('group', { name: 'Request details' });
     const browser = card('Context browser');
-    // Turn 2's column stands for request 4 (its last); going back one request
-    // keeps the chart on turn 2 but shows request 3 exactly.
+    // Turn 2's column stands for request 4; going back one request stays on turn 2 but shows
+    // request 3 itself.
     fireEvent.click(within(browser).getByRole('button', { name: 'Previous request' }));
     expect(within(strip).getByText('Request 3 · run 2 · 3k')).toBeInTheDocument();
     expect(within(trend).getByText(/Run 2 · Requests 2/)).toBeInTheDocument();
     fireEvent.click(within(browser).getByRole('button', { name: 'Previous request' }));
     expect(within(strip).getByText('Request 2 · run 1 · 2k')).toBeInTheDocument();
     expect(within(trend).getByText(/Run 1 · Requests 2/)).toBeInTheDocument();
-    // Nothing to move along on an empty chart: no selection is made.
     cleanup();
     show({ data: { ...view(), requests: [], latest: null, peak: null } });
     const empty = card('Context trend');
@@ -794,13 +738,11 @@ describe('ContextDashboard', () => {
       point(i, {
         turn_no: 1 + Math.floor(i / 10),
         event_id: 100 + i,
-        usage_id: null,
       }),
     );
     data.latest = { ...data.latest!, point: data.requests[129] };
     show({ data });
     const trend = card('Context trend');
-    // The old miniature navigator and its buttons are gone before Overview is used.
     expect(within(trend).queryByRole('button', { name: 'Earlier' })).not.toBeInTheDocument();
     expect(within(trend).queryByRole('button', { name: 'Later' })).not.toBeInTheDocument();
     expect(within(trend).queryByRole('button', { name: 'All' })).not.toBeInTheDocument();
@@ -808,7 +750,6 @@ describe('ContextDashboard', () => {
     const overview = within(trend).getByRole('button', { name: 'Overview' });
     expect(overview).toHaveAttribute('aria-pressed', 'false');
     expect(overview.className).not.toMatch(/text-accent/);
-    // Adaptive's own style never leaks onto Overview.
     openAdvanced(trend);
     const adaptive = within(trend).getByRole('button', { name: 'Adaptive' });
     fireEvent.click(adaptive);
@@ -820,13 +761,11 @@ describe('ContextDashboard', () => {
     expect(overview.className).toMatch(/text-accent/);
     expect(adaptive.className).not.toMatch(/text-accent/);
     expect(within(trend).getByText('Showing 1–130 of 130')).toBeInTheDocument();
-    // The whole conversation is drawn, but the request count is unchanged: no read.
     expect(
       within(trend).getByRole('group', { name: /Context chart\. Columns: 130\./ }),
     ).toBeInTheDocument();
     expect(within(trend).getByRole('button', { name: 'DNA' })).toBeDisabled();
     expect(within(trend).getByRole('button', { name: 'Adaptive' })).toBeDisabled();
-    // Off restores the range that was being browsed, not the latest one.
     fireEvent.click(overview);
     expect(overview).toHaveAttribute('aria-pressed', 'false');
     expect(within(trend).getByText('Showing 11–130 of 130')).toBeInTheDocument();
@@ -848,7 +787,6 @@ describe('ContextDashboard', () => {
       'false',
     );
     expect(within(trend).getByRole('button', { name: 'DNA' })).toBeDisabled();
-    // Toggling the view read no more items.
     await act(async () => undefined);
     expect(getThreadContextDna).toHaveBeenCalledTimes(1);
     fireEvent.click(within(trend).getByRole('button', { name: 'Overview' }));
@@ -858,13 +796,12 @@ describe('ContextDashboard', () => {
   it('keeps the saved range through repeated refreshes and mode changes after an append', () => {
     const points = (count: number) =>
       Array.from({ length: count }, (_, i) =>
-        point(i, { turn_no: 1 + Math.floor(i / 10), event_id: 100 + i, usage_id: null }),
+        point(i, { turn_no: 1 + Math.floor(i / 10), event_id: 100 + i }),
       );
     const first = view();
     first.requests = points(130);
     first.latest = { ...first.latest!, point: first.requests[129] };
-    // A refresh rebuilds equal data as fresh objects; latency and mode also
-    // change the column objects without changing which request is selected.
+    // A refresh rebuilds equal data as fresh objects without changing which request is selected.
     const refreshed = view();
     refreshed.requests = points(135);
     refreshed.latest = { ...refreshed.latest!, point: refreshed.requests[134] };
@@ -898,7 +835,7 @@ describe('ContextDashboard', () => {
   it('translates, but does not move, the saved range on a granularity change after append', () => {
     const points = (count: number) =>
       Array.from({ length: count }, (_, i) =>
-        point(i, { turn_no: 1 + Math.floor(i / 10), event_id: 100 + i, usage_id: null }),
+        point(i, { turn_no: 1 + Math.floor(i / 10), event_id: 100 + i }),
       );
     const first = view();
     first.requests = points(130);
@@ -949,7 +886,7 @@ describe('ContextDashboard', () => {
   it('restores the range around a request selected outside the trend while Overview is on', async () => {
     const data = view();
     data.requests = Array.from({ length: 130 }, (_, i) =>
-      point(i, { turn_no: 1 + Math.floor(i / 10), event_id: 100 + i, usage_id: null }),
+      point(i, { turn_no: 1 + Math.floor(i / 10), event_id: 100 + i }),
     );
     data.latest = { ...data.latest!, point: data.requests[129] };
     function Jump() {
@@ -968,6 +905,10 @@ describe('ContextDashboard', () => {
             onSelect={setSelected}
             onOpenPoint={vi.fn()}
             onOpenTurn={vi.fn()}
+            stats={null}
+            statsStatus="ready"
+            runUsage={null}
+            trendRef={TREND_REF}
           />
         </>
       );
@@ -998,18 +939,15 @@ describe('ContextDashboard', () => {
     for (const name of ['Delta', 'Areas', 'DNA', 'Duration', 'Adaptive']) {
       expect(within(trend).queryByRole('button', { name })).not.toBeInTheDocument();
     }
-    // The everyday controls stay in view.
     expect(within(trend).getByRole('button', { name: 'Run' })).toBeInTheDocument();
     expect(within(trend).getByRole('button', { name: 'Overview' })).toBeInTheDocument();
     fireEvent.click(advanced);
     expect(advanced).toHaveAttribute('aria-expanded', 'true');
-    // The button names what it opens; the opened views are not a second "Advanced".
     const views = document.getElementById(advanced.getAttribute('aria-controls')!)!;
     expect(within(views).getByRole('button', { name: 'Delta' })).toBeInTheDocument();
     expect(within(trend).queryByRole('group', { name: 'Advanced' })).not.toBeInTheDocument();
     fireEvent.click(within(trend).getByRole('button', { name: 'Delta' }));
     fireEvent.click(advanced);
-    // Closed again, it says a view is on, and the chart still shows changes.
     expect(within(trend).getByRole('button', { name: 'Advanced (1 on)' })).toHaveAttribute(
       'aria-expanded',
       'false',
@@ -1058,7 +996,6 @@ describe('ContextDashboard', () => {
       expect(button.getAttribute('title')).toMatch(tip);
       expect(within(button).getByText(name)).toHaveClass('decoration-dotted');
     }
-    // A plain option has no hover text and no mark.
     expect(within(trend).getByRole('button', { name: 'Total' })).not.toHaveAttribute('title');
     const timing = card('Timing stats');
     const harness = await within(timing).findByText('Model + harness');
@@ -1079,8 +1016,7 @@ describe('ContextDashboard', () => {
     data.latest = { ...data.latest!, point: nearlyFull };
     show({ data });
     const latest = card('What the agent sees now');
-    // One short line on the card. Nothing says the conversation continues, so
-    // both notes behind the (i) say what follows if it does.
+    // The conversation may not continue, so both notes say what follows if it does.
     expect(within(latest).getByText(NEAR_FULL)).toHaveTextContent(/^75%/);
     expect(notesOf(latest)).toHaveTextContent(
       /Next request\. If the conversation continues, it sends these parts again, with this request’s reply/,
@@ -1088,7 +1024,6 @@ describe('ContextDashboard', () => {
     expect(notesOf(latest)).toHaveTextContent(
       /75% of the reported window is in use\. If the conversation continues, the agent may compact it/,
     );
-    // Another request is not the next one's starting point; the card leads back.
     fireEvent.keyDown(screen.getByRole('group', { name: /Context chart\. Columns: 4\./ }), {
       key: 'ArrowLeft',
     });
@@ -1119,12 +1054,10 @@ describe('ContextDashboard', () => {
   });
 
   it('warns of a compaction only from 70% of a reported window, and not after one', () => {
-    // 2% of the window: the next request is described, with no warning.
     show();
     expect(notesOf(card('What the agent sees now'))).toHaveTextContent('Next request.');
     expect(screen.queryByText(NEAR_FULL)).not.toBeInTheDocument();
     cleanup();
-    // No reported window: no share to warn about.
     const unknown = view();
     const noWindow = point(3, { prompt_tokens: 150_000, context_window: null });
     unknown.requests = [...unknown.requests.slice(0, 3), noWindow];
@@ -1132,7 +1065,6 @@ describe('ContextDashboard', () => {
     show({ data: unknown });
     expect(screen.queryByText(NEAR_FULL)).not.toBeInTheDocument();
     cleanup();
-    // A compaction came after it: the card says so, and nothing about sending these parts again.
     const compacted = view();
     const full = point(3, { prompt_tokens: 190_000 });
     compacted.requests = [...compacted.requests.slice(0, 3), full];
@@ -1159,16 +1091,10 @@ describe('ContextDashboard', () => {
     ).toBeInTheDocument();
     cleanup();
     const prefix: MeasuredPrefixApi = {
-      source: 'member_request_meter',
-      token_basis: 'chars_cjk_v1',
-      event_id: 7,
-      protocol: 'anthropic_messages',
-      mode: 'passthrough',
       system_chars: 6800,
       system_tokens: 1700,
       system_parts: 1,
       tool_count: 3,
-      tool_chars: 8000,
       tool_tokens: 2000,
       tools: [],
       tools_omitted: 0,

@@ -28,10 +28,8 @@ function fingerprintCommand(type: string): string {
 }
 
 /**
- * Install the platform's key, confirm the host key, log in once.
- *
- * A key rotation against an already pinned host key skips straight to the
- * login: the host key is not what changed.
+ * Install the platform's key, confirm the host key, log in once. A key rotation against a pinned
+ * host key skips straight to the login: the host key is not what changed.
  */
 export function SshCheckDialog({
   server: initial,
@@ -61,9 +59,7 @@ export function SshCheckDialog({
     onChanged(next);
   }
 
-  // Read host key, Confirm and test login, and Test the new key wait, marked
-  // aria-disabled, while a step runs: the one pressed keeps focus, and a press
-  // then does nothing.
+  // The steps are aria-disabled while one runs, so the one pressed keeps focus.
   async function run(step: 'scan' | 'verify', action: () => Promise<SshServerApi>) {
     if (busy) return;
     setBusy(step);
@@ -99,8 +95,8 @@ export function SshCheckDialog({
             {t('ssh.verified', { name: server.name })}
           </p>
           <div className="mt-5 flex justify-end">
-            {/* The step pressed went with the check it passed: Close takes focus,
-                not the x in the corner, which the dialog would give it to. */}
+            {/* The step pressed went with the check it passed. Close takes focus, not the x in the
+                corner. */}
             <button type="button" autoFocus onClick={onClose} className={PRIMARY}>
               {t('ssh.close')}
             </button>

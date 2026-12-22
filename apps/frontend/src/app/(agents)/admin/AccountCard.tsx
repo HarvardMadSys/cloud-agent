@@ -1,23 +1,17 @@
 'use client';
-// What `AccountName` shows about an account on hover, keyboard focus or a tap:
-// its name and how it signs in, its state when it cannot act, the other
-// accounts with the same name, and its full id with a Copy button. The card
-// follows its name in the document, so Tab moves from the name into the card.
 import Link from 'next/link';
-import { type CSSProperties, type Ref } from 'react';
+import type { CSSProperties, Ref } from 'react';
 import { useCopy } from '@/components/ui/CopyFeedback';
 import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
 import type { Translator } from '@/lib/i18n/translate';
 import { shortId } from '@/lib/shortId';
 import { adminUserHref } from './adminLinks';
 
-/** Other accounts with an account's name: how many, and the first few. */
 export interface SameName {
   total: number;
   accounts: { id: string; label: string }[];
 }
 
-/** How an account is named on the page: its name, then what it signs in with. */
 export interface Shown {
   primary: string;
   secondary: string | null;
@@ -25,7 +19,6 @@ export interface Shown {
   idOnly: boolean;
 }
 
-/** An account's sign-in label as a link's text: the end of its id when the id is all it has. */
 function otherLabel(other: SameName['accounts'][number]): string {
   return other.label === other.id ? shortId(other.id) : other.label;
 }
@@ -42,7 +35,6 @@ function WarningIcon({ className }: { className: string }) {
   );
 }
 
-/** The small mark beside a name another account also has; the card says whose. */
 export function SameNameMark({ t }: { t: Translator }) {
   const label = t('adminAccounts.identity.sameName');
   return (
@@ -52,7 +44,6 @@ export function SameNameMark({ t }: { t: Translator }) {
   );
 }
 
-/** The account's first letter in a circle, where the page has no picture of it. */
 export function Initial({ text }: { text: string | null }) {
   const letter = text ? (Array.from(text.trim())[0] ?? '?').toUpperCase() : '?';
   // Drawn by CSS, so the letter is not part of the text a reader or a copy takes.
@@ -66,7 +57,6 @@ export function Initial({ text }: { text: string | null }) {
 }
 
 function CopyId({ id, t }: { id: string; t: Translator }) {
-  // The card can close while the clipboard is still writing, which `useCopy` allows for.
   const { state, copy } = useCopy();
   return (
     <>
@@ -107,12 +97,10 @@ export function AccountCard({
   style,
   cardRef,
 }: {
-  /** The account's full id. */
   id: string;
   shown: Shown;
   /** The account's state when it is not active, in words. */
   state: string | null;
-  /** No account has the id now. */
   missing: boolean;
   same: SameName | null;
   t: Translator;

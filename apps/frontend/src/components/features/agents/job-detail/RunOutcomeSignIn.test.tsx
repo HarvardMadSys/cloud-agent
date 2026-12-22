@@ -9,10 +9,6 @@ import { RUNNING_JOB } from '@/test/agentJobs';
 import { toDisplayJob } from '../adapt/jobAdapter';
 import { OutcomeCard, type OutcomeSignIn } from './RunOutcome';
 
-// A turn that failed because the chat's agent was not signed in to its owner's
-// own subscription offers the sign-in on its own card, and says what then
-// becomes of the message. `./useSignInAgain.test.tsx` covers what it does.
-
 const DETAIL =
   "Codex is not signed in to ChatGPT in this chat. Open this chat's Terminal tab, choose " +
   'Sign in to ChatGPT, finish signing in there, and send your message again. A sign-in ' +

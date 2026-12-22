@@ -1,17 +1,8 @@
-import { type APIRequestContext, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
+import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
-// A workspace whose Git lists thousands of files. The header counts them from
-// the cheap status read, but the diff of them all is larger than the host
-// returns, and it answers 413. The panel once showed the host's lowercase
-// words in red above "No changes yet."; it now says what happened and where
-// the files can be seen, and the Files tab it offers takes focus.
-
 const COUNT = 2464;
-
-async function state(request: APIRequestContext) {
-  return (await request.get('/__fixture/state')).json();
-}
 
 async function openTooLarge(page: Page) {
   const changes = Array.from({ length: COUNT }, (_, index) => ({
@@ -48,12 +39,7 @@ async function openTooLarge(page: Page) {
   await page.goto('/source');
 }
 
-test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-test.afterEach(async ({ request }) => {
-  expect((await state(request)).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test.describe('changes too large to read, on a laptop screen', () => {
   test.use({ viewport: { width: 1084, height: 685 } });

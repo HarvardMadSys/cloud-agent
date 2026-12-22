@@ -1,9 +1,3 @@
-// Settings → Integrations: the source-control providers an owner connects,
-// what state each is in, and connecting, managing and disconnecting them; and
-// `/connected`, where a provider's authorization comes back.
-// Provider names (GitHub, GitLab) are product names, the same in every
-// language.
-
 export const integrationsEn = {
   'integrations.sourceControl': 'Source control',
   'integrations.githubDescription':
@@ -23,13 +17,10 @@ export const integrationsEn = {
   'integrations.comingSoon': 'Coming soon',
   'integrations.adminSetup': 'Admin setup required',
   'integrations.connect': 'Connect',
-  // Why the service would not finish an authorization, by its codes
-  // (`connectGitHub` and `connectGitLab` in `lib/api/agents/integrations.ts`).
   'integrations.refused.expired': 'The source-control authorization expired or is invalid.',
   'integrations.refused.failed':
     'The source-control authorization could not be completed. Please try again.',
   'integrations.configureRepositories': 'Configure repositories',
-  'integrations.manage': 'Manage',
   'integrations.manageProvider': 'Manage {name}',
   'integrations.reauthorize': 'Reauthorize {name}',
   'integrations.disconnectAccount': 'Disconnect {name}',
@@ -60,8 +51,7 @@ export const integrationsEn = {
     'GitHub authorization succeeded, but this account has no GitHub App installation yet. Install it on your personal account or an organization, and choose the repositories the agent may work on.',
   'integrations.return.install': 'Install GitHub App',
   'integrations.return.notNow': 'Not now',
-  // Why a provider sent the browser back without a code: the OAuth error codes
-  // of RFC 6749 §4.1.2.1 and the two GitHub adds, each `{code}` as sent.
+  // The OAuth error codes of RFC 6749 §4.1.2.1 and the two GitHub adds.
   'integrations.authError.accessDenied': 'Access was cancelled or denied ({code}).',
   'integrations.authError.invalidRequest':
     'The authorization request was refused as invalid ({code}).',
@@ -77,6 +67,6 @@ export const integrationsEn = {
     "The app's registered callback address does not match this site ({code}).",
   'integrations.authError.applicationSuspended': 'The app has been suspended ({code}).',
   'integrations.authError.incomplete': '{name} did not complete the authorization.',
-  // `{detail}` is what the link carried, quoted and shortened, never the app's words.
+  // `{detail}` is what the link carried, never the app's words.
   'integrations.authError.withDetail': '{summary} Unverified detail from the redirect: “{detail}”',
 };

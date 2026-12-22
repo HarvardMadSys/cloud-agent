@@ -11,7 +11,6 @@ import {
 } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 
-/** Less frequent goal actions, with Escape reserved for dismissing this menu. */
 export function GoalActionsMenu({
   triggerRef,
   canEdit,

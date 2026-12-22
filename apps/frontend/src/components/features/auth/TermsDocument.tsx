@@ -1,8 +1,6 @@
 'use client';
-// The Terms text as both the /terms page and the sign-up dialog show it: the
-// date under the title, then the numbered sections with their numbers hung
-// in the margin. Rendered as text only, so whatever the deployment wrote,
-// markup included, reads as written.
+// The Terms text as both the /terms page and the sign-up dialog show it. Rendered as text only, so
+// markup the deployment wrote reads as written.
 import { useLocale } from '@/components/providers/LocaleProvider';
 import { LOCALE_HTML_LANG, LOCALE_LABELS, isLocale } from '@/lib/i18n/locales';
 import type { ShownTerms, TermsDocumentModel, TermsSection } from './termsContent';
@@ -18,7 +16,6 @@ export function termsLang(terms: TextTerms): string | undefined {
   return terms.locale && isLocale(terms.locale) ? LOCALE_HTML_LANG[terms.locale] : undefined;
 }
 
-/** The "Last updated" lines, for under a title. */
 export function TermsDates({ model, lang }: { model: TermsDocumentModel; lang?: string }) {
   if (!model.dates.length) return null;
   return (
@@ -64,8 +61,8 @@ function Section({ section }: { section: TermsSection }) {
 }
 
 /**
- * Everything after the dates: a note when the reader's language was not
- * published, the paragraphs and sections, and any copy published elsewhere.
+ * Everything after the dates: a note when the reader's language was not published, the text, and
+ * any copy published elsewhere.
  */
 export function TermsBody({ terms, model }: { terms: TextTerms; model: TermsDocumentModel }) {
   const { locale, t } = useLocale();

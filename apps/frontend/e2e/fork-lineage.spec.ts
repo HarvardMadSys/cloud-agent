@@ -1,10 +1,5 @@
-import { type APIRequestContext } from '@playwright/test';
+import { configure, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
-
-// Forking from the task page in a browser: the page's own confirmation, the
-// toast that links to the new task, the new task in the list without a
-// reload, the fork's Shared workspace badge, and its trajectory, which starts
-// with the steps it inherited. Tooltips and focus need a real browser.
 
 function stored(id: number, eventType: string, payload: Record<string, unknown>) {
   return {
@@ -25,17 +20,10 @@ const SOURCE_EVENTS = [
   stored(3, 'message', { text: 'Three tests fail in the parser.' }),
 ];
 
-async function configure(request: APIRequestContext, settings: Record<string, unknown>) {
-  expect((await request.post('/__fixture/config', { data: settings })).ok()).toBe(true);
-}
-
 test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   await configure(request, { threadEvents: { source: SOURCE_EVENTS } });
 });
-test.afterEach(async ({ request }) => {
-  expect((await (await request.get('/__fixture/state')).json()).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test('Fork asks first, opens the new task, and the fork shows where it came from', async ({
   page,
@@ -55,7 +43,6 @@ test('Fork asks first, opens the new task, and the fork shows where it came from
     page.getByRole('heading', { level: 1, name: 'Source conversation (fork)' }),
   ).toBeVisible();
   await expect(page.getByRole('link', { name: 'Open fork', exact: true })).toBeVisible();
-  // The task list shows the new task without a reload.
   await expect(
     page.getByRole('link', { name: 'Source conversation (fork)', exact: true }),
   ).toBeVisible();
@@ -66,13 +53,11 @@ test('Fork asks first, opens the new task, and the fork shows where it came from
     'This task is a fork of “Source conversation”. Both use the same files and Git repository, so a change in one shows in the other.',
   );
 
-  // The view's label is drawn capitalized.
   await page.getByRole('button', { name: /^trajectory$/i }).click();
   const divider = page.locator('[data-fork-divider]');
   await expect(divider).toContainText('Forked from “Source conversation”');
   await expect(divider).toContainText('at turn 1');
   await expect(divider).toContainText('The steps above are that task’s, up to the fork.');
-  // The inherited steps are above the divider, faded.
   const inherited = page.locator('[data-step-key]').filter({ hasText: 'npm test' });
   await expect(inherited).toBeVisible();
   expect(
@@ -82,7 +67,6 @@ test('Fork asks first, opens the new task, and the fork shows where it came from
     ),
   ).toBe(true);
   expect(Number(await inherited.evaluate((row) => getComputedStyle(row).opacity))).toBeLessThan(1);
-  // An inherited step opens in the step inspector like any other.
   await inherited.click();
   await expect(page.locator('#job-inspector-pane')).toContainText('npm test');
 
@@ -108,7 +92,6 @@ test('a Fork that cannot fork stays in the menu and says why', async ({ page, re
   await fork.click({ force: true });
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  // The keyboard reaches it too, and focus shows the reason.
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Task actions', exact: true }).press('Enter');
   for (let step = 0; step < 6; step += 1) {
@@ -130,7 +113,6 @@ test('Fork from here stays on the reply and says why while a fork is being made'
   });
   await page.goto('/source');
   const reason = 'A fork of this task is being created. Wait for it to finish.';
-  // A reply's actions show on hover.
   await page.getByText('Three tests fail in the parser.').hover();
   const forkHere = page.getByRole('button', { name: 'Fork from here', exact: true });
   await expect(forkHere).toHaveAttribute('aria-disabled', 'true');
@@ -139,7 +121,6 @@ test('Fork from here stays on the reply and says why while a fork is being made'
   await forkHere.click({ force: true });
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  // Keyboard focus shows the reason too: arrive with Tab from the control before it.
   await page.mouse.move(0, 0);
   await forkHere.focus();
   await page.keyboard.press('Shift+Tab');

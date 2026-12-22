@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
-import { connectionList } from '@/test/modelConnections';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
+import { held } from '@/test/heldRequest';
+import { connectionList, modelConnection, readyModel } from '@/test/modelConnections';
 
-// The calls are mocked; the error helpers and the vocabulary are the real ones.
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
   listModelConnections: vi.fn(),
@@ -26,45 +26,21 @@ const AGENT_NAMES = 'Claude Code, Codex, Kilo Code, OpenCode, pi';
 
 /** Chat Completions verified for `model`; Codex and Claude Code translated. */
 function ready(model: string, runtimes = EVERY): api.ModelStatus {
-  return {
-    model,
-    status: 'ready',
-    category: null,
-    message: '',
+  return readyModel(model, {
     runtimes,
-    paths: [
-      {
-        runtime: 'codex',
-        mode: 'translated',
-        client_protocol: 'responses',
-        upstream_protocol: 'chat_completions',
-      },
-      {
-        runtime: 'opencode',
-        mode: 'direct',
-        client_protocol: 'chat_completions',
-        upstream_protocol: 'chat_completions',
-      },
-    ],
+    paths: [{}, {}],
     protocols: {
       chat_completions: {
         status: 'supported',
         category: 'supported',
-        message: '',
-        http_status: null,
       },
       responses: {
         status: 'unsupported',
         category: 'endpoint_missing',
-        message: 'The provider has no such endpoint.',
-        http_status: 404,
       },
     },
-    checked_at: '2026-10-28T00:00:00Z',
-    efforts: {},
-    efforts_checked_at: null,
     agent_efforts: offered(runtimes, null),
-  };
+  });
 }
 
 /** What each of `runtimes` is offered: `levels`, else unknown (never read). */
@@ -95,18 +71,13 @@ function refusal(...models: api.ModelStatus[]) {
   return new APIError(api.VERIFICATION_FAILED, 'Nothing was saved.', 422, { models });
 }
 
-const connection: api.ModelConnection = {
+const connection = modelConnection({
   id: 'mconn_01234567890123456789012345678901',
-  name: 'My provider',
   base_url: 'https://api.example.com/custom/v1',
   models: ['shared-model', 'another-model'],
-  enabled: true,
-  has_api_key: true,
-  runtimes: EVERY,
   model_status: [ready('shared-model'), ready('another-model')],
-  created_at: '2026-10-27T00:00:00Z',
   updated_at: '2026-10-27T00:00:00Z',
-};
+});
 
 function renderSettings(locale: 'en' | 'zh-CN' = 'en') {
   localStorage.setItem(LOCALE_STORAGE_KEY, locale);
@@ -121,7 +92,6 @@ function region() {
   return screen.getByRole('region', { name: /Personal model connections|个人模型连接/ });
 }
 
-/** Opens every model's row, where its agents and its reasoning levels are. */
 async function openRows() {
   const toggles = await within(region()).findAllByRole('button', {
     name: /^Details for | 的详情$/,
@@ -131,7 +101,6 @@ async function openRows() {
   }
 }
 
-/** Each model's row as opened: the model, then its reasoning-level lines. */
 function rowLines(card: HTMLElement) {
   return [...card.querySelectorAll('li')].flatMap((row) => [
     row.querySelector('.font-mono')!.textContent,
@@ -142,25 +111,21 @@ function rowLines(card: HTMLElement) {
 const moreButton = () =>
   within(region()).findByRole('button', { name: /^More actions for |的更多操作$/ });
 
-/** Chooses an action from the card's More menu. */
 async function chooseMore(item: string) {
   fireEvent.click(await moreButton());
   fireEvent.click(within(region()).getByRole('menuitem', { name: item }));
 }
 
-/** The card's status line once it says `text`: while a refresh runs it says so first. */
 async function statusSaying(text: string) {
   await waitFor(() => expect(within(region()).getByRole('status')).toHaveTextContent(text));
   return within(region()).getByRole('status');
 }
 
-/** Refresh reasoning levels, from the card's More menu, with every row open to show them. */
 async function refresh(name = 'Refresh reasoning levels') {
   await openRows();
   await chooseMore(name);
 }
 
-/** Chooses Delete from the card's More menu, which opens its confirmation. */
 function chooseDelete(card: HTMLElement = region()) {
   fireEvent.click(within(card).getByRole('button', { name: /^More actions for / }));
   fireEvent.click(within(card).getByRole('menuitem', { name: 'Delete' }));
@@ -199,13 +164,11 @@ describe('adding a connection', () => {
     renderSettings();
     fireEvent.click(await screen.findByRole('button', { name: 'Add connection' }));
     const form = region().querySelector('form')!;
-    // No protocol control, radio, checkbox or multi-line box anywhere.
     expect(within(form).queryByRole('checkbox')).not.toBeInTheDocument();
     expect(within(form).queryByRole('radio')).not.toBeInTheDocument();
     expect(form.querySelector('textarea, select, datalist')).toBeNull();
     expect(form).not.toHaveTextContent(/Chat Completions|Responses|Anthropic Messages|Advanced/);
     expect(screen.getByLabelText('API key')).toHaveAttribute('type', 'password');
-    // Key visibility precedes the model actions, the one primary action and Cancel.
     expect(
       within(form)
         .getAllByRole('button')
@@ -255,7 +218,6 @@ describe('adding a connection', () => {
     expect(chips).toHaveTextContent(`Works with ${AGENT_NAMES}`);
     expect(screen.queryByRole('article', { name: 'Second provider' })).not.toBeInTheDocument();
 
-    // Removing the refused model clears the stale results; retrying saves the rest.
     vi.mocked(api.createModelConnection).mockResolvedValue({
       ...connection,
       id: 'new',
@@ -356,8 +318,6 @@ describe('editing a connection', () => {
       updated_at: 'later',
     });
     renderSettings();
-    // Add connection goes away while the form is open: focus moves into it,
-    // and back to Add connection when it is cancelled.
     fireEvent.click(await screen.findByRole('button', { name: 'Add connection' }));
     expect(screen.getByLabelText('Connection name')).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -365,8 +325,6 @@ describe('editing a connection', () => {
       expect(screen.getByRole('button', { name: 'Add connection' })).toHaveFocus(),
     );
 
-    // Edit is disabled while the form is open; once the edit is saved, focus
-    // is on Edit again, on the card drawn for the saved version.
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     expect(screen.getByLabelText('Connection name')).toHaveFocus();
     fireEvent.change(screen.getByLabelText('Connection name'), { target: { value: 'Renamed' } });
@@ -422,7 +380,6 @@ describe('editing a connection', () => {
     expect(screen.getByRole('list', { name: 'Models to save' })).toHaveTextContent(
       'Not usable: The provider refused the API key (401/403).',
     );
-    // The saved connection is untouched until a save succeeds.
     expect(within(card).getAllByText(AGENT_NAMES)).toHaveLength(2);
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -482,7 +439,6 @@ describe('a saved connection', () => {
     expect(within(card).queryByText('Technical details')).not.toBeInTheDocument();
     expect(card.querySelector('details, summary')).toBeNull();
     expect(card).not.toHaveTextContent(/Chat Completions|Responses|Anthropic Messages|translated/);
-    // Listing model IDs lives in the add and edit forms, not on the card.
     expect(
       within(card).queryByRole('button', { name: /models from provider|Discover/ }),
     ).toBeNull();
@@ -517,8 +473,6 @@ describe('a saved connection', () => {
   it('sets Delete apart in the More menu in the error colour, and only its confirmation is destructive', async () => {
     renderSettings();
     const card = await screen.findByRole('article', { name: connection.name });
-    // Edit stays beside the connection's name; Disable, Refresh reasoning
-    // levels and Delete are behind More.
     const more = within(card).getByRole('button', { name: `More actions for ${connection.name}` });
     const edit = within(card).getByRole('button', { name: 'Edit' });
     expect(more).toHaveAttribute('aria-haspopup', 'menu');
@@ -534,7 +488,6 @@ describe('a saved connection', () => {
     );
     for (const other of others) expect(other).not.toHaveClass('text-status-error');
     expect(edit).not.toHaveClass('text-status-error');
-    // A rule keeps Delete apart from the others.
     expect(remove.previousElementSibling).toHaveAttribute('role', 'separator');
     fireEvent.keyDown(remove, { key: 'Escape' });
     expect(within(card).queryByRole('menuitem')).toBeNull();
@@ -546,7 +499,6 @@ describe('a saved connection', () => {
     );
     fireEvent.click(within(card).getByRole('button', { name: 'Cancel' }));
     chooseDelete(card);
-    // The confirmation is plain content under the models: no box of its own.
     expect(within(card).getByRole('group', { name: 'Confirm' }).className).not.toMatch(
       /border|ring|shadow|bg-/,
     );
@@ -562,7 +514,6 @@ describe('a saved connection', () => {
     renderSettings();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     fireEvent.click(screen.getByRole('button', { name: 'Load models from provider' }));
-    // The saved key, at the Base URL it was saved with: the form holds no key.
     expect(api.discoverModels).toHaveBeenCalledWith(
       { base_url: connection.base_url, connection_id: connection.id },
       expect.any(AbortSignal),
@@ -581,7 +532,6 @@ describe('a saved connection', () => {
         'Not usable: The provider has no such endpoint or model (404). Check the Base URL and model ID.',
       ),
     ).toBeVisible();
-    // Nothing was saved, and the form still holds the picked ID to fix or remove.
     const card = screen.getByRole('article', { name: connection.name });
     expect(within(card).queryByText('third-model')).not.toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Models to save' })).toHaveTextContent('third-model');
@@ -596,7 +546,6 @@ describe('a saved connection', () => {
     expect(screen.queryByRole('button', { name: 'Add connection' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: /^More actions for / }));
-    // Neither Enable nor a refresh is offered: Delete is all the menu holds.
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Delete']);
     expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeEnabled();
   });
@@ -653,9 +602,9 @@ describe('reasoning levels', () => {
   const declared: api.ModelStatus = {
     ...ready('shared-model'),
     efforts: {
-      chat_completions: { status: 'supported', levels: ['high', 'max'] },
-      responses: { status: 'supported', levels: ['high', 'max'] },
-      anthropic_messages: { status: 'unknown', levels: [], reason: 'listing_unavailable' },
+      chat_completions: { levels: ['high', 'max'] },
+      responses: { levels: ['high', 'max'] },
+      anthropic_messages: { levels: [] },
     },
     agent_efforts: offered(EVERY, ['high', 'max']),
   };
@@ -685,9 +634,9 @@ describe('reasoning levels', () => {
     const mixed: api.ModelStatus = {
       ...ready('shared-model'),
       efforts: {
-        chat_completions: { status: 'supported', levels: ['none', 'low', 'high'] },
-        responses: { status: 'supported', levels: ['none', 'low', 'high'] },
-        anthropic_messages: { status: 'supported', levels: ['high', 'max'] },
+        chat_completions: { levels: ['none', 'low', 'high'] },
+        responses: { levels: ['none', 'low', 'high'] },
+        anthropic_messages: { levels: ['high', 'max'] },
       },
       agent_efforts: {
         ...offered(['codex', 'kilo', 'opencode'], ['none', 'low', 'high']),
@@ -706,7 +655,6 @@ describe('reasoning levels', () => {
     );
     renderSettings();
     const card = await screen.findByRole('article', { name: connection.name });
-    // A closed row is the model and its agents in a few words; the levels are in the open row.
     expect([...card.querySelectorAll('li')].map((row) => row.textContent)).toEqual([
       `shared-model${AGENT_NAMES}`,
       `another-model${AGENT_NAMES}`,
@@ -768,32 +716,24 @@ describe('reasoning levels', () => {
   });
 
   it('says while it refreshes, and when the provider declares the same levels', async () => {
-    let answer!: (value: api.ModelConnection) => void;
-    vi.mocked(api.refreshModelConnectionEfforts).mockReturnValue(
-      new Promise((resolve) => {
-        answer = resolve;
-      }),
-    );
+    const answer = held<api.ModelConnection>();
+    vi.mocked(api.refreshModelConnectionEfforts).mockReturnValue(answer.promise);
     renderSettings();
     await refresh();
     expect(within(region()).getByRole('status')).toHaveTextContent('Refreshing…');
-    // Waiting, not disabled: a disabled button would lose focus. More opens no menu meanwhile.
     const more = await moreButton();
     expect(more).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(more);
     expect(within(region()).queryByRole('menu')).toBeNull();
     expect(api.refreshModelConnectionEfforts).toHaveBeenCalledTimes(1);
-    // Only when the levels were read differs: nothing on the card changes.
-    await act(async () =>
-      answer({
-        ...connection,
-        model_status: connection.model_status.map((status) => ({
-          ...status,
-          efforts_checked_at: refreshedAt,
-        })),
-        updated_at: refreshedAt,
-      }),
-    );
+    await answer.answer({
+      ...connection,
+      model_status: connection.model_status.map((status) => ({
+        ...status,
+        efforts_checked_at: refreshedAt,
+      })),
+      updated_at: refreshedAt,
+    });
     expect(within(region()).getByRole('status')).toHaveTextContent(
       'Checked again: the provider declares the same reasoning levels.',
     );
@@ -818,7 +758,6 @@ describe('reasoning levels', () => {
 
     await refresh();
     await statusSaying(same);
-    // The next action starts afresh: a failed refresh says only that it failed.
     await refresh();
     expect(await within(region()).findByRole('alert')).toHaveTextContent(
       'Could not refresh the reasoning levels. Nothing was changed; try again later.',
@@ -827,7 +766,6 @@ describe('reasoning levels', () => {
 
     await refresh();
     await statusSaying(same);
-    // An edit is a newer version still, which the line does not describe.
     fireEvent.click(within(region()).getByRole('button', { name: 'Edit' }));
     fireEvent.change(screen.getByLabelText('Connection name'), { target: { value: 'Renamed' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -840,9 +778,9 @@ describe('reasoning levels', () => {
   // one declared: Claude Code, which speaks Messages, keeps max; the others
   // lose it.
   const everyApi = (levels: string[]): api.ModelStatus['efforts'] => ({
-    chat_completions: { status: 'supported', levels },
-    responses: { status: 'supported', levels },
-    anthropic_messages: { status: 'supported', levels },
+    chat_completions: { levels },
+    responses: { levels },
+    anthropic_messages: { levels },
   });
   const savedHighMax: api.ModelStatus = {
     ...ready('shared-model'),
@@ -853,7 +791,7 @@ describe('reasoning levels', () => {
     ...savedHighMax,
     efforts: {
       ...everyApi(['high']),
-      anthropic_messages: { status: 'supported', levels: ['high', 'max'] },
+      anthropic_messages: { levels: ['high', 'max'] },
     },
     agent_efforts: {
       ...offered(EVERY, ['high']),
@@ -895,9 +833,9 @@ describe('reasoning levels', () => {
     const silent: api.ModelStatus = {
       ...ready('shared-model'),
       efforts: {
-        chat_completions: { status: 'unknown', levels: [], reason: 'not_declared' },
-        responses: { status: 'unknown', levels: [], reason: 'not_declared' },
-        anthropic_messages: { status: 'unknown', levels: [], reason: 'not_listed' },
+        chat_completions: { levels: [] },
+        responses: { levels: [] },
+        anthropic_messages: { levels: [] },
       },
       agent_efforts: Object.fromEntries(
         EVERY.map((runtime) => [
@@ -949,7 +887,6 @@ describe('reasoning levels', () => {
     expect(await within(region()).findByRole('alert')).toHaveTextContent(
       "Could not read the provider's model list. Nothing was changed; try again later.",
     );
-    // Neither "updated" nor "the same": the provider said nothing.
     expect(within(region()).queryByRole('status')).not.toBeInTheDocument();
     expect(within(region()).getByText('Reasoning levels: Auto, High, Max')).toBeVisible();
     // A model verified earlier was never read: unknown, which is not the same as "none".

@@ -29,9 +29,8 @@ describe('composerMenuStyle', () => {
     ).toEqual({ maxHeight: 384 });
   });
 
-  // The command list never takes focus: the owner types `/` and goes on
-  // typing in the box. Drawn over the box, it would cover the line with the
-  // caret. A 414×600 touch screen: 105px above the box, 84px below it.
+  // The owner goes on typing in the box, so a list drawn over it would cover the caret. A 414×600
+  // touch screen: 105px above the box, 84px below it.
   it('stays beside the box, shorter, when neither side has room for it', () => {
     expect(
       composerMenuStyle({ top: 69, bottom: 592, anchorTop: 182, anchorBottom: 500, wanted: 135 }),

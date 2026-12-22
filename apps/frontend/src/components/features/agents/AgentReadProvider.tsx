@@ -20,12 +20,7 @@ import {
 } from './agentPush';
 import { clearWorkspaceGitCache } from './workspace/workspaceGitCache';
 
-/**
- * The change stream as the question clocks follow it. While it is live, the
- * host's question hints read each conversation at once, so a clock keeps only
- * the backstop every list keeps, unless a consumer needs more: the
- * conversation on screen (`QUESTION_PUSHED_POLL_MS`).
- */
+/** The change stream as the question clocks follow it. */
 const QUESTION_PUSHES: QuestionPushes = {
   live: isAgentPushLive,
   subscribe: onAgentPushLiveChanged,
@@ -36,30 +31,22 @@ const AgentReadContext = createContext<AgentReadScope>({
   getAgentJob: (jobId) => getAgentJob(jobId),
   getAgentJobThread: (jobId, options) =>
     options ? getAgentJobThread(jobId, options) : getAgentJobThread(jobId),
-  // Outside the provider there is no signed-in owner to hold snapshots for, so
-  // the fallback keeps none: every read goes to the API.
+  // Outside the provider there is no signed-in owner to hold snapshots for, so nothing is kept.
   getUsage: () => undefined,
   setUsage: () => {},
-  // Nor any read ahead of an opening.
   prefetch: () => {},
   invalidate: () => {},
 });
 const QuestionReadContext = createContext<QuestionReadScope>({
   listThreadQuestions: (threadId, signal) => listThreadQuestions(threadId, signal),
   invalidate: () => {},
-  // Outside the provider there is no shell-wide clock to join either: each
-  // consumer keeps its own.
   watch: (threadId, pace, read) => createQuestionClocks().watch(threadId, pace, read),
 });
 
 /**
- * The conversations whose question reads `change` can have made stale, or
- * `null` for all of them.
- *
- * Questions belong to a conversation's running turn, so only a change to one
- * of its turns, its deletion, or a gap in what the tab was told counts. A new
- * message moves the conversation, and that is no reason to cancel a read the
- * host has already answered.
+ * The conversations whose question reads `change` can have made stale, or `null` for all of them.
+ * Questions belong to a conversation's running turn, so only a change to one of its turns, its
+ * deletion, or a gap in the pushes counts.
  */
 function staleQuestionThreads(change: AgentRecordsChange): string[] | null {
   if (change.resync) return null;
@@ -93,9 +80,7 @@ export function AgentReadProvider({ userId, children }: { userId?: string; child
         reads.invalidate();
       }
       const threads = staleQuestionThreads(change);
-      // A gap may have lost a question hint, and the clocks are only a slow
-      // backstop while pushes flow: read every watched conversation again, as
-      // every list does after one.
+      // A gap may have lost a question hint: read every watched conversation again.
       if (threads === null) questions.invalidate(undefined, change.resync);
       else for (const threadId of new Set(threads)) questions.invalidate(threadId);
       for (const threadId of change.questionThreads) questions.invalidate(threadId, true);

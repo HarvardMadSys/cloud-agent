@@ -20,7 +20,6 @@ const turn = {
   startedAt: '2026-12-21T12:00:05Z',
 } satisfies Partial<AgentJob>;
 
-/** The colour a class list gives, whether as a fill or as a glyph's colour. */
 function colour(element: Element | null): string | undefined {
   return element?.getAttribute('class')?.match(/\b(?:bg|text)-(status-\w+|muted)\b/)?.[1];
 }
@@ -56,8 +55,7 @@ it.each([
     const icon = screen.getByRole('img', { name: iconLabel });
     expect(colour(pill.firstElementChild)).toBe(expected);
     expect(colour(icon.querySelector('svg'))).toBe(expected);
-    // Every step of a running turn pulses in both. The pill's dot also pulses
-    // while the turn is queued, since its time counts then; the sidebar's
+    // The pill also pulses while the turn is queued, since its time counts then; the sidebar's
     // clock does not.
     const running = state === 'running';
     expect(pill.firstElementChild!.classList.contains('ui-pulse')).toBe(
@@ -67,9 +65,6 @@ it.each([
   },
 );
 
-// A turn that ended because its agent was not signed in to its owner's plan
-// waits for that sign-in: the sidebar has said so in amber, and the pill said
-// Failed in red. Other causes of a failure still read as one in both.
 it.each([
   ['subscription_sign_in_required', 'Waiting for sign-in', 'status-warning'],
   ['site_misconfigured', 'Failed', 'status-error'],
@@ -95,17 +90,12 @@ it.each([
     const icon = screen.getByRole('img', { name: label });
     expect(colour(pill.firstElementChild)).toBe(expected);
     expect(colour(icon.querySelector('svg'))).toBe(expected);
-    // The run has ended: neither pulses.
     expect(pill.firstElementChild!.classList.contains('ui-pulse')).toBe(false);
     expect(icon.classList.contains('ui-pulse')).toBe(false);
   },
 );
 
-// A failure cause is its turn's own, while the conversation's state is the
-// whole conversation's. Once a later turn exists, an earlier turn that failed
-// for want of a sign-in waits for nothing, even when the later one failed
-// too. The sidebar's row reads the conversation's latest turn, and the pill
-// on either turn says what the row says.
+// Once a later turn exists, an earlier turn that failed for want of a sign-in waits for nothing.
 it.each([
   ['site_misconfigured', 1, 'Failed', 'status-error'],
   ['site_misconfigured', 2, 'Failed', 'status-error'],

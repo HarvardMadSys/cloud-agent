@@ -65,7 +65,6 @@ describe('conversation navigation queries', () => {
     expect(result.current.loading).toBe(true);
     expect(result.current.showLoading).toBe(false);
     expect(result.current.rows.map((row) => row.key)).toEqual(['first', 'second']);
-    // A pagination click cannot start a competing read during a background refresh.
     const requests = api.list.mock.calls.length;
     act(() => result.current.loadMore());
     expect(api.list).toHaveBeenCalledTimes(requests);
@@ -146,7 +145,7 @@ describe('conversation navigation queries', () => {
 
   it('restores an older conversation into the active list after unarchive', async () => {
     api.list.mockResolvedValueOnce({ conversations: [], next_cursor: null });
-    const { result } = renderHook(() => useConversationList());
+    const { result } = renderHook(() => useConversationList({}));
     await waitFor(() => expect(result.current.loading).toBe(false));
     api.list.mockResolvedValue({ conversations: [row('restored')], next_cursor: null });
     act(() => announceAgentSessionsChanged({ threadIds: ['restored'], archived: false }));
@@ -257,7 +256,6 @@ describe('conversation navigation queries', () => {
     const fork = row('fork', 'Main task (fork)');
     fork.job.title_source = 'inherited';
     api.list.mockResolvedValue({ conversations: [fork], next_cursor: null });
-    // A managed list keeps its rows until its owner reads the page again.
     const { result } = renderHook(() => useConversationList({ refresh: 0, managedRefresh: true }));
     await waitFor(() => expect(result.current.rows).toHaveLength(1));
     // A generated title never replaces a copied one, so it says nothing of the mark.
@@ -313,7 +311,7 @@ describe('conversation navigation queries', () => {
           rejectPage = reject;
         }),
     );
-    const { result, unmount } = renderHook(() => useConversationList());
+    const { result, unmount } = renderHook(() => useConversationList({}));
     await waitFor(() => expect(result.current.cursor).toBe('next'));
     act(() => result.current.loadMore());
     expect(signal.aborted).toBe(false);
@@ -391,7 +389,7 @@ describe('conversation navigation queries', () => {
   it('keeps earlier pages after a failed next page and supports retrying it', async () => {
     api.list.mockResolvedValueOnce({ conversations: [row('first')], next_cursor: 'next' });
     api.list.mockRejectedValueOnce(new Error('Offline'));
-    const { result } = renderHook(() => useConversationList());
+    const { result } = renderHook(() => useConversationList({}));
     await waitFor(() => expect(result.current.cursor).toBe('next'));
     act(() => result.current.loadMore());
     await waitFor(() => expect(result.current.error).toBe('Offline'));
@@ -430,7 +428,7 @@ describe('while the server does not answer', () => {
 
   it('is still loading, not empty, while its first read goes unanswered', async () => {
     api.list.mockRejectedValueOnce(new APIError('SERVICE_UNAVAILABLE', 'HTTP 502', 502));
-    const { result } = renderHook(() => useConversationList());
+    const { result } = renderHook(() => useConversationList({}));
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.showLoading).toBe(true);
     expect(result.current.error).toBeNull();
@@ -602,7 +600,6 @@ describe('reordering after activity moved', () => {
     api.list.mockRejectedValueOnce(new Error('Offline'));
     rerender({ refresh: 1, reorder: 0 });
     await waitFor(() => expect(result.current.error).toBe('Offline'));
-    // Archived elsewhere while that refresh failed, below the first page.
     server.all = server.all.filter((item) => item.job.id !== '80');
     api.list.mockClear();
 

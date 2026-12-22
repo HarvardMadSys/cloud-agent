@@ -1,10 +1,8 @@
-// The Audit log's filters: the kinds of change as quiet chips over a hairline,
-// then one row of fields. The kind of change and Include automation apply at
-// once; the fields of the form apply together with Apply or Enter, so typing
-// or picking a date does not read the log again at every keystroke. Whatever
-// applies takes the form's fields with it, so nothing typed is lost.
+// The kind of change and Include automation apply at once; the form's fields wait for Apply or
+// Enter, so typing does not read the log at every keystroke. Whatever applies takes the form's
+// fields with it.
 
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 import { Select } from '@/components/ui/Select';
 
@@ -18,7 +16,6 @@ import {
   type AuditFilters,
 } from './filters';
 
-/** The fields that wait for Apply. */
 type Draft = Pick<AuditFilters, 'q' | 'actor' | 'target' | 'action' | 'from' | 'to'>;
 
 function draftOf(filters: AuditFilters): Draft {
@@ -26,11 +23,8 @@ function draftOf(filters: AuditFilters): Draft {
   return { q, actor, target, action, from, to };
 }
 
-// A chip as tall as every other control on the page.
 const CHIP = `ui-focus-ring ${QUICK_VIEW.replace('min-h-9', 'min-h-11')}`;
-// A field named by its placeholder; the label itself is for a screen reader.
 const FIELD = 'flex min-w-0 flex-[1_1_9rem] sm:max-w-[11rem]';
-// A day field has no placeholder, so its label is printed beside it.
 const DAY = 'flex min-w-0 items-center gap-2 text-xs text-secondary';
 
 export function AuditFilterForm({
@@ -43,7 +37,6 @@ export function AuditFilterForm({
   const actionLabel = useId();
   const [draft, setDraft] = useState<Draft>(() => draftOf(filters));
   const applied = JSON.stringify(draftOf(filters));
-  // A link, Back or Clear changes the filters under the form: show them.
   useEffect(() => setDraft(JSON.parse(applied) as Draft), [applied]);
 
   const apply = (change: Partial<AuditFilters> = {}) => {
@@ -51,10 +44,6 @@ export function AuditFilterForm({
     onChange({ ...next, q: next.q.trim(), actor: next.actor.trim(), target: next.target.trim() });
   };
   const edit = (change: Partial<Draft>) => setDraft((current) => ({ ...current, ...change }));
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    apply();
-  };
   const cleared = clearForm(filters);
 
   return (
@@ -85,7 +74,10 @@ export function AuditFilterForm({
       <form
         role="search"
         aria-label="Filter the audit log"
-        onSubmit={submit}
+        onSubmit={(event) => {
+          event.preventDefault();
+          apply();
+        }}
         className={FILTER_ROW}
       >
         <label className="flex min-w-0 flex-[1_1_14rem] sm:max-w-xs">
@@ -136,9 +128,8 @@ export function AuditFilterForm({
           />
         </label>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          {/* No min or max on the days: auditQuery reads a backwards range
-              forwards, and either bound would make the browser refuse the whole
-              form for it. */}
+          {/* No min or max: auditQuery reads a backwards range forwards, and either bound would
+              make the browser refuse the whole form for it. */}
           <label className={DAY}>
             From
             <input
@@ -168,7 +159,6 @@ export function AuditFilterForm({
             Clear filters
           </button>
         )}
-        {/* Not a field of the form: it applies at once, as the kinds above do. */}
         <label className="flex min-h-11 items-center gap-2 text-sm text-secondary sm:ml-auto">
           <input
             type="checkbox"

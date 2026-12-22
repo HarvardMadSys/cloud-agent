@@ -4,7 +4,6 @@ import { useAuth, useLocale } from '@/components/providers';
 import { MemoryScopePanel } from './MemoryScopePanel';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
 
-/** Memory that applies to every project. */
 export function UserMemorySettings() {
   const { state } = useAuth();
   const { t } = useLocale();

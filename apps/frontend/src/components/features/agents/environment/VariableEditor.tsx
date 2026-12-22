@@ -29,7 +29,6 @@ function asSaved(value: VariableEdit): Partial<VariableEdit> | null {
   return value.value === value.original_value ? { operation: 'keep' } : null;
 }
 
-/** Whether a variable is a write-only Secret or an ordinary value. */
 export function kindOptions(t: Translator) {
   return [
     { value: 'secret', label: t('environment.secret') },
@@ -69,12 +68,9 @@ const PHASE_LABELS = {
 } as const;
 
 /**
- * Rows of name, value and type. When a variable is available is a rarer
- * choice — almost every variable is wanted in both stages — so it sits behind
- * each row's options button and shows as a tag only when it is not the usual.
- *
- * `inherited` are the owner's global variables. Each one not redefined here is
- * listed read-only, with a way to redefine it for this environment.
+ * A variable's phase is a rarer choice, so it sits behind each row's options button and shows as a
+ * tag only when it is not both. `inherited` are the owner's globals: each one not redefined here
+ * is listed read-only, with a way to redefine it for this environment.
  */
 export function VariableEditor({
   values,
@@ -183,9 +179,8 @@ export function VariableEditor({
                     options={kindOptions(t)}
                     onValueChange={(next) => {
                       const secret = next === 'secret';
-                      // A typed or saved Secret is never shown in a plain field.
-                      // A saved ordinary value that was only marked Secret is
-                      // kept as it was.
+                      // A typed or saved Secret is never shown in a plain field. A saved ordinary
+                      // value that was only marked Secret is kept.
                       const hidden =
                         value.operation === 'replace' || value.original_secret !== false;
                       update(index, {

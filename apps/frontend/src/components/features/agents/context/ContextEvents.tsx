@@ -1,16 +1,9 @@
 'use client';
 
-// The conversation's context events: what the platform or the CLI put into
-// the context, what the CLI compacted or pruned, and where the model or the
-// mode changed. Each one comes from a record; a size is shown only when the
-// record carried one, and says whose number it is: the CLI's own count for a
-// compaction, an estimate from characters for an injection. A token rise or
-// drop with no record behind it is not an event, and is not listed here.
-//
-// It is the view's one list of compactions: each is joined to the view's
-// record of it (the requests observed around it) by evidence identity, a
-// compaction the events do not carry is listed from that record, and each one
-// selects its request on the trend.
+// What the platform or the CLI put into the context, compacted, pruned or switched. Each event
+// comes from a record, and a size is shown only as recorded: the CLI's own count, or an estimate
+// from characters. Each compaction is joined to the view's record of it and selects its request on
+// the trend.
 
 import { useState } from 'react';
 import { useLocale } from '@/components/providers';
@@ -34,6 +27,7 @@ import {
   supportReasonKey,
 } from './contextEventsPresent';
 import { DashCard } from './dashboard/DashCard';
+import { FilterChip } from './FilterChip';
 import { PALETTE } from './dashboard/palette';
 
 /** Events drawn before "show all". */
@@ -81,8 +75,7 @@ export function ContextEvents({
   view: ThreadContextApi;
   nowMs: number;
   onOpenPoint: OpenPoint;
-  /** Selects a request on the trend (and in the browser). */
-  onSelect?: (index: number) => void;
+  onSelect: (index: number) => void;
 }) {
   const { t, locale } = useLocale();
   const [kind, setKind] = useState<ContextEventKind | null>(null);
@@ -103,17 +96,14 @@ export function ContextEvents({
         aria-label={t('context.events.filter')}
         className="flex flex-wrap gap-1 text-xs"
       >
-        <Chip active={kind === null} onClick={() => setKind(null)}>
+        <FilterChip active={kind === null} onClick={() => setKind(null)}>
           {t('context.events.all')} {total.toLocaleString(locale)}
-        </Chip>
+        </FilterChip>
         {CONTEXT_EVENT_KINDS.map((key) => (
-          <Chip key={key} active={kind === key} onClick={() => setKind(key)}>
-            <span
-              aria-hidden="true"
-              className={`mr-1 inline-block h-2 w-2 rounded-full ${KIND_MARK[key]}`}
-            />
+          <FilterChip key={key} active={kind === key} onClick={() => setKind(key)}>
+            <span aria-hidden="true" className={`h-2 w-2 rounded-full ${KIND_MARK[key]}`} />
             {t(KIND_LABEL[key])} {counts[key].toLocaleString(locale)}
-          </Chip>
+          </FilterChip>
         ))}
       </div>
       {shown.length === 0 ? (
@@ -143,11 +133,7 @@ export function ContextEvents({
               key={`${event.kind}:${event.job_id}:${event.attempt_id ?? '-'}:${event.seq ?? '-'}:${event.source}`}
               event={event}
               compaction={compaction}
-              point={
-                event.kind === 'compaction' && onSelect
-                  ? compactionRequest(view.requests ?? [], event)
-                  : null
-              }
+              point={event.kind === 'compaction' ? compactionRequest(view.requests, event) : null}
               nowMs={nowMs}
               onOpenPoint={onOpenPoint}
               onSelect={onSelect}
@@ -165,31 +151,6 @@ export function ContextEvents({
   );
 }
 
-function Chip({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={`ui-focus-ring inline-flex items-center rounded-md border px-2 py-1 tabular-nums [@media(pointer:coarse)]:min-h-11 ${
-        active
-          ? 'border-accent bg-surface font-medium text-foreground'
-          : 'border-border text-muted hover:bg-surface-hover'
-      }`}
-    >
-      {children}
-    </button>
-  );
-}
-
 function EventRow({
   event,
   compaction,
@@ -200,11 +161,10 @@ function EventRow({
 }: {
   event: ContextEventApi;
   compaction: ContextCompactionApi | null;
-  /** The trend request a compaction selects. */
   point: ContextPointApi | null;
   nowMs: number;
   onOpenPoint: OpenPoint;
-  onSelect?: (index: number) => void;
+  onSelect: (index: number) => void;
 }) {
   const { t, locale } = useLocale();
   const source = eventSourceKey(event.source);
@@ -239,7 +199,7 @@ function EventRow({
         {event.copied ? <p className="text-secondary">{t('context.events.copied')}</p> : null}
       </div>
       <div className="flex shrink-0 flex-wrap gap-1">
-        {point && onSelect ? (
+        {point ? (
           <button
             type="button"
             onClick={() => onSelect(point.index)}
@@ -261,7 +221,6 @@ function EventRow({
   );
 }
 
-/** What one event's record says, in words; no line for what it does not carry. */
 function eventDetail(event: ContextEventApi, t: Translator): string[] {
   if (event.kind === 'compaction') return compactionDetail(event, t);
   if (event.kind === 'model_switch' || event.kind === 'mode') return [changeDetail(event, t)];
@@ -288,7 +247,6 @@ function compactionDetail(event: ContextEventApi, t: Translator): string[] {
   return lines;
 }
 
-/** The requests observed around a compaction, and an outcome never recorded. */
 function observedDetail(compaction: ContextCompactionApi | null, t: Translator): string[] {
   if (!compaction) return [];
   const lines: string[] = [];
@@ -315,7 +273,6 @@ function changeDetail(event: ContextEventApi, t: Translator): string {
     : t('context.events.changeTo', { to });
 }
 
-/** An injection's or a prune's names and size, the size only as recorded. */
 function sizedDetail(event: ContextEventApi, t: Translator): string[] {
   const lines = [event.label, event.names.join(', ')].filter((line): line is string =>
     Boolean(line),
@@ -342,7 +299,6 @@ function modeLabel(value: string, t: Translator): string {
   return key ? t(key) : value;
 }
 
-/** Each runtime of the conversation, and why a kind of event cannot be shown for it. */
 function EventCoverage({ view }: { view: ThreadContextApi }) {
   const { t } = useLocale();
   const rows = view.event_capabilities.filter((row) => row.support !== 'reported');

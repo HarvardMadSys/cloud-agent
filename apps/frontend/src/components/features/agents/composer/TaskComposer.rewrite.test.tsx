@@ -14,12 +14,9 @@ import { listSkills } from '@/lib/api/skills';
 import { listSshServers } from '@/lib/api/sshServers';
 import { getUserProfile } from '@/lib/api/userProfile';
 import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { deferred } from '@/test/deferred';
 
 import { TaskComposer } from './TaskComposer';
-
-// Improve prompt on the new-task page: the result is offered
-// beside the draft, and Run stays enabled throughout, sending the draft in the
-// box. It used to replace the draft unasked and disable Run while it worked.
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/' }));
@@ -54,14 +51,6 @@ const OPTIMIZED = Array.from(
   (_, line) => `${line + 1}. Check the login flow step ${line + 1} and record what fails.`,
 ).join('\n');
 
-function deferred() {
-  let resolve!: (result: RewritePromptResult) => void;
-  const promise = new Promise<RewritePromptResult>((yes) => {
-    resolve = yes;
-  });
-  return { promise, resolve };
-}
-
 function taskBox() {
   return screen.getByRole('textbox', { name: 'What shall we build?' });
 }
@@ -82,7 +71,6 @@ async function readyToRun() {
   await screen.findByLabelText('Branch');
   fireEvent.change(taskBox(), { target: { value: DRAFT } });
   await waitFor(() => expect(runButton()).toBeEnabled());
-  // The optimizer sits behind Prompt options, as on the task page.
   fireEvent.click(screen.getByRole('button', { name: 'Prompt options' }));
 }
 
@@ -136,13 +124,12 @@ afterEach(() => {
 
 describe('Improve prompt in the new-task composer', () => {
   it('keeps Run enabled while it works, and Run sends the draft as it is and drops the late result', async () => {
-    const request = deferred();
+    const request = deferred<RewritePromptResult>();
     vi.mocked(rewritePrompt).mockReturnValueOnce(request.promise);
     render(<TaskComposer />);
     await readyToRun();
 
     optimize();
-    // The button shows the work; a screen reader hears it from a status.
     expect(screen.getByRole('button', { name: 'Improving…' })).toBeDisabled();
     expect(screen.getByText('Improving…', { selector: '[role="status"]' })).toBeInTheDocument();
     expect(runButton()).toBeEnabled();
@@ -167,7 +154,6 @@ describe('Improve prompt in the new-task composer', () => {
     expect(taskBox()).toHaveValue(DRAFT);
     expect(runButton()).toBeEnabled();
 
-    // Keep mine: the draft goes as typed.
     fireEvent.click(screen.getByRole('button', { name: 'Keep mine' }));
     expect(preview()).not.toBeInTheDocument();
     expect(taskBox()).toHaveValue(DRAFT);

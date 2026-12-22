@@ -1,6 +1,6 @@
 import type { AgentJobApi } from '@/lib/api/agents';
 
-/** Mirror the backend's eligibility, including titles saved by the warmup bug. */
+/** Mirrors the backend's eligibility. */
 export function taskTitleNeedsGeneration(
   job: Pick<AgentJobApi, 'title' | 'title_source'>,
 ): boolean {

@@ -1,9 +1,7 @@
 'use client';
 
-// Recreated from the source repo's provider stack, minus `QueryProvider`. The
-// TanStack Query cache is one module value (`@/lib/query/appQueryClient`) that
-// its hooks name, cleared with the account resources when the session changes,
-// so it needs no provider here (#808).
+// The TanStack Query cache is one module value (`@/lib/query/appQueryClient`), so it needs no
+// provider here.
 
 import type { RuntimeSiteConfig } from '@/config/site';
 import type { Locale } from '@/lib/i18n/locales';
@@ -23,11 +21,8 @@ export function Providers({
   children,
 }: {
   siteConfig: RuntimeSiteConfig;
-  /** Whether the request for this page may have carried a session cookie. */
   sessionCookie?: boolean;
-  /** The language the server rendered the page in, where it could tell. */
   locale?: Locale;
-  /** That language's strings for the signed-out views, unless it is English. */
   strings?: Partial<Dictionary>;
   children: React.ReactNode;
 }) {

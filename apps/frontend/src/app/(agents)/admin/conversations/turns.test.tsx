@@ -76,6 +76,7 @@ import SessionsPage from './page';
 import { formatMemoryBytes } from '../runs/presentTurnResources';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
+import { deferred } from '@/test/deferred';
 
 function run(overrides: Partial<AdminRun> = {}): AdminRun {
   return {
@@ -118,14 +119,6 @@ function runSummary(overrides: Partial<RunResourceSummaryApi> = {}): RunResource
     attempts_total: 1,
     ...overrides,
   };
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
 }
 
 /**

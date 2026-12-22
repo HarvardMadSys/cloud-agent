@@ -112,7 +112,6 @@ export function ArchivedTasksView() {
   const hasLiveSessions = Object.values(liveGroups).some(Boolean);
   useEffect(() => {
     if (!hasLiveSessions || busy || pendingDelete) return;
-    // Read the list again every 10 s while the page is shown.
     return pollWhileVisible(async () => {
       setRevision((current) => current + 1);
       return 10_000;
@@ -124,8 +123,8 @@ export function ArchivedTasksView() {
     if (loadedFilters.current !== filters) setLoading(true);
     setRefreshing(true);
     setError(false);
-    // Facets cover all matching history. Each project pages its own rows, so
-    // one large repository cannot push every smaller project off the page.
+    // Facets cover all matching history. Each project pages its own rows, so one large repository
+    // cannot push every smaller project off the page.
     void listAgentSessions({ ...filters, limit: 1 }, controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
@@ -214,6 +213,8 @@ export function ArchivedTasksView() {
   }
 
   async function collectSessions(project?: string): Promise<AgentSessionApi[]> {
+    const tooLarge = () =>
+      new APIError('session_selection_too_large', 'Selection exceeds the bulk limit');
     actionRequest.current?.abort();
     const controller = new AbortController();
     actionRequest.current = controller;
@@ -223,8 +224,7 @@ export function ArchivedTasksView() {
     let pages = 0;
     do {
       // Bound requests too: concurrent changes must not keep collection paging forever.
-      if (++pages > Math.ceil(BULK_LIMIT / BULK_PAGE_SIZE) + 1)
-        throw new APIError('session_selection_too_large', 'Selection exceeds the bulk limit');
+      if (++pages > Math.ceil(BULK_LIMIT / BULK_PAGE_SIZE) + 1) throw tooLarge();
       const page = await listAgentSessions(
         {
           ...filters,
@@ -236,11 +236,9 @@ export function ArchivedTasksView() {
         controller.signal,
       );
       if (!cursor && page.total === null) throw new Error('Archive summary is missing');
-      if (page.total !== null && page.total > BULK_LIMIT)
-        throw new APIError('session_selection_too_large', 'Selection exceeds the bulk limit');
+      if (page.total !== null && page.total > BULK_LIMIT) throw tooLarge();
       for (const session of page.sessions) byId.set(session.thread_id, session);
-      if (byId.size > BULK_LIMIT)
-        throw new APIError('session_selection_too_large', 'Selection exceeds the bulk limit');
+      if (byId.size > BULK_LIMIT) throw tooLarge();
       const next = page.next_cursor;
       if (next && cursors.has(next)) throw new Error('Repeated archive cursor');
       if (next) cursors.add(next);
@@ -255,10 +253,6 @@ export function ArchivedTasksView() {
     try {
       const sessions = session ? [session] : await collectSessions(project);
       if (!sessions.length) return;
-      if (sessions.length > BULK_LIMIT) {
-        setActionError(t('archive.bulkLimit', { count: BULK_LIMIT }));
-        return;
-      }
       const result = await setAgentSessionsArchived(
         sessions.map((item) => item.thread_id),
         false,
@@ -302,12 +296,7 @@ export function ArchivedTasksView() {
   }
 
   async function confirmDelete() {
-    if (
-      !pendingDelete ||
-      !pendingDelete.sessions.length ||
-      pendingDelete.sessions.length > BULK_LIMIT
-    )
-      return;
+    if (!pendingDelete) return;
     setBusy('delete');
     setDeleteError(null);
     try {
@@ -367,9 +356,8 @@ export function ArchivedTasksView() {
           </h1>
           <p className="mt-1 text-xs leading-5 text-secondary">{t('archive.subtitle')}</p>
         </div>
-        {/* Shown only while the last read found archived sessions in scope.
-            A new filter keeps the last count until its own read answers, so
-            the button waits disabled rather than flickering out and back. */}
+        {/* A new filter keeps the last count until its own read answers, so the button waits
+            disabled rather than flickering out and back. */}
         {total > 0 ? (
           <button
             type="button"
@@ -424,7 +412,7 @@ export function ArchivedTasksView() {
           <input
             type="search"
             value={search}
-            // The API's limit: a longer search is refused, not truncated.
+            // The API refuses a longer search.
             maxLength={AGENT_SESSION_SEARCH_MAX_CHARS}
             disabled={filtersDisabled}
             onChange={(event) => setSearch(event.target.value)}
@@ -518,7 +506,6 @@ export function ArchivedTasksView() {
           scope={pendingDelete.scope}
           titles={pendingDelete.sessions.slice(0, 3).map((session) => session.title)}
           busy={busy === 'delete'}
-          limitExceeded={pendingDelete.sessions.length > BULK_LIMIT}
           scratchJobIds={scratchJobIds(pendingDelete.sessions.map((session) => session.job))}
           error={deleteError}
           onCancel={() => setPendingDelete(null)}

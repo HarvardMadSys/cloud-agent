@@ -1,10 +1,5 @@
-// Context events, the workspace panel and `/context`, and the insights'
-// search, projects, heatmap and composition.
-//
-// Two kinds of number never share a label: recorded content is an estimate
-// from stored characters, each item counted once; the provider's request
-// input is exact as reported, summed over requests, so kept text counts again
-// for every request that carried it.
+// Recorded content is an estimate that counts each item once; the request input is exact as
+// reported, so kept text counts again for every request that carried it.
 
 export const contextParityEn = {
   'context.events': 'Context events',

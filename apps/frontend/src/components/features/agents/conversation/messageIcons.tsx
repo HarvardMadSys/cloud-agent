@@ -1,6 +1,3 @@
-// The icons of a message's own actions: forking the conversation from it, and
-// rewinding to edit it. Copy's is `CopyMark`, which turns into a check.
-
 export function ForkIcon() {
   return (
     <svg

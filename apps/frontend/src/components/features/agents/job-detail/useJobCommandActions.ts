@@ -14,12 +14,6 @@ import type { AgentJob } from '../types';
 import type { JobDetailPanels } from './useJobDetailPanels';
 import type { useJobRunActions } from './useJobRunActions';
 
-// The follow-up composer's commands that act on the task. Each does what a
-// control on the page does, and says why it cannot when that control could
-// not either: `/stop` is the Stop button, `/retry` a stopped run's Retry,
-// `/fork` the task menu's Fork, `/diff` the Changes button, `/export` the
-// task menu's Download task log, and `/model` opens the model picker.
-
 /** Why `/stop` has nothing to stop, or null when it can stop the run. */
 function stopBlocked(job: Pick<AgentJob, 'state'>, stopping: boolean): TranslationKey | null {
   if (!isActiveJobState(job.state)) return 'commands.stopIdle';
@@ -27,9 +21,8 @@ function stopBlocked(job: Pick<AgentJob, 'state'>, stopping: boolean): Translati
 }
 
 /**
- * Save the task log, as the task menu's Download task log does: every turn's
- * stored events, read from the server. A toast says it is downloading, since
- * the menu that asked has closed. Leaving the task drops the read.
+ * Save the task log: every turn's stored events, read from the server. Leaving the task drops the
+ * read.
  */
 function useTaskLogExport(job: Pick<AgentJob, 'id' | 'threadId'>) {
   const t = useT();
@@ -56,7 +49,10 @@ function useTaskLogExport(job: Pick<AgentJob, 'id' | 'threadId'>) {
   }, [job.id, job.threadId, t]);
 }
 
-/** The composer's commands that act on the task, but `/model`, which the composer adds. */
+/**
+ * The composer's commands that act on the task, but `/model`, which the composer adds. Each does
+ * what a control on the page does, and says why when that control could not either.
+ */
 export function useJobCommandActions({
   job,
   runActions,
@@ -81,8 +77,6 @@ export function useJobCommandActions({
       blocked: reason(stopBlocked(job, runActions.stopping)),
     },
     retry: { run: retry.run, blocked: reason(retry.blocked) },
-    // The shown run, through the page's one Fork confirmation, with the
-    // reason the task menu's Fork gives when it cannot.
     fork: { run: () => runActions.forkFrom(job.id), blocked: reason(runActions.forkBlocked) },
     diff: { run: () => openWorkspace('git') },
     export: { run: () => void exportLog() },
@@ -90,8 +84,8 @@ export function useJobCommandActions({
 }
 
 /**
- * `/model`: open the composer's model picker, as a click on it would, or say
- * that there is no model to choose. `triggerRef` goes to the picker.
+ * `/model`: open the composer's model picker, or say that there is no model to choose.
+ * `triggerRef` goes to the picker.
  */
 export function useModelCommand(available: boolean): {
   action: ComposerAction;
@@ -112,11 +106,8 @@ export function useModelCommand(available: boolean): {
 }
 
 /**
- * Say why a chosen command cannot act, in the line under the box that `/goal`
- * also uses, for as long as that is still the reason. The line goes when the
- * command's reason changes or it can act (a run starts, a model can be
- * chosen), and, as before, when the owner types. Another message that takes
- * the line ends this one's watch.
+ * Say why a chosen command cannot act, in the line under the box that `/goal` also uses, for as
+ * long as that is still the reason. Another message that takes the line ends this one's watch.
  */
 export function useCommandReason(
   actions: ComposerActions,

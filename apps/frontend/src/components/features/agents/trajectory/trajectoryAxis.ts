@@ -1,16 +1,11 @@
-// The overview's axis: where its ticks go and what each says.
-//
-// In `steps` a tick counts the steps before it. In `time` a tick says how long
-// after the run's first recorded instant its place is, on the real clock: a
-// compressed projection removed time at each break, so past a break the
-// labels go on from the time that was removed, and each segment between
-// breaks gets ticks of its own.
+// The overview's axis: where its ticks go and what each says. In `steps` a tick counts the steps
+// before it. In `time` a tick says how long after the run's first recorded instant its place is on
+// the real clock, the time a compressed projection removed included.
 
 import { formatDuration } from '@/lib/metricFormat';
 import type { DomainRange, TimelineModel } from './trajectoryTimeline';
 
 export interface AxisTick {
-  /** The domain value the tick stands at. */
   at: number;
   label: string;
 }
@@ -20,7 +15,6 @@ const TARGET_TICKS = 5;
 
 const DAY_MS = 86_400_000;
 
-/** Tick intervals in `time`, the ones a clock is read in. */
 const TIME_INTERVALS_MS = [
   1,
   2,
@@ -107,7 +101,6 @@ function timeTicks(model: TimelineModel, window: DomainRange): AxisTick[] {
   return kept;
 }
 
-/** The ticks of the visible window of a projection. */
 export function axisTicks(model: TimelineModel, window: DomainRange): AxisTick[] {
   return model.mode === 'time' ? timeTicks(model, window) : stepTicks(window);
 }

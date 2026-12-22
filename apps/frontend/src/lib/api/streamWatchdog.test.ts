@@ -1,8 +1,3 @@
-// The watchdog on each connection of the owner's long-lived streams
-// (`streamWatchdog.ts`). A connection that delivers nothing, not even a
-// keepalive comment, for `STREAM_IDLE_TIMEOUT_MS` is aborted, and its client
-// handles that as it handles any dropped connection. The caller's own abort
-// still ends a stream quietly, and no timer outlives the connection it watched.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CHANGES_RECONNECT_MIN_MS, streamAgentChanges } from './agentChanges';
@@ -31,7 +26,7 @@ beforeEach(() => {
   connections = [];
   heldMs = 0;
   const encoder = new TextEncoder();
-  vi.spyOn(client, 'fetchWithAuth').mockImplementation(async (_base, path, init) => {
+  vi.spyOn(client, 'fetchWithAuth').mockImplementation(async (path, init) => {
     const signal = init?.signal;
     if (!signal) throw new Error('A stream request carries a signal');
     signal.throwIfAborted();
@@ -44,7 +39,6 @@ beforeEach(() => {
       }),
       { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
     );
-    // As in a browser, aborting the request fails its body with the reason.
     signal.addEventListener('abort', () => body.error(signal.reason), { once: true });
     connections.push({
       path,
@@ -133,7 +127,6 @@ describe('the change stream', () => {
     expect(connections).toHaveLength(2);
     connections[1].send(HELLO);
     await vi.advanceTimersByTimeAsync(0);
-    // The new connection's hello has the tab read its lists again.
     expect(opts.onSync).toHaveBeenCalledTimes(2);
     expect(opts.onDisconnect).toHaveBeenCalledOnce();
 
@@ -147,7 +140,6 @@ describe('the change stream', () => {
     await vi.advanceTimersByTimeAsync(0);
     connections[0].send(HELLO);
 
-    // Each arrives a moment before the watchdog would give up.
     for (const chunk of [KEEPALIVE, 'event: thread\ndata: {"id":', '"athr_1","revision":2}\n\n']) {
       await vi.advanceTimersByTimeAsync(STREAM_IDLE_TIMEOUT_MS - 1);
       connections[0].send(chunk);
@@ -176,8 +168,7 @@ describe('the change stream', () => {
     expect(opts.onDisconnect).not.toHaveBeenCalled();
     expect(connections).toHaveLength(1);
 
-    // The cap ends the stream cleanly. The tab reconnects, and the wait for
-    // that is the only timer left.
+    // The wait to reconnect is the only timer left.
     connections[0].end();
     await vi.advanceTimersByTimeAsync(0);
     expect(opts.onDisconnect).toHaveBeenCalledOnce();
@@ -220,7 +211,6 @@ describe('the change stream', () => {
     controller.abort();
 
     await expect(done).resolves.toBe('aborted');
-    // The request ended with the caller's reason, not the watchdog's.
     expect(connections[0].signal.reason).toBe(controller.signal.reason);
     expect(opts.onDisconnect).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);

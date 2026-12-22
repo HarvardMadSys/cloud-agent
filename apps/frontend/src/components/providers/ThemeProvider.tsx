@@ -17,7 +17,6 @@ import {
 interface ThemeContextValue {
   /** What the user picked: light, dark, or follow the OS. */
   preference: ThemePreference;
-  /** What that means right now. Only ever `light` or `dark`. */
   resolved: ResolvedTheme;
   setPreference: (preference: ThemePreference) => void;
 }
@@ -29,10 +28,8 @@ const ThemeContext = createContext<ThemeContextValue>({
 });
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  // The server has no storage and no media query, so the first render — on the
-  // server and again during hydration — has to be the default. The class on
-  // <html> is already correct by then: the boot script in the root layout set
-  // it before first paint. This state catches up in the effect below.
+  // The server cannot read storage or media, so the first render is the default. The boot script
+  // has already set the class on <html>; the effect below catches up.
   const [preference, setPreferenceState] = useState<ThemePreference>(DEFAULT_THEME_PREFERENCE);
   const [prefersDark, setPrefersDark] = useState(false);
 
@@ -41,8 +38,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     setPrefersDark(systemPrefersDark());
   }, []);
 
-  // `system` is a live subscription, not a one-time reading: someone whose OS
-  // flips at sunset expects the app to flip with it, without a reload.
+  // `system` is a live subscription: the app flips when the OS does.
   useEffect(() => {
     let media: MediaQueryList;
     try {
@@ -88,15 +84,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
-/**
- * Read the theme.
- *
- * Styling should come from Tailwind's `dark:` variants, which are pure CSS and
- * therefore correct during SSR and hydration. Reach for this hook only where a
- * colour has to be handed to something that is not CSS, as the terminal
- * emulator takes a JS palette, and where the component only mounts on the
- * client anyway.
- */
+/** For surfaces that take a JS palette, as the terminal does; style the rest with `dark:`. */
 export function useTheme(): ThemeContextValue {
   return useContext(ThemeContext);
 }

@@ -10,9 +10,6 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 
 import { QUEUE_STATUS_POLL_MS, QueueWaitNotice } from './QueueWaitNotice';
 
-// A queued turn says why it is not starting when the whole service cannot
-// start turns (#1532), and stays a plain "Waiting to start" otherwise.
-
 vi.mock('@/lib/api/queueStatus', () => ({ getQueueStatus: vi.fn() }));
 
 beforeEach(() => {

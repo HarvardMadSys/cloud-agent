@@ -92,7 +92,6 @@ const anchor = jobRow({
   revision: 1,
   thread_revision: 1,
   current_attempt_id: null,
-  metadata: null,
   detail: null,
 });
 const copied: AgentJobApi = {
@@ -121,12 +120,7 @@ const sideTab: SideChatTab = { id: 'side-chat-1', number: 1 };
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(uploadAttachment).mockImplementation(async (file, path) => ({
-    id: 42,
-    path: path ?? file.name,
-    size_bytes: file.size,
-    content_type: file.type,
-  }));
+  vi.mocked(uploadAttachment).mockImplementation(async () => ({ id: 42 }));
   vi.mocked(deleteAttachment).mockResolvedValue(undefined);
   vi.mocked(listThreadQuestions).mockResolvedValue({
     questions: [],
@@ -170,8 +164,6 @@ beforeEach(() => {
     change_count: 0,
   });
   vi.mocked(streamAgentJob).mockResolvedValue(undefined);
-  // A message to an idle side chat is its next turn at once; one sent while a
-  // side turn runs waits in the queue, as the control plane answers.
   vi.mocked(submitThreadMessage).mockImplementation(async (threadId, body) => {
     const live = jobs.some(
       (job) => job.thread_id === threadId && (job.state === 'running' || job.state === 'queued'),
@@ -206,7 +198,7 @@ beforeEach(() => {
         ? { ...job, state: 'cancelled', conversation_state: 'failed', native_state: 'lost' }
         : job,
     );
-    return { id, state: 'cancelled', cancel_requested: true };
+    return { id };
   });
 });
 afterEach(() => {
@@ -278,7 +270,7 @@ describe('Side Chat', () => {
     });
     expect(submitThreadMessage).not.toHaveBeenCalled();
     await act(async () => {
-      resolveUpload({ id: 42, path: file.name, size_bytes: file.size, content_type: file.type });
+      resolveUpload({ id: 42 });
     });
     expect(screen.getByRole('button', { name: 'Send side chat message' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
@@ -435,7 +427,7 @@ describe('Side Chat', () => {
         attempt_id: 12,
         questions: [],
       });
-      return { accepted: true, reason: null };
+      return { accepted: true };
     });
     render(<SideChat {...props()} />);
     await send();
@@ -1110,9 +1102,7 @@ it('an open side chat keeps a deleted source unavailable instead of sending to a
   expect(submitThreadMessage).not.toHaveBeenCalled();
 });
 
-// A change of language re-renders the side chat from what it holds. Opening it
-// again read the conversation a second time, showed it as preparing, cleared an
-// error on screen and started its wait for a busy turn over.
+// A change of language re-renders the side chat from what it holds, without opening it again.
 describe('Side Chat through a change of language', () => {
   // Chinese loads on demand, and these tests read it synchronously.
   beforeAll(async () => {

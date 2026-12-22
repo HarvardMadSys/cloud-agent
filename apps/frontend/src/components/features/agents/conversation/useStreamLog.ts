@@ -1,8 +1,5 @@
-// The event log a conversation keeps in step with its stream.
-//
-// Streamed frames are buffered for a short window and committed together, so a
-// burst of deltas costs one render rather than one per frame. Rows are only
-// appended: a commit never rewrites the rows already stored.
+// The event log a conversation keeps in step with its stream. Frames are buffered for a short
+// window and committed together, so a burst of deltas costs one render.
 
 import {
   startTransition,
@@ -24,26 +21,19 @@ interface EventLog {
   thread: AgentThreadEventApi[];
 }
 
-/** What a reader does to the log; every function keeps its identity across renders. */
 interface StreamLogOps {
-  /** Replace the log, as a history read does. */
   publish: (next: EventLog) => void;
-  /** Merge one history page into the published log by ascending id. */
   merge: (page: EventLog) => void;
   /** Publish a complete read, with the frames buffered since it began on top. */
   settle: (read: EventLog) => void;
-  /**
-   * Buffer one streamed frame; it is committed with the rest of its window. A
-   * frame that can move the turn's row commits the window at once instead.
-   */
+  /** Buffer one streamed frame. One that can move the turn's row commits the window at once. */
   queue: (event: AgentJobEventApi, threadEvent: AgentThreadEventApi) => void;
   /** Commit buffered frames now, before a read replaces them. */
   flush: (urgent?: boolean) => void;
-  /** Drop the log and any buffered frames, as a read-scope change does. */
   reset: () => void;
   /**
-   * Show the turn asked for with its own rows of the conversation, when a read
-   * puts its row on screen without publishing a log of its own.
+   * Show the turn asked for with its own rows of the conversation, when a read puts its row on
+   * screen without publishing a log of its own.
    */
   focus: () => void;
 }
@@ -53,7 +43,6 @@ interface StreamLog {
   ops: StreamLogOps;
 }
 
-/** Buffered rows that belong to `jobId`; the two arrays are parallel by id. */
 function scopedBuffered(
   buffered: { live: AgentJobEventApi[]; thread: AgentThreadEventApi[] },
   jobId: string,
@@ -80,9 +69,8 @@ export function useStreamLog(jobId: string): StreamLog {
     timer.current = undefined;
   }, []);
 
-  // The turn `log.live` holds. It changes when a read publishes the turn on
-  // screen, not when the reader asks for another turn: the turn being left
-  // stays on screen, with its rows, until the next one's row is read.
+  // The turn `log.live` holds: the turn being left stays on screen until the next one's row is
+  // read.
   const liveScope = useRef(jobId);
 
   const publish = useCallback((next: EventLog) => {
@@ -91,10 +79,8 @@ export function useStreamLog(jobId: string): StreamLog {
     setLog(next);
   }, []);
 
-  // A turn switch commits what the old stream buffered, with the turn it
-  // belongs to and still on screen. The stream has already marked those frames
-  // read, so dropping them would lose them if the reader came back before
-  // another read.
+  // The stream has already marked the old turn's buffered frames read, so dropping them on a
+  // switch would lose them.
   useLayoutEffect(() => {
     if (scope.current === jobId) return;
     stopTimer();
@@ -133,8 +119,7 @@ export function useStreamLog(jobId: string): StreamLog {
         logRef.current = next;
         setLog(next);
       };
-      // The transcript is not urgent: input and the status pill stay responsive
-      // while the frames of one window are committed together.
+      // The transcript is not urgent: input and the status pill stay responsive.
       if (urgent) commit();
       else startTransition(commit);
     },
@@ -145,9 +130,8 @@ export function useStreamLog(jobId: string): StreamLog {
     (event: AgentJobEventApi, threadEvent: AgentThreadEventApi) => {
       pending.current.live.push(event);
       pending.current.thread.push(threadEvent);
-      // The caller applies a lifecycle frame to the turn's row right after
-      // this; committing its rows now lands both in one render, so the row
-      // never shows an attempt its transcript has not reached.
+      // The caller applies a lifecycle frame to the turn's row right after this; committing now
+      // lands both in one render.
       if (event.event_type === 'lifecycle' || event.event_type === 'attempt_superseded')
         flush(true);
       else if (timer.current === undefined) timer.current = setTimeout(flush, STREAM_BATCH_MS);

@@ -4,29 +4,9 @@ import {
   ONE_ROW_FROM_REM,
   TITLE_LEAST_REM,
 } from '../src/components/features/agents/job-detail/useHeaderRows';
+import { box, configure, emit, event, pill } from './fixture';
 import { expect, test } from './network-change';
 
-// The task header's context meter as a browser lays it out: it takes a place
-// that was kept for it, follows the event stream, and asks the server for
-// nothing. And the composers' line of what a message carries, which must take
-// no height from the Trajectory's step list while the composer rests.
-
-/** One of the turn's stored events. */
-function event(id: number, event_type: string, payload: Record<string, unknown>) {
-  const created_at = new Date().toISOString();
-  return {
-    id,
-    attempt_id: 1,
-    seq: id,
-    event_type,
-    payload,
-    created_at,
-    job_id: 'source',
-    turn_no: 1,
-  };
-}
-
-/** A finished Codex request of `tokens`, on a window of 200k. */
 function requestOf(id: number, tokens: number) {
   return event(id, 'raw', {
     protocol: 'codex-app-server',
@@ -48,7 +28,6 @@ const PREFIX = event(3, 'lifecycle', {
   prefix: { tools: { count: 34, chars: 83_600, ascii: 83_600, cjk: 0 } },
 });
 
-/** The fixture's turn runs, with these events stored. */
 async function run(request: APIRequestContext, events: unknown[] = []) {
   const config = {
     jobs: {
@@ -63,19 +42,16 @@ async function run(request: APIRequestContext, events: unknown[] = []) {
     },
     threadEvents: { source: [event(1, 'lifecycle', { phase: 'started' }), ...events] },
   };
-  expect((await request.post('/__fixture/config', { data: config })).ok()).toBe(true);
+  await configure(request, config);
 }
 
-/** Wait until the page follows the run: an event sent before that never reaches it. */
+/** An event sent before the page follows the run never reaches it. */
 async function streaming(request: APIRequestContext) {
-  const open = async () => {
-    const answer = await request.post('/__fixture/emit', { data: { job: 'source' } });
-    return (await answer.json()).streams;
-  };
-  await expect.poll(open).toBeGreaterThan(0);
+  await expect
+    .poll(async () => (await emit(request, { job: 'source' })).streams)
+    .toBeGreaterThan(0);
 }
 
-/** One MCP server is on in the conversation. */
 async function mcpServer(page: Page) {
   let enabled = true;
   await page.route('**/api/v1/agent/mcp/threads/**', async (route) => {
@@ -98,25 +74,15 @@ async function mcpServer(page: Page) {
   });
 }
 
-async function box(locator: Locator) {
-  const found = await locator.boundingBox();
-  if (!found) throw new Error(`Not laid out: ${locator}`);
-  return found;
-}
-
 const meter = (page: Page) => page.getByRole('button', { name: /^Latest request: / });
-const pill = (page: Page) => page.getByRole('group', { name: 'Run status', exact: true });
 const line = (page: Page) => page.getByRole('list', { name: 'Selected for this message' });
 
-test.beforeEach(async ({ request, page }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
 });
 
-// Beside the task list at its first width, 288px: one row in the three wide
-// windows, and two in a laptop's, a middling one and on a phone. `shows` is
-// what the meter's place has room for: the share, the size too, or the window
-// and the word as well.
+// `shows` is what the meter's place has room for: the share, the size too, or the window and the
+// word as well.
 for (const { width, rows, shows } of [
   { width: 1720, rows: 'one', shows: 'all' },
   { width: 1640, rows: 'one', shows: 'size' },
@@ -152,18 +118,16 @@ for (const { width, rows, shows } of [
     ] as const) {
       id += 1;
       const data = { job: 'source', events: [requestOf(id, tokens)] };
-      expect((await request.post('/__fixture/emit', { data })).ok()).toBe(true);
+      await emit(request, data);
       const size = `${tokens / 1000}k`;
       await expect(meter(page)).toHaveAccessibleName(
         `Latest request: ${size} of a 200k token window, ${share}${word ? `. ${word}` : ''}`,
       );
       await expect(meter(page).getByText(size)).toBeVisible({ visible: shows !== 'share' });
       await expect(meter(page).getByText(share)).toBeVisible();
-      // A tight header has no room for the window and the word.
       await expect(meter(page).getByText('/ 200k')).toBeVisible({ visible: shows === 'all' });
       if (word) {
         await expect(meter(page).getByText(word)).toBeVisible({ visible: shows === 'all' });
-        // A mark stands for the word there.
         await expect(meter(page).locator('svg')).toBeVisible({ visible: shows !== 'all' });
       }
       await expect(header).toHaveAttribute('data-rows', rows);
@@ -172,12 +136,10 @@ for (const { width, rows, shows } of [
       expect(place.x).toBeGreaterThanOrEqual(before[1].x + before[1].width);
       expect(place.x + place.width).toBeLessThanOrEqual(before[2].x);
     }
-    // The page's own events gave every number.
     expect(contextReads).toEqual([]);
   });
 }
 
-/** A running fork whose header shows every control it can at once, and no meter yet. */
 async function busiest(request: APIRequestContext) {
   const subagents = Array.from({ length: 12 }, (_, index) =>
     event(10 + index, 'tool_use', {
@@ -198,7 +160,7 @@ async function busiest(request: APIRequestContext) {
     },
     changes: { source: [{ code: 'M', path: 'src/app.ts' }] },
   };
-  expect((await request.post('/__fixture/config', { data: config })).ok()).toBe(true);
+  await configure(request, config);
 }
 
 async function listAt(page: Page, width: number) {
@@ -208,7 +170,6 @@ async function listAt(page: Page, width: number) {
   );
 }
 
-/** Every control that comes and goes shows: to-dos, subagents, Activity, Changes and Stop. */
 async function everyControlShows(header: Locator) {
   await expect(header.locator('button[aria-controls="job-subagent-pane"]')).toHaveText('12');
   await expect(header.locator('button[aria-controls="job-activity-window"]')).toBeVisible();
@@ -216,7 +177,6 @@ async function everyControlShows(header: Locator) {
   await expect(header.locator('.agent-conversation-slot[data-shown="true"]')).toHaveCount(5);
 }
 
-/** Give the header, or a part that has all its spare room, this width inside its padding. */
 async function resizeTo(page: Page, element: Locator, target: number) {
   const inside = () =>
     element.evaluate((node) => {
@@ -229,11 +189,8 @@ async function resizeTo(page: Page, element: Locator, target: number) {
   await expect.poll(inside).toBe(target);
 }
 
-// The meter's steps in a one-row header follow the room beside the controls.
-// A pixel over and under each (the controls end on a fraction of a pixel),
-// with every control that can show, the title keeps the 10rem below which the
-// header would take two rows. The meter's place is kept, so the title is as
-// wide before the meter shows.
+// A pixel over and under each step, since the controls end on a fraction of one. The title keeps
+// the 10rem below which the header would take two rows.
 for (const locale of ['en', 'zh-CN']) {
   test(`in ${locale} the meter never costs the header its one row or the title its 10rem`, async ({
     page,
@@ -253,8 +210,6 @@ for (const locale of ['en', 'zh-CN']) {
     const rem = 16;
     const room = header.locator('.agent-conversation-context');
     const place = header.locator('.agent-conversation-meter');
-    // The least room a one-row header leaves: Chinese controls are narrower,
-    // so not every step comes up there.
     await resizeTo(page, header, ONE_ROW_FITS_REM * rem);
     const least = (await box(room)).width;
     const steps = [42.5 * rem, 36 * rem, 32.5 * rem]
@@ -272,7 +227,7 @@ for (const locale of ['en', 'zh-CN']) {
     expect(Math.min(...titles)).toBeGreaterThanOrEqual(TITLE_LEAST_REM * rem);
 
     const data = { job: 'source', events: [requestOf(41, 188_800)] };
-    expect((await request.post('/__fixture/emit', { data })).ok()).toBe(true);
+    await emit(request, data);
     await expect(place).toHaveAttribute('data-shown', 'true');
     for (const [index, width] of steps.entries()) {
       await resizeTo(page, room, width);
@@ -291,7 +246,6 @@ for (const locale of ['en', 'zh-CN']) {
     await resizeTo(page, header, ONE_ROW_FITS_REM * rem);
     await expect(header).toHaveAttribute('data-rows', 'one');
     expect((await box(title)).width).toBe(titles.at(-1));
-    // A header that takes one row again has room for the meter's share.
     await resizeTo(page, header, ONE_ROW_FITS_REM * rem - 1);
     await expect(header).toHaveAttribute('data-rows', 'two');
     await resizeTo(page, header, ONE_ROW_FROM_REM * rem);
@@ -313,7 +267,7 @@ test('in a 1460px window beside the widest task list the header has the meter an
   await streaming(request);
   await expect(header).toHaveAttribute('data-rows', 'two');
   const data = { job: 'source', events: [requestOf(41, 188_800)] };
-  expect((await request.post('/__fixture/emit', { data })).ok()).toBe(true);
+  await emit(request, data);
   await expect(meter(page).getByText('/ 200k')).toBeVisible();
   await expect(header).toHaveAttribute('data-rows', 'two');
   const title = await box(page.getByRole('heading', { level: 1 }));
@@ -334,7 +288,7 @@ test('at 320px the header leaves the meter out and the title keeps its room', as
   const before = [await box(header), await box(title), await box(pill(page))];
   expect(before[1].width).toBeGreaterThan(110);
   const data = { job: 'source', events: [requestOf(11, 188_800)] };
-  expect((await request.post('/__fixture/emit', { data })).ok()).toBe(true);
+  await emit(request, data);
   const place = page.locator('.agent-conversation-meter');
   await expect(place).toHaveAttribute('data-shown', 'true');
   await expect(place).toBeHidden();
@@ -367,7 +321,6 @@ test.describe('in a 1084x685 window', () => {
       .getByRole('navigation', { name: 'Run views' })
       .getByRole('button', { name: 'trajectory' });
 
-    // The resting height without a server on, to compare with.
     await page.goto('/source');
     await expect(line(page)).toHaveCount(0);
     await trajectory.click();
@@ -384,7 +337,6 @@ test.describe('in a 1084x685 window', () => {
     await expect(line(page)).toBeHidden();
     expect((await box(composer)).height).toBe(resting);
 
-    // In use, it is there; its chip turns the server off and hands focus back.
     await composer.locator('textarea').click();
     await line(page).getByRole('button', { name: 'Remove Notion' }).click();
     await expect(line(page)).toHaveCount(0);
@@ -426,7 +378,6 @@ test.describe('in a 1084x685 window', () => {
     await page.keyboard.press('Escape');
     await expect(line(page).getByRole('listitem')).toHaveText([/^MCP\s*Notion/]);
     expect((await box(line(page))).height).toBeLessThanOrEqual(34);
-    // The line comes under the text, which stays where it was.
     expect(await inBox()).toEqual(typed);
     const text = await box(message);
     expect((await box(line(page))).y).toBeGreaterThanOrEqual(text.y + text.height);

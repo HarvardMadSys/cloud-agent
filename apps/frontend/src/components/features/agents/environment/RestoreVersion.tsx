@@ -3,11 +3,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { useT } from '@/components/providers';
 
-/**
- * Restore for an older version, and the confirmation that takes its place.
- * One replaces the other, so focus goes along: into the confirmation when
- * Restore is pressed, and back to Restore when it is cancelled.
- */
+/** Restore for an older version, and the confirmation that takes its place and its focus. */
 export function RestoreVersion({
   confirming,
   busy,
@@ -25,8 +21,8 @@ export function RestoreVersion({
   const t = useT();
   const group = useRef<HTMLDivElement>(null);
   const restore = useRef<HTMLButtonElement>(null);
-  // Only a press here moves focus: opening the History tab, or another
-  // version's confirmation closing this one, leaves it where it is.
+  // Opening the History tab, or another version's confirmation closing this one, leaves focus where
+  // it is.
   const pressed = useRef(false);
   useLayoutEffect(() => {
     if (!pressed.current) return;

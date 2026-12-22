@@ -29,16 +29,14 @@ export function sideChatAnchor(
 }
 
 /**
- * The tab a workspace opens on until the reader picks one: Git for a
- * repository, Files for a conversation without one, whose Git view has no
- * repository and usually no changes to show.
+ * A conversation without a repository opens on Files: its Git view has no repository and usually
+ * no changes.
  */
 function defaultWorkspaceTab(repo: string | null | undefined): WorkspaceTab {
   return isTemporaryWorkspace(repo) ? 'files' : 'git';
 }
 
 function read(key: string, fallback: WorkspaceTab): TabsState {
-  // A workspace opens on its default tab with no side chat: one is created by the + button.
   const initial: TabsState = { selected: fallback, chats: [], nextNumber: 1 };
   try {
     const raw = sessionStorage.getItem(key);
@@ -63,7 +61,6 @@ function read(key: string, fallback: WorkspaceTab): TabsState {
       new Set(value.chats.map((chat) => chat.id)).size !== value.chats.length
     )
       return initial;
-    // An unknown tab falls back to the default one.
     if (
       !['git', 'terminal', 'files', 'environment'].includes(value.selected) &&
       !value.chats.some((chat) => chat.id === value.selected)
@@ -75,14 +72,12 @@ function read(key: string, fallback: WorkspaceTab): TabsState {
   }
 }
 
-/** Open tabs belong to this browser window; child sessions remain durable. */
 export function useWorkspaceTabs(
   userId: string | undefined,
   source: AgentJob,
   jobs: AgentJobApi[],
 ) {
   const key = `agents.workspace.tabs.${encodeURIComponent(userId ?? 'signed-out')}:${encodeURIComponent(source.threadId)}`;
-  // A conversation keeps its repository, so the default is the same on every read.
   const fallback = defaultWorkspaceTab(source.repo);
   const [stored, setStored] = useState(() => ({ key, state: read(key, fallback) }));
   // Reset before rendering children when navigating to another thread/account.
@@ -143,7 +138,7 @@ export function useWorkspaceTabs(
         state.selected === id
           ? (chats[Math.min(index, chats.length - 1)]?.id ?? fallback)
           : state.selected;
-      // Do not delete receipts or stop jobs: closing is only a workspace action.
+      // Closing is only a workspace action: it stops no job and deletes no receipt.
       update({ ...state, selected, chats });
       return selected;
     },

@@ -23,10 +23,8 @@ import { NEW_TASK_PROMPT_ID, useFirstRun, type FirstRunStepId } from './firstRun
 import { githubAccessUrl, leaveFor } from './githubAccess';
 import { rememberReturn, requestGitHubAccess } from './githubReturn';
 
-// What the getting-started row, the new-task checklist and the Getting started
-// settings page share: what each step is called, where it goes, and how Skip
-// is said and undone. Which steps there are, and which are behind the owner,
-// is the app's first-run answer (firstRun.tsx).
+// What the getting-started row, the new-task checklist and the Getting started settings page share.
+// Which steps there are is firstRun.tsx's answer.
 
 const STEP_LABELS = {
   model: 'gettingStarted.model',
@@ -35,11 +33,7 @@ const STEP_LABELS = {
   task: 'gettingStarted.firstTask',
 } as const satisfies Record<FirstRunStepId, string>;
 
-// The steps that leave the app for GitHub, and what each says first. GitHub's
-// own page names the App and asks to act on the owner's behalf, so the step
-// says beforehand what that allows: the owner's GitHub token is used only in
-// the repository a task works on (the GitHub relay's policy), and the App's
-// installation decides which repositories those can be.
+// The steps that leave the app for GitHub, and what each says first about what GitHub will ask.
 const GITHUB_STEPS = {
   connect: 'gettingStarted.connectAbout',
   repository: 'gettingStarted.repositoryAbout',
@@ -51,22 +45,18 @@ export function leavesForGitHub(step: FirstRunStepId): step is GitHubStepId {
   return step in GITHUB_STEPS;
 }
 
-/** A step as a list shows it; `done` is unknown until `/config` has answered. */
+/** `done` is unknown until `/config` has answered. */
 export interface ShownStep {
   id: FirstRunStepId;
   done?: boolean;
   enable?: true;
 }
 
-/** What a step is called. The owner has a connection, disabled: enabling it is the step. */
 export function stepLabel(step: Pick<ShownStep, 'id' | 'enable'>) {
   return step.enable ? 'gettingStarted.enableModel' : STEP_LABELS[step.id];
 }
 
-/**
- * The control that takes one step: the Models settings, GitHub, or the
- * new-task box. `children` is told while the trip to GitHub is starting.
- */
+/** The control that takes one step. `children` is told while the trip to GitHub is starting. */
 export function StepAction({
   step,
   className,
@@ -77,7 +67,7 @@ export function StepAction({
   step: FirstRunStepId;
   className: string;
   describedBy?: string;
-  /** The trip's state, when the caller outlives this control (a step that can close). */
+  /** The trip's state, when the caller outlives this control. */
   trip?: [boolean, (leaving: boolean) => void];
   children: (leaving: boolean) => ReactNode;
 }) {
@@ -113,7 +103,6 @@ export function StepAction({
       <Link
         href="/"
         onClick={(event) => {
-          // Already on the new-task page: the box is right there.
           if (pathname !== '/') return;
           event.preventDefault();
           document.getElementById(NEW_TASK_PROMPT_ID)?.focus();
@@ -141,10 +130,8 @@ export function StepAction({
 }
 
 /**
- * A step that leaves for GitHub. Pressed, it opens under itself a sentence on
- * what GitHub will be asked and why, with the button that goes there: nothing
- * leaves the app before that button. `children` is the step as its list draws
- * it; `panelClassName` lines the sentence up with the step's label.
+ * A step that leaves for GitHub: it opens a sentence on what GitHub will be asked, with the button
+ * that goes there. `panelClassName` lines the sentence up with the step's label.
  */
 export function GitHubStep({
   step,
@@ -165,8 +152,8 @@ export function GitHubStep({
   const { branding } = useSiteConfig();
   const panelId = useId();
   const aboutId = useId();
-  // Kept here, not in the button inside the panel: closing the step while GitHub
-  // is opening must not forget the trip, or a second press would start another.
+  // Kept here, so closing the step while GitHub is opening does not forget the trip and let a
+  // second press start another.
   const trip = useState(false);
   return (
     <>
@@ -227,7 +214,6 @@ const ITEM =
 // Under the step's label: past its padding, its mark and the gap after it.
 const ITEM_PANEL = 'pb-2 pl-[2.375rem] pr-2';
 
-/** A step still ahead: the way to take it, or for GitHub, what it allows first. */
 function StepAhead({
   step,
   number,
@@ -275,11 +261,8 @@ function StepAhead({
 }
 
 /**
- * The steps in order, each ticked once it is behind the owner. A step still
- * ahead goes to the screen that does it, or opens to say what GitHub will be
- * asked, and the next one stands out; one behind them is only ticked. Steps
- * whose state is not known yet all read alike, none ticked. One step is open
- * at a time.
+ * The steps in order, each ticked once it is behind the owner; the next one stands out. One step
+ * is open at a time.
  */
 export function GettingStartedStepList({
   steps,
@@ -346,9 +329,8 @@ export function ArrowIcon() {
 /** How long the note after Skip stays, once nothing is holding it. */
 export const UNDO_SKIP_MS = 6000;
 
-// Said in the guide's place right after Skip: where it went, and a way back for
-// a Skip pressed by mistake. It leaves after a few seconds, but not while it
-// is pointed at or focused — not from under a hand reaching for Undo.
+// Shown in the guide's place right after Skip, with an Undo. It stays while it is pointed at or
+// focused.
 function SkippedNote({
   className,
   focusUndo,
@@ -401,9 +383,8 @@ function SkippedNote({
 }
 
 /**
- * Skip for a guide, with the note that follows it. A Skip pressed from the
- * keyboard hands its place to Undo, and Undo hands it back, so focus is not
- * dropped. `note` is what to show in the guide's place, while there is one.
+ * Skip for a guide, with the note that follows it. A Skip from the keyboard moves focus to Undo,
+ * and Undo moves it back.
  */
 export function useSkip(noteClassName: string): {
   skipButton: RefObject<HTMLButtonElement>;
@@ -411,14 +392,12 @@ export function useSkip(noteClassName: string): {
   note: ReactElement | null;
 } {
   const { skip, hidden, show } = useFirstRun();
-  // Set by Skip until the note after it goes.
   const [note, setNote] = useState<{ fromKeyboard: boolean } | null>(null);
   const noteGone = useCallback(() => setNote(null), []);
   const skipButton = useRef<HTMLButtonElement>(null);
   const refocusSkip = useRef(false);
 
-  // Brought back from Settings while the note was still up: it has nothing
-  // left to say.
+  // Brought back from Settings while the note was still up.
   useEffect(() => {
     if (!hidden) setNote(null);
   }, [hidden]);
@@ -451,7 +430,6 @@ export function useSkip(noteClassName: string): {
   };
 }
 
-/** The guide's Skip, beside its progress. */
 export function SkipControl({
   done,
   total,

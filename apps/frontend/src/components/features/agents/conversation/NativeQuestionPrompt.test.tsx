@@ -8,6 +8,7 @@ import {
   type AgentQuestionRequestApi,
   type AgentQuestionsApi,
 } from '@/lib/api/questions';
+import { deferred } from '@/test/deferred';
 import { NativeQuestionPrompt } from './NativeQuestionPrompt';
 import { QUESTION_POLL_MS } from './useNativeQuestions';
 
@@ -54,20 +55,10 @@ const planRequest: AgentQuestionRequestApi = {
 function snapshot(questions = [request]): AgentQuestionsApi {
   return { job_id: props.jobId, attempt_id: props.attemptId, questions };
 }
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
-}
-
 beforeEach(() => {
   vi.useFakeTimers();
   list.mockReset().mockResolvedValue(snapshot());
-  answer.mockReset().mockResolvedValue({ accepted: true, reason: null });
+  answer.mockReset().mockResolvedValue({ accepted: true });
 });
 afterEach(() => {
   cleanup();
@@ -115,8 +106,7 @@ it.each(['approve', 'reject'] as const)(
     expect(screen.getByRole('radio', { name: 'Request changes' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'Approve plan' }));
 
-    // A native request ID may recur in a later attempt. It needs a new decision
-    // and must use that attempt's live ownership when approval is submitted.
+    // A native request ID may recur in a later attempt, where it needs a new decision.
     const nextProps = { ...props, attemptId: 11 };
     list.mockResolvedValue({ ...snapshot([planRequest]), attempt_id: nextProps.attemptId });
     await act(async () => {
@@ -257,7 +247,7 @@ it('can skip a question and disables controls while its decision is being sent',
   expect(screen.getByRole('radio', { name: 'North' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Answer later' })).toBeDisabled();
   list.mockResolvedValue(snapshot([]));
-  await act(async () => pending.resolve({ accepted: true, reason: null }));
+  await act(async () => pending.resolve({ accepted: true }));
 });
 
 it('preserves an answer through a failed submission and polling so it can be retried', async () => {

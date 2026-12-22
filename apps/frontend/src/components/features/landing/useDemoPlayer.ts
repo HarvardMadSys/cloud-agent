@@ -11,7 +11,6 @@ import {
   type DemoStage,
 } from './demoScript';
 
-/** What the demo shows, and where the step list on the left stands. */
 export interface DemoView {
   example: number;
   frame: DemoFrame;
@@ -49,10 +48,8 @@ interface Pause {
 }
 
 /**
- * Plays the demo: each example through its three stages, a pause on the
- * result, then the next example. Every run carries a generation; starting
- * anything new bumps it, and a run that finds itself superseded stops at its
- * next beat.
+ * Plays each example through its three stages, then the next. Every run carries a generation;
+ * starting anything bumps it, and a superseded run stops at its next beat.
  */
 function createPlayer(
   setView: Dispatch<SetStateAction<DemoView>>,

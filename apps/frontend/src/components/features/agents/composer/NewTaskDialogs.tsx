@@ -7,10 +7,6 @@ import type { SelectedSkillApi } from '@/lib/api/skills';
 import { PluginSelectionDialog, SkillSelectionDialog } from '../job-detail/LazyPanels';
 import { ComposerDialogLoading } from './ComposerDialogLoading';
 
-/**
- * The plus menu's Plugins and Skills dialogs for a new task, each loaded when
- * first opened, with a loading dialog meanwhile.
- */
 export function NewTaskDialogs({
   pluginsOpen,
   setPluginsOpen,
@@ -68,9 +64,8 @@ export function NewTaskDialogs({
             selected={selectedSkills}
             onClose={() => setSkillsOpen(false)}
             onApply={(skills) => {
-              // Only a real change is recorded. Leaving the selection alone keeps
-              // `chosenSkills` null, which is what makes the request omit
-              // `skill_ids` and let the server resolve account defaults.
+              // An unchanged selection keeps `chosenSkills` null, so the request omits `skill_ids`
+              // and the server resolves the account's defaults.
               const originalIds = new Set(selectedSkills.map((skill) => skill.id));
               if (
                 skills.length !== originalIds.size ||

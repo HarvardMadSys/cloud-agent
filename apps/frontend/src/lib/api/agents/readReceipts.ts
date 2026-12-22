@@ -1,5 +1,4 @@
-import { config } from '@/config/env';
-import { fetchWithAuth, jsonOrThrow } from '../client';
+import { getJson, jsonRequest, requestJson, withQuery } from '../request';
 
 export interface AgentReadReceiptApi {
   thread_id: string;
@@ -19,22 +18,12 @@ export async function listAgentReadReceipts(
   cursor?: string,
   signal?: AbortSignal,
 ): Promise<AgentReadReceiptsResponse> {
-  const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
-  return jsonOrThrow(
-    await fetchWithAuth(config.apiBase, PATH + query, { signal, cache: 'no-store' }),
-  );
+  return getJson(withQuery(PATH, { cursor }), signal);
 }
 
 export async function saveAgentReadReceipts(
   receipts: Pick<AgentReadReceiptApi, 'job_id' | 'attempt_id'>[],
   signal?: AbortSignal,
 ): Promise<AgentReadReceiptsResponse> {
-  return jsonOrThrow(
-    await fetchWithAuth(config.apiBase, PATH, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ receipts }),
-      signal,
-    }),
-  );
+  return requestJson(PATH, jsonRequest('POST', { receipts }, signal));
 }

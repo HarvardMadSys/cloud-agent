@@ -4,9 +4,7 @@ import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
 import { useCopy } from '@/components/ui/CopyFeedback';
 
 /**
- * An ID under a page's heading, with a button that copies it. The ID stays
- * selectable for a browser that has no clipboard here (a page served over
- * plain HTTP) or refuses it.
+ * The ID stays selectable for a browser whose clipboard is unavailable (plain HTTP) or refuses it.
  */
 export function CopyableId({ value, name }: { value: string; name: string }) {
   const { state, copy } = useCopy();

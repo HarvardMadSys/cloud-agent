@@ -6,27 +6,20 @@
         "e2e/**/*.{js,jsx,ts,tsx,cjs,cjsx,cts,ctsx,mjs,mjsx,mts,mtsx}"
       ],
       "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 1200,
-            "skipBlankLines": false,
-            "skipComments": false
-          }
-        ]
+        "max-lines": ["error", { "max": 1200, "skipBlankLines": false, "skipComments": false }]
       }
     },
     {
       "files": ["src/components/features/agents/JobDetail.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 4322 }] }
+      "rules": { "max-lines": ["error", { "max": 3951 }] }
     },
     {
       "files": ["src/components/features/agents/composer/TaskComposer.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 2311 }] }
+      "rules": { "max-lines": ["error", { "max": 2209 }] }
     },
     {
       "files": ["src/app/(agents)/admin/settings/page.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1571 }] }
+      "rules": { "max-lines": ["error", { "max": 1507 }] }
     },
     {
       "files": ["src/app/(agents)/admin/hosts/ComputeResources.test.tsx"],
@@ -38,19 +31,15 @@
     },
     {
       "files": ["src/components/features/agents/adapt/adapt.test.ts"],
-      "rules": { "max-lines": ["error", { "max": 1423 }] }
+      "rules": { "max-lines": ["error", { "max": 1301 }] }
     },
     {
       "files": ["src/components/features/agents/useAgentJob.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1299 }] }
-    },
-    {
-      "files": ["src/app/(agents)/admin/measurements/page.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1233 }] }
+      "rules": { "max-lines": ["error", { "max": 1223 }] }
     },
     {
       "files": ["src/components/features/agents/sidebar/SidebarNavigation.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1214 }] }
+      "rules": { "max-lines": ["error", { "max": 1212 }] }
     }
   ]
 }

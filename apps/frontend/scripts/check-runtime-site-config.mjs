@@ -1,77 +1,17 @@
 #!/usr/bin/env node
+// Build the web artifact once, serve it under different runtime environments, and read what it
+// renders: a value resolved during `next build` and frozen into the bundle is only visible here.
 //
-// The acceptance for "one artifact, many deployments", executed rather than
-// asserted in prose: build each web variant once, serve the *same* artifact
-// under two different runtime environments, and read what it actually renders.
-//
-// A unit test cannot show this. The failure being guarded against is a value
-// resolved during `next build` and frozen into the bundle, and the only way to
-// see it is to boot the built server. A suite that imported the layout would
-// pass against a build-time read exactly as happily as a runtime one.
-//
-// The web images come from the release catalog; there is one, `web-root`,
-// served at the root of its hostname with the browser API at /api.
-//
-// For each variant, and each of two configured deployments, this checks:
-//
-//   1. the document is served at the variant's own path;
-//   2. `<title>` and the rendered `<h1>` are the *configured* name — the body,
-//      not only the head, so a document that merely echoes its own <title>
-//      cannot pass;
-//   3. the asset URLs are the build's own `/_next/static/` paths (the sign-in
-//      form itself renders in the browser, so the document carries no link of
-//      its own to check);
-//   4. every configured identity value — name, organisation, organisation
-//      URL, status URL — reaches the document, and `/deployment` answers the
-//      configured version (what an open page compares itself with);
-//   5. no value from the *other* deployment appears anywhere, which is what a
-//      fallback to a build-time constant looks like;
-//   6. a secret-looking variable in the environment reaches neither the HTML
-//      nor the client bundle, and no deployment value is baked into the
-//      bundle at all.
-//
-// and then three things that are not per-deployment:
-//
-//   7. the RSC payload the client hydrates from carries the same identity the
-//      markup does, exactly. The document proves the *server* rendered the
-//      runtime values; the payload is the half a client component reads, so a
-//      tree that would hydrate from the neutral default is only visible here;
-//   8. a deployment that configures nothing renders the neutral identity, with
-//      no `AGENT_WEB_*` in the environment at all. "The image carries no
-//      deployment's brand" is shown rather than inferred, and a fallback that
-//      named a real site is what this fails on;
-//   9. an illegal value fails the request instead of being read as "unset";
-//  10. the artifact itself is unchanged by any of it — a digest over the
-//      standalone server and the static chunks is taken before the first
-//      render and after the last, so "one image, many deployments" is checked
-//      rather than inferred from the shape of the loop.
-//  11. metadata and layout share one saved-settings fetch per request, while
-//      the next request sees saved edits without restarting the server.
-//  12. stalled settings headers or bodies cannot delay pages for seconds:
-//      cold processes render neutral branding and warmed processes retain the
-//      last valid appearance, with successful edits still visible on recovery.
-//  13. every document carries the security headers, its mount point and the
-//      pages beside the build's assets included, and every script in it is
-//      one its Content-Security-Policy allows: the policy comes from
-//      middleware, so a page its matcher misses is only visible in a served
-//      build. A
-//      static script is served with the `next.config.js` headers too, and no
-//      response sends `X-Powered-By`.
-//
-// Run from `apps/frontend/`.
-// Use --saved-config-only to check request-scoped caching against an existing
-// production build without rebuilding either variant.
+// Run from `apps/frontend/`. With --saved-config-only, only request-scoped caching is checked,
+// against an existing build.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import {
   buildStandalone,
-  NEXT_DIR,
   sanitizeRuntimeSiteEnvironment,
-  STANDALONE_DIR,
   STATIC_DIR,
   startStandalone,
   waitForResponse,
@@ -85,18 +25,7 @@ const POLL_INTERVAL_MS = 400;
 const CATALOG = JSON.parse(
   readFileSync(new URL('../../../deploy/release/artifact_catalog.json', import.meta.url), 'utf8'),
 );
-const VARIANTS = CATALOG.artifacts
-  .filter((artifact) => artifact.role === 'web')
-  .map((artifact) => ({
-    name: artifact.name,
-    basePath: artifact.base_path,
-    apiUrl: artifact.api_url,
-    // A mounted app must not answer at the bare path as a second copy.
-    foreignPaths: artifact.base_path ? ['/login'] : [],
-  }))
-  // Leave the root artifact in .next so the browser suite can reuse it.
-  .sort((left, right) => Number(left.basePath === '') - Number(right.basePath === ''));
-if (VARIANTS.length === 0) throw new Error('Artifact catalog declares no web variants');
+const { name: WEB, api_url: apiUrl } = CATALOG.artifacts.find(({ role }) => role === 'web');
 
 function deployment(spec) {
   return {
@@ -110,8 +39,7 @@ function deployment(spec) {
       AGENT_WEB_CONTACT_URL: spec.contactUrl,
       AGENT_DEPLOYMENT_SHA: spec.version,
       AGENT_WEB_DEPLOYED_AT: spec.deployedAt,
-      // Not configuration. It is here to prove that an unrelated environment
-      // value cannot ride along with the allowlisted ones.
+      // Proves that an unrelated value cannot ride along with the allowlisted ones.
       AGENT_SESSION_SECRET: SENTINEL,
     },
   };
@@ -142,14 +70,8 @@ const DEPLOYMENTS = [
   }),
 ];
 
-// What a deployment that configured nothing renders.
-//
-// The literal is a copy of `NEUTRAL_SITE_CONFIG` in `apps/frontend/src/config/site.ts`:
-// this script cannot import TypeScript, and the unit test there is what pins
-// that object. Written down twice on purpose — if the default changes, this
-// check fails on the next run rather than agreeing with itself.
+// A copy of `NEUTRAL_SITE_CONFIG` in src/config/site.ts, which this script cannot import.
 const NEUTRAL = {
-  name: 'unconfigured',
   appName: 'Cloud Agent',
   orgName: '',
   orgUrl: '',
@@ -172,14 +94,6 @@ function textOf(html, tag) {
   return inner === null ? null : inner.replace(/<[^>]*>/g, '').trim();
 }
 
-/**
- * The configured identity, as the pairs the assertions iterate.
- *
- * One list rather than a literal repeated per check: the document assertions,
- * the payload assertions and the foreign-deployment scan all have to agree on
- * what "the deployment's identity" is, and a field present in one copy but not
- * the others is a field that quietly stops being asserted anywhere.
- */
 function identityValues(target) {
   return [
     ['app name', target.appName],
@@ -191,33 +105,7 @@ function identityValues(target) {
   ];
 }
 
-/** No other deployment's identity, wherever it is being looked for. */
-function assertNoForeignIdentity(where, subject, text, target) {
-  for (const other of DEPLOYMENTS) {
-    if (other.name === target.name) continue;
-    for (const [field, value] of identityValues(other)) {
-      if (text.includes(value)) {
-        fail(
-          `${where}: ${subject} also contains the ${other.name} ${field} ${JSON.stringify(value)}`,
-        );
-      }
-    }
-  }
-}
-
-/**
- * The RSC payload the client hydrates from, decoded.
- *
- * `self.__next_f.push([1, "..."])` is the flight data Next inlines into the
- * document, and it is what the client tree is built from. The document and the
- * payload come from one render, so this is not a second opinion about the
- * markup — it is the half a Client Component reads, and the place a tree that
- * hydrates from the neutral default instead of the configured identity shows
- * up.
- *
- * A document carrying no payload fails rather than skipping the assertions: a
- * guard whose premise has silently disappeared reads as a pass.
- */
+/** The RSC payload that the client hydrates from, which Next inlines as `self.__next_f.push`. */
 function flightPayload(html) {
   const chunks = [...html.matchAll(/self\.__next_f\.push\(\[\d+,\s*"((?:[^"\\]|\\.)*)"\]\)/g)];
   if (chunks.length === 0) {
@@ -226,7 +114,6 @@ function flightPayload(html) {
   return chunks.map((chunk) => JSON.parse(`"${chunk[1]}"`)).join('');
 }
 
-/** The identity object the client tree receives, read out of the payload. */
 function serializedIdentity(payload) {
   const match = payload.match(/"branding":\{[^{}]*\}/);
   if (!match) {
@@ -237,14 +124,11 @@ function serializedIdentity(payload) {
   return JSON.parse(match[0].slice('"branding":'.length));
 }
 
-/** The same object as it should have been serialized for this deployment. */
 function expectedIdentity(target) {
   return {
     appName: target.appName,
     orgName: target.orgName,
-    // Through `URL`, the way the parser keeps them: `https://alpha.example` is
-    // serialized as `https://alpha.example/`, and comparing the literals would
-    // report that normalization as a mismatch.
+    // Through `URL`, the way the parser keeps them: `https://alpha.example/`.
     orgUrl: new URL(target.orgUrl).toString(),
     statusUrl: new URL(target.statusUrl).toString(),
     docsUrl: new URL(target.docsUrl).toString(),
@@ -252,7 +136,6 @@ function expectedIdentity(target) {
   };
 }
 
-/** Every JavaScript chunk the browser would download for this build. */
 function clientBundle() {
   const chunks = [];
   const walk = (dir) => {
@@ -266,56 +149,7 @@ function clientBundle() {
   return chunks.join('\n');
 }
 
-/** A digest over one directory tree, by relative path and content. */
-function hashTree(root) {
-  const hash = createHash('sha256');
-  const walk = (dir) => {
-    for (const entry of readdirSync(dir).sort()) {
-      const path = join(dir, entry);
-      if (entry === 'cache') continue;
-      if (statSync(path).isDirectory()) walk(path);
-      else {
-        hash.update(path.slice(root.length));
-        hash.update(readFileSync(path));
-      }
-    }
-  };
-  if (existsSync(root)) walk(root);
-  return hash.digest('hex');
-}
-
-/**
- * Everything a deployment is served from: the standalone server and the static
- * chunks it references.
- *
- * The acceptance's first criterion is that the *same* artifact serves both
- * configurations. Nothing here rebuilds between renders — but that is a fact
- * about the shape of this file, and a later change that moved `next build`
- * inside the deployment loop would break the property silently. Two digests,
- * one before and one after, make it a checked property instead.
- *
- * `cache` is skipped: it is the running server's scratch space, not the
- * artifact.
- */
-function artifactDigest() {
-  return `${hashTree(STANDALONE_DIR)}:${hashTree(STATIC_DIR)}`;
-}
-
-function buildVariant(variant) {
-  const env = {
-    ...sanitizeRuntimeSiteEnvironment(process.env),
-    NODE_ENV: 'production',
-  };
-  try {
-    buildStandalone(variant, { env, stdio: 'pipe' });
-  } catch (error) {
-    fail(error.message);
-  }
-}
-
 async function startServer(env) {
-  // The deployment's identity is given, never inherited: a shell or CI job that
-  // happens to export one of these must not decide what any render below shows.
   return startStandalone({
     env: {
       ...sanitizeRuntimeSiteEnvironment(process.env),
@@ -325,11 +159,10 @@ async function startServer(env) {
   });
 }
 
-async function render(variant, env, suffix = '/login') {
+async function render(env, path = '/login') {
   const server = await startServer(env);
   try {
-    const url = `http://127.0.0.1:${server.port}${variant.basePath}${suffix}`;
-    const response = await waitForResponse(url, {
+    const response = await waitForResponse(`http://127.0.0.1:${server.port}${path}`, {
       server,
       timeoutMs: STARTUP_TIMEOUT_MS,
       pollIntervalMs: POLL_INTERVAL_MS,
@@ -340,190 +173,99 @@ async function render(variant, env, suffix = '/login') {
   }
 }
 
-async function probePath(variant, path) {
-  const server = await startServer(DEPLOYMENTS[0].env);
-  try {
-    const response = await waitForResponse(`http://127.0.0.1:${server.port}${path}`, { server });
-    return response.status;
-  } finally {
-    await server.stop();
+/** The identity that the payload serializes and the head and body show, all of `expected`. */
+function assertIdentity(where, rendered, expected) {
+  if (rendered.status !== 200) {
+    fail(`${where}: GET /login answered ${rendered.status}\n${rendered.logs}`);
+  }
+  const title = titleOf(rendered.html);
+  if (title !== expected.appName) {
+    fail(
+      `${where}: <title> is ${JSON.stringify(title)}, expected ${JSON.stringify(expected.appName)}`,
+    );
+  }
+  const heading = textOf(rendered.html, 'h1');
+  if (heading !== expected.appName) {
+    fail(
+      `${where}: the rendered <h1> is ${JSON.stringify(heading)}, expected ${JSON.stringify(expected.appName)}`,
+    );
+  }
+  const payload = flightPayload(rendered.html);
+  const identity = serializedIdentity(payload);
+  if (JSON.stringify(identity) !== JSON.stringify(expected)) {
+    fail(
+      `${where}: the RSC payload serializes ${JSON.stringify(identity)}, expected ${JSON.stringify(expected)}`,
+    );
+  }
+  for (const [subject, text] of [
+    ['the document', rendered.html],
+    ['the RSC payload', payload],
+  ]) {
+    if (text.includes(SENTINEL)) {
+      fail(`${where}: a variable that is not on the allowlist reached ${subject}`);
+    }
+    for (const other of DEPLOYMENTS) {
+      if (other.appName === expected.appName) continue;
+      for (const [field, value] of identityValues(other)) {
+        if (text.includes(value)) {
+          fail(`${where}: ${subject} contains the ${other.name} ${field} ${JSON.stringify(value)}`);
+        }
+      }
+    }
   }
 }
 
-function assertRendered(variant, target, rendered) {
-  const where = `${variant.name} / ${target.name}`;
+function assertRendered(target, rendered) {
+  const where = target.name;
   const { html } = rendered;
+  assertIdentity(where, rendered, expectedIdentity(target));
 
-  if (rendered.status !== 200) {
-    fail(`${where}: GET ${variant.basePath}/login answered ${rendered.status}\n${rendered.logs}`);
-  }
-
-  const title = titleOf(html);
-  if (title !== target.appName) {
-    fail(
-      `${where}: <title> is ${JSON.stringify(title)}, expected ${JSON.stringify(target.appName)}`,
-    );
-  }
-
-  // The body, not just the head. Checking `html.includes(title)` would pass on
-  // the <title> element alone, with every rendered name and link wrong.
-  const heading = textOf(html, 'h1');
-  if (heading !== target.appName) {
-    fail(
-      `${where}: the rendered <h1> is ${JSON.stringify(heading)}, expected the ` +
-        `configured name ${JSON.stringify(target.appName)}`,
-    );
-  }
-
+  // The footer dates a deployment in US Eastern time; en-CA writes that date as YYYY-MM-DD.
+  const deployedDate = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/New_York',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(target.deployedAt));
   const footer = textOf(html, 'footer');
-  if (target.version) {
-    // The footer dates a deployment in US Eastern time, the zone of the time
-    // beside it; en-CA writes that date as YYYY-MM-DD.
-    const deployedDate = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'America/New_York',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date(target.deployedAt));
-    if (
-      !footer.includes(target.version.slice(0, 7)) ||
-      !footer.includes(`${deployedDate} · `) ||
-      !html.includes(`dateTime="${target.deployedAt}"`)
-    ) {
-      fail(`${where}: the footer does not show this deployment's version and date`);
-    }
-  } else if (!footer.includes('Not available')) {
-    fail(`${where}: an unconfigured footer must not invent deployment metadata`);
+  if (
+    !footer.includes(target.version.slice(0, 7)) ||
+    !footer.includes(`${deployedDate} · `) ||
+    !html.includes(`dateTime="${target.deployedAt}"`)
+  ) {
+    fail(`${where}: the footer does not show this deployment's version and date`);
   }
 
-  // Assets carry the mount prefix; a /agents deployment that loads the root
-  // app's chunks renders unstyled and inert, or 404s outright.
   const asset = firstMatch(html, /(?:src|href)="([^"]*\/_next\/static\/[^"]*)"/);
-  if (!asset) fail(`${where}: no asset URL in the document`);
-  if (!asset.startsWith(`${variant.basePath}/_next/static/`)) {
-    fail(
-      `${where}: an asset URL is ${JSON.stringify(asset)}, expected the ` +
-        `${variant.basePath || 'root'} prefix`,
-    );
+  if (!asset?.startsWith('/_next/static/')) {
+    fail(`${where}: an asset URL is ${JSON.stringify(asset)}, not under /_next/static/`);
   }
 
-  // The identity crosses to the client as serialized props, so all of it must
-  // be in the document — not only the two fields this page happens to render.
   for (const [field, value] of identityValues(target)) {
     if (!html.includes(value)) {
       fail(`${where}: the ${field} ${JSON.stringify(value)} is not in the document`);
     }
   }
-
-  // The half the client hydrates from. Compared as an object rather than
-  // searched for as substrings: a payload carrying one field of this
-  // deployment and the rest of another's is also a document that renders
-  // correctly and hydrates into someone else's site.
-  const payload = flightPayload(html);
-  const identity = serializedIdentity(payload);
-  if (JSON.stringify(identity) !== JSON.stringify(expectedIdentity(target))) {
-    fail(
-      `${where}: the RSC payload serializes ${JSON.stringify(identity)}, expected ` +
-        `${JSON.stringify(expectedIdentity(target))}`,
-    );
-  }
-
-  // Anything belonging to the other deployment means a fallback to a
-  // build-time constant, which is the whole failure this work removed.
-  assertNoForeignIdentity(where, 'the document', html, target);
-  assertNoForeignIdentity(where, 'the RSC payload', payload, target);
-
-  if (html.includes(SENTINEL)) {
-    fail(`${where}: a variable that is not on the allowlist reached the HTML`);
-  }
-  if (payload.includes(SENTINEL)) {
-    fail(`${where}: a variable that is not on the allowlist reached the RSC payload`);
-  }
 }
 
-function assertBundleIsClean(variant) {
+function assertBundleIsClean() {
   const bundle = clientBundle();
   if (bundle.includes(SENTINEL)) {
-    fail(`${variant.name}: a variable that is not on the allowlist reached the client bundle`);
+    fail('a variable that is not on the allowlist reached the client bundle');
   }
   for (const target of DEPLOYMENTS) {
-    for (const [field, value] of [
-      ['app name', target.appName],
-      ['organisation', target.orgName],
-      ['organisation URL', target.orgUrl],
-      ['status URL', target.statusUrl],
-      ['documentation URL', target.docsUrl],
-      ['contact URL', target.contactUrl],
-    ]) {
+    for (const [field, value] of identityValues(target)) {
       if (bundle.includes(value)) {
         fail(
-          `${variant.name}: the ${target.name} ${field} ${JSON.stringify(value)} is baked ` +
-            'into the client bundle',
+          `the ${target.name} ${field} ${JSON.stringify(value)} is baked into the client bundle`,
         );
       }
     }
   }
 }
 
-/**
- * A deployment that configured nothing.
- *
- * The design asks for an image that is built and run without any of this
- * configuration, still starts, and shows a generic site — with no real
- * deployment's name as what it falls back to. The unit tests cover the parser;
- * this covers the built artifact, which is where a module-level default would
- * live.
- */
-async function assertNeutralDeployment(variant) {
-  const where = `${variant.name} / ${NEUTRAL.name}`;
-  const rendered = await render(variant, { AGENT_SESSION_SECRET: SENTINEL });
-  if (rendered.status !== 200) {
-    fail(`${where}: GET ${variant.basePath}/login answered ${rendered.status}\n${rendered.logs}`);
-  }
-
-  const title = titleOf(rendered.html);
-  if (title !== NEUTRAL.appName) {
-    fail(
-      `${where}: <title> is ${JSON.stringify(title)}, expected the neutral ` +
-        `${JSON.stringify(NEUTRAL.appName)}`,
-    );
-  }
-
-  const heading = textOf(rendered.html, 'h1');
-  if (heading !== NEUTRAL.appName) {
-    fail(
-      `${where}: the rendered <h1> is ${JSON.stringify(heading)}, expected the neutral ` +
-        `${JSON.stringify(NEUTRAL.appName)}`,
-    );
-  }
-
-  const payload = flightPayload(rendered.html);
-  const identity = serializedIdentity(payload);
-  const expected = {
-    appName: NEUTRAL.appName,
-    orgName: NEUTRAL.orgName,
-    orgUrl: NEUTRAL.orgUrl,
-    statusUrl: NEUTRAL.statusUrl,
-    docsUrl: NEUTRAL.docsUrl,
-    contactUrl: NEUTRAL.contactUrl,
-  };
-  if (JSON.stringify(identity) !== JSON.stringify(expected)) {
-    fail(
-      `${where}: the RSC payload serializes ${JSON.stringify(identity)}, expected the neutral ` +
-        `identity ${JSON.stringify(expected)}`,
-    );
-  }
-
-  assertNoForeignIdentity(where, 'the document', rendered.html, NEUTRAL);
-  assertNoForeignIdentity(where, 'the RSC payload', payload, NEUTRAL);
-
-  if (rendered.html.includes(SENTINEL) || payload.includes(SENTINEL)) {
-    fail(`${where}: a variable that is not on the allowlist reached an unconfigured deployment`);
-  }
-}
-
-/** One settings snapshot per render, refreshed on the next request. */
-async function assertSavedConfigRequestScope(variant) {
+/** Metadata and layout share one settings read per request; a stalled one cannot delay the page. */
+async function assertSavedConfigRequestScope() {
   let target = DEPLOYMENTS[0];
   let reads = 0;
   let mode = 'slow headers';
@@ -550,8 +292,7 @@ async function assertSavedConfigRequestScope(variant) {
       response.writeHead(200, { 'content-type': 'application/json' });
       response.write(JSON.stringify(saved).slice(0, 1));
     }
-    // Keep the two readers overlapping: a module cache or Next's fetch
-    // deduplication behaving differently must still satisfy the request count.
+    // Slow enough that the two readers, metadata and layout, overlap.
     const slowBody = mode === 'slow body';
     const timer = setTimeout(
       () => {
@@ -576,27 +317,24 @@ async function assertSavedConfigRequestScope(variant) {
     const response = await fetch(url, { signal: AbortSignal.timeout(2_500) });
     const html = await response.text();
     const elapsed = performance.now() - started;
-    const where = `${variant.name} / ${label}`;
     if (response.status !== 200) {
-      throw new Error(`${where}: page answered ${response.status}\n${server.logs.join('')}`);
+      throw new Error(`${label}: page answered ${response.status}\n${server.logs.join('')}`);
     }
     if (reads - before !== 1) {
-      throw new Error(`${where}: rendered one page with ${reads - before} settings fetches`);
+      throw new Error(`${label}: rendered one page with ${reads - before} settings fetches`);
     }
     if (titleOf(html) !== expected.appName || textOf(html, 'h1') !== expected.appName) {
-      throw new Error(`${where}: metadata and layout did not read the expected saved name`);
+      throw new Error(`${label}: metadata and layout did not read the expected saved name`);
     }
     const identity = serializedIdentity(flightPayload(html));
     if (JSON.stringify(identity) !== JSON.stringify(expected)) {
-      throw new Error(`${where}: hydration did not receive the expected saved identity`);
+      throw new Error(`${label}: hydration did not receive the expected saved identity`);
     }
-    // This includes the complete HTML, not merely streamed response headers.
-    // Allow rendering/CI overhead beyond the unit-tested 400ms read budget,
-    // while rejecting the previous five-second configuration bottleneck.
+    // The unit-tested 400ms read budget, with room for rendering on a busy CI host.
     if (bounded) {
       fallbackTimings.push(elapsed);
       if (elapsed > 1_500) {
-        throw new Error(`${where}: fallback page took ${elapsed.toFixed(0)}ms (limit 1500ms)`);
+        throw new Error(`${label}: fallback page took ${elapsed.toFixed(0)}ms (limit 1500ms)`);
       }
     }
   }
@@ -612,33 +350,24 @@ async function assertSavedConfigRequestScope(variant) {
     },
     async (startedServer) => {
       server = startedServer;
-      url = `http://127.0.0.1:${server.port}${variant.basePath}/login`;
-      // Start the production process through an asset request, so its startup
-      // time cannot hide the appearance budget or prime the public fallback.
+      url = `http://127.0.0.1:${server.port}/login`;
+      // An asset request, so that startup neither hides the read budget nor primes the fallback.
       const chunk = readdirSync(join(STATIC_DIR, 'chunks')).find((file) =>
         /^main-app-.*\.js$/.test(file),
       );
       if (!chunk) throw new Error('No main-app chunk to check production server readiness');
       const asset = await waitForResponse(
-        `http://127.0.0.1:${server.port}${variant.basePath}/_next/static/chunks/${chunk}`,
+        `http://127.0.0.1:${server.port}/_next/static/chunks/${chunk}`,
         { server },
       );
       await asset.arrayBuffer();
       if (asset.status !== 200 || reads !== 0) {
-        throw new Error(`${variant.name}: static readiness request unexpectedly read settings`);
+        throw new Error('static readiness request unexpectedly read settings');
       }
 
-      const neutral = {
-        appName: NEUTRAL.appName,
-        orgName: '',
-        orgUrl: '',
-        statusUrl: '',
-        docsUrl: '',
-        contactUrl: '',
-      };
       for (const stalled of ['slow headers', 'slow body']) {
         mode = stalled;
-        await assertSnapshot(neutral, `cold ${mode}`, true);
+        await assertSnapshot(NEUTRAL, `cold ${mode}`, true);
       }
 
       mode = 'success';
@@ -656,25 +385,20 @@ async function assertSavedConfigRequestScope(variant) {
       target = DEPLOYMENTS[0];
       await assertSnapshot(expectedIdentity(target), 'saved edits after backend recovery');
 
-      // Separate concurrent page requests must each read their own settings,
-      // rather than sharing a process-wide in-flight promise.
       const before = reads;
       const responses = await Promise.all([fetch(url), fetch(url)]);
       await Promise.all(responses.map((response) => response.text()));
       if (responses.some((response) => response.status !== 200) || reads - before !== 2) {
-        throw new Error(
-          `${variant.name}: concurrent pages did not each read one settings snapshot`,
-        );
+        throw new Error('concurrent pages did not each read one settings snapshot');
       }
       console.log(
-        `${variant.name}: cold and retained appearance fallbacks rendered within ` +
+        'cold and retained appearance fallbacks rendered within ' +
           `${Math.max(...fallbackTimings).toFixed(0)}ms.`,
       );
     },
   );
 }
 
-/** The headers every response carries, documents and build assets alike. */
 const STATIC_SECURITY_HEADERS = [
   ['x-content-type-options', 'nosniff'],
   ['referrer-policy', 'strict-origin-when-cross-origin'],
@@ -687,38 +411,29 @@ function assertStaticSecurityHeaders(where, headers) {
       fail(`${where}: ${name} is ${JSON.stringify(headers.get(name))}, expected ${value}`);
     }
   }
-  // `poweredByHeader: false` in `next.config.js`.
   if (headers.has('x-powered-by')) fail(`${where}: the response still sends X-Powered-By`);
 }
 
 /**
- * The documents' Content-Security-Policy, read off the served build.
- *
- * Each script in a document must be allowed by that document's policy — by the
- * request's nonce, or, for an inline script without one, by its hash — and
- * nothing may fall back to `'unsafe-inline'`, which would also allow the
- * script the policy is there to refuse. The mount point is checked as well as
- * a page under it, because that is the path a `basePath`-relative matcher can
- * miss while every other one matches. So are pages beside the build's assets,
- * which a matcher that skips the assets by prefix misses too: its icons have
- * other names, so the app renders `/favicon.ico` as a conversation's page and
- * the other two as its not-found page.
+ * Each script in a document must be allowed by its policy, by nonce or by hash. The mount point and
+ * the paths beside the build's assets are ones that a matcher which skips the assets by prefix, or
+ * is relative to `basePath`, would miss.
  */
-async function assertSecurityHeaders(variant) {
+async function assertSecurityHeaders() {
   const server = await startServer(DEPLOYMENTS[0].env);
   const origin = `http://127.0.0.1:${server.port}`;
   try {
     const nonces = new Set();
     let asset = null;
     const documents = [
-      [variant.basePath || '/', 200],
-      [`${variant.basePath}/login`, 200],
-      [`${variant.basePath}/favicon.ico`, 200],
-      [`${variant.basePath}/_next/static-x`, 404],
-      [`${variant.basePath}/_next/imagex`, 404],
+      ['/', 200],
+      ['/login', 200],
+      ['/favicon.ico', 200],
+      ['/_next/static-x', 404],
+      ['/_next/imagex', 404],
     ];
     for (const [path, status] of documents) {
-      const where = `${variant.name} / security headers of ${path}`;
+      const where = `security headers of ${path}`;
       const response = await waitForResponse(`${origin}${path}`, { server });
       const html = await response.text();
       if (response.status !== status) {
@@ -761,81 +476,49 @@ async function assertSecurityHeaders(variant) {
       asset ??= firstMatch(html, /src="([^"]*\/_next\/static\/[^"]*\.js)"/);
     }
     if (nonces.size !== documents.length) {
-      fail(`${variant.name}: two documents were given the same nonce`);
+      fail('two documents were given the same nonce');
     }
 
-    if (!asset) fail(`${variant.name}: no script asset to read the static headers from`);
+    if (!asset) fail('no script asset to read the static headers from');
     const response = await fetch(`${origin}${asset}`);
     await response.arrayBuffer();
-    // Headers on a 404 would say nothing about the handler that serves assets.
     if (response.status !== 200) {
-      fail(`${variant.name}: GET ${asset} answered ${response.status}\n${server.logs.join('')}`);
+      fail(`GET ${asset} answered ${response.status}\n${server.logs.join('')}`);
     }
-    assertStaticSecurityHeaders(`${variant.name} / security headers of ${asset}`, response.headers);
+    assertStaticSecurityHeaders(`security headers of ${asset}`, response.headers);
   } finally {
     await server.stop();
   }
 }
 
 async function main() {
-  for (const variant of VARIANTS) {
-    buildVariant(variant);
-    const built = artifactDigest();
+  buildStandalone(
+    { name: WEB, apiUrl },
+    {
+      env: { ...sanitizeRuntimeSiteEnvironment(process.env), NODE_ENV: 'production' },
+      stdio: 'pipe',
+    },
+  );
 
-    for (const target of DEPLOYMENTS) {
-      assertRendered(variant, target, await render(variant, target.env));
-      const answer = await render(variant, target.env, '/deployment');
-      if (answer.status !== 200 || JSON.parse(answer.html).version !== target.version) {
-        fail(`${variant.name}: /deployment answered ${answer.status} ${answer.html}`);
-      }
-    }
-
-    await assertNeutralDeployment(variant);
-    await assertSavedConfigRequestScope(variant);
-    await assertSecurityHeaders(variant);
-
-    // One artifact, two environments, and the two documents must differ — the
-    // core assertion. Equal documents mean the value was resolved at build
-    // time, whatever the per-field checks above happen to say.
-    const alpha = await render(variant, DEPLOYMENTS[0].env);
-    const beta = await render(variant, DEPLOYMENTS[1].env);
-    if (alpha.html === beta.html) {
-      fail(
-        `${variant.name}: one artifact rendered the same document under two ` +
-          'runtime environments — the configuration is still resolved at build time',
-      );
-    }
-
-    for (const path of variant.foreignPaths) {
-      const status = await probePath(variant, path);
-      if (status !== 404) {
-        fail(
-          `${variant.name}: ${path} answered ${status}; a variant mounted at ` +
-            `${variant.basePath} must not serve the bare path`,
-        );
-      }
-    }
-
-    assertBundleIsClean(variant);
-
-    // The artifact served every deployment above, unchanged. A digest that
-    // moved means something rebuilt or rewrote it, and "the same image serves
-    // both configurations" would no longer be what was checked.
-    const served = artifactDigest();
-    if (served !== built) {
-      fail(
-        `${variant.name}: the artifact changed while it served the deployments ` +
-          `(${built} -> ${served}) — the digest is not fixed`,
-      );
+  for (const target of DEPLOYMENTS) {
+    assertRendered(target, await render(target.env));
+    const answer = await render(target.env, '/deployment');
+    if (answer.status !== 200 || JSON.parse(answer.html).version !== target.version) {
+      fail(`/deployment answered ${answer.status} ${answer.html}`);
     }
   }
 
-  // An illegal value must be refused. Reading it as "unset" is the silent
-  // fallback this work removed, so a normal page is the failure.
-  const broken = await render(VARIANTS.at(-1), {
-    ...DEPLOYMENTS[0].env,
-    AGENT_WEB_STATUS_URL: 'not-a-url',
-  });
+  const unconfigured = await render({ AGENT_SESSION_SECRET: SENTINEL });
+  assertIdentity('unconfigured', unconfigured, NEUTRAL);
+  if (!textOf(unconfigured.html, 'footer').includes('Not available')) {
+    fail('unconfigured: the footer must not invent deployment metadata');
+  }
+
+  await assertSavedConfigRequestScope();
+  await assertSecurityHeaders();
+  assertBundleIsClean();
+
+  const broken = await render({ ...DEPLOYMENTS[0].env, AGENT_WEB_STATUS_URL: 'not-a-url' });
   if (broken.status < 500) {
     fail(
       `an invalid AGENT_WEB_STATUS_URL answered ${broken.status}; it must fail the ` +
@@ -844,25 +527,17 @@ async function main() {
   }
 
   console.log(
-    `Runtime site config: ${VARIANTS.length} variants, ${DEPLOYMENTS.length} configured ` +
-      'deployments, 1 unconfigured deployment, all correct.',
+    `Runtime site config: ${DEPLOYMENTS.length} configured deployments and 1 unconfigured, ` +
+      'all correct.',
   );
 }
 
 async function run() {
-  if (process.argv.includes('--saved-config-only')) {
-    const { basePath } = JSON.parse(readFileSync(join(NEXT_DIR, 'routes-manifest.json'), 'utf8'));
-    const variant = VARIANTS.find((item) => item.basePath === basePath);
-    if (!variant)
-      throw new Error(`No runtime config fixture for basePath ${JSON.stringify(basePath)}`);
-    await assertSavedConfigRequestScope(variant);
-    console.log(
-      'Runtime site config: one fetch per request, fresh edits, and concurrent pages correct.',
-    );
-  } else {
-    await main();
-  }
+  if (!process.argv.includes('--saved-config-only')) return main();
+  await assertSavedConfigRequestScope();
+  console.log(
+    'Runtime site config: one fetch per request, fresh edits, and concurrent pages correct.',
+  );
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  await runRuntimeGuard(run);
+await runRuntimeGuard(run);

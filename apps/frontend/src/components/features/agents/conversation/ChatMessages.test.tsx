@@ -9,15 +9,11 @@ import { EventList, EventRow, HistoryTurn } from './ChatMessages';
 import { ThreadTurn } from './ThreadTurn';
 import type { AgentEvent, AgentThreadMessage, GoalTurn } from '../types';
 
-// The round marker is rendered directly: what it says about a report is the
-// whole subject, and mounting a conversation would bury it under a transcript.
-
 const ROUND: AgentThreadMessage = {
   id: 1,
   role: 'user',
   content: 'Continue working toward the goal.',
   jobId: 'ajob_2',
-  createdAt: null,
 };
 
 function round(goalTurn: GoalTurn) {
@@ -86,11 +82,9 @@ describe('copying a message', () => {
 
 describe('an automatic round', () => {
   it('is a system marker, not a message somebody sent, and says nothing when it reliably made no report', () => {
-    round({ source: 'goal', round: 3, reportParse: 'absent' });
+    round({ round: 3, reportParse: 'absent' });
     expect(screen.getByText('Round 3 · automatic')).toBeInTheDocument();
-    // The generated body is kept for anyone who wants to read it, but it sits
-    // behind the marker: nobody typed it, so it gets no user bubble and none of
-    // a bubble's actions.
+    // Nobody typed the generated body, so it gets no user bubble and none of a bubble's actions.
     expect(screen.getByText(ROUND.content).closest('details')).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Copy message' })).not.toBeInTheDocument();
     expect(screen.queryByText('complete')).not.toBeInTheDocument();
@@ -99,13 +93,12 @@ describe('an automatic round', () => {
   });
 
   it('names a repair round rather than calling it work', () => {
-    round({ source: 'goal', round: 3, kind: 'repair' });
+    round({ round: 3, kind: 'repair' });
     expect(screen.getByText('Repair round')).toBeInTheDocument();
   });
 
   it('shows the reason a valid report carried', () => {
     round({
-      source: 'goal',
       round: 3,
       reportParse: 'valid',
       reportOutcome: 'needs_input',
@@ -119,7 +112,6 @@ describe('an automatic round', () => {
     'says a %s report could not be read, and never that it completed',
     (reportParse) => {
       round({
-        source: 'goal',
         round: 4,
         reportParse,
         reportDetail: 'the final message was truncated',
@@ -183,10 +175,6 @@ describe('a message sent into a running turn', () => {
 
 describe('grouped tool calls', () => {
   const jobId = 'ajob_1';
-  const renderEvent = (event: AgentEvent, _index: number, blockKey: string) => (
-    <EventRow event={event} blockKey={blockKey} />
-  );
-
   it('merges alternating reasoning and tool batches into one inspectable activity', () => {
     const events: AgentEvent[] = [
       { kind: 'thinking', text: 'Inspect the project.', attemptNo: 1, sourceEventId: 1 },
@@ -239,7 +227,7 @@ describe('grouped tool calls', () => {
       },
       { kind: 'thinking', text: 'Prepare the response.', attemptNo: 1, sourceEventId: 9 },
     ];
-    render(<EventList events={events} jobId={jobId} renderEvent={renderEvent} />);
+    render(<EventList events={events} jobId={jobId} />);
 
     const reasoning = screen.getByLabelText('Agent reasoning') as HTMLDetailsElement;
     expect(reasoning.tagName).toBe('DETAILS');
@@ -292,8 +280,6 @@ describe('grouped tool calls', () => {
       'Read · Call 4',
       'Bash · Call 5',
     ]);
-    // A command reads as the command it ran and a read as its file and lines;
-    // a call with no such reading shows its arguments as recorded.
     const inputs = Array.from(details.querySelectorAll('pre'), (pre) => pre.textContent);
     expect(inputs).toContain('pwd');
     expect(inputs).toContain('npm test');
@@ -337,7 +323,7 @@ describe('grouped tool calls', () => {
       { kind: 'message', text: 'The change is ready.', attemptNo: 1, sourceEventId: 6 },
     ];
     const inspect = vi.fn();
-    const props = { events, jobId, renderEvent, completed: true, onInspectEvent: inspect };
+    const props = { events, jobId, completed: true, onInspectEvent: inspect };
     const { rerender } = render(<EventList {...props} presentation="compact" />);
     const answerAnchor = document.querySelector('[data-block-key="ajob_1:e6"]');
     expect(document.querySelector('[data-block-key="ajob_1:e1"]')).toBeNull();
@@ -415,7 +401,7 @@ describe('grouped tool calls', () => {
       { kind: 'thinking', text: 'Review the coverage.', attemptNo: 1, sourceEventId: 5 },
       { kind: 'message', text: 'The parser is verified.', attemptNo: 1, sourceEventId: 6 },
     ];
-    render(<EventList events={events} jobId={jobId} renderEvent={renderEvent} />);
+    render(<EventList events={events} jobId={jobId} />);
 
     const reasoning = screen.getByLabelText('Agent reasoning') as HTMLDetailsElement;
     const anchor = reasoning.closest('[data-block-key]');
@@ -480,9 +466,7 @@ describe('grouped tool calls', () => {
       attemptNo: 1,
       sourceEventId: 4,
     };
-    const { rerender } = render(
-      <EventList events={[thought]} jobId={jobId} renderEvent={renderEvent} />,
-    );
+    const { rerender } = render(<EventList events={[thought]} jobId={jobId} />);
     const reasoning = screen.getByLabelText('Agent reasoning') as HTMLDetailsElement;
     expect(screen.getByText('Start inspecting.')).not.toBeVisible();
     reasoning.open = true;
@@ -490,9 +474,7 @@ describe('grouped tool calls', () => {
     expect(screen.queryByRole('list', { name: 'Tool calls' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Show tool calls?/ })).not.toBeInTheDocument();
 
-    rerender(
-      <EventList events={[thought, first, middle]} jobId={jobId} renderEvent={renderEvent} />,
-    );
+    rerender(<EventList events={[thought, first, middle]} jobId={jobId} />);
     expect(screen.getByLabelText('Agent reasoning')).toBe(reasoning);
     expect(reasoning).toHaveAttribute('open');
     expect(screen.getByText('Start inspecting.')).toBeVisible();
@@ -510,7 +492,7 @@ describe('grouped tool calls', () => {
       next,
       { kind: 'thinking', text: 'Review the results.', attemptNo: 1, sourceEventId: 5 },
     ];
-    rerender(<EventList events={growing} jobId={jobId} renderEvent={renderEvent} />);
+    rerender(<EventList events={growing} jobId={jobId} />);
     const hide = screen.getByRole('button', { name: 'Hide tool calls' });
     expect(hide).toBe(show);
     expect(hide).toHaveAttribute('aria-expanded', 'true');
@@ -531,7 +513,6 @@ describe('grouped tool calls', () => {
           event.sourceEventId === 4 ? { ...next, output: ['Tests passed'] } : event,
         )}
         jobId={jobId}
-        renderEvent={renderEvent}
       />,
     );
     expect(screen.getByRole('button', { name: 'Hide tool calls' })).toBe(hide);
@@ -580,7 +561,9 @@ describe('grouped tool calls', () => {
       { kind: 'thinking', text: 'Inspect the examples.', attemptNo: 2, sourceEventId: 14 },
       { kind: 'tool_use', tool: 'Read', detail: 'examples.ts', attemptNo: 2, sourceEventId: 15 },
     ];
-    const renderStructured = vi.fn(renderEvent);
+    const renderStructured = vi.fn((event: AgentEvent, _index: number, blockKey: string) => (
+      <EventRow event={event} blockKey={blockKey} />
+    ));
     render(<EventList events={events} jobId={jobId} renderEvent={renderStructured} />);
 
     const groups = screen.getAllByRole('list', { name: 'Tool calls' });
@@ -625,7 +608,6 @@ describe('grouped tool calls', () => {
       render(
         <EventList
           jobId={jobId}
-          renderEvent={renderEvent}
           showActivityDetails={showActivityDetails}
           events={[
             { kind: 'thinking', text: 'Inspect first.', attemptNo: 1, sourceEventId: 1 },
@@ -697,12 +679,7 @@ describe('grouped tool calls', () => {
       },
     ];
     const { rerender } = render(
-      <EventList
-        events={events}
-        jobId={jobId}
-        renderEvent={renderEvent}
-        showActivityDetails={false}
-      />,
+      <EventList events={events} jobId={jobId} showActivityDetails={false} />,
     );
 
     const calls = screen.getByRole('list', { name: 'Tool calls' });
@@ -724,7 +701,7 @@ describe('grouped tool calls', () => {
     expect(screen.getByText('Plan recorded.')).toBeVisible();
     expect(details.querySelectorAll('[data-block-key]')).toHaveLength(0);
 
-    rerender(<EventList events={events} jobId={jobId} renderEvent={renderEvent} />);
+    rerender(<EventList events={events} jobId={jobId} />);
     expect(screen.getByRole('region', { name: 'To-do activity' })).toBeVisible();
     expect(screen.getByRole('region', { name: 'Subagent activity' })).toBeVisible();
   });
@@ -742,7 +719,6 @@ describe('grouped tool calls', () => {
           fallbackResponses: [],
           promptCard: null,
           forkable: false,
-          toolCalls: 1,
           prompt: '',
           lastResponse: '',
           isCurrent: false,
@@ -803,7 +779,9 @@ describe('grouped tool calls', () => {
       },
       { kind: 'tool_use', tool: 'Read', detail: 'src/app.ts', sourceEventId: 7 },
     ];
-    const renderStructured = vi.fn(renderEvent);
+    const renderStructured = vi.fn((event: AgentEvent, _index: number, blockKey: string) => (
+      <EventRow event={event} blockKey={blockKey} />
+    ));
     render(<EventList events={events} jobId={jobId} renderEvent={renderStructured} />);
 
     const groups = screen.getAllByRole('list', { name: 'Tool calls' });
@@ -829,7 +807,6 @@ describe('grouped tool calls', () => {
     render(
       <EventList
         jobId={jobId}
-        renderEvent={renderEvent}
         events={[
           { kind: 'tool_use', tool: 'Bash', detail: 'main', sourceEventId: 1 },
           {
@@ -874,18 +851,10 @@ describe('grouped tool calls', () => {
       sourceEventId: 20,
       input: { description: 'Review' },
     };
-    const { rerender } = render(
-      <EventList events={[call]} jobId={jobId} renderEvent={renderEvent} />,
-    );
+    const { rerender } = render(<EventList events={[call]} jobId={jobId} />);
     const card = screen.getByRole('region', { name: 'Subagent activity' });
     expect(card).toHaveAttribute('data-block-key', 'ajob_1:activity:1:delegate');
-    rerender(
-      <EventList
-        events={[{ ...call, sourceEventId: 10 }]}
-        jobId={jobId}
-        renderEvent={renderEvent}
-      />,
-    );
+    rerender(<EventList events={[{ ...call, sourceEventId: 10 }]} jobId={jobId} />);
     expect(screen.getByRole('region', { name: 'Subagent activity' })).toBe(card);
     expect(document.querySelectorAll('[data-block-key]')).toHaveLength(1);
   });
@@ -902,10 +871,6 @@ describe('transcript work details', () => {
     sourceEventId: 1,
   };
   const answer: AgentEvent = { kind: 'message', text: 'The change is ready.', sourceEventId: 2 };
-  const renderEvent = (event: AgentEvent, _index: number, blockKey: string) => (
-    <EventRow event={event} blockKey={blockKey} />
-  );
-
   it('keeps interrupted, failed, unresolved, and diagnostic states visible in compact completed turns', () => {
     const events: AgentEvent[] = [
       { ...call, resultState: 'failed', outputIsError: true },
@@ -924,15 +889,7 @@ describe('transcript work details', () => {
       { kind: 'lifecycle', text: 'attempt_superseded', sourceEventId: 10 },
       answer,
     ];
-    render(
-      <EventList
-        events={events}
-        jobId="partial"
-        completed
-        presentation="compact"
-        renderEvent={renderEvent}
-      />,
-    );
+    render(<EventList events={events} jobId="partial" completed presentation="compact" />);
     expect(screen.getByText('Call failed')).toBeVisible();
     expect(screen.getByText('Cancelled')).toBeVisible();
     expect(screen.getByText('Pairing unknown')).toBeVisible();
@@ -948,27 +905,13 @@ describe('transcript work details', () => {
 
   it('keeps semantic chips visible in Standard while Compact folds completed process', () => {
     const { rerender } = render(
-      <EventList
-        events={[call, answer]}
-        jobId="done"
-        completed
-        presentation="standard"
-        renderEvent={renderEvent}
-      />,
+      <EventList events={[call, answer]} jobId="done" completed presentation="standard" />,
     );
     expect(screen.getByTitle('Bash: npm test · Result received')).toBeVisible();
     expect(screen.getByText('npm test')).toBeVisible();
     expect(screen.queryByText('Checks passed')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Show process/ })).not.toBeInTheDocument();
-    rerender(
-      <EventList
-        events={[call, answer]}
-        jobId="done"
-        completed
-        presentation="compact"
-        renderEvent={renderEvent}
-      />,
-    );
+    rerender(<EventList events={[call, answer]} jobId="done" completed presentation="compact" />);
     expect(screen.queryByText('Bash')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show process (1)' })).toBeVisible();
     expect(screen.getByText('The change is ready.')).toBeVisible();
@@ -1004,7 +947,6 @@ describe('transcript work details', () => {
       jobId: 'mixed',
       completed: true,
       showActivityDetails: false,
-      renderEvent,
     };
     const { rerender } = render(<EventList {...props} presentation="standard" />);
     const anchors = events.map((event) =>
@@ -1059,7 +1001,6 @@ describe('transcript work details', () => {
         ]}
         jobId="running"
         presentation="compact"
-        renderEvent={renderEvent}
       />,
     );
     expect(screen.getByRole('list', { name: 'Tool calls' })).toBeVisible();
@@ -1084,7 +1025,6 @@ describe('transcript work details', () => {
         jobId="task"
         presentation="detailed"
         showActivityDetails={false}
-        renderEvent={renderEvent}
       />,
     );
     expect(screen.getByRole('region', { name: 'To-do activity' })).toBeVisible();
@@ -1102,15 +1042,7 @@ describe('transcript work details', () => {
       output: [JSON.stringify({ status: { reviewer: { errored: 'Could not review' } } })],
       resultState: 'received',
     };
-    render(
-      <EventList
-        events={[task, answer]}
-        jobId="task"
-        completed
-        presentation="compact"
-        renderEvent={renderEvent}
-      />,
-    );
+    render(<EventList events={[task, answer]} jobId="task" completed presentation="compact" />);
     expect(screen.queryByRole('button', { name: /Show process/ })).not.toBeInTheDocument();
     expect(screen.getByText('wait')).toBeVisible();
   });
@@ -1127,15 +1059,7 @@ describe('transcript work details', () => {
         resultState: 'received',
         output: ['Plan recorded.'],
       };
-      render(
-        <EventList
-          events={[task]}
-          jobId="task"
-          completed
-          presentation="compact"
-          renderEvent={renderEvent}
-        />,
-      );
+      render(<EventList events={[task]} jobId="task" completed presentation="compact" />);
       expect(screen.getByText('update_plan')).toBeVisible();
       expect(screen.queryByRole('button', { name: /Show process/ })).not.toBeInTheDocument();
     },
@@ -1157,7 +1081,6 @@ describe('transcript work details', () => {
           fallbackResponses: [],
           promptCard: 'Check the tests.',
           forkable: true,
-          toolCalls: 1,
           prompt: 'Check the tests.',
           lastResponse: 'The change is ready.',
           isCurrent: false,

@@ -3,7 +3,6 @@ import type { AgentGitWorkspaceMetadataApi } from '@/lib/api/agents';
 import type { AgentDiffFile, AgentJob, AgentWorkspaceGitChange } from '../types';
 
 export interface WorkspaceGitOptions {
-  patch?: string | null;
   gitMetadata?: AgentGitWorkspaceMetadataApi | null;
   gitMetadataPending?: boolean;
 }
@@ -19,10 +18,8 @@ type WorkspaceGitProjection = Pick<AgentJob, 'diffFiles'> &
     >
   >;
 
-// The adapter projects the job again for every streamed event, and the
-// retained workspace panels are drawn again only when a field they read is a
-// new object, so one status read keeps one list of paths. The lists are never
-// mutated, so sharing them is safe.
+// The adapter projects the job again for every streamed event, and the workspace panels redraw only
+// when a field is a new object, so one status read keeps one list of paths.
 const changedPathLists = new WeakMap<AgentWorkspaceGitChange[], string[]>();
 const NO_CHANGED_PATHS: string[] = [];
 
@@ -36,14 +33,11 @@ function changedPaths(changes: AgentWorkspaceGitChange[] | undefined): string[] 
   return paths;
 }
 
-/** Map the lightweight status view without parsing or retaining a full patch. */
-export function workspaceGitProjection(
-  parsedFiles: string[],
-  options: WorkspaceGitOptions,
-): WorkspaceGitProjection {
+/** The workspace's Git status as the job's fields. */
+export function workspaceGitProjection(options: WorkspaceGitOptions): WorkspaceGitProjection {
   const metadata = options.gitMetadata;
   return {
-    diffFiles: typeof options.patch === 'string' ? parsedFiles : changedPaths(metadata?.changes),
+    diffFiles: changedPaths(metadata?.changes),
     ...(metadata ? { workspaceGitChanges: metadata.changes } : {}),
     ...(metadata?.revision ? { workspaceGitRevision: metadata.revision } : {}),
     ...(options.gitMetadataPending ? { workspaceGitMetadataPending: true } : {}),

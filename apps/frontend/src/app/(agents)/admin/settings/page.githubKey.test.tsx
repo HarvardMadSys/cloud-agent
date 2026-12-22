@@ -2,41 +2,15 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { useSyncExternalStore } from 'react';
 
 import { getAgentAdminSettings, type AgentAdminSettings } from '@/lib/api/adminSettings';
 import AdminSettingsPage from './page';
 import { applicationSnapshot } from './settingsTestFixtures';
+import { followAddressBar } from '../searchParamsTestFixtures';
 
-const search = vi.hoisted(() => {
-  const listeners = new Set<() => void>();
-  return {
-    value: '',
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    read: () => search.value,
-    set(next: string) {
-      search.value = next;
-      for (const listener of listeners) listener();
-    },
-  };
-});
-vi.mock('next/navigation', () => ({
-  useSearchParams: () => new URLSearchParams(useSyncExternalStore(search.subscribe, search.read)),
-}));
-vi.mock('@/components/providers', () => ({
-  useAuth: () => ({
-    state: {
-      user: {
-        id: 'admin-a',
-        role: 'free',
-        agent_access: { allowed: true, permissions: ['agent.use', 'agent.admin'] },
-      },
-    },
-  }),
-}));
+vi.mock('next/navigation', async () =>
+  (await import('../searchParamsTestFixtures')).navigationMock(),
+);
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: vi.fn(),
   setAgentAdminSettings: vi.fn(),
@@ -82,12 +56,7 @@ function snapshot(): AgentAdminSettings {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(getAgentAdminSettings).mockResolvedValue(snapshot());
-  search.value = '';
-  const replace = window.history.replaceState.bind(window.history);
-  vi.spyOn(window.history, 'replaceState').mockImplementation((data, unused, url) => {
-    replace(data, unused, url);
-    search.set(window.location.search);
-  });
+  followAddressBar();
 });
 afterEach(() => {
   cleanup();

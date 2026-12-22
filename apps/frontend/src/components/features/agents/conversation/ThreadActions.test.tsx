@@ -12,10 +12,6 @@ import { loadDictionary } from '@/lib/i18n/translate';
 import type { AgentJob } from '../types';
 import { ThreadActions } from './ThreadActions';
 
-// The task menu's Download log: named for what it does, with the download
-// icon, and a notice once the file goes to the browser, since the menu closes
-// and nothing else on the page changes.
-
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
   listAllAgentThreadEvents: vi.fn(),

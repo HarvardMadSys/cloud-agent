@@ -27,19 +27,16 @@ function ConnectedInner() {
   const providerName = provider === 'gitlab' ? 'GitLab' : 'GitHub';
   const code = params?.get('code');
   const state = params?.get('state');
-  // Read as an outcome, never displayed as sent: anyone can write this link.
+  // Never displayed as sent: anyone can write this link.
   const oauthError = params?.get('error');
   const oauthErrorDescription = params?.get('error_description');
   const oauthFailed = Boolean(oauthError || oauthErrorDescription);
 
   useEffect(() => {
-    // React intentionally replays effects in development Strict Mode. OAuth
-    // state is single-use, so submitting twice would turn a successful first
-    // request into a misleading replay error from the second one.
+    // Strict Mode replays effects in development, and an OAuth state works once.
     if (connectStarted.current) return;
     connectStarted.current = true;
 
-    // Said below, from the link, in the reader's language.
     if (oauthFailed) return;
     if (!code) {
       setError({ key: 'integrations.return.noCode', vars: { name: providerName } });
@@ -50,8 +47,7 @@ function ConnectedInner() {
       return;
     }
 
-    // Opened again after it already worked — Back from GitHub, a refresh.
-    // Sending the spent code again would only be refused; carry on instead.
+    // Back from GitHub or a refresh: the code is spent, so carry on instead.
     if (callbackAlreadyUsed(state)) {
       router.replace(takeReturnPath() ?? `/settings/integrations?connected=${provider}`);
       return;
@@ -62,8 +58,7 @@ function ConnectedInner() {
         const connection = await connectGitHub(authCode, authState);
         markCallbackUsed(authState);
         if (connection.install_url) {
-          // The App is not on the owner's own account yet — perhaps on no
-          // account at all. Where the owner started stays noted: installing
+          // The App is not on the owner's own account yet. The return path stays noted: installing
           // comes back through this page.
           setInstall({
             url: connection.install_url,
@@ -71,8 +66,6 @@ function ConnectedInner() {
           });
           return;
         }
-        // Back to where the trip started — a task half written in the
-        // composer — rather than to the Integrations page every time.
         const back = takeReturnPath();
         if (back) {
           router.replace(back);
@@ -108,10 +101,8 @@ function ConnectedInner() {
   }
 
   if (install) {
-    // Connected already reaches an organization's repositories when that
-    // organization installed the App; the owner's own repositories need an
-    // installation of their own. Asked here because it was nowhere else: a
-    // member of such an organization used to skip this page entirely.
+    // A member of an organization that installed the App has its repositories already; their own
+    // need an installation of their own.
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">
         <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">

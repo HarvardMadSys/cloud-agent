@@ -6,9 +6,8 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Providers } from '@/components/providers';
 import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 
-// What the shell's server render sends for `/` (#1678): the home page itself
-// for a request without a session cookie, the spinner for one that may be
-// signed in. The browser-only parts of either are its own business.
+// What the shell's server render sends for `/`: the home page for a request without a session
+// cookie, the spinner for one that may be signed in.
 
 const route = vi.hoisted(() => ({ pathname: '/' }));
 vi.mock('next/navigation', () => ({
@@ -17,9 +16,8 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-// `next/dynamic` as the App Router's server render treats it: a component
-// loaded with `ssr: false` renders nothing there, and any other is loaded and
-// rendered. The loads are awaited before rendering, as the server awaits them.
+// `next/dynamic` as the server render treats it: `ssr: false` renders nothing, and any other load
+// is awaited and rendered.
 const loads = vi.hoisted(() => [] as Promise<unknown>[]);
 vi.mock('next/dynamic', () => ({
   default: (load: () => Promise<ComponentType>, options?: { ssr?: boolean }) => {

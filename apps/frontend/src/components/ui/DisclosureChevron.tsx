@@ -1,20 +1,5 @@
-/**
- * The chevron a disclosure turns, in place of the browser's own triangle: it
- * points right while closed and down while open, turning on the snappy spring
- * (`--ui-duration-snappy`, 260ms), as a control answering a press does.
- * Inside a `<summary>` it follows its `<details>`; elsewhere `open` says which
- * way it points. Where the reader asked for reduced motion it turns at once
- * (`globals.css`).
- */
-export function DisclosureChevron({
-  open,
-  className = '',
-}: {
-  /** Which way it points outside a `<summary>`; inside one, its `<details>` says. */
-  open?: boolean;
-  className?: string;
-}) {
-  const turn = open === undefined ? '[details[open]>summary_&]:rotate-90' : open ? 'rotate-90' : '';
+/** A `<summary>`'s chevron: right while its `<details>` is closed, down while open. */
+export function DisclosureChevron({ className = '' }: { className?: string }) {
   return (
     <svg
       aria-hidden="true"
@@ -23,13 +8,13 @@ export function DisclosureChevron({
       fill="none"
       stroke="currentColor"
       strokeWidth={1.75}
-      className={`h-3.5 w-3.5 shrink-0 transition-transform duration-snappy ease-spring-snappy ${turn} ${className}`}
+      className={`h-3.5 w-3.5 shrink-0 transition-transform duration-snappy ease-spring-snappy [details[open]>summary_&]:rotate-90 ${className}`}
     >
       <path strokeLinecap="round" strokeLinejoin="round" d="m6 4 4 4-4 4" />
     </svg>
   );
 }
 
-/** A `<summary>`'s classes that hide the browser's triangle, for a `DisclosureChevron` in it. */
+/** Classes for a `<summary>` that hide the browser's triangle. */
 export const DISCLOSURE_SUMMARY =
   'flex cursor-pointer list-none items-center gap-1.5 [&::-webkit-details-marker]:hidden';

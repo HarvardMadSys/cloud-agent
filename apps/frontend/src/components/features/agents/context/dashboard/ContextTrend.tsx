@@ -1,21 +1,11 @@
 'use client';
 
-// Context Trend: how each request's context was made up, request by request
-// or turn by turn. Adapted from bowenliang123/dsh-context `trendChart.tsx`,
-// `trendOverview.tsx`, `trendDurationCurve.tsx` and `trendDnaBars.tsx`
-// (Apache-2.0, commit 32982aa6aa2c70fbda6b81281de98a72ea625001): Step/Turn,
-// Total/Delta, Adaptive (the y-scale fits the visible window), Duration (a
-// curve over the columns), DNA (each request as the items it carried, keyed
-// by identity) and an Overview toggle that fits the whole conversation in the
-// plot while keeping the browsing window for when it is turned off. The
-// controls are in `TrendControls.tsx`, the closer-look views behind Advanced.
-//
-// Two kinds of number are drawn and labelled apart: the stacked areas are the
-// recorded content before each request (estimate); the line on top is the
-// observed input the provider reported (exact). Where the line is above the
-// areas, the gap is hatched as the part no record itemizes. A request whose profile kept
-// no categories breaks the areas instead of drawing zero. Duration is the
-// event-derived step time.
+// How each request's context was made up, by request or by turn. Adapted from bowenliang123/dsh-
+// context `trendChart.tsx`, `trendOverview.tsx`, `trendDurationCurve.tsx` and `trendDnaBars.tsx`
+// (Apache-2.0, commit 32982aa6aa2c70fbda6b81281de98a72ea625001). The stacked areas are the recorded
+// content (estimate); the line on top is the input the provider reported (exact), and a gap below
+// it is hatched. A request whose profile kept no categories breaks the areas instead of drawing
+// zero.
 
 import {
   useEffect,
@@ -30,8 +20,7 @@ import { useLocale } from '@/components/providers';
 import { TERM_CLASS } from '@/components/ui/Term';
 import type { ContextPointApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
-import { formatTokens } from '@/lib/metricFormat';
-import { formatDuration } from '@/lib/metricFormat';
+import { formatDuration, formatTokens } from '@/lib/metricFormat';
 import { signedTokens } from '../contextPresent';
 import type { CardNote } from '../CardInfo';
 import { DashCard } from './DashCard';
@@ -63,32 +52,17 @@ import {
 } from './trendModel';
 import { AdvancedControls, TrendControls, type Overlay, type TrendState } from './TrendControls';
 import { DNA_MAX_COLUMNS, FOLDED_KEY, useDnaBands } from './useDnaBands';
+import { useWidth } from './useWidth';
 
 const H = 184;
 const PAD_TOP = 10;
 /** Keeps the last request's dot inside the plot. */
 const PAD_RIGHT = 4;
 
-function useWidth(ref: React.RefObject<HTMLDivElement>): number {
-  const [width, setWidth] = useState(600);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element || typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(([entry]) =>
-      setWidth(Math.max(240, entry.contentRect.width)),
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
 /**
- * The browsing window, and Overview as the whole conversation shown over it.
- * Overview remembers the columns that were being browsed and puts them back,
- * translated to the current granularity and to a request picked meanwhile.
- * Appending requests, changing the conversation and changing granularity each
- * have one consistent effect on what is saved.
+ * The browsing window, and Overview as the whole conversation shown over it. Overview remembers the
+ * columns that were being browsed and puts them back, translated to the current granularity and to
+ * a request picked meanwhile.
  */
 function useWindowView({
   columns,
@@ -106,48 +80,35 @@ function useWindowView({
   const n = columns.length;
   const [win, setWin] = useState(() => initialWindow(n));
   const [overview, setOverview] = useState(false);
-  // Effects that save or restore the window read these refs, so toggling
-  // Overview itself never looks like an append, a pick or a granularity change.
+  // The effects below read these refs, so that toggling Overview never looks like an append, a pick
+  // or a granularity change.
   const overviewRef = useRef(overview);
   overviewRef.current = overview;
   const granularityRef = useRef(granularity);
   granularityRef.current = granularity;
-  // The current columns, read when a pick moves the saved range. A rebuild of
-  // equal columns must not rerun that effect.
   const columnsRef = useRef(columns);
   columnsRef.current = columns;
   const saved = useRef<SavedRange | null>(null);
-  // A new conversation starts over, with no overview borrowed from the last one.
+  // A new conversation starts over.
   useEffect(() => {
     saved.current = null;
     setWin(initialWindow(columns.length));
     setOverview(false);
-    // `columns.length` is deliberately not a dependency: appending requests in a
-    // conversation must not discard the window saved before Overview was on.
+    // Not `columns.length`: an append must not discard the window saved before Overview was on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationKey]);
   // New requests show the latest, unless Overview is holding the whole history.
   useEffect(() => {
     if (!overviewRef.current) setWin(initialWindow(n));
   }, [n]);
-  // A new granularity starts from the latest columns of that basis.
   useEffect(() => {
     setWin(initialWindow(n));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [granularity]);
-  // A request picked elsewhere (the browser, an event, the keys) is brought into
-  // view. By turn a column stands for the turn's last request, so a request
-  // inside that turn resolves to its containing column; the exact request
-  // stays what the browser and the strip show. While Overview is on the whole
-  // conversation is shown, so only the saved range moves, just as far as that
-  // request would have needed: turning Overview off still shows it.
-  //
-  // What counts is the selected request's identity, not its column: changing
-  // granularity remaps every column without anyone picking a request, so the
-  // saved bounds are only translated, never moved.
+  // A request picked elsewhere is brought into view, by turn as the column that holds it. While
+  // Overview is on, only the saved range moves. What counts is the request's identity: a change of
+  // granularity remaps every column without anyone picking a request.
   const selectedAt = columnOf(columns, points, selected);
-  // The column depends on the granularity; the effect below runs on the request
-  // identity and reads the column current at that moment.
   const selectedAtRef = useRef(selectedAt);
   selectedAtRef.current = selectedAt;
   const latestRequest = points.at(-1)?.index ?? null;
@@ -182,9 +143,8 @@ function useWindowView({
     setWin((current) =>
       windowAround(current.from, current.to, selectedAtRef.current, columnsRef.current.length),
     );
-    // Only an actual selection change may move the window: a refresh that
-    // rebuilds equal columns, a Total/Delta switch or a granularity change is
-    // not a pick. Appends are filtered above as the default latest selection.
+    // Only an actual pick may move the window: not a refresh that rebuilds equal columns, nor a
+    // change of mode or granularity.
   }, [selected]);
   const browsing = clampWindow(win.from, win.to, n);
   const shown = overview ? { from: 0, to: Math.max(0, n - 1) } : browsing;
@@ -239,8 +199,8 @@ export function ContextTrend({
   keys: string[];
   selected: number | null;
   onSelect: (index: number) => void;
-  /** The selected request's strip, drawn inside the card under the chart. */
-  footer?: React.ReactNode;
+  /** The selected request's strip, drawn under the chart. */
+  footer: React.ReactNode;
 }) {
   const { t, locale } = useLocale();
   const [state, setState] = useState<TrendState>({
@@ -251,11 +211,10 @@ export function ContextTrend({
     view: 'areas',
   });
   const [hover, setHover] = useState<number | null>(null);
-  // The views for a closer look wait behind Advanced; what they are set to stays.
   const [advanced, setAdvanced] = useState(false);
   const advancedId = useId();
   const plotRef = useRef<HTMLDivElement>(null);
-  const width = useWidth(plotRef);
+  const width = Math.max(240, useWidth(plotRef) || 600);
   const columns = useMemo(() => {
     const base = trendColumns(points, state.granularity);
     return state.mode === 'delta' ? deltaColumns(base) : base;
@@ -273,9 +232,7 @@ export function ContextTrend({
     setState((current) => ({ ...current, ...patch }));
     if (patch.view === 'dna' || patch.adaptive === true) toggleOverview(false);
   };
-  // The whole conversation replaces the windowed plot, so the window-only view
-  // and scale are left first (as dsh-context's overview does); turning Overview
-  // off restores the browsing range, not those two modes.
+  // Overview leaves the window-only view and scale first; turning it off restores only the range.
   const showOverview = (next: boolean) => {
     if (next) setState((current) => ({ ...current, view: 'areas', adaptive: false }));
     toggleOverview(next);
@@ -283,9 +240,7 @@ export function ContextTrend({
   const visible = columns.slice(from, to + 1);
   const delta = state.mode === 'delta';
   const scale = trendScale(columns, state, from, to);
-  // DNA draws single requests inside the browsing window. Overview fits every
-  // request in the plot, so it stays off there rather than drawing thousands of
-  // bands or reading more of them.
+  // Overview would draw thousands of bands, so DNA stays off there.
   const dnaAllowed = !overview && state.granularity === 'step' && visible.length <= DNA_MAX_COLUMNS;
   const dnaOn = state.view === 'dna' && dnaAllowed;
   const dna = useDnaBands(jobId, conversationKey, dnaOn ? visible.map((c) => c.index) : []);
@@ -334,8 +289,7 @@ export function ContextTrend({
       >
         {n === 0 ? (
           <p className="py-8 text-center text-xs text-secondary">{t('context.empty')}</p>
-        ) : null}
-        {n > 0 ? (
+        ) : (
           <TrendPlot
             visible={visible}
             keys={keys}
@@ -348,7 +302,7 @@ export function ContextTrend({
             onHover={setHover}
             onPick={(i) => onSelect(visible[i].index)}
           />
-        ) : null}
+        )}
         {shown !== null && visible[shown] ? (
           <TrendTip
             column={visible[shown]}

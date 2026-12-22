@@ -122,8 +122,6 @@ function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
     repos: ['owner/repository'],
     runtimes: ['claude-code'],
     ...offering(['model-a']),
-    // The server always resolves a starting model for an owner with a choice;
-    // an unset one is its own case, where the control stays empty.
     default_model: 'model-a',
     default_model_connection_id: TEST_CONNECTION,
     github_connected: true,
@@ -134,8 +132,7 @@ function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
 
 function userProfile(overrides: Partial<WorkInsights> = {}): WorkInsights {
   return {
-    avatar: { data_url: 'data:image/svg+xml,<svg></svg>', style: 'illustrated' },
-    focus_areas: [],
+    avatar: { data_url: 'data:image/svg+xml,<svg></svg>' },
     suggestions: [
       {
         id: 'success-checks',
@@ -604,9 +601,6 @@ describe('TaskComposer source-control onboarding', () => {
     expect(getInsights).toHaveBeenCalledTimes(3);
   });
 
-  // Someone arriving for the first time has nothing connected, and needs
-  // nothing: the task runs in a temporary workspace, and connecting GitHub is
-  // one row in the repository menu (`TaskComposer.firstScreen.test.tsx`).
   it('runs a task in a temporary workspace before GitHub is connected', async () => {
     account.id = 'alice';
     vi.mocked(getAgentConfig).mockResolvedValue(disconnected());
@@ -615,24 +609,20 @@ describe('TaskComposer source-control onboarding', () => {
     render(<TaskComposer />);
 
     expect(await repositoryButton()).toHaveAccessibleName('Project: Scratch');
-    // No branch to pin, and no repository to ask for one.
     expect(screen.queryByLabelText('Branch')).not.toBeInTheDocument();
     expect(listRepoBranches).not.toHaveBeenCalled();
     expect(
       screen.queryByRole('button', { name: 'Connect GitHub to use a repository' }),
     ).not.toBeInTheDocument();
-    // Named in the heading's words, with an example of a task until typed over.
     const box = screen.getByRole('textbox', { name: 'What shall we build?' });
     expect(box).toBeEnabled();
     expect(box).toHaveAttribute('placeholder', 'Describe a task');
-    // The choice says where the files stay; the delete confirmation warns of losing them.
     expect(await repositoryButton()).toHaveAccessibleDescription(TEMPORARY_HINT);
     expect(screen.queryByText(DELETE_WARNING)).not.toBeInTheDocument();
     expect(box).not.toHaveAccessibleDescription(expect.stringMatching(DELETE_WARNING));
     fireEvent.change(box, { target: { value: 'Plot the survey results' } });
     await waitFor(() => expect(screen.getByRole('button', { name: /^Run/ })).toBeEnabled());
 
-    // Enter starts it: no dialog stops the first run to say the same thing.
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/ajob_1'));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
@@ -641,7 +631,6 @@ describe('TaskComposer source-control onboarding', () => {
     expect(request).toMatchObject({
       repo: null,
       task_prompt: 'Plot the survey results',
-      // The owner's global variables, and no repository environment.
       environment_id: null,
       global_revision: 3,
     });
@@ -649,7 +638,6 @@ describe('TaskComposer source-control onboarding', () => {
     expect(listEnvironments).not.toHaveBeenCalled();
   });
 
-  // The choice says what it keeps until a repository replaces it; no delete warning shows.
   it('says what a temporary workspace keeps on its choice, and adds no line for it', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config());
 
@@ -674,7 +662,6 @@ describe('TaskComposer source-control onboarding', () => {
     fireEvent.change(await screen.findByRole('textbox'), {
       target: { value: 'Fix the flaky test' },
     });
-    // The sidebar's getting-started step asks; this box is the one that leaves.
     let taken = false;
     act(() => {
       taken = requestGitHubAccess('connect');
@@ -684,7 +671,6 @@ describe('TaskComposer source-control onboarding', () => {
     await waitFor(() =>
       expect(leaveFor).toHaveBeenCalledWith('https://github.test/login/oauth/authorize'),
     );
-    // Connecting is for a repository: the temporary workspace is not kept.
     expect(JSON.parse(sessionStorage.getItem('agents.composer.draft')!).value).toMatchObject({
       task: 'Fix the flaky test',
       repo: '',
@@ -707,7 +693,6 @@ describe('TaskComposer source-control onboarding', () => {
     ).toBeInTheDocument();
   });
 
-  // The app's first-run answer, as the layout provides it.
   function composerInApp() {
     return render(
       <FirstRunProvider userId="alice">
@@ -739,9 +724,6 @@ describe('TaskComposer source-control onboarding', () => {
     expect(listAgentConversations).not.toHaveBeenCalled();
   });
 
-  // Connected, and the App reaches no repository: the next step is repository
-  // access, not connecting again. The task can run in a temporary workspace
-  // meanwhile, and the trip to GitHub keeps what was typed.
   it('asks for repository access, not a second connection, when none came with it', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({ repos: [], github_install_url: '/settings/integrations' }),
@@ -786,7 +768,6 @@ describe('TaskComposer source-control onboarding', () => {
       vi.mocked(createGitHubRepository).mockResolvedValue({
         repo: 'owner/new-repo',
         web_url: 'https://github.com/owner/new-repo',
-        default_branch: 'main',
         accessible: true,
       });
       render(<TaskComposer />);
@@ -873,8 +854,6 @@ describe('TaskComposer source-control onboarding', () => {
     expect(screen.getByRole('textbox')).toHaveValue('');
   });
 
-  // A deployment without a GitHub App has nothing to connect: tasks run in
-  // temporary workspaces, and nothing points at a setup nobody here can do.
   it('runs in a temporary workspace where the deployment has no GitHub App', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(disconnected({ github_install_url: null }));
 
@@ -890,7 +869,6 @@ describe('TaskComposer source-control onboarding', () => {
     fireEvent.change(box, { target: { value: 'Plot the survey results' } });
     await waitFor(() => expect(screen.getByRole('button', { name: /^Run/ })).toBeEnabled());
 
-    // The one place a task can run, and no repository to manage.
     fireEvent.click(await repositoryButton());
     const dialog = await screen.findByRole('dialog', { name: 'Project' });
     expect(repositoryOptions(dialog)).toEqual([TEMPORARY_OPTION]);
@@ -901,10 +879,8 @@ describe('TaskComposer source-control onboarding', () => {
     expect(dialog).not.toHaveTextContent('No repositories yet.');
   });
 
-  // Issue #47: the deployment's App failed to load and the service is retrying.
-  // Nobody has anything to connect or configure, so the notice says to wait.
-  // A temporary workspace waits too: the create endpoint answers 503 for every
-  // task until the App is back.
+  // Issue #47: the App failed to load and the service is retrying. A temporary workspace waits too:
+  // the create endpoint answers 503 for every task until the App is back.
   it('says GitHub is temporarily unavailable instead of sending anyone to set it up', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({
@@ -997,7 +973,6 @@ describe('TaskComposer source-control onboarding', () => {
 
     render(<TaskComposer />);
 
-    // Nothing is chosen for the owner, and nothing runs until they choose.
     expect(await repositoryButton()).toHaveAccessibleName('Project: Select project');
     expect(screen.queryByLabelText('Branch')).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Fix the flaky test' } });
@@ -1034,12 +1009,9 @@ describe('TaskComposer source-control onboarding', () => {
     expect(navigation.push).toHaveBeenCalledWith('/ajob_1');
   });
 
-  /** Choose a model in the run settings' list, not a native select. */
   const chooseModel = (value: string) => chooseIn('Model', value);
 
   it('starts on the model the owner last used, and lets them change it', async () => {
-    // The server answers with the owner's own choice — here the model their
-    // previous task ran on — already narrowed to what this deployment offers.
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({ ...offering(['model-a', 'model-b']), default_model: 'model-b' }),
     );
@@ -1048,7 +1020,6 @@ describe('TaskComposer source-control onboarding', () => {
     render(<TaskComposer />);
 
     await chooseRepository();
-    // Not the deployment's starting point, and not the first model in the list.
     expect(chosen('Model')).toHaveAccessibleName('model-b');
 
     chooseModel('model-a');
@@ -1060,10 +1031,8 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('leaves the model empty rather than guessing when the resolved one is gone', async () => {
-    // `default_model` is narrowed server-side, but the composer must not trust
-    // that across a stale config. Nor may it fall back to the first model in
-    // the list: the model is the owner's choice, and picking one for them is
-    // the same mistake as picking a repository for them.
+    // `default_model` is narrowed server-side, but the config can be stale: the composer must not
+    // pick another model for the owner.
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({ ...offering(['model-a', 'model-b']), default_model: 'retired-model' }),
     );
@@ -1071,15 +1040,12 @@ describe('TaskComposer source-control onboarding', () => {
     render(<TaskComposer />);
 
     await chooseRepository();
-    // Not a guess: the resolved model stays named, marked unavailable, and Run waits.
     expect(chosen('Model')).toHaveTextContent('retired-model (unavailable)');
     expect(chosen('Model')).not.toHaveTextContent('model-a');
     expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled();
   });
 
   it('waits for a model instead of choosing the first one in the list', async () => {
-    // Nothing resolved for this owner: no pin, no history, no deployment
-    // default. Run stays disabled and says which control is empty.
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({ ...offering(['model-a', 'model-b']), default_model: null }),
     );
@@ -1116,7 +1082,6 @@ describe('TaskComposer source-control onboarding', () => {
         source_revision: null,
         default_enabled: true,
         created_at: '',
-        updated_at: '',
       },
     ]);
     render(<TaskComposer />);
@@ -1151,7 +1116,6 @@ describe('TaskComposer source-control onboarding', () => {
         source_revision: null,
         default_enabled: true,
         created_at: '',
-        updated_at: '',
       },
     ]);
     render(<TaskComposer />);
@@ -1217,16 +1181,12 @@ describe('TaskComposer source-control onboarding', () => {
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
     vi.mocked(uploadAttachment).mockResolvedValue({
       id: 41,
-      path: 'notes.md',
-      size_bytes: 12,
-      content_type: 'text/markdown',
     });
     const view = render(<TaskComposer />);
     await chooseRepository();
     await pick(view.container, [new File(['hello world!'], 'notes.md')]);
 
     expect(await screen.findByText('notes.md')).toBeInTheDocument();
-    // In the composer body, with the text — not among the run settings.
     expect(screen.getByRole('textbox').closest('div')).toContainElement(
       screen.getByText('notes.md'),
     );
@@ -1245,12 +1205,7 @@ describe('TaskComposer source-control onboarding', () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
     let attachmentId = 41;
-    vi.mocked(uploadAttachment).mockImplementation(async (file, path) => ({
-      id: attachmentId++,
-      path: path!,
-      size_bytes: file.size,
-      content_type: file.type,
-    }));
+    vi.mocked(uploadAttachment).mockImplementation(async () => ({ id: attachmentId++ }));
     const view = render(<TaskComposer />);
     await chooseRepository();
     const box = screen.getByRole('textbox');
@@ -1266,7 +1221,6 @@ describe('TaskComposer source-control onboarding', () => {
             { kind: 'file', type: 'image/png', getAsFile },
             { kind: 'file', type: 'text/plain', getAsFile: () => textFile },
           ],
-          // Browsers expose the same image here too; it must be uploaded once.
           files: [image, textFile],
         },
       });
@@ -1291,7 +1245,6 @@ describe('TaskComposer source-control onboarding', () => {
       ),
     );
 
-    // Attachments from later messages share the archive with earlier uploads.
     view.unmount();
     render(<TaskComposer />);
     await chooseRepository();
@@ -1356,9 +1309,6 @@ describe('TaskComposer source-control onboarding', () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(uploadAttachment).mockImplementation(async (_file, path) => ({
       id: path === 'specs/api.md' ? 1 : 2,
-      path: path!,
-      size_bytes: 4,
-      content_type: 'text/plain',
     }));
     const view = render(<TaskComposer />);
     await chooseRepository();
@@ -1378,9 +1328,6 @@ describe('TaskComposer source-control onboarding', () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(uploadAttachment).mockResolvedValue({
       id: 5,
-      path: 'small.txt',
-      size_bytes: 4,
-      content_type: 'text/plain',
     });
     const view = render(<TaskComposer />);
     await chooseRepository();
@@ -1391,7 +1338,6 @@ describe('TaskComposer source-control onboarding', () => {
     expect(await screen.findByText('dump.sql')).toBeInTheDocument();
     expect(screen.getByText(/over 5 MB, not attached/)).toBeInTheDocument();
     expect(screen.getByText('small.txt')).toBeInTheDocument();
-    // Only the accepted one was ever sent.
     expect(vi.mocked(uploadAttachment).mock.calls.map(([file]) => file.name)).toEqual([
       'small.txt',
     ]);
@@ -1410,7 +1356,6 @@ describe('TaskComposer source-control onboarding', () => {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Read my notes' } });
     await pick(view.container, [new File(['hello'], 'notes.md')]);
 
-    // Running now would queue a job without the file the user can see.
     await waitFor(() => expect(screen.getByRole('button', { name: /Run/ })).toBeDisabled());
     await act(async () => {
       land({ id: 9, path: 'notes.md', size_bytes: 5, content_type: 'text/plain' } as never);
@@ -1423,9 +1368,6 @@ describe('TaskComposer source-control onboarding', () => {
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
     vi.mocked(uploadAttachment).mockResolvedValue({
       id: 41,
-      path: 'notes.md',
-      size_bytes: 12,
-      content_type: 'text/markdown',
     });
     const view = render(<TaskComposer />);
     await chooseRepository();
@@ -1442,18 +1384,12 @@ describe('TaskComposer source-control onboarding', () => {
   it('will not start a task while a dropped folder is still being read', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
-    vi.mocked(uploadAttachment).mockImplementation(async (_file, path) => ({
-      id: 3,
-      path: path!,
-      size_bytes: 4,
-      content_type: 'text/plain',
-    }));
+    vi.mocked(uploadAttachment).mockImplementation(async () => ({ id: 3 }));
     render(<TaskComposer />);
     await chooseRepository();
     const textbox = screen.getByRole('textbox');
     fireEvent.change(textbox, { target: { value: 'Read my notes' } });
 
-    // A folder is walked one file at a time, and this file has not been read.
     let readFile: () => void = () => {};
     const slow = {
       ...droppedFile('/specs/api.md'),
@@ -1472,7 +1408,6 @@ describe('TaskComposer source-control onboarding', () => {
       });
     });
 
-    // Running now would create the task without the folder being dropped.
     const run = screen.getByRole('button', { name: /Run/ });
     expect(run).toBeDisabled();
     fireEvent.keyDown(textbox, { key: 'Enter' });
@@ -1489,12 +1424,7 @@ describe('TaskComposer source-control onboarding', () => {
 
   it('waits for every dropped folder, not just the first one read', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config());
-    vi.mocked(uploadAttachment).mockImplementation(async (_file, path) => ({
-      id: 3,
-      path: path!,
-      size_bytes: 4,
-      content_type: 'text/plain',
-    }));
+    vi.mocked(uploadAttachment).mockImplementation(async () => ({ id: 3 }));
     render(<TaskComposer />);
     await chooseRepository();
     const textbox = screen.getByRole('textbox');
@@ -1536,9 +1466,9 @@ describe('TaskComposer source-control onboarding', () => {
       templates: [],
     });
     vi.mocked(getMcpConnectionCapabilities).mockResolvedValue([
-      { kind: 'tool', name: 'search_pages', description: '', input_schema: {}, annotations: {} },
-      { kind: 'tool', name: 'create_page', description: '', input_schema: {}, annotations: {} },
-      { kind: 'resource', name: 'page', description: '', input_schema: {}, annotations: {} },
+      { kind: 'tool', name: 'search_pages', description: '' },
+      { kind: 'tool', name: 'create_page', description: '' },
+      { kind: 'resource', name: 'page', description: '' },
     ]);
     render(<TaskComposer />);
     await chooseRepository();
@@ -1603,8 +1533,6 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('says a runtime cannot take MCP before the job is created, not after', async () => {
-    // The API refuses this pairing with a 400; the composer has had the answer
-    // in /config all along and never read it.
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({ runtimes: ['codex', 'claude-code'], mcp_runtimes: ['claude-code'] }),
     );
@@ -1650,13 +1578,10 @@ describe('TaskComposer source-control onboarding', () => {
     await chooseRepository();
     await openMcpSubmenu();
     fireEvent.click(await screen.findByRole('switch', { name: 'Notion' }));
-    // Binding it would arrive disabled, which reads as a toggle that did nothing.
     expect(await screen.findByText(/advertises no tools yet/)).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Notion' })).not.toBeChecked();
   });
 
-  // It used to fall back to the first repository in the list: a task meant for
-  // one repository, sent to another without a word.
   it('says a requested repository is unavailable instead of choosing another one', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({ repos: ['owner/default', 'owner/another'] }),
@@ -1685,14 +1610,12 @@ describe('TaskComposer source-control onboarding', () => {
     fireEvent.change(box, { target: { value: 'Fix the flaky test' } });
     fireEvent.keyDown(box, { key: 'Enter' });
 
-    // The key opened the question instead of sending, or being ignored.
     const dialog = await screen.findByRole('dialog', { name: 'Project' });
     expect(within(dialog).getByRole('searchbox')).toHaveFocus();
     expect(createAgentJob).not.toHaveBeenCalled();
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'owner/repository' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    // The caret is back in the task, so the same key now sends it.
     expect(box).toHaveFocus();
     await screen.findByLabelText('Branch');
     await untilRunnable();
@@ -1706,8 +1629,6 @@ describe('TaskComposer source-control onboarding', () => {
     );
   });
 
-  // "(no repository)" would answer every search for a repository, so the
-  // temporary workspace is found by its name alone, and after the matches.
   it('finds the temporary workspace by its name, after any repository that matches', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({ repos: ['owner/repository', 'owner/scrapbook'] }),
@@ -1745,7 +1666,6 @@ describe('TaskComposer source-control onboarding', () => {
     });
 
     expect(getAgentConfig).toHaveBeenCalledTimes(2);
-    // Asking GitHub again, not the service's minute-old answer.
     expect(getAgentConfig).toHaveBeenLastCalledWith({ fresh: true });
     expect(await within(dialog).findByRole('button', { name: 'owner/new' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Project: owner/repository' })).toBeInTheDocument();
@@ -1809,7 +1729,6 @@ describe('TaskComposer source-control onboarding', () => {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Ship it' } });
     await runWhenReady();
     await waitFor(() => expect(createAgentJob).toHaveBeenCalledTimes(1));
-    // No `base_ref`: the repository's own default, not owner/a's `release`.
     expect(vi.mocked(createAgentJob).mock.calls[0][0]).toMatchObject({ repo: 'owner/b' });
     expect(vi.mocked(createAgentJob).mock.calls[0][0]).not.toHaveProperty('base_ref');
   });
@@ -1825,7 +1744,6 @@ describe('TaskComposer source-control onboarding', () => {
     fireEvent.change(composer, { target: { value: 'Fix the flaky test' } });
     await untilRunnable();
 
-    // Shift+Enter and Alt+Enter stay the newline, so the browser keeps them.
     expect(fireEvent.keyDown(composer, { key: 'Enter', shiftKey: true })).toBe(true);
     expect(fireEvent.keyDown(composer, { key: 'Enter', altKey: true })).toBe(true);
     // Committing a Chinese, Japanese or Korean candidate reaches the page as an
@@ -1865,8 +1783,6 @@ describe('TaskComposer source-control onboarding', () => {
     const composer = screen.getByRole('textbox');
     fireEvent.change(composer, { target: { value: '   ' } });
 
-    // Enter is the send key on this composer and never the newline, so with
-    // nothing to send it does nothing at all. Shift+Enter still breaks the line.
     expect(fireEvent.keyDown(composer, { key: 'Enter' })).toBe(false);
     expect(fireEvent.keyDown(composer, { key: 'Enter', shiftKey: true })).toBe(true);
     expect(createAgentJob).not.toHaveBeenCalled();
@@ -1943,7 +1859,6 @@ describe('durable new-task drafts', () => {
     expect(chosen('Model')).toHaveAccessibleName('model-a');
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Keep this text' } });
     first.unmount();
-    // The owner then pins model-c in Settings: the draft kept no model of its own.
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({ ...offering(['model-a', 'model-c']), default_model: 'model-c' }),
     );
@@ -2204,8 +2119,6 @@ describe('TaskComposer goal command', () => {
     expect(
       within(menu()!).getByText('Set or view the goal for a long-running task'),
     ).toBeInTheDocument();
-    // The box keeps the caret: the menu is completing a sentence, not taking
-    // the owner away from it.
     expect(box).toHaveFocus();
 
     fireEvent.change(box, { target: { value: '/go' } });
@@ -2234,14 +2147,11 @@ describe('TaskComposer goal command', () => {
     fireEvent.keyDown(box, { key: 'ArrowUp' });
     fireEvent.keyDown(box, { key: 'Enter' });
 
-    // Enter chose the command rather than sending half of one as a prompt, and
-    // choosing it opened nothing: the interaction is the box.
     expect(createAgentJob).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(box).toHaveValue('/goal ');
     expect(box).toHaveFocus();
 
-    // Escape still stands the menu down without clearing the box.
     fireEvent.change(box, { target: { value: '/go' } });
     fireEvent.keyDown(box, { key: 'Escape' });
     expect(menu()).not.toBeInTheDocument();
@@ -2250,22 +2160,16 @@ describe('TaskComposer goal command', () => {
 
   it('asks for the rest of the sentence when /goal carries no objective', async () => {
     const box = await composer();
-    // The token, chosen (so the menu has already handed the caret back) and
-    // then submitted with nothing after it.
     fireEvent.change(box, { target: { value: '/goal ' } });
     await untilRunnable();
     fireEvent.keyDown(box, { key: 'Enter' });
 
-    // No empty goal, no task, and nothing sent to the model as prose: the
-    // token stays in the box, ready to be finished.
     expect(await screen.findByRole('status')).toHaveTextContent('Add what “done” means');
     expect(createAgentJob).not.toHaveBeenCalled();
     expect(navigation.push).not.toHaveBeenCalled();
     expect(box).toHaveValue('/goal ');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    // And typing the objective clears the guidance: it is about a sentence the
-    // owner has not finished, not a standing warning.
     fireEvent.change(box, { target: { value: '/goal make the suite pass' } });
     expect(screen.queryByText(/Add what “done” means/)).not.toBeInTheDocument();
   });
@@ -2277,15 +2181,10 @@ describe('TaskComposer goal command', () => {
     await untilRunnable();
     fireEvent.keyDown(box, { key: 'Enter' });
 
-    // One request, one task: the objective is the first turn's content *and*
-    // the condition that continues it. A second call here is the bug this
-    // asserts against — the old two-step draft set a goal and still needed a
-    // second Enter to start anything.
     await waitFor(() => expect(createAgentJob).toHaveBeenCalledTimes(1));
     expect(vi.mocked(createAgentJob).mock.calls[0][0]).toMatchObject({
       repo: 'owner/repository',
       task_prompt: 'make the suite pass',
-      // No round bound: the field is absent rather than filled with a default.
       goal: { objective: 'make the suite pass' },
       runtime: 'claude-code',
       model: 'model-a',
@@ -2303,7 +2202,6 @@ describe('TaskComposer goal command', () => {
     await untilRunnable();
     fireEvent.keyDown(box, { key: 'Enter' });
 
-    // The retry is the same command, so nothing may be thrown away.
     expect(await screen.findByRole('alert')).toHaveTextContent('repository is not accessible');
     expect(box).toHaveValue('/goal make the suite pass');
     expect(navigation.push).not.toHaveBeenCalled();

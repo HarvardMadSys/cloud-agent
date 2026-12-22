@@ -59,7 +59,6 @@ function conversations(seed: number, steps: number) {
   };
   let jobs = [1, 2, 3, 4].map((turnNo) => row(turnNo, 'succeeded', 1));
   jobs.push(row(5, 'running', 1));
-  // Stored turns hold most of a conversation; the newest starts small.
   let events: StoredEvent[] = jobs.flatMap((job, index) => recorded(job, index < 4 ? 80 : 4));
   const snapshots: Array<{ jobs: AgentJobApi[]; events: StoredEvent[] }> = [];
   for (let step = 0; step < steps; step += 1) {
@@ -68,7 +67,6 @@ function conversations(seed: number, steps: number) {
     if (chance < 0.03) {
       events = events.map((event) => ({ ...event, payload: { ...event.payload } }));
     } else if (chance < 0.045) {
-      // A stored record replaced by a later read of it.
       const at = Math.floor(roll() * events.length);
       events = events.map((event, index) =>
         index === at ? { ...event, payload: { ...event.payload, text: 'corrected' } } : event,
@@ -84,7 +82,6 @@ function conversations(seed: number, steps: number) {
         index === at ? { ...job, task_prompt: `Edited ${step}` } : job,
       );
     } else if (chance < 0.135) {
-      // A follow-up queued behind the newest turn: a prompt with no events yet.
       jobs = [...jobs, row(jobs.length + 1, 'queued', null)];
     } else if (chance < 0.15 && step > steps * 0.8) {
       // Late in the stream, logs only the whole conversation can place: a
@@ -108,13 +105,10 @@ function conversations(seed: number, steps: number) {
   return snapshots;
 }
 
-/** The context the job page builds: every turn's prompt and live attempt. */
 const contextOf = (jobs: AgentJobApi[]) => turnContextFromJobs(jobs);
 
 describe('the conversation steps a page reads as a turn streams', () => {
-  // Stream 51 takes every branch of conversations(), including all three late
-  // records; stream 1 reaches a builder path 51 does not. Seeds 2 to 6, which
-  // added neither, ran here before.
+  // Stream 51 takes every branch of conversations(); stream 1 reaches a builder path 51 does not.
   it.each([1, 51])('match the whole conversation built again, stream %i', (seed) => {
     const snapshots = conversations(seed, 250);
     const { read, counted } = countingReader();
@@ -154,7 +148,6 @@ describe('the conversation steps a page reads as a turn streams', () => {
     const kept = after.filter((step) => step.jobId === 'job-1');
     expect(kept).toHaveLength(before.length);
     kept.forEach((step, index) => expect(step).toBe(before[index]));
-    // Only the streaming turn was built again.
     expect(counted.events).toBe(events.length - first.length);
     expect(after).toEqual(buildTrajectoryStepsWhole(events, contextOf(jobs)));
   });
@@ -225,7 +218,6 @@ describe('buildTrajectorySteps', () => {
     expect(steps).toEqual(buildTrajectoryStepsWhole(events, context));
     const kept = steps.filter((step) => step.jobId === 'job-1');
     kept.forEach((step, index) => expect(step).toBe(stored[index]));
-    // Another context, or none, shares nothing it built.
     const other = buildTrajectorySteps(events, { ...context });
     expect(other).toEqual(steps);
     expect(other.find((step) => step.jobId === 'job-1')).not.toBe(kept[0]);

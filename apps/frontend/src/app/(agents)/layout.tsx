@@ -40,6 +40,7 @@ import {
   shortcutKeys,
   type ShortcutBinding,
 } from '@/lib/keyboardShortcuts';
+import type { TranslationKey } from '@/lib/i18n/translate';
 import { quietPointerFocus } from '@/lib/pointerFocus';
 import { Tooltip } from '@/components/ui/Tooltip';
 
@@ -48,67 +49,43 @@ import { usePageEntrance } from './pageEntrance';
 import { useSidebarMotion, type Direction } from './sidebarMotion';
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from './sidebarStorage';
 
-// The signed-out home page, loaded only for a visitor who will see it. It is
-// rendered on the server too: a request without a session cookie gets the page
-// in its HTML, and the browser hydrates it once this chunk is in, rather than
-// painting nothing until then (#1678). Its product demo stays in the browser
-// (`LandingDemo`). The loader is written out in the call, not shared with
-// `loadLandingPage`, so that Next can name the chunk the server render used and
-// preload it with the page.
-const loadLandingPage = () =>
-  import('@/components/features/landing/LandingPage').then((module) => module.LandingPage);
+// Rendered on the server too, so a request without a session gets the page in its HTML. The loader
+// is written out in the call so that Next can name the chunk and preload it.
+const loadLandingPage = () => import('@/components/features/landing/LandingPage');
 const LandingPage = dynamic(() =>
   import('@/components/features/landing/LandingPage').then((module) => module.LandingPage),
 );
 
 /**
- * What a visitor without a session sees instead of being sent to sign in: the
- * home page at the root, and "page not found" at an address no task can have,
- * so a mistyped link does not ask for a sign-in that leads nowhere (#1677).
- * Every other address is a task or a page that needs one.
+ * The home page at the root, and "page not found" at an address no task can have, so a mistyped
+ * link does not ask for a sign-in that leads nowhere. Every other address needs a session.
  */
 function signedOutView(pathname: string): ReactNode {
   if (pathname === '/') return <LandingPage />;
   return isUnknownTaskAddress(pathname) ? <NotFound /> : undefined;
 }
 
-/** The parts of the app a signed-in reader moves between. */
 type Area = 'tasks' | 'admin' | 'settings';
 
-/**
- * The area a route is in. Every route is in exactly one: a job page is in
- * Tasks, every `/admin` page in Admin, and My settings is an area of its own.
- * The account menu lists Admin and My settings and marks the current one; the
- * app's name and "New task" lead back to Tasks.
- */
 function areaOf(pathname: string): Area {
   if (pathname === '/admin' || pathname.startsWith('/admin/')) return 'admin';
   if (isSettingsPath(pathname)) return 'settings';
   return 'tasks';
 }
 
-/** Which of the header, the rail and the list's top row show. */
 interface ShellChrome {
-  /** The account has a task list at all. */
   hasList: boolean;
-  /** The list is closed, as the reader now sees it. */
   listClosed: boolean;
-  /** The slim header is drawn. */
   header: boolean;
-  /** The header holds the account menu: no list row holds it. */
   headerAccount: boolean;
-  /** The list is beside the page, so a closed one leaves the rail there. */
   rail: boolean;
-  /** The list has its own top row, with the app's name and the toggle. */
   listTopRow: boolean;
 }
 
 /**
- * At a laptop's width there is no header: the open list's top row holds the
- * name and the toggle, and a closed list leaves a narrow rail beside the page
- * with the toggle, New task and the account menu. The list keeps its top row
- * until it has finished closing. A phone's list is a drawer under the header,
- * which is always there, and an account with no list has the header alone.
+ * At a laptop's width there is no header: the open list's top row, kept until the list has
+ * finished closing, or the rail beside the page holds the toggle. A phone's list is a drawer under
+ * the header, and an account with no list has the header alone.
  */
 function shellChrome({
   mobile,
@@ -132,12 +109,6 @@ function shellChrome({
   };
 }
 
-/**
- * The slim header: the list's toggle, the app's name and the account menu. It
- * shows only where neither the task list nor its rail can hold them: at a
- * phone's width (the list is a drawer there, under this header), and for an
- * account that has no list.
- */
 function AgentsHeader({ chrome, toggle }: { chrome: ShellChrome; toggle: ToggleProps }) {
   const { branding } = useSiteConfig();
   return (
@@ -147,14 +118,11 @@ function AgentsHeader({ chrome, toggle }: { chrome: ShellChrome; toggle: ToggleP
       ) : null}
       <Link
         href="/"
-        // The mark sits 8px after the toggle, or on the 16px edge without one.
         className={`ui-focus-ring group flex min-w-0 items-center gap-[9px] rounded-md text-sm font-semibold tracking-[-0.01em] text-foreground ${chrome.hasList ? 'ml-1' : 'ml-2'}`}
       >
         <BrandMark className="h-[22px] w-[22px] transition-transform group-hover:-rotate-6" />
         <span className="truncate">{branding.appName}</span>
       </Link>
-      {/* Signing out, the theme and the language stay within reach when the
-          drawer is closed: its account row goes with it. */}
       {chrome.headerAccount ? (
         <span className="ml-auto flex shrink-0 items-center pl-2">
           <AccountMenu variant="header" />
@@ -164,12 +132,7 @@ function AgentsHeader({ chrome, toggle }: { chrome: ShellChrome; toggle: ToggleP
   );
 }
 
-/**
- * The place of the rail, which shows only while the task list is closed: its
- * width while it shows, none otherwise. While the list opens or closes, the
- * place grows or shrinks with it, at its pace, so the page beside it glides
- * with the list rather than jumps.
- */
+/** The rail's place grows or shrinks at the list's pace, so the page beside it glides. */
 function railSlot(shown: boolean, moving: Direction | null): string {
   const width = shown ? 'w-12' : 'w-0';
   const pace = moving === 'open' ? 'duration-enter' : 'duration-exit';
@@ -177,12 +140,7 @@ function railSlot(shown: boolean, moving: Direction | null): string {
   return `flex min-h-0 shrink-0 ${width} ${motion}`;
 }
 
-/**
- * What a closed task list leaves beside the page at a laptop's width: its
- * toggle, New task and the account menu, in a narrow rail, so the page keeps
- * the window's full height. Signing out, the theme, the language, Admin and
- * My settings stay within reach through the account menu.
- */
+/** What a closed task list leaves beside the page at a laptop's width. */
 function CollapsedRail({
   shown,
   moving,
@@ -225,7 +183,6 @@ function CollapsedRail({
   );
 }
 
-/** What every drawing of the list's toggle shares. */
 type ToggleProps = {
   shortcut: ShortcutBinding | null;
   settings: boolean;
@@ -233,45 +190,33 @@ type ToggleProps = {
   onToggleSidebar: () => void;
 };
 
-/** What the list's toggle is called: it names the list it opens or closes. */
 function toggleLabel(
-  t: ReturnType<typeof useT>,
-  {
-    settings,
-    admin,
-    sidebarCollapsed,
-  }: { settings: boolean; admin: boolean; sidebarCollapsed: boolean },
-): string {
-  if (settings)
-    return sidebarCollapsed ? t('settings.expandNavigation') : t('settings.collapseNavigation');
-  if (admin)
-    return sidebarCollapsed ? t('nav.expandAdminSections') : t('nav.collapseAdminSections');
-  return sidebarCollapsed ? t('nav.expandTaskList') : t('nav.collapseTaskList');
+  { settings, admin }: Pick<ToggleProps, 'settings' | 'admin'>,
+  collapsed: boolean,
+): TranslationKey {
+  if (settings) return collapsed ? 'settings.expandNavigation' : 'settings.collapseNavigation';
+  if (admin) return collapsed ? 'nav.expandAdminSections' : 'nav.collapseAdminSections';
+  return collapsed ? 'nav.expandTaskList' : 'nav.collapseTaskList';
 }
 
 function SidebarToggleButton({
   sidebarCollapsed,
   onToggleSidebar,
   shortcut,
-  settings = false,
-  admin = false,
+  settings,
+  admin,
   ghost = false,
-}: {
+}: ToggleProps & {
   sidebarCollapsed: boolean;
-  onToggleSidebar: () => void;
-  shortcut: ShortcutBinding | null;
-  settings?: boolean;
-  admin?: boolean;
   /**
-   * The toggle of a list or header that is on its way out. It is drawn so that
-   * nothing jumps, and is neither named nor reachable: the live toggle is
-   * already in the other place.
+   * On its way out: drawn so that nothing jumps, but neither named nor reachable, as the live
+   * toggle is already in the other place.
    */
   ghost?: boolean;
 }) {
   const t = useT();
   const apple = useApplePlatform();
-  const label = toggleLabel(t, { settings, admin, sidebarCollapsed });
+  const label = t(toggleLabel({ settings, admin }, sidebarCollapsed));
   const icon = (
     <svg
       aria-hidden="true"
@@ -310,7 +255,6 @@ function SidebarToggleButton({
   );
 }
 
-/** The owner's change stream, held once per tab for every list and page in it. */
 function AgentChangeStream({ userId }: { userId: string | undefined }) {
   useAgentChangeStream(userId);
   return null;
@@ -330,12 +274,9 @@ function AgentsShell({
 }: {
   children: React.ReactNode;
   sidebarCollapsed: boolean;
-  /** The frame whose width moves as the list opens and closes. */
   sidebarFrame: React.RefObject<HTMLDivElement>;
   sidebarToggle?: React.ReactNode;
-  /** The slim header of an account that has no task list. */
   header?: React.ReactNode;
-  /** What a closed list leaves beside the page. */
   rail?: React.ReactNode;
   mobileSidebarOpen: boolean;
   onSidebarNavigate: () => void;
@@ -345,7 +286,6 @@ function AgentsShell({
   const { state } = useAuth();
   const workspace = usePageEntrance<HTMLElement>();
 
-  // Current admission decides access; without it the account applies or waits.
   if (!hasAgentPermission(state.user?.agent_access, 'agent.use') && state.user) {
     return (
       <>
@@ -355,17 +295,16 @@ function AgentsShell({
     );
   }
 
-  // One first-run answer for the sidebar and every page, asked for here once
-  // rather than by each of them. Keyed by account, so another one starts over.
-  // The phone's open task list hides the page, and any checklist on it.
+  // Asked for once here, not by each page, and keyed by account. The phone's open task list hides
+  // the page and any checklist on it.
   return (
     <FirstRunProvider key={state.user?.id} userId={state.user?.id} pageHidden={mobileSidebarOpen}>
       <AgentReadProvider userId={state.user?.id}>
         <AgentChangeStream userId={state.user?.id} />
         <AgentNotifications />
         <div className="flex min-h-0 flex-1">
-          {/* A row or button clicked in the list shows no focus ring when a
-              key is pressed later; keyboard focus still does. */}
+          {/* A row clicked in the list shows no focus ring when a key is pressed later;
+              keyboard focus still does. */}
           <div
             ref={sidebarFrame}
             {...quietPointerFocus}
@@ -441,9 +380,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobile, setMobile] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  // One remembered choice for every area, Admin included, so the list's toggle
-  // and the account menu stay where they are as the reader moves between
-  // Tasks, Admin and Settings. Folding the list on Admin folds it everywhere.
+  // One remembered choice for every area, Admin included.
   const collapsed = mobile ? !mobileSidebarOpen : sidebarCollapsed;
   const motion = useSidebarMotion(collapsed, !mobile);
   const startMotion = motion.start;
@@ -454,10 +391,8 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
     closing: motion.closing,
   });
 
-  // With the owner's setting on, a run's sandbox starting folds the task list
-  // away, once for each start, so the run has the page's width. Off, the list
-  // stays as the reader left it. Not from under a reader using the list, and
-  // never as the choice the task app remembers: that stays the reader's.
+  // The fold is not made under a reader using the list, and never remembered as the reader's
+  // choice.
   const [foldOnStart] = useSidebarFoldPreference(state.user?.id);
   const foldedStarts = useRef(new Set<string>());
   const foldForSandbox = useCallback(
@@ -478,8 +413,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
   }, []);
 
   const toggleSidebar = useCallback(() => {
-    // A portaled modal stays visible when the workspace is hidden. Keep its
-    // focus cycle intact instead of moving focus to the task list behind it.
+    // A portaled modal stays visible when the workspace is hidden: keep its focus cycle intact.
     if (
       [...document.querySelectorAll('[aria-modal="true"], dialog[open]')].some(
         (dialog) => !dialog.closest('[hidden], [aria-hidden="true"]'),
@@ -488,15 +422,12 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
       return;
     }
     if (mobile) {
-      if (mobileSidebarOpen) {
-        closeMobileSidebar();
-        return;
-      }
-      setMobileSidebarOpen((current) => !current);
+      if (mobileSidebarOpen) closeMobileSidebar();
+      else setMobileSidebarOpen(true);
       return;
     }
-    // The toggle is drawn anew where it goes, in the list or in the rail.
-    // A reader who pressed it from the keyboard stays on it.
+    // The toggle is drawn anew in the list or the rail; a reader who pressed it from the keyboard
+    // stays on it.
     if (document.activeElement?.id === 'agents-sidebar-toggle') {
       window.requestAnimationFrame(() => document.getElementById('agents-sidebar-toggle')?.focus());
     }
@@ -550,12 +481,11 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [mobileSidebarOpen]);
 
-  // Read after mount so the server-rendered shell and the first client render
-  // agree; the sidebar then folds away on the same frame as hydration.
+  // Read after mount so the server-rendered shell and the first client render agree.
   useEffect(() => {
     try {
-      // A page's effects run first: a sandbox that started as it opened has
-      // already folded the list, and the remembered choice leaves it folded.
+      // A page's effects run first: a sandbox that started as it opened has already folded the
+      // list.
       const stored = window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === '1';
       setSidebarCollapsed((folded) => folded || stored);
     } catch {
@@ -568,16 +498,14 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
       if (!matchesShortcut(event, shortcuts.sidebar)) return;
 
       event.preventDefault();
-      if (!event.repeat) {
-        toggleSidebar();
-      }
+      if (!event.repeat) toggleSidebar();
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [toggleSidebar, shortcuts.sidebar]);
 
-  const toggle = {
+  const toggle: ToggleProps = {
     shortcut: shortcuts.sidebar,
     settings: onSettings,
     admin: onAdmin,
@@ -587,19 +515,16 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
 
   return (
     <SessionSwitchWatcher>
-      {/* An admin page that cannot read the session keeps the admin sections
-          and tries again by itself. */}
       <ProtectedRoute
         signedOut={signedOutView(pathname ?? '')}
         unavailable={areaOf(pathname ?? '') === 'admin' ? <AdminSessionOutage /> : undefined}
       >
-        {/* About is held here, not in the account menu that opens it: that
-            menu unmounts with the task list, and the list's link handler
-            would close the phone's drawer on a link tapped in About. */}
+        {/* Not in the account menu, which unmounts with the task list; the list's link handler
+            would also close the phone's drawer on a link tapped in About. */}
         <AboutProvider>
           <div className="fixed inset-0 z-50 flex flex-col bg-surface-muted">
-            {/* `not-sr-only`, which shows the link on focus, also sets its
-                padding to 0, so the padding comes with the focus too. */}
+            {/* `not-sr-only` also sets the padding to 0, so the padding comes with the focus
+                too. */}
             <a
               href="#agents-workspace"
               onClick={closeMobileSidebar}
@@ -607,8 +532,6 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
             >
               {t('nav.skipToWorkspace')}
             </a>
-            {/* A phone's header spans the window, over the drawer. An account
-                with no list gets the header over its page (`AgentsShell`). */}
             {mobile ? header : null}
             <ReconnectingNotice />
             <NewVersionNotice />
@@ -631,8 +554,6 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
                 ) : undefined
               }
               sidebarToggle={
-                // Passed only where the list has a top row of its own, which a
-                // closing list keeps until it is gone.
                 chrome.listTopRow ? (
                   <SidebarToggleButton {...toggle} sidebarCollapsed={false} ghost={collapsed} />
                 ) : undefined
@@ -644,9 +565,6 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
                 <SidebarFold.Provider value={foldForSandbox}>{children}</SidebarFold.Provider>
               </SidebarMotionSignal.Provider>
             </AgentsShell>
-            {/* No footer here. A strip of credits and build details under every
-              page took its height from the conversation on short windows and
-              phones; About in the account menu shows them instead. */}
           </div>
         </AboutProvider>
       </ProtectedRoute>

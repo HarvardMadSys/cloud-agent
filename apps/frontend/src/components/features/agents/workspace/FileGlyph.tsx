@@ -1,6 +1,4 @@
-// One glyph per kind of file, the way an editor sidebar names things: a
-// changelog is a clock, a lock file is a padlock. Monochrome on purpose —
-// colour in this pane is reserved for the added/modified/deleted marks.
+// Monochrome on purpose: colour in this pane is reserved for the added/modified/deleted marks.
 const GLYPHS = {
   info: { paths: ['M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Z', 'M12 10.5v6'], dot: [12, 8] },
   clock: { paths: ['M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Z', 'M12 8v4.5l3 2'] },

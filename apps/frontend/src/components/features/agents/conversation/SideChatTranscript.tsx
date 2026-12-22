@@ -9,7 +9,6 @@ import { ThreadHistoryButton } from './ThreadHistoryButton';
 import { showsLiveStatus } from './transcriptStatus';
 import type { ThreadHistoryControl } from './useThreadHistory';
 
-/** The side chat's own turns, the note about who ran them, and what its agent is doing now. */
 export function SideChatTranscript({
   history,
   active,
@@ -33,7 +32,6 @@ export function SideChatTranscript({
       {turns.length && current && ownerRunNote(current) ? (
         <p className="py-2 text-xs text-secondary">{ownerRunNote(current!)}</p>
       ) : null}
-      {/* What the agent is doing now, where its next output will appear. */}
       {active && current ? (
         <LiveAgentStatus
           job={current}

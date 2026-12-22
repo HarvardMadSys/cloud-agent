@@ -121,7 +121,6 @@ describe('the files', () => {
     expect(first).toContain(',Paused new work on rtx6000b,');
     expect(first).toContain('"lab member, ""core"""');
     expect(first).toContain('"{""host"":""rtx6000b"",""n"":1}"');
-    // Text a spreadsheet would run as a formula is kept as text.
     expect(second).toContain(",'@admin,");
     expect(second).toContain(",'-1+1,");
     expect(second).toContain(",'=cmd,");

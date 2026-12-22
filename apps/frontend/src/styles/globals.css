@@ -2,9 +2,10 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Inter's Latin Extended glyphs, for names and words with diacritics the Latin
-   file lacks. The Latin file is loaded and preloaded by the root layout
-   (`next/font`); this one is fetched only by a page that shows such a glyph. */
+/*
+ * Inter's Latin Extended glyphs, fetched only by a page that shows one. The Latin file is preloaded
+ * by the root layout.
+ */
 @font-face {
   font-family: 'Inter Ext';
   font-style: normal;
@@ -23,13 +24,11 @@
     --ui-surface-raised: 255 255 255;
     --ui-surface-muted: 248 248 250;
     --ui-surface-hover: 240 240 243;
-    /* Three text inks. The foreground is the primary ink: titles, body copy,
-       the agent's replies, values and what the user typed. The secondary ink
-       is for descriptions, labels, table cells, navigation and menu items and
-       tool-call text. The muted ink is the tertiary one, for timestamps,
-       durations, counts, keyboard hints and placeholders. The secondary ink
-       is zinc-700 here, 0.44 of the way from the foreground to the muted ink
-       in contrast on a log scale; the dark theme's sits at the same step. */
+    /*
+     * Three text inks: the foreground for titles, body copy and values; the secondary for
+     * descriptions, labels, cells and menu items; the muted for timestamps, counts, keyboard hints
+     * and placeholders.
+     */
     --ui-foreground: 24 24 27;
     --ui-ink-secondary: 63 63 70;
     --ui-muted: 107 107 116;
@@ -46,32 +45,29 @@
     --ui-accent-hover: 139 23 41;
     --ui-accent-subtle: 252 236 239;
     --ui-accent-foreground: 255 255 255;
-    /* The accent is the brand's crimson and marks the primary action. Focus
-       is blue, and an error is a vermilion with a mark of its own, so neither
-       reads as the brand or as the other. */
+    /*
+     * The accent marks the primary action; focus is blue and an error vermilion, so neither reads
+     * as the brand.
+     */
     --ui-focus: 37 99 235;
-    /* Emerald-800. Success text is often drawn on its own 10-15% tint, where
-       emerald-700 fell to 3.9:1 over a hovered row; this reads at AA there. */
+    /* Emerald-800: emerald-700 on its own 10-15% tint is 3.9:1 over a hovered row. */
     --ui-status-success: 6 95 70;
     --ui-status-error: 184 36 0;
     --ui-status-warning: 146 64 14;
     --ui-status-info: 29 78 216;
-    /* Motion: a hover or press is fast, something arriving takes enter, and
-       something leaving takes exit, about 30% shorter. Nothing else is used
-       (styles/motionTokens.test.ts); lib/motion.ts repeats these for script. */
+    /*
+     * The only durations and easing used (styles/motionTokens.test.ts); lib/motion.ts repeats them
+     * for script.
+     */
     --ui-duration-fast: 160ms;
     --ui-duration-enter: 240ms;
     --ui-duration-exit: 170ms;
     --ui-ease: cubic-bezier(0.22, 1, 0.36, 1);
-    /* Springs, for things that move: a transform takes one of three presets.
-       `snappy` is a control answering a press (a button released, a switch's
-       thumb, a chevron, a tab's marker) and overshoots by about 4%. `smooth`
-       is a surface arriving (a menu, a dialog, a sheet, a pane) and does not
-       overshoot. `gentle` is the same curve over a longer time, for an
-       agent's state changing and for what a live run adds to the page. Each
-       curve is a damped spring sampled into `linear()`, so a transition that
-       is interrupted starts again from where the element is. Colour and
-       opacity keep `--ui-ease`: an overshoot there reads as a flicker. */
+    /*
+     * Springs, for a transform. `snappy` answers a press and overshoots by about 4%; `smooth` is a
+     * surface arriving; `gentle` is the same curve over a longer time, for an agent's state and what
+     * a live run adds. Colour and opacity keep `--ui-ease`: an overshoot there reads as a flicker.
+     */
     --ui-duration-snappy: 260ms;
     --ui-duration-smooth: 360ms;
     --ui-duration-gentle: 560ms;
@@ -143,11 +139,12 @@
     --ui-shift-sm: 4px;
     --ui-shift-lg: 24px;
     --ui-stagger: 30ms;
-    /* The faintest a live state's pulse gets (`ui-pulse`). */
+    /* The faintest a live state's pulse gets. */
     --ui-pulse-dim: 0.7;
-    /* Elevation, lowest first. `card` is the floating level: menus, popovers
-       and dialogs. Each theme defines its own, because a shadow must darken
-       the ground it falls on. */
+    /*
+     * Elevation, lowest first; `card` is the floating level. Set per theme, because a shadow must
+     * darken the ground it falls on.
+     */
     --ui-shadow-xs: 0 1px 2px 0 rgb(24 24 27 / 0.05);
     --ui-shadow-sm: 0 1px 3px 0 rgb(24 24 27 / 0.07), 0 1px 2px -1px rgb(24 24 27 / 0.05);
     --ui-shadow-md: 0 4px 10px -2px rgb(24 24 27 / 0.08), 0 2px 4px -2px rgb(24 24 27 / 0.05);
@@ -156,7 +153,7 @@
     --ui-shadow-card:
       0 12px 32px -10px rgb(24 24 27 / 0.18), 0 3px 8px -3px rgb(24 24 27 / 0.07),
       0 0 0 1px rgb(24 24 27 / 0.02);
-    /* The new-task box: a contact line and a wide, soft drop, deeper in focus. */
+    /* The new-task box, deeper in focus. */
     --ui-shadow-composer: 0 1px 2px rgb(24 24 27 / 0.04), 0 8px 24px -12px rgb(24 24 27 / 0.1);
     --ui-shadow-composer-focus:
       0 1px 2px rgb(24 24 27 / 0.05), 0 12px 32px -12px rgb(24 24 27 / 0.16);
@@ -217,26 +214,23 @@
     background: rgb(var(--ui-accent) / 0.18);
   }
 
-  /* The text caret is the brand's crimson wherever something is typed. */
   :where(input, textarea, [contenteditable]) {
     caret-color: rgb(var(--ui-accent));
   }
 
-  /* Native controls take the theme's accent rather than the browser's blue. */
   :where(input[type='checkbox'], input[type='radio'], input[type='range'], progress) {
     accent-color: rgb(var(--ui-accent));
   }
 
-  /* A placeholder with no class of its own takes the muted ink, which reads at
-     AA on a field's ground in both themes; Tailwind's preflight gives it
-     gray-400, 2.6:1 on white. The selectors are preflight's, so this rule
-     follows it in the cascade, and a `placeholder:` class still overrides it. */
+  /*
+   * Preflight gives a placeholder gray-400, 2.6:1 on white. The selectors are preflight's, so a
+   * `placeholder:` class still overrides this.
+   */
   input::placeholder,
   textarea::placeholder {
     color: rgb(var(--ui-muted));
   }
 
-  /* A disclosure's default triangle, quieted to the muted ink. */
   summary {
     cursor: pointer;
   }
@@ -250,7 +244,7 @@
     color: rgb(var(--ui-muted));
   }
 
-  /* A fallback for controls that have not yet adopted the shared UI classes. */
+  /* A fallback for controls without a shared UI class. */
   :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
     outline: 2px solid rgb(var(--ui-focus));
     outline-offset: 2px;
@@ -258,7 +252,6 @@
 }
 
 @layer components {
-  /* These classes provide shared interaction states; consumers choose layout. */
   .ui-focus-ring:focus-visible,
   .ui-button:focus-visible,
   .ui-icon-button:focus-visible,
@@ -266,8 +259,7 @@
     @apply outline outline-2 outline-offset-2 outline-focus;
   }
 
-  /* A control a click focused keeps no ring when a key is pressed afterwards;
-     keyboard focus is never marked (pointerFocus.ts). */
+  /* A control a click focused keeps no ring when a key is pressed afterwards (pointerFocus.ts). */
   [data-pointer-focus]:focus-visible {
     outline: none;
   }
@@ -324,17 +316,13 @@
     @apply min-h-8 min-w-8 p-1.5;
   }
 
-  /* A held button is marked aria-disabled while it cannot act, and fades as a
-     disabled one does. It is marked rather than disabled so that it keeps
-     focus: a browser takes focus from a disabled control. */
+  /* A held button is aria-disabled rather than disabled, so that it keeps focus. */
   .ui-button:disabled,
   .ui-button-held[aria-disabled='true'],
   .ui-icon-button:disabled {
     @apply cursor-not-allowed opacity-50;
   }
 
-  /* Filled buttons carry a top light and a soft drop, so they read as
-     pressable rather than as a coloured rectangle. */
   .ui-button-primary {
     @apply bg-accent text-accent-foreground;
     background-image: linear-gradient(180deg, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0));
@@ -373,8 +361,10 @@
     @apply bg-red-700;
   }
 
-  /* A filled button that cannot act yet goes neutral instead of fading: a
-     half-transparent accent reads as a washed-out pink, not as "not yet". */
+  /*
+   * A filled button that cannot act goes neutral: a half-transparent accent reads as a washed-out
+   * pink.
+   */
   .ui-button-primary:disabled,
   .ui-button-primary.ui-button-held[aria-disabled='true'],
   .ui-button-danger:disabled {
@@ -383,14 +373,12 @@
     box-shadow: inset 0 0 0 1px rgb(var(--ui-border));
   }
 
-  /* Working, not unavailable: a busy filled button keeps its colour, so the
-     spinner it holds stays visible. */
+  /* A busy filled button keeps its colour, so its spinner stays visible. */
   .ui-button-primary[aria-busy='true']:disabled {
     @apply bg-accent text-accent-foreground opacity-80;
     box-shadow: var(--ui-highlight);
   }
 
-  /* Not for a button marked unavailable: it answers a pointer as a disabled one does. */
   .ui-button-secondary:hover:not(:disabled):not([aria-disabled='true']),
   .ui-button-ghost:hover:not(:disabled):not([aria-disabled='true']) {
     @apply bg-surface-hover text-foreground;
@@ -400,10 +388,7 @@
     border-color: rgb(var(--ui-border-strong) / 0.75);
   }
 
-  /* A link, or a button that reads as one: the foreground ink, underlined,
-     since the accent is kept for the brand and the primary action. The
-     underline is what marks it, so it is drawn in the text's colour, and it
-     thickens under the pointer. */
+  /* A link, or a button that reads as one: the underline is what marks it. */
   .ui-link {
     @apply text-foreground underline underline-offset-2;
     text-decoration-color: currentColor;
@@ -413,11 +398,6 @@
 
   .ui-link:hover {
     text-decoration-thickness: 2px;
-  }
-
-  /* A small heading over a group of rows: a sidebar section, a menu group. */
-  .ui-section-label {
-    @apply text-[12px] font-semibold uppercase tracking-[0.06em] text-secondary;
   }
 
   .ui-card {
@@ -433,21 +413,15 @@
     border-bottom-color: rgb(var(--ui-border-strong) / 0.45);
   }
 
-  /* The current tab reads in the foreground ink over a rule in the brand's
-     crimson, as the admin's section tabs are marked. */
   .ui-tab[aria-selected='true'] {
     @apply border-accent text-foreground;
   }
 
-  /* Tabs sit in a scrolling strip; keep their focus indicator inside it. */
   .ui-tab:focus-visible {
     @apply -outline-offset-2;
   }
 
-  /* Fields: a light frame that firms up under the pointer and takes the focus
-     ring while focused, 2px drawn as the border and a shadow beside it. The
-     transparent outline is what forced colours mode draws, since it removes
-     box shadows. */
+  /* The transparent outline is what forced colours mode draws, since it removes box shadows. */
   .ui-input {
     @apply min-h-8 rounded-md border border-border-control bg-surface px-2.5 py-1 text-sm text-foreground shadow-xs placeholder:text-muted disabled:cursor-not-allowed disabled:opacity-50;
     transition:
@@ -460,8 +434,7 @@
     border-color: rgb(var(--ui-border-strong) / 0.75);
   }
 
-  /* A settings card before Edit disables its fields; they show the saved
-     values at full contrast, on the muted ground read-only values use. */
+  /* Disabled until Edit, a settings card's fields show their values at full contrast. */
   .ui-settings-view .ui-input:disabled {
     @apply cursor-default border-transparent bg-surface-muted/70 opacity-100 shadow-none;
   }
@@ -475,7 +448,6 @@
       var(--ui-shadow-xs);
   }
 
-  /* The signed-out account pages: the home page's larger, softer controls. */
   .account-form .ui-input {
     min-height: 44px;
     border-radius: 10px;
@@ -491,8 +463,7 @@
     border-color: rgb(var(--ui-border-strong));
   }
 
-  /* The same 2px focus ring as every other field: this rule only outranks
-     the frame's own border colour above. */
+  /* Outranks the frame's own border colour above. */
   .account-form .ui-input:focus-visible {
     outline: 2px solid transparent;
     border-color: rgb(var(--ui-focus));
@@ -517,7 +488,6 @@
     @apply border-border bg-surface-raised text-foreground shadow-sm;
   }
 
-  /* The shared select trigger; its caller's classes set the field's frame. */
   .ui-select {
     @apply cursor-pointer text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50;
   }
@@ -526,7 +496,6 @@
     @apply bg-surface-hover;
   }
 
-  /* Open, the trigger keeps a focused field's ring. */
   .ui-select[aria-expanded='true'] {
     @apply border-focus;
     box-shadow: 0 0 0 1px rgb(var(--ui-focus));
@@ -536,9 +505,6 @@
     @apply outline outline-2 outline-offset-2 outline-focus;
   }
 
-  /* The prompt box: a raised card that lifts and takes the focus ring, 2px
-     drawn as the border and a shadow beside it, while the caret is inside it.
-     Its text area draws no ring of its own. */
   .ui-composer {
     @apply relative rounded-xl border border-border bg-surface text-foreground;
     box-shadow: var(--ui-shadow-sm);
@@ -559,9 +525,10 @@
       var(--ui-shadow-md);
   }
 
-  /* The follow-up composer's controls keep one row from the `sm` width up.
-     In a narrow composer, beside the workspace or the inspector, the words
-     that repeat a control's name or tooltip give way. */
+  /*
+   * One row from the `sm` width up; in a narrow composer the words that repeat a control's name
+   * give way.
+   */
   .ui-composer-controls {
     container: composer-controls / inline-size;
   }
@@ -574,12 +541,10 @@
     }
   }
 
-  /* The new-task page's prompt box is the page's subject: one surface, whose
-     16px corners are concentric with the 8px controls 8px inside them. The
-     caret starts in it, so its look in focus is the one a reader sees: the
-     border stays a hairline and the deeper shadow says where the caret is,
-     where the other prompt boxes draw the focus colour's ring. The accent
-     stays on Run. */
+  /*
+   * The new-task box: 16px corners, concentric with the 8px controls 8px inside them. The caret
+   * starts in it, so focus deepens its shadow instead of drawing a ring.
+   */
   .ui-composer-hero {
     border-radius: 1rem;
     box-shadow: var(--ui-shadow-composer);
@@ -594,32 +559,30 @@
     box-shadow: var(--ui-shadow-composer-focus);
   }
 
-  /* Files held over the prompt box: a dashed outline beside its frame. It
-     leaves the border and the shadow alone, so a focused box keeps its focus
-     ring while it waits for the drop. */
+  /*
+   * Files held over the prompt box. The border and the shadow stay, so a focused box keeps its
+   * ring.
+   */
   .ui-composer-dropping {
     outline: 2px dashed rgb(var(--ui-border-strong));
     outline-offset: 3px;
   }
 
-  /* Opacity-only entrances keep measured menus and resizable panes stable. */
+  /* Opacity only: measured menus and resizable panes stay put. */
   .ui-enter {
     animation: ui-fade-in var(--ui-duration-enter) var(--ui-ease);
   }
 
-  /* A menu or popover arriving: it fades in and grows the last few percent
-     from the control that opened it. `useAnchoredPopover` names that point
-     (`transform-origin`) when it places the popup, and reads the popup's box
-     without this transform, so a placement made while it grows is exact. The
-     fill is backwards only: nothing is left on the popup at rest, where a
-     transform would become the containing block of a menu opened inside it. */
+  /*
+   * `useAnchoredPopover` sets the `transform-origin`. The fill is backwards only: a transform left
+   * at rest would become the containing block of a menu opened inside.
+   */
   .ui-pop {
     animation:
       ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
       ui-pop-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
   }
 
-  /* A modal's scrim fades in, with its blur, and its panel rises into place. */
   .ui-scrim {
     animation: ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards;
   }
@@ -630,22 +593,19 @@
       ui-dialog-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
   }
 
-  /* A sheet drawn over the page from its right edge slides in from there. */
   .ui-sheet-enter {
     animation:
       ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
       ui-sheet-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
   }
 
-  /* A phone's task list, which takes the page's place from the left edge. */
   .ui-drawer-enter {
     animation:
       ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
       ui-drawer-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
   }
 
-  /* What a live run adds to the page (a message, a tool call, a step) and the
-     body a disclosure opens: it fades in and settles the last few pixels. */
+  /* What a live run adds to the page, and the body a disclosure opens. */
   .ui-arrive {
     animation:
       ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
@@ -714,10 +674,10 @@
     }
   }
 
-  /* The new-task page's column: 45rem at most, in the middle of its pane. Its
-     left edge is rounded down to a whole pixel, where the browser supports
-     it: in a pane an odd number of pixels wider, `auto` margins put every
-     hairline in the column half a pixel off the screen's grid. */
+  /*
+   * The left edge is rounded down to a whole pixel: `auto` margins put the column's hairlines half
+   * a pixel off the grid in a pane an odd number of pixels wider.
+   */
   .ui-new-task-column {
     width: min(100%, 45rem);
     margin-inline: auto;
@@ -730,22 +690,18 @@
     }
   }
 
-  /* The new-task page's parts arrive one after another, each at the pace of
-     an entrance and a quarter of one after the part before it; each names
-     its place in the order. Filled backwards only, so nothing is left on
-     them at rest. Moving here from another page, the workspace's own
-     entrance (pageEntrance.ts) runs over the same time on the same curve,
-     from half opacity: the two multiply into one fade, not two in a row. */
+  /*
+   * The new-task page's parts arrive one after another. Filled backwards only, so nothing is left
+   * on them at rest. The workspace's own entrance (pageEntrance.ts) runs over the same time and
+   * curve, so the two multiply into one fade.
+   */
   .ui-welcome-enter,
   .ui-welcome-enter-box {
     animation: ui-welcome-in var(--ui-duration-enter) var(--ui-ease) backwards;
     animation-delay: calc(var(--ui-duration-enter) / 4 * var(--ui-welcome-order, 0));
   }
 
-  /* The task box only fades in. Menus opened inside it are placed by
-     measuring it: a transform made it what they were placed against, and one
-     opened while it rose was left off the screen; an offset moved Run under a
-     pointer already on its way. */
+  /* No transform: menus opened inside the box are placed by measuring it. */
   .ui-welcome-enter-box {
     animation-name: ui-fade-in;
   }
@@ -765,10 +721,6 @@
     }
   }
 
-  /* A live run's state, in the sidebar row's icon and the header's pill. It
-     fades to --ui-pulse-dim and back, where Tailwind's animate-pulse went to
-     half, which took the light theme's blue to 2.3:1 on the sidebar. Reduced
-     motion stops it (below). */
   .ui-pulse {
     animation: ui-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
   }
@@ -890,7 +842,7 @@
     }
   }
 
-  /* Keep mobile Safari from zooming the viewport when a field is focused. */
+  /* Keeps mobile Safari from zooming when a field is focused. */
   @media (pointer: coarse) and (max-width: 767px) {
     .ui-input {
       font-size: 16px;
@@ -898,7 +850,6 @@
   }
 }
 
-/* Cover legacy utility animations as well as the shared interaction classes. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -943,10 +894,10 @@
     transition: opacity var(--ui-duration-fast) var(--ui-ease) !important;
   }
 
-  /* A surface arriving over the page still fades, quickly and without
-     moving: with no motion at all a menu or a dialog is simply there, and the
-     eye has to find what changed. `ui-enter`, which is content arriving in
-     the page, stays off: that is there at once. */
+  /*
+   * A surface arriving over the page still fades: with no motion at all the eye has to find what
+   * changed. `ui-enter`, content arriving in the page, stays off.
+   */
   .ui-pop,
   .ui-scrim,
   .ui-dialog-panel,
@@ -970,16 +921,16 @@
     }
   }
 
-  /* A standing dinosaur, rather than one with both strides drawn at once. */
+  /* A standing dinosaur, rather than both strides at once. */
   .ui-dino-stride-b {
     opacity: 0;
   }
 }
 
-/* The sidebar and resizable workspace change available width independently of
-   the viewport, so these controls follow their own container. */
-/* Admin pages sit on the plain surface: their tables and figures have no
-   frame, and a row tints against it under the pointer. */
+/*
+ * The sidebar and the workspace change the available width independently of the viewport, so these
+ * controls follow their own container.
+ */
 .admin-canvas {
   background-color: rgb(var(--ui-surface));
 }
@@ -988,19 +939,17 @@
   container: conversation-header / inline-size;
 }
 
-/* The header puts the title beside the controls on one row where it has the
-   room for every control that can show and a title of 12rem, which leaves the
-   conversation more of a short window's height (`data-rows`, decided by
-   `useHeaderRows.ts`). Elsewhere it has two rows, the title's above the
-   controls'. */
+/*
+ * `useHeaderRows.ts` puts the title beside the controls (`data-rows`) where every control that can
+ * show fits beside a title of 12rem.
+ */
 .agent-conversation-header[data-rows='one'] .agent-conversation-toolbar {
   flex-direction: row;
   align-items: center;
   gap: 1rem;
 }
 
-/* The controls keep their own width, and the title has the rest, which is a
-   container for the context meter's steps below. */
+/* The title is a container for the context meter's steps below. */
 .agent-conversation-header[data-rows='one'] .agent-conversation-context {
   container: conversation-context / inline-size;
   flex: 1 1 0;
@@ -1010,9 +959,10 @@
   flex: 0 0 auto;
 }
 
-/* Beside the controls the title stays on one line, so the header keeps its
-   height when Stop appears. The repository name gives up its width
-   before the title does. */
+/*
+ * One line, so the header keeps its height when Stop appears. The repository name gives up its width
+ * before the title does.
+ */
 .agent-conversation-header[data-rows='one'] .agent-conversation-title {
   flex-wrap: nowrap;
 }
@@ -1022,23 +972,14 @@
   flex-shrink: 1000;
 }
 
-/* A fork's Shared workspace badge keeps its icon here, so the title keeps its
-   width; the name is still the badge's text and its tooltip explains. */
 .agent-conversation-header[data-rows='one'] .agent-conversation-badge-label {
   @apply sr-only;
 }
 
-/* The run's status pill keeps one width, that of its longest state and time
-   (`RunStatusPill.tsx`). A pill that grew as the run went from Thinking to
-   Running tool would move the title, and in two rows, where the title can wrap
-   its repository name onto a second line, change the header's height. The
-   longest are "Starting agent" and "Awaiting reply" in English and
-   "正在启动 Agent" in Chinese, with a time such as "23h 59m"; 12rem holds each
-   of them in the fonts the browser tests use (`steady-header.spec.ts`). The
-   one name it does not hold is "Waiting for sign-in", the sidebar's words for
-   a run that waits for its owner's sign-in: with such a time it is about 9px
-   wider in English. That state comes only as a run ends, so the pill grows
-   for it then, once, and the run's states before it keep it still. */
+/*
+ * One width, that of the longest state and time (`RunStatusPill.tsx`), so the title does not move
+ * as the run changes state. "Waiting for sign-in" alone is wider, and comes only as a run ends.
+ */
 .agent-conversation-status {
   min-width: 12rem;
 }
@@ -1047,14 +988,11 @@
   display: none;
 }
 
-/* On one row the context meter shows what fits in the room the controls leave,
-   beside the pill, the task menu, a fork's badge and a title of 10rem, the
-   least `useHeaderRows.ts` leaves a title. So the title gives up nothing it
-   needs, and the meter never sends the header to two rows. A header that takes
-   one row leaves enough for the share; one narrowed further can have less than
-   32.5rem, and then no meter. From there it shows the share alone, or the size
-   when no window was reported; from 36rem the size and the share; and from
-   42.5rem the window and the word too. */
+/*
+ * The context meter shows what fits beside a title of 10rem, the least `useHeaderRows.ts` leaves
+ * one: nothing, then the share (or the size with no window reported), then both, then the window
+ * and the word too.
+ */
 @container conversation-context (width < 32.5rem) {
   .agent-conversation-meter {
     display: none;
@@ -1077,18 +1015,12 @@
   }
 }
 
-/* Below this width the controls' row cannot hold every place beside the view
-   tabs, and it wrapped onto a second row. Stop drops its Esc hint, which its
-   tooltip still gives. Stop's place holds Stop alone, not the wider
-   Stopping… (`HeaderControls.tsx`). The to-dos' and subagents' toggles take
-   no room before the turn has to-dos or subagents: the to-dos' toggle, which
-   a wider header shows with a count of zero, is left out until then. The two
-   toggles lead the row here, before Stop, so the first to-do or subagent of
-   a run moves no control after its toggle. The context meter keeps its
-   size and share, shows a mark in place of its word, and leaves the window to
-   its name and tooltip. The status pill shows the time while the run is live
-   and the state once it has ended, at the width of the longer of the two, but
-   for "Waiting for sign-in", for which it grows as the run ends. */
+/*
+ * Below this width the controls' row would wrap: Stop drops its Esc hint and its place holds less
+ * (`HeaderControls.tsx`), the to-dos' toggle at zero is left out and, with the subagents', leads the
+ * row so that the first of either moves nothing after it, the meter keeps its size and share, and
+ * the status pill shows the time while the run is live and the state once it ended.
+ */
 @container conversation-header (width < 42rem) {
   .agent-conversation-label {
     @apply sr-only;
@@ -1117,15 +1049,11 @@
   }
 }
 
-/* A narrow header has no room to keep for a control that is not shown or
-   counts nothing yet (`HeaderControls.tsx`): kept, its place would wrap the controls' row onto a
-   second for every task. Below 34rem, a tablet's beside the open sidebar,
-   Changes, which a wider header shows with a count of zero, takes none
-   before the turn has changed a file. Below 22.5rem, a
-   phone's narrower than 384px, neither do Chat's activity control on another
-   tab nor Stop between runs, and the row wraps when Stop comes. There
-   the context meter is left out, shown or not, because it would leave the
-   title a few letters. */
+/*
+ * No room here for a control that is not shown or counts nothing yet (`HeaderControls.tsx`): below
+ * 34rem Changes takes none before the turn has changed a file, and below 22.5rem neither do the
+ * activity control nor Stop, and the context meter is left out.
+ */
 @container conversation-header (width < 34rem) {
   .agent-conversation-changes-slot[data-shown='false'] {
     display: none;
@@ -1139,15 +1067,11 @@
   }
 }
 
-/* Forced colours (Windows High Contrast) drop fills, shadows and rings, draw
-   every text in one colour, and draw a transparent border in the text's
-   colour. So the current view tab's rule, drawn as a fill, is drawn in the
-   system's highlight colour; the rule has no text, so nothing sits on a
-   backplate. Of the workspace's tabs only the current one shows its
-   underline, in that colour, and the others' underline takes the page's
-   colour. The tabs inside the workspace's views, Git's, Files' and the
-   terminals', mark the current one with a fill, so it gets an outline in that
-   colour instead, except while it has focus, which its focus ring marks. */
+/*
+ * Forced colours drop fills, shadows and rings and draw a transparent border in the text's colour.
+ * Current tabs are marked in the system's highlight colour instead: the view and workspace tabs by
+ * their rule, the tabs drawn with a fill by an outline, except while the focus ring marks them.
+ */
 @media (forced-colors: active) {
   .agent-view-tabs > [aria-current='page']::after {
     forced-color-adjust: none;
@@ -1169,14 +1093,11 @@
   }
 }
 
-/* The Changes panel's files, one after another in the panel's scroll. A
-   narrow panel jumps between them from a selector that stays at the top, with
-   the name of the file being read held just below it; a wide one lists them
-   in a column that stays beside the files. The Git tab pads its scroll by
-   --agent-git-pad (its p-5), and a sticky box stops at that padding, so each
-   one is raised by it: at 0, lines of the file scrolled past would show above
-   the bars. The selector's height is fixed and its text does not wrap, so the
-   name bar below it is placed from that height. */
+/*
+ * The Changes panel's files. A sticky box stops at the scroll's padding (--agent-git-pad, the Git
+ * tab's p-5), so each one is raised by it, or scrolled lines would show above the bars. The
+ * selector's height is fixed, since the name bar below it is placed from it.
+ */
 .agent-git-workspace {
   container: git-workspace / inline-size;
   --agent-git-pad: 1.25rem;
@@ -1224,10 +1145,10 @@
   }
 }
 
-/* The workspace's tab bar. Its fixed views (Git, Terminal, Files, Environment)
-   need about 29rem for their words beside the bar's buttons; a narrower pane
-   shows their icons instead, each still named by its label for screen readers
-   and in a tooltip, so no view is cut off at the bar's edge. */
+/*
+ * The four fixed views need about 29rem for their words beside the bar's buttons; a narrower pane
+ * shows their icons.
+ */
 .agent-workspace-tabs {
   container: workspace-tabs / inline-size;
 }
@@ -1264,12 +1185,10 @@
   }
 }
 
-/* The Trajectory's overview folded to one line: its picture, the elapsed time
-   and the step count. Beside the inspector or the workspace the column is
-   narrow, so its heading keeps only the chevron, with the title left for
-   screen readers. The title goes while the small lanes still have room beside
-   a long elapsed time and step count, and the lanes take whatever width is
-   left, so the row never runs past its border. */
+/*
+ * In a narrow column the folded overview's heading keeps only its chevron, and the lanes take the
+ * width that is left.
+ */
 .trajectory-overview-strip {
   container: overview-strip / inline-size;
 }
@@ -1279,8 +1198,6 @@
   }
 }
 
-/* The row over the Trajectory's steps stays one line beside the sidebar: its
-   download button keeps its icon, and its words are left for screen readers. */
 .trajectory-toolbar {
   container: trajectory-toolbar / inline-size;
 }
@@ -1290,7 +1207,6 @@
   }
 }
 
-/* The home page's small swaps: a card replaced by another fades in. */
 @keyframes landing-fade {
   from {
     opacity: 0;

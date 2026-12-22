@@ -1,10 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-// The watcher as the Agents layout mounts it: around `ProtectedRoute`, under
-// the real `AuthProvider`. The session answers after a delay, as a network
-// does, so the loading state that unmounts the page is drawn before the answer
-// says the account changed.
+// The session answers after a delay, as a network does, so the loading state that unmounts the page
+// is drawn before the answer says the account changed.
 
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import toast from 'react-hot-toast';

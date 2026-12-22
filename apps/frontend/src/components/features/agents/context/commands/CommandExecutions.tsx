@@ -1,26 +1,23 @@
 'use client';
 
-// Command Executions for one conversation: a cumulative summary, the programs
-// it leaned on, the executions that stand out, and a searchable, sortable,
-// expandable list. The page owns one read per (filter, sort, search, program)
-// combination so chips, counts and rows always agree; "show more" appends the
-// next page rather than re-reading the whole history.
+// One conversation's commands: a summary, its programs, what stands out, and a searchable list. One
+// read per (filter, sort, search, program) keeps the chips, counts and rows in agreement.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocale } from '@/components/providers';
-import {
-  getThreadContextCommands,
-  type CommandExecutionApi,
-  type CommandFilter,
-  type CommandSort,
-  type ThreadCommandsApi,
+import type {
+  CommandExecutionApi,
+  CommandFilter,
+  CommandSort,
+  ThreadCommandsApi,
 } from '@/lib/api/agents';
-import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
+import { say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { CardInfo } from '../CardInfo';
 import { CommandRow } from './CommandRow';
-import { Attention, Coverage, Programs, SummaryRail, railClass } from './CommandExecutionsRail';
+import { Attention, Coverage, Programs, SummaryRail } from './CommandExecutionsRail';
 import { COMMAND_FILTERS, COMMAND_SORTS, cutoffLabel } from './commandsPresent';
+import { useCommandPages, type CommandQuery } from './useCommandPages';
 
 const FILTER_LABEL: Record<CommandFilter, TranslationKey> = {
   all: 'executions.filter.all',
@@ -36,119 +33,22 @@ const SORT_LABEL: Record<CommandSort, TranslationKey> = {
 
 const SEARCH_DEBOUNCE_MS = 250;
 
-interface Query {
-  filter: CommandFilter;
-  sort: CommandSort;
-  q: string;
-  program: string | null;
-}
-
-/** How often a running conversation's commands are read again while visible. */
-const COMMANDS_REFRESH_MS = 5_000;
-
-/** Read one page and apply it, unless a newer read or an abort won. */
-async function fetchPage(
-  jobId: string,
-  wanted: Query,
-  cursor: string | null,
-  signal: AbortSignal,
-  ticket: number,
-  generation: { current: number },
-  apply: {
-    clear: () => void;
-    append: (page: ThreadCommandsApi, add: boolean) => void;
-    fail: (message: Message) => void;
-  },
-  append: boolean,
-) {
-  try {
-    const page = await getThreadContextCommands(
-      jobId,
-      { filter: wanted.filter, sort: wanted.sort, q: wanted.q, program: wanted.program, cursor },
-      signal,
-    );
-    if (signal.aborted || ticket !== generation.current) return;
-    if (page === null) {
-      apply.clear();
-      return;
-    }
-    apply.append(page, append);
-  } catch (cause) {
-    if (signal.aborted || ticket !== generation.current) return;
-    apply.fail(failure(cause, 'executions.loadError'));
-  }
-}
-
-/** A query's identity for the refresh effect, without an inline nullish branch. */
-function queryKeyOf(query: Query): string {
-  return [query.filter, query.sort, query.q, query.program].map((part) => part ?? '').join('|');
-}
-
-/** Apply typed search text once the reader pauses. */
-function useDebouncedSearch(text: string, applied: string, apply: (q: string) => void) {
-  useEffect(() => {
-    if (text === applied) return undefined;
-    const timer = window.setTimeout(() => apply(text), SEARCH_DEBOUNCE_MS);
-    return () => window.clearTimeout(timer);
-  }, [text, applied, apply]);
-}
-
-/** Re-read a running conversation's first page on a stable cadence. */
-function useCommandRefresh(
-  active: boolean,
-  queryRef: { current: Query },
-  busy: { current: boolean },
-  pending: { current: boolean },
-  runPending: { current: () => void },
-  queryKey: string,
-) {
-  // A running turn adds commands and settles running ones: read the first page
-  // again on the shared cadence, only while visible and never overlapping a
-  // read. Nothing the read itself changes is a dependency, so a refresh cannot
-  // abort itself.
-  useEffect(() => {
-    if (!active) return undefined;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== 'visible') return;
-      pending.current = true;
-      runPending.current();
-    }, COMMANDS_REFRESH_MS);
-    return () => window.clearInterval(timer);
-    // The query and the load function are reached through refs on purpose:
-    // the read's own state changes must not re-run this effect.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, queryKey]);
-
-  // The turn just settled: read once more so a command that finished between
-  // polls does not stay "Running" with no further refresh scheduled.
-  const wasActive = useRef(active);
-  useEffect(() => {
-    const settled = wasActive.current && !active;
-    wasActive.current = active;
-    if (!settled) return;
-    pending.current = true;
-    runPending.current();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, queryKey]);
-}
-
 export function CommandExecutions({
   jobId,
   conversationKey,
-  active = false,
+  active,
   onOpenPoint,
   onOpenTurn,
 }: {
   jobId: string;
   /** The conversation the data belongs to; a change drops what was loaded. */
   conversationKey: string;
-  /** The turn is still running: read again while the page is visible. */
-  active?: boolean;
+  active: boolean;
   onOpenPoint: OpenPoint;
   onOpenTurn: OpenTurn;
 }) {
   const { t, locale } = useLocale();
-  const [query, setQuery] = useState<Query>({
+  const [query, setQuery] = useState<CommandQuery>({
     filter: 'all',
     sort: 'latest',
     q: '',
@@ -158,127 +58,26 @@ export function CommandExecutions({
   const [programText, setProgramText] = useState('');
   // A narrow card keeps the rail collapsed so the command list stays primary.
   const [railOpen, setRailOpen] = useState(false);
-  const [pages, setPages] = useState<ThreadCommandsApi[]>([]);
-  // Translated as it is shown, so no read depends on `t`.
-  const [error, setError] = useState<Message | null>(null);
-  const [loading, setLoading] = useState(false);
-  const generation = useRef(0);
-
-  // A search is applied after the reader stops typing; the other controls act
-  // at once.
-  useDebouncedSearch(text, query.q, (q) => setQuery((previous) => ({ ...previous, q })));
-
-  // The request in flight, so a refresh never overlaps another read and its
-  // controller is not tied to an effect that a state change re-runs.
-  const inFlight = useRef<AbortController | null>(null);
-  const busy = useRef(false);
-  const queryRef = useRef(query);
-  queryRef.current = query;
-
-  const runPendingRef = useRef<() => void>(() => {});
-  const load = useCallback(
-    async (wanted: Query, cursor: string | null, append: boolean) => {
-      if (busy.current) return;
-      const controller = new AbortController();
-      inFlight.current = controller;
-      busy.current = true;
-      const ticket = ++generation.current;
-      setLoading(true);
-      try {
-        await fetchPage(
-          jobId,
-          wanted,
-          cursor,
-          controller.signal,
-          ticket,
-          generation,
-          {
-            clear: () => {
-              setPages([]);
-              setError(null);
-            },
-            append: (page, add) => {
-              // A successful page clears an earlier read error.
-              setError(null);
-              setPages((previous) => (add && previous.length > 0 ? [...previous, page] : [page]));
-            },
-            fail: (message) => setError(message),
-          },
-          append,
-        );
-      } finally {
-        // Cleanup belongs to this request only: an older request finishing
-        // after a newer one started must not clear the newer one's state.
-        if (inFlight.current === controller) {
-          inFlight.current = null;
-          busy.current = false;
-          if (!controller.signal.aborted && ticket === generation.current) setLoading(false);
-          runPendingRef.current();
-        }
-      }
-    },
-    // Not `t`: with it, a change of language re-ran the effect below, which
-    // emptied the list and read its first page again.
-    [jobId],
+  const update = (patch: Partial<CommandQuery>) =>
+    setQuery((previous) => ({ ...previous, ...patch }));
+  useEffect(() => {
+    if (text === query.q) return undefined;
+    const timer = window.setTimeout(
+      () => setQuery((previous) => ({ ...previous, q: text })),
+      SEARCH_DEBOUNCE_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [text, query.q]);
+  const { pages, error, loading, more, showMore } = useCommandPages(
+    jobId,
+    conversationKey,
+    query,
+    active,
   );
-
-  const cancel = useCallback(() => {
-    inFlight.current?.abort();
-    inFlight.current = null;
-    busy.current = false;
-  }, []);
-
-  const pending = useRef(false);
-  const loadRef = useRef(load);
-  loadRef.current = load;
-  const runPending = useCallback(() => {
-    if (!pending.current || busy.current) return;
-    // A hidden tab keeps the request queued: the visibility listener runs it
-    // when the reader returns instead of dropping it here.
-    if (document.visibilityState !== 'visible') return;
-    pending.current = false;
-    void loadRef.current(queryRef.current, null, false);
-  }, []);
-  // A queued final refresh waits for the in-flight read rather than being
-  // dropped when it finds one, and runs when the tab is visible again.
-  runPendingRef.current = runPending;
-  useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') runPending();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [runPending]);
-
-  // A new conversation or query starts from its first page and cancels the
-  // previous read, so a paged list never mixes two generations.
-  useEffect(() => {
-    cancel();
-    setPages([]);
-    void load(query, null, false);
-    return cancel;
-  }, [load, query, conversationKey, cancel]);
-
-  useCommandRefresh(active, queryRef, busy, pending, runPendingRef, queryKeyOf(query));
-
   const page = pages[0] ?? null;
-  const executions = useMemo(
-    () => (pages.length > 0 ? dedupe(pages.flatMap((entry) => entry.executions)) : []),
-    [pages],
-  );
-  const last = pages.at(-1) ?? null;
-  const more = last?.page.next_cursor ?? null;
-  const cut = page?.slow_cutoff_ms ?? 10_000;
-  const cutoff = cutoffLabel(cut);
-
-  const showMore = () => {
-    if (!more) return;
-    void load(query, more, true);
-  };
-
-  const selectProgram = (name: string | null) => {
-    setQuery((previous) => ({ ...previous, program: previous.program === name ? null : name }));
-  };
+  const executions = dedupe(pages.flatMap((entry) => entry.executions));
+  const cutoff = cutoffLabel(page?.slow_cutoff_ms ?? 10_000);
+  const toggleProgram = (name: string) => update({ program: query.program === name ? null : name });
 
   return (
     <section className="mt-6 min-w-0">
@@ -316,7 +115,7 @@ export function CommandExecutions({
                 key={filter}
                 active={query.filter === filter}
                 title={filter === 'slow' ? t('executions.filter.slowTip', { cutoff }) : undefined}
-                onClick={() => setQuery((previous) => ({ ...previous, filter }))}
+                onClick={() => update({ filter })}
               >
                 {t(FILTER_LABEL[filter])}
                 {page ? (
@@ -340,17 +139,19 @@ export function CommandExecutions({
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain p-2.5 lg:grid lg:grid-cols-[minmax(180px,1fr)_minmax(0,2fr)] lg:gap-3 lg:overflow-hidden">
           <div
             id="command-executions-rail"
-            className={`${railClass(railOpen)} min-h-0 min-w-0 shrink-0 flex-col gap-2 lg:flex`}
+            className={`${railOpen ? 'flex' : 'hidden'} min-h-0 min-w-0 shrink-0 flex-col gap-2 lg:flex`}
           >
-            <SummaryRail page={page} />
-            {page ? <Attention page={page} onSelectProgram={selectProgram} /> : null}
             {page ? (
-              <Programs
-                page={page}
-                filterText={programText}
-                onFilterText={setProgramText}
-                onSelect={selectProgram}
-              />
+              <>
+                <SummaryRail page={page} />
+                <Attention page={page} onSelectProgram={toggleProgram} />
+                <Programs
+                  page={page}
+                  filterText={programText}
+                  onFilterText={setProgramText}
+                  onSelect={toggleProgram}
+                />
+              </>
             ) : null}
           </div>
           <div className="flex min-h-[220px] min-w-0 flex-1 flex-col lg:min-h-0">
@@ -365,11 +166,7 @@ export function CommandExecutions({
               />
               <div className="flex shrink-0 gap-1" role="group" aria-label={t('executions.sort')}>
                 {COMMAND_SORTS.map((sort) => (
-                  <Chip
-                    key={sort}
-                    active={query.sort === sort}
-                    onClick={() => setQuery((previous) => ({ ...previous, sort }))}
-                  >
+                  <Chip key={sort} active={query.sort === sort} onClick={() => update({ sort })}>
                     {t(SORT_LABEL[sort])}
                   </Chip>
                 ))}
@@ -378,7 +175,7 @@ export function CommandExecutions({
             {page && query.program ? (
               <button
                 type="button"
-                onClick={() => selectProgram(null)}
+                onClick={() => update({ program: null })}
                 className="ui-focus-ring mt-1 w-fit rounded px-1 text-left text-[12px] ui-link"
               >
                 {t('executions.rail.programTipOn', { name: query.program })}
@@ -391,7 +188,7 @@ export function CommandExecutions({
               more={more}
               loading={loading}
               jobId={jobId}
-              onRetry={() => setQuery((v) => ({ ...v }))}
+              onRetry={() => update({})}
               onShowMore={showMore}
               onOpenPoint={onOpenPoint}
               onOpenTurn={onOpenTurn}
@@ -432,7 +229,6 @@ function Chip({
   );
 }
 
-/** The list column: loading/error/empty states, rows, and the next-page action. */
 function CommandList({
   page,
   error,

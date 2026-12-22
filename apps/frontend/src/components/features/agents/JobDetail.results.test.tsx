@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
-import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
-import { terminalListing } from '@/test/terminals';
+import { settledTurn } from '@/test/jobDetailPage';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -23,95 +22,13 @@ vi.mock('./trajectory/trajectorySteps', async (importOriginal) => {
   return { ...original, buildTrajectorySteps: vi.fn(original.buildTrajectorySteps) };
 });
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/current-turn',
-}));
-
-vi.mock('@/lib/api/agents', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/agents')>()),
-  getAgentConfig: vi.fn().mockResolvedValue(
-    agentConfig({
-      repos: ['owner/repository'],
-      runtimes: ['codex'],
-      ...offering(['test-model']),
-      github_connected: true,
-      github_install_url: null,
-    }),
-  ),
-  getAgentJobGit: vi.fn(),
-  getAgentJobImage: vi.fn(),
-  listAgentJobArtifactImages: vi.fn(),
-  getAgentJobGitMetadata: vi.fn().mockResolvedValue({
-    available: false,
-    branch: '',
-    changes: [],
-    change_count: 0,
-  }),
-  getAgentTrajectoryTimings: vi.fn().mockRejectedValue(new Error('Timing unavailable')),
-  getAgentJob: vi.fn().mockRejectedValue(new Error('Timing unavailable')),
-  getAgentAttemptTelemetry: vi.fn().mockRejectedValue(new Error('Timing unavailable')),
-  getAgentJobUsage: vi.fn().mockResolvedValue(null),
-  refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
-  getAgentThreadStats: vi.fn().mockResolvedValue(null),
-  getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
-  listAgentTerminals: vi.fn().mockResolvedValue(terminalListing()),
-  getAgentJobFiles: vi.fn().mockResolvedValue({ path: '', kind: 'directory', entries: [] }),
-}));
-
-vi.mock('@/lib/api/questions', () => ({
-  listThreadQuestions: vi.fn().mockResolvedValue({ questions: [] }),
-  answerThreadQuestion: vi.fn(),
-}));
-
-vi.mock('@/lib/api/mcp', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/mcp')>()),
-  listMcpInvocations: vi.fn().mockResolvedValue({ invocations: [] }),
-  getMcpThreadBindings: vi.fn().mockResolvedValue({ bindings: [] }),
-  listMcpConnections: vi.fn().mockResolvedValue({ connections: [] }),
-}));
-
-vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/pendingMessages')>()),
-  getThreadQueue: vi.fn().mockImplementation(async (threadId: string) => ({
-    thread_id: threadId,
-    pending_messages: [],
-    queue_paused_reason: null,
-    latest_job_id: null,
-    latest_turn_no: null,
-    latest_job_state: null,
-  })),
-}));
-
 function rawJob(id: string, turn: number, overrides: Partial<AgentJobApi> = {}): AgentJobApi {
-  return {
-    id,
+  return settledTurn(id, turn, {
     thread_id: 'results-thread',
-    parent_job_id: turn === 1 ? null : 'history-turn',
-    turn_no: turn,
-    revision: 1,
-    thread_revision: 1,
-    repo: 'owner/repository',
-    task_prompt: `Question for turn ${turn}`,
     title: 'Recorded result review',
     runtime: 'codex',
-    model: 'test-model',
-    model_connection_id: TEST_CONNECTION,
-    base_ref: 'dev',
-    base_sha: 'abcdef123',
-    output_branch: 'agent/results-thread',
-    state: 'succeeded',
-    conversation_state: 'idle',
-    cancel_requested: false,
-    current_attempt_id: turn * 100,
-    attempt_telemetry: [],
-    published_pr_url: null,
-    detail: null,
-    metadata: null,
-    created_at: null,
-    updated_at: null,
     ...overrides,
-  };
+  });
 }
 
 function patch(path: string, added: string): string {
@@ -175,7 +92,11 @@ function fixture(jobs = [rawJob('history-turn', 1), rawJob('current-turn', 2)]) 
   };
   return {
     job: toDisplayJob(current, {
-      patch: LIVE_PATCH,
+      gitMetadata: {
+        available: true,
+        branch: 'main',
+        changes: [{ code: ' M', path: 'src/live-workspace.tsx' }],
+      },
       events: events.filter((event) => event.job_id === current.id),
       thread,
       threadEvents: events,
@@ -273,7 +194,6 @@ describe('recorded results in the conversation', () => {
   });
 
   it('shows an earlier turn the screenshots taken while it ran', async () => {
-    // A screenshot from turn 1 stays under turn 1 once turn 2 is the newest.
     clearScreenshotListings();
     URL.createObjectURL = vi.fn(() => 'blob:turn-1');
     URL.revokeObjectURL = vi.fn();

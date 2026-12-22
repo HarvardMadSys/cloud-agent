@@ -16,9 +16,8 @@ export function basename(path: string): string {
 }
 
 /**
- * One workspace image as an object URL, read through the image route, whose
- * bound is larger than a file preview's. The URL is released when the image is
- * no longer shown, and `path` null reads nothing.
+ * One workspace image as an object URL, through the image route, whose bound is larger than a file
+ * preview's. A null `path` reads nothing.
  */
 export function useWorkspaceImage(
   jobId: string,
@@ -57,9 +56,8 @@ export function useWorkspaceImage(
 }
 
 /**
- * A picture as large as the rest of its column allows, but never larger than
- * itself: a screenshot grows with a full-screen workspace, and an icon stays
- * an icon. The column must have a height of its own to share out.
+ * As large as the rest of its column allows, but never larger than itself. The column must have a
+ * height of its own to share out.
  */
 export function FittedImage({
   src,
@@ -72,9 +70,7 @@ export function FittedImage({
 }) {
   return (
     <div className="relative min-h-0 flex-1">
-      {/* Placed absolutely, the picture takes its size from this space alone:
-          its maximum size scales it down, keeping its shape, and its margins
-          centre it. */}
+      {/* Placed absolutely, the picture takes its size from this space alone. */}
       {/* The source is a bounded authorized Blob, not a remote image to optimize. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
@@ -88,9 +84,8 @@ export function FittedImage({
 }
 
 /**
- * A file past the preview bound. An image (a full-page screenshot usually is
- * one) loads through the image route; anything else, or an image that cannot
- * be read either, shows `fallback`.
+ * A file past the preview bound. A full-page screenshot usually is one, and loads through the
+ * image route; anything else shows `fallback`.
  */
 export function LargeFilePreview({
   jobId,

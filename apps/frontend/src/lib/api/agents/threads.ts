@@ -1,9 +1,7 @@
 import { fetchWithAuth, jsonOrThrow } from '../client';
-import { config } from '@/config/env';
+import { getJsonOrNull, requestJson, withQuery } from '../request';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import type { AgentJobApi } from './jobs';
-
-const API_BASE = config.apiBase;
 
 export interface AgentThreadMessageApi {
   id: number;
@@ -15,10 +13,7 @@ export interface AgentThreadMessageApi {
   turn_no?: number | null;
   job_id: string;
   created_at: string | null;
-  /**
-   * A message the owner sent into this job's turn while it ran, not the prompt
-   * that started it. It reads among the turn's replies, where it was sent.
-   */
+  /** Sent into this job's turn while it ran; it reads among the turn's replies. */
   mid_turn?: boolean;
 }
 
@@ -26,7 +21,6 @@ export interface AgentThreadApi {
   archived_at?: string | null;
   thread_id: string;
   title?: string;
-  /** Null for a temporary workspace. */
   repo?: string | null;
   messages: AgentThreadMessageApi[];
   jobs: AgentJobApi[];
@@ -36,9 +30,8 @@ export interface AgentThreadApi {
   created_at?: string | null;
   updated_at?: string | null;
   /**
-   * The conversation a Fork, an Edit & rewind or a side chat copied this one
-   * from, while its owner still has it. `job_id` is the source's turn the copy
-   * was made at; its address opens that conversation.
+   * The conversation this one was copied from, while its owner still has it; `job_id` is the turn
+   * it was copied at.
    */
   forked_from?: AgentThreadForkSourceApi | null;
 }
@@ -46,14 +39,10 @@ export interface AgentThreadApi {
 export interface AgentThreadForkSourceApi {
   job_id: string;
   thread_id: string;
-  /** The source's title as it is now. */
   title: string;
 }
 
-/**
- * Aggregate numbers for a thread. A null field means the thread's runtime
- * does not report that measure — render it as a dash, never as a zero.
- */
+/** A null field is one the runtime does not report: shown as a dash, never as zero. */
 export interface AgentThreadStatsApi {
   thread_id: string;
   turns: number;
@@ -62,20 +51,17 @@ export interface AgentThreadStatsApi {
   wall_seconds: number;
   model_seconds: number;
   tool_seconds: number;
-  /**
-   * Turn start to first completed output event, startup included. Not time to
-   * first token.
-   */
+  /** Turn start to first completed output, startup included; not time to first token. */
   first_output_seconds: number | null;
-  /** The runtime's raw input counter; Codex's includes the cache, Claude Code's and pi's do not. */
+  /** The runtime's raw counter: Codex's includes the cache, Claude Code's and pi's do not. */
   input_tokens: number | null;
   output_tokens: number | null;
   cache_read_tokens: number | null;
   /** Codex reports a missing count as 0. */
   cache_write_tokens: number | null;
-  /** Input not reported as a cache read or write; null when it cannot be split. */
+  /** Null when input cannot be split. */
   uncached_input_tokens: number | null;
-  /** Cache reads over all input; null when uncached_input_tokens is. */
+  /** Cache reads over all input. */
   cache_hit_ratio: number | null;
   output_tokens_per_second: number | null;
   tokens_source: string;
@@ -89,13 +75,16 @@ export interface AgentConversationApi {
   last_activity_at: string | null;
 }
 
-/** The longest `q` the conversation list accepts; a longer one is refused (422). */
+/** A longer `q` is refused (422). */
 export const CONVERSATION_SEARCH_MAX_CHARS = 200;
+
+export const repoQuery = (repo?: string) =>
+  isTemporaryWorkspace(repo) ? { temporary: true } : { repo };
 
 export async function listAgentConversations(
   options: {
     q?: string;
-    /** One project's key: a repository, or `TEMPORARY_WORKSPACE` for those without one. */
+    /** A repository, or `TEMPORARY_WORKSPACE`. */
     repo?: string;
     includeArchived?: boolean;
     pinned?: boolean;
@@ -104,52 +93,42 @@ export async function listAgentConversations(
   } = {},
   signal?: AbortSignal,
 ): Promise<{ conversations: AgentConversationApi[]; next_cursor: string | null }> {
-  const query = new URLSearchParams({ limit: String(options.limit ?? 50) });
-  if (options.q) query.set('q', options.q);
-  if (options.repo) {
-    if (isTemporaryWorkspace(options.repo)) query.set('temporary', 'true');
-    else query.set('repo', options.repo);
-  }
-  if (options.includeArchived) query.set('include_archived', 'true');
-  if (options.pinned !== undefined) query.set('pinned', String(options.pinned));
-  if (options.cursor) query.set('cursor', options.cursor);
-  return jsonOrThrow(await fetchWithAuth(API_BASE, `/v1/agent/conversations?${query}`, { signal }));
+  const path = withQuery('/v1/agent/conversations', {
+    limit: options.limit ?? 50,
+    q: options.q,
+    ...repoQuery(options.repo),
+    include_archived: options.includeArchived || undefined,
+    pinned: options.pinned,
+    cursor: options.cursor,
+  });
+  return requestJson(path, { signal });
 }
 
 export interface AgentProjectApi {
-  /** Null groups the temporary workspaces, which have no repository. */
+  /** Null groups the temporary workspaces. */
   repo: string | null;
   /** Conversations, not turns. */
   task_count: number;
-  /** Non-terminal jobs, so a collapsed project can still show live work. */
+  /** Non-terminal jobs, so that a collapsed project can still show live work. */
   active_count: number;
   last_activity_at: string | null;
   pinned_count?: number;
   pinned_at?: string | null;
   /**
-   * Opaque grouped-list invalidation token. The server sends one for every
-   * project; a folder the sidebar adds for an empty workspace has none.
+   * Opaque; changes when the project's list must be read again. Absent on a folder the sidebar adds
+   * itself.
    */
   refresh_token?: string | null;
-  /** Changes to folder membership require a full read, not an activity merge. */
+  /** Opaque; a change needs a full read, not an activity merge. */
   membership_token?: string | null;
 }
 
-/**
- * Every repo the caller has tasks in, most recently active first.
- *
- * Separate from the job list because the sidebar's folder tree must include
- * projects with no activity inside the newest-first job window — listing only
- * the repos present in that page would make dormant projects disappear.
- */
+/** Separate from the job list, whose newest-first window leaves out dormant projects. */
 export async function listAgentProjects(archived = false): Promise<AgentProjectApi[]> {
-  const query = archived ? '?archived=true' : '';
-  const resp = await fetchWithAuth(API_BASE, `/v1/agent/projects${query}`);
-  const body = await jsonOrThrow<{ projects: AgentProjectApi[] }>(resp);
-  return body.projects;
+  const path = `/v1/agent/projects${archived ? '?archived=true' : ''}`;
+  return (await requestJson<{ projects: AgentProjectApi[] }>(path)).projects;
 }
 
-/** Load the conversation containing a job. Old standalone jobs return null. */
 export interface ThreadHistoryOptions {
   cursor?: string;
   after?: string;
@@ -161,40 +140,25 @@ export async function getAgentJobThread(
   jobId: string,
   options: ThreadHistoryOptions = {},
 ): Promise<AgentThreadApi | null> {
-  const params = new URLSearchParams();
-  if (options.cursor) params.set('cursor', options.cursor);
-  if (options.after) params.set('after', options.after);
-  if (options.anchor) params.set('anchor', 'true');
-  if (options.limit) params.set('limit', String(options.limit));
-  const query = params.size ? `?${params}` : '';
-  const resp = await fetchWithAuth(
-    API_BASE,
-    `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread${query}`,
-  );
+  const path = withQuery(`/v1/agent/jobs/${encodeURIComponent(jobId)}/thread`, { ...options });
+  const resp = await fetchWithAuth(path);
   if (resp.status === 404) return null;
   return jsonOrThrow<AgentThreadApi>(resp);
 }
 
-/** Load a thread's aggregate stats. Old standalone jobs return null. */
 export async function getAgentThreadStats(
   jobId: string,
   signal?: AbortSignal,
 ): Promise<AgentThreadStatsApi | null> {
-  const resp = await fetchWithAuth(
-    API_BASE,
-    `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/stats`,
-    { signal },
-  );
-  if (resp.status === 404) return null;
-  return jsonOrThrow<AgentThreadStatsApi>(resp);
+  return getJsonOrNull(`/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/stats`, signal);
 }
 
-/** Read the next bounded Unicode-character chunk of an explicitly expanded message. */
 export async function getAgentThreadMessage(
   jobId: string,
   messageId: number,
   offset: number,
 ): Promise<AgentThreadMessageApi> {
-  const path = `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/messages/${messageId}?offset=${offset}`;
-  return jsonOrThrow(await fetchWithAuth(API_BASE, path));
+  return requestJson(
+    `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/messages/${messageId}?offset=${offset}`,
+  );
 }

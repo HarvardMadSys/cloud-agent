@@ -32,10 +32,8 @@ function token(over: Partial<AdminToken> = {}): AdminToken {
     scope: 'deploy',
     owner: { account_id: '01KQGM0E6VEG598F', label: 'ada', deleted: false },
     created_at: '2026-12-01T12:00:00Z',
-    created_by: 'admin:01KQGM0E6VEG598F',
     expires_at: '2027-03-01T12:00:00Z',
     revoked_at: null,
-    revoked_by: null,
     last_used_at: null,
     last_used_ip: null,
     state: 'active',
@@ -95,7 +93,6 @@ describe('Admin tokens', () => {
     const expired = screen.getByRole('listitem', { name: 'nightly-read' });
     expect(within(expired).getByText('Expired', { selector: 'span' })).toBeInTheDocument();
     expect(within(expired).getByText('Never')).toBeInTheDocument();
-    // Revoking an expired token frees its name.
     expect(
       within(expired).getByText(/Revoke it to free its name for a new token/),
     ).toBeInTheDocument();
@@ -107,7 +104,6 @@ describe('Admin tokens', () => {
     const orphan = screen.getByRole('listitem', { name: 'orphan' });
     expect(within(orphan).getByText('Owner is not an admin')).toBeInTheDocument();
     expect(within(orphan).getByRole('link', { name: 'grace, since closed' })).toBeInTheDocument();
-    // A token made before the session secret was rotated has ended; Revoke is all it offers.
     const rotated = screen.getByRole('listitem', { name: 'before-rotation' });
     expect(within(rotated).getByText('Ended: the session secret was rotated')).toBeInTheDocument();
     expect(within(rotated).getByText(/its requests are refused/)).toBeInTheDocument();
@@ -138,7 +134,6 @@ describe('Admin tokens', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     expect(await screen.findByText('No admin tokens yet.')).toBeInTheDocument();
-    // The guide explains the scopes and the shared recovery token.
     expect(screen.getByRole('link', { name: /Learn more about admin tokens/ })).toHaveAttribute(
       'href',
       expect.stringMatching(/local-accounts\.html#admin-tokens$/),
@@ -215,9 +210,7 @@ describe('Admin tokens', () => {
 
   it('revokes a token once confirmed, and keeps it listed as revoked', async () => {
     list.mockResolvedValue(answer([token()]));
-    revoke.mockResolvedValue(
-      token({ state: 'revoked', revoked_at: '2026-12-21T09:00:00Z', revoked_by: 'admin:u-me' }),
-    );
+    revoke.mockResolvedValue(token({ state: 'revoked', revoked_at: '2026-12-21T09:00:00Z' }));
     render(<AdminTokensSettings />);
     fireEvent.click(await screen.findByRole('button', { name: 'Revoke deploy-bot' }));
 

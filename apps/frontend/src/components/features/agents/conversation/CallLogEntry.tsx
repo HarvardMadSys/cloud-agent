@@ -1,29 +1,13 @@
 'use client';
 
-// One call in a run's details, drawn as a line of a terminal log: a dot for
-// how the call ended, the tool and what it ran on, then its recorded input
-// and result indented under it. A command reads as `$ command` under its
-// description, with the exit code its result states, a change as the diff it
-// asked for, and a read as its file and lines (`toolCallReading.ts`); any
-// other call shows its arguments as recorded. A long result shows its first
-// lines and opens to the rest, and a command's its last lines, where it says
-// how it ended. The dot never says a call succeeded: a received result is only
-// received, so it draws the plain dot, and only the outcomes a reader should
-// find (failed, waiting, stopped, cancelled, unknown) take a colour or a ring.
-// Only a failed call is red. A stopped call whose result is the runtime's
-// message to the agent says no output was recorded, and only the Detailed
-// view shows the message.
+// One call in a run's details, drawn as a line of a terminal log. The dot never says a call
+// succeeded, because a received result is only received; only a failed call is red.
 
 import { useId, useState } from 'react';
 
 import { useT } from '@/components/providers';
-import {
-  CallOutcomeMark,
-  callDuration,
-  callFailed,
-  toolResultLabel,
-  type ToolUseEvent,
-} from './ToolCallChip';
+import { CallOutcomeMark, callDuration, callFailed, toolResultLabel } from './ToolCallChip';
+import type { ToolUseEvent } from '../types';
 import { isStopNotice } from './stopNotice';
 import {
   lineRangeText,
@@ -57,17 +41,12 @@ function dotTone(event: ToolUseEvent): string {
   return DOT_TONES.hollow;
 }
 
-/** What the call ran on, without the tool's name the heading already gives. */
 function subjectOf(event: ToolUseEvent): string | undefined {
   const summary = toolSummary(event);
   const split = summary.indexOf(': ');
   return split < 0 ? undefined : summary.slice(split + 2);
 }
 
-/**
- * What the heading says the call ran on: a command's description, which the
- * `$ command` under it does not repeat, or a file with its lines or counts.
- */
 function CallSubject({ event, reading }: { event: ToolUseEvent; reading: ToolCallReading | null }) {
   const t = useT();
   if (reading?.kind === 'command') {
@@ -110,8 +89,7 @@ const INPUT_GUTTER = `${GUTTER} before:content-['$']`;
 const RESULT_GUTTER = `${GUTTER} before:content-['⎿']`;
 
 /**
- * A stopped call's result that is only the runtime's message to the agent: no
- * output of the call's own. Detailed shows the message under its own heading.
+ * A stopped call's result is only the runtime's message to the agent, no output of the call's own.
  */
 function StopNoticeResult({ output, detailed }: { output: string[]; detailed: boolean }) {
   const t = useT();
@@ -132,15 +110,7 @@ function StopNoticeResult({ output, detailed }: { output: string[]; detailed: bo
   );
 }
 
-/**
- * A call's result: its first lines, or with `fromEnd` its last, with the rest
- * behind a toggle on the side they were cut from.
- */
-/** A call's result; a failed command's starts after the exit code line its badge shows. */
-function resultText(output: string[], failedCommand: boolean | undefined): string {
-  return withoutExitLine(output.join('\n'), failedCommand);
-}
-
+/** A result's first lines, or with `fromEnd` its last, with the rest behind a toggle. */
 function CallResult({
   event,
   detailed,
@@ -164,7 +134,7 @@ function CallResult({
   }
   if (isStopNotice(event.resultState, event.outputIsError))
     return <StopNoticeResult output={event.output} detailed={detailed} />;
-  const full = resultText(event.output, fromEnd && event.outputIsError);
+  const full = withoutExitLine(event.output.join('\n'), fromEnd && event.outputIsError);
   const lines = full.split('\n');
   // Folding a single line would hide no more than the toggle costs.
   const hidden = lines.length - RESULT_PREVIEW_LINES;
@@ -204,10 +174,6 @@ function CallResult({
   );
 }
 
-/**
- * A call's input: the command it ran, the diff it asked for, or its arguments
- * as recorded. A read's file and lines are in its heading, which leaves it none.
- */
 function CallInput({ event, reading }: { event: ToolUseEvent; reading: ToolCallReading | null }) {
   const t = useT();
   if (reading?.kind === 'read') return null;
@@ -227,7 +193,6 @@ function CallInput({ event, reading }: { event: ToolUseEvent; reading: ToolCallR
   );
 }
 
-/** One call's recorded input and result, as the run's details show them. */
 export function CallLogEntry({
   event,
   number,
@@ -257,9 +222,6 @@ export function CallLogEntry({
           {t('transcript.callNumber', { tool: event.tool, number })}
         </span>
         <CallSubject event={event} reading={reading} />
-        {event.diffStat ? (
-          <span className="shrink-0 font-mono text-[12px] text-muted">{event.diffStat}</span>
-        ) : null}
         <span className="ml-auto flex shrink-0 items-center gap-2 pl-2">
           {exitCode !== null ? <ExitCodeBadge code={exitCode} /> : null}
           {duration ? <span className="tabular-nums text-muted">{duration}</span> : null}
@@ -267,7 +229,6 @@ export function CallLogEntry({
           {event.output !== undefined ? <CallOutcomeMark event={event} /> : null}
         </span>
       </p>
-      {/* The input and result stay siblings: one log line each under the heading. */}
       <div className="ml-[3px] mt-1 min-w-0 space-y-1 border-l border-gray-200 pl-3 dark:border-gray-700">
         <CallInput event={event} reading={reading} />
         <span className="sr-only">{t('transcript.result')}</span>

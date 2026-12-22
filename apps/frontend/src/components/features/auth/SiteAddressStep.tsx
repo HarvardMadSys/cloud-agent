@@ -1,7 +1,6 @@
 'use client';
-// The second step of first-run setup: confirm the address people open this
-// site at. It is the one required setting the deployment cannot work out on
-// its own; account mail links, CSRF trusted origins and OAuth callbacks use it.
+// Confirm the address people open this site at: the one required setting the deployment cannot work
+// out itself. Account mail links, CSRF trusted origins and OAuth callbacks use it.
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import { getAgentAdminSettings, setAgentAdminSettings } from '@/lib/api/adminSettings';
@@ -21,10 +20,8 @@ function savedValue(values: Record<string, unknown>): string {
 }
 
 /**
- * The address to confirm: the saved one when there is one, else the address
- * this page is open at; and the revision a change is made against. Nothing
- * can be saved until the saved settings have been read, so a slow read never
- * lets this page's origin replace an address already saved.
+ * The saved address, else the one this page is open at. Nothing can be saved until the settings
+ * have been read, so this page's origin never replaces a saved address.
  */
 function useSiteAddress() {
   const [value, setValue] = useState(() => window.location.origin);

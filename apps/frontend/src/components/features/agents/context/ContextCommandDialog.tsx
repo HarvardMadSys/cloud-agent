@@ -1,12 +1,9 @@
 'use client';
 
-// What `/context` opens before a conversation exists: there is no context yet,
-// and the place that compares the owner's earlier conversations. Nothing is
-// sent and the draft is left as it was. In a conversation, `/context` opens
-// its main Context tab (beside Chat and Trajectory) instead.
+// What `/context` opens before a conversation exists. Nothing is sent and the draft stays.
 
 import Link from 'next/link';
-import { useCallback, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useId, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { ExitGhost } from '@/lib/exitGhost';
@@ -59,14 +56,8 @@ function ContextCommandDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-/**
- * `/context` for a composer with no conversation yet: `open` shows the dialog,
- * `dialog` is what to draw, and closing hands focus back to the box.
- */
-export function useContextCommandDialog(refocus: () => void): {
-  open: () => void;
-  dialog: ReactNode;
-} {
+/** `/context` for a composer with no conversation yet; closing hands focus back to the box. */
+export function useContextCommandDialog(refocus: () => void) {
   const [shown, setShown] = useState(false);
   const open = useCallback(() => setShown(true), []);
   const close = useCallback(() => {

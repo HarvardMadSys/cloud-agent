@@ -48,14 +48,10 @@ function waitingHere(container: HTMLElement | null): boolean {
 }
 
 /**
- * One draft's rewrite: the request in flight, the questions it asked, the
- * answers typed so far, and the improved prompt offered beside the draft.
- *
- * The draft changes only when its owner chooses Use this, so Run and Send
- * keep sending the draft as it is. An edit, a send, or a change of model or
- * source starts a different draft, and nothing an older request answers is
- * offered for it. After Use this, Revert puts the owner's draft back until
- * the prompt is edited or sent.
+ * One draft's rewrite: the request in flight, its questions and answers, and the improved prompt
+ * offered beside the draft. The draft changes only when its owner chooses Use this. An edit, a
+ * send, or a change of model or source starts a different draft, and nothing an older request
+ * answers is offered for it.
  */
 export function usePromptRewrite(source: RewriteSource) {
   const { value, model, connectionId, hidden, disabled, sending, onApply } = source;
@@ -63,8 +59,6 @@ export function usePromptRewrite(source: RewriteSource) {
   const [pending, setPending] = useState(false);
   const [questions, setQuestions] = useState<string[]>([]);
   const [answers, setAnswers] = useState<string[]>([]);
-  // Why the last rewrite failed. The service's own refusal says what to do
-  // (choose another model, wait for the hourly limit), so it is kept as said.
   const [error, setError] = useState<Message | null>(null);
   // The result waiting for Use this or Keep mine; the draft is unchanged meanwhile.
   const [proposal, setProposal] = useState<Swap | null>(null);
@@ -98,11 +92,9 @@ export function usePromptRewrite(source: RewriteSource) {
     generation.current += 1;
     controller.current?.abort();
     controller.current = null;
-    // Clear only what is set. Every keystroke runs this, and an update here
-    // would draw the composer a second time after each one (see
-    // `useComposerDraftValue`). `shown` is the last render, which the effects
-    // below run after. A click can come before a response that has landed is
-    // drawn, so `cancel` and a send pass `always` and clear everything.
+    // Clear only what is set: every keystroke runs this, and an update here would draw the composer
+    // a second time (see `useComposerDraftValue`). A click can come before a response that has
+    // landed is drawn, so `cancel` and a send pass `always`.
     const now = shown.current;
     if (always || now.pending) setPending(false);
     if (always || now.questions.length) setQuestions([]);
@@ -111,8 +103,8 @@ export function usePromptRewrite(source: RewriteSource) {
     if (always || now.proposal) setProposal(null);
   }, []);
 
-  // Even an API that does not honor abort must never offer an older response
-  // for the new draft. Revert stays while the draft is the prompt it undoes.
+  // Even an API that does not honor abort must never offer an older response for the new draft.
+  // Revert stays while the draft is the prompt it undoes.
   useEffect(() => {
     reset();
     const swapped = shown.current.swap;
@@ -175,8 +167,7 @@ export function usePromptRewrite(source: RewriteSource) {
 
   function accept() {
     if (!proposal) return;
-    // Improving an improved prompt again still reverts to the owner's own
-    // draft, not to the first result.
+    // Improving an improved prompt again still reverts to the owner's own draft.
     const original = swap?.prompt === proposal.original ? swap.original : proposal.original;
     setSwap({ prompt: proposal.prompt, original });
     setProposal(null);
@@ -196,8 +187,8 @@ export function usePromptRewrite(source: RewriteSource) {
     onApply(swap.original);
   }
 
-  // A subscription is the owner's own sign-in, held only inside a chat's
-  // sandbox: the server has nothing to rewrite a prompt with.
+  // A subscription's sign-in is held only inside a chat's sandbox: the server has nothing to
+  // rewrite a prompt with.
   const ready =
     !hidden &&
     !disabled &&

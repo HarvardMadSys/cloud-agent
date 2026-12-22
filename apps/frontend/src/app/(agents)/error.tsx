@@ -3,12 +3,8 @@
 import { RenderErrorFallback } from '@/components/RenderErrorFallback';
 
 /**
- * What a page in the agent shell shows when it throws while rendering.
- *
- * Without a boundary, one value the UI could not draw — a stored message, a
- * workspace entry — unmounted the whole app, and reopening that conversation
- * did it again. This stands in for the page alone: the header and sidebar
- * around it stay usable, and Next clears it on the next navigation.
+ * Stands in for the page alone, so one value the UI cannot draw leaves the header and sidebar
+ * usable; Next clears it on the next navigation.
  */
 export default function AgentsError({
   reset,

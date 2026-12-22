@@ -1,6 +1,3 @@
-// The chips of the composer's context line (`ContextBar`), made from what a
-// composer already holds. Nothing is read for them.
-
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import type { Translator } from '@/lib/i18n/translate';
 import type { McpChoice } from '../mcp/useComposerMcp';

@@ -1,14 +1,12 @@
 'use client';
 
-// Whether the subagent pane shows, what it shows, and what the rest of the
-// page leaves to it while it does: the transcript leaves it the calls the
-// subagents made. A subagent's work is read in one place at a time. It gives
-// the right-hand region to the To-dos and subagents pane while that is open,
-// which lists the same subagents.
+// Whether the subagent pane shows, what it shows, and which of the transcript's rows it takes over,
+// so that a subagent's work is read in one place at a time.
 
 import { useCallback, useMemo } from 'react';
 
-import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
+import type { AgentJobApi } from '@/lib/api/agents';
+import type { StoredEvent } from '../trajectory/trajectorySteps';
 import type { ActivityOverview } from '../conversation/activityOverview';
 import { SUBAGENT_PANE_ID, SubagentPane } from '../conversation/SubagentPane';
 import type { TranscriptPresentation } from '../conversation/transcriptPresentation';
@@ -28,7 +26,7 @@ export function useSubagentPane({
   panels: JobDetailPanels;
   /** The shown turn's tasks and subagents. */
   overview: ActivityOverview;
-  events: readonly (AgentJobEventApi | AgentThreadEventApi)[];
+  events: readonly StoredEvent[];
   threadJobs: readonly AgentJobApi[];
   /** The shown turn, which started the subagents. */
   jobId: string;
@@ -40,10 +38,6 @@ export function useSubagentPane({
   const { tab, wideLayout, workspaceOpen, inspector, subagentsOpen } = panels;
   const { setSubagentsOpen, setWorkspaceOpen, setInspector, setActivityOpen } = panels;
   const { subagents } = overview;
-  // It sits beside Chat, so it needs the width for both; on a narrower screen
-  // the to-dos and subagents pane lists them. The workspace, the inspector and
-  // that pane share the right-hand region with it, and take it while they are
-  // open.
   const available = wideLayout && tab === 'chat' && subagents.length > 0;
   const visible =
     available && subagentsOpen && !workspaceOpen && inspector === null && !activityVisible;
@@ -93,7 +87,6 @@ export function useSubagentPane({
     /** How many boxes the pane shows, or would; 0 where it cannot show. */
     count: available ? subagents.length : 0,
     visible,
-    /** The turn that started the subagents. */
     jobId,
     records,
     /** Whether the stored records are here for a row's details to be read from. */
@@ -106,7 +99,6 @@ export function useSubagentPane({
 
 export type SubagentPaneState = ReturnType<typeof useSubagentPane>;
 
-/** The pane, while it shows: the shown turn's subagents, beside Chat. */
 export function JobSubagentPane({
   state,
   panels,

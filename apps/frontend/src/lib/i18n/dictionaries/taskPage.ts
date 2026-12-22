@@ -1,8 +1,3 @@
-// The task page around a conversation: its transcript and the changes each
-// turn recorded, side chats and code reviews, the task's own actions, and the
-// workspace beside it (files, terminal and Git). The trajectory and the
-// conversation's activity views have modules of their own.
-
 export const taskPageEn = {
   'workspaceFiles.download': 'Download file',
   'workspaceFiles.pathLabel': 'Repository-relative file or folder path',
@@ -40,11 +35,9 @@ export const taskPageEn = {
   'transcript.compact': 'Compact',
   'transcript.standard': 'Standard',
   'transcript.detailed': 'Detailed',
-  // A level chosen in a task is the default for every task without its own.
   'transcript.taskOnly': 'This task only',
   'transcript.taskOnlyOffDescription': 'Your choice sets the default for all tasks.',
   'transcript.taskOnlyOnDescription': 'Other tasks use your default: {mode}.',
-  // A long conversation opens on its latest turns; older ones load on request.
   'transcript.loadOlder': 'Load older history',
   'transcript.loadingOlder': 'Loading history…',
   'transcript.olderFailed': 'Could not load older history',
@@ -58,18 +51,11 @@ export const taskPageEn = {
   'transcript.callNotRecorded': 'Result not recorded',
   'transcript.callUnknown': 'Pairing unknown',
   'transcript.callCancelled': 'Cancelled',
-  // A call the owner's Stop ended. Grey, like a cancelled call: it is not a fault.
   'transcript.callStopped': 'Stopped by you',
   'transcript.callFailed': 'Call failed',
-  // A call whose runtime answered that it had nothing to do, such as an edit
-  // that would change nothing. Grey: it is no failure.
   'transcript.callSkipped': 'Skipped',
-  // A recorded task or delegation card's disclosure of the call as recorded.
   'transcript.callDetails': 'Call details',
-  // A run of ordinary calls: its list, the toggle that shows each call's input
-  // and result, and the mark on a call a subagent made.
   'transcript.calls': 'Tool calls',
-  // A long run's middle chips, folded into one that counts them, and the way back.
   'transcript.moreCalls': '+{count} more',
   'transcript.fewerCalls': 'Show fewer',
   'transcript.showCalls.one': 'Show tool call',
@@ -82,13 +68,10 @@ export const taskPageEn = {
   'transcript.call': 'Tool call',
   'transcript.result': 'Result',
   'transcript.noOutputText': 'No output text recorded.',
-  // A stopped call whose result is only the runtime's message to the agent,
-  // which the Detailed view shows under its own heading.
   'transcript.noOutputBeforeStop': 'No output was recorded before the call stopped.',
   'transcript.agentNotice': 'Message sent to agent',
   'transcript.waitingResult': 'Still running. The result appears here when the call ends.',
   'transcript.resultMoreLines': '… +{count} lines',
-  // A command's result shows its last lines; this opens the ones before them.
   'transcript.resultEarlierLines': '… +{count} earlier lines',
   'transcript.resultFewerLines': 'Show fewer lines',
   'transcript.sending': 'Sending…',
@@ -103,7 +86,7 @@ export const taskPageEn = {
   'transcript.preview': 'Message preview.',
   'transcript.loadMore': 'Load more of this message',
   'transcript.loadMoreFailed': 'Could not load message',
-  // A turn that completed with no reply, no tool call and no output (`endedWithoutReply`).
+  // A turn that completed with no reply, no tool call and no output.
   'transcript.noReply': 'The agent finished without a reply.',
   'transcript.noReplyFollowUp': 'Send a follow-up to try again.',
   'transcript.reasoning': 'Reasoning',
@@ -147,7 +130,6 @@ export const taskPageEn = {
   'outcome.repositoryLimit':
     'A follow-up would fail the same way. Ask an admin to raise the repository import limit, or use a smaller repository.',
   'outcome.siteMisconfigured': 'Site misconfigured',
-  // Why a task's agent session is lost (`lostContextCause`); the box below offers a new task.
   'outcome.lostAtStop':
     'The agent was stopped before it could save its session, so this task can’t continue.',
   'outcome.lostAtEnd':
@@ -156,10 +138,7 @@ export const taskPageEn = {
     'This task’s sandbox was deleted, or lost with the server it ran on, so this task can’t continue.',
   'outcome.contextLost': 'This task’s agent session was lost, so this task can’t continue.',
   'outcome.viewChanges': 'View changes',
-  // Under an earlier run: its Git view and download read the workspace now.
   'outcome.workspaceNow': 'Shows the workspace as it is now; later runs may have changed it.',
-  // A stopped or failed run's own actions (`job-detail/RunRecoveryActions.tsx`)
-  // and `/retry`: why one cannot run now, and what Resume sends.
   'outcome.resume': 'Resume',
   'outcome.resumeHint': 'Ask the agent to continue from where this run stopped',
   'outcome.resuming': 'Resuming…',
@@ -227,16 +206,12 @@ export const taskPageEn = {
   'taskActions.pinFailed': 'Could not update this pin',
   'taskActions.downloadLogFailed': 'Could not download the task log',
 
-  // The seam between two panes, here and beside the task list and settings:
-  // its name, which the caller gives, and how to put the width back.
   'paneResizer.title': '{label} (double-click to reset)',
 
   'workspaceTabs.views': 'Workspace views',
   'workspaceTabs.close': 'Close sidebar',
-  // The pane that holds the workspace beside the conversation, and its seam.
   'workspace.region': 'Task workspace',
   'workspace.resize': 'Resize workspace',
-  // Full screen gives the workspace the whole window; Escape gives it back.
   'workspace.fullScreen': 'Full screen',
   'workspace.exitFullScreen': 'Exit full screen',
   'workspace.exitFullScreenTitle': 'Exit full screen · Esc',
@@ -263,7 +238,6 @@ export const taskPageEn = {
   'workspaceFiles.symlink': 'Symlinks are not previewed.',
   'workspaceFiles.truncated': 'Preview truncated',
   'workspaceFiles.previewLimited': 'Preview limited to the first {count} lines.',
-  // A Markdown file shows as a document or as its source, as on GitHub.
   'workspaceFiles.markdownView': 'Markdown view',
   'workspaceFiles.preview': 'Preview',
   'workspaceFiles.source': 'Source',
@@ -289,7 +263,6 @@ export const taskPageEn = {
   'terminal.starting': 'Starting…',
   'terminal.note':
     'Changes appear in Git and Files, but do not automatically update an existing pull request.',
-  // Shown in the terminal itself, around the shell's own output, or in its place.
   'terminal.inputFailed': 'Could not send terminal input',
   'terminal.streamLost': 'Terminal stream disconnected',
   'terminal.truncated': '[Earlier output truncated]',
@@ -297,16 +270,12 @@ export const taskPageEn = {
   'terminal.runtimeFailed': 'Could not load terminal',
 
   'gitPanel.region': 'Git workspace',
-  // Under a temporary workspace's name in its Changes panel, beside Download workspace.
   'gitPanel.scratchFiles': 'Files stay in this task’s workspace and are not saved to GitHub.',
   'gitPanel.scratchIgnored':
     'Caches and installed packages, such as __pycache__, .venv and node_modules, are not listed.',
   'gitPanel.unavailable': 'Unavailable',
-  // The workspace cannot be read for this turn yet: no host has it, or it is stopped.
   'gitPanel.notReady': 'Workspace not ready',
   'gitPanel.notReadyChanges': 'Changes show here once the workspace is ready.',
-  // The workspace's Git answered with more than the host returns: thousands of
-  // files, or one very large file. Files lists every changed file under Changes.
   'gitPanel.tooLarge': 'These changes are too large to preview here.',
   'gitPanel.tooLargeNext': 'Open Files and choose Changes to see which files changed.',
   'gitPanel.tooLargeNextScratch':
@@ -316,7 +285,7 @@ export const taskPageEn = {
   'gitPanel.refreshing': 'Refreshing…',
   'gitPanel.loadFailed': 'Could not load Git workspace',
   'gitPanel.views': 'Git views',
-  // The tabs capitalize these with CSS, so their accessible names stay lowercase.
+  // CSS capitalizes these, so accessible names stay lowercase.
   'gitPanel.view.preview': 'preview',
   'gitPanel.view.diff': 'diff',
   'gitPanel.view.review': 'review',

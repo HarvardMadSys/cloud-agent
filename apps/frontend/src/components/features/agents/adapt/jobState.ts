@@ -1,30 +1,18 @@
-// What a job's own fields say about it: its display state, an owner-facing
-// reading of its failure detail, and how the turn relates to the goal. Shared
-// by the Job and Thread adapters, which both read job rows.
-
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { AgentGoal, AgentJob, AgentJobState, GoalTurn } from '../types';
 
 /**
- * Preserve a server result as a per-turn display state.
- *
- * Historical turns and their actions keep the distinction between success,
- * failure and cancellation. Conversation badges read the conversation's own
- * `conversation_state` instead, which shows successful and stopped turns as idle.
+ * A turn's own state. Conversation badges read `conversation_state` instead, which shows
+ * successful and stopped turns as idle.
  */
 export function toDisplayState(job: AgentJobApi): AgentJobState {
-  if (job.state === 'queued') return 'queued';
-  if (job.state === 'running') return 'running';
-  // A successful turn says whether it opened a pull request.
-  if (job.state === 'succeeded') return job.published_pr_url ? 'done' : 'needs_review';
-  if (job.state === 'failed') return 'failed';
-  if (job.state === 'cancelled') return 'cancelled';
-  return 'queued';
+  if (job.state !== 'succeeded') return job.state;
+  return job.published_pr_url ? 'done' : 'needs_review';
 }
 
-/** Infrastructure detail shapes the control plane emits for recoverable failures.
- * Listed individually so adding a new backend message is an explicit edit here
- * rather than a silent leak of infrastructure jargon into the owner-facing UI.
+/**
+ * Recoverable infrastructure failures, listed one by one so a new backend message is an explicit
+ * edit here.
  */
 const INFRASTRUCTURE_FAILURE_PATTERNS = [
   /lease[ _](?:expired|lost)/i,
@@ -42,10 +30,9 @@ const INFRASTRUCTURE_FAILURE_PATTERNS = [
   /shared (?:live|chat|supervisor|Agent CLI|member)/i,
 ];
 
-/** The runner measured the checkout against its server's import limit and
- * refused it before the agent started. Every attempt measures the same
- * repository, so a follow-up fails the same way. A checkout names its size; an
- * archive cut off at the limit cannot.
+/**
+ * The checkout is over the server's import limit, so a follow-up fails the same way. An archive
+ * cut off at the limit names no size.
  */
 const REPOSITORY_TOO_LARGE =
   /source (?:checkout|archive)(?: \((\S+ \S+) including its Git objects\))? exceeds this host's (\S+ \S+) retained import size limit/i;
@@ -54,17 +41,10 @@ export function isRepositoryTooLarge(detail: string | null | undefined): boolean
   return Boolean(detail && REPOSITORY_TOO_LARGE.test(detail));
 }
 
-/** The runner refused a turn its site's own setup made impossible, such as
- * connected tools on a server with no MCP relay. Its message always starts
- * this way and ends by asking for an admin, the only person who can clear
- * the cause, so a follow-up fails the same way until one does.
- */
+/** The site's own setup made the turn impossible; the message ends by asking for an admin. */
 const SITE_MISCONFIGURED = /^Site misconfigured:\s*/;
 
-/** The runner found the chat's agent not signed in to its owner's own
- * subscription. Its message names the agent, the account and how to sign in,
- * and ends with this reason, so the page can offer the sign-in beside it.
- */
+/** The chat's agent is not signed in to its owner's own subscription. */
 const SIGN_IN_REQUIRED = /\(subscription_sign_in_required\)/;
 
 export function failureCauseOf(detail: string | null | undefined): AgentJob['failureCause'] {
@@ -74,26 +54,20 @@ export function failureCauseOf(detail: string | null | undefined): AgentJob['fai
   return undefined;
 }
 
-/** A site-misconfigured failure's reason, for a surface whose title already
- * says the site is misconfigured. */
+/** The reason alone, for a surface whose title already says the site is misconfigured. */
 export function siteMisconfiguredReason(detail: string): string {
   const reason = detail.replace(SITE_MISCONFIGURED, '');
   return reason.charAt(0).toUpperCase() + reason.slice(1);
 }
 
-/** Translate infrastructure failures only; keep task errors and transcripts intact.
- * The original detail remains in the API and operator logs for diagnosis.
- */
+/** Translate infrastructure failures only; task errors stay as they are. */
 export function ownerFailureMessage(detail: string): string {
-  // The agent's own words for why it stopped, e.g. the provider refusing the
-  // request. The host records them with this prefix; the rest is the reason.
   const reported = /^agent reported an error: ([\s\S]+)$/.exec(detail);
   if (reported) return reported[1].trim();
   if (/^sandbox failed: /.test(detail)) {
     return 'The sandbox failed while running this response.';
   }
-  // Written for the owner already, and naming what only an admin can fix; it
-  // must never fold into the generic connection message below.
+  // Written for the owner already, and naming what only an admin can fix.
   if (SITE_MISCONFIGURED.test(detail)) return detail;
   const tooLarge = REPOSITORY_TOO_LARGE.exec(detail);
   if (tooLarge) {
@@ -116,17 +90,13 @@ export function ownerFailureMessage(detail: string): string {
   return detail;
 }
 
-/** How one stored turn relates to the conversation's goal, if it does at all.
- *
- * Only an automatic round has one: the platform reads a report out of a turn it
- * queued itself, and a person's turn is not part of the completion protocol.
- * Every other turn returns nothing, which is what keeps a goal from appearing
- * on every turn of every chat the moment the feature ships.
+/**
+ * How one stored turn relates to the goal. Only an automatic round does: a person's turn is not
+ * part of the completion protocol.
  */
 export function storedGoalTurn(job: AgentJobApi): GoalTurn | undefined {
   if (job.turn_source !== 'goal') return undefined;
   return {
-    source: 'goal',
     ...(typeof job.goal_round === 'number' ? { round: job.goal_round } : {}),
     ...(job.goal_round_kind ? { kind: job.goal_round_kind } : {}),
     ...(job.goal_report_parse ? { reportParse: job.goal_report_parse } : {}),
@@ -135,7 +105,6 @@ export function storedGoalTurn(job: AgentJobApi): GoalTurn | undefined {
   };
 }
 
-/** The conversation's goal as the band reads it. */
 export function toDisplayGoal(goal: NonNullable<AgentJobApi['goal']>): AgentGoal {
   return {
     objective: goal.objective,

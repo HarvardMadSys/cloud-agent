@@ -5,12 +5,8 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 const FOCUSABLE =
   'button, input:not([type="hidden"]), select, textarea, a[href], summary, [tabindex]';
 /**
- * Marks a popup that a control inside the dialog opened, such as a select's
- * menu, with that control's id. The popup is portalled into the dialog's
- * panel, so it is neither inert nor outside focus containment; it handles its
- * own Escape, and Tab moves on from its control. A control that keeps focus
- * while its popup is open, such as a text field's suggestions, takes Escape
- * first too.
+ * Marks a popup portalled into the dialog's panel with its control's id. The popup handles its own
+ * Escape, and Tab moves on from its control.
  */
 export const MODAL_POPUP = 'data-modal-popup';
 const dialogs: HTMLElement[] = [];
@@ -65,10 +61,9 @@ function popupTakesEscape(event: KeyboardEvent, panel: HTMLElement): boolean {
 }
 
 /**
- * Makes everything beside `branch` and beside each of its ancestors inert, up
- * to the body, except elements `keep` accepts, and returns the undo. Every
- * modal surface counts its marks here, so a nested surface that closes never
- * wakes what an outer one still holds, and an element's own `inert` comes back.
+ * Makes everything beside `branch` and each of its ancestors inert, except what `keep` accepts,
+ * and returns the undo. Marks are counted, so a nested surface that closes never wakes what an
+ * outer one still holds.
  */
 export function inertOutside(
   branch: HTMLElement,
@@ -145,8 +140,7 @@ export function useModalDialog(
     if (!dialogs.length) previousOverflow = document.body.style.overflow;
     dialogs.push(node);
     document.body.style.overflow = 'hidden';
-    // Keep the overlay's backdrop interactive, while excluding surrounding UI
-    // at every ancestor level. This also works for non-portaled dialogs.
+    // Keep the overlay's backdrop interactive; works for non-portaled dialogs too.
     const release = node.parentElement ? inertOutside(node.parentElement) : () => {};
     const isTop = () => dialogs.at(-1) === node;
     const focus = () => {
@@ -173,8 +167,7 @@ export function useModalDialog(
       const focused = document.activeElement;
       const at = items.indexOf(popupOwner(focused) ?? (focused as HTMLElement));
       let next = at < 0 ? (event.shiftKey ? items.length - 1 : 0) : at + step;
-      // A control can still refuse focus for a reason the DOM does not show.
-      // Go on to the next one rather than holding Tab where it was.
+      // A control can refuse focus for a reason the DOM does not show: go on to the next.
       for (let tried = 0; tried < items.length; tried += 1, next += step) {
         const item = items[(next + items.length) % items.length];
         item.focus();

@@ -17,12 +17,12 @@ import { APIError } from '@/lib/utils/errors';
 import { EnvironmentManager } from './EnvironmentManager';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { agentConfig } from '@/test/connectionConfig';
+import { expectWaiting, held, press } from '@/test/heldRequest';
+import { savedEnvironment } from '@/test/environments';
 vi.mock('@/components/providers', () => ({
-  // A team choice names its team, so the copy targets can be told apart.
   useT: () => (key: string, vars?: { team?: string }) =>
     key === 'environment.ownerTeam' ? `${key} ${vars?.team}` : key,
 }));
-// The page names the tab through providers this test does not mount.
 vi.mock('@/components/DocumentTitle', () => ({ useDocumentTitle: () => {} }));
 vi.mock('@/lib/api/agents', () => ({ getAgentConfig: vi.fn() }));
 vi.mock('@/lib/api/environments', () => ({
@@ -57,18 +57,7 @@ vi.mock('./EnvironmentDialog', () => ({
 }));
 
 function environment(fields: Partial<SavedEnvironment>): SavedEnvironment {
-  return {
-    id: 'env',
-    repo: 'org/web',
-    name: 'Development',
-    revision: 3,
-    variables: [],
-    setup_script: '',
-    start_script: '',
-    verify_script: '',
-    actions: [],
-    ...fields,
-  };
+  return savedEnvironment({ repo: 'org/web', revision: 3, ...fields });
 }
 
 beforeEach(() => {
@@ -100,10 +89,8 @@ it('groups environments by repository with their default and test state', async 
   expect(within(web).getByText('environment.test.never')).toBeInTheDocument();
   expect(screen.getByText('org/api').closest('section')).toHaveTextContent('Base');
   expect(screen.getByText('environment.globalVariables')).toBeInTheDocument();
-  // One bordered group per section, and no card around the page.
   expect(document.querySelector('.ui-card')).toBeNull();
   expect(within(web).getAllByRole('list')).toHaveLength(1);
-  // Nothing about snapshots where the deployment keeps none.
   expect(screen.queryByText(/environment.snapshot/)).toBeNull();
 });
 
@@ -119,7 +106,6 @@ it('counts a single variable in the singular, for an environment and for globals
 });
 
 it('says a failed read that came with no words of its own, instead of loading for ever', async () => {
-  // An error body without a message: shown as its text, the page stayed on Loading.
   vi.mocked(listEnvironments).mockRejectedValue(new APIError('UNKNOWN_ERROR', '', 500));
   render(<EnvironmentManager />);
   expect(await screen.findByRole('alert')).toHaveTextContent('common.failed');
@@ -147,7 +133,6 @@ it('reads the list again when the editor closes, so a test run there shows', asy
   render(<EnvironmentManager />);
   const web = (await screen.findByText('org/web')).closest('section')!;
   expect(within(web).getByText('environment.test.never')).toBeInTheDocument();
-  // A test of the saved version saves nothing, so only closing tells the list.
   fireEvent.click(screen.getByRole('button', { name: 'environment.editItem' }));
   fireEvent.click(screen.getByRole('button', { name: 'close editor' }));
   expect(await within(web).findByText('environment.test.passed')).toBeInTheDocument();
@@ -218,33 +203,22 @@ it('asks before removing an environment', async () => {
   await waitFor(() => expect(deleteEnvironment).toHaveBeenCalledWith('ci', 1));
 });
 
-/** A promise the test settles when it chooses. */
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((yes) => {
-    resolve = yes;
+/** One environment, whose installation is saved. */
+function listPrebuilt() {
+  vi.mocked(listEnvironments).mockResolvedValue({
+    globals: environment({ id: 'global', repo: null, name: 'Global', revision: 2 }),
+    snapshots_enabled: true,
+    environments: [
+      environment({
+        setup_script: 'npm ci',
+        snapshot: { state: 'ready' },
+      }),
+    ],
   });
-  return { promise, resolve };
 }
 
-/** Press `control` as a keyboard user would: it has focus, and it is clicked. */
-function press(control: HTMLElement) {
-  control.focus();
-  fireEvent.click(control);
-}
-
-/** `control` keeps focus while its request is out, and a second press sends nothing. */
-function expectHeld(control: HTMLElement) {
-  expect(control).toHaveAttribute('aria-disabled', 'true');
-  expect(control).toBeEnabled();
-  expect(control).toHaveFocus();
-  fireEvent.click(control);
-}
-
-/** The list item of the environment named `name`. */
 const rowOf = (name: string) => screen.getByText(name).closest('li')!;
 
-/** Choose `action` from the menu of `name`'s row. */
 function choose(name: string, action: string) {
   fireEvent.click(within(rowOf(name)).getByRole('button', { name: 'environment.manageItem' }));
   fireEvent.click(screen.getByRole('menuitem', { name: action }));
@@ -253,11 +227,10 @@ function choose(name: string, action: string) {
 it('keeps focus on Remove while it is sent, then gives it to the next row, the one before, or the heading', async () => {
   const listed = await listEnvironments();
   const [, integration, base] = listed.environments;
-  const removed = deferred<void>();
+  const removed = held<void>();
   vi.mocked(deleteEnvironment).mockReturnValueOnce(removed.promise).mockResolvedValue(undefined);
   render(<EnvironmentManager />);
   await screen.findByText('org/web');
-  // Rows show by repository: Base (org/api), then Development and Integration.
   const remove = async (name: string, left: SavedEnvironment[]) => {
     choose(name, 'environment.remove');
     const confirm = within(rowOf(name)).getByRole('button', { name: 'environment.remove' });
@@ -266,36 +239,25 @@ it('keeps focus on Remove while it is sent, then gives it to the next row, the o
     return confirm;
   };
 
-  expectHeld(await remove('Development', [base, integration]));
+  expectWaiting(await remove('Development', [base, integration]));
   expect(deleteEnvironment).toHaveBeenCalledOnce();
-  await act(async () => removed.resolve());
+  await removed.answer();
   await waitFor(() => expect(screen.queryByText('Development')).toBeNull());
   expect(within(rowOf('Integration')).getAllByRole('button')[0]).toHaveFocus();
 
-  // The last row: the one before it takes focus.
   await remove('Integration', [base]);
   await waitFor(() => expect(screen.queryByText('Integration')).toBeNull());
   expect(within(rowOf('Base')).getAllByRole('button')[0]).toHaveFocus();
 
-  // No row left: the page's heading takes it.
   await remove('Base', []);
   await waitFor(() => expect(screen.queryByText('Base')).toBeNull());
   expect(screen.getByRole('heading', { level: 1, name: 'settings.environments' })).toHaveFocus();
 });
 
 it('keeps focus on Delete snapshot and Copy while they are sent', async () => {
-  const deleted = deferred<void>();
-  const copied = deferred<SavedEnvironment>();
-  vi.mocked(listEnvironments).mockResolvedValue({
-    globals: environment({ id: 'global', repo: null, name: 'Global', revision: 2 }),
-    snapshots_enabled: true,
-    environments: [
-      environment({
-        setup_script: 'npm ci',
-        snapshot: { id: 's', state: 'ready', created_at: '2026-10-15T00:00:00Z' },
-      }),
-    ],
-  });
+  const deleted = held<void>();
+  const copied = held<SavedEnvironment>();
+  listPrebuilt();
   vi.mocked(deleteEnvironmentSnapshot).mockReturnValueOnce(deleted.promise);
   render(<EnvironmentManager />);
   await screen.findByText('org/web');
@@ -303,32 +265,23 @@ it('keeps focus on Delete snapshot and Copy while they are sent', async () => {
   choose('Development', 'environment.snapshot.delete');
   const discard = screen.getByRole('button', { name: 'environment.snapshot.delete' });
   press(discard);
-  expectHeld(discard);
+  expectWaiting(discard);
   expect(deleteEnvironmentSnapshot).toHaveBeenCalledOnce();
-  await act(async () => deleted.resolve());
+  await deleted.answer();
 
   choose('Development', 'environment.copy');
   const copy = screen.getByRole('button', { name: 'environment.copy' });
   // Queued only now, so a failure above leaves no answer behind for another test.
   vi.mocked(copyEnvironment).mockReturnValueOnce(copied.promise);
   press(copy);
-  expectHeld(copy);
+  expectWaiting(copy);
   expect(copyEnvironment).toHaveBeenCalledOnce();
-  await act(async () => copied.resolve(environment({ id: 'copy', name: 'Copied' })));
+  await copied.answer(environment({ id: 'copy', name: 'Copied' }));
   expect(screen.getByRole('dialog', { name: 'editing Copied' })).toBeInTheDocument();
 });
 
 it("gives focus back to a row's menu when its copy form or a confirmation closes", async () => {
-  vi.mocked(listEnvironments).mockResolvedValue({
-    globals: environment({ id: 'global', repo: null, name: 'Global', revision: 2 }),
-    snapshots_enabled: true,
-    environments: [
-      environment({
-        setup_script: 'npm ci',
-        snapshot: { id: 's', state: 'ready', created_at: '2026-10-15T00:00:00Z' },
-      }),
-    ],
-  });
+  listPrebuilt();
   render(<EnvironmentManager />);
   await screen.findByText('org/web');
   const menu = within(rowOf('Development')).getByRole('button', {
@@ -340,27 +293,17 @@ it("gives focus back to a row's menu when its copy form or a confirmation closes
     expect(menu).toHaveFocus();
   }
 
-  // A saved installation's confirmation also closes once it is deleted.
-  const deleted = deferred<void>();
+  const deleted = held<void>();
   vi.mocked(deleteEnvironmentSnapshot).mockReturnValueOnce(deleted.promise);
   choose('Development', 'environment.snapshot.delete');
   press(screen.getByRole('button', { name: 'environment.snapshot.delete' }));
-  await act(async () => deleted.resolve());
+  await deleted.answer();
   expect(screen.queryByText('environment.snapshot.deleteConfirm')).toBeNull();
   expect(menu).toHaveFocus();
 });
 
 it('asks before deleting a saved installation', async () => {
-  vi.mocked(listEnvironments).mockResolvedValue({
-    globals: environment({ id: 'global', repo: null, name: 'Global', revision: 2 }),
-    snapshots_enabled: true,
-    environments: [
-      environment({
-        setup_script: 'npm ci',
-        snapshot: { id: 's', state: 'ready', created_at: '2026-10-15T00:00:00Z' },
-      }),
-    ],
-  });
+  listPrebuilt();
   vi.mocked(deleteEnvironmentSnapshot).mockResolvedValue(undefined);
   render(<EnvironmentManager />);
   await screen.findByText('org/web');
@@ -413,17 +356,14 @@ it("gives focus to a copy's row once its editor closes, or else back to the row 
   const copy = environment({ id: 'copy', name: 'Copied' });
   render(<EnvironmentManager />);
   await screen.findByText('org/web');
-  // Copy Development, as a keyboard user would, and close the copy's editor.
   const copyDevelopment = async () => {
     const menu = screen.getAllByRole('button', { name: 'environment.manageItem' })[1];
     fireEvent.click(menu);
     fireEvent.click(screen.getByRole('menuitem', { name: 'environment.copy' }));
     const confirm = screen.getByRole('button', { name: 'environment.copy' });
-    confirm.focus();
-    fireEvent.click(confirm);
+    press(confirm);
     const close = await screen.findByRole('button', { name: 'close editor' });
-    close.focus();
-    fireEvent.click(close);
+    press(close);
     return menu;
   };
 
@@ -436,7 +376,6 @@ it("gives focus to a copy's row once its editor closes, or else back to the row 
   const row = screen.getByText('Copied').closest('li')!;
   await waitFor(() => expect(within(row).getAllByRole('button')[0]).toHaveFocus());
 
-  // A copy the list does not show yet: focus goes back to the row it came from.
   vi.mocked(copyEnvironment).mockResolvedValueOnce(environment({ id: 'other', name: 'Other' }));
   vi.mocked(listEnvironments).mockResolvedValue(listed);
   const menu = await copyDevelopment();
@@ -450,7 +389,7 @@ it('shows which environments skip installation and lets the owner rebuild or del
     environments: [
       environment({
         setup_script: 'npm ci',
-        snapshot: { id: 's', state: 'ready', created_at: '2026-10-15T00:00:00Z' },
+        snapshot: { state: 'ready' },
       }),
       environment({ id: 'ci', name: 'Integration', setup_script: 'npm ci', snapshot: null }),
       environment({ id: 'plain', name: 'Plain' }),
@@ -462,7 +401,6 @@ it('shows which environments skip installation and lets the owner rebuild or del
   const web = (await screen.findByText('org/web')).closest('section')!;
   expect(within(web).getByText('environment.snapshot.ready')).toBeInTheDocument();
   expect(within(web).getByText('environment.snapshot.none')).toBeInTheDocument();
-  // An environment with nothing to install has nothing to prebuild.
   expect(within(web).getAllByText(/environment.snapshot/)).toHaveLength(2);
   fireEvent.click(screen.getAllByRole('button', { name: 'environment.manageItem' })[0]);
   fireEvent.click(screen.getByRole('menuitem', { name: 'environment.snapshot.delete' }));
@@ -478,7 +416,7 @@ it('keeps a removed environment off the list when an earlier poll answers late',
   const globals = environment({ id: 'global', repo: null, name: 'Global', revision: 2 });
   const building = environment({
     setup_script: 'npm ci',
-    snapshot: { id: 's', state: 'building', created_at: '2026-10-15T00:00:00Z' },
+    snapshot: { state: 'building' },
   });
   const before = {
     globals,
@@ -534,7 +472,7 @@ it("lets a member view, copy and choose a team's environment but not change it",
         team: { id: 'team-1', name: 'Platform' },
         can_edit: false,
         setup_script: 'npm ci',
-        snapshot: { id: 's', state: 'ready', created_at: '2026-10-15T00:00:00Z' },
+        snapshot: { state: 'ready' },
       }),
     ],
   });
@@ -551,7 +489,6 @@ it("lets a member view, copy and choose a team's environment but not change it",
     'environment.copy',
     'environment.makeDefault',
   ]);
-  // A member who administers no team copies only to themselves.
   fireEvent.click(screen.getByRole('menuitem', { name: 'environment.copy' }));
   expect(screen.queryByLabelText('environment.copyTo')).toBeNull();
 });

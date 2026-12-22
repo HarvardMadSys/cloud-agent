@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { useT } from '@/components/providers';
 import { subagentReturn, subagentStatus, type OverviewSubagent } from './activityOverview';
-import { EventList, EventRow } from './ChatMessages';
+import { EventList } from './ChatMessages';
 import { UserMessage } from './MessageBubbles';
 import type { InspectTranscriptEvent } from './ToolCallChip';
 import { ToolIcon } from './activityIcons';
@@ -20,9 +20,8 @@ function atEnd(region: HTMLElement): boolean {
 }
 
 /**
- * One subagent read as its own conversation: the main agent's instructions,
- * then what the subagent recorded. Subagents are started by the coding agent,
- * so this view only reads; it has no composer.
+ * One subagent read as its own conversation. The coding agent starts subagents, so there is no
+ * composer.
  */
 export function SubagentConversation({
   agent,
@@ -33,7 +32,6 @@ export function SubagentConversation({
   onInspectEvent,
 }: {
   agent: OverviewSubagent;
-  /** This subagent's own rows, from `subagentDisplayEvents`. */
   events: AgentEvent[];
   jobId: string;
   presentation?: TranscriptPresentation;
@@ -43,11 +41,10 @@ export function SubagentConversation({
   const t = useT();
   const { activity, reply } = agent;
   const backRef = useRef<HTMLButtonElement>(null);
-  // Whether the reader was at the end as of their last scroll. New records
-  // follow only then; a reader who scrolled up is left where they are.
+  // Whether the reader was at the end as of their last scroll; new records follow only then.
   const followingRef = useRef(true);
-  // Opening a subagent starts at its instructions, wherever the Chat was read.
-  // A layout effect declared first, so the follow below judges that position.
+  // Opening a subagent starts at its instructions. A layout effect declared first, so the follow
+  // below judges that position.
   useLayoutEffect(() => {
     const region = backRef.current?.closest<HTMLElement>('[role="region"]');
     region?.scrollTo?.({ top: 0 });
@@ -131,20 +128,11 @@ export function SubagentConversation({
           completed={status === 'completed'}
           onInspectEvent={onInspectEvent}
           jobId={jobId}
-          renderEvent={(event, _index, blockKey) => (
-            <EventRow
-              event={event}
-              presentation={presentation}
-              jobId={jobId}
-              onInspectEvent={onInspectEvent}
-              blockKey={blockKey}
-            />
-          )}
         />
       </div>
 
-      {/* The subagent's last message is what it returned; show the returned
-          text separately only when the transcript did not record it. */}
+      {/* The subagent's last message is what it returned; show the returned text only when the
+          transcript did not record it. */}
       {!answered && returned ? (
         <div className="mt-3">
           <DelegationReplyDetails reply={returned} />

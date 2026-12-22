@@ -111,7 +111,6 @@ describe('the security checklist rows', () => {
 
     it('opens the secret key, which decides whether anything is checked, while it is empty', () => {
       expect(row(captcha({})).fixes).toEqual([{ href: secretKey, label: 'Captcha settings' }]);
-      // The site key alone shows a captcha nobody checks.
       const siteOnly = row(captcha({ site_key_set: true }));
       expect(siteOnly.line).toBe(
         'The secret key is empty while public sign-up is on. The forms show a captcha that nothing checks, so only the rate limits apply.',

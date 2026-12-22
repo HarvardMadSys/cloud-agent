@@ -20,18 +20,13 @@ vi.mock('@/lib/api/agents', () => ({
   clearAgentGoal: vi.fn(),
 }));
 
-// The band is rendered directly rather than through JobDetail: what it says and
-// what its controls do is the whole subject here, and mounting the page would
-// bury each assertion under a transcript.
-
 function goal(overrides: Partial<AgentGoal> = {}): AgentGoal {
   return {
     objective: 'make `pytest` pass',
     state: 'active',
     revision: 3,
     roundsUsed: 2,
-    // No bound, which is what the product creates: an objective and nothing
-    // else. Tests about a bound the owner stated one themselves.
+    // No bound, which is what the product creates.
     maxRounds: null,
     ...overrides,
   };
@@ -44,14 +39,10 @@ beforeEach(() => {
   vi.mocked(resumeAgentGoal).mockReset();
   vi.mocked(clearAgentGoal).mockReset();
   vi.mocked(setAgentGoal).mockReset();
-  vi.mocked(pauseAgentGoal).mockResolvedValue({ thread_id: 'thread_1', goal: null, revision: 4 });
-  vi.mocked(resumeAgentGoal).mockResolvedValue({ thread_id: 'thread_1', goal: null, revision: 4 });
-  vi.mocked(clearAgentGoal).mockResolvedValue({
-    thread_id: 'thread_1',
-    cleared: true,
-    revision: 5,
-  });
-  vi.mocked(setAgentGoal).mockResolvedValue({ thread_id: 'thread_1', goal: null, revision: 4 });
+  vi.mocked(pauseAgentGoal).mockResolvedValue({ revision: 4 });
+  vi.mocked(resumeAgentGoal).mockResolvedValue({ revision: 4 });
+  vi.mocked(clearAgentGoal).mockResolvedValue(undefined);
+  vi.mocked(setAgentGoal).mockResolvedValue({ revision: 4 });
 });
 
 afterEach(cleanup);
@@ -126,8 +117,8 @@ describe('GoalBar', () => {
   });
 
   it('says only that it stopped for a reason this build does not know', () => {
-    // Reasons are the platform's to name. `constructor` is not an entry of the
-    // table, and must not find Object.prototype's in its place.
+    // `constructor` is not an entry of the table, and must not find Object.prototype's in its
+    // place.
     render(
       <GoalBar
         threadId="thread_1"
@@ -146,9 +137,7 @@ describe('GoalBar', () => {
   });
 
   it('says a fork will not continue on its own, whatever else it says', () => {
-    // The pause reason is `fork`, and the owner needs the consequence rather
-    // than the cause: "paused" does not tell them this one never resumes
-    // itself.
+    // The owner needs the consequence: "paused" does not say that this one never resumes itself.
     render(
       <GoalBar
         threadId="thread_1"
@@ -205,8 +194,7 @@ describe('GoalBar', () => {
   });
 
   it('says pausing leaves the round in flight alone, and points at Stop', () => {
-    // "Stop after this turn" and "stop this turn" are different requests. The
-    // band has to say which one Pause made while a round is still running.
+    // The band has to say which Pause made: stop after this turn, not stop this turn.
     const paused = goal({
       state: 'paused',
       pauseReason: 'user',
@@ -248,8 +236,6 @@ describe('GoalBar', () => {
   });
 
   it('claims no basis for a completion that did not record one', () => {
-    // Only `model_reported` exists today. A row that carries something else is
-    // not evidence that the agent reported it, and the band must not say so.
     render(
       <GoalBar
         threadId="thread_1"
@@ -264,9 +250,6 @@ describe('GoalBar', () => {
   });
 });
 
-// The band's controls are the whole of the goal's management surface, so what
-// each one does — and, more importantly, what it does not do — is behaviour
-// worth pinning down.
 describe('GoalBar controls', () => {
   it('keeps only Pause and the options trigger visible until the menu opens', () => {
     render(<GoalBar threadId="thread_1" goal={goal()} state={idle} onChanged={() => {}} />);
@@ -336,11 +319,7 @@ describe('GoalBar controls', () => {
       target: { value: 'ship the release notes' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    // The revision the band was drawn from travels with the write, and the
-    // request says nothing about a round bound. That omission is the contract,
-    // not an oversight: the server reads an absent `max_rounds` as "leave the
-    // bound alone", so editing the words of a goal somebody bounded cannot
-    // delete that bound. Sending `null` here would be the removal.
+    // The server reads an absent `max_rounds` as "leave the bound alone"; `null` would remove it.
     await waitFor(() =>
       expect(setAgentGoal).toHaveBeenCalledWith('thread_1', {
         goal: { objective: 'ship the release notes' },
@@ -464,9 +443,7 @@ describe('GoalBar controls', () => {
   });
 
   it('resumes a goal whose stated bound is spent, and says what that does', async () => {
-    // The bound is only ever there because the owner wrote it, and nothing in
-    // the product edits it — so Resume is the way past it. A disabled button
-    // plus "raise the limit" pointed at a form that no longer exists.
+    // Nothing in the product edits the bound, so Resume is the way past it.
     render(
       <GoalBar
         threadId="thread_1"
@@ -515,15 +492,13 @@ describe('GoalBar controls', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('goal service unavailable');
     expect(screen.getByLabelText('Objective')).toHaveValue('ship the release notes');
 
-    vi.mocked(setAgentGoal).mockResolvedValue({ thread_id: 'thread_1', goal: null, revision: 5 });
+    vi.mocked(setAgentGoal).mockResolvedValue({ revision: 5 });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByLabelText('Objective')).not.toBeInTheDocument());
   });
 
   it('reads the goal back after a version conflict, and keeps the draft through the re-read', async () => {
-    // A 409 makes the page re-read the goal, and the re-read moves the band's
-    // objective under the open editor. Typing the other tab's goal over this
-    // owner's words would throw away the retry the open editor exists to allow.
+    // The re-read moves the band's objective under the open editor, whose words are the retry.
     const onChanged = vi.fn();
     vi.mocked(setAgentGoal).mockRejectedValueOnce(
       new APIError('goal_revision_conflict', 'This goal changed while you were editing it.'),
@@ -538,8 +513,6 @@ describe('GoalBar controls', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(setAgentGoal).toHaveBeenCalledTimes(1));
-    // The revision this band holds is exactly what the server refused, so the
-    // goal has to be re-read before the owner can try again.
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'This goal changed while you were editing it.',
@@ -558,7 +531,7 @@ describe('GoalBar controls', () => {
     expect(screen.getByLabelText('Objective')).toHaveValue('ship the release notes');
 
     // And the retry goes out as written, against the revision the re-read brought.
-    vi.mocked(setAgentGoal).mockResolvedValue({ thread_id: 'thread_1', goal: null, revision: 5 });
+    vi.mocked(setAgentGoal).mockResolvedValue({ revision: 5 });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(setAgentGoal).toHaveBeenLastCalledWith('thread_1', {
@@ -595,8 +568,7 @@ describe('GoalBar controls', () => {
 
 describe('hasLiveWork', () => {
   it('counts a queued turn behind the one being viewed', () => {
-    // The page can be showing a finished turn while a later one waits. A band
-    // that read only the viewed job would look idle with work in the queue.
+    // The page can be showing a finished turn while a later one waits.
     expect(hasLiveWork({ state: 'done', conversationState: 'queued' })).toBe(true);
     expect(hasLiveWork({ state: 'done', conversationState: 'idle' })).toBe(false);
     expect(hasLiveWork({ state: 'running', conversationState: 'running' })).toBe(true);

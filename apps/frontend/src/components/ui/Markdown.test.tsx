@@ -15,17 +15,14 @@ describe('Markdown', () => {
       />,
     );
 
-    // **key** -> <strong>, not literal asterisks
     expect(screen.getByText('key').tagName).toBe('STRONG');
     expect(screen.queryByText(/\*\*key\*\*/)).toBeNull();
 
-    // [dashboard](url) -> anchor opening in a new tab
     const link = screen.getByRole('link', { name: 'dashboard' });
     expect(link).toHaveAttribute('href', 'https://x.test');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));
 
-    // ordered list -> three <li>
     expect(screen.getAllByRole('listitem')).toHaveLength(3);
   });
 
@@ -39,9 +36,6 @@ describe('Markdown', () => {
   });
 
   it('styles an unlabelled fence as a block, not as inline code', () => {
-    // A fence with no language has no `language-*` class, which is exactly the
-    // case that used to fall through to the inline chip and render one chip
-    // per line of an ASCII diagram.
     const { container } = render(
       <Markdown
         text={'see `README.md`\n\n```\nbrowser ──▶ apps/frontend/\n   ▼\napps/backend/\n```'}
@@ -70,7 +64,6 @@ describe('Markdown', () => {
       expect(heading.tagName).toBe(`H${level}`);
       expect(heading.className).toContain('font-semibold');
     }
-    // `#` and `##` share an element, so their sizes tell them apart.
     const sizes = [1, 2, 3, 4, 5, 6].map(
       (level) => /text-\[([\d.]+)em\]/.exec(screen.getByText(`Level ${level}`).className)?.[1],
     );
@@ -82,7 +75,6 @@ describe('Markdown', () => {
       <Markdown text={'| File | Lines |\n|:--|--:|\n| `csv.ts` | 48 |\n| `csv.test.ts` | 120 |'} />,
     );
     const table = container.querySelector('table')!;
-    // At full width a two-column summary spread across the whole reply.
     expect(table.className).not.toContain('w-full');
     expect(screen.getByRole('columnheader', { name: 'Lines' })).toHaveStyle({
       textAlign: 'right',
@@ -98,7 +90,6 @@ describe('Markdown', () => {
     const block = container.querySelector('pre > code')!;
     const spans = [...block.querySelectorAll('span')].map((span) => span.textContent);
     expect(spans).toEqual(expect.arrayContaining(['def', 'return', '"ok"', '# done']));
-    // Colouring must not alter the text itself.
     expect(block.textContent).toBe('def go(x):\n    return "ok"  # done');
   });
 });

@@ -1,11 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-// Every text in the admin console says which language it is in. The console
-// is in the administrator's language: a page that follows it (People here) is
-// marked in it, and the pages and pieces that are English only are marked
-// English, whichever language is chosen. A screen reader reads each in its own
-// voice, and the browser offers to translate only what is not in the reader's.
+// A screen reader reads each text in its own voice, and the browser offers to translate only what
+// is not in the reader's language, so every text is marked with the language it is in.
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ComponentType, ReactNode } from 'react';
@@ -45,7 +42,6 @@ vi.mock('@/lib/api/adminTeams', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/adminTeams')>()),
   listAdminTeams: vi.fn(),
 }));
-// Pages read their filters from the address bar, and what they show from their path.
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
   useSearchParams: () => new URLSearchParams(window.location.search),
@@ -55,12 +51,10 @@ vi.mock('next/navigation', async (importOriginal) => ({
 const ADMIN: AgentAccessApi = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
 
 beforeAll(async () => {
-  // Chinese loads on demand; choosing it then switches the page at once.
   await loadDictionary('zh-CN');
 });
 beforeEach(() => {
   vi.resetAllMocks();
-  // The language chosen in one test is remembered; each starts in English.
   window.localStorage.clear();
   window.history.replaceState(null, '', '/admin/users');
   vi.mocked(listAccounts).mockResolvedValue({ accounts: [], total: 0 });
@@ -78,12 +72,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** The language `element`'s text is marked as being in. */
 function langOf(element: Element): string | null | undefined {
   return element.closest('[lang]')?.getAttribute('lang');
 }
 
-/** `page` in the admin console, for an account with `access`, in Chinese. */
 function inChinese(page: ReactNode, access: AgentAccessApi = ADMIN) {
   vi.mocked(getSessionUser).mockResolvedValue({ id: 'admin-1', agent_access: access });
   render(
@@ -117,7 +109,6 @@ describe("the admin console's language", () => {
     expect(langOf(screen.getByRole('link', { name: '团队' }))).toBe('zh-Hans');
   });
 
-  // Each English-only page, while it reads the server (which never answers here).
   it.each<[string, ComponentType, string | RegExp]>([
     ['Overview', OverviewPage, /^Applications waiting, failed turns/],
     ['Servers', ServersPage, 'Manage compute resources, server capacity, and sandbox placement.'],

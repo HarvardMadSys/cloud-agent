@@ -10,7 +10,6 @@ import {
   compactCount,
   dayBarClass,
   dayRange,
-  formatMetric,
   isPartialDay,
   metricDisplay,
   metricValue,
@@ -28,7 +27,6 @@ import {
 function aggregate(overrides: Partial<AdminUsageAggregate> = {}): AdminUsageAggregate {
   return {
     run_count: 4,
-    attempt_count: 4,
     totals: {
       calls: null,
       tokens_in: 40_086,
@@ -46,13 +44,9 @@ function aggregate(overrides: Partial<AdminUsageAggregate> = {}): AdminUsageAggr
       reasoning: 4,
       spent_usd: 4,
     },
-    estimated_calls: 0,
     oldest_queried_at: '2026-09-09T10:01:00Z',
-    runs_with_snapshot: 4,
-    missing_attempts: 0,
     status_counts: { available: 4, partial: 0, pending: 0, unavailable: 0 },
     active_runs: 0,
-    refreshing_runs: 0,
     ...overrides,
   };
 }
@@ -67,8 +61,7 @@ describe('metricValue', () => {
   });
 
   it('keeps an unreported metric unknown rather than zero', () => {
-    const unread = aggregate({ totals: null, runs_with_snapshot: 0 });
-    // Turns are counted from the database, so they are known without usage.
+    const unread = aggregate({ totals: null });
     expect(metricValue(unread, 'turns')).toBe(4);
     expect(metricValue(unread, 'tokens_in')).toBeNull();
     expect(reportedTokens(unread)).toBeNull();
@@ -93,11 +86,6 @@ describe('number formats', () => {
       display: '—',
       exact: null,
     });
-  });
-
-  it('formats a chart value as the headline shortens it', () => {
-    expect(formatMetric(25_712_000)).toBe('25.7M');
-    expect(formatMetric(null)).toBe('—');
   });
 });
 
@@ -149,7 +137,7 @@ describe('the previous window', () => {
     expect(change(110, 100)).toBe('+10%');
     expect(change(95, 100)).toBe('−5%');
     expect(change(100.2, 100)).toBe('0%');
-    // Past tenfold, how many times: the staging week read "+87,180%" for 41 → 35.8K.
+    // Past tenfold, how many times.
     expect(change(35_800, 41)).toBe('873×');
     expect(change(999, 100)).toBe('+899%');
     expect(change(5, 0)).toBeNull();
@@ -158,24 +146,19 @@ describe('the previous window', () => {
   });
 
   it('reads a change from a near-zero baseline as the previous value, not the change', () => {
-    // The two changes an administrator saw: 7 turns to 490, and 700 tokens to 517,559.
-    // The change itself, past tenfold a multiple, stays for the tooltip.
     expect(changeReading(490, 7)).toEqual({ text: 'from 7', absolute: true, relative: '70×' });
     expect(changeReading(517_559, 700)).toEqual({
       text: 'from 700',
       absolute: true,
       relative: '739×',
     });
-    // Nothing before is a baseline too, though no change describes it.
     expect(changeReading(5, 0)).toEqual({ text: 'from 0', absolute: true, relative: null });
-    // The previous value is shortened as the headline shortens a value.
     expect(changeReading(2_000_000, 120_400)).toMatchObject({ text: 'from 120K' });
     expect(changeReading(500, 3, (value) => `$${value}`)).toMatchObject({ text: 'from $3' });
   });
 
   it('reads the change itself from a tenth of the current value up, and for a fall', () => {
     expect(NEAR_ZERO_BASELINE).toBe(0.1);
-    // At tenfold the change is a multiple, as `change` reads it.
     expect(changeReading(100, 10)).toEqual({ text: '10×', absolute: false, relative: '10×' });
     expect(changeReading(99, 10)).toEqual({ text: '+890%', absolute: false, relative: '+890%' });
     expect(changeReading(101, 10)).toMatchObject({ text: 'from 10', absolute: true });
@@ -212,12 +195,10 @@ describe('notFinal', () => {
     const { clauses, detail } = notFinal(
       aggregate({
         active_runs: 1,
-        runs_with_snapshot: 3,
         status_counts: { available: 1, partial: 1, pending: 1, unavailable: 1 },
       }),
     );
-    // No agent reports a cost, so its absence is not a gap in the numbers.
-    // A queued turn is counted with the running ones: neither has finished.
+    // No agent reports a cost, so its absence is not a gap.
     expect(clauses).toEqual(['1 turn queued or running', '3 turns not fully counted']);
     expect(detail).toEqual([
       '1 turn without usage yet',
@@ -280,7 +261,6 @@ describe('days', () => {
 });
 
 describe("the chart's bars", () => {
-  /** The inks a bar draws at full strength, as it rests or (`group-hover:`) under the pointer. */
   const solidInks = (classes: string, state: '' | 'group-hover:') =>
     classes
       .split(' ')
@@ -323,7 +303,6 @@ describe("the chart's bars", () => {
 
   it('outline a part of a day inside its edge, so a bar is only as tall as its value', () => {
     for (const { classes } of bars) {
-      // A border would add its width to the bar's height.
       expect(classes).not.toMatch(/(^|\s)border/);
       const width = /(?:^|\s)outline-(\d+)(?:\s|$)/.exec(classes)?.[1];
       if (width) expect(classes.split(' ')).toContain(`-outline-offset-${width}`);

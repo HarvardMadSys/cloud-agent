@@ -1,12 +1,9 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './network-change';
+import { noUnknownCalls } from './fixture';
 
-// Tasks, Admin and My settings share one shell. Only a browser lays it out, so
-// the places of the app's name, the task list's toggle and the account menu
-// are measured here in each area, at a laptop's width and at a phone's. Beside
-// an open list there is no header: the list's top row holds the name and the
-// toggle, and its last row the account. A slim header holds them while the
-// list is folded and at a phone's width.
+// Beside an open list there is no header: the list holds the name, the toggle and the account. A
+// slim header holds them while the list is folded and on a phone.
 
 const AREAS = [
   ['Tasks', '/'],
@@ -14,12 +11,7 @@ const AREAS = [
   ['My settings', '/settings/keyboard-shortcuts'],
 ] as const;
 
-async function state(page: Page) {
-  return (await page.request.get('/__fixture/state')).json();
-}
-
 async function asAdministrator(page: Page) {
-  // Admin opens on its Overview, whose cards read nothing this spec checks.
   await page.route('**/api/admin/**', (route) =>
     route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
   );
@@ -49,13 +41,11 @@ async function asAdministrator(page: Page) {
 
 const account = (page: Page) => page.getByRole('button', { name: /^Account menu/ });
 const toggle = (page: Page) => page.locator('#agents-sidebar-toggle');
-/** Where the page starts, from the window's top. */
 const pageTop = (page: Page) =>
   page
     .locator('#agents-workspace')
     .evaluate((main) => Math.round(main.getBoundingClientRect().top));
 
-/** Where the shell's controls are, and which of the list, its rail and the header holds them. */
 async function shell(page: Page) {
   await expect(toggle(page)).toBeVisible();
   await expect(account(page)).toBeVisible();
@@ -64,7 +54,6 @@ async function shell(page: Page) {
       const box = element.getBoundingClientRect();
       return { x: Math.round(box.x), y: Math.round(box.y) };
     };
-    // The shell's header, not a page's own inside the workspace.
     const header = [...document.querySelectorAll('header')].find(
       (candidate) => !candidate.closest('main'),
     );
@@ -75,7 +64,6 @@ async function shell(page: Page) {
     const account = [...document.querySelectorAll('button[aria-haspopup="menu"]')].find((button) =>
       button.getAttribute('aria-label')?.startsWith('Account menu'),
     )!;
-    // The app's name: the first link to the tasks' home that is on screen.
     const brand = [...document.querySelectorAll('a[href="/"]')].filter(shown)[0];
     const holder = (element: Element) =>
       list?.contains(element)
@@ -94,7 +82,6 @@ async function shell(page: Page) {
   });
 }
 
-/** What the account menu marks as the current area. */
 async function markedArea(page: Page) {
   await account(page).click();
   const menu = page.getByRole('menu', { name: 'Account menu' });
@@ -107,12 +94,7 @@ async function markedArea(page: Page) {
   return marked;
 }
 
-test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-test.afterEach(async ({ page }) => {
-  expect((await state(page)).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test.describe('at a laptop width', () => {
   test.use({ viewport: { width: 884, height: 685 } });
@@ -129,17 +111,13 @@ test.describe('at a laptop width', () => {
       marked.push(await markedArea(page));
     }
     const [tasks, admin, settings] = seen;
-    // The open list holds all three on Tasks, and the page starts at the window's top.
     expect(tasks.header).toBe(0);
     expect(tasks.brand.in).toBe('list');
     expect(tasks.toggle.in).toBe('list');
     expect(tasks.account.in).toBe('list');
     expect(await pageTop(page)).toBe(0);
-    // On Admin the list is the same list, in the same places. Settings'
-    // navigation takes the list's place and holds them there too.
     expect(admin).toEqual(tasks);
     expect(settings).toEqual(tasks);
-    // The account menu says which area this is; on the tasks it marks none.
     expect(marked).toEqual([[], ['Admin'], ['My settings']]);
   });
 
@@ -158,19 +136,14 @@ test.describe('at a laptop width', () => {
     expect(folded.header).toBe(0);
     expect(folded.toggle.in).toBe('rail');
     expect(folded.account.in).toBe('rail');
-    // The way back to the tasks is New task, under the toggle.
     expect(folded.brand.in).toBe('rail');
     await expect(rail.getByRole('link', { name: 'New task', exact: true })).toHaveAttribute(
       'href',
       '/',
     );
-    // The toggle stays on the row it was on.
     expect(Math.abs(folded.toggle.y - open.toggle.y)).toBeLessThanOrEqual(1);
-    // Nothing else is in the rail: the areas and Status are in the account menu.
     await expect(rail.getByRole('link')).toHaveCount(1);
     await expect(rail.getByRole('button')).toHaveCount(2);
-    // The rail is 48px wide, as tall as the window, and the page starts at
-    // the window's top beside it.
     const box = (await rail.boundingBox())!;
     expect([box.x, box.y, box.width, box.height]).toEqual([0, 0, 48, 685]);
     expect(await pageTop(page)).toBe(0);
@@ -180,7 +153,6 @@ test.describe('at a laptop width', () => {
         .evaluate((main) => Math.round(main.getBoundingClientRect().left)),
     ).toBe(48);
 
-    // Folded, every area has the same rail.
     for (const [, route] of AREAS.slice(1)) {
       await page.goto(route);
       expect(await shell(page)).toEqual(folded);
@@ -188,7 +160,6 @@ test.describe('at a laptop width', () => {
 
     await toggle(page).click();
     await expect(page.locator('#agents-sidebar')).toBeVisible();
-    // The rail gives its width back as the list opens.
     await expect(rail).toHaveCount(0);
     expect(await pageTop(page)).toBe(0);
   });
@@ -213,8 +184,6 @@ test.describe('at a laptop width', () => {
     await menu.getByRole('menuitem', { name: 'Admin', exact: true }).click();
     await expect(page).toHaveURL(/\/admin$/);
 
-    // One click back to the tasks: the app's name, or Back to tasks under it.
-    // The admin sections stand where the task list was.
     const list = page.locator('#agents-sidebar');
     await expect(list.getByRole('link', { name: 'Back to tasks', exact: true })).toHaveAttribute(
       'href',
@@ -256,8 +225,6 @@ test.describe('at a phone width', () => {
     for (const area of seen) expect(area).toEqual(tasks);
     expect(marked).toEqual([[], ['Admin'], ['My settings']]);
 
-    // The open drawer is under the header, which keeps the name and the
-    // toggle; the drawer has no second name, and holds the account row.
     await page.goto('/');
     await toggle(page).click();
     const drawer = page.locator('#agents-sidebar');

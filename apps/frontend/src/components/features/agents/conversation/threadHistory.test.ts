@@ -102,8 +102,7 @@ describe('bounded thread history cache', () => {
     const reader = createThreadHistoryReader(reads);
     // It still answers, so the caller learns which turn to hand off to.
     expect((await reader.read('job-1', true))?.jobs.map((job) => job.turn_no)).toEqual([1, 2000]);
-    // The current turn's page alone, as a fresh read of it: turn 1 is not kept
-    // above turn 1999 with the turns between them missing.
+    // Turn 1 is not kept above turn 1999 with the turns between them missing.
     const newest = await reader.read('job-2000', true);
     expect(newest?.jobs.map((job) => job.turn_no)).toEqual([1999, 2000]);
     expect(newest?.next_cursor).toBe('older');
@@ -139,7 +138,7 @@ describe('bounded thread history cache', () => {
       current_job_id: 'job-2000',
       jobs: [turnRow(2000, { thread_preview: true })],
     });
-    const complete = turnRow(2000, { metadata: { complete: true } });
+    const complete = turnRow(2000, {});
     reads.getAgentJob.mockResolvedValue(complete);
     const found = await createThreadHistoryReader(reads).read('job-2000');
     expect(found?.jobs).toEqual([complete]);

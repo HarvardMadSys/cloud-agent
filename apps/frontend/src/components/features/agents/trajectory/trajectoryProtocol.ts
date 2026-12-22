@@ -1,5 +1,5 @@
-// Project recorded Codex item identities and recognize runtime-only notices.
-// Callers must retain the original records for Raw/export.
+// Projects recorded Codex item identities and recognizes runtime-only notices. Callers must keep
+// the original records for Raw/export.
 import { asRecord } from './payload';
 import type { StoredEvent } from './trajectorySteps';
 
@@ -78,9 +78,8 @@ interface ReplyPreviewPiece {
 }
 
 /**
- * Read a stored answer preview. Every harness's host batches the answer text
- * into these `raw` records; the complete `message` with the same `preview_id`
- * replaces them.
+ * Every harness's host batches the answer text into these `raw` records; the complete `message`
+ * with the same `preview_id` replaces them.
  */
 export function replyPreviewPiece(event: StoredEvent): ReplyPreviewPiece | null {
   if (event.event_type !== 'raw') return null;
@@ -118,14 +117,10 @@ interface ProjectionState {
 }
 
 /**
- * Projects one log's events in order, without projecting the earlier ones
- * again for each event appended.
- *
- * A later event can change how an earlier one reads: a collaboration snapshot
- * completes the arguments of the call it belongs to. `observe` reads a batch
- * for its snapshots before its events are projected, and returns false when
- * the batch changes an event already projected; the caller then projects the
- * whole log again.
+ * Projects one log's events in order. A later event can change how an earlier one reads: a
+ * collaboration snapshot completes its call's arguments. `observe` reads a batch for its snapshots
+ * first, and returns false when the batch changes an event already projected; the caller then
+ * projects the whole log again.
  */
 interface ProtocolProjection {
   observe(events: readonly StoredEvent[]): boolean;
@@ -228,8 +223,7 @@ function planUpdate(event: StoredEvent, notification: Record<string, unknown>): 
         }),
       },
       native_tool_request: true,
-      // The notification records a committed plan update; it is not an
-      // invocation awaiting a later result or a completed work plan.
+      // A committed plan update, not an invocation awaiting a result or a completed work plan.
       native_tool_status: 'completed',
     },
   };
@@ -258,10 +252,8 @@ function collabCall(
 ): StoredEvent | null {
   const item = asRecord(asRecord(notification.params).item);
   if (!isCollabCall(item, notification.method)) return null;
-  // Native update snapshots repeat a call identity. Only its first recorded
-  // start becomes a call; later snapshots remain inspectable runtime records.
-  // A retry may reuse that identity, so deduplication has the same job/attempt
-  // scope as tool-result pairing.
+  // Only a call's first recorded start becomes a call; later snapshots remain runtime records. A
+  // retry may reuse the identity, so the key has the job/attempt scope tool results have.
   const key = scope(event, item.id);
   if (notification.method === 'item/completed') {
     return collabCompletion(state.collabCalls.has(key), event, notification, item);
@@ -290,9 +282,8 @@ function collabCompletion(
 ): StoredEvent {
   const payload = asRecord(event.payload);
   if (!started) {
-    // Backfilled history can begin with a completion. That snapshot
-    // records the call's arguments and outcome; show those without
-    // inventing a start event or an execution interval.
+    // Backfilled history can begin with a completion: show its arguments and outcome without
+    // inventing a start or an interval.
     return {
       ...event,
       event_type: 'tool_use',
@@ -335,8 +326,6 @@ function itemNotification(event: StoredEvent, notification: Record<string, unkno
   const id =
     typeof item.id === 'string' ? item.id : typeof params.itemId === 'string' ? params.itemId : '';
   if (!id) return event;
-  // A user message's snapshots are never output deltas, so this needs no
-  // check of the item first.
   if (method === 'item/commandExecution/outputDelta' && typeof params.delta === 'string') {
     return {
       ...event,

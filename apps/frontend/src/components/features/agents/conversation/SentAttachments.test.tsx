@@ -10,9 +10,6 @@ import { filesSentWith, sentChips } from './SentAttachments';
 import type { AttachedFile, AgentThreadMessage } from '../types';
 import type { ConversationTurnDescription } from './conversationTurnNavigation';
 
-// A sent prompt names the files it carried, so a reader can tell the agent
-// had them: one chip per file, one per uploaded folder.
-
 const FILES: AttachedFile[] = [
   { path: 'style_guide.md', sizeBytes: 2048 },
   { path: 'specs/api.md', sizeBytes: 100 },
@@ -78,7 +75,6 @@ describe('the files a sent prompt carried', () => {
       role: 'user',
       content: 'Follow the style guide.',
       jobId: 'turn',
-      createdAt: null,
     };
     const later: AgentThreadMessage = { ...prompt, id: 2, content: 'Use tabs.' };
     // Only the first of the turn's prompt messages carries the files.
@@ -93,7 +89,6 @@ describe('the files a sent prompt carried', () => {
       promptCard: null,
       attachments: FILES.slice(0, 1),
       forkable: false,
-      toolCalls: 0,
       prompt: prompt.content,
       lastResponse: '',
       isCurrent: false,
@@ -125,7 +120,6 @@ describe('the files a sent prompt carried', () => {
       role: 'user',
       content: `Message ${id}`,
       jobId: 'turn',
-      createdAt: null,
       ...fields,
     });
     // The transcript of the turn a run is writing: a reply, a steer, then the prompt.

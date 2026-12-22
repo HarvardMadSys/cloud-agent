@@ -1,7 +1,6 @@
 'use client';
 
-// A Context card's notes behind its (i): what each number counts, how it was
-// made and what it does not cover. The card itself keeps one short caption.
+// A Context card's notes behind its (i): what each number counts and does not cover.
 
 import { useLocale } from '@/components/providers';
 import { InfoPopover } from '@/components/ui/InfoPopover';
@@ -14,9 +13,6 @@ export interface CardNote {
 
 export function CardInfo({ card, notes }: { card: string; notes: CardNote[] }) {
   const { t } = useLocale();
-  // A card keeps its notes while its data reloads: a button that went away
-  // under an open panel would drop the focus, and the next Escape would stop
-  // the run instead of closing the panel.
   if (notes.length === 0) return null;
   return (
     <InfoPopover label={t('context.about', { card })}>

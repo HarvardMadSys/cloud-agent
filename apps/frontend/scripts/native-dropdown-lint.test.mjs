@@ -2,8 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
-// Lint snippets with the project's own configuration, as `npm run lint` does,
-// so the guard is proven against the rules contributors actually run.
+// The project's own configuration, as `npm run lint` uses it.
 const eslint = new ESLint({ cwd: fileURLToPath(new URL('..', import.meta.url)) });
 
 async function lint(code) {

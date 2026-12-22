@@ -17,7 +17,6 @@ vi.mock('@/lib/api/adminSettings', () => ({
 const read = vi.mocked(getAgentAdminSettings);
 const write = vi.mocked(setAgentAdminSettings);
 
-/** Mail through a saved host, with the SMTP password saved for it. */
 function savedMail() {
   return accountProviderSnapshot(
     { 'accounts.smtp_host': 'smtp.example.edu' },
@@ -57,7 +56,6 @@ describe('a saved SMTP password and a new SMTP host', () => {
 
     fireEvent.click(review);
 
-    // The saved password is not sent to the new host: the editor says so at its field.
     expect(screen.queryByRole('dialog', { name: 'Review changes' })).not.toBeInTheDocument();
     expect(within(mailGroup()).getByRole('alert')).toHaveTextContent(
       'Enter SMTP password again, or clear it, to change SMTP host: ' +
@@ -79,6 +77,7 @@ describe('a saved SMTP password and a new SMTP host', () => {
       { 'accounts.smtp_host': 'smtp.elsewhere.example', 'accounts.smtp_password': 'entered-again' },
       1,
       expect.anything(),
+      undefined,
     );
   });
 

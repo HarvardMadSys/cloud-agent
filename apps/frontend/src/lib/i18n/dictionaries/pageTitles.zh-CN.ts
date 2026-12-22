@@ -1,6 +1,3 @@
-// The Chinese for `./pageTitles.ts`. Only `./zh-CN.ts` imports it, through
-// `./landing.zh-CN.ts`, so only readers of Chinese download it.
-
 import type { pageTitlesEn } from './pageTitles';
 
 export const pageTitlesZhCN: Record<keyof typeof pageTitlesEn, string> = {

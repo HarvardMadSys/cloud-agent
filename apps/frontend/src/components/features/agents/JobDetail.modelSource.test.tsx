@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { answerQueue, pageConfig } from '@/test/jobDetailPage';
+import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -9,60 +11,17 @@ import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { JobDetail } from './JobDetail';
 import { announceModelConnectionsChanged } from './composer/modelConnectionEvents';
 import type { AgentJob } from './types';
-import { agentConfig, undeclaredEfforts } from '@/test/connectionConfig';
+import { undeclaredEfforts } from '@/test/connectionConfig';
 import { RUNNING_JOB } from '@/test/agentJobs';
 import { soleTurnConversationState } from '@/test/conversationState';
 
-// A follow-up inherits its model *and* that model's source, and a switch
-// between two sources of the same model name is a switch. Gateway-only
-// helpers stay off a personal source.
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/ajob_1',
-}));
-vi.mock('@/lib/api/agents', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/agents')>()),
-  getAgentConfig: vi.fn(),
-  getAgentJobUsage: vi.fn().mockResolvedValue(null),
-  refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
-  getAgentThreadStats: vi.fn().mockResolvedValue(null),
-  // The totals on the composer read each turn's elapsed time; none is recorded here.
-  getAgentTrajectoryTimings: vi.fn().mockResolvedValue({ jobs: [] }),
-  getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
-}));
-vi.mock('@/lib/api/mcp', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/mcp')>()),
-  listMcpInvocations: vi.fn().mockResolvedValue({ invocations: [] }),
-  getMcpThreadBindings: vi.fn().mockResolvedValue({ bindings: [] }),
-  listMcpConnections: vi.fn().mockResolvedValue({ connections: [] }),
-}));
-vi.mock('@/lib/api/questions', () => ({
-  listThreadQuestions: vi.fn().mockResolvedValue({ questions: [], attempt_id: 1 }),
-  answerThreadQuestion: vi.fn(),
-}));
-vi.mock('@/lib/api/skills', () => ({ listSkills: vi.fn().mockResolvedValue([]) }));
-vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/pendingMessages')>()),
-  submitThreadMessage: vi.fn(),
-  getThreadQueue: vi.fn().mockResolvedValue({
-    thread_id: 'ajob_1',
-    pending_messages: [],
-    queue_paused_reason: null,
-    latest_job_id: 'ajob_1',
-    latest_turn_no: 1,
-    latest_job_state: 'succeeded',
-  }),
-}));
+answerQueue('ajob_1', 'succeeded');
 
 const CONNECTION = 'mconn_0123456789abcdef0123456789abcdef';
 const OTHER = 'mconn_fedcba9876543210fedcba9876543210';
 
-const CONFIG: AgentConfigApi = agentConfig({
-  repos: ['owner/repository'],
+const CONFIG = pageConfig({
   runtimes: ['codex'],
-  runtime_reasoning_efforts: { codex: ['high'] },
-  model_connections_enabled: true,
   model_connections: [
     {
       id: CONNECTION,
@@ -79,35 +38,15 @@ const CONFIG: AgentConfigApi = agentConfig({
       model_efforts: undeclaredEfforts({ shared: ['codex'] }),
     },
   ],
-  github_connected: true,
-  github_install_url: null,
 });
 
 function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
-  return {
-    id: 'ajob_1',
-    threadId: 'ajob_1',
-    turnNo: 1,
-    title: 'Current task',
-    prompt: 'Fix the issue',
-    state: 'done',
-    conversationState: soleTurnConversationState(overrides.state ?? 'done'),
-    repo: 'owner/repository',
-    baseRef: 'dev',
-    baseSha: 'abcdef1',
-    branch: 'agent/ajob_1',
+  return displayJob({
     runtime: 'codex',
     model: 'shared',
     modelConnectionId: OTHER,
-    sandbox: 'container',
-    attempts: [{ no: 1, status: 'finished' }],
-    currentAttemptNo: 1,
-    events: [],
-    diffFiles: [],
-    diffStat: { add: 0, del: 0 },
-    gates: [],
     ...overrides,
-  };
+  });
 }
 
 function laterTurn(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
@@ -134,7 +73,6 @@ async function send(prompt: string) {
   fireEvent.click(screen.getByRole('button', { name: /^(Send|Queue)$/ }));
 }
 
-/** The one message sent. */
 function sentBody() {
   expect(submitThreadMessage).toHaveBeenCalledTimes(1);
   return vi.mocked(submitThreadMessage).mock.calls[0][1];
@@ -154,13 +92,10 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('follow-up model sources', () => {
-  // Inheriting a source without naming it again is sent in "keeps the inherited
-  // level and sends nothing for it", on the second of the two `shared` sources.
   it("switches to another connection's model of the same name", async () => {
     render(<JobDetail job={makeJob({ modelConnectionId: CONNECTION })} />);
     await screen.findByLabelText('Model for this run');
     await waitFor(() => expect(getAgentConfig).toHaveBeenCalled());
-    // Two connections list `shared`, so the label names the one it is on.
     await waitFor(() =>
       expect(screen.getByLabelText('Model for this run')).toHaveAccessibleDescription(
         'shared · My provider',
@@ -168,7 +103,6 @@ describe('follow-up model sources', () => {
     );
     chooseModel('shared · Other provider');
     await send('Use the other key');
-    // The model goes even though its name is unchanged: the source changed.
     await waitFor(() =>
       expect(sentBody()).toEqual({
         prompt: 'Use the other key',
@@ -247,7 +181,6 @@ describe('follow-up model sources', () => {
 describe('a conversation on a model the deployment provides', () => {
   const PROVIDED = 'oconn_0123456789abcdef0123456789abcdef';
 
-  /** One provided source with two models. */
   function providing() {
     vi.mocked(getAgentConfig).mockResolvedValue({
       ...CONFIG,
@@ -266,7 +199,6 @@ describe('a conversation on a model the deployment provides', () => {
   it('names the provided source the turn ran on, and inherits it without naming it again', async () => {
     providing();
     render(<JobDetail job={makeJob({ modelConnectionId: PROVIDED })} />);
-    // `shared` is on three sources: the control says which one this chat runs on.
     await waitFor(() =>
       expect(screen.getByLabelText('Model for this run')).toHaveAccessibleDescription(
         'shared · House models',
@@ -325,7 +257,6 @@ it('refreshes an explicitly switched personal source and blocks click, Enter and
   chooseModel('shared');
   await waitFor(() => expect(screen.getByRole('button', { name: /^(Send|Queue)$/ })).toBeEnabled());
   await send('Back to the original');
-  // This is the original turn's pair, so inheritance needs no override.
   await waitFor(() => expect(sentBody()).toEqual({ prompt: 'Back to the original' }));
 });
 
@@ -366,7 +297,6 @@ describe('follow-up reasoning levels', () => {
       expect(screen.getByLabelText('Reasoning for this run')).toHaveAccessibleDescription('Max'),
     );
     await send('Again');
-    // The turn ran on the second of two `shared` sources: neither it nor the level is named again.
     await waitFor(() => expect(sentBody()).toEqual({ prompt: 'Again' }));
   });
 

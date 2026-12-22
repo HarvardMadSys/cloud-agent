@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AgentThreadEventApi } from '@/lib/api/agents';
+import { stored } from '@/test/storedEvents';
 import {
   adjacentRun,
   adjacentStep,
@@ -15,25 +15,6 @@ import {
 } from './trajectoryNavigation';
 import { executionSteps } from './trajectoryStepText';
 import { buildTrajectorySteps, type TrajectoryStep } from './trajectorySteps';
-
-function stored(
-  id: number,
-  event_type: string,
-  payload: Record<string, unknown>,
-  over: Partial<AgentThreadEventApi> = {},
-): AgentThreadEventApi {
-  return {
-    id,
-    job_id: 'job-1',
-    turn_no: 1,
-    attempt_id: 1,
-    seq: id,
-    event_type,
-    payload,
-    created_at: null,
-    ...over,
-  };
-}
 
 /**
  * Two runs, each opened by its prompt. The first runs a build that fails and
@@ -84,7 +65,6 @@ describe('step filters', () => {
       expect.stringContaining('make'),
       expect.stringContaining('pip install'),
     ]);
-    // A search for "failed" would match neither: neither row says it.
     expect(errors.every((step) => !/failed/i.test(`${step.label} ${step.detail}`))).toBe(true);
   });
 
@@ -103,8 +83,6 @@ describe('step filters', () => {
   });
 
   it('count every step on one lane, so the lane chips add up to the step count', () => {
-    // A completed run that went on past a failed call, whose outcome is on Other,
-    // and an edit that had nothing to change, which is no error.
     const steps = executionSteps(
       buildTrajectorySteps(
         [
@@ -188,9 +166,7 @@ describe('moving between steps', () => {
     const steer = steps.find((step) => step.sourceEvents[0]?.event_type === 'user_message')!;
     const reading = steps.find((step) => step.turnNo === 2 && step.kind === 'assistant')!;
 
-    // e: the failure after the hidden steer, not the first one in the list.
     expect(nextError(steps, tools, steer.key)).toBe(pip);
-    // ] and [: the runs on either side of the hidden step's own run.
     expect(adjacentRun(steps, tools, reading.key, -1)).toBe(build);
     expect(adjacentRun(steps, tools, reading.key, 1)).toBeUndefined();
     expect(adjacentRun(steps, tools, steer.key, 1)?.label).toBe('Read');
@@ -219,7 +195,6 @@ describe('a step’s address', () => {
     // Both calls are `t1` of attempt 1; the run number tells them apart.
     expect(stepAnchor(make)).toBe('run-1/step-tool:1:t1');
     expect(stepAnchor(read)).toBe('run-2/step-tool:1:t1');
-    // Without the first run, the second's steps renumber; their addresses do not move.
     const later = steps.filter((step) => step.turnNo === 2);
     expect(stepFromAnchor(later, `#${stepAnchor(read)}`)).toBe(read);
   });

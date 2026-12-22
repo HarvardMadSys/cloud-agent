@@ -1,51 +1,26 @@
 'use client';
 
-import { useLayoutEffect, useReducer, useRef, useState, type RefObject } from 'react';
+import { useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { motionAllowed, UI_DURATION_ENTER_MS, UI_DURATION_EXIT_MS, UI_EASE } from '@/lib/motion';
 
-/**
- * Make room for the attachment strip, and give it back, without a jump.
- *
- * The composer is a column: anything the strip gains or loses — a first
- * picture arriving, the last one being removed, one more thumbnail pushing the
- * row onto a second line — moves the message box and everything under it.
- * Animating that one box's height keeps the change continuous instead of
- * snapping.
- *
- * Only the container's height is animated. Its contents stay React's: a removed
- * attachment is unmounted at once, so nothing here holds a stale entry or a
- * revoked preview URL. The motion decides how tall the space is drawn for the
- * next few frames; it never delays a real add, remove or send.
- */
-
-/** Room made for what arrives takes an entrance's pace; room given back, the faster exit's. */
 function durationOf(from: number, to: number): number {
   return to > from ? UI_DURATION_ENTER_MS : UI_DURATION_EXIT_MS;
 }
 
-interface CollapseHeight {
-  /** The box whose height is animated. */
-  frameRef: RefObject<HTMLDivElement>;
-  /** The contents; their natural height is the target. */
-  contentRef: RefObject<HTMLDivElement>;
-  /** True while the strip has contents, or is still closing from having had some. */
-  mounted: boolean;
-}
-
 /**
- * @param count how many items the strip is currently showing.
- * @param shape a value the caller replaces, compared by identity, whenever what
- *   it draws may have changed without a change in count: a picture that becomes
- *   a chip, an upload that lands or is refused. The motion then starts in that
- *   commit, before the browser lays the new contents out, instead of a frame
- *   later through the ResizeObserver. A replacement that changes no height
- *   costs one measurement; a running motion restarts from where it is drawn.
+ * The attachment strip's height, animated as its contents change, so that the message box under it
+ * does not jump. Only the space is animated: a removed attachment unmounts at once, and no add,
+ * remove or send waits for the motion.
+ *
+ * `count` is how many items the strip shows. `shape` is replaced whenever what it draws may have
+ * changed height without a change in count: the motion then starts in that commit, before the
+ * browser lays the contents out, instead of a frame later through the ResizeObserver.
  */
-export function useCollapseHeight(count: number, shape: unknown = 0): CollapseHeight {
+export function useCollapseHeight(count: number, shape: unknown = 0) {
   const frameRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(count > 0);
-  /** Bumped per motion so a superseded one cannot settle over its successor. */
+  /** Bumped per motion, so that a superseded one cannot settle over its successor. */
   const generation = useRef(0);
   const running = useRef<Animation | null>(null);
   /** Set when the strip is appearing; there the only honest start is zero. */
@@ -53,18 +28,12 @@ export function useCollapseHeight(count: number, shape: unknown = 0): CollapseHe
   /** The visual height an interrupted motion was cut at, before it snapped. */
   const interruptedAt = useRef<number | null>(null);
   /**
-   * The height the frame rests at once its motion is over. It has to be
-   * remembered: this effect runs once the new contents are in the document, and
-   * an unstyled frame already measures *their* height by then, so measuring it
-   * here would make every change look like no change at all. Unknown (null)
-   * until the first measurement, so a strip that mounts with contents does not
-   * animate in from nothing.
+   * The height the frame rests at once its motion is over. Remembered, since by the time the effect
+   * runs an unstyled frame already measures the new contents. Null until first measured, so that a
+   * strip mounting with contents does not animate in.
    */
   const resting = useRef<number | null>(null);
-  /**
-   * Set once an emptied strip has finished closing and asked to be unmounted,
-   * until it is unmounted, or filled again before that.
-   */
+  /** Set from when an emptied strip has closed until it is unmounted or filled again. */
   const closing = useRef(false);
   const counted = useRef(count);
   counted.current = count;
@@ -73,14 +42,8 @@ export function useCollapseHeight(count: number, shape: unknown = 0): CollapseHe
   /** The `resized` the last measurement was made for. */
   const measuredFor = useRef(resized);
 
-  // The contents can change height without a change in count: a picture that
-  // cannot be decoded becomes a chip, an upload lands or is refused and its
-  // chip says something else, a row rewraps when the window is resized. That
-  // can happen in the middle of a motion, too. Whenever what the contents need
-  // differs from where the frame is resting or heading, run the motion again
-  // from where it is. Changes the caller reports through `shape` have started
-  // their motion by the time this sees them; the rest start here, a frame after
-  // they are drawn.
+  // The contents can also change height on their own, as when a row rewraps: run the motion again
+  // from wherever it is.
   useLayoutEffect(() => {
     const content = contentRef.current;
     if (!mounted || !content || typeof ResizeObserver !== 'function') return;
@@ -95,8 +58,8 @@ export function useCollapseHeight(count: number, shape: unknown = 0): CollapseHe
   useLayoutEffect(() => {
     if (!mounted) {
       closing.current = false;
-      // Appearing: the contents have to exist before they can be measured, so
-      // mount them first and let the next layout effect grow from nothing.
+      // The contents must exist to be measured: mount them, and grow from nothing in the next
+      // effect.
       if (count > 0) {
         growFromZero.current = true;
         setMounted(true);
@@ -107,36 +70,28 @@ export function useCollapseHeight(count: number, shape: unknown = 0): CollapseHe
     const content = contentRef.current;
     if (!frame || !content) return;
     if (closing.current) {
-      // Something was attached after the strip closed but before it was
-      // unmounted. Take the unmount back rather than tear the strip down and
-      // build it again: it is still held at nothing, and grows from there.
+      // Something was attached after the strip closed but before it was unmounted: keep it mounted.
       closing.current = false;
       setMounted(true);
     }
 
-    // A remeasure the ResizeObserver asked for comes once the browser has drawn
-    // the new contents. With no motion to follow, holding the old height for the
-    // read would lay the composer out at a height it no longer has.
+    // The ResizeObserver asks once the browser has drawn the new contents. With no motion to
+    // follow, holding the old height would lay the composer out at a height it no longer has.
     const observed = measuredFor.current !== resized;
     measuredFor.current = resized;
     const moving = motionAllowed(frame);
 
-    // Start where the box is drawn: at zero when appearing, at the height an
-    // interrupted motion had reached, or at the height it was resting at.
     const from = growFromZero.current
       ? 0
       : (interruptedAt.current ?? resting.current ?? frame.getBoundingClientRect().height);
-    // A motion cut short has left the frame at the target it was heading for,
-    // not where it was drawn, so it is held even when no motion follows.
+    // A motion cut short left the frame at its target, not where it was drawn, so it is always
+    // held.
     const cut = interruptedAt.current !== null;
     growFromZero.current = false;
     interruptedAt.current = null;
-    // Hold the box there while the contents are measured. Reading them lays
-    // the page out, and an unstyled frame would already take their new height
-    // in that layout, although the motion starts from the old one. A composer
-    // that is shorter for that one layout is enough for the browser to clamp
-    // the scroll offset of a transcript at its end, and the conversation takes
-    // the jump for the reader leaving the end and stops following.
+    // Hold the box while the contents are measured. That read lays the page out, and a composer
+    // that is shorter for one layout makes the browser clamp a transcript's scroll offset, which
+    // the conversation takes for the reader leaving the end.
     if (moving || !observed || cut) {
       frame.style.overflow = 'hidden';
       frame.style.height = `${from}px`;
@@ -151,12 +106,8 @@ export function useCollapseHeight(count: number, shape: unknown = 0): CollapseHe
     const settle = () => {
       if (generation.current !== current) return;
       frame.style.willChange = '';
-      // Only an emptied strip goes away; a motion whose delta is zero (an
-      // unmeasurable layout, say) leaves what is drawn alone. An emptied strip
-      // stays held at nothing until it is gone: letting go first would draw
-      // its contents' padding for the frame before React unmounts it, so the
-      // composer would grow and shrink again, and a transcript at its end
-      // would stop following.
+      // An emptied strip stays held at nothing until it is unmounted: released first, its padding
+      // would show for a frame and a transcript at its end would stop following.
       if (count === 0) {
         frame.style.height = '0px';
         frame.style.overflow = 'hidden';
@@ -168,8 +119,6 @@ export function useCollapseHeight(count: number, shape: unknown = 0): CollapseHe
       frame.style.overflow = '';
     };
 
-    // Nothing to animate — no layout engine, reduced motion, or no change at
-    // all: land on the final state at once.
     if (!moving || from === target) {
       settle();
       return;
@@ -187,8 +136,7 @@ export function useCollapseHeight(count: number, shape: unknown = 0): CollapseHe
       settle();
     };
     return () => {
-      // A new target supersedes this one. Remember where the motion was cut so
-      // the next one starts there rather than at the height `cancel` snaps to.
+      // Remember where the motion was cut: `cancel` snaps to its target.
       if (running.current !== animation) return;
       running.current = null;
       interruptedAt.current = frame.getBoundingClientRect().height;

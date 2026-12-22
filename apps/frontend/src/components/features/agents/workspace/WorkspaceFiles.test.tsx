@@ -13,9 +13,10 @@ import {
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { APIError } from '@/lib/utils/errors';
-import { toDiffFileDetails, toDiffFiles } from '../adapt/diff';
+import { toDiffFileDetails } from '../adapt/diff';
 import type { AgentJob } from '../types';
 import { WorkspaceFiles } from './WorkspaceFiles';
+import { held, press } from '@/test/heldRequest';
 
 vi.mock('@/lib/api/agents', () => ({ getAgentJobFiles: vi.fn(), getAgentJobImage: vi.fn() }));
 
@@ -31,11 +32,9 @@ const JOB: AgentJob = {
   branch: 'agent/ajob_workspace',
   runtime: 'claude-code',
   model: 'model',
-  sandbox: '',
   attempts: [],
   events: [],
   diffFiles: [],
-  gates: [],
 };
 
 const binaryFile = (overrides: Partial<AgentJobFileApi> = {}): AgentJobFileApi => ({
@@ -75,16 +74,6 @@ function respondWith(file: AgentJobFilesApi) {
   vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') =>
     path ? { ...file, path } : { path: '', kind: 'directory', entries: [] },
   );
-}
-
-function deferred() {
-  let resolve!: (value: AgentJobFilesApi) => void;
-  let reject!: (reason: Error) => void;
-  const promise = new Promise<AgentJobFilesApi>((accept, fail) => {
-    resolve = accept;
-    reject = fail;
-  });
-  return { promise, resolve, reject };
 }
 
 beforeEach(() => {
@@ -187,7 +176,7 @@ describe('workspace navigation and copying', () => {
   it.each(['directory', 'file', 'error'] as const)(
     'keeps the root tree after cancelling an unfinished path that returns a %s',
     async (outcome) => {
-      const pending = deferred();
+      const pending = held<AgentJobFilesApi>();
       vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => {
         if (path === 'next') return pending.promise;
         return {
@@ -335,7 +324,6 @@ describe('workspace navigation and copying', () => {
   it('says a changed file the run deleted was deleted, rather than failing to read it', async () => {
     vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => {
       if (!path) return { path: '', kind: 'directory', entries: [] };
-      // What the live workspace answers for a path that is no longer there.
       throw new APIError('NOT_FOUND', 'workspace path does not exist', 404);
     });
     const patch = [
@@ -357,7 +345,7 @@ describe('workspace navigation and copying', () => {
     ].join('\n');
     const job = {
       ...JOB,
-      diffFiles: toDiffFiles(patch),
+      diffFiles: toDiffFileDetails(patch).map((file) => file.path),
       diffFileDetails: toDiffFileDetails(patch),
     };
     render(<WorkspaceFiles job={job} active />);
@@ -368,7 +356,6 @@ describe('workspace navigation and copying', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry loading file' })).not.toBeInTheDocument();
 
-    // A file the diff does not delete still reports that it could not be read.
     fireEvent.click(screen.getByRole('button', { name: 'kept.ts' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('workspace path does not exist');
     expect(screen.getByRole('button', { name: 'Retry loading file' })).toBeVisible();
@@ -377,7 +364,6 @@ describe('workspace navigation and copying', () => {
   it('does not call a file that became a symlink deleted', async () => {
     vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => {
       if (!path) return { path: '', kind: 'directory', entries: [] };
-      // A link whose target is not there reads as nothing at its path.
       throw new APIError('NOT_FOUND', 'workspace path does not exist', 404);
     });
     // A change of file type deletes the path and creates it again.
@@ -401,7 +387,7 @@ describe('workspace navigation and copying', () => {
     ].join('\n');
     const job = {
       ...JOB,
-      diffFiles: toDiffFiles(patch),
+      diffFiles: toDiffFileDetails(patch).map((file) => file.path),
       diffFileDetails: toDiffFileDetails(patch),
     };
     render(<WorkspaceFiles job={job} active />);
@@ -470,7 +456,6 @@ describe('workspace navigation and copying', () => {
     await screen.findByRole('button', { name: 'src/kept.txt' });
     expect(screen.getAllByText('Some entries in this folder are not listed.')).toHaveLength(1);
 
-    // A folder opened by its path reads the same flag.
     openPath('lib');
     await screen.findByRole('button', { name: 'lib/kept.txt' });
     expect(screen.queryByText('Some entries in this folder are not listed.')).toBeNull();
@@ -543,7 +528,6 @@ describe('workspace navigation and copying', () => {
     },
   );
 
-  // Binary and symlink files are checked in their preview tests below.
   it.each([
     ['truncated', textFile('Partial', { truncated: true })],
     ['deleted', textFile('Old contents', { status: 'deleted' })],
@@ -593,17 +577,12 @@ describe('workspace navigation and copying', () => {
     ).toEqual(['全部文件', '更改']);
     expect(within(pane).getByRole('button', { name: '刷新文件' })).toBeInTheDocument();
     expect(within(pane).getByRole('button', { name: '隐藏文件树' })).toBeInTheDocument();
-    // The server's own words stay as it sent them.
     expect(within(pane).getAllByText('workspace is not running')).not.toHaveLength(0);
   });
 
   it('discards clipboard feedback after another file is selected', async () => {
-    let finishCopy!: () => void;
-    writeClipboard.mockReturnValue(
-      new Promise<void>((resolve) => {
-        finishCopy = resolve;
-      }),
-    );
+    const finishCopy = held<void>();
+    writeClipboard.mockReturnValue(finishCopy.promise);
     respondWith(textFile('Text'));
     render(<WorkspaceFiles job={JOB} active requestedPath="first.txt" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Copy contents' }));
@@ -611,7 +590,7 @@ describe('workspace navigation and copying', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Copy contents' })).toBeEnabled(),
     );
-    await act(async () => finishCopy());
+    await finishCopy.answer();
 
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -684,8 +663,7 @@ describe('workspace file navigation', () => {
       expect(
         within(screen.getByRole('button', { name: 'src/ui/index.ts' })).getByText('src/ui'),
       ).toBeVisible();
-      row.focus();
-      fireEvent.click(row);
+      press(row);
 
       const preview = screen.getByRole('region', { name: 'Preview of src/auth/index.ts' });
       await waitFor(() => expect(preview).toHaveAttribute('aria-busy', 'false'));
@@ -708,8 +686,7 @@ describe('workspace file navigation', () => {
     respondWithFiles(['src/auth/index.ts']);
     render(<WorkspaceFiles job={JOB} active />);
     const row = await screen.findByRole('button', { name: 'src/auth/index.ts' });
-    row.focus();
-    fireEvent.click(row);
+    press(row);
     await waitFor(() =>
       expect(screen.getByRole('region', { name: 'Preview of src/auth/index.ts' })).toHaveAttribute(
         'aria-busy',
@@ -793,7 +770,6 @@ describe('connected workspace previews', () => {
       ['application/octet-stream', 14],
       ['image/png', 14],
     ]);
-    // Binary contents are not offered for copying; the path still is.
     expect(screen.queryByRole('button', { name: 'Copy contents' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy path' })).toBeVisible();
     unmount();
@@ -839,7 +815,6 @@ describe('connected workspace previews', () => {
   });
 
   it('does not create partial downloads for files omitted by the size bound', async () => {
-    // Past the image bound too, so the image read has nothing either.
     vi.mocked(getAgentJobImage).mockRejectedValue(new Error('image_too_large'));
     respondWith(binaryFile({ truncated: true, content_base64: null, omitted_reason: 'too_large' }));
     render(<WorkspaceFiles job={JOB} active requestedPath="large.png" />);
@@ -891,7 +866,6 @@ describe('Markdown files', () => {
       'aria-pressed',
       'true',
     );
-    // The document is how the file reads; a copy is still the file itself.
     fireEvent.click(screen.getByRole('button', { name: 'Copy contents' }));
     await waitFor(() => expect(writeClipboard).toHaveBeenCalledWith(source));
 
@@ -903,7 +877,6 @@ describe('Markdown files', () => {
     );
     expect(screen.queryByRole('heading', { name: 'Project' })).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    // Numbered lines, the table's delimiter row among them.
     const pane = screen.getByLabelText('Workspace files');
     expect(pane).toHaveTextContent('1# Project');
     expect(pane).toHaveTextContent('4| --- | --- |');

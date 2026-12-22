@@ -1,13 +1,3 @@
-// The site configuration parser, exercised against a literal environment.
-//
-// These are the cases that decide whether a deployment can be misconfigured
-// silently. Two properties matter more than the happy path:
-//
-//   * an illegal value is refused rather than read as "unset", because the old
-//     reader turned a typo into a missing link and said nothing; and
-//   * the output is an allowlist, so no environment variable outside the
-//     named ones can reach the page.
-
 import { describe, expect, it } from 'vitest';
 
 import { NEUTRAL_SITE_CONFIG, SiteConfigError, parseRuntimeSiteConfig } from './site';
@@ -24,7 +14,6 @@ const FULL_ENV = {
 describe('parseRuntimeSiteConfig', () => {
   it('falls back to the neutral identity when nothing is configured or values are blank', () => {
     expect(parseRuntimeSiteConfig({})).toEqual(NEUTRAL_SITE_CONFIG);
-    // A blank name is unset rather than an empty header; empty links stay hidden.
     expect(
       parseRuntimeSiteConfig({
         AGENT_WEB_APP_NAME: '   ',
@@ -63,7 +52,6 @@ describe('parseRuntimeSiteConfig', () => {
       AGENT_WEB_APP_NAME_EXTRA: sentinel,
     });
 
-    // The six documented variables, normalized, and nothing else.
     expect(site).toEqual({
       branding: {
         appName: 'Acme Agents',

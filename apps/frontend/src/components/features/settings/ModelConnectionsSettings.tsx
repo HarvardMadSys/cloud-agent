@@ -28,13 +28,11 @@ import { announceModelConnectionsChanged } from '../agents/composer/modelConnect
 const SECTION_ID = 'settings-connections';
 const BODY_ID = 'settings-connections-body';
 
-/** Add connection, the page's one action: in the page's header where it has one. */
 const ADD_CLASS = 'ui-button ui-button-secondary [@media(pointer:coarse)]:min-h-11';
 
 /**
- * What `connection` is offered, as the list now stands: a model any of the
- * owner's connections lists is not offered again, so one just added or saved
- * goes at once, before the offers are read again.
+ * What `connection` is offered. A model any connection lists is left out, so one just added goes
+ * before the offers are read again.
  */
 function offerFor(
   offers: KeptModelOffer[],
@@ -50,10 +48,7 @@ function offerFor(
 }
 
 /**
- * Whether one of the owner's connections could take a model the provider
- * keeps for this service. Read from the connections themselves, so a save
- * that makes one eligible (created, moved to the provider, enabled) counts at
- * once: its answer says whether it is relayed.
+ * Whether one of the owner's connections could take a model the provider keeps for this service.
  */
 function anyOfferable(list: ModelConnectionList | null) {
   return Boolean(
@@ -63,23 +58,14 @@ function anyOfferable(list: ModelConnectionList | null) {
   );
 }
 
-/**
- * What each card is offered from the models the provider keeps for this
- * service: asked only while a connection could take one and can be edited.
- */
 function useCardOffers(list: ModelConnectionList | null, available: boolean) {
   const offers = useKeptModels(available && anyOfferable(list));
   return (connection: ModelConnection) => (list ? offerFor(offers, list, connection) : undefined);
 }
 
 /**
- * Whether the section's body shows, and whether it has been drawn at all. A
- * folded section opens from its heading, and when the address names it, or
- * the new models in it, or a link asks for it: that is how "set up your own
- * connection" lands on the form's side of the fold, on a page it navigates
- * to and on one already drawn. Once drawn the body stays, hidden while
- * folded, so folding loses neither a half-filled form nor a save still on
- * its way.
+ * The section opens from its heading, or when the address or a link names it. Once drawn, the body
+ * stays mounted while folded, so folding loses neither a half-filled form nor a save in flight.
  */
 function useFold(folded: boolean) {
   const [open, setOpen] = useState(!folded);
@@ -87,7 +73,6 @@ function useFold(folded: boolean) {
   const reveal = useCallback(() => {
     setOpen(true);
     setDrawn(true);
-    // The section, which its heading names.
     const section = document.getElementById(SECTION_ID)?.closest('section');
     section?.scrollIntoView?.({ block: 'start' });
   }, []);
@@ -110,14 +95,13 @@ function useFold(folded: boolean) {
   return { open, drawn, toggle, reveal };
 }
 
-/** Where Add connection is drawn: the page's header (`slot`), or without one, here. */
+/** Where Add connection is drawn: the page's header (`slot`), or here without one. */
 function AddPlace({ slot, children }: { slot?: HTMLElement | null; children: React.ReactNode }) {
   if (!children) return null;
   if (slot === undefined) return <div className="mt-3">{children}</div>;
   return slot ? createPortal(children, slot) : null;
 }
 
-/** What the list says in place of connections: it could not be read, is being read, or is off. */
 function ListState({
   failed,
   loading,
@@ -155,11 +139,8 @@ function ListState({
 }
 
 /**
- * The connections themselves: read when first drawn, so a section never
- * opened asks nothing. Add connection goes in `actionSlot`, the page's
- * header, and without one at the head of the list. `adding` is an Add
- * connection pressed before this was drawn: the form opens once the list is
- * read and says connections can be added.
+ * The connections themselves, read when first drawn. `adding` is an Add connection pressed before
+ * then: the form opens once the list is read.
  */
 function Connections({
   actionSlot,
@@ -176,10 +157,7 @@ function Connections({
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
   const [editing, setEditing] = useState<ModelConnection | 'new' | null>(null);
-  // Opening the form removes Add connection, or disables every card's Edit,
-  // and closing it removes the form: focus would fall to the page each time.
-  // The form takes focus when it opens; when it closes, focus goes back to
-  // the control that opened it, on its card as drawn for the saved version.
+  // Closing the form returns focus to the control that opened it, on its card as redrawn.
   const addButton = useRef<HTMLButtonElement>(null);
   const editButtons = useRef(new Map<string, HTMLButtonElement>());
   const opener = useRef<{ edited?: string } | null>(null);
@@ -194,11 +172,8 @@ function Connections({
     const edit = from.edited ? editButtons.current.get(from.edited) : undefined;
     (edit ?? addButton.current)?.focus();
   }, [editing]);
-  // A card's action can take its control away: its answer draws the card
-  // anew, a confirmation closes, a delete removes the card. `refocus` names,
-  // by `data-focus`, the controls to give focus to once the cards are drawn:
-  // the first that can take it does, else Add connection. Focus the owner
-  // moved elsewhere meanwhile stays.
+  // `refocus` names, by `data-focus`, the controls to focus once the cards are redrawn: the first
+  // that can take it, else Add connection. Focus the owner moved meanwhile stays.
   const cards = useRef<HTMLDivElement>(null);
   const [refocus, setRefocus] = useState<string[] | null>(null);
   useEffect(() => {
@@ -219,20 +194,14 @@ function Connections({
       .find(Boolean);
     (target ?? addButton.current)?.focus();
   }, [refocus]);
-  // A card is drawn anew for each version of its connection, which clears
-  // what it said about the one before; a refresh's answer is such a version,
-  // so what the refresh found is kept here, by connection.
+  // Kept here because a card is redrawn for each version of its connection.
   const [refreshed, setRefreshed] = useState<Record<string, Refreshed | null>>({});
-  // So is which of a card's model rows the owner opened or closed: a re-check
-  // is made from an open row.
   const [opened, setOpened] = useState<Record<string, Record<string, boolean>>>({});
-  // New is what the composer's run settings mark New: offered, and not yet
-  // seen there in this browser.
   const [setAside] = useState(setAsideModels);
   const isNew = (model: string) => !setAside.includes(model);
   useNewModelsLanding(cards);
-  // Answers about one connection apply only when nothing else touched it
-  // meanwhile; otherwise the list is re-read once they all settle.
+  // Answers about one connection apply only when nothing else touched it meanwhile; otherwise the
+  // list is re-read once they all settle.
   const ops = useRef(new ConnectionOps());
   const operate = useCallback<Operate>(async (id, action) => {
     const ticket = ops.current.begin(id);
@@ -273,11 +242,7 @@ function Connections({
     };
   }, [reload]);
 
-  /**
-   * A connection as the server answered it. Only a create adds a card: an
-   * edit's answer replaces the card it is for, and never brings back one
-   * deleted meanwhile.
-   */
+  /** Only a create adds a card: an edit's answer never brings back one deleted meanwhile. */
   function saved(connection: ModelConnection, { created = false } = {}) {
     setData((current) => {
       if (!current) return current;
@@ -290,7 +255,7 @@ function Connections({
     });
   }
 
-  /** What a card's refresh found, or `null` once another action on that card starts. */
+  /** `null` once another action on that card starts. */
   function noteRefreshed(id: string, note: Refreshed | null) {
     setRefreshed((current) => (note || current[id] ? { ...current, [id]: note } : current));
   }
@@ -397,12 +362,9 @@ function Connections({
 }
 
 /**
- * The owner's own connections, as a section of the Models page. `folded` is
- * for a deployment that provides models: the section then starts as its label
- * alone, which opens it. A section already open stays open if `folded`
- * arrives late; it only gains the label's fold. `actionSlot` is the element
- * in the page's header that Add connection is drawn into; pressed while the
- * section is folded, it opens the section and then the form.
+ * The owner's own connections, as a section of the Models page. `folded` starts it as its label
+ * alone, for a deployment that provides models; arriving late, it does not close an open section.
+ * `actionSlot` is the header element Add connection is drawn into.
  */
 export function ModelConnectionsSettings({
   folded = false,

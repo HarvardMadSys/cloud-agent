@@ -47,19 +47,10 @@ function frameClass(leaving: boolean, phase: SkeletonPhase): string {
 }
 
 /**
- * A task's page while its conversation loads: the header with the task's
- * title, an outline of the transcript, and a composer that takes no input.
- * It is laid out as `JobDetail` is, so the conversation replaces it in place.
- *
- * `opening` is what the reader opened the task from, when the page knows it:
- * the sidebar row's title, or the message that just created the task, drawn
- * as the transcript's first bubble. Without one (an address opened directly)
- * the title is an outline too.
- *
- * The header and the message are there at once. The outline of what is not
- * read yet waits for `phase` to say it is due (`useSkeleton`), so a task that
- * opens quickly shows none. `leaving` draws the view over the conversation
- * that takes its place, until `phase` has faded it out.
+ * A task's page while its conversation loads, laid out as `JobDetail` is, so the conversation
+ * replaces it in place. `opening` is what the reader opened the task from, when the page knows it.
+ * The outline of what is not read yet waits for `phase` (`useSkeleton`); `leaving` draws the view
+ * over the conversation until `phase` has faded it out.
  */
 export function TaskOpeningView({
   opening,
@@ -157,8 +148,7 @@ export function TaskOpeningView({
               </p>
             )}
           </div>
-          {/* The composer's place, as `JobComposer` holds it. Nothing here
-              takes text: what is typed before the task has loaded would go
+          {/* The composer's place, as `JobComposer` holds it. It takes no text: that would go
               to a conversation the page has not read yet. */}
           <div className="sticky bottom-0 z-10 -mx-1 -mb-4 mt-3 bg-surface px-1 pb-6 pt-2">
             {/* The status line on the composer keeps its height before its first figure. */}

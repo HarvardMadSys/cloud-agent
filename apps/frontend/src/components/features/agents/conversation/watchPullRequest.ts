@@ -6,10 +6,8 @@ export function watchPullRequestRequestId(threadId: string, latestJobId: string)
 }
 
 /**
- * A follow-up action uses the pull request the agent opened, never an inferred
- * branch URL. The sandbox's `git` and `gh` act on GitHub as the conversation's
- * owner through the platform's relay, which refuses GraphQL, so every GitHub
- * read and write the prompt names is a REST call.
+ * Uses the pull request the agent opened, never an inferred branch URL. The platform's relay
+ * refuses GraphQL, so every GitHub read and write the prompt names is a REST call.
  */
 export function watchPullRequestPrompt(job: AgentJob): string {
   const api = `repos/${job.repo}`;

@@ -54,7 +54,6 @@ describe('what a recorded change changed', () => {
         version: 3,
       }),
     ).toEqual([{ field: 'admission', before: 'pending', after: 'approved' }]);
-    // The first administrator has no state before.
     expect(auditChanges({ to: { status: 'active' } })).toEqual([
       { field: 'status', before: undefined, after: 'active' },
     ]);

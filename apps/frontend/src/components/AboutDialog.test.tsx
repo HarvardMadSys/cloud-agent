@@ -9,7 +9,8 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import {
   parseRuntimeSiteConfig,
-  parseSavedSiteConfig,
+  parseSavedAppearance,
+  withDeployment,
   type RuntimeSiteConfig,
 } from '@/config/site';
 import { loadDictionary } from '@/lib/i18n/translate';
@@ -23,8 +24,8 @@ afterEach(() => {
 
 const SHA = 'abcdef0123456789abcdef0123456789abcdef01';
 
-const DECLARED = parseSavedSiteConfig(
-  {
+const DECLARED = withDeployment(
+  parseSavedAppearance({
     branding: {
       appName: 'Acme',
       orgName: '',
@@ -37,7 +38,7 @@ const DECLARED = parseSavedSiteConfig(
       sourceUrl: 'https://github.com/acme/agent',
       team: [{ name: 'Ada', website: '', badge: {}, roles: [] }],
     },
-  },
+  }),
   { AGENT_DEPLOYMENT_SHA: SHA, AGENT_WEB_DEPLOYED_AT: '2026-08-07T18:30:00Z' },
 );
 

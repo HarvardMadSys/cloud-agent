@@ -1,18 +1,12 @@
 'use client';
 
-// The insights' search, project filter and grouping, and the project groups.
-//
-// Everything here is applied by the server over the whole range before the
-// list is ranked and paged, so a search finds conversations that were never
-// loaded into the page. Projects are the conversations' repositories; a
-// conversation without one is in the Scratch bucket.
-
 import { useEffect, useId, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import type { ContextInsightsFilters, ContextProject } from '@/lib/api/ownerUsage';
 import {
   hasFilters,
+  NO_FILTERS,
   orderedProjects,
   projectChoice,
   projectFilters,
@@ -32,7 +26,6 @@ export function ContextInsightsFilterBar({
   onChange,
   onGroupedChange,
 }: {
-  /** The sort control, drawn first: the list's own, and not a filter. */
   sort?: React.ReactNode;
   filters: ContextInsightsFilters;
   projects: ContextProject[];
@@ -45,7 +38,6 @@ export function ContextInsightsFilterBar({
   const { t, locale } = useLocale();
   const groupedId = useId();
   const [text, setText] = useState(filters.q);
-  // A cleared filter (or one set elsewhere) is what the box shows.
   useEffect(() => setText(filters.q), [filters.q]);
   useEffect(() => {
     if (text === filters.q) return undefined;
@@ -123,7 +115,7 @@ export function ContextInsightsFilterBar({
           ) : null}
           <button
             type="button"
-            onClick={() => onChange({ q: '', repo: null, temporary: false, day: null })}
+            onClick={() => onChange(NO_FILTERS)}
             className="ui-button ui-button-ghost min-h-7 px-2 text-[13px] [@media(pointer:coarse)]:min-h-11"
           >
             {t('contextInsights.filters.clear')}
@@ -134,7 +126,6 @@ export function ContextInsightsFilterBar({
   );
 }
 
-/** Each project over the range and search, with a way into its conversations. */
 export function ContextProjectGroups({
   projects,
   onOpen,
