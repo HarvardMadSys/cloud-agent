@@ -116,7 +116,7 @@ export const contextParityEn = {
   'contextInsights.filters.matching': 'Matching tasks: {count}',
   'contextInsights.heatmap': 'Activity by day',
   'contextInsights.heatmap.note':
-    'One cell per UTC day, darker with more runs. Select a day to list the tasks with runs on it.',
+    'One cell per UTC day. A stronger color means more runs. Select a day to list the tasks with runs on it.',
   'contextInsights.heatmap.cell':
     '{day}: input tokens {tokens} · requests {requests} · runs {turns} · tasks {conversations} · compactions {compactions}',
   'contextInsights.heatmap.cellTokens': '{tokens} tokens',

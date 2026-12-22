@@ -43,12 +43,12 @@ export function formatCpu(usec: number | null | undefined): string | null {
 }
 
 const TOKEN_UNITS: ReadonlyArray<readonly [number, string]> = [
-  [1e3, 'k'],
+  [1e3, 'K'],
   [1e6, 'M'],
   [1e9, 'B'],
 ];
 
-/** 812, 9.9k, 523.3k, 5.8M; a dash for a count nobody reported. */
+/** 812, 9.9K, 523.3K, 5.8M; a dash for a count nobody reported. */
 export function formatTokens(value: number | null | undefined): string {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '—';
   if (Math.round(value) < 1000) return String(Math.round(value));

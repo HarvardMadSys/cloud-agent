@@ -110,7 +110,7 @@ export const contextParityZhCN: Record<keyof typeof contextParityEn, string> = {
   'contextInsights.filters.matching': '有 {count} 个任务符合条件',
   'contextInsights.heatmap': '每日活动',
   'contextInsights.heatmap.note':
-    '每格是一个 UTC 日，运行越多颜色越深。选中某一天，列出那天有过运行的任务。',
+    '每格是一个 UTC 日，运行越多颜色越鲜明。选中某一天，列出那天有过运行的任务。',
   'contextInsights.heatmap.cell':
     '{day}：{requests} 次请求共 {tokens} 输入 token，{conversations} 个任务共 {turns} 次运行，{compactions} 次压缩',
   'contextInsights.heatmap.cellTokens': '{tokens} 个 token',

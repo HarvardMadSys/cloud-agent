@@ -536,8 +536,8 @@ describe('row actions at rest', () => {
     fireEvent.click(more());
     fireEvent.click(screen.getByRole('menuitem', { name: 'Archive task' }));
     expect(onArchive.mock.calls).toEqual([
-      [row.key, JOB.id],
-      [row.key, JOB.id],
+      [row.key, JOB.id, JOB.title],
+      [row.key, JOB.id, JOB.title],
     ]);
 
     onSetPinned.mockClear();

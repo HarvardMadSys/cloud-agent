@@ -264,14 +264,16 @@ function SignupUnavailable() {
   return (
     <AuthFormFrame title={t('account.signup')}>
       <AccountNotice error>{t('signup.optionsFailed')}</AccountNotice>
-      <button
-        type="button"
-        className="ui-button ui-button-secondary"
-        onClick={() => window.location.reload()}
-      >
-        {t('common.retry')}
-      </button>
-      <BackToLogin />
+      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+        <button
+          type="button"
+          className="ui-button ui-button-secondary"
+          onClick={() => window.location.reload()}
+        >
+          {t('common.retry')}
+        </button>
+        <BackToLogin />
+      </div>
     </AuthFormFrame>
   );
 }

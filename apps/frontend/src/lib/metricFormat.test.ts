@@ -27,7 +27,12 @@ describe('formatDuration', () => {
     expect(formatDuration(130_000)).toBe('2m 10s');
     expect(formatDuration(30_000)).toBe('30s');
     expect(formatDuration(200)).toBe('200ms');
+    expect(formatDuration(0)).toBe('0ms');
+    expect(formatDuration(40_100)).toBe('40.1s');
+    expect(formatDuration(65_000)).toBe('1m 5s');
     expect(formatDuration(null)).toBeNull();
+    expect(formatDuration(Number.NaN)).toBeNull();
+    expect(formatDuration(-1)).toBeNull();
   });
 });
 
@@ -36,31 +41,31 @@ describe('formatTokens', () => {
     [0, '0'],
     [812, '812'],
     [999, '999'],
-    [1000, '1k'],
-    [9_907, '9.9k'],
-    [59_400, '59.4k'],
-    [89_700, '89.7k'],
-    [150_000, '150k'],
-    [523_300, '523.3k'],
+    [1000, '1K'],
+    [9_907, '9.9K'],
+    [59_400, '59.4K'],
+    [89_700, '89.7K'],
+    [150_000, '150K'],
+    [523_300, '523.3K'],
     [5_800_000, '5.8M'],
     [2_400_000_000, '2.4B'],
   ])('writes %i as %s', (value, expected) => {
     expect(formatTokens(value)).toBe(expected);
   });
 
-  it('keeps one decimal at every size, where the old bar dropped it from 100k up', () => {
-    expect(formatTokens(384_800)).toBe('384.8k');
+  it('keeps one decimal at every size, where the old bar dropped it from 100K up', () => {
+    expect(formatTokens(384_800)).toBe('384.8K');
     expect(formatTokens(123_456_789)).toBe('123.5M');
   });
 
-  it('chooses the unit after rounding, so a count never reads 1000k', () => {
-    expect(formatTokens(999_499)).toBe('999.5k');
+  it('chooses the unit after rounding, so a count never reads 1000K', () => {
+    expect(formatTokens(999_499)).toBe('999.5K');
     expect(formatTokens(999_950)).toBe('1M');
-    expect(formatTokens(999.6)).toBe('1k');
+    expect(formatTokens(999.6)).toBe('1K');
   });
 
-  it('writes lowercase k and uppercase M and B', () => {
-    expect(formatTokens(60_000)).toBe('60k');
+  it('writes uppercase K, M and B', () => {
+    expect(formatTokens(60_000)).toBe('60K');
     expect(formatTokens(60_000_000)).toBe('60M');
     expect(formatTokens(60_000_000_000)).toBe('60B');
   });

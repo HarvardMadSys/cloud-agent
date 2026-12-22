@@ -347,6 +347,11 @@ describe('TrajectoryInspector', () => {
 
     await waitFor(() => expect(screen.getByText('Tool execution hooks')).toBeInTheDocument());
     expect(screen.getByText('350ms')).toBeInTheDocument();
+    // The step list shows the interval between the stored records, so the panel
+    // names that one beside the sandbox's own measurement.
+    expect(screen.getByText('Call to result', { selector: 'dt' }).nextSibling).toHaveTextContent(
+      /^2s$/,
+    );
   });
 
   it('measures a call only when the attempt recorded one measurement for it', async () => {

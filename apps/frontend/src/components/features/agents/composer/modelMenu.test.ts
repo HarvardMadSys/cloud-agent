@@ -111,14 +111,14 @@ describe('what a provider lists for a provided model', () => {
   it('shows each part the listing gives, a price of zero included, and leaves the rest out', () => {
     const picker = menu(listed(FACTS));
     expect(picker.optionFacts).toEqual({
-      'qwen3.6-35b': '200k context · $0.30 in / $1.20 out per 1M tokens',
+      'qwen3.6-35b': '200K context · $0.30 in / $1.20 out per 1M tokens',
       'glm-5.4': '1M context',
       'free-1': '$0.00 in / $0.00 out per 1M tokens',
     });
     // The owner's own models are in the same list, so the note names the ones it is about.
     expect(picker.options).toContain('gpt-6');
     expect(picker.factsNote).toBe(
-      'For included models, context sizes and prices are the provider’s listed values, and this deployment pays. An agent may use a smaller window on these models: Claude Code uses at most 200k.',
+      'For included models, context sizes and prices are the provider’s listed values, and this deployment pays. An agent may use a smaller window on these models: Claude Code uses at most 200K.',
     );
     // The labels stay the models' ids.
     expect(picker.options.map((key) => picker.optionLabels[key])).toEqual(picker.options);

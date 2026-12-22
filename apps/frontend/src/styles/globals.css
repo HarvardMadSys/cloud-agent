@@ -298,7 +298,8 @@
      control already eases, so it replaces `transition-colors` there.
      `ui-press-wide` is the same for a tab, a picker or a chip with words. */
   .ui-press,
-  .ui-press-wide {
+  .ui-press-wide,
+  .ui-tab {
     transition:
       color var(--ui-duration-fast) var(--ui-ease),
       background-color var(--ui-duration-fast) var(--ui-ease),
@@ -405,7 +406,7 @@
   }
 
   .ui-tab {
-    @apply min-h-8 border-b-2 border-transparent text-secondary transition-colors;
+    @apply min-h-8 border-b-2 border-transparent text-secondary;
   }
 
   .ui-tab:hover {
@@ -474,6 +475,12 @@
     min-height: 44px;
     border-radius: 10px;
     font-size: 15px;
+  }
+
+  /* Flat, as Run is on the new-task page: the accent alone marks the action. */
+  .account-form .ui-button-primary:not(:disabled):not([aria-disabled='true']) {
+    background-image: none;
+    box-shadow: none;
   }
 
   .auth-method-tabs {

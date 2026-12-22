@@ -76,8 +76,10 @@ function ExpandedCard({
   const t = useT();
   const bodyId = useId();
   return (
-    // At most 160px, so the step list below keeps its height: the body scrolls.
-    <div className="flex max-h-40 flex-col overflow-hidden rounded-xl border border-border bg-surface">
+    // At most 224px, so the step list below keeps its height: the body scrolls.
+    // That is the four lanes, their axis and the time breakdown's heading, which
+    // says that there is more below.
+    <div className="flex max-h-56 flex-col overflow-hidden rounded-xl border border-border bg-surface">
       <div className="flex shrink-0 items-center justify-between gap-3 pl-1.5 pr-3 pt-1">
         <h2>
           <button

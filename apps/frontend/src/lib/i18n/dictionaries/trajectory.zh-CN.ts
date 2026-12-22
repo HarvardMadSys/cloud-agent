@@ -219,6 +219,9 @@ export const trajectoryZhCN: Record<keyof typeof trajectoryEn, string> = {
   'stepDetails.noResult': '没有记录结果。',
   'stepDetails.started': '开始时间',
   'stepDetails.duration': '时长',
+  'stepDetails.callToResult': '调用到结果',
+  'stepDetails.callToResultNote':
+    '“调用到结果”是从调用记录到结果记录的时间，步骤列表显示的就是它，其中包括工具自身运行前后的时间。',
   'stepDetails.finished': '结束时间',
   'stepDetails.timingSource': '计时来源',
   'stepDetails.hooks': '工具执行钩子',

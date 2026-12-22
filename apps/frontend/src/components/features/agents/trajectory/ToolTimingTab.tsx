@@ -19,6 +19,20 @@ type TimingProps = {
   exactTiming: boolean;
 };
 
+/**
+ * The interval between the call's stored records, which the step list shows,
+ * beside the sandbox's own measurement of the same call.
+ */
+function CallToResult({ step }: { step: TrajectoryStep }) {
+  const t = useT();
+  if (step.timing.durationMs === null) return null;
+  return (
+    <DetailRow label={t('stepDetails.callToResult')} tip={t('stepDetails.callToResultNote')}>
+      {formatDuration(step.timing.durationMs)}
+    </DetailRow>
+  );
+}
+
 /** The call's start, duration, finish and timing source. */
 export function ToolTimingRows({ step, telemetry, exactTiming }: TimingProps) {
   const t = useT();
@@ -40,6 +54,7 @@ export function ToolTimingRows({ step, telemetry, exactTiming }: TimingProps) {
             ? t('stepDetails.notRecorded')
             : formatDuration(step.timing.durationMs)}
       </DetailRow>
+      {exactTiming ? <CallToResult step={step} /> : null}
       {!exactTiming && step.timing.finishedAt ? (
         <DetailRow label={t('stepDetails.finished')}>
           {recordedAt(step.timing.finishedAt, t)}
@@ -75,6 +90,9 @@ export function ToolTimingTab({ step, telemetry, exactTiming }: TimingProps) {
     <>
       <ToolTimingRows step={step} telemetry={telemetry} exactTiming={exactTiming} />
       {timingNote ? <p className="text-[12px] text-secondary">{timingNote}</p> : null}
+      {exactTiming && step.timing.durationMs !== null ? (
+        <p className="text-[12px] text-secondary">{t('stepDetails.callToResultNote')}</p>
+      ) : null}
     </>
   );
 }

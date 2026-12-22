@@ -125,7 +125,7 @@ it('/context opens the main Context view and sends nothing', async () => {
   fireEvent.keyDown(box, { key: 'Enter' });
 
   expect(contextView()).toHaveAttribute('aria-current', 'page');
-  expect(await screen.findAllByText('4.3k')).not.toHaveLength(0);
+  expect(await screen.findAllByText('4.3K')).not.toHaveLength(0);
   expect(workspacePane()).toHaveAttribute('hidden');
   expect(document.getElementById('workspace-panel-context')).toBeNull();
   expect(submitThreadMessage).not.toHaveBeenCalled();
@@ -175,7 +175,7 @@ it('leaves an open workspace on its own tab, which has no Context entry', async 
   fireEvent.change(box, { target: { value: '/context' } });
   fireEvent.keyDown(box, { key: 'Enter' });
   expect(contextView()).toHaveAttribute('aria-current', 'page');
-  expect(await screen.findAllByText('4.3k')).not.toHaveLength(0);
+  expect(await screen.findAllByText('4.3K')).not.toHaveLength(0);
   expect(workspacePane()).not.toHaveAttribute('hidden');
   expect(within(tabs).getByRole('tab', { name: 'Terminal' })).toHaveAttribute(
     'aria-selected',
@@ -189,13 +189,13 @@ it('another conversation never shows the previous one’s context', async () => 
   const box = await screen.findByLabelText('Add a follow-up');
   fireEvent.change(box, { target: { value: '/context' } });
   fireEvent.keyDown(box, { key: 'Enter' });
-  expect(await screen.findAllByText('4.3k')).not.toHaveLength(0);
+  expect(await screen.findAllByText('4.3K')).not.toHaveLength(0);
 
   rerender(<JobDetail job={job('job-b', 'thread-b')} />);
   fireEvent.click(contextView());
-  expect(screen.queryAllByText('4.3k')).toHaveLength(0);
-  expect(await screen.findAllByText('8.8k')).not.toHaveLength(0);
-  expect(screen.queryAllByText('4.3k')).toHaveLength(0);
+  expect(screen.queryAllByText('4.3K')).toHaveLength(0);
+  expect(await screen.findAllByText('8.8K')).not.toHaveLength(0);
+  expect(screen.queryAllByText('4.3K')).toHaveLength(0);
   expect(getAgentThreadContext).toHaveBeenLastCalledWith('job-b', expect.anything());
 });
 
@@ -220,7 +220,7 @@ it('shows the run’s reported tokens in Context, named by its run, and not unde
   fireEvent.click(contextView());
   const usage = await screen.findByRole('region', { name: 'Usage' });
   expect(usage).toHaveTextContent(
-    /^Run 2 usage48\.9k input tokens · 474 output tokensReported by agent\.$/,
+    /^Run 2 usage48\.9K input tokens · 474 output tokensReported by agent\.$/,
   );
   expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
 });

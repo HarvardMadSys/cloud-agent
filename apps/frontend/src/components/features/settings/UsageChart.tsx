@@ -55,18 +55,25 @@ export function UsageChart({ days, bucket }: { days: ChartDay[]; bucket: UsageBu
   return (
     <section aria-label={title} className="bg-surface px-4 py-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="group" aria-label={t('settings.usage.chartMetric')} className={SEGMENTED}>
-          {CHART_METRICS.map((item) => (
-            <button
-              key={item}
-              type="button"
-              aria-pressed={item === metric}
-              onClick={() => setMetric(item)}
-              className={segmentClass(item === metric)}
-            >
-              {t(CHART_LABEL[item])}
-            </button>
-          ))}
+        {/* Scrolls sideways when narrow; its padding leaves room for a focus ring. */}
+        <div className="-m-1 min-w-0 overflow-x-auto p-1 [scrollbar-width:none]">
+          <div role="group" aria-label={t('settings.usage.chartMetric')} className={SEGMENTED}>
+            {CHART_METRICS.map((item) => (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={item === metric}
+                onClick={(event) => {
+                  setMetric(item);
+                  reveal(event.currentTarget);
+                }}
+                onFocus={(event) => reveal(event.currentTarget)}
+                className={segmentClass(item === metric)}
+              >
+                {t(CHART_LABEL[item])}
+              </button>
+            ))}
+          </div>
         </div>
         <p aria-hidden="true" className="text-[13px] leading-5 tabular-nums text-muted">
           {reading(shown)}
@@ -104,13 +111,16 @@ export function UsageChart({ days, bucket }: { days: ChartDay[]; bucket: UsageBu
           })}
         </div>
       </div>
-      <div aria-hidden="true" className="relative mt-1.5 h-4 text-[12px] tabular-nums text-muted">
+      <div
+        aria-hidden="true"
+        className="relative mt-1.5 h-4 text-[12px] tabular-nums text-muted [container-type:inline-size]"
+      >
         {days.map((day, index) =>
           ticks.has(index) ? (
             <span
               key={day.date}
-              className={`absolute top-0 whitespace-nowrap ${phoneTicks.has(index) ? '' : 'max-sm:hidden'}`}
-              style={tickPosition(index, days.length)}
+              className={`absolute left-0 top-0 whitespace-nowrap ${phoneTicks.has(index) ? '' : 'max-sm:hidden'}`}
+              style={{ transform: tickOffset(index, days.length) }}
             >
               {name(day)}
             </span>
@@ -131,9 +141,17 @@ export function UsageChart({ days, bucket }: { days: ChartDay[]; bucket: UsageBu
   );
 }
 
-/** Where a bucket's label sits: under its bar, kept inside the chart at both ends. */
-function tickPosition(index: number, total: number): React.CSSProperties {
-  if (index === 0) return { left: 0 };
-  if (index === total - 1) return { right: 0 };
-  return { left: `${((index + 0.5) / total) * 100}%`, transform: 'translateX(-50%)' };
+/** Scrolls the switcher to a button it cuts; a browser leaves a partly shown one as it is. */
+function reveal(button: HTMLButtonElement) {
+  button.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+}
+
+/**
+ * Where a bucket's label sits: centred under its bar, and moved off centre only
+ * as far as it takes to stay inside the chart. In `translateX` a percentage is
+ * the label's own width; `cqw` is the chart's.
+ */
+function tickOffset(index: number, total: number): string {
+  const bar = ((index + 0.5) / total) * 100;
+  return `translateX(clamp(0px, ${bar}cqw - 50%, 100cqw - 100%))`;
 }

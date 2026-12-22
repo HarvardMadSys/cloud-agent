@@ -169,6 +169,8 @@ describe('cache hit rate', () => {
     expect(formatShare(cachedShare(withCache(null)))).toBe('—');
     expect(formatShare(0.4248)).toBe('42%');
     expect(formatShare(0.004)).toBe('<1%');
+    expect(formatShare(0.007)).toBe('<1%');
+    expect(formatShare(0.01)).toBe('1%');
     expect(formatShare(1)).toBe('100%');
   });
 });

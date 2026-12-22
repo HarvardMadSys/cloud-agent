@@ -10,6 +10,7 @@ import type {
   RecordedTurnOutputs,
 } from '../conversation/recordedTurnOutputs';
 import { TurnDeliverables } from '../conversation/TurnDeliverables';
+import { InlineCode } from './inlineCode';
 import { OutcomeMessage } from './OutcomeMessage';
 import { lastMessage, type PlanTodos } from './planSections';
 import { OUTCOME_LABEL, runOutcomeOf, type RunOutcome } from './runOutcome';
@@ -69,7 +70,7 @@ export function PlanChecklist({
                 {status?.mark ?? '–'}
               </span>
               <span className="min-w-0 break-words text-gray-700 dark:text-gray-300">
-                {todoName(t, { id: task.id, subject })}
+                <InlineCode text={todoName(t, { id: task.id, subject })} />
                 <span className="sr-only">
                   {': '}
                   {status ? t(status.words) : recorded || t('runDetails.notRecorded')}

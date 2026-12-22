@@ -187,7 +187,7 @@ function composition(eventId: number): RequestCompositionApi {
   };
 }
 
-/** The request meter's measurement: a 1k system prompt and 2k of tool schemas. */
+/** The request meter's measurement: a 1K system prompt and 2K of tool schemas. */
 const PREFIX: MeasuredPrefixApi = {
   system_chars: 4000,
   system_tokens: 1000,
@@ -387,7 +387,7 @@ describe('ContextDashboard', () => {
       'aria-pressed',
       'true',
     );
-    expect(within(tokens).getByText('6k')).toBeInTheDocument();
+    expect(within(tokens).getByText('6K')).toBeInTheDocument();
     expect(within(tokens).getByText('Cache hit 60%')).toBeInTheDocument();
 
     fireEvent.click(within(tokens).getByRole('button', { name: 'Estimated' }));
@@ -395,8 +395,8 @@ describe('ContextDashboard', () => {
       'aria-pressed',
       'true',
     );
-    expect(within(tokens).getAllByText('1.2k').length).toBeGreaterThan(0);
-    expect(within(tokens).queryByText('6k')).not.toBeInTheDocument();
+    expect(within(tokens).getAllByText('1.2K').length).toBeGreaterThan(0);
+    expect(within(tokens).queryByText('6K')).not.toBeInTheDocument();
   });
 
   it('offers duration once a request joins a measured latency', async () => {
@@ -447,7 +447,7 @@ describe('ContextDashboard', () => {
     show();
     const latest = card('What the agent sees now');
     const browser = card('Context browser');
-    const sentence = '3.5k';
+    const sentence = '3.5K';
     expect(await within(latest).findByText(sentence)).toBeInTheDocument();
     expect(within(browser).getByText(sentence)).toBeInTheDocument();
     expect(vi.mocked(getRequestComposition).mock.calls.filter(([, id]) => id === 103)).toHaveLength(
@@ -481,7 +481,7 @@ describe('ContextDashboard', () => {
       </LocaleProvider>,
     );
     const latest = card('What the agent sees now');
-    expect(await within(latest).findByText('3.4k')).toBeInTheDocument();
+    expect(await within(latest).findByText('3.4K')).toBeInTheDocument();
     expect(within(latest).queryByText('not recorded')).not.toBeInTheDocument();
   });
 
@@ -576,14 +576,14 @@ describe('ContextDashboard', () => {
     show();
     const trend = card('Context trend');
     const strip = within(trend).getByRole('group', { name: 'Request details' });
-    expect(within(strip).getByText('Request 4 · run 2 · 4k')).toBeInTheDocument();
+    expect(within(strip).getByText('Request 4 · run 2 · 4K')).toBeInTheDocument();
     expect(within(strip).getByText(/0 written · 0 uncached/)).toHaveAttribute(
       'title',
       expect.stringMatching(/billing, not more content/),
     );
     const browser = card('Context browser');
     fireEvent.click(within(browser).getByRole('button', { name: 'Previous request' }));
-    expect(within(strip).getByText('Request 3 · run 2 · 3k')).toBeInTheDocument();
+    expect(within(strip).getByText('Request 3 · run 2 · 3K')).toBeInTheDocument();
     expect(await within(browser).findByText('Request 3 · run 2')).toBeInTheDocument();
     expect(screen.getAllByRole('group', { name: 'Request details' })).toHaveLength(1);
   });
@@ -683,7 +683,7 @@ describe('ContextDashboard', () => {
     expect(within(trend).getByText('Showing 3–122 of 130')).toBeInTheDocument();
     expect(within(trend).getByText(/Run 3 · Requests 2/)).toBeInTheDocument();
     const strip = within(trend).getByRole('group', { name: 'Request details' });
-    expect(within(strip).getByText('Request 5 · run 3 · 5k')).toBeInTheDocument();
+    expect(within(strip).getByText('Request 5 · run 3 · 5K')).toBeInTheDocument();
     fireEvent.keyDown(
       within(trend).getByRole('group', { name: /Context chart\. Columns: 130\./ }),
       {
@@ -691,7 +691,7 @@ describe('ContextDashboard', () => {
       },
     );
     expect(within(trend).getByText(/Run 4 · Requests 2/)).toBeInTheDocument();
-    expect(within(strip).getByText('Request 8 · run 4 · 8k')).toBeInTheDocument();
+    expect(within(strip).getByText('Request 8 · run 4 · 8K')).toBeInTheDocument();
     expect(
       await within(card('Context browser')).findByText('Request 8 · run 4'),
     ).toBeInTheDocument();
@@ -714,10 +714,10 @@ describe('ContextDashboard', () => {
     // Turn 2's column stands for request 4; going back one request stays on turn 2 but shows
     // request 3 itself.
     fireEvent.click(within(browser).getByRole('button', { name: 'Previous request' }));
-    expect(within(strip).getByText('Request 3 · run 2 · 3k')).toBeInTheDocument();
+    expect(within(strip).getByText('Request 3 · run 2 · 3K')).toBeInTheDocument();
     expect(within(trend).getByText(/Run 2 · Requests 2/)).toBeInTheDocument();
     fireEvent.click(within(browser).getByRole('button', { name: 'Previous request' }));
-    expect(within(strip).getByText('Request 2 · run 1 · 2k')).toBeInTheDocument();
+    expect(within(strip).getByText('Request 2 · run 1 · 2K')).toBeInTheDocument();
     expect(within(trend).getByText(/Run 1 · Requests 2/)).toBeInTheDocument();
     cleanup();
     show({ data: { ...view(), requests: [], latest: null, peak: null } });
@@ -923,7 +923,7 @@ describe('ContextDashboard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'jump' }));
     // The whole conversation still shows; the saved range now contains request 3.
     expect(within(trend).getByText('Showing 1–130 of 130')).toBeInTheDocument();
-    expect(within(trend).getByText('Request 3 · run 1 · 3k')).toBeInTheDocument();
+    expect(within(trend).getByText('Request 3 · run 1 · 3K')).toBeInTheDocument();
     fireEvent.click(within(trend).getByRole('button', { name: 'Overview' }));
     expect(within(trend).getByText('Showing 3–122 of 130')).toBeInTheDocument();
     expect(
@@ -953,7 +953,7 @@ describe('ContextDashboard', () => {
       'false',
     );
     expect(within(trend).queryByRole('button', { name: 'Delta' })).not.toBeInTheDocument();
-    expect(within(trend).getByText(/run 2 · observed \+1k/)).toBeInTheDocument();
+    expect(within(trend).getByText(/run 2 · observed \+1K/)).toBeInTheDocument();
   });
 
   it('counts a closed Advanced view only while it applies to the plot', () => {
@@ -1043,7 +1043,7 @@ describe('ContextDashboard', () => {
       data.latest = { ...data.latest!, point: latest };
       return data;
     };
-    // 140k of 200k is the threshold itself.
+    // 140K of 200K is the threshold itself.
     show({ data: at(140_000) });
     expect(screen.getByText(NEAR_FULL)).toHaveTextContent(/^70%/);
     cleanup();
@@ -1107,7 +1107,7 @@ describe('ContextDashboard', () => {
     show();
     browser = card('Context browser');
     row = await within(browser).findByRole('button', { name: /System prompt/ });
-    expect(row).toHaveTextContent('1.7k');
+    expect(row).toHaveTextContent('1.7K');
     fireEvent.click(row);
     expect(
       within(browser).getByText('6,800 characters in one part, measured as the request was sent.'),

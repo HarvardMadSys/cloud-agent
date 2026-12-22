@@ -53,9 +53,9 @@ it('shows the latest request on its reported window, and opens Context', () => {
   const onOpen = vi.fn();
   render(meter([request(1, 9_000), request(2, 38_800)], { onOpen }));
   const button = screen.getByRole('button', {
-    name: 'Latest request: 38.8k of a 200k token window, 19%',
+    name: 'Latest request: 38.8K of a 200K token window, 19%',
   });
-  expect(button).toHaveTextContent('38.8k/ 200k·19%');
+  expect(button).toHaveTextContent('38.8K/ 200K·19%');
   expect(button).toHaveAccessibleDescription(/as reported, not what the window holds now/);
   fireEvent.click(button);
   expect(onOpen).toHaveBeenCalledOnce();
@@ -63,8 +63,8 @@ it('shows the latest request on its reported window, and opens Context', () => {
 
 it('shows the size alone when no window was reported', () => {
   render(meter([request(1, 38_800, null)]));
-  const button = screen.getByRole('button', { name: 'Latest request: 38.8k tokens' });
-  expect(button).toHaveTextContent(/^38\.8k$/);
+  const button = screen.getByRole('button', { name: 'Latest request: 38.8K tokens' });
+  expect(button).toHaveTextContent(/^38\.8K$/);
 });
 
 it.each([
@@ -72,7 +72,7 @@ it.each([
   [140_000, '70%', 'High', 'text-status-warning'],
   [179_000, '90%', 'High', 'text-status-warning'],
   [180_000, '90%', 'Nearly full', 'text-status-error'],
-])('at %i of 200k says %s and %s', (tokens, share, word, className) => {
+])('at %i of 200K says %s and %s', (tokens, share, word, className) => {
   render(meter([request(1, tokens)]));
   const button = screen.getByRole('button', { name: new RegExp(share) });
   expect(button).toHaveClass(className);
@@ -110,7 +110,7 @@ it('waits for the whole history, then keeps its number through a later read', ()
   const all = [request(1, 9_000), request(2, 38_800)];
   rerender(meter(all));
   rerender(meter(all, { loading: true }));
-  expect(screen.getByRole('button', { name: /38\.8k/ })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /38\.8K/ })).toBeInTheDocument();
   rerender(meter([request(3, 50_000)], { loading: true, thread: 'b' }));
   expect(screen.queryByRole('button')).toBeNull();
 });
@@ -121,7 +121,7 @@ it('shows nothing from the first pages of a history whose read failed', () => {
   const all = [request(1, 9_000), request(2, 38_800)];
   rerender(meter(all));
   rerender(meter(all, { failed: true }));
-  expect(screen.getByRole('button', { name: /38\.8k/ })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /38\.8K/ })).toBeInTheDocument();
 });
 
 it('says when an earlier run reported the window', () => {
@@ -144,7 +144,7 @@ it('says when an earlier run reported the window', () => {
     </LocaleProvider>,
   );
   expect(
-    screen.getByRole('button', { name: /200k token window, 19%/ }),
+    screen.getByRole('button', { name: /200K token window, 19%/ }),
   ).toHaveAccessibleDescription(/window was reported by an earlier run on the same model/);
 });
 
@@ -153,7 +153,7 @@ it('speaks Chinese', () => {
   render(meter([request(1, 190_000)]));
   expect(
     screen.getByRole('button', {
-      name: '最近的请求：200k token 的窗口中用了 190k，95%。快满了',
+      name: '最近的请求：200K token 的窗口中用了 190K，95%。快满了',
     }),
   ).toBeInTheDocument();
 });

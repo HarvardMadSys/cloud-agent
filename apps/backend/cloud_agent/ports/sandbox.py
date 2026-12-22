@@ -98,7 +98,7 @@ class SandboxRepository(Protocol):
     async def claim_due_admin_sandbox_deletion(
         self, *, ttl_seconds: float
     ) -> dict[str, Any] | None:
-        """Lease one pending or archive-verified deletion without duplicate workers."""
+        """Lease one pending or archive-verified deletion, within its persisted retry budget."""
         ...
 
     async def update_admin_sandbox_deletion_attempt_stage(
@@ -168,22 +168,24 @@ class SandboxRepository(Protocol):
     ) -> bool:
         """Mark native context lost after the host removes a container with no archive.
 
-        With ``reclaimed_quiet_seconds``, finish without the host only when its
-        provider confirmed the machine terminated and the host has been silent
-        that long. ``attempt_correlation_id`` closes the external attempt in
-        the same fenced transition.
+        With ``reclaimed_quiet_seconds`` the discard finishes without that
+        host, which can never confirm it: only when its provider confirmed the
+        machine it ran on terminated and it has been silent that long
+        (``RECLAIMED_HOST_SQL``). The container went with the machine.
+        Otherwise this returns ``False`` and changes nothing. The optional
+        attempt id closes the external attempt in the same fenced transition.
         """
         ...
 
     async def recover_reclaimed_admin_sandbox_discard(
         self, *, reclaimed_quiet_seconds: float
     ) -> bool:
-        """Finalize one provider-confirmed discard without claiming another host attempt.
+        """Finish one provider-confirmed discard without spending another host attempt.
 
-        This recovery remains available after automatic retries stop, whether
-        the bounded budget is exhausted or the failure requires operator
-        action. Provider reclamation and the quiet-host interval fence the
-        state transition; no retry counter is consumed.
+        The provider state and quiet-host interval are checked again under the
+        sandbox row lock. This recovery remains available after automatic
+        retries stop, whether the bounded budget is exhausted or the failure
+        requires operator action. No retry counter is consumed.
         """
         ...
 
@@ -274,23 +276,44 @@ class SandboxRepository(Protocol):
         ...
 
     async def sandboxes_of_deleted_sessions(self, *, limit: int = 20) -> list[dict[str, Any]]:
-        """List live sandboxes on online hosts whose every chat was deleted."""
+        """List live sandboxes on online hosts whose every chat was deleted.
+
+        Read without locks. The stop and deletion requests that act on a row
+        lock the group and check its own fence again.
+        """
         ...
 
     async def request_deleted_sessions_stop(
         self, *, sandbox_id: str, generation: int, container_id: str, actor_id: str
     ) -> str:
-        """Ask the host to stop a running sandbox whose every chat was deleted."""
+        """Ask the host to stop a running sandbox whose every chat was deleted.
+
+        The same durable marker an administrator's stop writes, so admission
+        stays closed and the host's next heartbeat receives the stop. The host
+        still refuses while a terminal or operation is open there, and the
+        heartbeat retries. Nothing is deleted here: once the stop is observed,
+        the sandbox deletion request takes over.
+        """
         ...
 
     async def sandboxes_moving_out(self, *, limit: int = 50) -> list[dict[str, Any]]:
-        """List running groups on Hosts moving out, oldest activity first."""
+        """List running groups on Hosts moving out, oldest activity first.
+
+        Read without locks: :meth:`request_move_out_stop` locks the group and
+        checks every fence again.
+        """
         ...
 
     async def request_move_out_stop(
         self, *, sandbox_id: str, generation: int, container_id: str, actor_id: str
     ) -> str:
-        """Ask a Host moving out to stop one idle group so its checkpoint can move it."""
+        """Ask a Host moving out to stop one idle group so its checkpoint can move it.
+
+        The durable marker the other stops write, so the Host's next heartbeat
+        receives it. A turn, operation or snapshot still running leaves the
+        group to a later pass; nothing running is ever interrupted, and the
+        Host refuses while a terminal is open there.
+        """
         ...
 
     async def release_moving_out_groups(self) -> list[str]:
@@ -329,7 +352,10 @@ class SandboxRepository(Protocol):
     async def terminal_resume_page(
         self, *, after: tuple[datetime, str] | None = None, limit: int = 100
     ) -> list[dict[str, Any]]:
-        """Page pending jobs' current routing and shared manifest after a stable cursor."""
+        """Page pending jobs' current routing and shared manifest after a stable cursor.
+
+        No job prompt, detail or metadata is read.
+        """
         ...
 
     async def reserve_thread_sandbox(
@@ -389,7 +415,14 @@ class SandboxRepository(Protocol):
         residency_generation: int,
         process_generation: int,
     ) -> bool:
-        """Record an equal or newer supervisor CLI process generation."""
+        """Record a nondecreasing supervisor CLI process generation.
+
+        Equal reports are idempotent while the process is starting or live,
+        but cannot undo a later STOPPED/LOST observation. A delayed report
+        older than the durable generation is rejected so it cannot authorize
+        a stale stopped-process observation to release the newer process's
+        residency.
+        """
         ...
 
     async def record_shared_thread_residency(
@@ -466,17 +499,33 @@ class SandboxRepository(Protocol):
         """Reconcile every group one heartbeat reports, writing only what changed.
 
         Each observation carries the arguments of
-        ``reconcile_thread_sandbox_observation`` but the host, and gets its
-        answer, in order. One unlocked read decides which would change
-        nothing; those take no lock and write nothing. A group the host did
-        not report is left alone.
+        :meth:`reconcile_thread_sandbox_observation` but the host, and gets its
+        answer, in order. One that changes nothing, as one unlocked read finds
+        the groups, takes no lock and is answered ``None``
+        (:mod:`cloud_agent.storage._sql.sandbox_observations`). A running
+        container's group changes something on every beat; those groups are
+        reconciled a chunk at a time, each chunk in one fenced transaction
+        that decides each group as its own would
+        (:mod:`~cloud_agent.storage.repositories.sandbox.observation_chunks`).
+        A stopped container's group is reconciled in a fenced transaction of
+        its own, and so is any later sighting of a group in the same beat,
+        which the read no longer describes, once the group's earlier sighting
+        is written. A group the host did not report is not read.
         """
         ...
 
     async def recorded_sandbox_checkpoints(
         self, *, checkpoint_ids: Sequence[str]
     ) -> dict[str, str]:
-        """Return the host each of these checkpoint receipts is recorded from, without locks."""
+        """Return the host each of these checkpoint receipts is recorded from.
+
+        Read without locks. Hosts repeat their latest receipt until a beat's
+        answer says it is held, and on every full beat, and
+        :meth:`record_sandbox_checkpoint` takes the compute fence and the
+        group's lock only to find a recorded id changes nothing. A receipt is
+        never removed but with its group, and its host never changes, so what
+        this read finds stays true.
+        """
         ...
 
     async def record_sandbox_checkpoint(
@@ -486,15 +535,39 @@ class SandboxRepository(Protocol):
         thread_id: str,
         checkpoint: dict[str, Any],
     ) -> bool:
-        """Record one host-reported checkpoint receipt for its current group."""
+        """Record one host-reported checkpoint receipt for its current group.
+
+        The receipt must name the group's current host, generation and exact
+        container; anything else is a stale or foreign report and is ignored.
+        Hosts repeat the latest receipt on every beat, so an existing id is a
+        no-op. Returns whether a new receipt was stored.
+
+        A new receipt becomes the group's restore point only if nothing could
+        have started the container since it was captured: the group is still
+        stopped and its ``start_seq`` is the one the receipt carries. Every
+        path that may start the container advances the sequence and clears the
+        restore point first, so a receipt repeated by a later beat, or first
+        delivered after such a start, never covers the group again. A receipt
+        without a sequence, from a run that a request without a fence joined,
+        never covers it. The object is not verified here: the restoring host
+        checks size and digest against this receipt. Its key is: a restore is
+        signed a read of exactly the recorded key, so a receipt naming any key
+        but the one this sandbox, generation and checkpoint id name (another
+        sandbox's checkpoint, say) is refused, as is one without the version
+        S3 committed, which the read is signed for.
+        """
         ...
 
     async def fence_workspace_start(self, *, thread_id: str) -> tuple[str, int | None] | None:
         """Count a start a workspace request may cause; return state and fence.
 
-        The fence is the ``start_seq`` the request must carry. ``host_revoked``
-        with no fence when the group's host has left the pool: nothing may
-        start the group there, and it is not fenced.
+        Opening a file, a terminal or a Git view of a stopped group starts its
+        container through the sandbox manager, which records nothing here. The
+        fence is taken before the request is forwarded, so the checkpoint of
+        the last stop stops covering the group from that moment on, and the
+        request carries the new ``start_seq`` so the next one does. ``None``
+        when the chat has no group, and ``host_revoked`` with no fence when
+        its host has left the pool: nothing may start it there.
         """
         ...
 
@@ -506,6 +579,9 @@ class SandboxRepository(Protocol):
         Each observation names a group as ``host`` lists it (``thread_id``,
         ``sandbox_id``, ``container_id`` and ``sandbox_generation``) and gets
         its answer, in order: the fence for its due retained stop, or ``None``.
+        One statement checks them all, each against exactly the conditions it
+        would meet alone, so a host beat listing thousands of groups costs one
+        round trip rather than one per group.
         """
         ...
 

@@ -411,14 +411,14 @@ describe('Picker', () => {
         value="glm-5.3"
         options={['glm-5.3', 'qwen-next']}
         optionNotes={{ 'glm-5.3': 'Strongest' }}
-        optionFacts={{ 'glm-5.3': '200k context' }}
+        optionFacts={{ 'glm-5.3': '200K context' }}
         factsNote={note}
         onChange={vi.fn()}
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Model' }));
     expect(screen.getByRole('option', { name: 'glm-5.3' })).toHaveAccessibleDescription(
-      'Strongest 200k context',
+      'Strongest 200K context',
     );
     expect(screen.getByRole('option', { name: 'qwen-next' })).not.toHaveAttribute(
       'aria-describedby',
@@ -434,7 +434,7 @@ describe('Picker', () => {
         label="Model"
         value={models[0]!}
         options={models}
-        optionFacts={{ 'glm-5.3': '200k context' }}
+        optionFacts={{ 'glm-5.3': '200K context' }}
         factsNote="Listed by the provider."
         onChange={vi.fn()}
       />,

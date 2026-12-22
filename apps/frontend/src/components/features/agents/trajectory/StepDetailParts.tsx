@@ -306,11 +306,7 @@ export function TabStrip<T extends string>({
           aria-controls={`${idPrefix}-panel-${tab.key}`}
           tabIndex={active === tab.key ? 0 : -1}
           onClick={() => onSelect(tab.key)}
-          className={`ui-press-wide shrink-0 border-b-2 px-2.5 py-2 text-[12px] ${
-            active === tab.key
-              ? 'border-gray-900 font-medium text-gray-900 group-data-[sliding]/strip:border-transparent dark:border-gray-100 dark:text-gray-50 dark:group-data-[sliding]/strip:border-transparent'
-              : 'border-transparent text-secondary hover:text-foreground'
-          }`}
+          className="ui-tab ui-press-wide shrink-0 px-2.5 py-2 text-[12px] aria-selected:font-medium group-data-[sliding]/strip:aria-selected:border-b-transparent"
         >
           {t(tab.label)}
         </button>
@@ -318,7 +314,7 @@ export function TabStrip<T extends string>({
       <span
         ref={rule.indicator}
         aria-hidden="true"
-        className={`${SLIDING_INDICATOR} -mt-0.5 h-0.5 bg-gray-900 dark:bg-gray-100`}
+        className={`${SLIDING_INDICATOR} -mt-0.5 h-0.5 bg-accent`}
       />
     </div>
   );

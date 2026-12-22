@@ -194,6 +194,7 @@ function Containers() {
 
   const states = STATE_ORDER.filter((state) => (list.counts[state] ?? 0) > 0);
   const { current } = list;
+  const [memoryNow, memoryUnit] = formatMemory(current.memory_bytes).split(' ');
   return (
     <SettingsSection id="settings-usage-containers" title={title}>
       <SettingsGroup>
@@ -207,9 +208,10 @@ function Containers() {
           />
           <Tile
             label={t('settings.usage.cpuNow')}
-            value={t('settings.usage.cores', { value: decimal(current.cpu_cores) })}
+            value={decimal(current.cpu_cores)}
+            unit={t('settings.usage.cores')}
           />
-          <Tile label={t('settings.usage.memoryNow')} value={formatMemory(current.memory_bytes)} />
+          <Tile label={t('settings.usage.memoryNow')} value={memoryNow} unit={memoryUnit} />
         </StatStrip>
         {error ? <LoadError error={error} onRetry={() => void refresh()} /> : null}
         {containers.length === 0 ? (

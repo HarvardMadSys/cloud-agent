@@ -260,6 +260,32 @@ test.describe('in a phone-width window', () => {
   });
 });
 
+test('the open card shows its four lanes and their axis whole, and where the rest begins', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.addInitScript(() => localStorage.setItem('agents.trajectory.overview.expanded', '1'));
+  const { events, end } = run();
+  const id = events.length + 1;
+  // A platform record fills the last lane, which is drawn only when it has a step.
+  const note = { ...events.at(-1), id, seq: id, event_type: 'error', payload: { message: 'Note' } };
+  await configure(request, { threadEvents: { source: [...events, note] } });
+  await routeTelemetry(page, [attempt(1, end - T0, 15_500)]);
+  await openTrajectory(page);
+
+  const card = page.getByRole('heading', { name: 'Execution overview' }).locator('xpath=../..');
+  const { y: top, height: cardHeight } = await box(card);
+  for (const part of [
+    card.getByRole('button', { name: /^Other/ }),
+    card.locator('[data-timeline-axis]'),
+    card.getByRole('heading', { name: 'Time breakdown' }),
+  ]) {
+    const { y, height } = await box(part);
+    expect(y + height).toBeLessThan(top + cardHeight);
+  }
+});
+
 test.describe('in a 1880x1140 window, with the overview open', () => {
   test.use({ viewport: { width: 1880, height: 1140 } });
 
