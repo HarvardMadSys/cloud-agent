@@ -1,11 +1,6 @@
-// What a recorded change changed, field by field, read from its details.
-//
-// Writers record a change in one of four shapes, and this reads all of them:
-// application settings as `changes: {key: {previous, value}}`; sandbox
-// settings as `changes` beside `old_values`; an account's states as `from` and
-// `to`; and anything else as `old_<name>` beside `new_<name>`, where both
-// halves may be single values or whole snapshots. Only fields whose value
-// differs are listed. The raw details stay one click away on the page.
+// Reads the four shapes in which a change is recorded: `changes: {key: {previous, value}}`;
+// `changes` beside `old_values`; `from` and `to`; and `old_<name>` beside `new_<name>`, each a
+// single value or a whole snapshot.
 
 import type { HostSettingDefinition } from '@/lib/api/admin';
 
@@ -28,7 +23,6 @@ function same(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** `{previous, value}`, as application settings record each key. */
 function isPair(value: unknown): value is { previous: unknown; value: unknown } {
   return isRecord(value) && 'previous' in value && 'value' in value;
 }
@@ -43,7 +37,6 @@ function settingChanges(details: Details): AuditChange[] {
   );
 }
 
-/** Two snapshots field by field, or two single values as `field`. */
 function compare(field: string, before: unknown, after: unknown): AuditChange[] {
   if (!isRecord(before) && !isRecord(after)) return [{ field, before, after }];
   const left = isRecord(before) ? before : {};
@@ -68,7 +61,6 @@ function namedPairs(details: Details): AuditChange[] {
   return changes;
 }
 
-/** Every field the change set to something else, as recorded with it. */
 export function auditChanges(details: Details | null): AuditChange[] {
   if (!details) return [];
   return [...settingChanges(details), ...namedPairs(details)].filter(
@@ -76,12 +68,10 @@ export function auditChanges(details: Details | null): AuditChange[] {
   );
 }
 
-/** A changed field by its name in Settings when it is a sandbox setting. */
 export function changeField(field: string, definitions: HostSettingDefinition[]): string {
   return definitions.find((item) => item.key === field)?.label ?? field;
 }
 
-/** A value as the change shows it: a setting in its unit, anything else as recorded. */
 export function changeValue(
   value: unknown,
   field: string,

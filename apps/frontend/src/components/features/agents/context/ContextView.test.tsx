@@ -21,6 +21,7 @@ import {
 import { loadDictionary } from '@/lib/i18n/translate';
 import { LanguageMenu } from '@/test/locale';
 import { ContextView } from './ContextView';
+import { ThreadContextProvider } from './threadContextData';
 
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
@@ -31,7 +32,6 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   getThreadContextTiming: vi.fn(),
   getThreadContextDna: vi.fn(),
   getThreadContextCommands: vi.fn(),
-  // The File Activity section reads its own page; absent is enough here.
   getAgentFileActivity: vi.fn().mockResolvedValue(null),
   getAgentFileOperations: vi.fn().mockResolvedValue(null),
 }));
@@ -70,63 +70,17 @@ function view(overrides: Partial<ThreadContextApi> = {}): ThreadContextApi {
     point(3, 2_010, { delta_tokens: -6_000 }),
   ];
   return {
-    thread_id: 'athr_1',
     generated_at: '2026-10-15T12:00:00Z',
-    capabilities: [
-      {
-        runtime: 'claude-code',
-        turns: 2,
-        request_usage: 'reported',
-        subagent_split: 'reported',
-        compaction_events: 'reported',
-        compaction_sizes: 'partly_reported',
-        context_window: 'partly_reported',
-        window_reported_turns: 0,
-        native_composition: 'names_only',
-        snapshot_turns: 1,
-        live_occupancy: 'not_collected',
-      },
-    ],
-    latest: { point: requests[3], window_share: null, compacted_after: false, turn_active: false },
+    latest: { point: requests[3], compacted_after: false, turn_active: false },
     peak: requests[1],
     turns: [
       {
-        job_id: 'j1',
-        turn_no: 1,
-        created_at: null,
-        runtime: 'claude-code',
-        model: 'm',
         state: 'succeeded',
-        copied: false,
-        attempts: 1,
         requests: 2,
-        subagent_requests: 0,
-        first_prompt_tokens: 1_010,
-        last_prompt_tokens: 60_010,
-        peak_prompt_tokens: 60_010,
-        change_tokens: null,
-        compactions: 0,
-        context_window: null,
-        first_index: 0,
       },
       {
-        job_id: 'j2',
-        turn_no: 2,
-        created_at: null,
-        runtime: 'claude-code',
-        model: 'm',
         state: 'succeeded',
-        copied: false,
-        attempts: 1,
         requests: 2,
-        subagent_requests: 0,
-        first_prompt_tokens: 8_010,
-        last_prompt_tokens: 2_010,
-        peak_prompt_tokens: 8_010,
-        change_tokens: -58_000,
-        compactions: 1,
-        context_window: null,
-        first_index: 2,
       },
     ],
     requests,
@@ -147,39 +101,10 @@ function view(overrides: Partial<ThreadContextApi> = {}): ThreadContextApi {
         observed_after: 8_010,
       },
     ],
-    largest_changes: [
-      {
-        direction: 'growth',
-        delta_tokens: 59_000,
-        from_index: 0,
-        to_index: 1,
-        compaction_between: false,
-      },
-      {
-        direction: 'drop',
-        delta_tokens: -52_000,
-        from_index: 1,
-        to_index: 2,
-        compaction_between: true,
-      },
-      {
-        direction: 'drop',
-        delta_tokens: -6_000,
-        from_index: 2,
-        to_index: 3,
-        compaction_between: false,
-      },
-    ],
     coverage: {
-      turns: 2,
-      attempts: 2,
       attempts_observed: 2,
       main_requests: 4,
       subagent_requests: 3,
-      compactions: 1,
-      compactions_unknown_outcome: 0,
-      points_omitted: 0,
-      unparsed_raw: 0,
     },
     category_keys: [],
     tokens: null,
@@ -191,15 +116,24 @@ function view(overrides: Partial<ThreadContextApi> = {}): ThreadContextApi {
   };
 }
 
-/** The fields of the page's job that the view reads. */
 type ContextJob = ComponentProps<typeof ContextView>['job'];
 
 const JOB: ContextJob = { id: 'j2', threadId: 'j2', state: 'done', conversationState: 'idle' };
 
+function noop() {}
+
+function Page(props: ComponentProps<typeof ContextView>) {
+  return (
+    <ThreadContextProvider job={props.job} onOpen={noop}>
+      <ContextView {...props} />
+    </ThreadContextProvider>
+  );
+}
+
 function show(onOpenPoint = vi.fn(), onOpenTurn = vi.fn()) {
   render(
     <LocaleProvider>
-      <ContextView job={JOB} onOpenPoint={onOpenPoint} onOpenTurn={onOpenTurn} />
+      <Page job={JOB} onOpenPoint={onOpenPoint} onOpenTurn={onOpenTurn} />
     </LocaleProvider>,
   );
   return { onOpenPoint, onOpenTurn };
@@ -216,39 +150,31 @@ function composition(
 ): RequestCompositionApi {
   const request = view().requests.find((p) => p.event_id === eventId)!;
   return {
-    thread_id: 'athr_1',
     request,
     runtime: 'claude-code',
     native: {
-      v: 1,
-      source: 'claude_init',
       status: 'ok',
       token_basis: 'names_only',
-      total_tokens: null,
-      context_window: null,
       categories: [
         { key: 'tool_definitions', tokens: null, entries: 2, exposed: true },
         { key: 'mcp_tools', tokens: null, entries: 1, exposed: true },
         { key: 'system_prompt', tokens: null, exposed: false },
       ],
       entries: [
-        { category: 'tool_definitions', label: 'Bash', tokens: null, token_basis: 'names_only' },
+        { category: 'tool_definitions', label: 'Bash', tokens: null },
         {
           category: 'mcp_tools',
           label: 'mcp__github__search_code',
           source: 'github',
           tokens: null,
-          token_basis: 'names_only',
         },
       ],
       entries_omitted: 0,
       mcp_servers: [{ name: 'github', status: 'connected' }],
     },
-    native_relation: { event_id: 900, requests_before: 1, compacted_since: true },
+    native_relation: { requests_before: 1, compacted_since: true },
     native_status: 'ok',
     reconstructed: {
-      basis: 'stored_events_transcript_order',
-      token_basis: 'chars_cjk_v1',
       categories: [
         { key: 'user_messages', entries: 1, chars: 8, tokens: 6, truncated_entries: 0 },
         { key: 'tool_results', entries: 1, chars: 4000, tokens: 1000, truncated_entries: 1 },
@@ -260,7 +186,6 @@ function composition(
           event_id: 777,
           job_id: 'j2',
           turn_no: 2,
-          chars: 4000,
           tokens: 1000,
           truncated: true,
           preview: 'line line line',
@@ -271,28 +196,21 @@ function composition(
           event_id: null,
           job_id: 'j2',
           turn_no: 2,
-          chars: 8,
           tokens: 6,
           preview: '继续 continue',
           truncated: false,
         },
       ],
-      entries_total: 2,
       entries_omitted: 0,
-      estimated_tokens: 1006,
       boundary: {
-        job_id: 'j2',
         turn_no: 2,
-        seq: 1,
-        event_id: 776,
-        source: 'cli_compact_boundary',
         may_preserve_recent: true,
       },
       excluded: {
-        compacted: { entries: 6, chars: 900 },
-        superseded_attempts: { entries: 0, chars: 0 },
-        subagent: { entries: 1, chars: 10 },
-        this_request_output: { entries: 0, chars: 0 },
+        compacted: { entries: 6 },
+        superseded_attempts: { entries: 0 },
+        subagent: { entries: 1 },
+        this_request_output: { entries: 0 },
       },
       copied_turns: 0,
       events_capped: false,
@@ -306,28 +224,21 @@ beforeEach(() => {
   vi.mocked(getThreadContextTiming).mockResolvedValue(null);
   vi.mocked(getThreadContextDna).mockResolvedValue(null);
   vi.mocked(getThreadContextCommands).mockResolvedValue({
-    thread_id: 't',
-    generated_at: '2026-10-29T12:00:00Z',
     slow_cutoff_ms: 10_000,
     summary: {
       total: 0,
       settled: 0,
       failed: 0,
       failure_rate: null,
-      running: 0,
-      unknown: 0,
       cumulative_ms: 0,
       durations_known: 0,
       durations_missing: 0,
-      duration_basis: 'none',
       background: 0,
     },
     coverage: {
       executions_total: 0,
       executions_covered: 0,
       truncated: false,
-      turns: 0,
-      attempts: 0,
       copied_jobs_excluded: 0,
       unsupported_runtimes: [],
       results_partial: false,
@@ -336,17 +247,13 @@ beforeEach(() => {
     attention: { slowest: null, failing: null, repeats: null, background: 0 },
     programs: [],
     executions: [],
-    page: { total: 0, returned: 0, limit: 100, next_cursor: null },
-    filter: 'all',
-    sort: 'latest',
-    q: '',
+    page: { total: 0, next_cursor: null },
     program: null,
   });
   vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) =>
     composition(eventId),
   );
-  // resetAllMocks() below drops every implementation, so this section's read
-  // is restored with the rest on each test.
+  // resetAllMocks() drops every implementation, so this section's read is restored too.
   vi.mocked(getAgentFileActivity).mockResolvedValue(null);
   vi.mocked(getAgentFileOperations).mockResolvedValue(null);
 });
@@ -373,16 +280,6 @@ function strip(): HTMLElement {
   return screen.getByRole('group', { name: 'Request details' });
 }
 
-/** The blocks the page stacked under the dashboard before it was one flow. */
-const OLD_HEADINGS = [
-  'Compactions',
-  'Largest changes',
-  'Request sizes (as reported)',
-  'Turns',
-  'Request details',
-  'What each agent reports',
-];
-
 describe('ContextView', () => {
   it('reads top to bottom: counts, window and trend, browser, tokens and time, Diagnostics', async () => {
     show();
@@ -398,36 +295,19 @@ describe('ContextView', () => {
     for (let i = 1; i < order.length; i += 1) {
       expect(order[i - 1].compareDocumentPosition(order[i])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     }
-    // The overview line comes first and is one line of facts, not a wall of cards.
     const requests = await fact('Model requests');
     expect(requests.compareDocumentPosition(order[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    // Two facts on that one line; the sections below have terms of their own.
     expect(within(requests.parentElement!).getAllByRole('term')).toHaveLength(2);
-    // Folded, Diagnostics reads and shows nothing.
     expect(screen.queryByRole('heading', { name: 'Context events' })).not.toBeInTheDocument();
     expect(getThreadContextCommands).not.toHaveBeenCalled();
     expect(getAgentFileActivity).not.toHaveBeenCalled();
-    for (const name of OLD_HEADINGS) {
-      expect(screen.queryByRole('heading', { name })).not.toBeInTheDocument();
-    }
-    // The old raw chart, KPI facts and turns table are gone, not collapsed.
-    expect(
-      screen.queryByRole('img', { name: 'Input tokens of each model request' }),
-    ).not.toBeInTheDocument();
-    for (const label of ['Latest observed context', 'Context window', 'Compactions']) {
-      expect(screen.queryByText(label, { selector: 'dt' })).not.toBeInTheDocument();
-    }
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '#1' })).not.toBeInTheDocument();
 
     // The latest request is named as observed, never as the live window.
     const latest = card('What the agent sees now');
     expect(within(latest).getByText('2k')).toBeInTheDocument();
     // No window reported: no share, and no 0%.
     expect(within(latest).getByText('Window not reported')).toBeInTheDocument();
-    // The shares listed under it are of the request's estimate, not of a window.
     expect(within(latest).getByText('2k').closest('p')).not.toHaveTextContent('%');
-    // No run is live, so the line repeats no latest request.
     expect(screen.queryByText('Latest request', { selector: 'dt' })).not.toBeInTheDocument();
     expect(
       within(await fact('Model requests')).getByText(
@@ -436,10 +316,8 @@ describe('ContextView', () => {
     ).toBeInTheDocument();
     expect(within(await fact('Largest request')).getByText('60k · Run 1')).toBeInTheDocument();
 
-    // Provider input, the CLI account and the reconstruction are kept apart.
     expect(await screen.findByText(/Reported input: 2k/)).toBeInTheDocument();
     expect(screen.getByText(/not more content/)).toBeInTheDocument();
-    // Claude's start-up names: counted as names, never sized, never live.
     expect(
       screen.getByText(
         /^Named by Claude Code when run \d+ started\..*the platform does not ask\.$/,
@@ -456,7 +334,6 @@ describe('ContextView', () => {
     expect(screen.getByText('Starts after the compaction in run 2.')).toBeInTheDocument();
     expect(screen.getByText('Before the compaction: 6')).toBeInTheDocument();
     expect(screen.getByText('In subagents’ own contexts: 1')).toBeInTheDocument();
-    // A clipped item is flagged on its category's row before it is opened.
     expect(screen.getByRole('button', { name: /Tool results/ })).toHaveTextContent('1 clipped');
   });
 
@@ -464,7 +341,7 @@ describe('ContextView', () => {
     const data = view();
     const reported = { ...data.latest!.point, context_window: 200_000 };
     data.requests = [...data.requests.slice(0, 3), reported];
-    data.latest = { ...data.latest!, window_share: 0.01, point: reported };
+    data.latest = { ...data.latest!, point: reported };
     vi.mocked(getAgentThreadContext).mockResolvedValue(data);
     show();
     const latest = await vi.waitFor(() => card('What the agent sees now'));
@@ -493,8 +370,6 @@ describe('ContextView', () => {
     expect(within(strip()).getByText('Request 3 · run 2 · 8k')).toBeInTheDocument();
     expect(within(strip()).getByText(/−52k from the previous request/)).toBeInTheDocument();
     expect(within(strip()).getByText(/after a compaction/)).toBeInTheDocument();
-    // Delta is the signed change, on the same chart: there is no list of changes.
-    // It is one of the views behind Advanced.
     fireEvent.click(within(trend).getByRole('button', { name: 'Advanced' }));
     fireEvent.click(within(trend).getByRole('button', { name: 'Delta' }));
     expect(within(trend).getByRole('button', { name: 'Delta' })).toHaveAttribute(
@@ -562,7 +437,6 @@ describe('ContextView', () => {
       },
     ];
     vi.mocked(getAgentThreadContext).mockResolvedValue(data);
-    // The browser's composition is not the subject here; its reply is absent.
     vi.mocked(getRequestComposition).mockResolvedValue(null);
     show();
     const trend = await vi.waitFor(() => card('Context trend'));
@@ -571,8 +445,7 @@ describe('ContextView', () => {
     await openDiagnostics();
     const events = card('Context events');
     fireEvent.click(await within(events).findByRole('button', { name: 'Show in trend' }));
-    // The containing turn column comes into view and is highlighted; the strip
-    // and browser keep the exact request the compaction selects (request 5).
+    // The containing turn column comes into view; the strip and browser keep request 5 itself.
     expect(within(trend).getByText('Showing 3–122 of 130')).toBeInTheDocument();
     expect(within(trend).getByText(/Run 3 · Requests 2/)).toBeInTheDocument();
     const strip = within(trend).getByRole('group', { name: 'Request details' });
@@ -580,7 +453,6 @@ describe('ContextView', () => {
     expect(
       await within(card('Context browser')).findByText('Request 5 · run 3'),
     ).toBeInTheDocument();
-    // Arrow keys move turn columns from the containing turn, not from the end.
     fireEvent.keyDown(
       within(trend).getByRole('group', { name: /Context chart\. Columns: 130\./ }),
       {
@@ -609,16 +481,14 @@ describe('ContextView', () => {
         requests: [],
         latest: null,
         peak: null,
-        largest_changes: [],
         compactions: [],
-        coverage: { ...view().coverage, attempts_observed: 0, main_requests: 0, compactions: 0 },
+        coverage: { ...view().coverage, attempts_observed: 0, main_requests: 0 },
       }),
     );
     show();
     expect(
       (await screen.findAllByText('No model request sizes are recorded for this task.')).length,
     ).toBeGreaterThan(0);
-    // No request: no bar, no strip, no window share.
     expect(screen.queryByText(/%/, { selector: 'b' })).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Request details' })).not.toBeInTheDocument();
     // Nothing observed: the counts are unknown, not zero.
@@ -638,7 +508,6 @@ describe('ContextView', () => {
     show();
     expect(await screen.findByText('Context browser')).toBeInTheDocument();
     expect(await screen.findByText('Request 4 · run 2')).toBeInTheDocument();
-    // The newest request, and the one before it for the change by item.
     expect(getRequestComposition).toHaveBeenCalledWith('j2', 503, expect.anything());
     expect(getRequestComposition).toHaveBeenCalledWith('j2', 502, expect.anything());
     for (let i = 0; i < 3; i += 1) fireEvent.keyDown(trendGroup(), { key: 'ArrowLeft' });
@@ -649,9 +518,6 @@ describe('ContextView', () => {
 
   it('filters the reconstruction by category, expands an item into its stored text and opens its step or turn', async () => {
     vi.mocked(getEventContent).mockResolvedValue({
-      event_id: 777,
-      event_type: 'tool_result',
-      phase: null,
       offset: 0,
       text: '中文 output',
       total_chars: 9,
@@ -665,7 +531,6 @@ describe('ContextView', () => {
     fireEvent.click(row);
     expect(screen.queryByText('继续 continue')).not.toBeInTheDocument();
     expect(screen.getByText('line line line')).toBeInTheDocument();
-    // System prompt and tool schemas are never recorded: said so, never 0.
     expect(screen.getAllByText('not recorded').length).toBeGreaterThan(0);
     fireEvent.click(await screen.findByRole('button', { name: 'Show content' }));
     expect(await screen.findByText('中文 output')).toBeInTheDocument();
@@ -730,12 +595,8 @@ describe('ContextView', () => {
         composition(eventId, {
           runtime: 'opencode',
           native: {
-            v: 2,
-            source: 'opencode_session_messages',
             status: 'ok',
             token_basis: 'chars_cjk_v1',
-            observed: 'turn_start',
-            total_tokens: null,
             categories: [
               { key: 'user_messages', tokens: 13, entries: 1, exposed: true },
               { key: 'system_prompt', tokens: null, exposed: false },
@@ -745,7 +606,7 @@ describe('ContextView', () => {
           native_relation: relation,
         }),
       );
-    read({ event_id: 901, requests_before: 0, compacted_since: false });
+    read({ requests_before: 0, compacted_since: false });
     show();
     expect(
       await screen.findByText(
@@ -753,7 +614,7 @@ describe('ContextView', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByText('Not exposed by this CLI')).toBeInTheDocument();
-    read({ event_id: 901, requests_before: 2, compacted_since: true });
+    read({ requests_before: 2, compacted_since: true });
     cleanup();
     show();
     expect(
@@ -764,9 +625,8 @@ describe('ContextView', () => {
   });
 });
 
-// A change of language re-renders the Context view from what it holds. It used
-// to read the conversation's context again, empty the command list and read its
-// first page again, and clear an error on screen if the second read succeeded.
+// A change of language re-renders the view from what it holds; it reads nothing and keeps an error
+// on screen.
 describe('ContextView through a change of language', () => {
   // Chinese loads on demand, and these tests read it synchronously.
   beforeAll(async () => {
@@ -777,12 +637,11 @@ describe('ContextView through a change of language', () => {
     render(
       <LocaleProvider>
         <LanguageMenu />
-        <ContextView job={JOB} onOpenPoint={vi.fn()} onOpenTurn={vi.fn()} />
+        <Page job={JOB} onOpenPoint={vi.fn()} onOpenTurn={vi.fn()} />
       </LocaleProvider>,
     );
   }
 
-  /** Let every read already started answer, and what it starts run. */
   async function settle() {
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
   }

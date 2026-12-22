@@ -17,6 +17,8 @@ import {
   type DemoStage,
 } from './demoScript';
 import { HOLD_MS } from './useDemoPlayer';
+import { held } from '@/test/heldRequest';
+import { authOptions } from '@/test/accounts';
 
 // Chinese loads on demand, and these tests read it synchronously.
 beforeAll(async () => {
@@ -29,19 +31,7 @@ vi.mock('@/lib/api/accounts', async (original) => ({
 }));
 
 function options(changes: Partial<AuthOptions> = {}): AuthOptions {
-  return {
-    signup_enabled: true,
-    phone_signup_enabled: false,
-    email_delivery: true,
-    require_email_verification: true,
-    phone: { enabled: false, default_country_code: '', allowed_prefixes: [] },
-    turnstile_site_key: '',
-    terms_url: '',
-    terms_text: '',
-    setup_required: false,
-    max_accounts_per_browser: 5,
-    ...changes,
-  };
+  return authOptions(changes);
 }
 
 const demo = () => screen.getByRole('group', { name: /Cloud Agent/ });
@@ -52,10 +42,8 @@ const suggestion = () => demo().querySelector('[data-demo="suggestion"]');
 const rewrite = () => demo().querySelector('[data-demo="rewrite"]');
 const ask = () => demo().querySelector('[data-demo="ask"]');
 const pullRequest = () => demo().querySelector<HTMLElement>('[data-demo="pr"]');
-/** A chosen example starts asking once the old one has faded out and the new one settled. */
 const CHOSEN_STARTS = 700;
 
-/** How long after `stage` starts the first example lands the first matching beat. */
 function beatTimeIn(stage: DemoStage, matches: (patch: Partial<DemoFrame>) => boolean): number {
   let time = 0;
   for (const beat of stageBeats(EXAMPLES[0], stage)) {
@@ -65,7 +53,6 @@ function beatTimeIn(stage: DemoStage, matches: (patch: Partial<DemoFrame>) => bo
   throw new Error('no such beat');
 }
 
-/** How long after its first stage starts the example at `index` lands the first matching beat. */
 function beatTime(index: number, matches: (patch: Partial<DemoFrame>) => boolean): number {
   let time = 0;
   for (const beat of stageBeats(EXAMPLES[index], 0)) {
@@ -97,11 +84,8 @@ describe('the signed-out home page', () => {
     await advance(0);
 
     const hero = screen.getByRole('region', { name: /Coding agents/ });
-    // With no organization configured, nothing stands above the headline, and
-    // the sentence under it says what the product is.
     expect(hero.querySelector('h1')?.previousElementSibling).toBeNull();
     expect(hero).toHaveTextContent('No setup, and no machine to keep running.');
-    // Every claim is one heading and what backs it.
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
       'Eight agents.One workspace.',
       'Close the tab.Keep the sandbox.',
@@ -111,7 +95,6 @@ describe('the signed-out home page', () => {
       'What’s next on your list?',
       'With thanks for the support of',
     ]);
-    // Agentability credits the course the portrait's lessons come from, in a new tab.
     const course = within(screen.getByRole('region', { name: /directing agents/ })).getByRole(
       'link',
       { name: 'Harvard CS2680' },
@@ -147,7 +130,6 @@ describe('the signed-out home page', () => {
     await advance(0);
 
     const header = screen.getByRole('banner');
-    // What the names are there for is read out, not shown: the header is short of room.
     expect(header).toHaveTextContent('Built at Harvard SEAS · MaDSys');
     const credits = {
       'Harvard SEAS': 'https://seas.harvard.edu/',
@@ -177,7 +159,6 @@ describe('the signed-out home page', () => {
       const link = within(thanks).getByRole('link', { name });
       expect(link).toHaveAttribute('href', href);
       expect(link).toHaveAttribute('target', '_blank');
-      // The logo is what shows; the name is for screen readers.
       expect(link.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     }
   });
@@ -190,8 +171,6 @@ describe('the signed-out home page', () => {
     const pressed = beatTime(1, (patch) => patch.rewrite === 'pressed');
     const done = beatTime(1, (patch) => patch.rewrite === 'done');
 
-    // The draft is typed in full, under the lit suggestion; Improve prompt
-    // is not pressed yet.
     await advance(CHOSEN_STARTS + pressed - 150);
     expect(composer()).toHaveTextContent(second.draft ?? '');
     expect(composer()).not.toHaveTextContent('Success criteria');
@@ -223,7 +202,6 @@ describe('the signed-out home page', () => {
 
     await advance(stageDuration(second, 0) - done + 300);
     expect(message()).toHaveAttribute('data-in', 'true');
-    // Sent as rewritten, a section to a line.
     expect(message()).toHaveTextContent(second.prompt, { normalizeWhitespace: false });
     expect(message()?.querySelector('b')).toHaveTextContent('Objective:');
     expect(message()).not.toHaveTextContent(second.draft ?? '');
@@ -305,12 +283,8 @@ describe('the signed-out home page', () => {
   });
 
   it('does not flash a Sign in hero CTA while account options are still loading', async () => {
-    let resolveOptions!: (value: AuthOptions) => void;
-    vi.mocked(getAuthOptions).mockReturnValue(
-      new Promise((resolve) => {
-        resolveOptions = resolve;
-      }),
-    );
+    const resolveOptions = held<AuthOptions>();
+    vi.mocked(getAuthOptions).mockReturnValue(resolveOptions.promise);
     render(<LandingPage />);
 
     // Only the header's Sign in link is present while options are in flight;
@@ -318,9 +292,7 @@ describe('the signed-out home page', () => {
     expect(screen.getAllByRole('link', { name: 'Sign in' })).toHaveLength(1);
     expect(screen.queryByRole('link', { name: 'Sign up' })).not.toBeInTheDocument();
 
-    await act(async () => {
-      resolveOptions(options({ signup_enabled: true }));
-    });
+    await resolveOptions.answer(options({ signup_enabled: true }));
     expect(screen.getAllByRole('link', { name: 'Sign up' }).length).toBeGreaterThanOrEqual(2);
   });
 
@@ -328,10 +300,8 @@ describe('the signed-out home page', () => {
     render(<LandingPage />);
     await advance(0);
     const first = EXAMPLES[0];
-    // Every line is laid out from the start; what counts is that the steps ran.
     const step = (text: string) => within(demo()).getByText(text).closest('li');
 
-    // It opens on the new-task screen, with the portrait and a suggestion for the next request.
     expect(message()).toHaveAttribute('data-in', 'false');
     expect(within(demo()).getByText('What shall we build?')).toBeInTheDocument();
     expect(suggestion()).toHaveTextContent('Suggestions for your next request');
@@ -344,17 +314,14 @@ describe('the signed-out home page', () => {
     );
     expect(step('memory_save')).toHaveAttribute('data-started', 'false');
 
-    // The opening delay, then the task is asked and sent.
     await advance(1100 + stageDuration(first, 0) + 300);
     expect(message()).toHaveAttribute('data-in', 'true');
     expect(message()).toHaveTextContent(first.prompt);
 
-    // The rule the task states is saved as a memory, then run.
     await advance(stageDuration(first, 1));
     expect(step('memory_save')).toHaveAttribute('data-done', 'true');
     expect(step('memory_save')).toHaveTextContent('saved');
     expect(step('Run make check before every commit')).toBe(step('memory_save'));
-    // The rule's command, run as the last step (the answer quotes it too).
     const ran = within(demo())
       .getAllByText('make check')
       .map((element) => element.closest('li'));
@@ -384,7 +351,6 @@ describe('the signed-out home page', () => {
       'step',
     );
 
-    // After the pause, the next example starts on its own.
     await advance(HOLD_MS + 1000);
     expect(screen.getByRole('button', { name: 'Agentability' })).toHaveAttribute(
       'aria-pressed',
@@ -445,7 +411,6 @@ describe('the signed-out home page', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Review the result/ }));
     await advance(50);
-    // The jump lands on the end of the previous stage: the work is done, no PR yet.
     expect(row()).toHaveAttribute('data-state', 'hidden');
 
     await advance(stageDuration(EXAMPLES[0], 2));
@@ -460,7 +425,6 @@ describe('the signed-out home page', () => {
       'true',
     );
 
-    // The demo is a labelled group, not an image, so its tabs are exposed.
     expect(screen.queryByRole('img', { name: /Cloud Agent/ })).not.toBeInTheDocument();
     const views = within(demo()).getByRole('tablist', { name: 'Workspace views' });
     const tab = (name: string) => within(views).getByRole('tab', { name });
@@ -469,7 +433,6 @@ describe('the signed-out home page', () => {
         .getAllByRole('tab')
         .map((element) => element.textContent),
     ).toEqual(['Git2', 'Terminal', 'Files']);
-    // The count of changed files is drawn on the tab, not read out with its name.
     expect(tab('Git')).toHaveAccessibleName('Git');
     const selected = () => within(views).getByRole('tab', { selected: true });
     const panel = () => within(demo()).getByRole('tabpanel');
@@ -478,7 +441,6 @@ describe('the signed-out home page', () => {
     expect(selected()).toHaveTextContent('Files');
     expect(panel()).toHaveAccessibleName('Files');
     expect(panel()).toHaveTextContent('csv.test.ts');
-    // One tab stop for the list: the selected tab.
     expect(tab('Files')).toHaveAttribute('tabindex', '0');
     expect(tab('Git')).toHaveAttribute('tabindex', '-1');
 
@@ -550,7 +512,6 @@ describe('the signed-out home page', () => {
     expect(giveTask()).toHaveAccessibleName(
       /Give it a task\s*Your portrait’s tip asks for a success check\. Improve prompt adds it to the draft\./,
     );
-    // The memory Claude Code saved in the first example, followed on another agent.
     expect(screen.getByRole('button', { name: /Follow the work/ })).toHaveAccessibleName(
       /OpenCode runs make check unasked: it follows the rule Claude Code saved/,
     );
@@ -559,7 +520,6 @@ describe('the signed-out home page', () => {
   });
 
   it('names the configured application in the demo workspace and the header', async () => {
-    // free-agent#61: a distribution's own name, never the upstream default.
     render(
       <SiteConfigProvider
         config={{ branding: { ...NEUTRAL_SITE_CONFIG.branding, appName: 'Free Agent' } }}
@@ -595,7 +555,6 @@ describe('the signed-out home page', () => {
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     unmount();
 
-    // Named without an address, it is plain text.
     render(
       <SiteConfigProvider config={config('Example Lab', '')}>
         <LandingPage />

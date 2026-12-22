@@ -14,18 +14,15 @@ describe('contextPresent', () => {
     expect(contextBar(50_000, 25_000, 200_000, 90_000)).toEqual({
       peak: 0.25,
       latest: 0.125,
-      againstWindow: true,
     });
     // Without a window: against the widest shown, and never as a full window.
     expect(contextBar(45_000, null, null, 90_000)).toEqual({
       peak: 0.5,
       latest: null,
-      againstWindow: false,
     });
     expect(contextBar(null, null, null, 0)).toEqual({
       peak: 0,
       latest: null,
-      againstWindow: false,
     });
   });
 

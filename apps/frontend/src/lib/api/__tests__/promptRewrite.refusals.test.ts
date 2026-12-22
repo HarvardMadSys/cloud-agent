@@ -3,17 +3,12 @@ import { failure, loadDictionary, say, translate } from '@/lib/i18n/translate';
 import * as client from '../client';
 import { rewritePrompt } from '../promptRewrite';
 
-// The service's refusals of a rewrite, as a page that keeps a `Message` says
-// them (`failure()`): in the reader's language where the code has one sentence,
-// in the service's words where only the sentence says what happened.
-
 beforeAll(async () => {
   await loadDictionary('zh-CN');
 });
 
 afterEach(() => vi.restoreAllMocks());
 
-/** What the composer would say for a rewrite the service refuses with `type` and `message`. */
 async function refusal(status: number, type: string, message: string) {
   vi.spyOn(client, 'fetchWithAuth').mockResolvedValue(
     Response.json({ detail: { error: { type, message } } }, { status }),

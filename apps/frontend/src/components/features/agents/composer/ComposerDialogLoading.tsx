@@ -14,7 +14,6 @@ export function ComposerDialogLoading({
 }: {
   title: string;
   onClose: () => void;
-  /** Where focus goes on close, as for the dialog it stands in for. */
   returnFocus?: RefObject<HTMLElement>;
 }) {
   const t = useT();

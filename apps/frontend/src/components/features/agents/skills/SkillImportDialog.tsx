@@ -27,10 +27,8 @@ import {
 const NOT_TEXT = 'SKILL.md must be UTF-8 text without NUL characters.';
 
 /**
- * What a SKILL.md says, or why it is not text. `file.text()` would turn bytes
- * that are not UTF-8 (a Windows-1252 file, say) into U+FFFD and send the skill
- * garbled, so the bytes are decoded strictly. A byte order mark is dropped, as
- * `text()` drops it.
+ * Decoded strictly: `file.text()` would turn bytes that are not UTF-8 into U+FFFD and send the
+ * skill garbled.
  */
 async function skillText(file: File): Promise<string> {
   const bytes = await file.arrayBuffer();
@@ -38,14 +36,11 @@ async function skillText(file: File): Promise<string> {
   try {
     content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch (cause) {
-    // The decoder refuses bytes that are not UTF-8 with a TypeError. Anything
-    // else is some other failure, which is not this file's encoding.
+    // The decoder's own refusal is a TypeError; anything else is some other failure.
     if (cause instanceof TypeError) throw new Error(NOT_TEXT, { cause });
     throw cause;
   }
-  // NUL is valid UTF-8, and a binary file has NUL bytes. The API refuses any
-  // body string with one before the skill route runs, so its answer was a
-  // pattern, not this reason, which is the route's own.
+  // NUL is valid UTF-8, but the API refuses any body with one, with a less useful reason.
   if (content.includes('\u0000')) throw new Error(NOT_TEXT);
   return content;
 }
@@ -78,8 +73,7 @@ export function SkillImportDialog({
         input = { url: url.trim() };
       } else {
         if (!file) throw new Error('Choose a SKILL.md file.');
-        // Before reading it: while /config has not answered, or could not,
-        // the API's own cap still bounds what is read and sent.
+        // Checked before reading the file; without /config, the API's own cap applies.
         const maxBytes = limits?.max_skill_bytes ?? MAX_SKILL_BYTES;
         if (file.size > maxBytes)
           throw new Error(`SKILL.md must be no larger than ${formatBytes(maxBytes)}.`);

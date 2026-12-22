@@ -1,9 +1,8 @@
 'use client';
 
-// The legend under a share bar: one row per slice, hover synced with the bar.
-// Adapted from dsh-context `sliceList.tsx` / `tokenRows.ts` (Apache-2.0,
-// commit 32982aa). A row may carry no share at all ("not recorded"): it has no
-// segment, and is never drawn as 0%.
+// The legend under a share bar, its hover synced with the bar. Adapted from bowenliang123/dsh-
+// context `sliceList.tsx` / `tokenRows.ts` (Apache-2.0, commit
+// 32982aa6aa2c70fbda6b81281de98a72ea625001).
 
 import { TERM_CLASS } from '@/components/ui/Term';
 
@@ -11,13 +10,11 @@ export interface SliceRow {
   key: string;
   bg: string;
   label: string;
-  /** e.g. "12.3k"; empty when nothing is known. */
   count: string;
-  /** e.g. "34%"; null when the row has no share. */
+  /** Null when the row has no share: it is dimmed and never drawn as 0%. */
   pct: string | null;
   /** What the row counts, on hover; its label is then underlined with dots. */
   tip?: string;
-  dim?: boolean;
 }
 
 export function SliceList({
@@ -27,8 +24,8 @@ export function SliceList({
   label,
 }: {
   rows: SliceRow[];
-  hoverKey?: string | null;
-  onHoverKey?: (key: string | null) => void;
+  hoverKey: string | null;
+  onHoverKey: (key: string | null) => void;
   label: string;
 }) {
   return (
@@ -37,11 +34,11 @@ export function SliceList({
         <li
           key={row.key}
           title={row.tip}
-          onMouseEnter={() => onHoverKey?.(row.key)}
-          onMouseLeave={() => onHoverKey?.(null)}
+          onMouseEnter={() => onHoverKey(row.key)}
+          onMouseLeave={() => onHoverKey(null)}
           className={`flex items-center justify-between gap-3 py-1.5 transition-colors ${
             hoverKey === row.key ? 'bg-surface-hover' : ''
-          } ${row.dim ? 'opacity-60' : ''}`}
+          } ${row.pct === null ? 'opacity-60' : ''}`}
         >
           <span className="flex min-w-0 items-center gap-2.5 text-foreground">
             <span

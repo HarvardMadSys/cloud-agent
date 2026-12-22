@@ -27,33 +27,16 @@ import {
 import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import { useComposerPlacement } from './composerFrame';
+import { GitHubMark } from './GitHubMark';
 import { TOOLBAR_CONTROL } from './composerMenuStyles';
 import { ToolbarChevron } from './ToolbarChevron';
 
-// Which repository a new task works on — chosen, never assumed.
-//
-// This was a native select that started on the first repository in the list,
-// so a task could be sent without its owner ever looking at where it would
-// run. One user did not realise their first message would change a GitHub
-// repository at all. A task edits real code and opens a real pull request, so
-// the control starts empty and the composer will not run until it has a value.
-//
-// Searchable, because the list is every repository the owner's GitHub App
-// installations cover, and one organization can bring a hundred. The footer is
-// where a missing repository is fixed: GitHub decides what the App can see,
-// and Refresh reads GitHub's answer again.
-//
-// The first row is not a repository: a temporary workspace starts empty and
-// publishes nothing, so it is always on offer, GitHub connected or not.
-//
-// The panel is a popover lined up with its button, placed like every composer
-// popover (`useComposerPlacement`): under the box where it has room. It
-// spanned the composer's width, above it, once.
+// Which repository a new task works on: chosen, never assumed, since a task edits real code and
+// opens a real pull request. The first row is not a repository: a temporary workspace starts empty
+// and publishes nothing, so it is always on offer.
 
-/** Wide enough for `owner/name` on a row and the footer's actions, in full, on one line. */
+/** Wide enough for `owner/name` on a row and the footer's actions on one line. */
 const PANEL_PLACEMENT = { width: 560, maxHeight: 448 } as const;
-
-const CONFIGURE_CLASS = MENU_FOOTER_ACTION;
 
 /** `owner/` and `name`, so the owner can be drawn quieter than the name. */
 function splitRepository(repo: string): [string, string] {
@@ -61,7 +44,6 @@ function splitRepository(repo: string): [string, string] {
   return slash < 0 ? ['', repo] : [repo.slice(0, slash + 1), repo.slice(slash + 1)];
 }
 
-/** A box: a temporary workspace's sandbox, with no repository behind it. */
 const PROJECT_MARK = 'h-4 w-4 shrink-0 group-data-[chosen=true]:text-muted';
 
 function TemporaryMark({ className }: { className: string }) {
@@ -96,14 +78,6 @@ function Check() {
   );
 }
 
-function GitHubMark({ className }: { className: string }) {
-  return (
-    <svg className={className} viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
-    </svg>
-  );
-}
-
 export function RepositoryPicker({
   repos,
   value,
@@ -111,12 +85,12 @@ export function RepositoryPicker({
   open,
   onOpenChange,
   onRefresh,
-  refreshing = false,
+  refreshing,
   onConfigure,
   onCreate,
-  createDisabled = false,
+  createDisabled,
   returnFocusTo,
-  disconnected = false,
+  disconnected,
   onConnect,
 }: {
   repos: string[];
@@ -124,22 +98,16 @@ export function RepositoryPicker({
   onChange: (repo: string) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Read the repository list again; absent means the footer offers no refresh. */
-  onRefresh?: () => void;
-  refreshing?: boolean;
+  onRefresh: () => void;
+  refreshing: boolean;
   /** Go straight to GitHub to add repositories; without it, the Integrations page. */
   onConfigure?: () => void;
-  /** Create a personal GitHub repository before starting a conversation. */
-  onCreate?: () => void;
-  /** Keep asynchronous composer work from moving focus behind the creation dialog. */
-  createDisabled?: boolean;
-  /** Where focus goes after a choice. The trigger, unless the composer asked. */
+  onCreate: () => void;
+  createDisabled: boolean;
+  /** Where focus goes after a choice; the trigger by default. */
   returnFocusTo?: RefObject<HTMLElement>;
-  /**
-   * GitHub is not connected, so there is no repository to manage: the footer
-   * offers the connection when there is one to make, and nothing otherwise.
-   */
-  disconnected?: boolean;
+  /** GitHub is not connected: the footer offers the connection where there is one to make. */
+  disconnected: boolean;
   onConnect?: () => void;
 }) {
   const t = useT();
@@ -151,8 +119,8 @@ export function RepositoryPicker({
   // Placed before the search field takes focus below: a hidden panel cannot.
   const menuStyle = useAnchoredPopover(open, trigger, panel, useComposerPlacement(PANEL_PLACEMENT));
   useTopLayerEscape(open, () => close(), trigger);
-  // Read through a ref so a caller's inline handler cannot re-run the effect
-  // below on every render, which would refocus the search box mid-typing.
+  // Read through a ref so a caller's inline handler cannot re-run the effect below, which would
+  // refocus the search box mid-typing.
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
 
@@ -167,22 +135,19 @@ export function RepositoryPicker({
     ? sorted.filter((repo) => repo.toLocaleLowerCase().includes(needle))
     : sorted;
   const temporaryLabel = t('temporaryWorkspace.option');
-  // Found by its name only: "(no repository)" would answer a search for a
-  // repository. A search is for a repository, so the matches come first then,
-  // and Enter takes the first row shown either way.
+  // Found by its name only: "(no repository)" would answer a search for a repository. Under a
+  // search the repositories come first, and Enter takes the first row shown either way.
   const showTemporary =
     !needle || t('temporaryWorkspace.name').toLocaleLowerCase().includes(needle);
   const first = needle
     ? (matches[0] ?? (showTemporary ? TEMPORARY_WORKSPACE : undefined))
     : TEMPORARY_WORKSPACE;
-  // Nothing matches the search; or, connected, no repository has been given to
-  // the App yet. Until GitHub is connected there is no access to be missing.
+  // Nothing matches the search; or, connected, no repository has been given to the App yet.
   const nothingToChoose = needle
     ? matches.length === 0 && !showTemporary
     : sorted.length === 0 && !disconnected;
 
-  // The open menu must own the caret as soon as it appears, including when a
-  // restored draft opens it during an asynchronous config update.
+  // The open menu must own the caret, also when a restored draft opens it during a config update.
   useLayoutEffect(() => {
     if (open) search.current?.focus();
   }, [open]);
@@ -279,8 +244,6 @@ export function RepositoryPicker({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        // Named for the control and its value together, so a screen reader
-        // hears which repository — or that none is chosen yet.
         aria-label={`${t('composer.repository')}: ${shown || t('composer.repositoryPlaceholder')}`}
         title={
           temporary
@@ -288,7 +251,6 @@ export function RepositoryPicker({
             : value || t('composer.repositoryPlaceholder')
         }
         onClick={() => onOpenChange(!open)}
-        // A chosen project's mark is quiet beside its name.
         data-chosen={Boolean(value)}
         className={`ui-focus-ring group inline-flex min-w-0 max-w-full items-center font-medium ui-press-wide hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11 ${TOOLBAR_CONTROL} ${
           open ? 'bg-surface-hover' : ''
@@ -299,9 +261,8 @@ export function RepositoryPicker({
         ) : (
           <GitHubMark className={PROJECT_MARK} />
         )}
-        {/* The name alone: the owner repeats across most rows and would take
-            the room the name needs. The title, accessible name and menu rows
-            keep the full `owner/name`. */}
+        {/* The name alone: the owner repeats across most rows and would take the room the name
+            needs. */}
         <span className="min-w-0 max-w-[16rem] truncate">
           {temporary ? shown : value ? name : t('composer.repositoryPlaceholder')}
         </span>
@@ -356,7 +317,6 @@ export function RepositoryPicker({
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
-                // Enter takes the first match, so typing part of a name is enough.
                 event.preventDefault();
                 if (first) choose(first);
               }}
@@ -407,19 +367,18 @@ export function RepositoryPicker({
                   onOpenChange(false);
                   onConnect();
                 }}
-                className={CONFIGURE_CLASS}
+                className={MENU_FOOTER_ACTION}
               >
                 <GitHubMark className="h-4 w-4 shrink-0" />
                 <span className="truncate">{t('temporaryWorkspace.connect')}</span>
               </button>
             </div>
           ) : null}
-          {disconnected ? null : onCreate ? (
+          {disconnected ? null : (
             <button
               type="button"
               disabled={createDisabled}
               onClick={() => {
-                if (createDisabled) return;
                 close();
                 onCreate();
               }}
@@ -430,14 +389,14 @@ export function RepositoryPicker({
               </span>
               {t('repositoryCreate.title')}
             </button>
-          ) : null}
+          )}
           {disconnected ? null : (
             <div className={MENU_FOOTER}>
               <a
                 href="https://github.com/new"
                 target="_blank"
                 rel="noreferrer"
-                className={CONFIGURE_CLASS}
+                className={MENU_FOOTER_ACTION}
               >
                 <GitHubMark className="h-4 w-4 shrink-0" />
                 <span className="truncate">{t('composer.repositoryCreate')}</span>
@@ -453,27 +412,23 @@ export function RepositoryPicker({
                     onOpenChange(false);
                     onConfigure();
                   }}
-                  className={CONFIGURE_CLASS}
+                  className={MENU_FOOTER_ACTION}
                 >
                   {configure}
                 </button>
               ) : (
-                <Link href="/settings/integrations" className={CONFIGURE_CLASS}>
+                <Link href="/settings/integrations" className={MENU_FOOTER_ACTION}>
                   {configure}
                 </Link>
               )}
-              {onRefresh ? (
-                <button
-                  type="button"
-                  onClick={onRefresh}
-                  disabled={refreshing}
-                  className={`${MENU_FOOTER_ACTION} flex-none disabled:cursor-wait disabled:opacity-60`}
-                >
-                  {refreshing
-                    ? t('composer.repositoryRefreshing')
-                    : t('composer.repositoryRefresh')}
-                </button>
-              ) : null}
+              <button
+                type="button"
+                onClick={onRefresh}
+                disabled={refreshing}
+                className={`${MENU_FOOTER_ACTION} flex-none disabled:cursor-wait disabled:opacity-60`}
+              >
+                {refreshing ? t('composer.repositoryRefreshing') : t('composer.repositoryRefresh')}
+              </button>
             </div>
           )}
         </div>

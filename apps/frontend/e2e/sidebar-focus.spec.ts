@@ -1,19 +1,7 @@
-import { type APIRequestContext } from '@playwright/test';
+import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
-// Which focus shows a ring is the browser's own heuristic, so it is checked in
-// a real one. Chromium leaves a clicked row without a ring, then drew one as
-// soon as the reader pressed a key to scroll the page beside it.
-async function state(request: APIRequestContext) {
-  return (await request.get('/__fixture/state')).json();
-}
-
-test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-test.afterEach(async ({ request }) => {
-  expect((await state(request)).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test('a clicked sidebar row keeps no focus ring, and keyboard focus keeps its ring', async ({
   page,
@@ -33,7 +21,6 @@ test('a clicked sidebar row keeps no focus ring, and keyboard focus keeps its ri
     await expect(row).toHaveCSS('outline-style', 'none');
   }
 
-  // Leaving and coming back with the keyboard is keyboard focus.
   await page.keyboard.press('Tab');
   await expect(row).not.toBeFocused();
   await page.keyboard.press('Shift+Tab');
@@ -41,8 +28,6 @@ test('a clicked sidebar row keeps no focus ring, and keyboard focus keeps its ri
   await expect(row).toHaveCSS('outline-style', 'solid');
 });
 
-// The search chips drew their ring as a box-shadow, which the rule for a
-// clicked control did not remove.
 test('a clicked search chip keeps no focus ring, and keyboard focus keeps its ring', async ({
   page,
 }) => {
@@ -71,8 +56,6 @@ test('a clicked search chip keeps no focus ring, and keyboard focus keeps its ri
   }
 });
 
-// The confirmation a row's More menu opens drew its buttons' ring as a
-// box-shadow too. Opened by a click, it puts focus on Cancel without a ring.
 test('a delete confirmation opened by a click keeps no focus ring, and keyboard focus keeps its ring', async ({
   page,
 }) => {
@@ -94,7 +77,6 @@ test('a delete confirmation opened by a click keeps no focus ring, and keyboard 
     await expect(cancel).toHaveCSS('outline-style', 'none');
   }
 
-  // Tab moves through Delete and Close back to Cancel, each with its ring.
   for (const name of ['Permanently delete 1 task', 'Close', 'Cancel']) {
     await page.keyboard.press('Tab');
     const button = dialog.getByRole('button', { name, exact: true });

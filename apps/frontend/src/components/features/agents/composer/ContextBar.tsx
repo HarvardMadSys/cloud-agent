@@ -4,19 +4,15 @@ import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { useT } from '@/components/providers';
 import { useAddedFade } from '../conversation/useArrivals';
 
-/** One thing selected for the message. */
 export interface ContextChip {
   key: string;
-  /** What kind of thing it is, such as "MCP". */
   kind: string;
-  /** Which one, or how many. */
   value?: string;
   title?: string;
-  /** Opens the dialog, menu or view where it is chosen or shown. */
   onOpen?: () => void;
   /** Takes it off the message, where the composer can. */
   onRemove?: () => void;
-  /** Being changed: it cannot be removed until that is done. */
+  /** It cannot be removed while it is being changed. */
   busy?: boolean;
 }
 
@@ -32,10 +28,7 @@ function ChipText({ chip }: { chip: ContextChip }) {
 const TEXT = 'inline-flex min-w-0 items-center gap-1.5 px-2';
 
 /**
- * What is selected for the message besides its text, in one line of chips under
- * the box. It is not all that is sent: the files have chips of their own above
- * the text (`AttachmentStrip`). A line longer than the composer scrolls
- * sideways rather than taking a second row. Without a chip it takes no space.
+ * What is selected for the message besides its text, in one line of chips that scrolls sideways.
  */
 export function ContextBar({
   chips,
@@ -52,9 +45,8 @@ export function ContextBar({
 }) {
   const t = useT();
   const list = useRef<HTMLUListElement>(null);
-  // The place of the chip whose Remove was pressed, until that chip is gone.
-  // Its button held focus, and with focus on the page the next Escape would
-  // stop a running task.
+  // The chip whose Remove was pressed, until it is gone. Its button held focus, and with focus on
+  // the page the next Escape would stop a running task.
   const removed = useRef<{ key: string; index: number } | null>(null);
   useEffect(() => {
     const at = removed.current;

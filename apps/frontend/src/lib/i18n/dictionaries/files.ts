@@ -1,8 +1,3 @@
-/* File Activity: what one conversation's own agent read, wrote, edited,
- * searched and viewed, from the tool calls and results the platform recorded.
- * The wording keeps counts, cumulative recorded churn, the bounded window and
- * an unknown delta apart, in both languages. */
-
 export const filesEn = {
   'files.title': 'File activity',
   'files.filesCount': '{count} files',

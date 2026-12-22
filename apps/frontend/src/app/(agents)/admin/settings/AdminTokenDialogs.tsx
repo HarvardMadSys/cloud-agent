@@ -1,8 +1,6 @@
 'use client';
 
-// The three dialogs of Admin → Settings → Admin tokens: create a token, show
-// its secret the one time it can be shown, and confirm revoking one. Each is
-// portaled outside the page's English root, so each says it is English.
+// Each dialog is portaled outside the page's English root, so it says it is English itself.
 
 import { useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
@@ -78,7 +76,6 @@ function Dialog({
   );
 }
 
-/** The day a token made now with `days` of life expires, in UTC. */
 function expiresOn(days: number, now: number = Date.now()): string {
   return day(new Date(now + days * 86_400_000).toISOString());
 }
@@ -119,10 +116,6 @@ function ScopeChoice({
   );
 }
 
-/**
- * A new token: its name, what it is for, its scope and how long it lives. The
- * administrator signed in owns it. On success the caller shows its secret.
- */
 export function CreateAdminTokenDialog({
   defaultDays,
   maxDays,
@@ -251,7 +244,6 @@ export function CreateAdminTokenDialog({
   );
 }
 
-/** The new token's secret, shown this once, with a way to copy it. */
 export function AdminTokenSecretDialog({
   created,
   onClose,
@@ -314,7 +306,6 @@ export function AdminTokenSecretDialog({
   );
 }
 
-/** What revoking `token` does, said in its confirmation. */
 function revokeDescription(token: AdminToken): string {
   const listed = 'The token stays listed as revoked.';
   if (token.state === 'expired') {
@@ -326,7 +317,6 @@ function revokeDescription(token: AdminToken): string {
   return `Its next request is refused, and it cannot be used again. To give the automation access again, create a new token. ${listed}`;
 }
 
-/** Revoke `token`, once the administrator confirms. */
 export function RevokeAdminTokenDialog({
   token,
   busy,

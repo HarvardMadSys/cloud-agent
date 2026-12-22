@@ -25,7 +25,11 @@ function renderPicker(overrides: Partial<Parameters<typeof RepositoryPicker>[0]>
       open
       onOpenChange={onOpenChange}
       onRefresh={onRefresh}
+      refreshing={false}
       onConfigure={onConfigure}
+      onCreate={vi.fn()}
+      createDisabled={false}
+      disconnected={false}
       {...overrides}
     />,
   );
@@ -61,12 +65,10 @@ describe('RepositoryPicker', () => {
 
   it('says its GitHub link leaves for GitHub, in a new tab', () => {
     renderPicker({ onCreate: vi.fn() });
-    // Beside the in-app dialog's row, the link names where it creates one.
     expect(screen.getByRole('button', { name: 'Create repository' })).toBeInTheDocument();
     const github = screen.getByRole('link', { name: 'Create on GitHub (opens in a new tab)' });
     expect(github).toHaveAttribute('href', 'https://github.com/new');
     expect(github).toHaveAttribute('target', '_blank');
-    // The arrow the app's other outside links show; the words above say it aloud.
     expect(within(github).getByText('↗')).toHaveAttribute('aria-hidden', 'true');
   });
 

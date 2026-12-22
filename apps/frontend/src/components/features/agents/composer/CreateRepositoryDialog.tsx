@@ -63,8 +63,8 @@ export function CreateRepositoryDialog({
       config.github_connected &&
       (repository.accessible || config.repos.includes(repository.repo))
     ) {
-      // Config may list an operator allowlist; confirm the App can read the new
-      // branch. The creation response's access flag can also age while waiting.
+      // Config may list an operator allowlist; confirm the App can read the new branch. The
+      // creation response's access flag can also age while waiting.
       const branches = await listRepoBranches(repository.repo);
       if (!mounted.current) return;
       if (branches.branches.length > 0) {

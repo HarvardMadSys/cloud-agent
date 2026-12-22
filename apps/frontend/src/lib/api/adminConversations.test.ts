@@ -20,7 +20,7 @@ it('uses admin-only, uncached reads and preserves encoded filter and cursor iden
     { user_id: 'owner&one', repo: 'org/repo', model: 'model+a', cursor: 'page+2' },
     controller.signal,
   );
-  const url = new URL(fetch.mock.calls[0][1], 'http://test');
+  const url = new URL(fetch.mock.calls[0][0], 'http://test');
   expect(url.pathname).toBe('/admin/agent/conversations');
   expect(Object.fromEntries(url.searchParams)).toEqual({
     user_id: 'owner&one',
@@ -30,13 +30,12 @@ it('uses admin-only, uncached reads and preserves encoded filter and cursor iden
   });
   await getAdminConversation('thread/one', { cursor: 'older+2' }, controller.signal);
   expect(fetch).toHaveBeenLastCalledWith(
-    expect.any(String),
     '/admin/agent/conversations/thread%2Fone?cursor=older%2B2',
     { signal: controller.signal, cache: 'no-store' },
   );
   expect(
     fetch.mock.calls.every(
-      ([, , init]) => init?.cache === 'no-store' && init?.signal === controller.signal,
+      ([, init]) => init?.cache === 'no-store' && init?.signal === controller.signal,
     ),
   ).toBe(true);
 });

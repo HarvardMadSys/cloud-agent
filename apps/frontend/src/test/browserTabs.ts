@@ -1,9 +1,5 @@
-// Web Locks and BroadcastChannel as several tabs of one browser share them,
-// for tests that open tabs as separate module instances in one test file.
-//
-// Each tab's requests go through its own `facade`, so a test can crash a tab:
-// its locks are released and its queued requests dropped, as the browser does
-// when a tab's process dies.
+// Web Locks and BroadcastChannel as several tabs of one browser share them; each tab is a separate
+// module instance with a `facade` of its own, so a test can crash one.
 
 type LockCallback = (lock: Lock | null) => unknown;
 
@@ -19,7 +15,6 @@ export class FakeLocks {
   private readonly held = new Map<string, Waiter>();
   private readonly queues = new Map<string, Waiter[]>();
 
-  /** The lock manager one tab sees. */
   facade(tab: string): LockManager {
     return {
       request: ((name: string, ...args: [LockCallback] | [LockOptions, LockCallback]) => {
@@ -30,12 +25,11 @@ export class FakeLocks {
     };
   }
 
-  /** The tab holding `name`, if any. */
   holder(name: string): string | undefined {
     return this.held.get(name)?.tab;
   }
 
-  /** Release what `tab` holds and forget what it waits for, as a crash does. */
+  /** Releases what `tab` holds and forgets what it waits for. */
   crash(tab: string): void {
     for (const [name, queue] of this.queues)
       this.queues.set(
@@ -103,7 +97,6 @@ export class FakeLocks {
   }
 }
 
-/** BroadcastChannel: a message reaches every other open channel of its name. */
 export class FakeBroadcastChannel extends EventTarget {
   private static readonly open = new Map<string, Set<FakeBroadcastChannel>>();
   onmessage: ((event: MessageEvent) => void) | null = null;
@@ -116,7 +109,6 @@ export class FakeBroadcastChannel extends EventTarget {
     FakeBroadcastChannel.open.set(name, peers);
   }
 
-  /** How many channels of `name` are open, across every tab. */
   static count(name: string): number {
     return FakeBroadcastChannel.open.get(name)?.size ?? 0;
   }

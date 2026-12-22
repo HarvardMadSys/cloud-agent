@@ -63,14 +63,12 @@ describe('useNow', () => {
   it('reads the time on the render where it becomes active, however long it was idle', () => {
     const hook = renderHook(({ active }) => useNow(active), { initialProps: { active: false } });
 
-    // An hour with nothing live: no tick has moved the reading.
     act(() => void vi.advanceTimersByTime(60 * 60_000));
     expect(hook.result.current).toBe(START);
 
     hook.rerender({ active: true });
     expect(hook.result.current).toBe(START + 60 * 60_000);
 
-    // Inactive again, it keeps the last reading until it is active once more.
     hook.rerender({ active: false });
     act(() => void vi.advanceTimersByTime(5000));
     expect(hook.result.current).toBe(START + 60 * 60_000);

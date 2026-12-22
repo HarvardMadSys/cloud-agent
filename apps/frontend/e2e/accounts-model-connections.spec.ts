@@ -1,3 +1,4 @@
+import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 import {
   agentConfig,
@@ -61,8 +62,7 @@ const variants = [
   },
 ] as const;
 
-test.beforeEach(async ({ context, request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ context }) => {
   await context.route('**/api/v1/session/me', (route) =>
     route.fulfill({
       json: {
@@ -93,9 +93,7 @@ test.beforeEach(async ({ context, request }) => {
   });
 });
 
-test.afterEach(async ({ request }) => {
-  expect((await (await request.get('/__fixture/state')).json()).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 for (const text of variants) {
   test(`approved owner sets up a model and open composer follows save, disable, enable and delete (${text.locale})`, async ({
@@ -175,23 +173,19 @@ for (const text of variants) {
     await expect(card).toBeVisible();
     await expect(setup).toHaveCount(0);
     await expect(prompt).toHaveValue('Keep the draft while I connect my model');
-    // The models are listed in the run settings panel, which stays open after a choice.
     const chip = page.getByRole('button', { name: text.runSettings, exact: true });
     await chip.click();
-    // The only source of this model, so its label needs no connection name.
     await page
       .getByRole('listbox', { name: text.model, exact: true })
       .getByRole('option', { name: 'fixture-model', exact: true })
       .click();
     const run = page.getByRole('button', { name: text.run, exact: true });
     await expect(run).toBeEnabled();
-    // Disable and Enable are in the connection's More menu, with Delete.
     const more = card.getByRole('button', { name: text.more, exact: true });
     await more.click();
     await card.getByRole('menuitem', { name: text.disable, exact: true }).click();
     await card.getByRole('button', { name: text.confirm, exact: true }).click();
     await expect(run).toBeDisabled();
-    // The chip names the model it holds, marked.
     await expect(chip).toContainText(text.unavailable);
     await more.click();
     await card.getByRole('menuitem', { name: text.enable, exact: true }).click();

@@ -7,10 +7,6 @@ import type { EnvironmentConfig, EnvironmentRun } from '@/lib/api/environments';
 import { EnvironmentSteps, StateBadge } from './EnvironmentStatus';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-/**
- * The environment dialog's Test tab: the latest test's state and steps, and
- * whether it tested an older version than the one being edited.
- */
 export function TestTab({
   run,
   runVersion,
@@ -24,11 +20,9 @@ export function TestTab({
   perform,
 }: {
   run: EnvironmentRun | null;
-  /** The environment and global revisions the run tested, when known. */
+  /** What the run tested, when known. */
   runVersion: { revision: number; global: number } | null;
-  /** Whether the run is still working. */
   testing: boolean;
-  /** Whether the dialog holds changes not yet saved. */
   dirty: boolean;
   value: EnvironmentConfig;
   globals: EnvironmentConfig;

@@ -5,10 +5,6 @@ import { useCallback, useRef, useState, type ReactNode, type Ref, type RefObject
 import { ReviewChangesDialog, type ReviewOutcome, type ReviewRow } from './ReviewChangesDialog';
 import { GROUP_HEAD } from './settingRows';
 
-/**
- * Settings are read-only until Edit. This is the same button on every card of
- * the Settings page.
- */
 export function EditButton({
   label,
   disabled,
@@ -16,7 +12,6 @@ export function EditButton({
   onClick,
   buttonRef,
 }: {
-  /** Names what it edits, as "Edit Sandbox archives". */
   label: string;
   disabled: boolean;
   hidden?: boolean;
@@ -52,7 +47,6 @@ export function EditingBadge() {
   return <span className="text-xs text-accent">Editing</span>;
 }
 
-/** A card's title, Editing while it is edited, and its Edit button at the end of the row. */
 export function CardHeading({
   children,
   editing,
@@ -62,7 +56,6 @@ export function CardHeading({
   editButton,
   onEdit,
 }: {
-  /** The card's heading element. */
   children: ReactNode;
   editing: boolean;
   /** False until there are saved values to edit. */
@@ -92,10 +85,8 @@ export function CardHeading({
 }
 
 /**
- * The bar under a group being edited: how many changes it holds and what it
- * edits, Cancel, which discards them, and Review changes, which submits the
- * group's form. It floats at the bottom of the column while its group is in
- * view, so the count and both buttons stay in reach of a long group.
+ * It floats at the bottom of the column while its group is in view, so both buttons stay in reach
+ * of a long group.
  */
 export const REVIEW_BAR =
   'sticky bottom-4 z-10 mt-4 rounded-xl border border-border bg-surface-raised py-2 pl-4 pr-2 shadow-card';
@@ -153,10 +144,8 @@ export function ReviewFooter({
 }
 
 /**
- * The review a card has open: the rows it shows, what applying them saves,
- * and why the server refused the last Apply, if it did. Applying closes the
- * review once saved; a refusal keeps it open with the reason, and Back to
- * editing returns to the drafts unchanged.
+ * The review a card has open. Applying closes it once saved; a refusal keeps it open with the
+ * reason.
  */
 export function useReview<Payload>() {
   const [review, setReview] = useState<{ rows: ReviewRow[]; payload: Payload } | null>(null);
@@ -174,10 +163,7 @@ export function useReview<Payload>() {
 
   const close = useCallback(() => setReview(null), []);
 
-  /**
-   * Save the open review with `save`. On success `onSaved` runs first, so the
-   * card can leave editing before focus returns to `focusAfter`.
-   */
+  /** `onSaved` runs first, so the card can leave editing before focus returns to `focusAfter`. */
   const apply = async (
     save: (payload: Payload) => Promise<ReviewOutcome>,
     { onSaved, focusAfter }: { onSaved?: () => void; focusAfter?: HTMLElement | null } = {},
@@ -202,13 +188,9 @@ export function useReview<Payload>() {
   return { review, refusal, applying, open, close, apply, returnFocus };
 }
 
-/** The review `useReview` keeps for a card. */
 export type Review<Payload> = ReturnType<typeof useReview<Payload>>;
 
-/**
- * A card's open review, if it has one. Apply changes saves it with `save`;
- * once saved, `onSaved` runs and focus goes to `focusAfter`, the card's Edit.
- */
+/** Once saved, `onSaved` runs and focus goes to `focusAfter`, the card's Edit. */
 export function OpenReview<Payload>({
   review,
   busy,

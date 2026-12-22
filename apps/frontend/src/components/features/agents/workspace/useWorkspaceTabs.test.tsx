@@ -68,7 +68,6 @@ it('falls back to Git from a selection that names no tab, keeping the open chats
   );
   const { result } = renderHook(() => useWorkspaceTabs('owner', source, [row]));
   expect(result.current.selected).toBe('git');
-  // The rest of what was saved is kept.
   expect(result.current.chats).toEqual([chat]);
 });
 

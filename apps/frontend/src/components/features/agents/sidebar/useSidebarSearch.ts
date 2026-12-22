@@ -3,8 +3,8 @@ import { matchesShortcut, type KeyboardShortcuts } from '@/lib/keyboardShortcuts
 import { useConversationList } from './useConversationList';
 
 /**
- * The sidebar search's state. `searching` is true while the search is open and
- * a query or a filter narrows it; until then the sidebar shows its lists.
+ * `searching` is true while the search is open and a query or a filter narrows it; until then the
+ * sidebar shows its lists.
  */
 export function useSearchState() {
   const [searchOpen, setSearchOpen] = useState(false);
@@ -31,8 +31,7 @@ export function useSearchState() {
 type SearchState = ReturnType<typeof useSearchState>;
 
 /**
- * The search results. The query is read 250 ms after the last keystroke, and
- * the current-project scope goes back to all projects when no project is open.
+ * The search results. The current-project scope goes back to all projects when no project is open.
  */
 export function useSearchResults(
   { query, debounced, setDebounced, scope, setScope, includeArchived, searching }: SearchState,
@@ -70,9 +69,8 @@ export function useSearchResults(
 }
 
 /**
- * Opening the search with its shortcut, and closing it. The shortcut does
- * nothing while a dialog is open. Closing clears the query and the filters and
- * gives focus back to the search button.
+ * Opening the search with its shortcut, and closing it, which clears it and gives focus back to the
+ * search button.
  */
 export function useSearchShortcut(
   { setSearchOpen, setQuery, setDebounced, setScope, setIncludeArchived }: SearchState,
@@ -104,8 +102,7 @@ export function useSearchShortcut(
       if (matchesShortcut(event, shortcuts.search) && !collapsed) {
         event.preventDefault();
         if (event.repeat) return;
-        // Search must not pull focus out of a modal, including dialogs that
-        // render through a portal outside the sidebar.
+        // Search must not pull focus out of a modal, including one portaled outside the sidebar.
         if (
           [...document.querySelectorAll('[aria-modal="true"], dialog[open]')].some(
             (dialog) => !dialog.closest('[hidden], [aria-hidden="true"]'),

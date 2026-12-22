@@ -3,21 +3,9 @@ import type { AgentConfigApi, ModelEffortOfferApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { findSource, isSubscriptionId } from './providedModels';
 
-// Which reasoning levels a turn may run at.
-//
-// **What the model's provider declares, narrowed to what the agent can send.**
-// The server derives it from the provider's own model listing, per model, per
-// agent, for the API that agent's turn finally calls, and answers it in
-// `/config` (`model_efforts` on each of the owner's connections and on each
-// source the deployment provides). Nothing here guesses a
-// level from a model's name or offers a fixed list. Auto -- no level, the
-// provider's default -- is always offered and is the default; a provider that
-// declares nothing offers Auto alone, and the composer says why.
-//
-// On the owner's own plan, the server lists levels only for a model whose
-// vendor documents them, and leaves every other model out of `model_efforts`:
-// such a model runs at Auto only, the agent choosing its own level. The
-// control stays, offering Auto alone and saying so (`PLAN_AUTO_ONLY`).
+// The server derives a model's levels from its provider's own listing, per model and agent, and
+// answers them in `/config` (`model_efforts`). Nothing here guesses a level from a model's name.
+// Auto (no level, the provider's default) is always offered.
 
 /** The picker's value for Auto. The composer state holds `''` for it. */
 export const AUTO_EFFORT = 'auto';
@@ -50,16 +38,12 @@ export const PLAN_AUTO_ONLY: ModelEffortOfferApi = {
   reason: 'subscription_auto_only',
 };
 
-/**
- * What the server offers one agent for one model on one source, the owner's
- * own connection, a provided one or their own plan; `null` when it cannot
- * run it.
- */
+/** What the server offers one agent for one model on one source; `null` when it cannot run it. */
 export function effortOffer(
   config: AgentConfigApi | null,
   runtime: string,
   model: string,
-  connectionId: string | null = null,
+  connectionId: string | null,
 ): ModelEffortOfferApi | null {
   if (!config || !model || !connectionId) return null;
   const connection = findSource(config, connectionId);
@@ -74,11 +58,9 @@ export function effortFits(offer: ModelEffortOfferApi | null, effort: string): b
 }
 
 /**
- * The level a composer holds for a new task or Side Chat, kept honest as its
- * model changes: a level the newly chosen pair does not offer is set back to
- * Auto *visibly* -- `dropped` names it so the composer can say so -- never to
- * another level. Waits for the config and a chosen model before judging, since
- * before then nothing is known rather than nothing offered.
+ * The level a composer holds, kept honest as its model changes: a level the newly chosen pair does
+ * not offer is set back to Auto, and `dropped` names it. Waits for the config and a chosen model
+ * before judging.
  */
 export function useOfferedEffort(
   config: AgentConfigApi | null,
@@ -109,9 +91,8 @@ export function useOfferedEffort(
 }
 
 /**
- * What a follow-up sends for its level against the turn it inherits from:
- * nothing when it is the same, `"auto"` to clear an inherited level, else the
- * level.
+ * What a follow-up sends for its level against the turn it inherits from: nothing when it is the
+ * same, `"auto"` to clear an inherited level, else the level.
  */
 export function effortOverride(inherited: string | undefined, effort: string) {
   if (effort === (inherited ?? '')) return {};

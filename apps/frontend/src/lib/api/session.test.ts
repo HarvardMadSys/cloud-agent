@@ -57,9 +57,6 @@ describe('ending the session', () => {
     });
   });
 
-  // The session is a signed token the server cannot revoke, and only a
-  // successful answer deletes the cookie that carries it. A proxy's error page
-  // means this browser is still signed in, which the caller has to be told.
   it.each([502])('reports HTTP %i, which left the cookie in place', async (status) => {
     vi.stubGlobal(
       'fetch',

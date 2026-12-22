@@ -1,4 +1,5 @@
-import { type APIRequestContext, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
+import { configure, noUnknownCalls } from './fixture';
 import { agentConfig, offers } from './modelConnectionFixtures';
 import { settled } from './motion';
 import { expect, test } from './network-change';
@@ -56,18 +57,11 @@ function copies(page: Page): Promise<Copy[]> {
   return page.evaluate(() => (window as unknown as { copies: Copy[] }).copies);
 }
 
-async function configure(request: APIRequestContext, settings: Record<string, unknown>) {
-  expect((await request.post('/__fixture/config', { data: settings })).ok()).toBe(true);
-}
-
-test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   await page.setViewportSize(LAPTOP);
 });
 
-test.afterEach(async ({ request }) => {
-  expect((await (await request.get('/__fixture/state')).json()).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 async function newTask(page: Page) {
   const offered = offers({

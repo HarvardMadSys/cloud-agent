@@ -16,12 +16,7 @@ import { accessDenied } from '../shared';
 import { ApplicationSettingGroup } from './ApplicationSettingGroup';
 import { NOTICE, NOTICE_ERROR, NOTICE_MUTED } from './settingRows';
 import { SettingsIcon } from './SettingsIcon';
-import {
-  applicationCategory,
-  categoryTabKey,
-  compareCategories,
-  organizeCategory,
-} from './settingsOrganization';
+import { applicationCategory, compareCategories, organizeCategory } from './settingsOrganization';
 import { GOVERNING_SETTINGS, inactiveSettingGovernor, settingReader } from './settingsVisibility';
 
 const BUTTON_CLASS = 'ui-button ui-button-secondary min-h-11';
@@ -32,17 +27,14 @@ interface ApplicationSettingsOptions {
   onAccessDenied?: (cause: unknown) => void;
   recoveryToken?: string;
   onRevealCategory?: (category: string) => void;
-  enabled?: boolean;
 }
 
-/** Why the server refused a save, for the group that made it to show. */
 export interface SaveRefusal {
   message: string;
   /** The setting the server named as not valid, when it named one. */
   setting: string | null;
 }
 
-/** The setting a refused save named (`details.setting`), or `null` when it named none. */
 function refusedSetting(cause: unknown): string | null {
   const setting = cause instanceof APIError ? cause.details?.setting : undefined;
   return typeof setting === 'string' ? setting : null;
@@ -52,14 +44,13 @@ export function useApplicationSettings({
   onAccessDenied,
   recoveryToken,
   onRevealCategory,
-  enabled = true,
 }: ApplicationSettingsOptions = {}) {
   const [snapshot, setSnapshot] = useState<AgentAdminSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
-  // Only a failed read is the page's to show, with Retry: reading again can
-  // fix it. A refused save is its group's, beside the fields it is about.
+  // Only a failed read is the page's to show, with Retry. A refused save is its group's, beside the
+  // fields it is about.
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saved, setSaved] = useState<Record<string, number>>({});
@@ -67,22 +58,13 @@ export function useApplicationSettings({
   const [focusField, setFocusField] = useState<string | null>(null);
   const [governingDrafts, setGoverningDrafts] = useState<Record<string, string>>({});
   const previousHash = useRef<string | null>(null);
-  const mounted = useRef(false);
   const writing = useRef(false);
-  const revoked = useRef(false);
   const request = useRef<AbortController | null>(null);
-  const sequence = useRef(0);
 
   /** Whether `cause` says admin access is gone; then nothing is read or shown any more. */
   const revokedBy = useCallback(
     (cause: unknown) => {
       if (!accessDenied(cause)) return false;
-      revoked.current = true;
-      request.current?.abort();
-      sequence.current += 1;
-      setSnapshot(null);
-      setLoadError(null);
-      setNotice(null);
       setDenied(true);
       onAccessDenied?.(cause);
       return true;
@@ -90,74 +72,55 @@ export function useApplicationSettings({
     [onAccessDenied],
   );
 
-  const fail = useCallback(
-    (cause: unknown) => {
-      if (!revokedBy(cause)) setLoadError(getErrorMessage(cause));
-    },
-    [revokedBy],
-  );
-
   const load = useCallback(async () => {
-    if (!enabled || writing.current || revoked.current) return;
+    if (writing.current) return;
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    const current = ++sequence.current;
     try {
-      const next = recoveryToken
-        ? await getAgentAdminSettings(controller.signal, recoveryToken)
-        : await getAgentAdminSettings(controller.signal);
-      if (!mounted.current || controller.signal.aborted || current !== sequence.current) return;
+      const next = await getAgentAdminSettings(controller.signal, recoveryToken);
+      if (controller.signal.aborted) return;
       setSnapshot(next);
       setLoadError(null);
     } catch (cause) {
-      if (!mounted.current || controller.signal.aborted || current !== sequence.current) return;
-      fail(cause);
+      if (!controller.signal.aborted && !revokedBy(cause)) setLoadError(getErrorMessage(cause));
     } finally {
-      if (mounted.current && current === sequence.current) setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
-  }, [enabled, fail, recoveryToken]);
+  }, [revokedBy, recoveryToken]);
 
   useEffect(() => {
-    if (!enabled) {
-      revoked.current = true;
-      request.current?.abort();
-      sequence.current += 1;
-      setSnapshot(null);
-      setNotice(null);
-      setLoadError(null);
-      setFocusField(null);
-      setDenied(true);
-      return;
-    }
-    mounted.current = true;
+    if (denied) return;
     void load();
     const timer = setInterval(() => {
       if (!document.hidden) void load();
     }, 30_000);
     return () => {
-      mounted.current = false;
       request.current?.abort();
       clearInterval(timer);
     };
-  }, [enabled, load]);
+  }, [denied, load]);
 
   const read = useMemo(() => settingReader(snapshot, governingDrafts), [snapshot, governingDrafts]);
   const isSettingVisible = useCallback(
     (key: string) => inactiveSettingGovernor(key, read) === null,
     [read],
   );
-  // A link to a field that does not apply opens the provider or switch that governs it.
-  const linkedDefinition = useCallback(
+  const revealSetting = useCallback(
     (key: string) => {
       const definitions = snapshot?.definitions ?? [];
+      // A link to a field that does not apply opens the provider or switch that governs it.
       const governor = inactiveSettingGovernor(key, read);
-      return (
+      const definition =
         (governor && definitions.find((field) => field.key === governor)) ||
-        definitions.find((field) => field.key === key)
-      );
+        definitions.find((field) => field.key === key);
+      if (!definition) return;
+      const category = applicationCategory(definition);
+      setSelectedCategory(category);
+      onRevealCategory?.(category);
+      setFocusField(definition.key);
     },
-    [snapshot, read],
+    [snapshot, read, onRevealCategory],
   );
 
   useEffect(() => {
@@ -177,47 +140,37 @@ export function useApplicationSettings({
       } catch {
         return;
       }
-      const definition = linkedDefinition(key);
-      if (!definition) return;
-      const category = applicationCategory(definition);
-      setSelectedCategory(category);
-      onRevealCategory?.(category);
-      setFocusField(definition.key);
+      revealSetting(key);
     };
     revealHash();
     window.addEventListener('hashchange', revealHash);
     return () => window.removeEventListener('hashchange', revealHash);
-  }, [snapshot, onRevealCategory, linkedDefinition]);
+  }, [snapshot, revealSetting]);
 
   /**
-   * Apply `changes` as reviewed at `revision`. A refusal is handed back for the
-   * group that made it to show; `saved` is false without one when nothing was
-   * sent, admin access is gone, or the answer came too late to matter.
+   * Applies `changes` as reviewed at `revision`. `saved` is false without a refusal when nothing
+   * was sent, admin access is gone, or the answer came too late to matter.
    */
   const save = async (
     changes: Record<string, AdminSettingValue | null>,
     notice: string,
     revision: number,
   ): Promise<{ saved: boolean; refusal?: SaveRefusal }> => {
-    if (!enabled || writing.current || revoked.current) return { saved: false };
+    if (writing.current) return { saved: false };
     writing.current = true;
     setBusy(true);
     setNotice(null);
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    const current = ++sequence.current;
     try {
-      const next = recoveryToken
-        ? await setAgentAdminSettings(changes, revision, controller.signal, recoveryToken)
-        : await setAgentAdminSettings(changes, revision, controller.signal);
-      if (!mounted.current || controller.signal.aborted || current !== sequence.current)
-        return { saved: false };
+      const next = await setAgentAdminSettings(changes, revision, controller.signal, recoveryToken);
+      if (controller.signal.aborted) return { saved: false };
       setSnapshot(next);
-      // The answer is the current settings: a read that failed before no longer matters.
+      // The answer is the current settings, so a read that failed before no longer matters.
       setLoadError(null);
       setGoverningDrafts((previous) => withoutKeys(previous, Object.keys(changes)));
-      // Reset every saved row to its canonical value; unrelated edits stay intact.
+      // Resets every saved row to its canonical value; unrelated edits stay intact.
       setSaved((previous) => {
         const updated = { ...previous };
         for (const changedKey of Object.keys(changes)) {
@@ -228,16 +181,14 @@ export function useApplicationSettings({
       setNotice(notice);
       return { saved: true };
     } catch (cause) {
-      if (!mounted.current || controller.signal.aborted || current !== sequence.current)
-        return { saved: false };
-      if (revokedBy(cause)) return { saved: false };
+      if (controller.signal.aborted || revokedBy(cause)) return { saved: false };
       return {
         saved: false,
         refusal: { message: getErrorMessage(cause), setting: refusedSetting(cause) },
       };
     } finally {
       writing.current = false;
-      if (mounted.current) setBusy(false);
+      setBusy(false);
     }
   };
 
@@ -254,18 +205,9 @@ export function useApplicationSettings({
       ? selectedCategory
       : groups.keys().next().value;
 
-  const revealSetting = (key: string) => {
-    const definition = linkedDefinition(key);
-    if (!definition) return;
-    const category = applicationCategory(definition);
-    setSelectedCategory(category);
-    onRevealCategory?.(category);
-    setFocusField(definition.key);
-  };
-
   const clearFocusField = useCallback(() => setFocusField(null), []);
 
-  /** Share (or with `undefined`, withdraw) an editor's unsaved governing value. */
+  /** Shares (or with `undefined`, withdraws) an editor's unsaved governing value. */
   const setGoverningDraft = useCallback((key: string, value: string | undefined) => {
     if (!GOVERNING_SETTINGS.has(key)) return;
     setGoverningDrafts((previous) =>
@@ -307,12 +249,6 @@ function withoutKeys(values: Record<string, string>, keys: string[]): Record<str
 
 export type ApplicationSettingsState = ReturnType<typeof useApplicationSettings>;
 
-/** The key of a category's own tab, in the address bar and the tab's element ids. */
-export function categoryTabId(category: string): string {
-  return categoryTabKey(category);
-}
-
-/** Reads the application settings again, as they are saved now. */
 export function RefreshSettingsButton({ settings }: { settings: ApplicationSettingsState }) {
   const { busy, loading, load } = settings;
   return (
@@ -327,18 +263,14 @@ export function RefreshSettingsButton({ settings }: { settings: ApplicationSetti
   );
 }
 
-function ApplicationSettingsHeader({
-  settings,
-  title = 'Application settings',
-}: {
-  settings: ApplicationSettingsState;
-  title?: string;
-}) {
+function ApplicationSettingsHeader({ settings }: { settings: ApplicationSettingsState }) {
   return (
     <>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-lg font-semibold tracking-tight text-foreground">{title}</h2>
+          <h2 className="text-lg font-semibold tracking-tight text-foreground">
+            Application settings
+          </h2>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-muted/60 px-2.5 py-1 text-[12px] font-medium text-muted">
             <SettingsIcon kind="lock" className="h-3 w-3" />
             Changes require review
@@ -444,10 +376,8 @@ export function ApplicationSettingsCategory({
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [advancedPending, reportPending] = usePendingEditors();
 
-  // Every related group appears exactly once: the ones administrators change
-  // most first, then tuning under a collapsed Advanced section. A group whose
-  // fields do not apply, or whose section is collapsed, stays mounted, so its
-  // unsaved edits survive.
+  // A group whose fields do not apply, or whose section is collapsed, stays mounted, so its unsaved
+  // edits survive.
   const organized = organizeCategory(definitions ?? []);
   const advancedFields = organized.advanced.flatMap(({ fields }) => fields);
   const shownAdvanced = advancedFields.filter((field) => isSettingVisible(field.key)).length;

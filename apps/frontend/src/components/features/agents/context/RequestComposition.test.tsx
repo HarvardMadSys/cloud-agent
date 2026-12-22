@@ -20,7 +20,6 @@ const ENTRY: CompositionEntryApi = {
   event_id: 41,
   job_id: 'j2',
   turn_no: 2,
-  chars: STEER.length,
   tokens: 15,
   truncated: false,
   preview: STEER,
@@ -44,9 +43,6 @@ afterEach(() => {
 describe('EntryRow', () => {
   it('shows an item’s stored text once when the page refreshes with another run as its job', async () => {
     vi.mocked(getEventContent).mockImplementation(async (_job, eventId, offset = 0) => ({
-      event_id: eventId,
-      event_type: 'user_message',
-      phase: null,
       offset,
       text: STEER,
       total_chars: STEER.length,

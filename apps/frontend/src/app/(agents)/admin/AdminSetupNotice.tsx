@@ -15,8 +15,7 @@ export function AdminSetupNotice() {
         if (!controller.signal.aborted) setSetup(snapshot.setup);
       })
       .catch(() => {
-        // Settings details remain behind the administrator guard. A failed read
-        // gives no basis to show an incomplete-configuration notification.
+        // A failed read gives no basis to say that settings are missing.
       });
     return () => controller.abort();
   }, []);

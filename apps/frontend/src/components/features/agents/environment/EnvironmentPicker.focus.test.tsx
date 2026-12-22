@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { getGlobalEnvironment, listEnvironments } from '@/lib/api/environments';
 import type { EnvironmentConfig } from '@/lib/api/environments';
 import { EnvironmentPicker } from './EnvironmentPicker';
+import { held, press } from '@/test/heldRequest';
+import { globalEnvironment, savedEnvironment } from '@/test/environments';
 
-// The real editor: it gives focus back, as it closes, to what had it on opening.
 vi.mock('@/components/providers', () => ({ useT: () => (key: string) => key }));
 vi.mock('@/lib/api/environments', () => ({
   cancelEnvironmentRun: vi.fn(),
@@ -27,27 +28,14 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const blank = { variables: [], setup_script: '', start_script: '', verify_script: '', actions: [] };
-const globals: EnvironmentConfig = { ...blank, id: null, repo: null, name: 'Global', revision: 2 };
+const globals = globalEnvironment({ revision: 2 });
 const listed = {
   globals,
-  environments: [
-    { ...blank, id: 'env', repo: 'org/repo', name: 'Development', revision: 4, is_default: true },
-  ],
+  environments: [savedEnvironment({ revision: 4, is_default: true })],
 };
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((yes) => {
-    resolve = yes;
-  });
-  return { promise, resolve };
-}
-
-/** Open the editor from `opener` as a keyboard user would, then close it with Escape. */
 function editAndClose(opener: HTMLElement, title: string) {
-  opener.focus();
-  fireEvent.click(opener);
+  press(opener);
   fireEvent.keyDown(screen.getByRole('dialog', { name: title }), { key: 'Escape' });
   expect(screen.queryByRole('dialog', { name: title })).toBeNull();
 }
@@ -70,10 +58,9 @@ it('opens on the chosen environment, and gives focus back to + New while the lis
     expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ environment_id: 'env' })),
   );
   view.rerender(picker(true));
-  // As before, the picker opens on the chosen environment.
   expect(screen.getByRole('radio', { name: /Development/ })).toHaveFocus();
 
-  const reread = deferred<typeof listed>();
+  const reread = held<typeof listed>();
   vi.mocked(listEnvironments).mockReturnValueOnce(reread.promise);
   const sent = change.mock.calls.length;
   const opener = screen.getByRole('button', { name: 'environment.new' });
@@ -84,10 +71,9 @@ it('opens on the chosen environment, and gives focus back to + New while the lis
   expect(opener).toBeEnabled();
   expect(listEnvironments).toHaveBeenCalledTimes(2);
   expect(status).toHaveBeenLastCalledWith('loading');
-  await act(async () => reread.resolve(structuredClone(listed)));
+  await reread.answer(structuredClone(listed));
   expect(opener).toHaveFocus();
   expect(status).toHaveBeenLastCalledWith('ready');
-  // The task kept its environment throughout.
   expect(change.mock.calls.slice(sent)).not.toContainEqual([null]);
   expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ environment_id: 'env' }));
 });
@@ -97,11 +83,11 @@ it('gives focus back to Edit global variables in a temporary workspace', async (
   render(<EnvironmentPicker repo="org/repo" temporary open onClose={vi.fn()} onChange={vi.fn()} />);
   const opener = await screen.findByRole('button', { name: 'environment.editGlobals' });
   await waitFor(() => expect(opener).toBeEnabled());
-  const reread = deferred<EnvironmentConfig>();
+  const reread = held<EnvironmentConfig>();
   vi.mocked(getGlobalEnvironment).mockReturnValueOnce(reread.promise);
   editAndClose(opener, 'environment.globalVariables');
   await waitFor(() => expect(opener).toHaveFocus());
   expect(opener).toBeEnabled();
-  await act(async () => reread.resolve({ ...globals }));
+  await reread.answer({ ...globals });
   expect(opener).toHaveFocus();
 });

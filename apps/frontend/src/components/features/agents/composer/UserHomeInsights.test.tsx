@@ -15,8 +15,7 @@ beforeAll(async () => {
 });
 
 const view: WorkInsights = {
-  avatar: { data_url: 'data:image/svg+xml,<svg></svg>', style: 'illustrated' },
-  focus_areas: [],
+  avatar: { data_url: 'data:image/svg+xml,<svg></svg>' },
   suggestions: [
     {
       id: 'validation',
@@ -50,10 +49,6 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('homepage user insights', () => {
-  // One line each: a chip with the suggestion's title, which starts that part
-  // of the request in the task box. Its reason and next action describe it,
-  // and show in a note under the chips once it is pointed at, focused or
-  // pressed. They were cards of two grey paragraphs below the fold.
   it('presents each suggestion as a chip that starts it in the task box, and no avatar guide', () => {
     const onUse = vi.fn();
     render(panel({ onUse }));
@@ -69,21 +64,16 @@ describe('homepage user insights', () => {
         .queryAllByText(view.suggestions[0].reason, { exact: false })
         .filter((element) => element.tagName === 'P');
     expect(note()).toEqual([]);
-    // The page does not know this one: its title starts the line.
     fireEvent.click(chip);
     expect(onUse).toHaveBeenCalledWith('Include a validation command: ');
-    // Pressed, as on a touch screen with no hover, it says why under the chips.
     expect(note()).toHaveLength(1);
     expect(note()[0]).toBeVisible();
     expect(note()[0]).toHaveTextContent(
       `${view.suggestions[0].reason} ${view.suggestions[0].action}`,
     );
-    // Suggestions are not memory: nothing here links to or depends on memory settings.
     expect(within(region).queryByRole('link')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry suggestions' })).not.toBeInTheDocument();
 
-    // How the avatar is made is explained under My Settings › Profile
-    // (`AvatarGuide.test.tsx`), not on New task.
     expect(screen.queryByText('How your avatar is generated')).not.toBeInTheDocument();
     expect(document.querySelector('details')).toBeNull();
   });
@@ -92,7 +82,6 @@ describe('homepage user insights', () => {
     const onRetry = vi.fn();
     const rendered = render(panel({ view: null, loading: true, onRetry }));
 
-    // For a screen reader alone: nothing is drawn while they load.
     expect(screen.getByRole('status')).toHaveTextContent('Loading your suggestions…');
     expect(screen.getByRole('status')).toHaveClass('sr-only');
     expect(screen.getByRole('heading', { level: 2 })).toHaveClass('sr-only');
@@ -114,11 +103,8 @@ describe('homepage user insights', () => {
     expect(rendered.container).toHaveTextContent('');
   });
 
-  // The pane centres the column above, so the room the chips take is kept
-  // for someone whose suggestions are still to come, or are none.
   it('keeps its room, with nothing drawn in it, where the page asks', () => {
     const { container } = render(panel({ view: { ...view, suggestions: [] }, reserve: true }));
-    // Room only: no region is named, so no empty landmark is announced.
     expect(screen.queryByRole('region')).not.toBeInTheDocument();
     const room = container.firstElementChild;
     expect(room).toHaveClass('min-h-[78px]');
@@ -185,7 +171,6 @@ describe('homepage user insights', () => {
 });
 
 describe('the suggestions the server makes, in Chinese', () => {
-  // The server words them in English; the page words the ones it knows.
   const known: WorkInsights = {
     ...view,
     suggestions: [
@@ -225,7 +210,6 @@ describe('the suggestions the server makes, in Chinese', () => {
     expect(onUse.mock.calls).toEqual([['预期行为：'], ['审查范围：']]);
   });
 
-  // One note, for the chip last pointed at or focused, whatever the pointer.
   it('notes why under the chips for the one last pointed at or focused', () => {
     render(panel({ view: known }));
     const region = screen.getByRole('region', { name: 'Suggestions for your next request' });
@@ -235,21 +219,17 @@ describe('the suggestions the server makes, in Chinese', () => {
     );
     const notes = () =>
       [...region.querySelectorAll('[data-suggestion-note]')].map((element) => element.textContent);
-    // One line, always there, so nothing under it moves: where they come from.
     const source = 'Suggested from your recent requests';
     expect(notes()).toEqual([source]);
     fireEvent.focus(chips[0]);
     expect(notes()).toEqual([why[0]]);
-    // The pointer's chip comes before the focused one.
     fireEvent.pointerEnter(chips[1]);
     expect(notes()).toEqual([why[1]]);
     expect(why[1]).toContain('3 recent messages');
-    // A mouse that leaves takes its chip's advice with it; focus keeps its own.
     fireEvent.pointerLeave(chips[1].closest('div')!, { pointerType: 'mouse' });
     expect(notes()).toEqual([why[0]]);
     fireEvent.blur(chips[0]);
     expect(notes()).toEqual([source]);
-    // A finger's press stays: a touch screen has no hover to show it again.
     fireEvent.pointerEnter(chips[1]);
     fireEvent.pointerLeave(chips[1].closest('div')!, { pointerType: 'touch' });
     expect(notes()).toEqual([why[1]]);

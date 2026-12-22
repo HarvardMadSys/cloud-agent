@@ -1,21 +1,19 @@
 'use client';
 
 import { useSearchParams } from 'next/navigation';
-import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { useAuth } from '@/components/providers';
 import { useLocale } from '@/components/providers/LocaleProvider';
-import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import type { AgentRunnerHostPool } from '@/lib/api/admin';
 import { getAgentRunnerHosts, setAgentHostSettings, setAgentRuntimeVersion } from '@/lib/api/admin';
 import type { ArchiveBucketRefusal, SandboxArchiveSettings } from '@/lib/api/adminArchiveSettings';
-import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import {
   archiveBucketRefusal,
   getSandboxArchiveSettings,
   updateSandboxArchiveSettings,
 } from '@/lib/api/adminArchiveSettings';
+import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import AgentVersions, { agentName } from './AgentVersions';
@@ -23,7 +21,6 @@ import {
   ApplicationSettingsCategory,
   ApplicationSettingsFeedback,
   RefreshSettingsButton,
-  categoryTabId,
   useApplicationSettings,
   type ApplicationSettingsState,
 } from './ApplicationSettings';
@@ -37,7 +34,7 @@ import SandboxArchiveSettingsCard from './SandboxArchiveSettings';
 import { SettingsSearch } from './SettingsSearchPanel';
 import { useRuntimeUpgrades } from './useRuntimeUpgrades';
 import { useRuntimeVersions } from './useRuntimeVersions';
-import { HOSTED_CATEGORIES, requestedSettingsTab } from './settingsOrganization';
+import { HOSTED_CATEGORIES, applicationCategoryTab, categoryTabKey } from './settingsOrganization';
 import { orderSettingsTabs } from './settingsSections';
 import { SettingsSectionHeader, SettingsSectionNav } from './SettingsSectionNav';
 import {
@@ -66,61 +63,29 @@ const OTHER_SETTINGS_TABS = [
   { id: 'admin-tokens', label: 'Admin tokens' },
 ] as const;
 
-/** The tabs whose own settings this page saves. */
 type SaveTab = 'versions' | 'sandbox';
 
-/** A message about a save, with the tab it was made on. */
 type TabMessage = { tab: SaveTab; message: string };
 
 /**
- * A refused save. One with `bucket` refused a change of the archive bucket,
- * which is set once: the archive card says it beside the bucket, and the tab
- * does not say it again.
+ * One with `bucket` refused a change of the archive bucket, which the archive card says beside the
+ * bucket, not the tab.
  */
-type Refusal = TabMessage & { bucket?: ArchiveBucketRefusal };
+type Refusal = TabMessage & { bucket: ArchiveBucketRefusal | null };
 
 /**
- * What a save is about, on its tab: a sandbox setting, the archive card or an
- * agent's version. Each keeps the last refusal of its own save.
+ * A sandbox setting, the archive card or an agent's version: each keeps the last refusal of its own
+ * save.
  */
 function saveSubject(tab: SaveTab, item: string): string {
   return `${tab}:${item}`;
 }
 
-/** The archive card's save, which a refused bucket change answers. */
 const ARCHIVE_SAVE = saveSubject('sandbox', 'archive');
 
 /**
- * Why the server refused the last save of each setting, card or agent on
- * `tab`, but for a refused bucket change, which the archive card says.
- */
-function refusalsOn(tab: string, refusals: Record<string, Refusal>): [string, string][] {
-  return Object.entries(refusals).flatMap(([subject, refusal]) =>
-    refusal.tab === tab && !refusal.bucket ? [[subject, refusal.message]] : [],
-  );
-}
-
-/** The refusal a failed save on `tab` leaves; `bucketRefused` finds a refused bucket change. */
-function refusalOf(
-  tab: SaveTab,
-  cause: unknown,
-  bucketRefused?: (cause: unknown) => ArchiveBucketRefusal | null,
-): Refusal {
-  const bucket = bucketRefused?.(cause);
-  return bucket
-    ? { tab, message: bucket.message, bucket }
-    : { tab, message: getErrorMessage(cause) };
-}
-
-/** The refused bucket change the archive card says beside the bucket, if any. */
-function bucketRefusalIn(refusals: Record<string, Refusal>): ArchiveBucketRefusal | null {
-  return refusals[ARCHIVE_SAVE]?.bucket ?? null;
-}
-
-/**
- * `refusals` once the archive settings read are `settings`: a refused bucket
- * change made at another revision goes, since the card's draft is then stale
- * or reloaded.
+ * A refused bucket change made at another revision goes, since the card's draft is then stale or
+ * reloaded.
  */
 function withArchiveSettings(
   refusals: Record<string, Refusal>,
@@ -132,36 +97,20 @@ function withArchiveSettings(
   return others;
 }
 
-const ADMINS_ONLY = 'Settings are visible to admins only.';
-
 export default function AdminSettingsPage() {
-  const { state } = useAuth();
-  if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) {
-    return <AdminRequired message={ADMINS_ONLY} />;
-  }
-  return (
-    <Suspense>
-      <SettingsView key={state.user?.id ?? 'admin'} />
-    </Suspense>
-  );
+  const [denied, setDenied] = useState(false);
+  const onDenied = useCallback(() => setDenied(true), []);
+  if (denied) return <AdminRequired message="Settings are visible to admins only." />;
+  return <SettingsView onDenied={onDenied} />;
 }
 
-/** The saved agent package registry, which the version menus are read from. */
-function savedRegistry(settings: AgentAdminSettings | null): string {
-  return String(settings?.values.runtime_registry_url ?? '');
-}
-
-/** The application settings categories `tab` shows beside its own cards. */
 function hostedCategories(settings: ApplicationSettingsState, tab: string): string[] {
   return [...HOSTED_CATEGORIES]
     .filter(([category, place]) => place.tab === tab && settings.groups.has(category))
     .map(([category]) => category);
 }
 
-/**
- * The application settings a tab shows beside its own cards: their groups, as
- * cards like the tab's own, with what the last read or save said above them.
- */
+/** The application settings a tab shows beside its own cards. */
 function HostedApplicationSettings({
   settings,
   tab,
@@ -189,7 +138,6 @@ function HostedApplicationSettings({
   );
 }
 
-/** Opens every collapsed section around a search result, so it can take focus. */
 function openEnclosingDetails(target: HTMLElement) {
   let details = target.closest('details');
   while (details) {
@@ -198,7 +146,8 @@ function openEnclosingDetails(target: HTMLElement) {
   }
 }
 
-function SettingsView() {
+/** Unmounted once a read or a save says admin access is gone, which stops every poll. */
+function SettingsView({ onDenied }: { onDenied: () => void }) {
   const { locale, t } = useLocale();
   // The page is English; the Models tab is in the administrator's language.
   const modelsLang = LOCALE_HTML_LANG[locale];
@@ -212,22 +161,15 @@ function SettingsView() {
   const [archiveEditorReset, setArchiveEditorReset] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [denied, setDenied] = useState(false);
-  // A failed read of the Sandbox and Agent versions settings. Retry reads again.
+  // A failed read of the Sandbox and Agent versions settings.
   const [loadError, setLoadError] = useState<string | null>(null);
-  // Why the server refused each setting's, card's or agent's last save, shown
-  // on its tab until its own next save or until Cancel discards the draft it
-  // answered. Reading again, or saving something else, does not answer it;
-  // only a refused bucket change goes when the archive settings are read at
-  // another revision.
+  // Kept until the same item's next save, or until Cancel discards the draft it answered; reading
+  // again or saving something else does not answer it.
   const [refusals, setRefusals] = useState<Record<string, Refusal>>({});
-  // What the last save did, shown on the tab it was made on.
   const [notice, setNotice] = useState<TabMessage | null>(null);
-  const mounted = useRef(true);
+  const mounted = useMountedRef();
   const writing = useRef(false);
-  const revoked = useRef(false);
   const request = useRef<AbortController | null>(null);
-  const sequence = useRef(0);
 
   const selectUrlTab = useCallback((tab: string) => {
     const url = new URL(window.location.href);
@@ -236,49 +178,31 @@ function SettingsView() {
     window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
   }, []);
   const revealCategory = useCallback(
-    (category: string) =>
-      selectUrlTab(HOSTED_CATEGORIES.get(category)?.tab ?? categoryTabId(category)),
+    (category: string) => selectUrlTab(applicationCategoryTab(category)),
     [selectUrlTab],
   );
 
-  /** Whether `cause` says admin access is gone; then nothing is read or shown any more. */
-  const revokedBy = useCallback((cause: unknown) => {
-    if (!accessDenied(cause)) return false;
-    revoked.current = true;
-    request.current?.abort();
-    sequence.current += 1;
-    setPool(null);
-    setArchiveSettings(null);
-    setNotice(null);
-    setLoadError(null);
-    setRefusals({});
-    setDenied(true);
-    return true;
-  }, []);
-
   const fail = useCallback(
     (cause: unknown) => {
-      if (!revokedBy(cause)) setLoadError(getErrorMessage(cause));
+      if (accessDenied(cause)) onDenied();
+      else setLoadError(getErrorMessage(cause));
     },
-    [revokedBy],
+    [onDenied],
   );
 
   const applicationSettings = useApplicationSettings({
     onAccessDenied: fail,
     onRevealCategory: revealCategory,
-    enabled: !denied,
   });
   const applicationCategories = [...applicationSettings.groups.keys()].filter(
     (category) => !HOSTED_CATEGORIES.has(category),
   );
   const categoryTabs = applicationCategories.length
-    ? applicationCategories.map((category) => ({ id: categoryTabId(category), label: category }))
+    ? applicationCategories.map((category) => ({ id: categoryTabKey(category), label: category }))
     : [{ id: 'application', label: 'Application' }];
-  // Every tab in the order the navigation shows them, which the arrow keys follow.
   const settingsTabs = orderSettingsTabs([
     ...categoryTabs,
     ...OTHER_SETTINGS_TABS,
-    // The models this deployment provides, in the administrator's language.
     {
       id: 'models',
       label: t('adminModels.tab'),
@@ -286,26 +210,18 @@ function SettingsView() {
       lang: modelsLang,
     },
   ]);
-  // Preserve a requested category in the URL while its definitions are loading.
-  // Missing or unknown tabs display the first available category. An earlier
-  // link's key, such as `application-Accounts`, names the tab by its key now.
-  const requestedTab = requestedSettingsTab(
-    queryTab,
-    settingsTabs.map(({ id }) => id),
-  );
-  // Without a requested tab, open the first application settings tab, never a
-  // tab such as Models that reads the server when it is shown.
+  // Never a tab such as Models that reads the server when it is shown.
   const firstApplicationTab = settingsTabs.find(({ id }) =>
     categoryTabs.some((tab) => tab.id === id),
   )!;
-  const selectedTab =
-    settingsTabs.find(({ id }) => id === requestedTab)?.id ?? firstApplicationTab.id;
+  // The requested tab stays in the URL while its definitions load; a missing or unknown one shows
+  // the first category.
+  const selectedTab = settingsTabs.find(({ id }) => id === queryTab)?.id ?? firstApplicationTab.id;
   const activeCategory = applicationCategories.find(
-    (category) => categoryTabId(category) === selectedTab,
+    (category) => categoryTabKey(category) === selectedTab,
   );
   const showApplication = selectedTab === 'application' || activeCategory !== undefined;
   const selectedTabIndex = settingsTabs.findIndex(({ id }) => id === selectedTab);
-  // A tab that shows application settings, its own or hosted, can read them again.
   const showsApplicationSettings =
     showApplication || hostedCategories(applicationSettings, selectedTab).length > 0;
 
@@ -315,93 +231,77 @@ function SettingsView() {
     }
   });
 
-  // Once an earlier link's tab is open, the address bar gives its key now.
-  useEffect(() => {
-    if (queryTab !== requestedTab && selectedTab === requestedTab) selectUrlTab(selectedTab);
-  }, [queryTab, requestedTab, selectedTab, selectUrlTab]);
-
   const selectTab = (tab: string) => {
     setSearchTarget(null);
-    const category = applicationCategories.find((name) => categoryTabId(name) === tab);
+    const category = applicationCategories.find((name) => categoryTabKey(name) === tab);
     if (category) applicationSettings.selectCategory(category);
     selectUrlTab(tab);
   };
 
   const load = useCallback(async () => {
-    if (writing.current || revoked.current) return;
+    if (writing.current) return;
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    const current = ++sequence.current;
     try {
       const [nextPool, nextArchiveSettings] = await Promise.all([
         getAgentRunnerHosts(controller.signal),
         getSandboxArchiveSettings(controller.signal),
       ]);
-      if (!mounted.current || controller.signal.aborted || current !== sequence.current) return;
+      if (controller.signal.aborted) return;
       setPool(nextPool);
       setArchiveSettings(nextArchiveSettings);
       setRefusals((current) => withArchiveSettings(current, nextArchiveSettings));
       setLoadError(null);
     } catch (cause) {
-      if (!mounted.current || controller.signal.aborted || current !== sequence.current) return;
-      fail(cause);
+      if (!controller.signal.aborted) fail(cause);
     } finally {
-      if (mounted.current && current === sequence.current) setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, [fail]);
 
   const updates = useRuntimeUpgrades({
-    enabled: !denied && selectedTab === 'versions',
+    enabled: selectedTab === 'versions',
     onAccessDenied: fail,
-    // Finishing switches new chats over, which the version menu shows.
     onUpdated: () => void load(),
   });
-  // Saving the package registry changes whom an update waits for: read that
-  // now rather than at the next poll. The first revision is the page loading.
+  // Saving the package registry changes whom an update waits for, so read that at once. The first
+  // revision is the page loading.
   const settingsRevision = applicationSettings.snapshot?.revision;
   const seenRevision = useRef(settingsRevision);
   const reloadUpdates = updates.reload;
   useEffect(() => {
-    if (seenRevision.current === undefined || seenRevision.current === settingsRevision) {
-      seenRevision.current = settingsRevision;
-      return;
-    }
+    const seen = seenRevision.current;
     seenRevision.current = settingsRevision;
-    if (selectedTab === 'versions') void reloadUpdates();
+    if (seen !== undefined && seen !== settingsRevision && selectedTab === 'versions') {
+      void reloadUpdates();
+    }
   }, [settingsRevision, selectedTab, reloadUpdates]);
   const releases = useRuntimeVersions({
     runtimes: updates.items?.map((item) => item.runtime) ?? [],
-    enabled: !denied && selectedTab === 'versions',
+    enabled: selectedTab === 'versions',
     onAccessDenied: fail,
-    registry: savedRegistry(applicationSettings.snapshot),
+    registry: String(applicationSettings.snapshot?.values.runtime_registry_url ?? ''),
   });
 
   useEffect(() => {
-    mounted.current = true;
     void load();
     const timer = setInterval(() => {
       if (!document.hidden) void load();
     }, 30_000);
     return () => {
-      mounted.current = false;
       request.current?.abort();
       clearInterval(timer);
     };
   }, [load]);
 
-  /**
-   * Stops saying why `subject`'s last save was refused, once it is saved
-   * again or its draft is discarded.
-   */
+  /** Once `subject` is saved again or its draft is discarded. */
   const forgetRefusal = (subject: string) =>
     setRefusals(({ [subject]: _answered, ...others }) => others);
 
   /**
-   * Save one reviewed change made on `tab`. The outcome goes back to the
-   * review that asked, which closes once saved and says a refusal otherwise;
-   * the tab also keeps saying the refusal until the next save of `item`, or
-   * until Cancel discards the draft it answered.
+   * Saves one reviewed change made on `tab`. The outcome goes back to the review that asked; the
+   * tab also keeps saying a refusal.
    */
   const save = async <Result,>(
     tab: SaveTab,
@@ -412,7 +312,7 @@ function SettingsView() {
     // Finds a refused bucket change, which the archive card says itself.
     bucketRefused?: (cause: unknown) => ArchiveBucketRefusal | null,
   ): Promise<ReviewOutcome> => {
-    if (writing.current || revoked.current) return { saved: false };
+    if (writing.current) return { saved: false };
     writing.current = true;
     setBusy(true);
     const subject = saveSubject(tab, item);
@@ -420,7 +320,6 @@ function SettingsView() {
     setNotice(null);
     // A poll started before a save must never restore the old value afterwards.
     request.current?.abort();
-    sequence.current += 1;
     try {
       const next = await action();
       if (!mounted.current) return { saved: false };
@@ -428,15 +327,32 @@ function SettingsView() {
       setNotice(message === null ? null : { tab, message });
       return { saved: true };
     } catch (cause) {
-      if (!mounted.current || revokedBy(cause)) return { saved: false };
-      const refusal = refusalOf(tab, cause, bucketRefused);
-      setRefusals((current) => ({ ...current, [subject]: refusal }));
-      return { saved: false, refusal: refusal.message };
+      if (accessDenied(cause)) {
+        onDenied();
+        return { saved: false };
+      }
+      const bucket = bucketRefused?.(cause) ?? null;
+      const message = bucket?.message ?? getErrorMessage(cause);
+      setRefusals((current) => ({ ...current, [subject]: { tab, message, bucket } }));
+      return { saved: false, refusal: message };
     } finally {
       writing.current = false;
-      if (mounted.current) setBusy(false);
+      setBusy(false);
     }
   };
+
+  const saveVersion = (runtime: string, version: string | null, message: string) =>
+    save(
+      'versions',
+      runtime,
+      () => setAgentRuntimeVersion(runtime, version),
+      (next) => {
+        setPool(next);
+        // A version chosen by hand withdraws an update.
+        void updates.reload();
+      },
+      message,
+    );
 
   const servers: NamedHost[] = serverInventory(
     pool?.hosts ?? [],
@@ -444,7 +360,6 @@ function SettingsView() {
   ).flatMap(({ name, host }) => (host && host.status !== 'disabled' ? [{ name, host }] : []));
   const definitions = pool?.host_setting_definitions ?? [];
   const showHostStatus = selectedTab === 'versions' || selectedTab === 'sandbox';
-  const tabRefusals = refusalsOn(selectedTab, refusals);
   const versionMenu = runtimeMenu(servers.map(({ host }) => host));
   const searchItems = [
     ...buildSettingsSearchItems({
@@ -473,7 +388,7 @@ function SettingsView() {
   };
 
   useEffect(() => {
-    if (!searchTarget || !content.current || denied) return;
+    if (!searchTarget || !content.current) return;
     const root = content.current;
     const focusTarget = () => {
       const target = document.getElementById(searchTarget);
@@ -498,13 +413,11 @@ function SettingsView() {
     });
     observer.observe(root, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [searchTarget, selectedTab, denied]);
-
-  if (denied) return <AdminRequired message={ADMINS_ONLY} />;
+  }, [searchTarget, selectedTab]);
 
   return (
-    // No scroll box of its own: the app's main column scrolls, and the section
-    // list and the review bar stick to that.
+    // No scroll box of its own: the app's main column scrolls, and the section list and the review
+    // bar stick to that.
     <div ref={content} lang="en" className="min-w-0 flex-1 overflow-x-clip">
       <section className={ADMIN_PAGE}>
         <div className={PAGE_HEAD}>
@@ -523,7 +436,6 @@ function SettingsView() {
           />
         </div>
         <AdminNavigation current="settings" />
-        {/* The section list is beside the content on wide screens and above it on narrow ones. */}
         <div className={`mt-6 ${SETTINGS_COLUMNS}`}>
           <div className="lg:sticky lg:top-5 lg:w-40 lg:shrink-0">
             <SettingsSectionNav
@@ -559,11 +471,15 @@ function SettingsView() {
                 </button>
               </div>
             )}
-            {tabRefusals.map(([subject, refusal]) => (
-              <p key={subject} role="alert" className={NOTICE_ERROR}>
-                {refusal}
-              </p>
-            ))}
+            {Object.entries(refusals).map(
+              ([subject, { tab, message, bucket }]) =>
+                tab === selectedTab &&
+                !bucket && (
+                  <p key={subject} role="alert" className={NOTICE_ERROR}>
+                    {message}
+                  </p>
+                ),
+            )}
             {notice?.tab === selectedTab && (
               <p role="status" className={NOTICE_MUTED}>
                 {notice.message}
@@ -586,7 +502,7 @@ function SettingsView() {
             >
               <ApplicationSettingsFeedback settings={applicationSettings} />
               {applicationCategories.map((category) => {
-                const id = categoryTabId(category);
+                const id = categoryTabKey(category);
                 return (
                   <div
                     key={category}
@@ -626,15 +542,9 @@ function SettingsView() {
                   selected={pool.runtime_versions ?? {}}
                   busy={busy}
                   onChange={(runtime, version) =>
-                    save(
-                      'versions',
+                    saveVersion(
                       runtime,
-                      () => setAgentRuntimeVersion(runtime, version || null),
-                      (next) => {
-                        setPool(next);
-                        // A version chosen by hand withdraws an update.
-                        void updates.reload();
-                      },
+                      version || null,
                       version
                         ? `New ${agentName(runtime)} sandboxes use ${version}. Existing sessions keep their version.`
                         : `New ${agentName(runtime)} sandboxes use each server's default version.`,
@@ -647,20 +557,14 @@ function SettingsView() {
                   onUpdate={updates.update}
                   releases={releases}
                   onRollback={(runtime, version) =>
-                    save(
-                      'versions',
+                    saveVersion(
                       runtime,
-                      () => setAgentRuntimeVersion(runtime, version),
-                      (next) => {
-                        setPool(next);
-                        void updates.reload();
-                      },
+                      version,
                       `New ${agentName(runtime)} sandboxes use ${version ?? "each server's default version"} again. Existing sessions keep their version.`,
                     )
                   }
                 />
               )}
-              {/* Where versions come from: set once, so after the versions themselves. */}
               <HostedApplicationSettings
                 settings={applicationSettings}
                 tab="versions"
@@ -686,10 +590,7 @@ function SettingsView() {
                     values={pool.host_settings}
                     servers={servers}
                     busy={busy}
-                    // No notice: each setting's own line says how far a saved
-                    // value has reached, and keeps saying it as servers take it up.
-                    // A refusal stays until the same section is saved again or
-                    // its edit is cancelled.
+                    // No notice: each setting's own line says how far a saved value has reached.
                     onSave={(changes, section) =>
                       save(
                         'sandbox',
@@ -712,7 +613,7 @@ function SettingsView() {
                   settings={archiveSettings}
                   hosts={servers.map(({ host }) => host)}
                   busy={busy}
-                  refusal={bucketRefusalIn(refusals)}
+                  refusal={refusals[ARCHIVE_SAVE]?.bucket ?? null}
                   focusEditOnMount={archiveEditorReset > 0}
                   onSave={(update) =>
                     save(
@@ -721,9 +622,8 @@ function SettingsView() {
                       () => updateSandboxArchiveSettings(update),
                       (next) => {
                         setArchiveSettings(next);
-                        // A successful idempotent retry may keep the same DB
-                        // revision. Reset the editor explicitly instead of
-                        // relying on a revision-key remount.
+                        // A successful idempotent retry may keep the same revision, so the editor
+                        // is reset explicitly, not by a revision key.
                         setArchiveEditorReset((current) => current + 1);
                       },
                       update.enabled !== archiveSettings.enabled

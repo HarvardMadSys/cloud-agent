@@ -21,10 +21,8 @@ interface EditorState {
   /** The text the draft started from, to tell when another tab changed it. */
   original: string;
   /**
-   * The revision the draft was written against. Saving and cancelling send
-   * this, not the card's latest revision: the card keeps reading the server,
-   * so its revision would quietly include another tab's change and let this
-   * draft overwrite it instead of being refused.
+   * The revision the draft was written against, not the card's latest: that would quietly include
+   * another tab's change and let this draft overwrite it.
    */
   revision: number;
   saving: boolean;
@@ -32,10 +30,9 @@ interface EditorState {
   note: string | null;
 }
 
-/** Inline, like every other icon in the app; four glyphs do not earn a package. */
 function QueueIcon({
   name,
-  className = 'h-3.5 w-3.5',
+  className = 'h-3 w-3',
 }: {
   name: 'chevron' | 'edit' | 'delete' | 'attachment' | 'send';
   className?: string;
@@ -83,14 +80,12 @@ function attachmentSummary(message: PendingMessageApi, t: Translate): string | n
   return `${count} · ${names}${more} · ${formatBytes(bytes)}`;
 }
 
-/** Why the running turn did not take a message, in the owner's words. */
 export function notDeliveredText(reason: string, t: Translate): string {
   if (reason === 'turn_ended') return t('queue.notDelivered.turnEnded');
   if (reason === 'unreachable') return t('queue.notDelivered.unreachable');
   return t('queue.notDelivered.other');
 }
 
-/** Why a message could not even be offered to the running turn. */
 function sendNowRefusal(code: string, error: string, t: Translate): string {
   if (code === 'not_running') return t('queue.sendNowRefused.notRunning');
   if (code === 'mid_turn_input_unsupported') return t('queue.sendNowRefused.unsupported');
@@ -100,7 +95,7 @@ function sendNowRefusal(code: string, error: string, t: Translate): string {
   return error;
 }
 
-/** Whether ``message`` named a model, or source, other than the live turn's. */
+/** Whether ``message`` named a model or source other than the live turn's. */
 function choosesOtherModel(
   message: PendingMessageApi,
   liveTurn: { model: string; modelConnectionId?: string | null } | undefined,
@@ -123,10 +118,7 @@ function sendNowTitle(
   return t('queue.sendNow');
 }
 
-/**
- * Whether the list is shut: as the reader last chose, else shut on a compact
- * card, which also lists fewer rows at once when opened.
- */
+/** Whether the list is shut: as the reader last chose, else shut on a compact card. */
 function useFold(compact: boolean) {
   const [chosen, setChosen] = useState<boolean | null>(null);
   const shut = chosen ?? compact;
@@ -144,10 +136,6 @@ function isRefused(message: PendingMessageApi): boolean {
   return message.state === 'held' && Boolean(message.last_error);
 }
 
-/**
- * On a folded list, a word that a message was not sent: the reason is drawn
- * only in the list, and the count alone does not say anything is wrong.
- */
 function FoldedRefusal({
   messages,
   shut,
@@ -165,7 +153,6 @@ function FoldedRefusal({
   );
 }
 
-/** How long a "not taken" note stays under its message. */
 const NOTE_MS = 10_000;
 
 function without<T>(record: Record<string, T>, key: string): Record<string, T> {
@@ -174,9 +161,8 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   return next;
 }
 
-/** A queued message's action word, which a narrow queue leaves to the icon and tooltip. */
+/** A narrow queue leaves the action's word to its icon and tooltip. */
 const ACTION_WORD = 'hidden [@container(min-width:30rem)]:inline';
-/** A queued message's action: its icon and its name, always shown. */
 const ACTION_BUTTON =
   'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-secondary ui-press enabled:hover:bg-gray-200/70 enabled:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 dark:enabled:hover:bg-white/10';
 const TEXT_BUTTON =
@@ -186,17 +172,44 @@ const PRIMARY_BUTTON =
 const OUTLINE_BUTTON =
   'rounded-md border border-gray-200 bg-white px-2 py-0.5 text-[12px] font-medium text-gray-700 ui-press enabled:hover:bg-gray-50 disabled:opacity-50 dark:border-white/15 dark:bg-transparent dark:text-gray-200 dark:enabled:hover:bg-white/10';
 
+const ACTION_ICONS = { edit: 'edit', delete: 'delete', 'send-now': 'send' } as const;
+
+function ActionButton({
+  action,
+  label,
+  title,
+  word,
+  disabled,
+  onClick,
+}: {
+  action: keyof typeof ACTION_ICONS;
+  label: string;
+  title: string;
+  word: string;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-action={action}
+      aria-label={label}
+      title={title}
+      disabled={disabled}
+      onClick={onClick}
+      className={ACTION_BUTTON}
+    >
+      <QueueIcon name={ACTION_ICONS[action]} />
+      <span aria-hidden="true" className={ACTION_WORD}>
+        {word}
+      </span>
+    </button>
+  );
+}
 /**
- * The messages waiting behind the running turn, in a card above the composer.
- *
- * Not a second transcript: a message leaves this list when the server sends
- * it, and appears in the conversation as the turn it became. So a waiting
- * message is one quiet line, and only what needs the owner — an edit, a
- * refusal, a pause — says anything. Everything here reads the server's state
- * and writes through it: opening the editor holds the message (the queue will
- * not send past it), saving or cancelling lets it go again. A change another
- * tab made first is shown, never overwritten, and the owner's draft is kept
- * on screen when that happens.
+ * The messages waiting behind the running turn. Opening the editor holds a message (the queue will
+ * not send past it); saving or cancelling lets it go again. A change another tab made first is
+ * shown, never overwritten, and the owner's draft is kept.
  */
 export function PendingMessageQueue({
   queue,
@@ -208,16 +221,11 @@ export function PendingMessageQueue({
   /** The conversation cannot take changes (archived, context lost). */
   disabled?: boolean;
   /**
-   * The model and source of the turn a message would be sent into. A message
-   * that chose another is not offered "Send now": the running turn would
-   * answer it on its own model and source, billed where the owner did not
-   * choose. It runs as its own turn instead (the server refuses it too).
+   * The running turn's model and source. A message that chose another cannot be sent into it: it
+   * would be answered and billed where the owner did not choose. The server refuses it too.
    */
   liveTurn?: { model: string; modelConnectionId?: string | null };
-  /**
-   * One line, the count and any pause, until the reader opens the list: over
-   * the Trajectory's steps, where a taller card reached the search box.
-   */
+  /** One line, the count and any pause, until the reader opens the list. */
   compact?: boolean;
 }) {
   const t = useT();
@@ -225,14 +233,11 @@ export function PendingMessageQueue({
   const fold = useFold(compact);
   const [editors, setEditors] = useState<Record<string, EditorState>>({});
   const [notice, setNotice] = useState<string | null>(null);
-  /** Per message: why the running turn did not take it just now. */
   const [notes, setNotes] = useState<Record<string, string>>({});
   const known = new Set(queue.messages.map((message) => message.id));
-  // A message that was sent or removed while its editor was open: the text is
-  // kept so nothing the owner typed disappears with it.
+  // Sent or removed while its editor was open: the text the owner typed is kept.
   const orphans = Object.keys(editors).filter((id) => !known.has(id));
 
-  // A pause that is gone takes its refusal with it.
   useEffect(() => {
     if (!queue.pausedReason) setNotice(null);
   }, [queue.pausedReason]);
@@ -283,8 +288,7 @@ export function PendingMessageQueue({
         ...current,
         [message.id]: {
           ...(current[message.id] ?? editor),
-          // The owner has now been shown what won; saving again is theirs to
-          // choose, written over that version rather than refused forever.
+          // The owner has now been shown what won, so saving again writes over that version.
           revision: result.current?.revision ?? editor.revision,
           saving: false,
           note:
@@ -335,7 +339,6 @@ export function PendingMessageQueue({
     [queue, t],
   );
 
-  // A note says what just happened; it does not stay to become the card's story.
   useEffect(() => {
     const ids = Object.keys(notes);
     if (!ids.length) return undefined;
@@ -368,7 +371,6 @@ export function PendingMessageQueue({
     <section
       aria-label={t('queue.region')}
       data-testid="pending-message-queue"
-      // A container, so a narrow queue keeps each action's icon and drops its word.
       className="mb-2 overflow-hidden [container-type:inline-size] rounded-xl border border-gray-200/80 bg-white shadow-[0_8px_24px_-20px_rgba(17,24,39,0.35)] dark:border-white/10 dark:bg-gray-900"
     >
       {queue.refreshError && (
@@ -504,8 +506,7 @@ export function PendingMessageQueue({
                 </li>
               );
             }
-            // Held without a refusal is another tab's edit: nothing behind it
-            // moves, and that is worth a word. Waiting is not.
+            // Held without a refusal is another tab's edit.
             const tag =
               message.state === 'sending'
                 ? 'sending'
@@ -544,7 +545,7 @@ export function PendingMessageQueue({
                     title={files}
                     className="flex h-6 shrink-0 items-center gap-0.5 text-[12px] text-muted"
                   >
-                    <QueueIcon name="attachment" className="h-3 w-3" />
+                    <QueueIcon name="attachment" />
                     {message.attachments?.length}
                   </span>
                 ) : null}
@@ -556,43 +557,29 @@ export function PendingMessageQueue({
                     {t(`queue.state.${tag}`)}
                   </span>
                 ) : null}
-                {/* Named and always shown: hidden until hover, three bare icons
-                    left a reader guessing what each did. */}
                 <div className="flex h-6 shrink-0 items-center gap-0.5">
-                  <button
-                    type="button"
-                    data-action="edit"
-                    aria-label={t('queue.editLabel')}
+                  <ActionButton
+                    action="edit"
+                    label={t('queue.editLabel')}
                     title={t('queue.edit')}
+                    word={t('queue.edit')}
                     disabled={locked || busy}
                     onClick={() => void openEditor(message)}
-                    className={ACTION_BUTTON}
-                  >
-                    <QueueIcon name="edit" className="h-3 w-3" />
-                    <span aria-hidden="true" className={ACTION_WORD}>
-                      {t('queue.edit')}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    data-action="delete"
-                    aria-label={t('queue.deleteLabel')}
+                  />
+                  <ActionButton
+                    action="delete"
+                    label={t('queue.deleteLabel')}
                     title={t('queue.delete')}
+                    word={t('queue.delete')}
                     disabled={locked || busy}
                     onClick={() => void remove(message)}
-                    className={ACTION_BUTTON}
-                  >
-                    <QueueIcon name="delete" className="h-3 w-3" />
-                    <span aria-hidden="true" className={ACTION_WORD}>
-                      {t('queue.delete')}
-                    </span>
-                  </button>
+                  />
                   {queue.canSendNow ? (
-                    <button
-                      type="button"
-                      data-action="send-now"
-                      aria-label={t('queue.sendNowLabel')}
+                    <ActionButton
+                      action="send-now"
+                      label={t('queue.sendNowLabel')}
                       title={sendNowTitle(message, files, liveTurn, t)}
+                      word={t('queue.sendNow')}
                       disabled={
                         locked ||
                         busy ||
@@ -601,13 +588,7 @@ export function PendingMessageQueue({
                         choosesOtherModel(message, liveTurn)
                       }
                       onClick={() => void sendNow(message)}
-                      className={ACTION_BUTTON}
-                    >
-                      <QueueIcon name="send" className="h-3 w-3" />
-                      <span aria-hidden="true" className={ACTION_WORD}>
-                        {t('queue.sendNow')}
-                      </span>
-                    </button>
+                    />
                   ) : null}
                 </div>
               </li>

@@ -3,18 +3,15 @@ import type { AdminSettingDefinition, AgentAdminSettings } from '@/lib/api/admin
 import type { Changes } from './settingRefusals';
 
 /** `a`, `a and b`, `a, b and c`. */
-function listed(names: string[]): string {
+export function listed(names: string[]): string {
   const last = names[names.length - 1];
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${last}` : last;
 }
 
 /**
- * Saved secrets that `changes` would send somewhere new, each with what to do
- * about it. A secret names the settings that say where it is sent
- * (`sent_to`). While it is saved, the server refuses a change to one of them
- * unless the same save replaces or clears the secret, because a write-only
- * value must not follow its destination unseen; the editor says so first, at
- * the secret's own field.
+ * Saved secrets that `changes` would send somewhere new, each with what to do about it. The server
+ * refuses such a change unless the same save replaces or clears the secret, because a write-only
+ * value must not follow its destination unseen.
  */
 export function secretsToEnterAgain(
   fields: AdminSettingDefinition[],

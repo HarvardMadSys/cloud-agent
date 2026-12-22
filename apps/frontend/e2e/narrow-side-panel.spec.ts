@@ -1,25 +1,8 @@
-import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
+import { box, noUnknownCalls } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 
-// Only a browser lays the page out, so where the workspace goes on a narrow
-// screen is measured here. Below 1024px it once took the conversation's place
-// under a "Back to chat" bar, while the header's Chat, Trajectory and Context
-// tabs still showed the covered view as the current one. Now it is a sheet
-// over the page: the page stays laid out, dimmed and out of reach behind it,
-// and focus and Escape belong to the sheet until it closes.
-
-async function state(request: APIRequestContext) {
-  return (await request.get('/__fixture/state')).json();
-}
-
-async function box(locator: Locator) {
-  const found = await locator.boundingBox();
-  if (!found) throw new Error('Not laid out');
-  return found;
-}
-
-/** The element drawn on top at the centre of `locator`, as a click there would reach. */
 async function topAt(page: Page, locator: Locator) {
   const { x, y, width, height } = await box(locator);
   return page.evaluate(
@@ -34,9 +17,8 @@ async function topAt(page: Page, locator: Locator) {
 }
 
 /**
- * How many elements the page made inert, leaving out the header's hidden
- * controls, which are inert of their own while they are not shown
- * (`HeaderSlot`), and the copy a closed overlay fades out as (`exitGhost`).
+ * Leaves out the header's hidden controls, which are inert of their own while they are not shown,
+ * and the copy a closed overlay fades out as (`exitGhost`).
  */
 function madeInert(page: Page) {
   return page.evaluate(
@@ -50,7 +32,6 @@ function madeInert(page: Page) {
   );
 }
 
-/** Tab through the page `count` times; every stop is in the sheet, or the browser's own UI. */
 async function expectFocusHeldBy(page: Page, count: number) {
   for (let step = 0; step < count; step += 1) {
     await page.keyboard.press('Tab');
@@ -74,12 +55,7 @@ async function openWorkspace(page: Page) {
   return { toggle, sheet };
 }
 
-test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-test.afterEach(async ({ request }) => {
-  expect((await state(request)).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test.describe('at 884 px', () => {
   test.use({ viewport: { width: 884, height: 685 } });
@@ -89,11 +65,8 @@ test.describe('at 884 px', () => {
   }) => {
     const { toggle, sheet } = await openWorkspace(page);
 
-    // The pane's default width, from the right edge, the window's full height.
     expect(await box(sheet)).toEqual({ x: 884 - 560, y: 0, width: 560, height: 685 });
     await expect(sheet).toHaveAttribute('aria-modal', 'true');
-    // The conversation is still laid out under the sheet and the dimmed page,
-    // and the header's views name it. A click on the views reaches neither.
     const conversation = page.getByRole('region', { name: 'Task progress' });
     expect((await box(conversation)).width).toBeGreaterThan(300);
     const views = page.getByRole('navigation', { name: 'Run views' });
@@ -105,7 +78,6 @@ test.describe('at 884 px', () => {
     expect(await topAt(page, sheet.getByRole('tab', { name: /^Git/ }))).toBe('sheet');
     await expect(page.getByRole('button', { name: 'Back to chat' })).toHaveCount(0);
 
-    // Focus is in the sheet, and Tab keeps it there.
     await expect(sheet.getByRole('tab', { name: /^Git/ })).toBeFocused();
     await expectFocusHeldBy(page, 12);
 
@@ -126,7 +98,6 @@ test.describe('at 884 px', () => {
   });
 
   test('the Context view stays the current one under the sheet', async ({ page }) => {
-    // What the view reads is not what this measures; it says it has nothing.
     await page.route('**/api/v1/agent/jobs/source/thread/context**', (route) =>
       route.fulfill({ status: 404, json: { detail: 'No context' } }),
     );
@@ -137,7 +108,6 @@ test.describe('at 884 px', () => {
     const sheet = page.getByRole('dialog', { name: 'Task workspace' });
     await expect(sheet).toBeVisible();
 
-    // The view the tab names is still laid out, under the sheet.
     await expect(views.getByRole('button', { name: 'context' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -192,8 +162,6 @@ test.describe('at 1280 px', () => {
   });
 });
 
-// A conversation without a repository: nothing in it is on GitHub, so its
-// Changes lead with the files themselves, and the diff is one view away.
 const NOTES = '# Notes\n\nKept in the workspace.\n';
 const PATCH = [
   'diff --git a/NOTES.md b/NOTES.md',
@@ -207,7 +175,6 @@ const PATCH = [
   '+Kept in the workspace.',
 ].join('\n');
 
-/** The fixture's conversation, as one without a repository whose workspace holds NOTES.md. */
 async function scratchTask(page: Page) {
   await page.route(/\/api\/v1\/agent\/jobs\/source(\/thread)?(\?|$)/, async (route) => {
     const response = await route.fetch();
@@ -275,7 +242,6 @@ for (const width of [884, 404]) {
       await expect(git.getByRole('button', { name: 'Download workspace' })).toBeVisible();
       await expect(git.getByText('main', { exact: true })).toHaveCount(0);
       await expect(git.getByRole('tab', { name: /^review$/i })).toHaveCount(0);
-      // The preview fits the sheet, which fits the window.
       const shown = await box(preview);
       expect(shown.x).toBeGreaterThanOrEqual(0);
       expect(shown.x + shown.width).toBeLessThanOrEqual(width);

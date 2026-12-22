@@ -7,10 +7,8 @@ import { useT } from '@/components/providers';
 import type { WorkspaceDirectory } from './useWorkspaceFiles';
 
 /**
- * Whether the Files pane has nothing to list or show: the workspace's top
- * folder, read in full, holds nothing, no file is open, and no change names a
- * file (a file the run deleted is still listed under Changes). A conversation
- * without a repository starts this way.
+ * Nothing to list or show, as in a new conversation without a repository. A file the run deleted
+ * is still listed under Changes, so it counts.
  */
 export function workspaceIsEmpty(
   root: WorkspaceDirectory | undefined,
@@ -26,10 +24,8 @@ export function workspaceIsEmpty(
 }
 
 /**
- * The empty state's Refresh files, which keeps keyboard focus in the pane. When
- * the reload finds files, the list replaces the empty state and the focused
- * button with it, so focus moves to `target`. It moves only if it fell to the
- * page with the button, not if the reader has gone on elsewhere.
+ * The empty state's Refresh, which keeps keyboard focus in the pane: when files replace the
+ * button, focus moves to `target`, unless the reader has gone on elsewhere.
  */
 export function useRefreshFromEmpty(
   empty: boolean,
@@ -51,7 +47,6 @@ export function useRefreshFromEmpty(
   }, [reload]);
 }
 
-/** The Files pane of an empty workspace, laid out like the Terminal tab's empty state. */
 export function WorkspaceFilesEmpty({
   refreshing,
   onRefresh,

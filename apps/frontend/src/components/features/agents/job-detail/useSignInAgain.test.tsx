@@ -64,6 +64,7 @@ function pendingQueue(fields: Partial<PendingQueue> = {}): PendingQueue {
     messages: [],
     pausedReason: null,
     loaded: true,
+    refreshError: null,
     latestJobId: 'ajob_1',
     latestTurnNo: 1,
     latestJobState: 'failed',
@@ -163,9 +164,7 @@ describe('the sign-in a turn that failed for want of it offers', () => {
   });
 
   it('asks for a message with files to be sent again with them', () => {
-    const { result } = render(
-      failedTurn({ attachments: [{ id: 7, path: 'data.csv', size_bytes: 12 }] }),
-    );
+    const { result } = render(failedTurn({ attachments: [{ path: 'data.csv', size_bytes: 12 }] }));
     expect(result.current.outcome?.resend).toBe('files');
     act(() => result.current.outcome?.onSignIn());
     act(() => result.current.signedIn());

@@ -7,22 +7,15 @@ import { MODEL_CONNECTIONS_CHANGED } from './modelConnectionEvents';
 import { SOURCE_CONTROL_RECHECK_MS } from '../sourceControlRecovery';
 
 /**
- * Returning to the tab re-reads the choices only when the last good read was
- * sent longer ago than this. The window counts from when that read was sent,
- * not from when its answer arrived, so it measures how old the choices on
- * screen really are. A failed read leaves no window, and neither does a read
- * still on its way. A changed connection and the owner's own refresh read at
- * once.
+ * Returning to the tab re-reads the choices only when the last good read was sent longer ago than
+ * this.
  */
 export const RETURN_REFRESH_MS = 30_000;
 
 /**
- * A return this soon after a read was sent is answered by that read, unless it
- * failed. Coming back to the tab fires visibilitychange and then focus, usually
- * within milliseconds; 2 s leaves room for a machine that is busy or has just
- * woken. Past it, a read still on its way is replaced, not waited for:
- * `getAgentConfig` sets no timeout, so a read that lost its connection, to a
- * laptop's sleep for one, can stay pending until the browser gives up on it.
+ * A return this soon after a read was sent is answered by that read: coming back fires
+ * visibilitychange and then focus. Past it, a read still on its way is replaced: `getAgentConfig`
+ * sets no timeout, so one that lost its connection can stay pending.
  */
 export const RETURN_DEDUPE_MS = 2_000;
 
@@ -47,11 +40,9 @@ export function useComposerConfig(
   const handlers = useRef({ onLoaded, onError });
   handlers.current = { onLoaded, onError };
   const latest = useRef(0);
-  // Only background polling waits. Owner-triggered reads can still supersede
-  // a slow request, whose eventual completion must not clear this flag.
+  // Only background polling waits; owner-triggered reads can still supersede a slow request.
   const pendingLatest = useRef(false);
-  // When the latest read was sent, and when the read behind the choices on
-  // screen was. A failure of the latest read clears both.
+  // When the latest read was sent, and when the read behind the choices on screen was.
   const sentAt = useRef(Number.NEGATIVE_INFINITY);
   const loadedAt = useRef(Number.NEGATIVE_INFINITY);
   const [loading, setLoading] = useState(true);
@@ -89,13 +80,10 @@ export function useComposerConfig(
   }, []);
 
   useEffect(() => {
-    // Coming back to the tab fires visibilitychange and then focus. One read
-    // answers both, and a return soon after a good read needs none.
     const read = () => {
       if (document.visibilityState === 'hidden') return;
       const now = Date.now();
       if (now - sentAt.current < RETURN_DEDUPE_MS) return;
-      // A read still on its way may never answer, so a return replaces it.
       if (!pendingLatest.current && now - loadedAt.current < RETURN_REFRESH_MS) return;
       void refresh();
     };

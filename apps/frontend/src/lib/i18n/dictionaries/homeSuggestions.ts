@@ -1,20 +1,13 @@
-// The home page's suggestions for the next request (`UserHomeInsights`): the
-// panel, and each suggestion the server makes, worded here from its id and
-// count so that it reads in the reader's language. The server words them in
-// English (`cloud_agent/insights/work_insights.py`); keep the two in step. A
-// suggestion's `starter` is what its chip puts in the task box, for the owner
-// to finish.
+// Keep in step with the English of `cloud_agent/insights/work_insights.py`. A `starter` is what a
+// chip puts in the task box.
 
 export const homeSuggestionsEn = {
-  // Under the chips, until one is pointed at or focused.
   'home.suggestions.source': 'Suggested from your recent requests',
   'home.suggestions.title': 'Suggestions for your next request',
   'home.suggestions.loading': 'Loading your suggestions…',
   'home.suggestions.error': 'Could not load your suggestions. You can still start a task.',
   'home.suggestions.retry': 'Retry suggestions',
-  // A suggestion's chip describes itself with its reason and its advice.
   'home.suggestion.tip': '{reason} {action}',
-  // What a chip the page does not know yet puts in the box: its title.
   'home.suggestion.starter': '{title}: ',
   'home.suggestion.acceptanceChecks.title': 'Make success explicit',
   'home.suggestion.acceptanceChecks.reason.one':

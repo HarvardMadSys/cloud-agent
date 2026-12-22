@@ -23,11 +23,6 @@ import { FirstRunProvider } from '../firstRun';
 import { TaskComposer } from './TaskComposer';
 import { RETURN_REFRESH_MS } from './useComposerConfig';
 
-// The new-task page's checklist ticks from the app's copy of `/config`, and the
-// box above it reads `/config` itself, without a page change, on Create
-// repository, on the picker's Refresh and on a return to the tab. Each of those
-// reads moves the checklist on.
-
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/' }));
 vi.mock('@/components/providers/AuthProvider', () => ({
@@ -108,7 +103,6 @@ beforeEach(() => {
     actions: [],
   };
   vi.mocked(listEnvironments).mockResolvedValue({ environments: [], globals });
-  // No repository yet: the box starts in a temporary workspace.
   vi.mocked(getGlobalEnvironment).mockResolvedValue(globals);
   vi.mocked(listAgentConversations)
     .mockReset()
@@ -129,7 +123,6 @@ describe('the Getting started checklist under the new-task box', () => {
     vi.mocked(createGitHubRepository).mockResolvedValue({
       repo: 'owner/new-repo',
       web_url: 'https://github.com/owner/new-repo',
-      default_branch: 'main',
       accessible: true,
     });
     newTaskPage();
@@ -173,7 +166,6 @@ describe('the Getting started checklist under the new-task box', () => {
     newTaskPage();
     const section = await checklistAtRepositoryStep();
 
-    // Granted on GitHub in another tab; the box reads again on the return.
     vi.mocked(getAgentConfig).mockResolvedValue(config(['owner/granted']));
     vi.setSystemTime(Date.now() + RETURN_REFRESH_MS);
     act(() => window.dispatchEvent(new Event('focus')));

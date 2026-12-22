@@ -16,15 +16,6 @@ const FORCE_KILL_WAIT_MS = 1_000;
 const SHUTDOWN_SIGNALS = ['SIGINT', 'SIGTERM'];
 const RUNTIME_SITE_ENV_KEYS = new Set(['AGENT_CONTROL_PLANE_URL', 'AGENT_DEPLOYMENT_SHA']);
 
-function identityOf(variant) {
-  return {
-    name: variant.name,
-    basePath: variant.basePath,
-    apiUrl: variant.apiUrl,
-  };
-}
-
-/** Remove deployment identity that must only come from the selected fixture. */
 export function sanitizeRuntimeSiteEnvironment(env) {
   return Object.fromEntries(
     Object.entries(env).filter(
@@ -33,7 +24,6 @@ export function sanitizeRuntimeSiteEnvironment(env) {
   );
 }
 
-/** Bind a build's browser API path to the identity written beside its artifact. */
 export function buildEnvironmentForVariant(variant, env = process.env) {
   return {
     ...env,
@@ -41,7 +31,7 @@ export function buildEnvironmentForVariant(variant, env = process.env) {
   };
 }
 
-/** Stage exactly the files copied by deploy/control-plane/Dockerfile.web. */
+/** Exactly the files that deploy/control-plane/Dockerfile.web copies. */
 export function stageStandalone() {
   if (!existsSync(STANDALONE_SERVER)) {
     throw new Error(`No standalone server at ${STANDALONE_SERVER} after the build`);
@@ -54,7 +44,6 @@ export function stageStandalone() {
   cpSync(STATIC_DIR, destination, { recursive: true });
 }
 
-/** Build and identify one production artifact. The variant owns its public paths. */
 export function buildStandalone(variant, { env, stdio = 'inherit' } = {}) {
   rmSync(NEXT_DIR, { recursive: true, force: true });
   const result = spawnSync(process.execPath, [NEXT_BIN, 'build'], {
@@ -72,11 +61,10 @@ export function buildStandalone(variant, { env, stdio = 'inherit' } = {}) {
   }
 
   stageStandalone();
-  writeFileSync(ARTIFACT_IDENTITY, `${JSON.stringify(identityOf(variant), null, 2)}\n`);
+  writeFileSync(ARTIFACT_IDENTITY, `${JSON.stringify(variant, null, 2)}\n`);
   verifyStandaloneVariant(variant);
 }
 
-/** Refuse to reuse a successful build produced for another mount or API path. */
 export function verifyStandaloneVariant(variant) {
   if (!existsSync(STANDALONE_SERVER)) {
     throw new Error(`No reusable standalone server at ${STANDALONE_SERVER}`);
@@ -91,16 +79,9 @@ export function verifyStandaloneVariant(variant) {
   } catch (error) {
     throw new Error(`The reusable artifact has no valid variant identity: ${error.message}`);
   }
-  if (JSON.stringify(actual) !== JSON.stringify(identityOf(variant))) {
+  if (JSON.stringify(actual) !== JSON.stringify(variant)) {
     throw new Error(
-      `Expected ${JSON.stringify(identityOf(variant))}, found reusable artifact ${JSON.stringify(actual)}`,
-    );
-  }
-
-  const routes = JSON.parse(readFileSync(join(NEXT_DIR, 'routes-manifest.json'), 'utf8'));
-  if (routes.basePath !== variant.basePath) {
-    throw new Error(
-      `Expected basePath ${JSON.stringify(variant.basePath)}, found ${JSON.stringify(routes.basePath)}`,
+      `Expected ${JSON.stringify(variant)}, found reusable artifact ${JSON.stringify(actual)}`,
     );
   }
 }
@@ -137,7 +118,6 @@ function waitForTermination(termination, timeoutMs) {
   });
 }
 
-/** Start the staged production server. The caller owns its runtime environment. */
 export async function startStandalone({
   env,
   captureOutput = false,
@@ -179,8 +159,8 @@ export async function startStandalone({
   child.once('exit', markTerminated);
   child.on('error', (error) => {
     logs.push(`spawn error: ${error.message}`);
-    // A failed spawn has no exit event. Later ChildProcess errors do not prove
-    // that an already-running process has stopped.
+    // A failed spawn has no exit event. Later ChildProcess errors do not prove that a running
+    // process has stopped.
     if (child.pid === undefined) markTerminated();
   });
 

@@ -22,11 +22,6 @@ import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig'
 import { githubAccessUrl, leaveFor } from '../githubAccess';
 import { TaskComposer } from './TaskComposer';
 
-// What New task offers before anything is typed: a task box named on itself
-// with an example of a task, the caret already in it where a keyboard is at
-// hand, one way to connect GitHub, and new models as one line under the box
-// rather than a panel above it.
-
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
   usePathname: () => '/',
@@ -130,13 +125,10 @@ describe('the task box', () => {
     expect(box).toHaveAttribute('aria-label', 'What shall we build?');
     expect(box).not.toHaveAttribute('aria-labelledby');
     expect(box).toHaveAttribute('placeholder', 'Describe a task');
-    // The page's heading stays, and the box is named the same.
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('What shall we build?');
-    // The keys hint still describes it.
     expect(box).toHaveAccessibleDescription(/Enter to run · Shift \+ Enter for a new line/);
   });
 
-  // Run's mark and title say the key, so the line is for a screen reader alone.
   it('is described by its keys, which are not drawn under it', async () => {
     render(<TaskComposer />);
     const box = await taskBox();
@@ -145,11 +137,9 @@ describe('the task box', () => {
     expect(box).toHaveAccessibleDescription(expect.stringContaining(hint));
   });
 
-  // A suggestion's chip under the box starts that part of the request in it.
   it('takes a suggestion’s opening words on a line of their own, with the caret after them', async () => {
     vi.mocked(getInsights).mockResolvedValue({
-      avatar: { data_url: 'data:image/svg+xml,<svg></svg>', style: 'illustrated' },
-      focus_areas: [],
+      avatar: { data_url: 'data:image/svg+xml,<svg></svg>' },
       suggestions: [
         { id: 'reproduction', title: '', reason: '', action: '', count: 2 },
         { id: 'verification', title: '', reason: '', action: '', count: 2 },
@@ -165,7 +155,6 @@ describe('the task box', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ask for verification' }));
     expect(box).toHaveValue('Steps to reproduce: open the page\nVerify with: ');
     expect([box.selectionStart, box.selectionEnd]).toEqual([box.value.length, box.value.length]);
-    // Pressed again, it adds nothing, and the caret goes back to the end.
     box.setSelectionRange(0, 0);
     fireEvent.click(screen.getByRole('button', { name: 'Ask for verification' }));
     expect(box).toHaveValue('Steps to reproduce: open the page\nVerify with: ');
@@ -193,7 +182,6 @@ describe('the task box', () => {
     expect([box.selectionStart, box.selectionEnd]).toEqual([18, 18]);
   });
 
-  // A draft with nowhere to run asks where first, as Enter would have.
   it('leaves the caret to the repository menu a returning draft opens', async () => {
     const first = render(<TaskComposer />);
     fireEvent.change(await taskBox(), { target: { value: 'Fix the flaky test' } });
@@ -231,10 +219,8 @@ describe('the task box', () => {
     expect(search).toHaveFocus();
   });
 
-  // Chromium focuses a link it clicks, and the sidebar's New task link stays
-  // mounted through the client-side navigation, so it still has focus when
-  // the page is ready. That is how the owner arrived, not a control they
-  // reached on the page.
+  // Chromium focuses a link it clicks, and the sidebar's New task link stays mounted, so it still
+  // has focus when the page is ready: not a control the owner reached on the page.
   it('takes the caret from the sidebar link that opened New task', async () => {
     pointer(true);
     const page = (content: ReactNode) => (
@@ -305,8 +291,6 @@ describe('around the task box', () => {
     expect(box).toBeEnabled();
   });
 
-  // Connecting is for a repository, so the trip back asks where to run the
-  // task instead of keeping the temporary workspace it was leaving.
   it('connects GitHub from the repository menu, and comes back asking where to run the task', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(disconnected());
     vi.mocked(githubAccessUrl).mockResolvedValue('https://github.test/login/oauth/authorize');
@@ -318,10 +302,8 @@ describe('around the task box', () => {
     fireEvent.click(
       within(menu).getByRole('button', { name: 'Connect GitHub to use a repository' }),
     );
-    // The menu closes; the page says it is on its way.
     expect(await screen.findByText('Opening GitHub…')).toHaveAttribute('role', 'status');
 
-    // Straight to GitHub, noting where to come back to and what was written.
     await waitFor(() =>
       expect(leaveFor).toHaveBeenCalledWith('https://github.test/login/oauth/authorize'),
     );
@@ -357,14 +339,11 @@ describe('around the task box', () => {
     await taskBox();
     const chip = screen.getByRole('button', { name: 'Agent, model and reasoning' });
 
-    // The dot is for the eye; the description says how many.
     await waitFor(() => expect(chip).toHaveAccessibleDescription(/ 2 new models available$/));
     expect(chip.querySelector('[data-new-models]')).not.toBeNull();
-    // No line, no list and no Add compete with the box and its suggestions.
     expect(screen.queryByRole('button', { name: /new models? available/ })).toBeNull();
     expect(screen.queryByRole('region', { name: 'New models' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Add kept/ })).toBeNull();
-    // The panel lists them above its models, marked New.
     fireEvent.click(chip);
     const section = await screen.findByRole('region', { name: 'New models' });
     expect(within(section).getAllByText('New')).toHaveLength(2);
@@ -373,9 +352,6 @@ describe('around the task box', () => {
   });
 });
 
-// The agent, model and reasoning level are already chosen for a newcomer, so
-// the first screen says which in one chip rather than asking three questions,
-// and keeps the prompt improver behind Prompt options.
 describe('the run settings chip', () => {
   const chip = () => screen.getByRole('button', { name: 'Agent, model and reasoning' });
 
@@ -409,7 +385,6 @@ describe('the run settings chip', () => {
     const models = within(panel).getByRole('listbox', { name: 'Model' });
     await waitFor(() => expect(models).toHaveFocus());
     expect(within(panel).getByRole('radio', { name: 'Claude Code' })).toBeChecked();
-    // Nothing in the panel opens a menu of its own.
     expect(panel.querySelector('[aria-haspopup]')).toBeNull();
 
     fireEvent.click(within(models).getByRole('option', { name: /^model-b/ }));

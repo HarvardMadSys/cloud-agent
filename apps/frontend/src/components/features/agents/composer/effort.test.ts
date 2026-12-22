@@ -82,7 +82,6 @@ describe('offered reasoning levels', () => {
               antigravity: {
                 status: 'supported',
                 levels: ['low', 'high'],
-                source: 'subscription_vendor',
               },
             },
           },

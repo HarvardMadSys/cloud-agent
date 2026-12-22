@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { useT } from '@/components/providers';
-import type { AgentJobFileApi } from '@/lib/api/agents';
+import type { AgentJobFileApi, AgentJobFileStatus } from '@/lib/api/agents';
 import { highlightCode, TOKEN_CLASS, type CodeToken } from '@/lib/codeHighlight';
 
 import { basename, FittedImage, LargeFilePreview } from './WorkspaceImage';
@@ -13,9 +13,7 @@ import { CHANGE_INK } from '@/components/features/agents/changeInks';
 /** Rows rendered at once; the API already caps a preview at 512 KB. */
 const MAX_PREVIEW_LINES = 4000;
 
-export type FileStatus = 'added' | 'modified' | 'deleted';
-
-export function statusClass(status?: FileStatus | null): string {
+export function statusClass(status?: AgentJobFileStatus | null): string {
   if (status === 'added') return CHANGE_INK.added;
   if (status === 'deleted') return CHANGE_INK.deleted;
   return CHANGE_INK.modified;
@@ -28,13 +26,12 @@ function formatFileSize(size?: number | null): string {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** How a Markdown file is shown: rendered as a document, or as its source. */
 export type MarkdownView = 'preview' | 'source';
 
 const MARKDOWN_NAME = /\.(?:md|markdown|mdown|mkdn?)$/i;
 
-/** Whether the viewer renders a file as a document: by its name, as GitHub does. */
-export function isMarkdownPath(path: string): boolean {
+/** By its name, as GitHub does. */
+function isMarkdownPath(path: string): boolean {
   return MARKDOWN_NAME.test(path);
 }
 
@@ -57,7 +54,7 @@ function PreviewLimit() {
   );
 }
 
-/** One line of tokens; plain runs stay bare text so lines read as one string. */
+/** Plain runs stay bare text so lines read as one string. */
 function TokenLine({ tokens }: { tokens: CodeToken[] }) {
   return (
     <>
@@ -79,9 +76,8 @@ function CodeView({ path, content }: { path: string; content: string }) {
     () =>
       highlightCode(content, path).map((tokens) => ({
         tokens,
-        // A token too long to fit (a URL, a hash) has to break mid-token, or
-        // the browser breaks at the indent instead and leaves the row visibly
-        // empty. Ordinary lines keep wrapping on word boundaries.
+        // A token too long to fit has to break mid-token, or the browser breaks at the indent and
+        // leaves the row visibly empty.
         breakAnywhere: /\S{60,}/.test(tokens.map((token) => token.text).join('')),
       })),
     [content, path],
@@ -91,7 +87,6 @@ function CodeView({ path, content }: { path: string; content: string }) {
   return (
     <div className="py-2 font-mono text-[12px] leading-[1.7]">
       {shown.map(({ tokens, breakAnywhere }, index) => (
-        // The line number *is* the identity here, so the index is a valid key.
         <div key={index} className="flex hover:bg-gray-50 dark:hover:bg-white/5">
           <span aria-hidden="true" className="w-12 shrink-0 select-none pr-4 text-right text-muted">
             {index + 1}
@@ -121,7 +116,7 @@ export function PaneMessage({ children }: { children: React.ReactNode }) {
 
 const PREVIEW_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
-/** Keep authorized bytes local to this pane, and release them on navigation. */
+/** Keeps authorized bytes local to this pane, and releases them on navigation. */
 function useFileAssets(file: AgentJobFileApi | null) {
   const [assets, setAssets] = useState<{
     file: AgentJobFileApi;
@@ -189,7 +184,6 @@ function ImagePreview({ path, url }: { path: string; url: string }) {
 const META_ACTION =
   'rounded px-2 py-1 font-medium text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50 dark:text-gray-300 dark:hover:bg-white/10';
 
-/** Rendered or source: the choice a Markdown file offers, GitHub's Preview and Code. */
 function MarkdownViewToggle({
   view,
   onChange,
@@ -219,7 +213,6 @@ function MarkdownViewToggle({
   );
 }
 
-/** What the file is, and what can be done with it. It stays in view as the file scrolls. */
 function FileMeta({
   file,
   assets,
@@ -270,7 +263,6 @@ function FileMeta({
   );
 }
 
-/** A Markdown file as a document, as far as the preview's line limit reaches. */
 function MarkdownPreview({
   jobId,
   path,
@@ -291,10 +283,7 @@ function MarkdownPreview({
   );
 }
 
-/**
- * Whether `FileBody` shows a picture, or a message in place of the contents,
- * rather than text. It keeps in step with the cases `FileBody` takes first.
- */
+/** Keeps in step with the cases `FileBody` takes first. */
 function fillsPane(file: AgentJobFileApi, assets: FileAssets): boolean {
   return (
     (file.truncated && file.content == null) || Boolean(assets?.preview) || Boolean(file.binary)
@@ -347,12 +336,6 @@ function FileBody({
   return <CodeView path={file.path} content={file.content ?? ''} />;
 }
 
-/**
- * A file the workspace read: its size, state and actions above its contents as
- * code, a document, an image or a download. A Markdown file is a document
- * unless the reader asks for its source; that choice belongs to the pane, so
- * it holds from file to file and across the workspace's refreshes.
- */
 export function FileView({
   jobId,
   file,
@@ -373,9 +356,6 @@ export function FileView({
   const assets = useFileAssets(file);
   const markdown = !file.binary && file.content != null && isMarkdownPath(file.path);
   return (
-    // Text scrolls under the file's details, which stay in view. A picture, or
-    // a message in its place, fills the rest of the pane below them instead,
-    // so a picture grows with the pane, full screen included.
     <div className={fillsPane(file, assets) ? 'flex h-full flex-col' : undefined}>
       <FileMeta
         file={file}

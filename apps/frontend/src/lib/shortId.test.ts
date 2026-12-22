@@ -4,7 +4,6 @@ import { shortId } from './shortId';
 
 describe('shortId', () => {
   it('keeps the end of a long id, where accounts made together differ', () => {
-    // Two accounts imported in the same batch: their ids share the time at the start.
     const first = '01M8KVSB4Q2N7X1C9D3F5G8W9Y';
     const second = '01M8KVSBZZZZZZZZZZZZZK0000';
     expect(shortId(first)).toBe('…5G8W9Y');

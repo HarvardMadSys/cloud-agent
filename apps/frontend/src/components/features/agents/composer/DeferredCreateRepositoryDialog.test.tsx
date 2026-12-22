@@ -33,7 +33,6 @@ beforeEach(() => {
   vi.mocked(createGitHubRepository).mockResolvedValue({
     repo: 'alice/new-project',
     web_url: 'https://github.com/alice/new-project',
-    default_branch: 'main',
     accessible: false,
   });
   vi.mocked(listRepoBranches).mockResolvedValue({ default: 'main', branches: ['main'] });

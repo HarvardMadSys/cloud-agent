@@ -1,10 +1,9 @@
-import { type APIRequestContext, type Page, type Route } from '@playwright/test';
+import { type Page, type Route } from '@playwright/test';
+import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
-// Moving to another section or task fades the new page in where the old one
-// was, settling 4px (`pageEntrance.ts`). These wrap Element.animate before the
-// app loads, to count the entrances the workspace starts, read the new page's
-// first frame, and measure the workspace while its page moves.
+// These wrap Element.animate before the app loads, to count the entrances, read the new page's
+// first frame, and measure the workspace while its page moves (`pageEntrance.ts`).
 
 interface Entrance {
   path: string;
@@ -25,11 +24,8 @@ interface DialogRead {
 declare global {
   interface Window {
     entrances: Entrance[];
-    /** The animations behind `entrances`, in the same order. */
     entranceAnimations: Animation[];
-    /** How far the workspace's content reached past its end, at each frame of an entrance. */
     overflow: number[];
-    /** The page and its dialog, as one opened during an entrance, and at its first frame. */
     dialogReads: DialogRead[];
   }
 }
@@ -72,7 +68,7 @@ async function recordEntrances(page: Page) {
 
 const entrances = (page: Page) => page.evaluate(() => window.entrances);
 
-/** The first frame of an entrance: drawn, half opaque, 4px high. */
+/** Drawn, half opaque, 4px high. */
 const FIRST_FRAME = {
   opacity: 0.5,
   transform: 'matrix(1, 0, 0, 1, 0, -4)',
@@ -81,7 +77,6 @@ const FIRST_FRAME = {
   fill: 'none',
 };
 
-/** Whether an entrance still moves an element of the workspace. */
 const entering = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelectorAll('#agents-workspace > *')].some(
@@ -96,7 +91,6 @@ async function slowMotion(page: Page) {
   await cdp.send('Animation.setPlaybackRate', { playbackRate: 0.1 });
 }
 
-/** Follow the account menu's link to My settings, the way out of a task's page. */
 async function openSettings(page: Page) {
   await page.getByRole('button', { name: /^Account menu/ }).click();
   await page
@@ -105,11 +99,6 @@ async function openSettings(page: Page) {
     .click();
 }
 
-async function state(request: APIRequestContext) {
-  return (await request.get('/__fixture/state')).json();
-}
-
-/** Hold the requests `matches` picks until `release` is called. */
 function hold(page: Page, matches: (url: URL) => boolean) {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -122,19 +111,15 @@ function hold(page: Page, matches: (url: URL) => boolean) {
   return release;
 }
 
-test.beforeEach(async ({ request, page }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
   await recordEntrances(page);
 });
-test.afterEach(async ({ request }) => {
-  expect((await state(request)).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test('a page reached by a link fades in, readable from its first frame', async ({ page }) => {
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
-  // The page the app opened on does not fade.
   expect(await entrances(page)).toEqual([]);
 
   await openSettings(page);
@@ -144,7 +129,6 @@ test('a page reached by a link fades in, readable from its first frame', async (
   for (const entrance of await entrances(page)) {
     expect(entrance).toMatchObject({ ...FIRST_FRAME, taskOpening: false });
   }
-  // It ends where the page rests, and leaves nothing on the page's elements.
   await expect.poll(() => entering(page)).toBe(false);
   const shown = page.locator('#agents-workspace > *');
   for (const element of await shown.all()) {
@@ -157,7 +141,6 @@ test('a page reached by a link fades in, readable from its first frame', async (
 test('a page that fits the workspace keeps it unscrollable while it fades in', async ({ page }) => {
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
-  // A conversation fills the workspace to its end, and no further.
   const fills = () =>
     page.evaluate(() => {
       const workspace = document.getElementById('agents-workspace')!;
@@ -175,7 +158,6 @@ test('a page that fits the workspace keeps it unscrollable while it fades in', a
   expect(await fills()).toBe(true);
 
   const overflow = await page.evaluate(() => window.overflow);
-  // Measured at the entrance's first frame and at each one after it.
   expect(overflow.length).toBeGreaterThan(1);
   expect(Math.max(...overflow)).toBeLessThanOrEqual(0);
 });
@@ -203,14 +185,10 @@ test('a task opened from the sidebar fades in at the click, once', async ({ page
     .getByRole('link', { name: 'Other conversation', exact: true })
     .click();
 
-  // Its outline is on screen before its route has answered, and it is what
-  // fades in, from a frame that already shows it.
   const opening = page.locator('[data-task-opening]');
   await expect(opening).toBeVisible();
   expect(await entrances(page)).toEqual([{ ...FIRST_FRAME, path: '/source', taskOpening: true }]);
 
-  // The route answering after the entrance, and the conversation taking the
-  // outline's place, start nothing more.
   await expect.poll(() => entering(page)).toBe(false);
   release();
   await page.waitForURL('**/other');
@@ -222,7 +200,6 @@ test('a task opened from the sidebar fades in at the click, once', async ({ page
 test('a task whose route answers within the entrance joins it where it is', async ({ page }) => {
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
-  // Ten times slower, the entrance outlasts the route.
   await slowMotion(page);
 
   await page
@@ -232,8 +209,6 @@ test('a task whose route answers within the entrance joins it where it is', asyn
   await page.waitForURL('**/other');
   await expect(page.locator('[data-task-opening]')).toHaveCount(0);
 
-  // The conversation took the outline's place halfway, and fades in from
-  // where the outline was, not from the start or at full opacity.
   const joined = await page.evaluate(() => {
     const [lead, ...rest] = window.entranceAnimations;
     const shown = [...document.querySelectorAll('#agents-workspace > *')];
@@ -253,9 +228,7 @@ test('a task whose route answers within the entrance joins it where it is', asyn
 });
 
 test('a dialog that opens as the page fades in ends the entrance at once', async ({ page }) => {
-  // A modal dialog drawn inside the page, as the MCP and /context dialogs
-  // are, opening 60ms into the entrance. It is read as it opens, and again at
-  // the first frame drawn after it.
+  // It is read as it opens, 60ms into the entrance, and again at the first frame drawn after it.
   await page.addInitScript(() => {
     window.dialogReads = [];
     const openOver = (shown: Element) => {
@@ -293,8 +266,6 @@ test('a dialog that opens as the page fades in ends the entrance at once', async
   await page.waitForURL('**/settings/my-settings');
   await expect.poll(() => page.evaluate(() => window.dialogReads.length)).toBe(2);
   const [opening, drawn] = await page.evaluate(() => window.dialogReads);
-  // It opened mid-fade, in the moving page's frame; by its first frame on
-  // screen, the page is still and the dialog covers the window.
   expect(opening.moving).toBe(1);
   expect(Number(opening.opacity)).toBeLessThan(1);
   const { width, height } = page.viewportSize()!;

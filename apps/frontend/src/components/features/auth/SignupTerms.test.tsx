@@ -6,10 +6,10 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/accounts';
-import type { AuthOptions } from '@/lib/api/accounts';
 import { SignupPage } from './SignupPage';
 import { TermsConsent, useTermsConsent } from './TermsConsent';
 import { shownTerms } from './termsContent';
+import { phoneAuthOptions } from '@/test/accounts';
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/lib/auth/sessionSync', () => ({ announceSession: vi.fn() }));
@@ -22,18 +22,9 @@ vi.mock('@/lib/api/accounts', () => ({
 
 const TEXT =
   'Last updated: May 1, 2026.\n\n1. About. These are the terms.\n\n2. End. The last words.';
-const OPTIONS: AuthOptions = {
-  signup_enabled: true,
-  phone_signup_enabled: true,
-  email_delivery: true,
-  require_email_verification: true,
-  phone: { enabled: true, default_country_code: '86', allowed_prefixes: ['+86'] },
-  turnstile_site_key: '',
-  terms_url: '',
+const OPTIONS = phoneAuthOptions({
   terms_text: TEXT,
-  setup_required: false,
-  max_accounts_per_browser: 5,
-};
+});
 
 /** IntersectionObserver as the browser gives it, driven by the test. */
 const observed: { callback: IntersectionObserverCallback; targets: Element[] }[] = [];
@@ -54,7 +45,6 @@ class FakeIntersectionObserver {
     return [];
   }
 }
-/** Bring the end of the text on screen. */
 function reachEnd() {
   act(() => {
     for (const { callback, targets } of [...observed])
@@ -77,9 +67,8 @@ function fillEmail() {
   fill('Confirm password', 'Goodpass123');
 }
 /**
- * The Terms dialog sign-up opens by itself, once it has finished opening. The
- * dialog is on screen a render before its effects focus its text, listen for
- * Escape and start watching for the end of the text, so wait for that focus.
+ * The dialog is on screen a render before its effects focus its text, listen for Escape and start
+ * watching for the end of the text, so wait for that focus.
  */
 async function openedDialog() {
   const shown = await screen.findByRole('dialog', { name: 'Terms of Service' });
@@ -146,11 +135,9 @@ describe('the Terms dialog on sign-up', () => {
 
     fireEvent.click(opener);
     reachEnd();
-    // The backdrop and the close button close it too, without agreeing.
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Close' }));
     expect(createButton()).toBeDisabled();
     fireEvent.click(opener);
-    // Having reached the end once is remembered for these Terms.
     fireEvent.click(agreeButton());
 
     expect(screen.getByLabelText('Name')).toHaveValue('Ada');
@@ -188,7 +175,6 @@ describe('the Terms dialog on sign-up', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Agree to the Terms of Service before you create your account.',
     );
-    // The way to agree opens right away.
     expect(dialog()).toBeInTheDocument();
   });
 
@@ -241,7 +227,6 @@ describe('the Terms dialog on sign-up', () => {
 
   it('reads the end from the text box’s scroll where IntersectionObserver is missing', async () => {
     vi.stubGlobal('IntersectionObserver', undefined);
-    // A text five screens long.
     const sizes = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2000);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400);
     render(<SignupPage />);
@@ -315,7 +300,6 @@ describe('an agreement belongs to the Terms it was given for', () => {
     reachEnd();
     fireEvent.click(agreeButton());
     expect(screen.getByTestId('agreed')).toHaveTextContent('true');
-    // The same Terms again change nothing.
     rerender(<Harness text="Version one." />);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByTestId('agreed')).toHaveTextContent('true');

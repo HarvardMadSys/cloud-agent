@@ -28,28 +28,15 @@ const mockedOperations = vi.mocked(getAgentFileOperations);
 
 function view(overrides: Partial<FileActivityApi> = {}): FileActivityApi {
   return {
-    thread_id: 'thread-1',
     generated_at: '2026-10-31T10:00:00Z',
-    sort: 'active',
-    filter: 'all',
-    q: '',
     totals: {
       files: 2,
-      operations: 4,
-      reads: 2,
-      writes: 1,
-      searches: 1,
-      images: 0,
       added: 14,
       removed: 5,
       added_unknown_files: 0,
       removed_unknown_files: 1,
-      failed: 0,
-      pending: 0,
-      not_recorded: 0,
       unknown_path_operations: 0,
       search_unknown_scope: 1,
-      subagent_operations: 0,
     },
     filter_counts: { all: 2, read: 1, written: 2, searched: 1, images: 0 },
     coverage: {
@@ -57,15 +44,6 @@ function view(overrides: Partial<FileActivityApi> = {}): FileActivityApi {
       attempts: 2,
       events_scanned: 40,
       events_capped: false,
-      window_first_at: '2026-10-31T08:00:00Z',
-      window_last_at: '2026-10-31T09:59:00Z',
-    },
-    semantics: {
-      line_changes: 'cumulative_recorded',
-      net_git_diff: 'not_read',
-      search_scope: 'explicit_path_only',
-      image_evidence: 'explicit_only',
-      counts: 'successful_operations',
     },
     files: [
       {
@@ -84,11 +62,6 @@ function view(overrides: Partial<FileActivityApi> = {}): FileActivityApi {
         removed: 5,
         added_unknown_ops: 0,
         removed_unknown_ops: 0,
-        operations: 3,
-        events: 6,
-        subagent_operations: 0,
-        attempts: 2,
-        first_at: '2026-10-31T08:00:00Z',
         last_at: '2026-10-31T09:59:00Z',
       },
       {
@@ -107,15 +80,9 @@ function view(overrides: Partial<FileActivityApi> = {}): FileActivityApi {
         removed: 0,
         added_unknown_ops: 0,
         removed_unknown_ops: 1,
-        operations: 1,
-        events: 2,
-        subagent_operations: 0,
-        attempts: 1,
-        first_at: '2026-10-31T08:30:00Z',
         last_at: '2026-10-31T08:30:00Z',
       },
     ],
-    has_more: false,
     next_cursor: null,
     ...overrides,
   };
@@ -123,8 +90,6 @@ function view(overrides: Partial<FileActivityApi> = {}): FileActivityApi {
 
 function page(): FileOperationsPageApi {
   return {
-    thread_id: 'thread-1',
-    path: '/workspace/src/app.ts',
     total: 2,
     operations: [
       {
@@ -135,14 +100,12 @@ function page(): FileOperationsPageApi {
         attempt_no: 2,
         job_id: 'job-2',
         turn_no: 2,
-        seq: 9,
         at: '2026-10-31T09:59:00Z',
         tool: 'Write',
         action: 'write',
         kind: 'write',
         status: 'succeeded',
         path: '/workspace/src/app.ts',
-        name: 'app.ts',
         path_basis: 'cwd_relative',
         added: 12,
         removed: null,
@@ -161,14 +124,12 @@ function page(): FileOperationsPageApi {
         attempt_no: 2,
         job_id: 'job-2',
         turn_no: 2,
-        seq: 3,
         at: null,
         tool: 'Read',
         action: 'read',
         kind: 'read',
         status: 'not_recorded',
         path: '/workspace/src/app.ts',
-        name: 'app.ts',
         path_basis: 'cwd_relative',
         added: null,
         removed: null,
@@ -193,6 +154,8 @@ function renderSection(onOpenPoint = vi.fn(), onOpenTurn = vi.fn()) {
         conversationKey="thread-1"
         onOpenPoint={onOpenPoint}
         onOpenTurn={onOpenTurn}
+        revision=""
+        active={false}
       />
     </LocaleProvider>,
   );
@@ -215,15 +178,12 @@ describe('FileActivity', () => {
     expect(name).toBeInTheDocument();
     const long = screen.getByText('notes 深い.md');
     expect(long).toBeInTheDocument();
-    // The badge is from the extension, not evidence of activity.
     expect(screen.getByText('TS')).toBeInTheDocument();
     expect(screen.getByText('MD')).toBeInTheDocument();
     // One known and one unknown removed side: a dash, never 0. The headline
     // total repeats the known figure, so the row's own pair is located first.
     expect(screen.getAllByText('−5').length).toBeGreaterThan(0);
-    // The second file's only write recorded no removed lines: a dash, not 0.
     expect(screen.getAllByText('—').length).toBeGreaterThan(0);
-    // A read-only file shows no churn at all, rather than a measured +0 −0.
     expect(screen.queryByText('+0')).not.toBeInTheDocument();
     expect(mockedActivity).toHaveBeenCalledWith(
       'job-2',
@@ -231,8 +191,6 @@ describe('FileActivity', () => {
       expect.anything(),
     );
 
-    // The section says which bounded window the totals describe; the long
-    // explanation is available on hover, not printed in the panel.
     expect(screen.getByText('Events scanned: 40')).toBeInTheDocument();
     const detail = screen.getByTitle(
       /Recorded events scanned: 40\. Runs: 2\. Attempts: 2\. Net Git diff is not read here\./,
@@ -240,26 +198,20 @@ describe('FileActivity', () => {
     expect(detail).toBeInTheDocument();
     expect(screen.queryByText(/Net Git diff is not read here/)).not.toBeInTheDocument();
 
-    // The name is allowed to truncate and shrink within the row; the bound is
-    // what keeps one huge basename from forcing the row (and the page) wider
-    // than the panel.
     expect(name.className).toContain('truncate');
     expect(name.className).toContain('max-w-full');
     expect(name.className).toContain('shrink-0');
-    // The row stays one line while the toggle carries the whole path for
-    // hover, a long-press and a reader.
     const row = name.closest('button');
     expect(row).toHaveAttribute('title', '/workspace/src/app.ts');
     expect(row).toHaveAttribute('aria-label', 'Show operations on app.ts');
     expect(long.closest('button')?.textContent).toContain('/workspace/docs/');
-    // A directory is dimmed and the name is what stands out.
     expect(long.className).toContain('font-medium');
   });
 
   it('asks the server for the chosen filter and sort', async () => {
     renderSection();
     await screen.findByText('app.ts');
-    fireEvent.click(screen.getByTestId('file-filter-written'));
+    fireEvent.click(screen.getByRole('button', { name: /^Written/ }));
     await waitFor(() =>
       expect(mockedActivity).toHaveBeenCalledWith(
         'job-2',
@@ -272,7 +224,6 @@ describe('FileActivity', () => {
   it('expands a row into its recorded operations with source navigation', async () => {
     const { onOpenPoint, onOpenTurn } = renderSection();
     await screen.findByText('app.ts');
-    // The whole row is one focusable toggle.
     const toggle = screen.getByLabelText('Show operations on app.ts');
     toggle.focus();
     expect(toggle).toHaveFocus();
@@ -303,8 +254,6 @@ describe('FileActivity', () => {
           attempts: 2,
           events_scanned: 20_000,
           events_capped: true,
-          window_first_at: null,
-          window_last_at: null,
         },
       }),
     );
@@ -332,7 +281,6 @@ describe('FileActivity', () => {
     mockedActivity.mockResolvedValue(
       view({
         files: [],
-        q: 'zzz',
         filter_counts: { all: 0, read: 0, written: 0, searched: 0, images: 0 },
       }),
     );
@@ -341,7 +289,6 @@ describe('FileActivity', () => {
     const input = screen.getByPlaceholderText('Filter by path…');
     fireEvent.change(input, { target: { value: 'zzz' } });
     expect(await screen.findByText('No file matches this search and filter.')).toBeInTheDocument();
-    // The path search reached the server once typing paused.
     expect(mockedActivity).toHaveBeenCalledWith(
       'job-2',
       expect.objectContaining({ q: 'zzz' }),
@@ -353,7 +300,7 @@ describe('FileActivity', () => {
     window.localStorage.setItem('agents.locale', 'zh-CN');
     renderSection();
     expect(await screen.findByText('文件活动')).toBeInTheDocument();
-    expect(screen.getByTestId('file-filter-written')).toHaveTextContent('写入');
+    expect(screen.getByRole('button', { name: /^写入/ })).toBeInTheDocument();
   });
 
   it('marks a delegated operation rather than folding it into the conversation', async () => {
@@ -369,8 +316,8 @@ describe('FileActivity', () => {
     expect(screen.queryByText(/by a delegated agent/)).not.toBeInTheDocument();
   });
 
-  // A faded row took its muted words under AA (2.9:1 at 70%), so a superseded
-  // operation is marked as a command row marks one: ↻, with why in the title.
+  // A superseded operation is marked with ↻ and says why in its title; fading it would take its
+  // words under AA contrast.
   it('marks a superseded operation without fading it', async () => {
     mockedOperations.mockResolvedValue({
       ...page(),
@@ -458,7 +405,6 @@ describe('pagination and refresh', () => {
     await screen.findByText(/of 3 recorded operations shown/);
     fireEvent.click(screen.getByRole('button', { name: 'Show earlier operations' }));
     await waitFor(() => expect(mockedOperations).toHaveBeenCalledTimes(2));
-    // The second page's cursor must still be offered, or page three is lost.
     fireEvent.click(await screen.findByRole('button', { name: 'Show earlier operations' }));
     await waitFor(() => expect(mockedOperations).toHaveBeenCalledTimes(3));
     expect(mockedOperations.mock.calls[2][2]).toMatchObject({ cursor: 'cursor-1' });
@@ -483,8 +429,7 @@ describe('pagination and refresh', () => {
   });
 
   it('drops a file page that resolves after the search changed', async () => {
-    // The first read (the empty search) is held until the new search's read
-    // has started, resolved and been drawn; only then does its page arrive.
+    // The first read (the empty search) is held until the new search's read has been drawn.
     let releaseStale: (value: FileActivityApi | null) => void = () => {};
     const stale = new Promise<FileActivityApi | null>((resolve) => {
       releaseStale = resolve;
@@ -492,7 +437,6 @@ describe('pagination and refresh', () => {
     mockedActivity.mockReturnValueOnce(stale);
     mockedActivity.mockResolvedValueOnce(
       view({
-        q: 'fresh',
         files: [{ ...view().files[0], path: '/workspace/src/fresh.ts', name: 'fresh.ts' }],
       }),
     );
@@ -508,14 +452,12 @@ describe('pagination and refresh', () => {
       releaseStale(view());
       await stale;
     });
-    // The stale page's rows never appear, and the new search's rows stay.
     expect(screen.queryByText('app.ts')).not.toBeInTheDocument();
     expect(screen.queryByText('notes 深い.md')).not.toBeInTheDocument();
     expect(screen.getByText('fresh.ts')).toBeInTheDocument();
   });
 
   it('re-reads when the conversation view asks it to refresh', async () => {
-    // Independent of the queue earlier cases left behind.
     mockedActivity.mockReset();
     mockedActivity.mockResolvedValue(view());
     const { rerender } = render(
@@ -525,7 +467,8 @@ describe('pagination and refresh', () => {
           conversationKey="thread-1"
           onOpenPoint={vi.fn()}
           onOpenTurn={vi.fn()}
-          refreshTick={1}
+          revision="1"
+          active={false}
         />
       </LocaleProvider>,
     );
@@ -538,7 +481,8 @@ describe('pagination and refresh', () => {
           conversationKey="thread-1"
           onOpenPoint={vi.fn()}
           onOpenTurn={vi.fn()}
-          refreshTick={2}
+          revision="2"
+          active={false}
         />
       </LocaleProvider>,
     );
@@ -571,7 +515,6 @@ describe('fencing across queries and settlement', () => {
     const delayed = new Promise<FileOperationsPageApi | null>((resolve) => {
       releasePage2 = resolve;
     });
-    // First expansion page of query A, with a next cursor.
     mockedOperations.mockResolvedValueOnce(
       pageWith('/workspace/src/app.ts', { has_earlier: true, next_cursor: 'a-2' }),
     );
@@ -583,8 +526,7 @@ describe('fencing across queries and settlement', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show earlier operations' }));
     await waitFor(() => expect(mockedOperations).toHaveBeenCalledTimes(2));
 
-    // The reader changes the search while page 2 is still in flight.
-    mockedActivity.mockResolvedValue(view({ q: 'zzz', files: [] }));
+    mockedActivity.mockResolvedValue(view({ files: [] }));
     fireEvent.change(screen.getByPlaceholderText('Filter by path…'), {
       target: { value: 'zzz' },
     });
@@ -603,7 +545,6 @@ describe('fencing across queries and settlement', () => {
   });
 
   it('follows a settlement that keeps the same turn count', async () => {
-    // A running turn: one turn, one request, a pending write with no result.
     const running = {
       ...page(),
       operations: [
@@ -636,7 +577,7 @@ describe('fencing across queries and settlement', () => {
           conversationKey="thread-1"
           onOpenPoint={vi.fn()}
           onOpenTurn={vi.fn()}
-          refreshTick={1}
+          revision="1"
           active
         />
       </LocaleProvider>,
@@ -652,7 +593,7 @@ describe('fencing across queries and settlement', () => {
           conversationKey="thread-1"
           onOpenPoint={vi.fn()}
           onOpenTurn={vi.fn()}
-          refreshTick={2}
+          revision="2"
           active={false}
         />
       </LocaleProvider>,
@@ -688,7 +629,8 @@ describe('Operations ownership and terminal settlement', () => {
           conversationKey="thread-1"
           onOpenPoint={onOpenPoint}
           onOpenTurn={onOpenTurn}
-          refreshTick={1}
+          revision="1"
+          active={false}
         />
       </LocaleProvider>,
     );
@@ -698,7 +640,6 @@ describe('Operations ownership and terminal settlement', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show earlier operations' }));
     await waitFor(() => expect(mockedOperations).toHaveBeenCalledTimes(2));
 
-    // A refresh replaces the list: the first page is read again.
     mockedOperations.mockResolvedValueOnce({ ...first, has_earlier: true, next_cursor: 'p2' });
     rerender(
       <LocaleProvider>
@@ -707,7 +648,8 @@ describe('Operations ownership and terminal settlement', () => {
           conversationKey="thread-1"
           onOpenPoint={onOpenPoint}
           onOpenTurn={onOpenTurn}
-          refreshTick={2}
+          revision="2"
+          active={false}
         />
       </LocaleProvider>,
     );
@@ -717,7 +659,6 @@ describe('Operations ownership and terminal settlement', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Show earlier operations' })).toBeEnabled(),
     );
-    // Page 2 is still usable afterwards.
     mockedOperations.mockResolvedValueOnce(third);
     fireEvent.click(screen.getByRole('button', { name: 'Show earlier operations' }));
     await waitFor(() => expect(mockedOperations).toHaveBeenCalledTimes(4));
@@ -744,7 +685,6 @@ describe('Operations ownership and terminal settlement', () => {
 });
 
 describe('compact bounded panel', () => {
-  /** Many files, so the list must scroll instead of growing the page. */
   function manyFiles(count: number) {
     const base = view().files[0];
     return view({
@@ -754,8 +694,7 @@ describe('compact bounded panel', () => {
         name: `module_${String(index).padStart(2, '0')}.ts`,
         last_at: '2026-10-31T08:00:00Z',
       })),
-      totals: { ...view().totals, files: count, operations: count },
-      has_more: true,
+      totals: { ...view().totals, files: count },
       next_cursor: 'next-page',
     });
   }
@@ -764,11 +703,9 @@ describe('compact bounded panel', () => {
     mockedActivity.mockResolvedValue(manyFiles(40));
     renderSection();
     await screen.findByText('module_00.ts');
-    const list = screen.getByTestId('file-list');
-    // The panel scrolls internally, so a long conversation cannot grow the page.
+    const list = screen.getByRole('list', { name: 'File activity' });
     expect(list.className).toContain('overflow-y-auto');
     expect(list.className).toContain('max-h-80');
-    // Every loaded row is a child of that one scroller, and none is dropped.
     const rows = within(list).getAllByRole('listitem');
     expect(rows.length).toBeGreaterThanOrEqual(40);
     for (const row of rows) expect(list.contains(row)).toBe(true);
@@ -780,22 +717,23 @@ describe('compact bounded panel', () => {
     mockedActivity.mockResolvedValueOnce(manyFiles(2)).mockResolvedValueOnce({
       ...second,
       files: [{ ...second.files[0], path: '/workspace/src/later.ts', name: 'later.ts' }],
-      has_more: false,
       next_cursor: null,
     });
     renderSection();
     await screen.findByText('module_00.ts');
-    fireEvent.click(screen.getByTestId('file-show-more'));
+    fireEvent.click(screen.getByRole('button', { name: 'Show more files' }));
     expect(await screen.findByText('later.ts')).toBeInTheDocument();
-    expect(screen.getByTestId('file-list').contains(screen.getByText('later.ts'))).toBe(true);
+    expect(
+      screen.getByRole('list', { name: 'File activity' }).contains(screen.getByText('later.ts')),
+    ).toBe(true);
   });
 
   it('offers the sort as pressed buttons, not a native select', async () => {
     renderSection();
     await screen.findByText('app.ts');
-    const active = screen.getByTestId('file-sort-active');
+    const active = screen.getByRole('button', { name: 'Most active' });
     expect(active).toHaveAttribute('aria-pressed', 'true');
-    const byLines = screen.getByTestId('file-sort-lines');
+    const byLines = screen.getByRole('button', { name: 'By lines' });
     fireEvent.click(byLines);
     await waitFor(() =>
       expect(mockedActivity).toHaveBeenLastCalledWith(
@@ -804,7 +742,6 @@ describe('compact bounded panel', () => {
         expect.anything(),
       ),
     );
-    // A selection is announced, and the control is a group rather than a menu.
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   });
 });
@@ -818,7 +755,6 @@ describe('a failed later page stays retryable', () => {
         path: `/workspace/src/page_${String(index).padStart(2, '0')}.ts`,
         name: `page_${String(index).padStart(2, '0')}.ts`,
       })),
-      has_more: cursor !== null,
       next_cursor: cursor,
     });
   }
@@ -832,23 +768,20 @@ describe('a failed later page stays retryable', () => {
           files: [
             { ...view().files[0], path: '/workspace/src/recovered.ts', name: 'recovered.ts' },
           ],
-          has_more: false,
           next_cursor: null,
         }),
       );
     renderSection();
     await screen.findByText('page_00.ts');
-    fireEvent.click(screen.getByTestId('file-show-more'));
+    fireEvent.click(screen.getByRole('button', { name: 'Show more files' }));
 
-    // The failure is shown with a control that is actually pressable.
-    const retry = await screen.findByTestId('file-show-more-retry');
+    const retry = await screen.findByRole('button', { name: 'Retry' });
     expect(retry).toBeEnabled();
     expect(screen.getByText('The rest of the list could not be read.')).toBeInTheDocument();
 
     fireEvent.click(retry);
     expect(await screen.findByText('recovered.ts')).toBeInTheDocument();
     expect(mockedActivity).toHaveBeenCalledTimes(3);
-    // The retry read the failed page's cursor, not the first page again.
     expect(mockedActivity.mock.calls[2][1]).toMatchObject({ cursor: 'page-2' });
   });
 });

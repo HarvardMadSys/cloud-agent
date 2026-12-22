@@ -2,14 +2,13 @@
 
 import { useId, type KeyboardEvent } from 'react';
 import { PILL_BAR, TravellingPill, useTravellingPill } from '@/components/ui/travellingPill';
+import { Checkmark } from './PickerOptions';
 
-/** The steps the arrow keys take through the segments. */
 const STEPS: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
 
 /**
- * Manual activation: the arrow keys, Home and End move focus between the
- * segments without choosing, and Space (natively) or Enter chooses the one
- * focused, so passing a segment does not choose it.
+ * Manual activation: the arrow keys, Home and End move focus without choosing, and Space (natively)
+ * or Enter chooses the focused segment.
  */
 function moveWithoutChoosing(event: KeyboardEvent<HTMLDivElement>) {
   const radios = [...event.currentTarget.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
@@ -31,45 +30,17 @@ function moveWithoutChoosing(event: KeyboardEvent<HTMLDivElement>) {
 }
 
 /**
- * One choice among a few, each on a segment of one bar: native radio buttons,
- * so Tab reaches the chosen one and the arrow keys move and choose. Where
- * choosing has effects beyond the choice, as an agent's does (another mode,
- * a level its model does not offer dropped), `manual` makes the arrow keys
- * move focus alone, and Space or Enter choose. Segments share each row and
- * wrap to another when there are more than fit, so a long list of agents
- * stays two or three rows rather than a menu. As a `list`, each choice is a
- * row of its own, the chosen one tinted and checked like a menu's chosen row:
- * for names too many or too long to share a bar, such as the agents. Below
- * the `sm` width the list lies on its side, one row that its container
- * scrolls, since a column there takes width its neighbour needs. A
- * choice's note shows on hover and describes it to assistive technology.
+ * One choice among a few, as native radio buttons, on segments of one bar or, as a `list`, a row
+ * each (one sideways row below the `sm` width). `manual` is for a choice with effects beyond
+ * itself.
  */
 
-/**
- * A segment of the bar. Its ground is there at once, with only the ink eased:
- * the pill that travels to it (`useTravellingPill`) hands over to it on landing.
- */
+/** Only the ink is eased: the pill that travels to a segment hands over to its ground. */
 const SEGMENT =
   'flex min-h-7 w-full cursor-pointer items-center justify-center rounded-md px-2 py-1 text-center text-xs text-secondary transition-[color] hover:text-foreground peer-checked:bg-surface-raised peer-checked:font-medium peer-checked:text-foreground peer-checked:shadow-sm group-data-[travelling]/pills:!bg-transparent group-data-[travelling]/pills:!shadow-none peer-focus-visible:ring-2 peer-focus-visible:ring-focus [@media(pointer:coarse)]:min-h-10';
 
-/** A row of the list, in a menu row's size and states. */
 const ROW =
   'flex min-h-8 w-full cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-1 text-left text-[13px] leading-5 text-foreground transition-colors hover:bg-surface-hover peer-checked:bg-accent-subtle peer-checked:font-medium peer-checked:text-accent peer-focus-visible:ring-2 peer-focus-visible:ring-inset peer-focus-visible:ring-focus [@media(pointer:coarse)]:min-h-11';
-
-function Checkmark() {
-  return (
-    <svg
-      aria-hidden
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      className="h-4 w-4 shrink-0"
-    >
-      <path strokeLinecap="round" strokeLinejoin="round" d="m5 10 3 3 7-7" />
-    </svg>
-  );
-}
 
 export function SegmentedChoice({
   name,
@@ -84,7 +55,6 @@ export function SegmentedChoice({
 }: {
   /** The radio group's form name, unique on the page. */
   name: string;
-  /** The group's name, shown above it by the caller. */
   label: string;
   value: string;
   options: string[];
@@ -92,7 +62,6 @@ export function SegmentedChoice({
   optionNotes?: Record<string, string>;
   /** Whether the arrow keys only move focus (`moveWithoutChoosing`). */
   manual?: boolean;
-  /** Segments of one bar, or a row each. */
   layout?: 'bar' | 'list';
   onChange: (next: string) => void;
 }) {

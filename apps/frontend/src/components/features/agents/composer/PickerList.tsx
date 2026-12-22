@@ -15,11 +15,9 @@ import { PickerOptions } from './PickerOptions';
 const SEARCH_FROM = 7;
 
 /**
- * The option a search should highlight: the one whose label fits the query
- * best, so Enter picks what was typed rather than an earlier row that matched
- * only by its note, tag or heading. An exact label beats one that starts with
- * the query, which beats one that holds it, which beats every other match; a
- * tie goes to the row listed first. Rows stay in their listed order.
+ * The option a search should highlight, so Enter picks what was typed: an exact label, else one
+ * that starts with the query, else one that holds it, else any other match. A tie goes to the first
+ * row.
  */
 function bestMatch(enabled: string[], needle: string, labelOf: (option: string) => string) {
   const rank = (option: string) => {
@@ -62,14 +60,13 @@ function typeAhead(
   if (match) setActive(match);
 }
 
-/** A key that types a character, rather than one that moves or commands. */
 function typesCharacter(event: KeyboardEvent) {
   return event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey;
 }
 
 /**
- * Escape and Tab close a popup list; `true` when the key did. The popup is
- * portalled, so Tab resumes tab order from its trigger.
+ * Escape and Tab close a popup list; `true` when the key did. The popup is portalled, so Tab
+ * resumes tab order from its trigger.
  */
 function closesPopup(event: KeyboardEvent, close: (() => void) | undefined): boolean {
   if (!close || (event.key !== 'Escape' && event.key !== 'Tab')) return false;
@@ -81,7 +78,6 @@ function closesPopup(event: KeyboardEvent, close: (() => void) | undefined): boo
   return true;
 }
 
-/** Arrow keys move anywhere in the list; Home and End only outside the search field. */
 function movesActive(key: string, inSearch: boolean): boolean {
   return (
     key === 'ArrowDown' || key === 'ArrowUp' || (!inSearch && (key === 'Home' || key === 'End'))
@@ -89,11 +85,9 @@ function movesActive(key: string, inSearch: boolean): boolean {
 }
 
 /**
- * The list's keyboard contract. In the search field, keys type; on the list,
- * which takes focus only while it has no search field, Space chooses, Home
- * and End move, and a character jumps to a row that starts with it. Escape
- * and Tab belong to a popup that closes (`close`); a list inside a panel
- * leaves them to the panel.
+ * The list's keyboard contract. In the search field, keys type; on the list, Space chooses, Home
+ * and End move, and a character jumps to a row that starts with it. A list inside a panel (no
+ * `close`) leaves Escape and Tab to the panel.
  */
 function listKeyDown(
   event: KeyboardEvent,
@@ -130,11 +124,7 @@ function listKeyDown(
   }
 }
 
-/**
- * Bring a row, or the note under the rows, into view, scrolling only
- * `scroller`, never the page or a toolbar. Measured after the popup's height
- * is applied.
- */
+/** Bring a row, or the note under the rows, into view, scrolling only `scroller`. */
 function reveal(scroller: HTMLElement | null, targetId: string | undefined) {
   if (!targetId || !scroller) return;
   const target = document.getElementById(targetId);
@@ -154,7 +144,6 @@ function reachesEnd(key: string, inSearch: boolean, enabled: string[], current: 
 export interface PickerListProps {
   /** Every row's id starts with it. */
   id: string;
-  /** The list's name. */
   label: string;
   value: string;
   options: string[];
@@ -163,26 +152,15 @@ export interface PickerListProps {
   optionNotes?: Record<string, string>;
   /** A line of figures under an option, such as a model's context size and prices. */
   optionFacts?: Record<string, string>;
-  /**
-   * What those figures are, under the last row while a row shows any, in the
-   * same scrolling area so it takes no room from the rows. It needs no hover:
-   * the arrow keys bring it into view with the last row, and a screen reader
-   * reads it with the list.
-   */
+  /** What those figures are, under the last row while a row shows any. */
   factsNote?: string;
   /** A word or two at the end of an option's row, such as "Recommended". */
   optionTags?: Record<string, string>;
-  /**
-   * The group each option belongs to, by its label. Options of one group are
-   * listed together under it; an option in none has no label.
-   */
+  /** The group each option belongs to, by its label. Options of one group must be consecutive. */
   optionGroups?: Record<string, string>;
   /** A short state beside a group's label, such as "Sign in to use", by that label. */
   groupTags?: Record<string, string>;
-  /**
-   * What a group's label and rows say on hover and to assistive technology,
-   * by that label, such as how a plan's sign-in goes. It is not drawn.
-   */
+  /** What a group's label and rows say on hover and to assistive technology. Not drawn. */
   groupNotes?: Record<string, string>;
   /** Options that are listed but cannot be chosen; the keyboard passes over them. */
   disabledOptions?: string[];
@@ -191,10 +169,7 @@ export interface PickerListProps {
   close?: () => void;
   /** Once true, the search field takes focus, or the list where it has none. */
   focusNow: boolean;
-  /**
-   * Changes when the surrounding popup is placed or resized, to bring the
-   * active row into view. The list taking focus does too.
-   */
+  /** Changes when the surrounding popup is placed or resized, to bring the active row into view. */
   layout?: unknown;
   /**
    * Whose options these are, where the owner can change that while the list is
@@ -206,12 +181,9 @@ export interface PickerListProps {
 }
 
 /**
- * A list to choose one option from, with a search field above it once it is
- * long. Focus is in that search field, or on the list where it has none, and
- * the keyboard moves a highlight there (`aria-activedescendant`, on whichever
- * of the two takes focus); Enter, a click, or Space on the list chooses. Used
- * by `Picker`'s popup and by the new task's run settings panel, which shows
- * the models in it directly.
+ * A list to choose one option from, with a search field above it once it is long. Focus stays in
+ * the search field, or on the list where it has none, while the keyboard moves a highlight (`aria-
+ * activedescendant`).
  */
 export function PickerList({
   id,
@@ -249,15 +221,13 @@ export function PickerList({
     if (searchable) searched.current = true;
   }, [searchable]);
   const needle = query.trim().toLocaleLowerCase();
-  // What a row says in words is searched: its label, its group, its note and
-  // its tag. Its figures are not, since every row of them holds the same words.
+  // Its figures are not searched, since every row of them holds the same words.
   const matches = options.filter((option) =>
     [optionLabels[option] ?? option, optionGroups[option], optionNotes[option], optionTags[option]]
       .join('\n')
       .toLocaleLowerCase()
       .includes(needle),
   );
-  // What can be chosen: the highlight and the keyboard move over these alone.
   const enabled = matches.filter((option) => !disabledOptions.includes(option));
   const current = enabled.includes(active)
     ? active
@@ -282,8 +252,7 @@ export function PickerList({
   }
 
   function onKeyDown(event: KeyboardEvent) {
-    // Only the search field and the list: a control drawn under the list,
-    // such as an Add button, keeps its own keys.
+    // A control drawn under the list, such as an Add button, keeps its own keys.
     if (event.target !== list.current && event.target !== searchField.current) return;
     const inSearch = event.target === searchField.current;
     if (reachesEnd(event.key, inSearch, enabled, current)) reveal(scroller.current, noteId);

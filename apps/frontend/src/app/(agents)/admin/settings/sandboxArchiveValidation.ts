@@ -3,10 +3,6 @@ import { SANDBOX_ARCHIVE_PREFIX } from '@/lib/api/adminArchiveSettings';
 
 import { isS3BucketName } from './settingValues';
 
-// What the sandbox archive card checks before it saves: one function per part
-// of the form, called in the order of the form, so each field shows the same
-// error it always did.
-
 export const MIB = 1024 * 1024;
 export const GIB = 1024 * MIB;
 const MAX_ARCHIVE_BYTES = 4 * GIB;
@@ -19,7 +15,6 @@ const KMS_KEY_ARN = /^arn:([^:]+):kms:([a-z0-9-]+):([0-9]{12}):key\/([A-Za-z0-9-
 const ACCESS_KEY_ID = /^[A-Z0-9]{20}$/;
 const SECRET_ACCESS_KEY = /^[A-Za-z0-9/+=]{40}$/;
 
-/** What the card's form holds: each field as typed, the byte limits as text. */
 export interface Draft {
   enabled: boolean;
   checkpointsEnabled: boolean;
@@ -36,23 +31,19 @@ export interface Draft {
 
 export type DraftErrors = Partial<Record<keyof Draft | 'form', string>>;
 
-/** A byte count read from a field, or the error that names its range. */
 export type ByteCount = { ok: true; value: number } | { ok: false; error: string };
 
-/** The access key the control plane has stored. */
 interface SavedAccessKey {
   accessKeyId: string;
   secretConfigured: boolean;
 }
 
-/** The byte limits a draft saves. */
 interface UploadLimits {
   maxArchiveBytes: number;
   multipartThresholdBytes: number;
   multipartPartBytes: number;
 }
 
-/** Reads `raw` as a whole number from `minimum` through `maximum`. */
 export function parseByteCount(raw: string, minimum: number, maximum: number): ByteCount {
   const value = Number(raw);
   return raw.trim() !== '' && Number.isSafeInteger(value) && value >= minimum && value <= maximum
@@ -60,7 +51,6 @@ export function parseByteCount(raw: string, minimum: number, maximum: number): B
     : { ok: false, error: `Enter a whole number from ${minimum} to ${maximum}.` };
 }
 
-/** The bucket's error, if its name breaks S3's rules for a general purpose bucket. */
 function bucketErrors(bucket: string): DraftErrors {
   return isS3BucketName(bucket)
     ? {}
@@ -68,16 +58,14 @@ function bucketErrors(bucket: string): DraftErrors {
 }
 
 /**
- * Whether the draft keeps the stored secret (it names the saved key ID and
- * leaves the secret blank), and whether it signs with an access key, which
- * then stands in for the bucket owner and KMS key.
+ * `keepingSecret`: the draft names the saved key ID and leaves the secret blank. A draft that signs
+ * with an access key needs no bucket owner or KMS key.
  */
 function accessKeyUse(
   draft: Draft,
   saved: SavedAccessKey,
 ): { keepingSecret: boolean; usingAccessKey: boolean } {
-  const awsAccessKeyId = draft.awsAccessKeyId;
-  const awsSecretAccessKey = draft.awsSecretAccessKey;
+  const { awsAccessKeyId, awsSecretAccessKey } = draft;
   const keepingSecret =
     saved.secretConfigured &&
     awsAccessKeyId !== '' &&
@@ -91,7 +79,7 @@ function accessKeyUse(
 
 function regionErrors(draft: Draft): DraftErrors {
   const errors: DraftErrors = {};
-  const region = draft.region;
+  const { region } = draft;
   if (draft.enabled && region === '') errors.region = 'Enter the AWS region.';
   else if (region !== '' && region.trim() !== region)
     errors.region = 'Remove leading or trailing spaces.';
@@ -101,15 +89,16 @@ function regionErrors(draft: Draft): DraftErrors {
 
 function accessKeyErrors(draft: Draft, keepingSecret: boolean): DraftErrors {
   const errors: DraftErrors = {};
-  const awsAccessKeyId = draft.awsAccessKeyId;
-  const awsSecretAccessKey = draft.awsSecretAccessKey;
+  const { awsAccessKeyId, awsSecretAccessKey } = draft;
   if (awsAccessKeyId !== '' && !ACCESS_KEY_ID.test(awsAccessKeyId)) {
     errors.awsAccessKeyId = 'Enter a 20-character AWS access key ID.';
   }
-  if ((awsAccessKeyId !== '' || awsSecretAccessKey !== '') && !keepingSecret) {
-    if (!SECRET_ACCESS_KEY.test(awsSecretAccessKey)) {
-      errors.awsSecretAccessKey = 'Enter the AWS secret access key.';
-    }
+  if (
+    (awsAccessKeyId !== '' || awsSecretAccessKey !== '') &&
+    !keepingSecret &&
+    !SECRET_ACCESS_KEY.test(awsSecretAccessKey)
+  ) {
+    errors.awsSecretAccessKey = 'Enter the AWS secret access key.';
   }
   if (awsSecretAccessKey !== '' && awsAccessKeyId === '') {
     errors.awsAccessKeyId = 'Enter the AWS access key ID.';
@@ -119,7 +108,7 @@ function accessKeyErrors(draft: Draft, keepingSecret: boolean): DraftErrors {
 
 function bucketOwnerErrors(draft: Draft, usingAccessKey: boolean): DraftErrors {
   const errors: DraftErrors = {};
-  const expectedBucketOwner = draft.expectedBucketOwner;
+  const { expectedBucketOwner } = draft;
   if (draft.enabled && !usingAccessKey && expectedBucketOwner === '') {
     errors.expectedBucketOwner = 'Enter the expected bucket owner.';
   } else if (expectedBucketOwner !== '' && !/^[0-9]{12}$/.test(expectedBucketOwner)) {
@@ -130,9 +119,7 @@ function bucketOwnerErrors(draft: Draft, usingAccessKey: boolean): DraftErrors {
 
 function kmsKeyErrors(draft: Draft, usingAccessKey: boolean): DraftErrors {
   const errors: DraftErrors = {};
-  const region = draft.region;
-  const kmsKeyArn = draft.kmsKeyArn;
-  const expectedBucketOwner = draft.expectedBucketOwner;
+  const { region, kmsKeyArn, expectedBucketOwner } = draft;
   const kmsMatch = KMS_KEY_ARN.exec(kmsKeyArn);
   if (draft.enabled && !usingAccessKey && kmsKeyArn === '') {
     errors.kmsKeyArn = 'Enter the customer-managed KMS key ARN.';
@@ -151,8 +138,8 @@ function kmsKeyErrors(draft: Draft, usingAccessKey: boolean): DraftErrors {
 }
 
 /**
- * The byte limits, read. The multipart threshold may not pass the archive
- * size, and an archive may not take more than `MAX_MULTIPART_PARTS` parts.
+ * The threshold may not pass the archive size, and an archive may not take more than
+ * `MAX_MULTIPART_PARTS` parts.
  */
 function uploadLimits(
   draft: Draft,
@@ -191,7 +178,6 @@ function uploadLimits(
   };
 }
 
-/** The draft as the update the card saves, or every field's error. */
 export function validateSandboxArchiveSettings(
   draft: Draft,
   revision: number,
@@ -215,7 +201,7 @@ export function validateSandboxArchiveSettings(
     update: {
       enabled: draft.enabled,
       s3_uri: `s3://${draft.bucket}/${SANDBOX_ARCHIVE_PREFIX}`,
-      // Checkpoints ride on archives: the server refuses one without the other.
+      // The server refuses checkpoints without archives.
       checkpoints_enabled: draft.enabled && draft.checkpointsEnabled,
       region: draft.region,
       kms_key_arn: draft.kmsKeyArn,

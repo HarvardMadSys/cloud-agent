@@ -1,10 +1,6 @@
 import { type Page } from '@playwright/test';
+import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
-
-// Activity's user filter and a failed turn's page in the production build,
-// beside the task list on a screen about 1,100px wide: the filter fits the
-// toolbar, focus moves between the search and the chosen user, and the turn
-// says why it failed and names its server as the Servers page does.
 
 const now = Date.UTC(2026, 11, 20, 12);
 const iso = (time: number) => new Date(time).toISOString();
@@ -99,7 +95,7 @@ const failedTurn = {
 };
 
 async function asAdministrator(page: Page) {
-  // Pages this spec opens only to leave read nothing it checks.
+  // Pages this spec opens only to leave.
   for (const pattern of ['**/api/admin/**', '**/api/v1/admin/**']) {
     await page.route(pattern, (route) =>
       route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
@@ -136,7 +132,6 @@ async function asAdministrator(page: Page) {
     );
     return route.fulfill({ json: { accounts: found, total: found.length } });
   });
-  // Admin pages name the accounts behind the IDs they show.
   await page.route('**/api/v1/admin/accounts/lookup?*', (route) => {
     const ids = new URL(route.request().url()).searchParams.getAll('id');
     return route.fulfill({
@@ -165,14 +160,10 @@ async function asAdministrator(page: Page) {
   );
 }
 
-test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   await asAdministrator(page);
 });
-test.afterEach(async ({ request }) => {
-  const state = await (await request.get('/__fixture/state')).json();
-  expect(state.unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test.describe('beside the task list at 1,100px', () => {
   test.use({ viewport: { width: 1100, height: 760 } });
@@ -182,7 +173,6 @@ test.describe('beside the task list at 1,100px', () => {
     const table = page.getByRole('region', { name: 'Sessions table' });
     await expect(table.getByRole('rowheader')).toHaveCount(2);
     const toolbar = page.getByRole('group', { name: 'Filters' });
-    // A text box, then a combobox once the search has accounts to offer.
     const field = toolbar.getByLabel('User', { exact: true });
     await field.fill('lovelace');
     const option = page.getByRole('option', { name: 'Ada Lovelace · ada@example.com' });
@@ -190,7 +180,6 @@ test.describe('beside the task list at 1,100px', () => {
     await field.press('ArrowDown');
     await field.press('Enter');
 
-    // The chosen user replaces the search, its remove button in focus.
     const remove = toolbar.getByRole('button', { name: 'Remove the user filter' });
     await expect(remove).toBeFocused();
     await expect(toolbar.getByTitle(`Ada Lovelace · ada@example.com · ${ADA}`)).toBeVisible();
@@ -203,7 +192,6 @@ test.describe('beside the task list at 1,100px', () => {
     await expect(page).not.toHaveURL(/user_id=/);
     await expect(table.getByRole('rowheader')).toHaveCount(2);
 
-    // Enter right after typing waits for the search and applies the account it finds.
     await field.fill('ada@');
     await field.press('Enter');
     await expect(remove).toBeFocused();
@@ -217,7 +205,6 @@ test.describe('beside the task list at 1,100px', () => {
     await page.goto('/admin/activity');
     const table = page.getByRole('region', { name: 'Sessions table' });
     const button = table.getByRole('button', { name: `Show only ${VISITOR}` });
-    // An ID no account has shows its end, as every admin page shortens one; its card has it whole.
     const id = table.getByRole('button', { name: `…${VISITOR.slice(-6)}` }).first();
     await expect(id).toBeVisible();
     expect(await id.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
@@ -226,7 +213,6 @@ test.describe('beside the task list at 1,100px', () => {
     await expect(page).toHaveURL(new RegExp(`user_id=${VISITOR}`));
     await expect(table.getByRole('rowheader')).toHaveCount(1);
 
-    // The row of level tabs spans the page's column, which the filters must stay in.
     const card = (await page.getByRole('group', { name: 'Level' }).boundingBox())!;
     for (const control of [
       page.getByRole('button', { name: 'Remove the user filter' }),
@@ -249,7 +235,6 @@ test.describe('beside the task list at 1,100px', () => {
     await expect(failure).toContainText(
       'The agent exited before it finished the turn. It exited with code 137',
     );
-    // The user is named as People names them and opens their account page.
     await expect(page.getByRole('link', { name: 'ada@example.com' })).toHaveAttribute(
       'href',
       `/admin/users/${ADA}`,

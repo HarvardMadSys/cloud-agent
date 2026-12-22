@@ -1,6 +1,6 @@
-// The real production Next app, with a same-origin HTTP API fixture. No test
-// route or auth bypass is compiled into the app. Browser offline mode therefore
-// fails actual fetches; page.route().fulfill() cannot bypass the disconnection.
+// The production app behind a same-origin HTTP API fixture; no test route or auth bypass is
+// compiled in. Browser offline mode therefore fails actual fetches, which page.route().fulfill()
+// would bypass.
 import { createServer, request as proxyRequest } from 'node:http';
 import {
   buildStandalone,
@@ -13,7 +13,6 @@ import { createE2EServerLifecycle, unexpectedExitCode } from '../scripts/e2e-ser
 import { parseBrowserTestPorts } from '../scripts/browser-test-ports.mjs';
 import { createFixture } from './service.mjs';
 
-// One port per Playwright worker, each with an API fixture of its own.
 const ports = parseBrowserTestPorts(process.env.CLOUD_AGENT_E2E_PORTS);
 const env = {
   ...sanitizeRuntimeSiteEnvironment(process.env),
@@ -22,7 +21,7 @@ const env = {
   AGENT_WEB_APP_NAME: 'Browser Regression Fixture',
   AGENT_CONTROL_PLANE_URL: '',
 };
-const variant = { name: 'web-root', basePath: '', apiUrl: '/api' };
+const variant = { name: 'web-root', apiUrl: '/api' };
 if (process.env.CLOUD_AGENT_E2E_SKIP_BUILD !== '1') {
   buildStandalone(variant, { env });
 }
@@ -45,8 +44,7 @@ try {
   await lifecycle.stop();
   throw error;
 }
-// The app itself holds no test state, so the workers share it; everything a
-// test sets up or reads back lives in its worker's fixture.
+// The app holds no test state, so the workers share it.
 const proxyTo = (fixture) =>
   createServer(async (req, res) => {
     try {

@@ -11,9 +11,7 @@ describe('the files a turn’s prompt carried', () => {
   it('are named by path and size, and absent when there were none', () => {
     expect(
       attachedFiles({
-        attachments: [
-          { id: 3, path: 'specs/api.md', content_type: 'text/markdown', size_bytes: 9 },
-        ],
+        attachments: [{ path: 'specs/api.md', size_bytes: 9 }],
       }),
     ).toEqual([{ path: 'specs/api.md', sizeBytes: 9 }]);
     expect(attachedFiles({ attachments: [] })).toBeUndefined();

@@ -5,26 +5,12 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import { keepsSignIn, subscriptionSources } from './providedModels';
 
 /**
- * Whether an owner is signed in to an agent's vendor before a task on their
- * own plan starts, as far as anything outside a sandbox can know.
- *
- * The sign-in runs the agent's own login as the task's agent, in the task's
- * sandbox, which the task's first turn creates: the task opens on that login
- * in its Terminal tab before the agent starts, and nothing can run it sooner.
- * A plan's model is therefore never refused here: the next step is said
- * instead. A deployment keeps the sign-in to some agents for the owner's
- * other tasks, never to Claude Code's or Antigravity's
- * (`kept_sign_in_runtimes`), so:
- *
- * - `kept`: one is kept, and the task starts signed in;
- * - `once`: none is kept yet: the task asks for one, and later tasks start
- *   signed in;
- * - `each`: the agent's sign-in is never kept: every task asks for one;
- * - `unknown`: whether one is kept has not been read, or could not be. The
- *   Model menu claims neither; the line under the controls says sign-in comes
- *   first, which a kept sign-in only skips.
+ * Whether an owner is signed in to an agent's vendor before a task on their own plan starts. The
+ * sign-in runs inside the task's sandbox, so a plan's model is never refused beforehand. `kept`:
+ * the task starts signed in; `once`: this task asks, later ones start signed in; `each`: every task
+ * asks; `unknown`: not read, or could not be.
  */
-export type PlanSignIn = 'kept' | 'once' | 'each' | 'unknown';
+type PlanSignIn = 'kept' | 'once' | 'each' | 'unknown';
 
 /** What a plan's label in the new-task Model list says on hover, by state. */
 export const PLAN_SIGN_IN_NOTE: Readonly<Record<PlanSignIn, TranslationKey>> = {
@@ -35,8 +21,7 @@ export const PLAN_SIGN_IN_NOTE: Readonly<Record<PlanSignIn, TranslationKey>> = {
 };
 
 /**
- * The sign-in's half of the line under the controls while the agent runs on
- * a plan (`PlanHint`), by state: what happens once the owner sends.
+ * The sign-in's half of the line under the controls while the agent runs on a plan (`PlanHint`).
  */
 export const PLAN_SIGN_IN_HINT: Readonly<Record<PlanSignIn, TranslationKey>> = {
   kept: 'subscription.modeSignedIn',
@@ -61,9 +46,7 @@ function keptRuntimes(config: AgentConfigApi | null): string[] {
   return [...new Set(offered)].filter((runtime) => keepsSignIn(config, runtime));
 }
 
-// One read per config read: the new-task composer's mode and model hooks both
-// ask, with the same config, and a config read again (on return to the tab, or
-// after a connection changed) reads the kept sign-ins again.
+// One read per config read: the composer's mode and model hooks both ask with the same config.
 const reads = new WeakMap<AgentConfigApi, Promise<ReadonlySet<string>>>();
 
 function keptRead(config: AgentConfigApi): Promise<ReadonlySet<string>> {
@@ -76,10 +59,8 @@ function keptRead(config: AgentConfigApi): Promise<ReadonlySet<string>> {
 }
 
 /**
- * The agents whose sign-in is kept for the owner, or null until that is read
- * or where it could not be. Read only while a plan on offer would start with a
- * kept sign-in. A read for a newer config keeps showing the last answer until
- * its own arrives.
+ * The agents whose sign-in is kept for the owner, or null until that is read or where it could not
+ * be. A read for a newer config keeps showing the last answer until its own arrives.
  */
 export function useKeptSignIns(config: AgentConfigApi | null): ReadonlySet<string> | null {
   const [kept, setKept] = useState<ReadonlySet<string> | null>(null);

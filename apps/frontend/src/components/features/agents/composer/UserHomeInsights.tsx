@@ -20,9 +20,8 @@ const SUGGESTIONS = new Map<
 ]);
 
 /**
- * A suggestion in the reader's language, and the words its chip puts in the
- * task box. The server words it in English; one this page does not know yet
- * keeps those words and starts a line with its title.
+ * A suggestion in the reader's language, and the words its chip puts in the task box. One this page
+ * does not know keeps the server's English.
  */
 function worded(suggestion: WorkSuggestion, t: Translator) {
   const name = SUGGESTIONS.get(suggestion.id);
@@ -72,14 +71,8 @@ function InsertIcon() {
 }
 
 /**
- * Under the task box: ways to word the next request, from the owner's recent
- * ones. One centred line of chips, and one line under them that says where
- * they come from, or the advice of the chip pointed at or focused. A press
- * starts that part of the request in the box.
- *
- * Nothing is drawn while they load or when there are none. `reserve` keeps
- * their room all the same, so the column above, which the pane centres, does
- * not move when they arrive.
+ * Under the task box: ways to word the next request, as chips with a line of advice under them.
+ * `reserve` keeps their room while there is nothing to draw, so the centred column does not move.
  */
 export function UserHomeInsights({
   view,
@@ -96,16 +89,14 @@ export function UserHomeInsights({
   onRetry: () => void;
   /** Puts a suggestion's opening words in the task box. */
   onUse: (starter: string) => void;
-  /** The task box takes nothing now, as while GitHub is unavailable. */
   disabled?: boolean;
-  /** Keep the chips' room while there is nothing to draw in it. */
   reserve?: boolean;
 }) {
   const t = useT();
   const headingId = useId();
   const tipId = useId();
-  // The chip under the pointer, or last pressed on a touch screen, which has
-  // no hover; and the chip with focus. The pointer's comes first.
+  // The chip under the pointer, or last pressed on a touch screen; the pointer's comes before the
+  // focused one.
   const [pointed, setPointed] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
   const suggestions = (view?.suggestions ?? []).map((suggestion) => {
@@ -117,15 +108,12 @@ export function UserHomeInsights({
   const noteText = useRef<HTMLParagraphElement>(null);
   const empty = !loading && !error && suggestions.length === 0;
   if (empty && !reserve) return null;
-  // Room only, and nothing to name: a region with a heading and no content
-  // would be announced as an empty landmark.
+  // A region with a heading and no content would be announced as an empty landmark.
   if (empty) return <div aria-hidden="true" className={SUGGESTIONS_ROOM} />;
 
   return (
     <section
       aria-labelledby={headingId}
-      // Not delayed for chips that arrive late: the delay is for the page's
-      // entrance, and they are then already past it.
       style={{ '--ui-welcome-order': 2 } as CSSProperties}
       className={`ui-welcome-enter ${SUGGESTIONS_ROOM}`}
     >
@@ -150,8 +138,7 @@ export function UserHomeInsights({
       ) : suggestions.length ? (
         <div
           className="flex flex-col items-center gap-2.5"
-          // A mouse that leaves takes its chip's advice with it. A finger's
-          // press stays: nothing else on a touch screen would show it again.
+          // A finger's press stays: nothing else on a touch screen would show the advice again.
           onPointerLeave={(event) => {
             if (event.pointerType === 'mouse') setPointed(null);
           }}
@@ -164,8 +151,8 @@ export function UserHomeInsights({
                   disabled={disabled}
                   aria-describedby={`${tipId}-${index}`}
                   onPointerEnter={() => setPointed(id)}
-                  // Focus that moves on takes a pressed chip's advice with
-                  // it: a key press has no pointer to leave and clear it.
+                  // Focus that moves on takes a pressed chip's advice with it: a key press has no
+                  // pointer to leave.
                   onFocus={() => {
                     setPointed(null);
                     setFocused(id);
@@ -186,8 +173,8 @@ export function UserHomeInsights({
               </li>
             ))}
           </ul>
-          {/* Each chip is described by its own advice, so this line is for the
-              eye. It keeps two lines' room, so advice that wraps moves nothing. */}
+          {/* For the eye: each chip is described by its own advice. It keeps two lines' room,
+              so advice that wraps moves nothing. */}
           <div
             data-suggestion-note=""
             className="relative min-h-[36px] w-full max-w-[35rem] text-balance text-center text-[12.5px] leading-[18px] text-secondary"

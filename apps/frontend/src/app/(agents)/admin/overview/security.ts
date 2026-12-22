@@ -1,26 +1,13 @@
-// What the Overview's security checklist says about each check and where it
-// leads. The checks themselves, their order and when each passes, warns or
-// fails are listed once, in the backend's
-// `cloud_agent/api/admin_security_checks.py`; this file only words them:
-//
-// - Public sign-up: on or off, and who gets agent use without an
-//   administrator's approval.
-// - Captcha: whether sign-up forms check one while sign-up is on.
-// - Alert webhook and Status page: whether each setting is set.
-// - Shared admin token: actions recorded with `ADMIN_TOKEN` in the last week,
-//   which name no person.
-// - Credential length: a credential shorter than the minimum.
-//
-// Each row links to the exact place that fixes it: a setting's field in
-// Admin → Settings, the audit log narrowed to the shared token, or the guide
-// for what is set in the deployment's environment. A row that fails for two
-// reasons links to the fix of each.
+// Words what `cloud_agent/api/admin_security_checks.py` decides: the checks, their order and their
+// status.
 
 import type { SecurityCheck, SecurityCheckStatus } from '@/lib/api/adminOverview';
 
 import { describeWhen } from '../audit/describe';
+import { auditHref } from '../audit/filters';
+import { countOf } from '../hosts/format';
 import { guideUrl } from '../settings/SettingHelp';
-import { AUDIT_HREF } from './present';
+import { listed } from '../settings/settingSecrets';
 
 /** The actor id the audit trail records for the shared `ADMIN_TOKEN`. */
 const SHARED_TOKEN_ACTOR = 'admin-token';
@@ -30,7 +17,6 @@ const DAY_MS = 86_400_000;
 export interface CheckFix {
   href: string;
   label: string;
-  /** A page outside the app, opened in a new tab. */
   external?: boolean;
 }
 
@@ -39,36 +25,23 @@ export interface CheckRow {
   title: string;
   status: SecurityCheckStatus;
   line: string;
-  /** Where it is fixed: one place, or one for each reason the row names. */
+  /** One place, or one for each reason the row names. */
   fixes: CheckFix[];
 }
 
-/** A setting's field in Admin → Settings, opened on its tab and focused. */
 export function settingHref(key: string): string {
   return `/admin/settings#application-setting-${encodeURIComponent(key)}`;
 }
 
-/** The viewer's own calendar day of an instant, as the audit log's From filter takes it. */
+/** The viewer's own calendar day, as the audit log's From filter takes it. */
 function localDay(iso: string): string {
   const day = new Date(iso);
   const two = (value: number) => String(value).padStart(2, '0');
   return `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}`;
 }
 
-/** The audit log narrowed to the shared token's entries from the day the window starts. */
 export function sharedTokenAuditHref(since: string): string {
-  const params = new URLSearchParams({ actor: SHARED_TOKEN_ACTOR, from: localDay(since) });
-  return `${AUDIT_HREF}?${params}`;
-}
-
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
-/** "A", "A and B", "A, B and C". */
-function listed(names: string[]): string {
-  if (names.length <= 1) return names.join('');
-  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return auditHref({ actor: SHARED_TOKEN_ACTOR, from: localDay(since) });
 }
 
 const APPROVAL_FIX: CheckFix = {
@@ -108,7 +81,7 @@ function signupRow(check: Extract<SecurityCheck, { id: 'signup' }>): CheckRow {
   if (check.approval === 'domains') {
     return {
       ...row,
-      line: `On. Accounts with a verified address at one of the ${plural(check.signup_domains, 'listed domain', 'listed domains')} are approved without review; the rest wait for an administrator.`,
+      line: `On. Accounts with a verified address at one of the ${countOf(check.signup_domains, 'listed domain', 'listed domains')} are approved without review; the rest wait for an administrator.`,
       fixes,
     };
   }
@@ -132,8 +105,8 @@ function captchaLine(check: Extract<SecurityCheck, { id: 'captcha' }>): string {
 }
 
 function captchaRow(check: Extract<SecurityCheck, { id: 'captcha' }>): CheckRow {
-  // The secret key decides whether anything is checked, so it is the field to
-  // open unless it is saved and only the site key is missing.
+  // The secret key decides whether anything is checked, so open it unless only the site key is
+  // missing.
   const key =
     check.configured && !check.site_key_set
       ? 'accounts.turnstile_site_key'
@@ -178,11 +151,11 @@ function adminTokenRow(
   now: number,
 ): CheckRow {
   const days = Math.round((Date.parse(generatedAt) - Date.parse(check.since)) / DAY_MS);
-  const window = `the last ${plural(days, 'day', 'days')}`;
+  const window = `the last ${countOf(days, 'day', 'days')}`;
   let line: string;
   if (check.actions > 0) {
     const latest = check.latest_at ? `, most recently ${describeWhen(check.latest_at, now)}` : '';
-    line = `${plural(check.actions, 'action', 'actions')} in ${window} used ADMIN_TOKEN${latest}. They name no person.`;
+    line = `${countOf(check.actions, 'action', 'actions')} in ${window} used ADMIN_TOKEN${latest}. They name no person.`;
     if (!check.token_set) line += ' The token is no longer set.';
   } else {
     line = check.token_set
@@ -220,7 +193,6 @@ function weakCredentialsRow(check: Extract<SecurityCheck, { id: 'weak_credential
   };
 }
 
-/** One check as the card lists it. */
 export function checkRow(check: SecurityCheck, generatedAt: string, now = Date.now()): CheckRow {
   if (check.id === 'signup') return signupRow(check);
   if (check.id === 'captcha') return captchaRow(check);
@@ -231,7 +203,6 @@ export function checkRow(check: SecurityCheck, generatedAt: string, now = Date.n
 
 const STATUS_ORDER: SecurityCheckStatus[] = ['failed', 'warning', 'passed'];
 
-/** "1 failed · 3 warnings · 2 passed", leaving out what is none. */
 export function checklistSummary(checks: { status: SecurityCheckStatus }[]): string {
   const words: Record<SecurityCheckStatus, [string, string]> = {
     failed: ['failed', 'failed'],
@@ -240,7 +211,7 @@ export function checklistSummary(checks: { status: SecurityCheckStatus }[]): str
   };
   return STATUS_ORDER.map((status) => {
     const count = checks.filter((check) => check.status === status).length;
-    return count > 0 ? plural(count, ...words[status]) : null;
+    return count > 0 ? countOf(count, ...words[status]) : null;
   })
     .filter(Boolean)
     .join(' · ');

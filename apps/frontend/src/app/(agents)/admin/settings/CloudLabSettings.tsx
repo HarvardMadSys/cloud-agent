@@ -1,369 +1,130 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-
-import { useAuth } from '@/components/providers';
-import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import {
   getCloudLabDefaults,
   saveCloudLabDefaults,
   type CloudLabDefaults,
 } from '@/lib/api/compute';
-import { getErrorMessage } from '@/lib/utils/errors';
 
-import { providerSettingsSection } from '../hosts/ComputeCredentials';
-import { parseStringList } from '../hosts/compute-ui';
-import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { SettingsSection } from '../SettingsSection';
-import { accessDenied, RetryAlert } from '../shared';
-import type { ReviewOutcome } from './ReviewChangesDialog';
-import { CardHeading, OpenReview, ReviewFooter, useReview } from './ReviewedEditing';
-import { changedRows, type ReviewField } from './reviewRows';
-import { FieldRow, NOTICE_MUTED, SETTING_GROUP, SETTINGS_VIEW } from './settingRows';
+import {
+  DefaultField,
+  NODE_TYPES_LABEL,
+  NodeTypesField,
+  ProviderDefaults,
+  type ProviderDefaultsProps,
+} from './ProviderDefaults';
+import type { ReviewField } from './reviewRows';
 
-/** The defaults in the order the card shows them, as the review names them. */
 const FIELDS: ReviewField<CloudLabDefaults>[] = [
   { key: 'project', label: 'CloudLab project' },
   { key: 'duration', label: 'Initial duration (hours)' },
-  { key: 'node_types', label: 'Preferred node types (top to bottom)' },
+  { key: 'node_types', label: NODE_TYPES_LABEL },
   { key: 'profile_project', label: 'Template project' },
   { key: 'profile_name', label: 'Template name' },
   { key: 'node_type_binding', label: 'Node type profile parameter' },
   { key: 'ssh_username', label: 'CloudLab SSH user' },
 ];
 
-function AccessDenied() {
+export default function CloudLabSettings(page: ProviderDefaultsProps) {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8">
-      <h1 className="text-sm font-semibold text-foreground">Admin access required</h1>
-      <p className="text-sm text-secondary">CloudLab settings are visible to admins only.</p>
-    </div>
-  );
-}
-
-interface CloudLabSettingsProps {
-  onAccessDenied?: (cause: unknown) => void;
-  /** After a save, so forms that start from these defaults can read them again. */
-  onSaved?: () => void;
-}
-
-export default function CloudLabSettings({ onAccessDenied, onSaved }: CloudLabSettingsProps) {
-  const { state } = useAuth();
-  if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) {
-    return <AccessDenied />;
-  }
-  return (
-    <CloudLabSettingsForm
-      key={state.user?.id ?? 'admin'}
-      onAccessDenied={onAccessDenied}
-      onSaved={onSaved}
-    />
-  );
-}
-
-function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps) {
-  const [saved, setSaved] = useState<CloudLabDefaults | null>(null);
-  const [draft, setDraft] = useState<CloudLabDefaults | null>(null);
-  const [nodeTypes, setNodeTypes] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [denied, setDenied] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
-  const editButton = useRef<HTMLButtonElement>(null);
-  const review = useReview<CloudLabDefaults>();
-
-  const fail = useCallback(
-    (cause: unknown) => {
-      if (accessDenied(cause)) {
-        setDenied(true);
-        setSaved(null);
-        setDraft(null);
-        setError(null);
-        setNotice(null);
-        onAccessDenied?.(cause);
-        return;
+    <ProviderDefaults
+      {...page}
+      provider="cloudlab"
+      name="CloudLab"
+      description="Set up CloudLab once for every new CloudLab server: its project, template, node types and SSH user. Add server uses these and does not ask for them again; only the initial duration can change per server."
+      reviewDescription="New CloudLab servers start from these defaults. Servers already added keep theirs. Check the values before applying."
+      savedNotice="CloudLab defaults saved. New allocations use the preferred order immediately."
+      fields={FIELDS}
+      read={getCloudLabDefaults}
+      write={saveCloudLabDefaults}
+      durationProblem={(hours) =>
+        Number.isInteger(hours) && hours >= 1 && hours <= 168
+          ? null
+          : 'Initial duration must be a whole number from 1 to 168 hours.'
       }
-      setError(getErrorMessage(cause));
-    },
-    [onAccessDenied],
-  );
-
-  const load = useCallback(
-    async (signal?: AbortSignal) => {
-      setLoading(true);
-      try {
-        const response = await getCloudLabDefaults(signal);
-        if (signal?.aborted) return;
-        setSaved(response.defaults);
-        setDraft(response.defaults);
-        setNodeTypes(response.defaults.node_types.join('\n'));
-        setEditing(false);
-        setError(null);
-      } catch (cause) {
-        if (!signal?.aborted) fail(cause);
-      } finally {
-        if (!signal?.aborted) setLoading(false);
-      }
-    },
-    [fail],
-  );
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
-  }, [load]);
-
-  function updateDraft(update: Partial<CloudLabDefaults>) {
-    setDraft((current) => (current ? { ...current, ...update } : current));
-  }
-
-  function show(defaults: CloudLabDefaults) {
-    setSaved(defaults);
-    setDraft(defaults);
-    setNodeTypes(defaults.node_types.join('\n'));
-  }
-
-  function cancel() {
-    if (saved) show(saved);
-    setError(null);
-    setEditing(false);
-    requestAnimationFrame(() => editButton.current?.focus());
-  }
-
-  /** Checks the draft, then opens its review. */
-  function prepare() {
-    if (!draft || !saved || busy) return;
-    if (!Number.isInteger(draft.duration) || draft.duration < 1 || draft.duration > 168) {
-      setError('Initial duration must be a whole number from 1 to 168 hours.');
-      return;
-    }
-    setError(null);
-    review.open(changedRows(FIELDS, saved, draft), draft);
-  }
-
-  async function save(defaults: CloudLabDefaults): Promise<ReviewOutcome> {
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      show((await saveCloudLabDefaults(defaults)).defaults);
-      setNotice('CloudLab defaults saved. New allocations use the preferred order immediately.');
-      onSaved?.();
-      return { saved: true };
-    } catch (cause) {
-      fail(cause);
-      return accessDenied(cause)
-        ? { saved: false }
-        : { saved: false, refusal: getErrorMessage(cause) };
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (denied) return <AccessDenied />;
-
-  const changes = draft && saved ? changedRows(FIELDS, saved, draft) : [];
-  const inputClass = 'ui-input min-h-11 w-full';
-  // What a changed field still has saved, by the label the review names it with.
-  const was = (label: string) => changes.find((row) => row.label === label)?.current;
-
-  return (
-    <>
-      <div id={providerSettingsSection('cloudlab')} className={`${SETTING_GROUP} scroll-mt-6`}>
-        <CardHeading
-          editing={editing}
-          canEdit={draft !== null}
-          busy={busy}
-          editLabel="Edit CloudLab defaults"
-          editButton={editButton}
-          onEdit={() => {
-            setEditing(true);
-            requestAnimationFrame(() =>
-              document.getElementById('cloudlab-setting-project')?.focus(),
-            );
-          }}
-        >
-          <h2 className={SECTION_HEADING}>CloudLab defaults</h2>
-        </CardHeading>
-        <p className={`pt-2 ${FINE_PRINT}`}>
-          Set up CloudLab once for every new CloudLab server: its project, template, node types and
-          SSH user. Add server uses these and does not ask for them again; only the initial duration
-          can change per server.
-        </p>
-      </div>
-      {error && <RetryAlert onRetry={draft ? undefined : () => void load()}>{error}</RetryAlert>}
-      {notice && (
-        <p role="status" className={NOTICE_MUTED}>
-          {notice}
-        </p>
-      )}
-      {loading && (
-        <p role="status" className={NOTICE_MUTED}>
-          Loading CloudLab settings…
-        </p>
-      )}
-      {draft && (
-        <form
-          className="mt-5"
-          onSubmit={(event) => {
-            event.preventDefault();
-            prepare();
-          }}
-        >
-          {/* Read-only until Edit: the fields show the saved defaults. */}
-          <fieldset
-            disabled={busy || !editing}
-            className={`space-y-6 ${editing ? '' : SETTINGS_VIEW}`}
+    >
+      {(editor) => (
+        <>
+          <SettingsSection
+            title="Allocation defaults"
+            description="Choose the project, initial lifetime, and preferred hardware for new CloudLab servers."
+            className=""
           >
-            <SettingsSection
-              title="Allocation defaults"
-              description="Choose the project, initial lifetime, and preferred hardware for new CloudLab servers."
-              className=""
-            >
-              <FieldRow
-                label="CloudLab project"
-                hint="Project that will own new experiments."
-                was={was('CloudLab project')}
-              >
-                <input
-                  id="cloudlab-setting-project"
-                  aria-label="CloudLab project"
-                  className={inputClass}
-                  maxLength={128}
-                  value={draft.project}
-                  onChange={(event) => updateDraft({ project: event.target.value })}
-                />
-              </FieldRow>
-              <FieldRow label="Initial duration (hours)" was={was('Initial duration (hours)')}>
-                <input
-                  id="cloudlab-setting-duration"
-                  aria-label="Initial duration (hours)"
-                  className={inputClass}
-                  type="number"
-                  min={1}
-                  max={168}
-                  step={1}
-                  required
-                  value={draft.duration}
-                  onChange={(event) => updateDraft({ duration: Number(event.target.value) })}
-                />
-              </FieldRow>
-              <FieldRow
-                label="Preferred node types (top to bottom)"
-                was={was('Preferred node types (top to bottom)')}
-                hint={
-                  <>
-                    New allocations try each type from top to bottom. Put one type per line, or
-                    separate with commas. The curated defaults favor newer general-purpose types
-                    with more than 20 nodes in total. Leave blank to use the profile&apos;s
-                    hardware.
-                  </>
-                }
-              >
-                <textarea
-                  aria-label="Preferred node types (top to bottom)"
-                  className={`${inputClass} font-mono`}
-                  rows={6}
-                  spellCheck={false}
-                  value={nodeTypes}
-                  onChange={(event) => {
-                    setNodeTypes(event.target.value);
-                    updateDraft({ node_types: parseStringList(event.target.value) });
-                  }}
-                />
-              </FieldRow>
-            </SettingsSection>
-
-            <SettingsSection
-              title="Machine template and access"
-              description="Customize the machine template, and the user new servers are signed in as with the SSH key in Settings → Compute."
-              className=""
-            >
-              <FieldRow
-                label="Template project"
-                hint="Project that publishes the CloudLab profile."
-                was={was('Template project')}
-              >
-                <input
-                  id="cloudlab-setting-profile_project"
-                  aria-label="Template project"
-                  className={inputClass}
-                  maxLength={128}
-                  value={draft.profile_project}
-                  onChange={(event) => updateDraft({ profile_project: event.target.value })}
-                />
-              </FieldRow>
-              <FieldRow
-                label="Template name"
-                hint="Name of the CloudLab profile to use."
-                was={was('Template name')}
-              >
-                <input
-                  id="cloudlab-setting-profile_name"
-                  aria-label="Template name"
-                  className={inputClass}
-                  maxLength={128}
-                  value={draft.profile_name}
-                  onChange={(event) => updateDraft({ profile_name: event.target.value })}
-                />
-              </FieldRow>
-              <FieldRow
-                label="Node type profile parameter"
-                was={was('Node type profile parameter')}
-                hint={
-                  <>
-                    Profile parameter used to select hardware, usually phystype. An explicit value
-                    in an allocation&apos;s profile parameters pins that type.
-                  </>
-                }
-              >
-                <input
-                  aria-label="Node type profile parameter"
-                  className={inputClass}
-                  maxLength={64}
-                  pattern="[A-Za-z][A-Za-z0-9_]{0,63}"
-                  required
-                  value={draft.node_type_binding}
-                  onChange={(event) => updateDraft({ node_type_binding: event.target.value })}
-                />
-              </FieldRow>
-              <FieldRow label="CloudLab SSH user" was={was('CloudLab SSH user')}>
-                <input
-                  id="cloudlab-setting-ssh_username"
-                  aria-label="CloudLab SSH user"
-                  className={inputClass}
-                  maxLength={64}
-                  autoComplete="off"
-                  value={draft.ssh_username}
-                  onChange={(event) => updateDraft({ ssh_username: event.target.value })}
-                />
-              </FieldRow>
-            </SettingsSection>
-          </fieldset>
-          {editing && (
-            <ReviewFooter
-              subject="CloudLab defaults"
-              changed={changes.length}
-              busy={busy}
-              onCancel={cancel}
-              onReview={(button) => {
-                review.returnFocus.current = button;
-              }}
+            <DefaultField
+              id="cloudlab-setting-project"
+              label="CloudLab project"
+              hint="Project that will own new experiments."
+              was={editor.was}
+              maxLength={128}
+              value={editor.draft.project}
+              onValue={(value) => editor.edit({ project: value })}
             />
-          )}
-        </form>
+            <DefaultField
+              id="cloudlab-setting-duration"
+              label="Initial duration (hours)"
+              was={editor.was}
+              type="number"
+              min={1}
+              max={168}
+              step={1}
+              required
+              value={editor.draft.duration}
+              onValue={(value) => editor.edit({ duration: Number(value) })}
+            />
+            <NodeTypesField
+              editor={editor}
+              name={NODE_TYPES_LABEL}
+              rows={6}
+              hint="New allocations try each type from top to bottom. Put one type per line, or separate with commas. The curated defaults favor newer general-purpose types with more than 20 nodes in total. Leave blank to use the profile's hardware."
+            />
+          </SettingsSection>
+
+          <SettingsSection
+            title="Machine template and access"
+            description="Customize the machine template, and the user new servers are signed in as with the SSH key in Settings → Compute."
+            className=""
+          >
+            <DefaultField
+              id="cloudlab-setting-profile_project"
+              label="Template project"
+              hint="Project that publishes the CloudLab profile."
+              was={editor.was}
+              maxLength={128}
+              value={editor.draft.profile_project}
+              onValue={(value) => editor.edit({ profile_project: value })}
+            />
+            <DefaultField
+              id="cloudlab-setting-profile_name"
+              label="Template name"
+              hint="Name of the CloudLab profile to use."
+              was={editor.was}
+              maxLength={128}
+              value={editor.draft.profile_name}
+              onValue={(value) => editor.edit({ profile_name: value })}
+            />
+            <DefaultField
+              label="Node type profile parameter"
+              hint="Profile parameter used to select hardware, usually phystype. An explicit value in an allocation's profile parameters pins that type."
+              was={editor.was}
+              maxLength={64}
+              pattern="[A-Za-z][A-Za-z0-9_]{0,63}"
+              required
+              value={editor.draft.node_type_binding}
+              onValue={(value) => editor.edit({ node_type_binding: value })}
+            />
+            <DefaultField
+              id="cloudlab-setting-ssh_username"
+              label="CloudLab SSH user"
+              was={editor.was}
+              maxLength={64}
+              autoComplete="off"
+              value={editor.draft.ssh_username}
+              onValue={(value) => editor.edit({ ssh_username: value })}
+            />
+          </SettingsSection>
+        </>
       )}
-      <OpenReview
-        review={review}
-        busy={busy}
-        description="New CloudLab servers start from these defaults. Servers already added keep theirs. Check the values before applying."
-        save={save}
-        onSaved={() => setEditing(false)}
-        focusAfter={editButton}
-      />
-    </>
+    </ProviderDefaults>
   );
 }

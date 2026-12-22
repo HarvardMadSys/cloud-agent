@@ -48,7 +48,6 @@ describe('offersShown', () => {
   });
 
   it('stops counting an addition once the offer read again no longer lists it', () => {
-    // Read again: m1 is on connection a now, and its room counts it.
     const shown = offersShown([offer('a', ['m2'], 1)], [], [{ connection: 'a', model: 'm1' }]);
     expect(shown).toEqual([offer('a', ['m2'], 1)]);
   });

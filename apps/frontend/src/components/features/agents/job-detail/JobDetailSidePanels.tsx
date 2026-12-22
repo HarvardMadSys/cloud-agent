@@ -267,7 +267,6 @@ function WorkspacePanelsView({
             active={open && tab === 'files'}
             requestedPath={requestedPath}
             requestToken={requestToken}
-            fill
           />
         ) : null}
       </div>

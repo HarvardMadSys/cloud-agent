@@ -1,5 +1,4 @@
-/** The 10px chevron of the new task's toolbar controls; it turns while its menu is open. */
-export function ToolbarChevron({ open = false }: { open?: boolean }) {
+export function ToolbarChevron({ open }: { open: boolean }) {
   return (
     <svg
       aria-hidden="true"

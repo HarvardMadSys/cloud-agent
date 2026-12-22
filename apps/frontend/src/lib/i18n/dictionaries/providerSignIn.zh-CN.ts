@@ -1,6 +1,3 @@
-// The Chinese for `./providerSignIn.ts`. Only `./zh-CN.ts` imports it (through
-// `./accounts.zh-CN.ts`), so only readers of Chinese download it.
-
 import type { providerSignInEn } from './providerSignIn';
 
 export const providerSignInZhCN: Record<keyof typeof providerSignInEn, string> = {

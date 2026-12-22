@@ -8,15 +8,12 @@ import {
 } from '@/test/connectionConfig';
 import {
   chatSignIn,
-  chatSubscription,
   composerMode,
   findSource,
-  hasRunnableProvidedModel,
   isProvidedId,
   isSubscriptionId,
   keepsSignIn,
   leadingProvidedSource,
-  modelSetupRequired,
   agentMode,
   composerAgents,
   modelsModeName,
@@ -132,35 +129,6 @@ describe('what the composer’s models mode runs on, by name', () => {
   });
 });
 
-describe('whether the owner must add a connection of their own', () => {
-  const runnable = providedSource(['house-fast']);
-
-  it('follows the server', () => {
-    expect(modelSetupRequired(config({ model_connection_required: true }))).toBe(true);
-    expect(modelSetupRequired(config({ model_connection_required: false }))).toBe(false);
-    expect(modelSetupRequired(config())).toBe(false);
-    expect(modelSetupRequired(null)).toBe(false);
-  });
-
-  it('is never asked of an owner a provided model can run for', () => {
-    const loaded = config({ model_connection_required: true, provided_sources: [runnable] });
-    expect(hasRunnableProvidedModel(loaded)).toBe(true);
-    expect(modelSetupRequired(loaded)).toBe(false);
-  });
-
-  it('is still asked where the provided source offers this owner nothing that runs', () => {
-    // Every model withheld from this account: the source is listed with none.
-    const withheld = providedSource([]);
-    // Listed, but no agent can run it yet.
-    const unverified = providedSource(['house-fast'], {}, []);
-    for (const source of [withheld, unverified]) {
-      const loaded = config({ model_connection_required: true, provided_sources: [source] });
-      expect(hasRunnableProvidedModel(loaded)).toBe(false);
-      expect(modelSetupRequired(loaded)).toBe(true);
-    }
-  });
-});
-
 describe('the line that says a turn ran on a provided model', () => {
   it('names this deployment for a provided turn, and is absent otherwise', () => {
     expect(usageSourceKey({ source: 'provided' })).toBe('modelSource.usageProvided');
@@ -201,11 +169,9 @@ describe('agents on the owner’s own subscriptions', () => {
   it('name the sign-in of a chat on that agent only', () => {
     const loaded = config({ subscription_sources: [claude] });
     expect(findSource(loaded, 'sub_claude-code')?.name).toBe('Claude');
-    expect(chatSubscription(loaded, 'sub_claude-code', 'claude-code')?.agent).toBe('Claude Code');
-    expect(chatSubscription(loaded, 'sub_claude-code', 'codex')).toBeUndefined();
-    expect(chatSubscription(loaded, 'sub_codex', 'codex')).toBeUndefined();
-    expect(chatSubscription(loaded, TEST_PROVIDED, 'claude-code')).toBeUndefined();
-    expect(chatSubscription(loaded, 'sub_claude-code', undefined)).toBeUndefined();
+    expect(chatSignIn(loaded, 'sub_claude-code', 'codex')).toBeUndefined();
+    expect(chatSignIn(loaded, 'sub_codex', 'codex')).toBeUndefined();
+    expect(chatSignIn(loaded, 'sub_claude-code', undefined)).toBeUndefined();
   });
 
   it('say whose sign-in the deployment keeps for the owner’s other chats', () => {

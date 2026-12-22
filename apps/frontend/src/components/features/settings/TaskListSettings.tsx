@@ -4,7 +4,6 @@ import { useAuth, useT } from '@/components/providers';
 import { SettingsGroup, SettingsRow, SettingsSection, Switch } from './layout';
 import { useSidebarFoldPreference } from '@/components/features/agents/sidebar/sidebarFoldPreference';
 
-/** Whether the task list folds away as a run starts: off unless the owner turns it on. */
 export function TaskListSettings() {
   const { state } = useAuth();
   const userId = state.user?.id;

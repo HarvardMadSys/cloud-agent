@@ -1,6 +1,3 @@
-// The Chinese for `./files.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { filesEn } from './files';
 
 export const filesZhCN: Record<keyof typeof filesEn, string> = {

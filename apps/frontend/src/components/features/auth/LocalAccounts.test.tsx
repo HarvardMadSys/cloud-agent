@@ -11,6 +11,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { MailTokenForm } from './MailTokenForm';
 import { EmailRequestForm } from './EmailRequestForm';
 import { LocalLogin } from './LocalLogin';
+import { authOptions } from '@/test/accounts';
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/lib/api/accounts', () => ({
@@ -26,19 +27,7 @@ vi.mock('@/lib/api/accounts', () => ({
 }));
 vi.mock('@/lib/auth/sessionSync', () => ({ announceSession: vi.fn() }));
 /** A deployment whose verification mail shows its code. */
-const CODE_OPTIONS: api.AuthOptions = {
-  signup_enabled: true,
-  phone_signup_enabled: false,
-  email_delivery: true,
-  email_code: true,
-  require_email_verification: true,
-  phone: { enabled: false, default_country_code: '', allowed_prefixes: [] },
-  turnstile_site_key: '',
-  terms_url: '',
-  terms_text: '',
-  setup_required: false,
-  max_accounts_per_browser: 5,
-};
+const CODE_OPTIONS = authOptions({ email_code: true });
 function fill(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
@@ -281,7 +270,6 @@ describe('independent account forms', () => {
 
 describe('a refused sign-in', () => {
   afterEach(() => localStorage.clear());
-  /** Sign in with a password; the options name a phone tab, so their arrival shows. */
   async function refusedWith(code: string, status: number) {
     vi.mocked(api.getAuthOptions).mockResolvedValue({
       max_accounts_per_browser: 5,

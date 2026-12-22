@@ -16,7 +16,6 @@
 export const AGENT_IDS = ['claude', 'codex', 'pi', 'opencode', 'kilo'] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
 
-/** Display names, as the app's own model connection pages spell them. */
 export const AGENT_NAMES: Record<AgentId, string> = {
   claude: 'Claude Code',
   codex: 'Codex',
@@ -25,7 +24,6 @@ export const AGENT_NAMES: Record<AgentId, string> = {
   kilo: 'Kilo Code',
 };
 
-/** The model pill the composer shows next to each agent. */
 export const AGENT_MODELS: Record<AgentId, string> = {
   claude: 'sonnet',
   codex: 'gpt-5',
@@ -47,16 +45,14 @@ export interface DemoStep {
   /** `tool` is a call to an MCP tool, such as the memory tools every task is given. */
   kind: 'read' | 'edit' | 'run' | 'tool';
   path: string;
-  /** Lines added and removed, for an edit. */
   diff?: { added?: number; removed?: number };
-  /** A short result, for a run or a tool call. */
   result?: string;
   tone?: ResultTone;
-  /** What a tool call was given, shown under it: the rule a memory_save keeps. */
+  /** What a tool call was given, shown under it. */
   note?: string;
   /** How long the step runs before its result shows. */
   ms: number;
-  /** Terminal output: the first line prints when the step starts, the rest when it ends. */
+  /** The first line prints when the step starts, the rest when it ends. */
   terminal?: { tone: TermTone; text: string }[];
 }
 
@@ -72,18 +68,17 @@ export interface DemoExample {
   id: 'memory' | 'agentability';
   agent: AgentId;
   title: string;
-  /** The branch the agent works on, as the Git view names it. */
   branch: string;
   /** What is sent: what was typed, or what Improve prompt made of `draft`. */
   prompt: string;
   /** A short draft typed first, which Improve prompt turns into `prompt`. */
   draft?: string;
-  /** The prompt follows the new-task screen's suggestion, which lights up while it is asked. */
+  /** The new-task screen's suggestion lights up while the prompt is asked. */
   followsSuggestion?: boolean;
   /** How long the agent "worked", in seconds. */
   seconds: number;
   steps: DemoStep[];
-  /** The agent's answer; `code` spans are wrapped in backticks. */
+  /** `code` spans are wrapped in backticks. */
   answer: string;
   tree: { name: string; depth: number; folder?: boolean }[];
   files: DemoFile[];
@@ -243,7 +238,6 @@ export const EXAMPLES: DemoExample[] = [
 export type DemoStage = 0 | 1 | 2;
 export const STAGES: readonly DemoStage[] = [0, 1, 2];
 
-/** Everything the product window draws, at one moment. */
 export interface DemoFrame {
   agent: AgentId;
   /** The agent picker's highlighted row. */
@@ -252,7 +246,6 @@ export interface DemoFrame {
   focus: boolean;
   typed: string;
   sendPressed: boolean;
-  /** The task has been sent: the conversation and titles show it. */
   sent: boolean;
   worked: 'hidden' | 'running' | 'done';
   stepsStarted: number;
@@ -262,10 +255,6 @@ export interface DemoFrame {
   row: 'hidden' | 'shown' | 'pressed' | 'busy' | 'opened';
   checksPassed: boolean;
   dot: 'none' | 'running' | 'review';
-  /**
-   * Improve prompt: pressed, improving, then the draft replaced by
-   * the full prompt.
-   */
   rewrite: 'idle' | 'pressed' | 'busy' | 'done';
   /** The suggestion on the new-task screen is the one being followed. */
   suggestion: boolean;
@@ -277,7 +266,7 @@ interface Beat {
   patch: Partial<DemoFrame>;
 }
 
-/** The first frame of a task: a new conversation, on the agent last used. */
+/** A new conversation, on the agent last used. */
 export function initialFrame(agent: AgentId): DemoFrame {
   return {
     agent,
@@ -300,7 +289,6 @@ export function initialFrame(agent: AgentId): DemoFrame {
   };
 }
 
-/** A typing rhythm: a pause after punctuation, a beat after each word. */
 function keystrokeWait(previous: string | undefined, index: number): number {
   if (index === 0) return 240;
   if (previous === ',' || previous === '.') return 150;
@@ -315,7 +303,6 @@ function typing(text: string): Beat[] {
   }));
 }
 
-/** Improve prompt replaces the draft with the full prompt; nothing is sent yet. */
 function rewriteDraft(example: DemoExample): Beat[] {
   return [
     { wait: 520, patch: { rewrite: 'pressed' } },
@@ -374,22 +361,17 @@ function reviewResult(): Beat[] {
   ];
 }
 
-/** The beats of one stage of an example. */
 export function stageBeats(example: DemoExample, stage: DemoStage): Beat[] {
   if (stage === 0) return giveTask(example);
   if (stage === 1) return followWork(example);
   return reviewResult();
 }
 
-/** How long a stage plays, in milliseconds. */
 export function stageDuration(example: DemoExample, stage: DemoStage): number {
   return stageBeats(example, stage).reduce((total, beat) => total + beat.wait, 0);
 }
 
-/**
- * The frame at the end of `stage` (or at the very start, for -1), reached by
- * applying every beat up to there.
- */
+/** The frame at the end of `stage` (or at the very start, for -1). */
 export function frameAfter(example: DemoExample, stage: DemoStage | -1, from: AgentId): DemoFrame {
   let frame = initialFrame(from);
   for (const each of STAGES) {
@@ -399,7 +381,6 @@ export function frameAfter(example: DemoExample, stage: DemoStage | -1, from: Ag
   return frame;
 }
 
-/** Which terminal lines are on screen. */
 export function visibleTerminal(example: DemoExample, frame: DemoFrame) {
   return example.steps.flatMap((step, index) => {
     const lines = step.terminal ?? [];

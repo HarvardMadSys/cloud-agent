@@ -1,7 +1,5 @@
 'use client';
 
-// One sample of the Admin measurements page: where its time went.
-
 import Link from 'next/link';
 import { useCallback } from 'react';
 
@@ -28,14 +26,10 @@ export function SampleBreakdown({
   refreshKey: number;
 }) {
   const read = useCallback(
-    (signal: AbortSignal, _nonce: number) => getMeasurement(measurementId, signal),
+    (signal: AbortSignal) => getMeasurement(measurementId, signal),
     [measurementId],
   );
-  const { data, error, loading, stale } = useAdminRead<MeasurementDetail>(
-    read,
-    refreshKey,
-    onDenied,
-  );
+  const { data, error, loading, stale } = useAdminRead(read, refreshKey, onDenied);
   return (
     <div>
       {error && (

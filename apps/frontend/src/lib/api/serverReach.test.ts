@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setPageHidden } from '@/test/pageVisibility';
@@ -52,7 +53,6 @@ describe('isUnanswered', () => {
   });
 
   it('is not an answer the control plane gave, whatever its status, nor a cancelled read', () => {
-    // A JSON body is the control plane's own: it answered.
     expect(isUnanswered(new APIError('UNKNOWN_ERROR', 'The sandbox is starting.', 503))).toBe(
       false,
     );
@@ -69,7 +69,6 @@ describe('an outage', () => {
     const changed = vi.fn();
     const stop = onReconnectingChanged(changed);
     expect(readFailed(noAnswer())).toBe(true);
-    // Every read that fails meanwhile is part of the same outage.
     vi.advanceTimersByTime(QUIET_MS - 1);
     expect(readFailed(noAnswer())).toBe(true);
     expect(isReconnecting()).toBe(false);
@@ -102,7 +101,6 @@ describe('an outage', () => {
   });
 
   it('asks the liveness check after waits that double up to a cap, and the reads once it answers', async () => {
-    // The longest each wait can be: the whole ceiling.
     drawReconnectsAt(1);
     const probe = vi.fn(async () => false);
     resetServerReach(probe);
@@ -118,7 +116,6 @@ describe('an outage', () => {
       ceiling = Math.min(ceiling * 2, RETRY_MAX_MS);
     }
     expect(ceiling).toBe(RETRY_MAX_MS);
-    // Waiting reads are not asked on every tick: one check stands for them.
     expect(retry).not.toHaveBeenCalled();
     expect(isReconnecting()).toBe(true);
 
@@ -127,7 +124,6 @@ describe('an outage', () => {
     expect(probe).toHaveBeenCalledTimes(7);
     expect(isReconnecting()).toBe(false);
     expect(retry).toHaveBeenCalledTimes(1);
-    // The outage is over: the clock stops, and an answer again asks nothing.
     await vi.advanceTimersByTimeAsync(RETRY_MAX_MS * 4);
     readAnswered();
     expect(probe).toHaveBeenCalledTimes(7);
@@ -136,7 +132,6 @@ describe('an outage', () => {
   });
 
   it('ends once the server answers even with no read left on the page to ask', async () => {
-    // The owner moved from the task to a page that reads none of it.
     drawReconnectsAt(1);
     const probe = vi.fn(async () => false);
     resetServerReach(probe);
@@ -180,12 +175,12 @@ describe('an answer', () => {
     expect(isReconnecting()).toBe(true);
 
     vi.mocked(fetch).mockResolvedValueOnce(edgePage());
-    await fetchWithAuth('/api', '/v1/agent/jobs/ajob_gone');
+    await fetchWithAuth('/v1/agent/jobs/ajob_gone');
     expect(isReconnecting()).toBe(true);
     expect(retry).not.toHaveBeenCalled();
 
     vi.mocked(fetch).mockResolvedValueOnce(jsonAnswer(404));
-    await fetchWithAuth('/api', '/v1/agent/jobs/ajob_gone');
+    await fetchWithAuth('/v1/agent/jobs/ajob_gone');
     expect(isReconnecting()).toBe(false);
     expect(retry).toHaveBeenCalledTimes(1);
     stop();
@@ -206,7 +201,6 @@ describe('an answer', () => {
     await vi.advanceTimersByTimeAsync(RETRY_MIN_MS * 2);
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(retry).toHaveBeenCalledTimes(1);
-    // The outage is over before it was shown, and nothing more is asked.
     await vi.advanceTimersByTimeAsync(QUIET_MS + RETRY_MAX_MS);
     expect(isReconnecting()).toBe(false);
     expect(fetch).toHaveBeenCalledTimes(2);

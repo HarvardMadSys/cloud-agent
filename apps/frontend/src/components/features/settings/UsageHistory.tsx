@@ -42,8 +42,6 @@ function useHistory(range: UsageRangePreset, attempt: number) {
   const [resourceError, setResourceError] = useState<TranslationKey | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Not `t`: a change of language re-renders the history from what it holds.
-  // Reading it again sent both requests a second time and cleared an error.
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
@@ -74,11 +72,6 @@ function useHistory(range: UsageRangePreset, attempt: number) {
   return { tokens, resources, tokenError, resourceError, loading };
 }
 
-/**
- * The range's model usage and container use, with the chart and the model
- * table. `action` is the range control and `description` says what else it
- * applies to.
- */
 export function UsageHistory({
   range,
   action,
@@ -227,10 +220,7 @@ function CacheTile({ usage }: { usage: AdminUsageAggregate | undefined }) {
   );
 }
 
-/**
- * Reasoning tokens. They are a part of output tokens, so the token total holds
- * them already; they are shown on their own and never added to it again.
- */
+/** Reasoning tokens are part of output tokens, so they are never added to the total. */
 function ReasoningTile({ usage }: { usage: AdminUsageAggregate | undefined }) {
   const { t } = useLocale();
   const partly = usage ? reasoningPartly(usage) : false;

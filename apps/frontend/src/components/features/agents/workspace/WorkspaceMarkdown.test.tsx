@@ -147,7 +147,6 @@ describe('workspace document', () => {
     expect(boxes).toHaveLength(2);
     expect(boxes[0]).toBeChecked();
     expect(boxes[1]).not.toBeChecked();
-    // A document is read here, not edited: its boxes do not toggle.
     for (const box of boxes) expect(box).toBeDisabled();
 
     const fence = container.querySelector('pre > code.language-ts');
@@ -178,7 +177,6 @@ describe('workspace document', () => {
     fireEvent.click(screen.getByRole('link', { name: 'the other one' }));
     expect(scrolled).toEqual([first, second]);
 
-    // The footnote reference and its back link carry GFM's ids, and both move.
     fireEvent.click(screen.getByRole('link', { name: '1' }));
     expect(scrolled[2]).toHaveTextContent('The reason.');
     fireEvent.click(screen.getByRole('link', { name: 'Back to reference 1' }));
@@ -205,7 +203,6 @@ describe('workspace document', () => {
     expect(site).toHaveAttribute('target', '_blank');
     expect(site).toHaveAttribute('rel', 'noopener noreferrer');
 
-    // Neither a script nor a path out of the repository is anything to follow.
     expect(screen.getByText('Run').closest('a, button')).toBeNull();
     expect(screen.getByText('Outside').closest('a, button')).toBeNull();
   });
@@ -226,7 +223,6 @@ describe('workspace document', () => {
       'docs/images/flow.png',
       expect.any(AbortSignal),
     );
-    // The outside picture is a link to itself, as in the conversation.
     expect(screen.queryByRole('img', { name: 'Badge' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Image: Badge' })).toHaveAttribute(
       'href',

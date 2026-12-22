@@ -5,11 +5,6 @@ import type { AgentConfigApi } from '@/lib/api/agents';
 import { say, type Message } from '@/lib/i18n/translate';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-/**
- * The lines under New task that say what stops or limits a run: skills that
- * did not load, a `/goal` with no objective, a model that cannot run, a
- * requested repository that is not on offer, and the last error.
- */
 export function NewTaskNotices({
   skillLibrary,
   goalHint,
@@ -43,9 +38,6 @@ export function NewTaskNotices({
         </ErrorText>
       ) : null}
 
-      {/* `/goal` on its own is not an objective. It is consumed rather than
-          sent to the model, and this is where the owner is told what is
-          missing — beside the box the token is still sitting in. */}
       {goalHint ? (
         <p className="mt-3 text-center text-[13px] text-secondary" role="status">
           {goalHint}

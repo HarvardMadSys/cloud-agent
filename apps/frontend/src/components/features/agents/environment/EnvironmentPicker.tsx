@@ -24,9 +24,8 @@ export interface EnvironmentSelection {
 }
 
 /**
- * What the task will run with, after an environment's variables replace global
- * ones. A team environment's installation is the team's alone, so your
- * install-only globals do not reach it.
+ * What the task will run with, after an environment's variables replace global ones. A team
+ * environment's installation is the team's alone, so your install-only globals do not reach it.
  */
 function EffectiveConfiguration({
   globals,
@@ -90,8 +89,8 @@ export function EnvironmentPicker({
 }: {
   repo: string;
   /**
-   * A temporary workspace: environments belong to one repository, so it runs
-   * on the platform's base with the owner's global variables.
+   * Environments belong to one repository, so a temporary workspace runs on the platform's base
+   * with the owner's global variables.
    */
   temporary?: boolean;
   open: boolean;
@@ -106,8 +105,8 @@ export function EnvironmentPicker({
   const [items, setItems] = useState<SavedEnvironment[]>([]);
   const [globals, setGlobals] = useState<EnvironmentConfig | null>(null);
   const [selected, setSelected] = useState('');
-  // The dialog keeps the global variables it opened with: a reload after its
-  // save replaces `globals` while it is still open.
+  // The dialog keeps the globals it opened with: a reload after its save replaces `globals` while
+  // it is still open.
   const [editing, setEditing] = useState<{
     config: EnvironmentConfig;
     globals: EnvironmentConfig;
@@ -126,10 +125,8 @@ export function EnvironmentPicker({
   });
   useEffect(() => {
     let active = true;
-    // A repository is first read from nothing. A later read, such as the one
-    // after the editor closes, refreshes the list in place: the buttons that
-    // opened the editor stay enabled, so the editor can give focus back to them.
-    // The task still waits for the read, as it does for the first one.
+    // A later read, such as the one after the editor closes, refreshes the list in place: the
+    // buttons that opened the editor stay enabled, so it can give focus back to them.
     if (initializedRepo.current !== scope) {
       onChange(null);
       setGlobals(null);
@@ -137,32 +134,14 @@ export function EnvironmentPicker({
     onStatusChange?.(scope ? 'loading' : 'ready');
     setError('');
     if (!scope) return;
-    if (temporary) {
-      void getGlobalEnvironment()
-        .then((result) => {
-          if (!active) return;
-          initializedRepo.current = scope;
-          onStatusChange?.('ready');
-          setItems([]);
-          setSelected('');
-          setGlobals(result);
-        })
-        .catch((e) => {
-          if (active) {
-            onChange(null);
-            onStatusChange?.('error');
-            setError(getErrorMessage(e));
-          }
-        });
-      return () => {
-        active = false;
-      };
-    }
-    void listEnvironments(repo)
+    const read = temporary
+      ? getGlobalEnvironment().then((result) => ({ environments: [], globals: result }))
+      : listEnvironments(repo);
+    void read
       .then((result) => {
         if (!active) return;
-        const initialLoad = initializedRepo.current !== repo;
-        initializedRepo.current = repo;
+        const initialLoad = initializedRepo.current !== scope;
+        initializedRepo.current = scope;
         onStatusChange?.('ready');
         setItems(result.environments);
         setGlobals(result.globals);
@@ -384,7 +363,7 @@ export function EnvironmentPicker({
           }}
           onClose={() => {
             setEditing(null);
-            // A test run in the editor saves nothing, but changes its result here.
+            // A test run in the editor changes its result here.
             setReload((v) => v + 1);
           }}
         />

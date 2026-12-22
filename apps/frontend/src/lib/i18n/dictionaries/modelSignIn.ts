@@ -1,6 +1,3 @@
-// Signing in at the deployment's model provider for a key of the owner's own:
-// the button on the Models page and in the composer, and the callback page.
-
 export const modelSignInEn = {
   'modelSignIn.action': 'Create or link a {name} account',
   'modelSignIn.leaving': 'Opening {name}…',
@@ -26,8 +23,6 @@ export const modelSignInEn = {
   'modelSignIn.denied': 'No key was approved at the provider, so nothing was saved.',
   'modelSignIn.finishFailed':
     'The connection could not be saved. Start again from the Models page.',
-  // Why the service would not sign in, by its codes (`SIGN_IN_REFUSALS` in
-  // `lib/api/modelConnections.ts`): in English, as the service says it.
   'modelSignIn.refused.expired':
     'This sign-in expired or was already used. Start again from the Models page.',
   'modelSignIn.refused.inProgress':

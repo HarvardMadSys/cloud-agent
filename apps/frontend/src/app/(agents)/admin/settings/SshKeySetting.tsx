@@ -9,34 +9,20 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { primaryClass } from '../hosts/compute-ui';
 import SshKeyFacts from '../hosts/SshKeyFacts';
 import SshKeyName from '../hosts/SshKeyName';
-import { ReviewChangesDialog, type ReviewOutcome } from './ReviewChangesDialog';
-import { useReview } from './ReviewedEditing';
+import type { ReviewOutcome } from './ReviewChangesDialog';
+import { OpenReview, useReview } from './ReviewedEditing';
 import { FieldRow } from './settingRows';
 
-/** The saved key's name while another is chosen, for the row to say what it was. */
-function savedKeyIfChanged(
-  draft: string,
-  current: string | null,
-  nameOf: (id: string | null) => string,
-): string | null {
-  return draft && draft !== (current ?? '') ? nameOf(current) : null;
-}
-
 /**
- * The one saved SSH key every machine signs in with: CloudLab, Chameleon and
- * auto-scaled servers, existing SSH servers and this node in Server setup. A
- * new cloud node is given its public half; an existing machine must hold it
- * already, so the key's public half is shown to install. Servers already added
- * keep the key they were added with.
+ * The one saved SSH key every machine signs in with. A new cloud node is given its public half; an
+ * existing machine must hold it already, so it is shown to install.
  */
 export default function SshKeySetting({
   current,
   keys,
   onSaved,
 }: {
-  /** The key named now, from the catalog. */
   current: string | null;
-  /** The saved SSH keys. */
   keys: ComputeConnection[];
   onSaved: () => void;
 }) {
@@ -46,9 +32,9 @@ export default function SshKeySetting({
   const [saved, setSaved] = useState(false);
   // A key named elsewhere, as Server setup names one it adds, replaces the draft.
   useEffect(() => setDraft(current ?? ''), [current]);
-  const named = keys.some((key) => key.id === draft);
   const chosen = keys.find((key) => key.id === draft);
   const review = useReview<string>();
+  const changed = draft !== '' && draft !== (current ?? '');
   const nameOf = (id: string | null) =>
     id ? (keys.find((key) => key.id === id)?.name ?? 'A key that is no longer saved') : 'None';
 
@@ -76,7 +62,7 @@ export default function SshKeySetting({
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!draft || busy || draft === (current ?? '')) return;
+          if (busy || !changed) return;
           review.open(
             [
               {
@@ -98,7 +84,7 @@ export default function SshKeySetting({
               ? 'Add or generate keys under Accounts & SSH keys below.'
               : 'Add or generate one under Accounts & SSH keys below, or let Server setup add one.'
           }
-          was={savedKeyIfChanged(draft, current, nameOf)}
+          was={changed ? nameOf(current) : null}
         >
           <Select
             id="compute-setting-ssh_connection_id"
@@ -114,7 +100,7 @@ export default function SshKeySetting({
                 value: '',
                 label: keys.length ? 'Select a saved SSH key' : 'No SSH key is saved yet',
               },
-              ...(draft && !named
+              ...(draft && !chosen
                 ? [{ value: draft, label: 'A key that is no longer saved' }]
                 : []),
               ...keys.map((key) => ({ value: key.id, label: key.name })),
@@ -141,23 +127,18 @@ export default function SshKeySetting({
           <button
             type="submit"
             className={`${primaryClass} min-h-11 px-5`}
-            disabled={busy || !draft || draft === (current ?? '')}
+            disabled={busy || !changed}
           >
             Review change
           </button>
         </div>
       </form>
-      {review.review && (
-        <ReviewChangesDialog
-          rows={review.review.rows}
-          busy={busy || review.applying}
-          refusal={review.refusal}
-          description="New servers, and Server setup's machine, sign in with this key. Check the change before applying."
-          onClose={review.close}
-          onConfirm={() => void review.apply(save)}
-          returnFocus={review.returnFocus}
-        />
-      )}
+      <OpenReview
+        review={review}
+        busy={busy}
+        description="New servers, and Server setup's machine, sign in with this key. Check the change before applying."
+        save={save}
+      />
     </>
   );
 }

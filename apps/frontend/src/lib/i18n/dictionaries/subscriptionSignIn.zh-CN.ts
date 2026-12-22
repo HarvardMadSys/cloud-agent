@@ -1,6 +1,3 @@
-// The Chinese for `./subscriptionSignIn.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { subscriptionSignInEn } from './subscriptionSignIn';
 
 export const subscriptionSignInZhCN: Record<keyof typeof subscriptionSignInEn, string> = {

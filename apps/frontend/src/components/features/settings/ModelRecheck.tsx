@@ -10,12 +10,8 @@ import {
 import { APIError } from '@/lib/utils/errors';
 
 /**
- * Whether a model's row offers Re-check: some agent cannot use it, or an API's
- * check could not tell whether it works (`failed`), which leaves an agent on
- * the helper instead of its own API. A check that could not finish (the
- * provider rate limited it, it timed out, met a 5xx, or the stream broke off)
- * may pass the next time (#1685); a re-check of any other finds out whether
- * the provider changed.
+ * Whether a model's row offers Re-check: some agent cannot use it, or an API's check could not
+ * tell (`failed`), and may pass next time.
  */
 export function canRecheck(status: ModelStatus): boolean {
   return (
@@ -40,11 +36,7 @@ export function recheckFailure(cause: unknown): RecheckError {
   return 'connections.recheckFailed';
 }
 
-/**
- * One model's Re-check: runs its checks again with the connection's saved
- * key. Waiting, not disabled, while the card works (`busy`): a browser takes
- * focus from a disabled button, and this one may just have been pressed.
- */
+/** aria-disabled while the card is busy, not disabled, so the button just pressed keeps focus. */
 export function RecheckButton({
   model,
   rechecking,
@@ -53,7 +45,6 @@ export function RecheckButton({
   onRecheck,
 }: {
   model: string;
-  /** Whether this model's re-check is running. */
   rechecking: boolean;
   busy: boolean;
   focus: string;
@@ -64,7 +55,6 @@ export function RecheckButton({
     <button
       type="button"
       data-focus={focus}
-      // The row shows the model; the button's name says which it checks.
       aria-label={t(rechecking ? 'connections.recheckingModel' : 'connections.recheckModel', {
         model,
       })}

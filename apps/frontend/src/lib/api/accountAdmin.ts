@@ -1,63 +1,51 @@
-// Local account administration: /v1/admin/accounts and /v1/admin/account-mail.
-// Adapted from HybridInference's admin users, signup-domains, login-events and
-// broadcast-email calls, over this service's own routes.
-import { agentApiBase } from '@/config/env';
-import { fetchWithAuth, jsonOrThrow } from './client';
+import { getJson, jsonRequest, requestJson, withQuery } from './request';
 import type { AccountEntry, WaitlistStatus } from './accounts';
 
-async function admin<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = init.body ? { 'Content-Type': 'application/json' } : undefined;
-  return jsonOrThrow<T>(
-    await fetchWithAuth(agentApiBase, path, { cache: 'no-store', ...init, headers }),
-  );
-}
+const ACCOUNTS = '/v1/admin/accounts';
+const MAIL = '/v1/admin/account-mail';
+const accountPath = (accountId: string, suffix = '') =>
+  `${ACCOUNTS}/${encodeURIComponent(accountId)}${suffix}`;
 
 export type AccountStatus = 'active' | 'suspended' | 'deleted';
-/** One account as the People list shows it, for its own page; 404 for an id no account has. */
 export const getAccount = (accountId: string, signal?: AbortSignal) =>
-  admin<AccountEntry>(`/v1/admin/accounts/${encodeURIComponent(accountId)}`, { signal });
+  getJson<AccountEntry>(accountPath(accountId), signal);
 export const saveAccountNotes = (
   account: AccountEntry,
   notes: { admin_note?: string; suspension_message?: string },
 ) =>
-  admin<AccountEntry>(`/v1/admin/accounts/${encodeURIComponent(account.id)}/notes`, {
-    method: 'PATCH',
-    body: JSON.stringify({ ...notes, expected_version: account.waitlist.version }),
-  });
+  requestJson<AccountEntry>(
+    accountPath(account.id, '/notes'),
+    jsonRequest('PATCH', { ...notes, expected_version: account.waitlist.version }),
+  );
 
-/** The account's own cap on running turns, or `default` to follow the deployment's. */
 export const saveRunningTurns = (
   account: AccountEntry,
   cap: { mode: 'default' | 'unlimited' } | { mode: 'limited'; limit: number },
 ) =>
-  admin<AccountEntry>(`/v1/admin/accounts/${encodeURIComponent(account.id)}/running-turns`, {
-    method: 'PATCH',
-    body: JSON.stringify({ ...cap, expected_version: account.waitlist.version }),
-  });
+  requestJson<AccountEntry>(
+    accountPath(account.id, '/running-turns'),
+    jsonRequest('PATCH', { ...cap, expected_version: account.waitlist.version }),
+  );
 
 export interface LoginEvent {
   method: string;
   outcome: 'success' | 'failure';
   failure_reason: string | null;
   ip: string;
-  user_agent: string | null;
   created_at: string;
 }
-export const listLoginEvents = (accountId: string, signal?: AbortSignal) =>
-  admin<{ events: LoginEvent[] }>(
-    `/v1/admin/accounts/${encodeURIComponent(accountId)}/login-events`,
-    { signal },
+export const listLoginEvents = (accountId: string) =>
+  getJson<{ events: LoginEvent[] }>(accountPath(accountId, '/login-events'));
+export const purgeLoginEvents = (target: { olderThanDays: number } | { accountId: string }) =>
+  requestJson<{ deleted: number }>(
+    withQuery(
+      `${ACCOUNTS}/login-events`,
+      'olderThanDays' in target
+        ? { older_than_days: target.olderThanDays }
+        : { account_id: target.accountId },
+    ),
+    { method: 'DELETE' },
   );
-export function purgeLoginEvents(target: { olderThanDays: number } | { accountId: string }) {
-  const params = new URLSearchParams(
-    'olderThanDays' in target
-      ? { older_than_days: String(target.olderThanDays) }
-      : { account_id: target.accountId },
-  );
-  return admin<{ deleted: number }>(`/v1/admin/accounts/login-events?${params}`, {
-    method: 'DELETE',
-  });
-}
 export type CredentialKind =
   | 'model_key'
   | 'kept_sign_in'
@@ -65,47 +53,33 @@ export type CredentialKind =
   | 'gitlab'
   | 'mcp'
   | 'ssh_server';
-/** One thing an account connected that holds a credential; never the credential. */
 export interface ConnectedCredential {
   kind: CredentialKind;
   id: string;
-  /** What the account calls it, the agent of a kept sign-in, or the GitHub or GitLab user. */
   name: string;
-  /** Where it is used: a Base URL, a vendor account, a profile, an MCP URL, `user@host:port`. */
+  /** A Base URL, a vendor account, a profile, an MCP URL or `user@host:port`. */
   provider: string | null;
-  /** What tells it apart without being it: an MCP key's hint or account, an SSH fingerprint. */
+  /** What tells it apart without being it: an MCP key's hint, an SSH fingerprint. */
   identifier: string | null;
   enabled: boolean;
-  /** When it was added; for a kept sign-in, when its current copy was stored. */
   added_at: string | null;
-  /** The newest run on a model key or a kept sign-in; null where nothing records use. */
   last_used_at: string | null;
 }
 export const listAccountCredentials = (accountId: string, signal?: AbortSignal) =>
-  admin<{ credentials: ConnectedCredential[] }>(
-    `/v1/admin/accounts/${encodeURIComponent(accountId)}/credentials`,
-    { signal },
-  );
-/**
- * What withdrawing access, suspending, closing or erasing the account would
- * reach, counted when the confirmation opens. Nothing is changed by the read.
- */
+  getJson<{ credentials: ConnectedCredential[] }>(accountPath(accountId, '/credentials'), signal);
 export interface AccountImpact {
-  /** What ending its access stops. */
   running_turns: number;
   queued_turns: number;
   waiting_messages: number;
   active_goals: number;
-  /** Running sandboxes whose every chat is the account's; their agents and terminals close. */
+  /** Running sandboxes whose every chat is the account's. */
   live_sandboxes: number;
   resident_chats: number;
   environment_runs: number;
   environment_actions: number;
-  /** Live sign-ins; suspending and closing end them, withdrawing access does not. */
   sessions: number;
   teams_alone: number;
   teams_shared: number;
-  /** What erasure waits for and settles. */
   sandboxes: number;
   unsettled_environment_runs: number;
   retained_archives: number;
@@ -113,38 +87,28 @@ export interface AccountImpact {
   termination_open: boolean;
 }
 export const getAccountImpact = (accountId: string, signal?: AbortSignal) =>
-  admin<AccountImpact>(`/v1/admin/accounts/${encodeURIComponent(accountId)}/impact`, { signal });
+  getJson<AccountImpact>(accountPath(accountId, '/impact'), signal);
 
 /** The accounts linked to the sign-in provider at one issuer, which changing it unlinks. */
 export interface ProviderLinks {
-  issuer: string;
   accounts: number;
   administrators: number;
-  /** Accounts with no other way to sign in. */
   provider_only: number;
-  /** The administrator asking is one of them. */
   includes_you: boolean;
 }
 export const getProviderLinks = (issuer: string, signal?: AbortSignal) =>
-  admin<ProviderLinks>(
-    `/v1/admin/accounts/provider-links?${new URLSearchParams({ issuer }).toString()}`,
-    { signal },
-  );
+  getJson<ProviderLinks>(withQuery(`${ACCOUNTS}/provider-links`, { issuer }), signal);
 
 export interface ErasureResult {
   account: AccountEntry;
   deleted: Record<string, number>;
   retained_archives: string[];
-  /** Teams it owned alone, deleted with it. */
   deleted_teams?: string[];
   /** Team environments it made, kept for their team under the team's owner. */
   handed_environments?: string[];
 }
 export const eraseAccount = (accountId: string, confirm: string) =>
-  admin<ErasureResult>(`/v1/admin/accounts/${encodeURIComponent(accountId)}/erase`, {
-    method: 'POST',
-    body: JSON.stringify({ confirm }),
-  });
+  requestJson<ErasureResult>(accountPath(accountId, '/erase'), jsonRequest('POST', { confirm }));
 
 export interface OwnedTeam {
   id: string;
@@ -153,13 +117,11 @@ export interface OwnedTeam {
   members: { user_id: string; role: string; label: string | null }[];
 }
 export const listOwnedTeams = (accountId: string, signal?: AbortSignal) =>
-  admin<{ teams: OwnedTeam[] }>(`/v1/admin/accounts/${encodeURIComponent(accountId)}/teams`, {
-    signal,
-  });
+  getJson<{ teams: OwnedTeam[] }>(accountPath(accountId, '/teams'), signal);
 export const transferOwnedTeam = (accountId: string, teamId: string, userId: string) =>
-  admin<{ teams: OwnedTeam[] }>(
-    `/v1/admin/accounts/${encodeURIComponent(accountId)}/teams/${encodeURIComponent(teamId)}/transfer`,
-    { method: 'POST', body: JSON.stringify({ user_id: userId }) },
+  requestJson<{ teams: OwnedTeam[] }>(
+    accountPath(accountId, `/teams/${encodeURIComponent(teamId)}/transfer`),
+    jsonRequest('POST', { user_id: userId }),
   );
 
 interface SignupDomain {
@@ -172,16 +134,12 @@ export interface SignupDomains {
   domains: SignupDomain[];
   approval_policy: 'manual' | 'domains';
 }
-export const listSignupDomains = (signal?: AbortSignal) =>
-  admin<SignupDomains>('/v1/admin/accounts/signup-domains', { signal });
+export const listSignupDomains = () => getJson<SignupDomains>(`${ACCOUNTS}/signup-domains`);
 export const addSignupDomain = (domain: string) =>
-  admin<SignupDomains>('/v1/admin/accounts/signup-domains', {
-    method: 'POST',
-    body: JSON.stringify({ domain }),
-  });
+  requestJson<SignupDomains>(`${ACCOUNTS}/signup-domains`, jsonRequest('POST', { domain }));
 export const removeSignupDomain = (row: SignupDomain) =>
-  admin<SignupDomains>(
-    `/v1/admin/accounts/signup-domains/${encodeURIComponent(row.domain)}?wildcard=${row.is_wildcard}`,
+  requestJson<SignupDomains>(
+    `${ACCOUNTS}/signup-domains/${encodeURIComponent(row.domain)}?wildcard=${row.is_wildcard}`,
     { method: 'DELETE' },
   );
 
@@ -198,7 +156,7 @@ export interface MailPreview {
   subject: string;
   html: string;
   text: string;
-  /** Why the selected mail transport would refuse it; sending is refused too. */
+  /** Why the selected mail transport would refuse it. */
   delivery_problem?: string | null;
 }
 export interface MailEntry {
@@ -219,35 +177,23 @@ export interface MailRecipient {
   email: string;
   status: 'pending' | 'sent' | 'failed' | 'skipped';
   error: string | null;
-  sent_at: string | null;
 }
 export const previewMail = (message: MailMessage) =>
-  admin<MailPreview>('/v1/admin/account-mail/preview', {
-    method: 'POST',
-    body: JSON.stringify(message),
-  });
+  requestJson<MailPreview>(`${MAIL}/preview`, jsonRequest('POST', message));
 export const testMail = (message: MailMessage) =>
-  admin<{ ok: boolean }>('/v1/admin/account-mail/test', {
-    method: 'POST',
-    body: JSON.stringify(message),
-  });
+  requestJson<{ ok: boolean }>(`${MAIL}/test`, jsonRequest('POST', message));
 export const createMail = (message: MailMessage, scheduledAt: string | null) =>
-  admin<MailEntry>('/v1/admin/account-mail', {
-    method: 'POST',
-    body: JSON.stringify({ ...message, scheduled_at: scheduledAt }),
-  });
-/** Messages per page, and recipients per page, as the API's defaults. */
+  requestJson<MailEntry>(MAIL, jsonRequest('POST', { ...message, scheduled_at: scheduledAt }));
 export const MAIL_PAGE = 50;
 export const RECIPIENT_PAGE = 100;
-export const listMail = (offset = 0, signal?: AbortSignal) =>
-  admin<{ broadcasts: MailEntry[]; total: number }>(
-    `/v1/admin/account-mail?limit=${MAIL_PAGE}&offset=${offset}`,
-    { signal },
+export const listMail = (offset = 0) =>
+  getJson<{ broadcasts: MailEntry[]; total: number }>(
+    `${MAIL}?limit=${MAIL_PAGE}&offset=${offset}`,
   );
 export const mailDetail = (id: string, offset = 0, signal?: AbortSignal) =>
-  admin<{ broadcast: MailEntry; recipients: MailRecipient[]; total_recipients: number }>(
-    `/v1/admin/account-mail/${encodeURIComponent(id)}?limit=${RECIPIENT_PAGE}&offset=${offset}`,
-    { signal },
+  getJson<{ broadcast: MailEntry; recipients: MailRecipient[]; total_recipients: number }>(
+    `${MAIL}/${encodeURIComponent(id)}?limit=${RECIPIENT_PAGE}&offset=${offset}`,
+    signal,
   );
 export const cancelMail = (id: string) =>
-  admin<{ ok: boolean }>(`/v1/admin/account-mail/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  requestJson<{ ok: boolean }>(`${MAIL}/${encodeURIComponent(id)}`, { method: 'DELETE' });

@@ -15,10 +15,9 @@ import { useAuthOptions } from './useAuthOptions';
 import { useMailToken } from './useMailToken';
 
 /**
- * What a verification link asks before it is redeemed. The server takes the
- * link from the browser that signed up or one signed in to the account; from
- * any other it wants the account's password, and says so with the refusal
- * `verification_needs_password`, which leaves the link usable.
+ * The server takes a verification link from the browser that signed up or one signed in to the
+ * account; any other must give the password (`verification_needs_password`), and the link stays
+ * usable.
  */
 function VerifyFields({
   needsPassword,
@@ -61,10 +60,7 @@ function VerifyFields({
   );
 }
 
-/**
- * A verification page opened without its link's token: where the mail shows a
- * code, the code verifies the address instead.
- */
+/** A verification page opened without its link's token: the mailed code can verify the address. */
 function MissingToken({ purpose }: { purpose: 'reset' | 'verify' }) {
   const t = useT();
   const options = useAuthOptions();

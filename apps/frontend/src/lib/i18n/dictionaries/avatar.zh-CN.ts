@@ -1,6 +1,3 @@
-// The Chinese for `./avatar.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { avatarEn } from './avatar';
 
 export const avatarZhCN: Record<keyof typeof avatarEn, string> = {

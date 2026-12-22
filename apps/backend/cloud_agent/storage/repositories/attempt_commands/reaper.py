@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, override
 
 import asyncpg
 
@@ -15,6 +15,7 @@ from cloud_agent.domain.execution import (
     QUEUED,
     TERMINAL_STATES,
 )
+from cloud_agent.ports.attempt_commands import AttemptCommands
 from cloud_agent.storage._sql.events import insert_event
 from cloud_agent.storage._sql.goals import goal_after_terminal
 from cloud_agent.storage._sql.hosts import release_host_slot
@@ -259,24 +260,11 @@ async def _write_outcome(conn: Any, job_id: str, outcome: _Outcome) -> None:
         )
 
 
-class ReaperMixin(AttemptCommandsBase):
+class ReaperMixin(AttemptCommandsBase, AttemptCommands):
     """Close attempts whose lease expired."""
 
+    @override
     async def reap_expired(self, *, max_attempts: int = 3) -> list[dict[str, Any]]:
-        """Close expired attempts and requeue (or fail) their jobs.
-
-        For each expired ``running`` attempt: mark it ``superseded``, append an
-        ``attempt_superseded`` control event, then decide the job's fate —
-        requeue while attempts remain, ``cancelled`` if cancellation was
-        pending, ``failed`` once ``max_attempts`` is exhausted. Returns a
-        summary per reaped attempt.
-
-        Each attempt is reaped in a transaction of its own. One the database
-        refuses -- a deadlock against a live writer -- stays expired for the
-        next pass, instead of taking back every attempt this pass closed. The
-        jobs of those that committed have their streams woken to read the
-        control event, once the pass has given its connection back.
-        """
         actions: list[dict[str, Any]] = []
         try:
             async with self._pool.acquire() as conn:

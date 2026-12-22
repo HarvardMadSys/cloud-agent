@@ -23,7 +23,6 @@ const read = vi.mocked(getAgentAdminSettings);
 const write = vi.mocked(setAgentAdminSettings);
 const REFUSED = 'Invalid value for Product name (title). Use at most 20 characters.';
 
-/** Two settings of one group, Site, so a refusal of one meets a reset of the other. */
 function snapshot(values: AgentAdminSettings['values'] = {}, revision = 1): AgentAdminSettings {
   return {
     revision,
@@ -67,7 +66,6 @@ async function restoreDefault(label: string): Promise<HTMLElement> {
   return dialog;
 }
 
-/** Have the server refuse a save of Product name with `cause`; returns its input. */
 async function refuseSiteSave(cause: Error): Promise<HTMLElement> {
   write.mockRejectedValueOnce(cause);
   await screen.findByLabelText('Product name');
@@ -84,7 +82,6 @@ async function refuseSiteSave(cause: Error): Promise<HTMLElement> {
   return field;
 }
 
-/** Have the server refuse a save of Product name, naming it; returns its input. */
 async function refuseProductName(): Promise<HTMLElement> {
   const field = await refuseSiteSave(
     new APIError('invalid_setting', REFUSED, 422, { setting: 'title' }),
@@ -93,7 +90,6 @@ async function refuseProductName(): Promise<HTMLElement> {
   return field;
 }
 
-/** Have the server refuse restoring Default runtime's default, naming no field. */
 async function refuseRuntimeReset(refused: string): Promise<void> {
   write.mockRejectedValueOnce(new APIError('UNKNOWN_ERROR', refused, 422));
   await screen.findByLabelText('Product name');
@@ -119,7 +115,7 @@ describe('a refused save of an application setting', () => {
     const said = document.getElementById('application-setting-title-error');
     expect(said).toHaveTextContent(REFUSED);
 
-    // Behind the reset's dialog the field still says why, as it did.
+    // Behind the reset's dialog the field still says why.
     const reset = openReset('Default runtime');
     expect(within(reset).queryByRole('alert')).not.toBeInTheDocument();
     expect(said).toBeInTheDocument();
@@ -133,7 +129,12 @@ describe('a refused save of an application setting', () => {
     // Restoring it saves only that field, which leaves the refused draft unanswered.
     write.mockResolvedValueOnce(snapshot({ runtime: 'codex' }, 2));
     await restoreDefault('Default runtime');
-    expect(write).toHaveBeenLastCalledWith({ runtime: null }, 1, expect.any(AbortSignal));
+    expect(write).toHaveBeenLastCalledWith(
+      { runtime: null },
+      1,
+      expect.any(AbortSignal),
+      undefined,
+    );
     expect(screen.getByText('Default runtime restored to its default.')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(
       'Default runtime restored to its default.',
@@ -141,7 +142,6 @@ describe('a refused save of an application setting', () => {
     expect(field).toHaveValue('status page please');
     expect(field).toHaveAttribute('aria-invalid', 'true');
     expect(field).toHaveAccessibleDescription(expect.stringContaining(REFUSED));
-    // It is the same alert at its field, so nothing says it again.
     expect(document.getElementById('application-setting-title-error')).toBe(said);
     expect(screen.getAllByRole('alert')).toEqual([said]);
   });
@@ -151,7 +151,7 @@ describe('a refused save of an application setting', () => {
     const field = await refuseProductName();
     write.mockResolvedValueOnce(snapshot({}, 2));
     await restoreDefault('Product name');
-    expect(write).toHaveBeenLastCalledWith({ title: null }, 1, expect.any(AbortSignal));
+    expect(write).toHaveBeenLastCalledWith({ title: null }, 1, expect.any(AbortSignal), undefined);
     expect(field).toHaveValue('Cloud Agent');
     expect(field).toHaveAttribute('aria-invalid', 'false');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -225,7 +225,7 @@ describe('a refused save of an application setting', () => {
     render(<ApplicationSettings />);
     const field = await refuseProductName();
 
-    // The reset was refused, so the refused draft is still there, and so is why.
+    // The reset was refused, so the refused draft is still there.
     write.mockRejectedValueOnce(new APIError('invalid_setting', kept, 422, { setting: 'title' }));
     const dialog = await restoreDefault('Product name');
     expect(within(dialog).getByRole('alert')).toHaveTextContent(kept);
@@ -244,7 +244,6 @@ describe('a refused save of an application setting', () => {
 
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Other' } });
     expect(within(group).getByRole('alert')).toHaveTextContent(refused);
-    // An edit of the field it would have restored answers it.
     chooseOption(screen.getByLabelText('Default runtime'), 'codex');
     expect(within(group).queryByRole('alert')).not.toBeInTheDocument();
   });

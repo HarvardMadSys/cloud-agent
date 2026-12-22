@@ -36,7 +36,6 @@ const PROBLEMS = {
 } as const;
 type Problem = keyof typeof PROBLEMS;
 
-/** What went wrong, by the reason the API names, in words the owner can act on. */
 function problemOf(cause: unknown): Problem {
   if (cause instanceof APIError) {
     if (cause.code === 'memory_scope_full') return 'full';
@@ -49,10 +48,8 @@ function problemOf(cause: unknown): Problem {
 type Change = (signal: AbortSignal) => Promise<unknown>;
 
 /**
- * The memories of every project when `repo` is null, otherwise of that repository.
- * `title` labels the first section, with Clear beside it. A parent that draws
- * that section itself, to keep a control in it through a change of `repo`,
- * passes `headerSlot` instead: the element beside its label that Clear goes in.
+ * The memories of every project when `repo` is null, otherwise of that repository. `headerSlot` is
+ * for a parent that draws the first section itself: the element Clear goes in.
  */
 export function MemoryScopePanel({
   repo,
@@ -119,11 +116,8 @@ export function MemoryScopePanel({
     };
   }, [run]);
 
-  // The control to give focus to once the one just pressed has gone with the
-  // change it made: a confirmation or an editor that closed, a memory deleted
-  // or restored, the last archive page loaded. Its `data-focus` names it,
-  // 'add' the field for a new memory and 'clear' the Clear button, which may be
-  // drawn in the parent's header, outside the panel. Focus moved elsewhere
+  // The `data-focus` of the control to focus once the one pressed has gone ('add': the new-memory
+  // field; 'clear': the Clear button, which may be outside the panel). Focus moved elsewhere
   // meanwhile stays.
   const panel = useRef<HTMLDivElement>(null);
   const clearButton = useRef<HTMLButtonElement>(null);
@@ -160,7 +154,7 @@ export function MemoryScopePanel({
       added.first = page.archived[0]?.id;
       return { ...page, archived: [...previous, ...page.archived] };
     }, true);
-    // Show more stays while there are more: it keeps focus, and this moves nothing.
+    // Show more stays while there are more and keeps focus, so this moves nothing.
     if (loaded && added.first) setRefocus(`restore:${added.first}`);
   };
 
@@ -331,7 +325,6 @@ function FirstSection({
   );
 }
 
-/** Use memory, and for a repository whether Claude Code's notes are imported. */
 function ScopeSwitches({
   scope,
   repo,
@@ -364,8 +357,7 @@ function ScopeSwitches({
           aria-describedby={scope.enabled ? undefined : pausedId}
         />
       </SettingsRow>
-      {/* A repository's own switch: Claude Code's notes in its sandboxes are
-          offered here, each waiting for approval, unless its owner turns this off. */}
+      {/* Claude Code's own notes, each waiting for approval. */}
       {repo ? (
         <SettingsRow
           title={t('settings.memory.nativeImport')}

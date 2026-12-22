@@ -67,7 +67,7 @@ function deferred<T>() {
 beforeEach(() => {
   vi.useFakeTimers();
   list.mockReset().mockResolvedValue(snapshot());
-  answer.mockReset().mockResolvedValue({ accepted: true, reason: null });
+  answer.mockReset().mockResolvedValue({ accepted: true });
 });
 afterEach(() => {
   cleanup();
@@ -257,7 +257,7 @@ it('can skip a question and disables controls while its decision is being sent',
   expect(screen.getByRole('radio', { name: 'North' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Answer later' })).toBeDisabled();
   list.mockResolvedValue(snapshot([]));
-  await act(async () => pending.resolve({ accepted: true, reason: null }));
+  await act(async () => pending.resolve({ accepted: true }));
 });
 
 it('preserves an answer through a failed submission and polling so it can be retried', async () => {

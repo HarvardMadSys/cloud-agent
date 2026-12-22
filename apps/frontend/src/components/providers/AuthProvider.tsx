@@ -1,11 +1,5 @@
 'use client';
 
-// Session state for the app.
-//
-// Sign-in establishes an HttpOnly cookie. Identity and current admission are
-// read through /v1/session/me; no password or token is retained by this
-// provider.
-//
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { clearComposerDrafts } from '@/components/features/agents/composer/useComposerDraft';
 import { clearSideChatDrafts } from '@/components/features/agents/conversation/sideChatStorage';
@@ -40,12 +34,7 @@ interface AuthState {
   loading: boolean;
   user: User | null;
   error?: 'unavailable' | 'configuration' | 'invalid_response' | null;
-  /**
-   * The HTTP status that answered the failed read, or null when no answer
-   * came: no network, the service down, or a retry that timed out. The admin
-   * console uses it to tell a refused session (403) from a service it cannot
-   * reach.
-   */
+  /** HTTP status of the failed read, or null when no answer came. */
   errorStatus?: number | null;
 }
 
@@ -53,29 +42,17 @@ interface AuthContextValue {
   state: AuthState;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
-  /**
-   * Read the session again after a failed read without passing through the
-   * loading state, so the page that reports the failure stays on screen while
-   * it asks. A read that takes longer than `RETRY_TIMEOUT_MS` counts as no
-   * answer.
-   */
+  /** Read the session again after a failure without passing through the loading state. */
   retrySession: () => Promise<void>;
   /**
-   * True once this tab finds its session now belongs to a different account
-   * than the one it was showing — another tab switched the browser's Agents
-   * session — until `acknowledgeSessionSwitch` says the tab has dealt with it.
-   * State rather than an event: the switch passes through the loading state,
-   * which unmounts the pages that would hear an event.
+   * True once this tab finds another tab switched the browser's session to a different account.
+   * State, not an event: the switch passes through loading, which unmounts the listeners.
    */
   sessionSwitched: boolean;
   acknowledgeSessionSwitch: () => void;
   /**
-   * True while the read of the session that loading the page started is
-   * unanswered, and the request for the page carried no session cookie. That
-   * read can only find nobody signed in (or fail), so a page may show its
-   * signed-out view without waiting for it. False once it answers, and from
-   * any other read on: that one may follow a sign-in the page's request knew
-   * nothing of, such as another tab's.
+   * True while the page load's own session read is unanswered and the page request carried no
+   * session cookie, so signed-out content may show without waiting.
    */
   noSessionCookie: boolean;
 }
@@ -98,15 +75,12 @@ export function hasAgentPermission(
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-/** How often looking at a tab again may re-check its session. */
 const RECHECK_INTERVAL_MS = 5_000;
 
-/** How long `retrySession` waits for an answer. */
 export const RETRY_TIMEOUT_MS = 10_000;
 
 const SIGNED_OUT: AuthState = { isAuthenticated: false, loading: false, user: null };
 
-/** What a session read that failed with `error` leaves in the state. */
 function failedRead(error: unknown): AuthState {
   // Do not retain permissions or mistake an outage for an expired session.
   const category =
@@ -125,18 +99,12 @@ export function AuthProvider({
   sessionCookie = true,
 }: {
   children: React.ReactNode;
-  /**
-   * Whether the request for this page may have carried a session cookie, as
-   * the server rendering it saw. Unknown counts as yes.
-   */
+  /** Whether the page request may have carried a session cookie. Unknown counts as yes. */
   sessionCookie?: boolean;
 }) {
   const accountId = useRef<string | undefined>(undefined);
-  // Bumped by every read of the session and every sign-out this tab makes. A
-  // reply to an older read describes a session that may no longer stand — a
-  // sign-out or switch since then has the last word — so it is dropped.
+  // Bumped by every session read and sign-out: a reply to an older read is dropped.
   const sessionEpoch = useRef(0);
-  // Whether the latest read is still unanswered.
   const reading = useRef(false);
   const [state, setState] = useState<AuthState>({
     isAuthenticated: false,
@@ -149,7 +117,7 @@ export function AuthProvider({
   const loadRead = useRef(0);
   const acknowledgeSessionSwitch = useCallback(() => setSessionSwitched(false), []);
 
-  // `quiet` keeps what the page shows, a failure included, until the answer.
+  // `quiet` keeps what the page shows until the answer.
   const readSession = useCallback(async (quiet: boolean) => {
     const epoch = ++sessionEpoch.current;
     if (epoch !== loadRead.current) setNoSessionCookie(false);
@@ -202,8 +170,7 @@ export function AuthProvider({
     });
   }, [refreshUser]);
 
-  // Whether the cookie still names the account this tab shows, asked without
-  // the loading state a full refresh shows, and acted on only when it does not.
+  // Ask whether the cookie still names this tab's account, without the loading state.
   const lastCheck = useRef(0);
   const checkEpoch = useRef(0);
   const checkSession = useCallback(async () => {
@@ -215,20 +182,18 @@ export function AuthProvider({
       if (epoch !== sessionEpoch.current || check !== checkEpoch.current || reading.current) return;
       if ((me?.id ?? undefined) !== accountId.current) await refreshUser();
       else if (me) {
-        // Admission can change while identity stays the same. Apply the fresh
-        // answer without unmounting the page or losing an edited draft.
+        // Admission can change while identity stays the same.
         setState((previous) => ({ ...previous, user: sessionIdentity(me) }));
       }
     } catch {
-      // An outage is not a different account; the next request will say so.
+      // An outage is not a different account.
     }
   }, [refreshUser]);
 
   useEffect(
     () =>
       listenForSession(({ userId }) => {
-        // A read still unanswered may have been asked before this change, and
-        // its reply would undo it: ask again, and let only that reply stand.
+        // The unanswered read may predate this change, so only a new reply may stand.
         if (reading.current) void refreshUser();
         else if ((userId ?? undefined) !== accountId.current) void checkSession();
       }),
@@ -262,8 +227,6 @@ export function AuthProvider({
     return () => window.removeEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
   }, [state.user?.id]);
 
-  // The API refused a request of this tab's account because the browser
-  // switched to another: read the session again, which notices the switch.
   useEffect(() => {
     const handleSwitched = () => void refreshUser();
     window.addEventListener(ACCOUNT_SWITCHED_EVENT, handleSwitched);
@@ -271,14 +234,11 @@ export function AuthProvider({
   }, [refreshUser]);
 
   const logout = useCallback(async () => {
-    // Signed out once the server has dropped the cookie, and not before. A
-    // failed request leaves the session working, and a signed-out page over it
-    // would hand this account to the next person at this browser. The caller
-    // gets the failure and says so.
+    // Only signed out once the server dropped the cookie: a signed-out page over a live session
+    // would hand the account to the next person at this browser.
     await endSession();
     sessionEpoch.current += 1;
     reading.current = false;
-    // Nor do the account's unsent drafts stay behind for that person.
     clearSideChatDrafts(state.user?.id);
     clearComposerDrafts(state.user?.id);
     clearAccountResources();
@@ -300,7 +260,7 @@ export function AuthProvider({
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
-/** The signed-in account, for scoping what a component keeps; none outside the provider. */
+/** The signed-in account id; undefined outside the provider. */
 export function useSignedInAccount(): string | undefined {
   return useContext(AuthContext)?.state.user?.id;
 }

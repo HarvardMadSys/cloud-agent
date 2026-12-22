@@ -23,6 +23,7 @@ import ChameleonSettings from './ChameleonSettings';
 import CloudLabSettings from './CloudLabSettings';
 import { SETTING_GROUP } from './settingRows';
 import SshKeySetting from './SshKeySetting';
+import { useVisited } from './useVisited';
 import { ACCOUNTS_SECTION, SETUP_SECTION, SSH_KEY_SECTION } from '../hosts/ComputeCredentials';
 
 interface ServerSetupData {
@@ -31,7 +32,6 @@ interface ServerSetupData {
   activeHost: string | null;
 }
 
-/** What every section of the tab chooses from, read once it is first shown. */
 function useServerSetupData(visited: boolean, onAccessDenied: (cause: unknown) => void) {
   const [data, setData] = useState<ServerSetupData>({
     catalog: null,
@@ -78,7 +78,6 @@ function Section({
   children,
 }: {
   id: string;
-  /** The heading; without one, the content brings its own. */
   title?: string;
   /** The section's name, when the content brings its own heading. */
   label?: string;
@@ -99,11 +98,8 @@ function Section({
 }
 
 /**
- * Settings' Compute tab: everything servers need, set up in one place. The one
- * SSH key every machine signs in with, Server setup, the cloud accounts and SSH
- * keys, the compute services, CloudLab's and Chameleon's defaults and
- * auto-scaling are all here; Admin → Servers adds servers from them and never
- * sets them up itself.
+ * Everything servers need, set up in one place; Admin → Servers adds servers from it and never sets
+ * it up itself.
  */
 export default function ComputeSettings({
   selected,
@@ -111,15 +107,11 @@ export default function ComputeSettings({
   onAccessDenied,
 }: {
   selected: boolean;
-  /** The application settings this tab hosts: the compute services. */
+  /** The application settings this tab hosts. */
   hosted: ReactNode;
   onAccessDenied: (cause: unknown) => void;
 }) {
-  // Read only once the tab is shown, and kept while another tab is.
-  const [visited, setVisited] = useState(selected);
-  useEffect(() => {
-    if (selected) setVisited(true);
-  }, [selected]);
+  const visited = useVisited(selected);
   const adding = useSearchParams().get('add');
   const { catalog, connections, activeHost, error, reload } = useServerSetupData(
     visited,
@@ -127,9 +119,8 @@ export default function ComputeSettings({
   );
   const sshKeys = connections.filter((connection) => connection.provider_id === 'existing_ssh');
   const [setupSaved, setSetupSaved] = useState(false);
-  // Server setup can add a key and then use it. The account list reads both
-  // again, so it shows the key and stops offering Remove for it, which the
-  // control plane refuses too.
+  // Server setup can add a key and then use it, so the account list reads both again: it shows the
+  // key and stops offering Remove for it.
   const [accountsRevision, setAccountsRevision] = useState(0);
   const accountsChanged = () => {
     setAccountsRevision((current) => current + 1);
@@ -142,7 +133,6 @@ export default function ComputeSettings({
     const id = window.location.hash.slice(1);
     if (id) document.getElementById(id)?.scrollIntoView?.({ block: 'start' });
   }, [loaded, selected]);
-  // The tab's heading says what is set up here, and that Servers adds each server.
   return (
     <>
       {visited && (
