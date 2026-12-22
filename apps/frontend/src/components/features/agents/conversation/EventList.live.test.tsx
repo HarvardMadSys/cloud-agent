@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { displayJob } from '@/test/displayJob';
@@ -36,6 +36,13 @@ const said = (id: number, text: string): AgentEvent => ({
   attemptNo: 1,
   sourceEventId: id,
 });
+const thought = (id: number): AgentEvent => ({
+  kind: 'thinking',
+  text: 'Consider the parser.',
+  attemptNo: 1,
+  sourceEventId: id,
+});
+
 function thinking(change: Partial<AgentJob> = {}): AgentJob {
   return displayJob({
     id: jobId,
@@ -137,5 +144,28 @@ describe('a call a running subagent makes', () => {
     fireEvent.click(row());
     expect(endLine()).toBe(false);
     expect(screen.getByRole('button', { name: /Do step 2/ })).toBeVisible();
+  });
+});
+
+describe('the live line in Compact', () => {
+  const toggle = () => screen.getByRole('button', { name: /, after|^Do step/ });
+
+  it('is no toggle over reasoning alone, and keeps its reading places', () => {
+    const { container, rerender } = render(view([thought(1), thought(2)], thinking(), 'compact'));
+    const anchors = () =>
+      [...container.querySelectorAll('[data-block-key]')].map((one) =>
+        one.getAttribute('data-block-key'),
+      );
+    expect(within(container).queryByRole('button')).toBeNull();
+    expect(container).toHaveTextContent('Thinking…');
+    expect(anchors()).toEqual(
+      [`${jobId}:e1`, `${jobId}:e2`].map((key) => expect.stringContaining(key)),
+    );
+
+    rerender(view([thought(1), thought(2), waiting(3)], calling(waiting(3)), 'compact'));
+    expect(toggle()).toBeVisible();
+    expect(anchors()).toHaveLength(3);
+    fireEvent.click(toggle());
+    expect(new Set(anchors()).size).toBe(3);
   });
 });

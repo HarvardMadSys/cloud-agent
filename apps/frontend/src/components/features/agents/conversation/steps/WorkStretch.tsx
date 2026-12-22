@@ -99,6 +99,8 @@ interface StretchLineProps {
   completed: boolean;
   status: LiveStatus | null;
   disclosure: RowDisclosure;
+  /** It has rows to open to: Standard's, which leave reasoning out. */
+  openable: boolean;
   /** The rows, while open. */
   body: ReactNode;
 }
@@ -111,11 +113,13 @@ function StretchLineView({
   done,
   completed,
   status,
-  disclosure: { open, setOpen, arrive },
+  disclosure: { open: chosen, setOpen, arrive },
+  openable,
   body,
 }: StretchLineProps) {
   const t = useT();
   const bodyId = useId();
+  const open = openable && chosen;
   // As `LiveAgentStatus` does: said long enough to read, and over at once when the run is.
   const doing = status ? [stretchKey, ...status.activity].join(':') : '';
   const live = useHeldState(status && { ...status, doing, done }, doing, !status);
@@ -147,7 +151,7 @@ function StretchLineView({
             className="pointer-events-none absolute inset-0"
           />
         ))}
-        {anchors.length ? (
+        {openable ? (
           <button
             type="button"
             aria-expanded={open}
@@ -205,6 +209,7 @@ const StretchLine = memo(
     previous.done === next.done &&
     previous.completed === next.completed &&
     previous.disclosure === next.disclosure &&
+    previous.openable === next.openable &&
     previous.anchors.length === next.anchors.length &&
     previous.anchors.every((anchor, index) => anchor === next.anchors[index]) &&
     sameStatus(previous.status, next.status) &&
@@ -214,6 +219,7 @@ const StretchLine = memo(
 /** A stretch of work as Compact's one line, which opens to its rows. */
 export function WorkStretch({ stretch, completed, status = null, children }: WorkStretchProps) {
   const disclosure = useRowDisclosure(`stretch:${stretch.key}`, false);
+  const openable = stretch.rows.some((row) => row.kind !== 'reasoning');
   return (
     <StretchLine
       stretchKey={stretch.key}
@@ -224,7 +230,8 @@ export function WorkStretch({ stretch, completed, status = null, children }: Wor
       completed={completed}
       status={status}
       disclosure={disclosure}
-      body={disclosure.open ? children() : null}
+      openable={openable}
+      body={openable && disclosure.open ? children() : null}
     />
   );
 }
