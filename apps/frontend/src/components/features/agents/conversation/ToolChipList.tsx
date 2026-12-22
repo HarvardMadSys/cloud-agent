@@ -30,7 +30,7 @@ export function foldedChips(pinned: readonly boolean[]): FoldedChips[] {
 }
 
 const TOGGLE =
-  'ui-focus-ring inline-flex items-center rounded-md px-2 py-1 font-medium text-gray-700 ring-1 ring-inset ring-gray-300 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-300 dark:ring-gray-600 dark:hover:bg-white/10 dark:hover:text-gray-100';
+  'ui-focus-ring ui-press-wide inline-flex items-center rounded-md px-2 py-1 font-medium text-gray-700 ring-1 ring-inset ring-gray-300 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-300 dark:ring-gray-600 dark:hover:bg-white/10 dark:hover:text-gray-100';
 
 /**
  * `renderChip` draws one chip: an `li` that holds the reading anchors `anchorsOf` names for its

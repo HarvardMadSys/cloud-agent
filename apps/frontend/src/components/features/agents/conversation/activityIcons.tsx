@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 import type { ToolKind } from './toolSummary';
+import { useChanged } from './useArrivals';
 
 export function Chevron({ className = '' }: { className?: string }) {
   return (
@@ -126,6 +127,9 @@ export function OutcomeMark({
   label: string;
   showLabel?: boolean;
 }) {
+  // The mark a call ends with takes the running one's place; one the page
+  // opens on is simply there.
+  const ended = useChanged(outcome);
   return (
     <span
       data-outcome={outcome}
@@ -133,8 +137,9 @@ export function OutcomeMark({
     >
       {outcome === 'received' ? null : (
         <svg
+          key={outcome}
           aria-hidden="true"
-          className="h-3.5 w-3.5 shrink-0"
+          className={`h-3.5 w-3.5 shrink-0 ${ended ? 'ui-icon-in' : ''}`}
           fill="none"
           viewBox="0 0 24 24"
           stroke="currentColor"

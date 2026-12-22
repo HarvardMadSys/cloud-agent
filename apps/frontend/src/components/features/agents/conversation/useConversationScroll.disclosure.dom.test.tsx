@@ -59,8 +59,8 @@ function stubTop(element: Element, top: () => number, height: number | (() => nu
   });
 }
 
-function Harness() {
-  const scroll = useConversationScroll({ turnKeys: ['t1', 't2'], conversationKey: 'c' });
+function Harness({ live }: { live: boolean }) {
+  const scroll = useConversationScroll({ turnKeys: ['t1', 't2'], conversationKey: 'c', live });
   const [open, setOpen] = useState(false);
   return (
     <div>
@@ -94,8 +94,8 @@ function Harness() {
   );
 }
 
-function renderTranscript() {
-  render(<Harness />);
+function renderTranscript({ live = true } = {}) {
+  render(<Harness live={live} />);
   const region = screen.getByTestId('container');
   Object.defineProperty(region, 'clientHeight', { configurable: true, get: () => VIEWPORT });
   Object.defineProperty(region, 'scrollHeight', { configurable: true, get: () => layout.content });
@@ -217,6 +217,18 @@ describe('a disclosure the reader toggles', () => {
     expect(region.scrollTop).toBe(layout.content - VIEWPORT);
     expect(screen.getByTestId('mode')).toHaveTextContent('following');
     expect(toggle.getBoundingClientRect().top).toBe(140);
+  });
+
+  it('stays where it was however little it opened once no run is adding output', async () => {
+    layout = { content: 2000, toggle: 1800, row: 1840, calls: 0 };
+    const { toggle } = renderTranscript({ live: false });
+    await settle();
+    expect(toggle.getBoundingClientRect().top).toBe(400);
+
+    fireEvent.click(toggle);
+    opened(60);
+    await settle();
+    expect(toggle.getBoundingClientRect().top).toBe(400);
   });
 
   it('holds nothing for a press while a jump is still landing', async () => {
