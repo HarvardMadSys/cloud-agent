@@ -25,7 +25,7 @@ import { useMountedRef } from '@/lib/useMountedRef';
 import { TrashIcon } from './icons';
 import { canRecheck, RecheckButton, recheckFailure, type RecheckError } from './ModelRecheck';
 import { ModelRows } from './ModelStatusList';
-import { addFailure, nearby, OfferedModels } from './OfferedModels';
+import { nearby, OfferedModels, type AddFailure } from './OfferedModels';
 import type { Operate } from './connectionOps';
 import { StatusText } from './layout';
 
@@ -107,12 +107,14 @@ function CardOffer({
   offer,
   shown,
   add,
+  onFailure,
   disabled,
   isNew,
 }: {
   offer?: KeptModelOffer;
   shown: boolean;
   add: (model: string) => Promise<ModelConnection | undefined>;
+  onFailure: (failure: AddFailure, cause: unknown) => void;
   disabled: boolean;
   isNew?: (model: string) => boolean;
 }) {
@@ -121,11 +123,22 @@ function CardOffer({
     <OfferedModels
       offer={offer}
       add={add}
+      onFailure={onFailure}
       disabled={disabled}
       isNew={isNew}
       className="mt-5"
       focusName={(model) => focusName(offer.connection_id, addControl(model))}
     />
+  );
+}
+
+function AddError({ failure }: { failure: AddFailure | null }) {
+  const t = useT();
+  if (!failure) return null;
+  return (
+    <ErrorText role="alert" className="mt-3 text-[13px] leading-5">
+      {t(failure.key, failure.values)}
+    </ErrorText>
   );
 }
 
@@ -227,6 +240,7 @@ export function ModelConnectionCard({
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<CardError | ''>('');
+  const [addError, setAddError] = useState<AddFailure | null>(null);
   const [confirm, setConfirm] = useState<'delete' | 'disable' | null>(null);
   // Disabled elsewhere, there is nothing left to confirm.
   if (confirm === 'disable' && !connection.enabled) setConfirm(null);
@@ -238,13 +252,18 @@ export function ModelConnectionCard({
   const mounted = useMountedRef();
   const said = refreshed?.version === connection.updated_at ? refreshed.message : null;
 
+  function clearErrors() {
+    setError('');
+    setAddError(null);
+  }
+
   async function run(
     action: () => Promise<void>,
     failure: (cause: unknown) => CardError = actionFailure,
   ) {
     if (busy) return;
     setBusy(true);
-    setError('');
+    clearErrors();
     setRefreshed(null);
     try {
       await action();
@@ -304,24 +323,27 @@ export function ModelConnectionCard({
   }
 
   async function addOffered(model: string) {
-    try {
-      const changed = await operate(connection, () => addConnectionModel(connection.id, model));
-      if (changed) onChange(changed);
-      // Its Add goes with it: focus the next model offered, else the one before.
-      onRefocus(...nearby(offer?.models ?? [], model).map(addControl));
-      return changed;
-    } catch (cause) {
-      const { key, values } = addFailure(cause, model);
-      if (!mounted.current) onUnsaid(cause, t(key, values));
-      throw cause;
-    }
+    setAddError(null);
+    const changed = await operate(connection, () => addConnectionModel(connection.id, model));
+    if (changed) onChange(changed);
+    // Its Add goes with it: focus the next model offered, else the one before.
+    onRefocus(...nearby(offer?.models ?? [], model).map(addControl));
+    return changed;
+  }
+
+  /** Said by the card: the offer may have gone, as when the connection is disabled elsewhere. */
+  function notAdded(why: AddFailure, cause: unknown) {
+    if (mounted.current) setAddError(why);
+    else onUnsaid(cause, t(why.key, why.values));
   }
 
   async function confirmAction() {
     if (confirm === 'delete') {
-      await operate(connection, () => deleteModelConnection(connection.id));
-      // Deleted is final whatever else was running: nothing can bring it back.
-      onDelete();
+      await operate(connection, async () => {
+        await deleteModelConnection(connection.id);
+        // Deleted is final whatever else was running: nothing can bring it back.
+        onDelete();
+      });
     } else {
       await change({ enabled: false });
     }
@@ -397,7 +419,7 @@ export function ModelConnectionCard({
             className={editClass}
             onClick={() => {
               if (busy) return;
-              setError('');
+              clearErrors();
               onEdit();
             }}
             disabled={!available}
@@ -425,9 +447,11 @@ export function ModelConnectionCard({
         offer={offer}
         shown={available && connection.enabled}
         add={addOffered}
+        onFailure={notAdded}
         disabled={busy}
         isNew={isNew}
       />
+      <AddError failure={addError} />
       {confirm ? (
         <Confirmation
           kind={confirm}

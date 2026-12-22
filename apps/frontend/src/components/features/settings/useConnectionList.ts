@@ -48,6 +48,21 @@ function requireListed(data: ModelConnectionList | null, connection: ModelConnec
 }
 
 /**
+ * `list` with an operation's answer in it. Only a create adds a connection: an edit's answer never
+ * brings back one deleted meanwhile.
+ */
+export function withAnswer(
+  list: ModelConnectionList,
+  answer: ModelConnection,
+  created: boolean,
+): ModelConnectionList {
+  const listed = list.connections.some((item) => item.id === answer.id);
+  if (!listed) return created ? { ...list, connections: [...list.connections, answer] } : list;
+  const connections = list.connections.map((item) => (item.id === answer.id ? answer : item));
+  return { ...list, connections };
+}
+
+/**
  * Presses that wait for a list, by session and what they are on, until what they do has ended. One
  * outlives the page it was made on; a press on the next visit lets it end first, so nothing is sent
  * twice.
@@ -183,7 +198,13 @@ export function useConnectionList(account: string | undefined) {
         try {
           const value = await action();
           outcome = ops.current.settle(ticket);
-          return outcome === 'apply' ? value : undefined;
+          if (outcome !== 'apply') return undefined;
+          // The caller draws the answer. A press that waited for this one may resume before that,
+          // and is compared with this version too.
+          const { data } = latest.current;
+          if (value && data)
+            latest.current = { ...latest.current, data: withAnswer(data, value, !connection) };
+          return value;
         } catch (cause) {
           outcome = ops.current.settle(ticket);
           standing = standingAfter(cause);

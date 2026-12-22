@@ -156,6 +156,19 @@ describe('a change that waits when its page is left', () => {
     expect(toasts()).toEqual([]);
   });
 
+  it('is not sent to the answer of the change before it, which the owner has not seen', async () => {
+    const { read, page } = await revisit();
+    rename();
+    confirmDelete();
+    page.unmount();
+    await read.answer(connectionList([one, two]));
+    expect(api.updateModelConnection).toHaveBeenCalledTimes(1);
+    expect(api.deleteModelConnection).not.toHaveBeenCalled();
+    expect(toasts()).toEqual([
+      'One: The connection has changed since, so nothing was done. Check it, then try again.',
+    ]);
+  });
+
   it('is not sent twice when the owner comes back and presses again', async () => {
     const first = await revisit();
     confirmDelete();

@@ -17,13 +17,13 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { SettingsGroup, SettingsRow } from './layout';
 
-interface AddFailure {
+export interface AddFailure {
   key: TranslationKey;
   values?: Record<string, string>;
 }
 
 /** What a refused add says. Nothing was added, whatever the reason. */
-export function addFailure(cause: unknown, model: string): AddFailure {
+function addFailure(cause: unknown, model: string): AddFailure {
   const taken = takenModel(cause);
   if (taken) {
     return {
@@ -106,6 +106,7 @@ export function OfferedModels({
   offer,
   add,
   onAdded,
+  onFailure,
   disabled = false,
   heading,
   isNew,
@@ -116,6 +117,8 @@ export function OfferedModels({
   offer: KeptModelOffer;
   add: (model: string) => Promise<ModelConnection | undefined>;
   onAdded?: (connection: ModelConnection | undefined, model: string) => void;
+  /** Says why a model was not added, in place of the line here: the offer may be gone by then. */
+  onFailure?: (failure: AddFailure, cause: unknown) => void;
   disabled?: boolean;
   /**
    * The group's title; left out, it says the models are also available on the connection. `null`
@@ -150,7 +153,9 @@ export function OfferedModels({
       setAdded((current) => [...current, model]);
       onAdded?.(connection, model);
     } catch (cause) {
-      setFailure(addFailure(cause, model));
+      const why = addFailure(cause, model);
+      if (onFailure) onFailure(why, cause);
+      else setFailure(why);
     } finally {
       setAdding(null);
     }

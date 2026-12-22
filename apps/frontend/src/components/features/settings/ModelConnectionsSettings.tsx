@@ -28,7 +28,7 @@ import {
   NEW_MODELS_ANCHOR,
 } from './navigation';
 import { setAsideModels, useNewModelsLanding } from './newModels';
-import { useConnectionList, type ConnectionList } from './useConnectionList';
+import { useConnectionList, withAnswer, type ConnectionList } from './useConnectionList';
 import { useKeptModels } from './useKeptModels';
 import { useLostCard } from './useLostCard';
 import '@/lib/i18n/dictionaries/modelConnections';
@@ -214,17 +214,8 @@ function Connections({
   const isNew = (model: string) => !setAside.includes(model);
   useNewModelsLanding(cards);
 
-  /** Only a create adds a card: an edit's answer never brings back one deleted meanwhile. */
-  function saved(connection: ModelConnection, { created = false } = {}) {
-    setData((current) => {
-      if (!current) return current;
-      const exists = current.connections.some((item) => item.id === connection.id);
-      if (!exists && !created) return current;
-      const connections = exists
-        ? current.connections.map((item) => (item.id === connection.id ? connection : item))
-        : [...current.connections, connection];
-      return { ...current, connections };
-    });
+  function saved(connection: ModelConnection, created = false) {
+    setData((current) => current && withAnswer(current, connection, created));
   }
 
   /** Why a change to `name` failed, where the owner has left the page and may see it. */
@@ -272,7 +263,7 @@ function Connections({
             maxModels={data.max_models}
             operate={operate}
             onSaved={(connection) => {
-              if (connection) saved(connection, { created: editing === 'new' });
+              if (connection) saved(connection, editing === 'new');
               closeForm();
             }}
             onCancel={closeForm}

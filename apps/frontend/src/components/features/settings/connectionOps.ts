@@ -14,7 +14,7 @@ interface OperationTicket {
  * Runs one operation on `connection`, `null` for a new one; `undefined` when another overlapped. It
  * is refused, unsent, when the connection is gone or no longer the version given.
  */
-export type Operate = <T>(
+export type Operate = <T extends ModelConnection | void>(
   connection: ModelConnection | null,
   action: () => Promise<T>,
 ) => Promise<T | undefined>;

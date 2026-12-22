@@ -334,6 +334,50 @@ describe('a card’s one-press actions on the last list', () => {
   });
 });
 
+describe('an Add on the last list', () => {
+  const pressAdd = async () => {
+    vi.mocked(api.listKeptModels).mockResolvedValue([
+      { connection_id: one.id, connection_name: 'One', models: ['kept'], room: 14 },
+    ]);
+    const read = await revisit();
+    press(button('Add kept'));
+    return read;
+  };
+
+  it.each([
+    ['the connection is disabled', connectionList([{ ...added, enabled: false }, two])],
+    [
+      'another device added the model',
+      connectionList([connection('One', ['kept'], 'second'), two]),
+    ],
+    ['connections are turned off', connectionList([added, two], { enabled: false })],
+  ])('is said to be refused on the card when its offer goes: %s', async (_, now) => {
+    const read = await pressAdd();
+    await read.answer(now);
+    expect(api.addConnectionModel).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Add kept' })).not.toBeInTheDocument();
+    expect(within(card('One')!).getByRole('alert')).toHaveTextContent('nothing was done');
+  });
+
+  it('is compared with first: a Disable confirmed after it is not sent to its answer', async () => {
+    const read = await pressAdd();
+    const confirm = confirmOn('One', 'Disable');
+    await act(async () => fireEvent.click(confirm));
+    vi.mocked(api.addConnectionModel).mockResolvedValue(
+      connection('One', ['m1', 'm2', 'kept'], 'added'),
+    );
+    await read.answer(connectionList([one, two]));
+    expect(api.addConnectionModel).toHaveBeenCalledTimes(1);
+    expect(api.updateModelConnection).not.toHaveBeenCalled();
+    expect(card('One')).toHaveTextContent('kept');
+    expect(within(card('One')!).getByRole('alert')).toHaveTextContent('nothing was done');
+
+    vi.mocked(api.updateModelConnection).mockResolvedValue({ ...one, enabled: false });
+    await act(async () => fireEvent.click(confirm));
+    expect(api.updateModelConnection).toHaveBeenCalledWith(one.id, { enabled: false });
+  });
+});
+
 describe('a newer version read while an action is out', () => {
   it('leaves the action’s card busy, sends nothing twice, and has its failure said there', async () => {
     const read = await revisit();
