@@ -6,8 +6,7 @@
 // categories with item counts, tokens and shares, their change since the
 // previous step or turn, previous/next navigation, search and the item rows.
 // Here the items are the platform's reconstruction from stored events
-// (`…/thread/context/requests/{id}`): estimates, with the observed input beside
-// them as the provider reported it. Its totals, bar and rows are the request's
+// (`…/thread/context/requests/{id}`): estimates. Its totals, bar and rows are the request's
 // ledger (`requestLedger`), which the window card draws too. A change is
 // counted only by item identity (the stored event, a turn's prompt). It
 // follows the trend's selection; a reply for another request or conversation
@@ -17,6 +16,8 @@ import { useState } from 'react';
 import { useLocale } from '@/components/providers';
 import type { CompositionEntryApi, ContextPointApi, RequestCompositionApi } from '@/lib/api/agents';
 import { formatTokens } from '@/lib/metricFormat';
+import type { Translator } from '@/lib/i18n/translate';
+import type { CardNote } from '../CardInfo';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import {
   BoundaryNote,
@@ -53,6 +54,11 @@ export function basePoint(
   return null;
 }
 
+/** What was read for the request asked for, never the one before it. */
+function readValue(loaded: LoadedComposition): RequestCompositionApi | null {
+  return loaded.loading ? null : loaded.value;
+}
+
 export function ContextBrowser({
   jobId,
   compositions,
@@ -77,7 +83,9 @@ export function ContextBrowser({
   const { t, locale } = useLocale();
   const [base, setBase] = useState<Base>('step');
   const point = points.find((p) => p.index === selected) ?? points.at(-1) ?? null;
-  const previous = point ? basePoint(points, point, base) : null;
+  // While the selected request is read, the one before it stays, under its own name.
+  const shown = (current.loading && current.value?.request) || point;
+  const previous = shown ? basePoint(points, shown, base) : null;
   const before = useComposition(jobId, compositions, previous);
   const at = point ? points.findIndex((p) => p.index === point.index) : -1;
   const nav = (
@@ -89,7 +97,7 @@ export function ContextBrowser({
       canNext={at >= 0 && at < points.length - 1}
     />
   );
-  if (!point) {
+  if (!point || !shown) {
     return (
       <DashCard title={t('dashboard.browser.title')}>
         <Note>{t('context.empty')}</Note>
@@ -98,20 +106,19 @@ export function ContextBrowser({
   }
   const composition = current.value;
   const title = t('dashboard.browser.request', {
-    index: (point.index + 1).toLocaleString(locale),
-    turn: point.turn_no,
+    index: (shown.index + 1).toLocaleString(locale),
+    turn: shown.turn_no,
   });
   return (
-    <DashCard title={t('dashboard.browser.title')} aside={nav}>
+    <DashCard title={t('dashboard.browser.title')} notes={browserNotes(composition, t)} aside={nav}>
       <p className="text-xs font-medium text-foreground">{title}</p>
-      {current.loading ? <Note>{t('contextRequest.loading')}</Note> : null}
+      {current.loading && !composition ? <Note>{t('contextRequest.loading')}</Note> : null}
       {current.error ? <Note>{t('contextRequest.error')}</Note> : null}
       {point.event_id === null ? <Note>{t('contextRequest.noEvent')}</Note> : null}
       {composition ? (
         <Carried
           composition={composition}
-          observed={point.prompt_tokens}
-          base={before.value}
+          base={readValue(before)}
           jobId={jobId}
           onOpenPoint={onOpenPoint}
           onOpenTurn={onOpenTurn}
@@ -121,17 +128,34 @@ export function ContextBrowser({
   );
 }
 
+/** The card's notes: what its strip and rows are, and what they leave out. */
+function browserNotes(composition: RequestCompositionApi | null, t: Translator): CardNote[] {
+  const notes: CardNote[] = [{ term: 'DNA', text: t('dashboard.browser.dnaTip') }];
+  if (!composition) return notes;
+  const { prefix, reconstructed } = composition;
+  const both = `${t('dashboard.cat.system_prompt')}, ${t('dashboard.cat.tool_schemas')}`;
+  notes.push({
+    term: both,
+    text: t(prefix ? 'dashboard.browser.prefix.measuredTip' : 'dashboard.notRecordedTip'),
+  });
+  if (prefix && prefix.other_prefixes > 0) {
+    notes.push({ text: t('dashboard.browser.prefix.others', { count: prefix.other_prefixes }) });
+  }
+  if (reconstructed.boundary?.may_preserve_recent) {
+    notes.push({ text: t('contextRequest.reconstructed.preserve') });
+  }
+  return notes;
+}
+
 /** The selected request's ledger, as one bar, its DNA and the accordion. */
 function Carried({
   composition,
-  observed,
   base,
   jobId,
   onOpenPoint,
   onOpenTurn,
 }: {
   composition: RequestCompositionApi;
-  observed: number;
   /** The compared request's composition, once read. */
   base: RequestCompositionApi | null;
   jobId: string;
@@ -149,11 +173,11 @@ function Carried({
   const baseKeys = baseEntries ? new Set(baseEntries.map(itemKey)) : null;
   return (
     <>
-      <p className="mt-1 text-[12px] tabular-nums text-muted">
-        {t(ledger.estimate > observed ? 'dashboard.window.exceeds' : 'dashboard.window.estimate', {
-          estimate: formatTokens(ledger.estimate),
-          observed: formatTokens(observed),
-        })}
+      <p className="mt-1 text-[12px] text-muted">
+        {t('dashboard.window.parts')}{' '}
+        <span className="font-medium tabular-nums text-foreground">
+          {formatTokens(ledger.estimate)}
+        </span>
       </p>
       <div
         role="img"
@@ -266,7 +290,7 @@ function Change({ value, text }: { value: number | null; text: (value: number) =
   if (!value) return null;
   const sign = value > 0 ? '+' : '';
   return (
-    <span className={`ml-1 ${value > 0 ? 'text-green-500' : 'text-rose-400'}`}>
+    <span className={`ml-1 ${value > 0 ? 'text-status-success' : 'text-status-error'}`}>
       {`${sign}${text(value)}`}
     </span>
   );
@@ -277,7 +301,7 @@ function ItemCount({ category, delta }: { category: LedgerCategory; delta: numbe
   const { locale } = useLocale();
   if (category.entries === 0 && category.platform > 0) return null;
   return (
-    <span className="tabular-nums text-muted">
+    <span className="tabular-nums text-foreground">
       {category.entries.toLocaleString(locale)}
       <Change value={delta} text={String} />
     </span>
@@ -351,7 +375,7 @@ function CategoryRow({
               {`${category.truncated_entries} ${t('contextRequest.entry.clipped')}`}
             </span>
           ) : null}
-          <span className="ml-1.5 text-muted">{shareText(category.tokens, total)}</span>
+          <span className="ml-1.5">{shareText(category.tokens, total)}</span>
         </span>
       </button>
       {expanded ? (

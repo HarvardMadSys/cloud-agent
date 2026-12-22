@@ -357,6 +357,10 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
+async function openDiagnostics() {
+  fireEvent.click(await screen.findByRole('button', { name: /Diagnostics/ }));
+}
+
 function card(title: string): HTMLElement {
   return screen.getByRole('heading', { name: title }).closest('section')!;
 }
@@ -380,16 +384,16 @@ const OLD_HEADINGS = [
 ];
 
 describe('ContextView', () => {
-  it('reads top to bottom: counts, tokens and time, window and trend, browser, events', async () => {
+  it('reads top to bottom: counts, window and trend, browser, tokens and time, Diagnostics', async () => {
     show();
     await screen.findByText('Context browser');
     const order = [
-      'Token stats',
-      'Timing stats',
-      'Latest observed request',
+      'What the agent sees now',
       'Context trend',
       'Context browser',
-      'Context events',
+      'Token stats',
+      'Timing stats',
+      /Diagnostics/,
     ].map((name) => screen.getByRole('heading', { name }));
     for (let i = 1; i < order.length; i += 1) {
       expect(order[i - 1].compareDocumentPosition(order[i])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
@@ -397,8 +401,12 @@ describe('ContextView', () => {
     // The overview line comes first and is one line of facts, not a wall of cards.
     const requests = await fact('Model requests');
     expect(requests.compareDocumentPosition(order[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    // Three facts on that one line; the sections below have terms of their own.
-    expect(within(requests.parentElement!).getAllByRole('term')).toHaveLength(3);
+    // Two facts on that one line; the sections below have terms of their own.
+    expect(within(requests.parentElement!).getAllByRole('term')).toHaveLength(2);
+    // Folded, Diagnostics reads and shows nothing.
+    expect(screen.queryByRole('heading', { name: 'Context events' })).not.toBeInTheDocument();
+    expect(getThreadContextCommands).not.toHaveBeenCalled();
+    expect(getAgentFileActivity).not.toHaveBeenCalled();
     for (const name of OLD_HEADINGS) {
       expect(screen.queryByRole('heading', { name })).not.toBeInTheDocument();
     }
@@ -413,15 +421,14 @@ describe('ContextView', () => {
     expect(screen.queryByRole('button', { name: '#1' })).not.toBeInTheDocument();
 
     // The latest request is named as observed, never as the live window.
-    const latest = card('Latest observed request');
+    const latest = card('What the agent sees now');
     expect(within(latest).getByText('2k')).toBeInTheDocument();
     // No window reported: no share, and no 0%.
-    expect(
-      within(latest).getByText('The window size was not reported, so no share is shown.'),
-    ).toBeInTheDocument();
+    expect(within(latest).getByText('Window not reported')).toBeInTheDocument();
     // The shares listed under it are of the request's estimate, not of a window.
     expect(within(latest).getByText('2k').closest('p')).not.toHaveTextContent('%');
-    expect(within(await fact('Live occupancy')).getByText('Not collected')).toBeInTheDocument();
+    // No run is live, so the line repeats no latest request.
+    expect(screen.queryByText('Latest request', { selector: 'dt' })).not.toBeInTheDocument();
     expect(
       within(await fact('Model requests')).getByText(
         '4 · 3 more by subagents, in their own contexts',
@@ -446,11 +453,7 @@ describe('ContextView', () => {
     expect(screen.getByText('Not exposed by this CLI')).toBeInTheDocument();
     expect(screen.queryByText(/in context, per the CLI/)).not.toBeInTheDocument();
     expect(screen.getByText(/It is not the assembled request/)).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        /Starts after the compaction in run 2\. The CLI can keep some recent messages/,
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Starts after the compaction in run 2.')).toBeInTheDocument();
     expect(screen.getByText('Before the compaction: 6')).toBeInTheDocument();
     expect(screen.getByText('In subagents’ own contexts: 1')).toBeInTheDocument();
     // A clipped item is flagged on its category's row before it is opened.
@@ -464,7 +467,7 @@ describe('ContextView', () => {
     data.latest = { ...data.latest!, window_share: 0.01, point: reported };
     vi.mocked(getAgentThreadContext).mockResolvedValue(data);
     show();
-    const latest = await vi.waitFor(() => card('Latest observed request'));
+    const latest = await vi.waitFor(() => card('What the agent sees now'));
     expect(within(latest).getByText('1.0%')).toBeInTheDocument();
     expect(within(latest).getByText('198k left in the reported window')).toBeInTheDocument();
   });
@@ -474,7 +477,7 @@ describe('ContextView', () => {
     data.latest = { ...data.latest!, compacted_after: true };
     vi.mocked(getAgentThreadContext).mockResolvedValue(data);
     show();
-    expect(await screen.findAllByText(/compacted the context after this request/)).toHaveLength(1);
+    expect(await screen.findAllByText('Compacted since; it now holds less.')).toHaveLength(1);
   });
 
   it('marks only reported compactions on the trend, and calls a later drop a drop', async () => {
@@ -503,6 +506,7 @@ describe('ContextView', () => {
 
   it('lists the compaction once in the events and selects its request on the trend', async () => {
     const { onOpenPoint } = show();
+    await openDiagnostics();
     const events = await vi.waitFor(() => card('Context events'));
     const filters = within(events).getByRole('group', { name: 'Show events of one kind' });
     // The compaction is in the view's record, not in its events.
@@ -564,6 +568,7 @@ describe('ContextView', () => {
     const trend = await vi.waitFor(() => card('Context trend'));
     fireEvent.click(within(trend).getByRole('button', { name: 'Run' }));
     expect(within(trend).getByText('Showing 11–130 of 130')).toBeInTheDocument();
+    await openDiagnostics();
     const events = card('Context events');
     fireEvent.click(await within(events).findByRole('button', { name: 'Show in trend' }));
     // The containing turn column comes into view and is highlighted; the strip
@@ -619,6 +624,7 @@ describe('ContextView', () => {
     // Nothing observed: the counts are unknown, not zero.
     expect(within(await fact('Model requests')).getByText('—')).toBeInTheDocument();
     expect(within(await fact('Largest request')).getByText('—')).toBeInTheDocument();
+    await openDiagnostics();
     expect(screen.getByText('No context events are recorded for this task.')).toBeInTheDocument();
   });
 
@@ -799,6 +805,7 @@ describe('ContextView through a change of language', () => {
 
   it('changes language in place, without reading anything again', async () => {
     showSwitchable();
+    await openDiagnostics();
     await screen.findByText('No commands are recorded for this task yet.');
     await settle();
     const before = reads();

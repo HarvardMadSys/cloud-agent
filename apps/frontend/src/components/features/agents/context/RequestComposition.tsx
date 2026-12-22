@@ -65,7 +65,7 @@ export function ProviderInput({ request }: { request: ContextPointApi }) {
       <p className="font-medium text-foreground">
         {t('contextRequest.provider')}: {formatTokens(request.prompt_tokens)}
       </p>
-      <p className="tabular-nums text-muted">
+      <p className="tabular-nums text-foreground">
         {t('contextRequest.providerDetail', {
           read: formatTokens(request.cache_read_tokens),
           write: formatTokens(request.cache_write_tokens),
@@ -261,16 +261,12 @@ export function EntryControls({
   );
 }
 
+/** Where the items start; the browser's notes say what a compaction can keep. */
 export function BoundaryNote({ rebuilt }: { rebuilt: ReconstructedCompositionApi }) {
   const { t } = useLocale();
   const boundary = rebuilt.boundary;
   if (!boundary) return null;
-  return (
-    <Note>
-      {t('contextRequest.reconstructed.boundary', { turn: boundary.turn_no })}
-      {boundary.may_preserve_recent ? ` ${t('contextRequest.reconstructed.preserve')}` : ''}
-    </Note>
-  );
+  return <Note>{t('contextRequest.reconstructed.boundary', { turn: boundary.turn_no })}</Note>;
 }
 
 function FilterChip({

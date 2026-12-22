@@ -12,7 +12,8 @@
 //
 // Two kinds of number are drawn and labelled apart: the stacked areas are the
 // recorded content before each request (estimate); the line on top is the
-// observed input the provider reported (exact). A request whose profile kept
+// observed input the provider reported (exact). Where the line is above the
+// areas, the gap is hatched as the part no record itemizes. A request whose profile kept
 // no categories breaks the areas instead of drawing zero. Duration is the
 // event-derived step time.
 
@@ -26,15 +27,22 @@ import {
   type PointerEvent,
 } from 'react';
 import { useLocale } from '@/components/providers';
+import { TERM_CLASS } from '@/components/ui/Term';
 import type { ContextPointApi } from '@/lib/api/agents';
+import type { Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
 import { formatDuration } from '@/lib/metricFormat';
 import { signedTokens } from '../contextPresent';
+import type { CardNote } from '../CardInfo';
 import { DashCard } from './DashCard';
-import { labelOf, swatchOf } from './palette';
+import { HATCH, labelOf, swatchOf } from './palette';
+import { AXIS_W, TokenAxis, UnitemizedGap, WindowLine } from './TrendMarks';
 import {
   clampWindow,
   columnOf,
+  gapRuns,
+  windowRuns,
+  withWindows,
   localOf,
   stepColumn,
   dnaDelta,
@@ -56,8 +64,10 @@ import {
 import { AdvancedControls, TrendControls, type Overlay, type TrendState } from './TrendControls';
 import { DNA_MAX_COLUMNS, FOLDED_KEY, useDnaBands } from './useDnaBands';
 
-const H = 168;
-const PAD_TOP = 8;
+const H = 184;
+const PAD_TOP = 10;
+/** Keeps the last request's dot inside the plot. */
+const PAD_RIGHT = 4;
 
 function useWidth(ref: React.RefObject<HTMLDivElement>): number {
   const [width, setWidth] = useState(600);
@@ -191,6 +201,29 @@ function useWindowView({
   return { ...shown, overview, toggleOverview, selectedAt };
 }
 
+/** The y-scale: Total has room for the window's line, Adaptive fits the requests shown. */
+function trendScale(columns: TrendColumn[], state: TrendState, from: number, to: number): Maxima {
+  if (state.adaptive) return maxima(columns, from, to);
+  const scale = maxima(columns);
+  return state.mode === 'delta' ? scale : { ...scale, total: withWindows(scale.total, columns) };
+}
+
+/** The card's notes: what is drawn, each view's meaning, and what none of it shows. */
+function trendNotes(t: Translator): CardNote[] {
+  return [
+    { text: t('dashboard.trend.areasTip') },
+    { text: t('dashboard.trend.note') },
+    { text: t('dashboard.selected.providerTip') },
+    { term: t('dashboard.window.uncoveredShort'), text: t('dashboard.trend.gapTip') },
+    { term: t('dashboard.trend.windowLegend'), text: t('dashboard.trend.windowTip') },
+    { term: t('dashboard.trend.overview'), text: t('dashboard.trend.overviewTip') },
+    { text: t('dashboard.trend.deltaTip') },
+    { text: `${t('dashboard.trend.dnaTip')} ${t('dashboard.trend.dnaNote')}` },
+    { term: t('dashboard.trend.duration'), text: t('dashboard.trend.durationTip') },
+    { text: t('dashboard.trend.adaptiveTip') },
+  ];
+}
+
 export function ContextTrend({
   jobId,
   conversationKey,
@@ -248,7 +281,8 @@ export function ContextTrend({
     toggleOverview(next);
   };
   const visible = columns.slice(from, to + 1);
-  const scale = state.adaptive ? maxima(columns, from, to) : maxima(columns);
+  const delta = state.mode === 'delta';
+  const scale = trendScale(columns, state, from, to);
   // DNA draws single requests inside the browsing window. Overview fits every
   // request in the plot, so it stays off there rather than drawing thousands of
   // bands or reading more of them.
@@ -280,7 +314,7 @@ export function ContextTrend({
     />
   );
   return (
-    <DashCard title={t('dashboard.trend.title')} aside={controls}>
+    <DashCard title={t('dashboard.trend.title')} notes={trendNotes(t)} aside={controls}>
       <AdvancedControls
         id={advancedId}
         open={advanced}
@@ -307,7 +341,7 @@ export function ContextTrend({
             keys={keys}
             width={width}
             scale={scale}
-            delta={state.mode === 'delta'}
+            delta={delta}
             overlay={state.overlay}
             dna={dnaOn ? dna.bands : null}
             shown={shown}
@@ -319,14 +353,14 @@ export function ContextTrend({
           <TrendTip
             column={visible[shown]}
             keys={keys}
-            delta={state.mode === 'delta'}
+            delta={delta}
             granularity={state.granularity}
             overlay={state.overlay}
           />
         ) : null}
       </div>
       {n > 0 ? (
-        <p className="mt-1 text-[12px] text-muted">
+        <p className="mt-1 text-[12px] tabular-nums text-muted">
           {t('dashboard.trend.window', {
             from: (from + 1).toLocaleString(locale),
             to: (to + 1).toLocaleString(locale),
@@ -336,13 +370,12 @@ export function ContextTrend({
       ) : null}
       <Legend
         keys={keys}
-        missing={visible.filter((c) => !c.cats).length}
-        dna={dnaOn}
-        dnaLoading={dna.loading}
-        folded={dnaOn && [...dna.bands.values()].some((items) => items[0]?.[0] === FOLDED_KEY)}
+        visible={visible}
+        top={scale.total}
+        delta={delta}
+        dna={dnaOn ? dna : null}
         overlay={state.overlay}
       />
-      <p className="mt-1 text-[12px] text-muted">{t('dashboard.trend.note')}</p>
       {footer}
     </DashCard>
   );
@@ -374,12 +407,14 @@ function TrendPlot({
   const span = delta ? Math.max(1, scale.up + scale.down) : Math.max(1, scale.total);
   const zeroY = delta ? PAD_TOP + ((H - PAD_TOP) * scale.up) / span : H;
   const y = (value: number) => zeroY - (value / span) * (H - PAD_TOP);
-  const pitch = visible.length > 1 ? width / (visible.length - 1) : width;
-  const x = (i: number) => (visible.length > 1 ? i * pitch : width / 2);
+  const plot = Math.max(1, width - AXIS_W - PAD_RIGHT);
+  const pitch = visible.length > 1 ? plot / (visible.length - 1) : plot;
+  const x = (i: number) => AXIS_W + (visible.length > 1 ? i * pitch : plot / 2);
+  const patternId = `gap-${useId().replace(/:/g, '')}`;
   const durationScale = Math.max(1, scale.durationMs);
   const dy = (ms: number) => H - (ms / durationScale) * (H - PAD_TOP);
   const pick = (clientX: number, rect: DOMRect) => {
-    const ratio = (clientX - rect.left) / Math.max(1, rect.width);
+    const ratio = (clientX - rect.left - AXIS_W) / plot;
     const i = Math.round(ratio * Math.max(0, visible.length - 1));
     return Math.max(0, Math.min(visible.length - 1, i));
   };
@@ -396,14 +431,19 @@ function TrendPlot({
       />
     );
   } else {
-    body = stackedRuns(visible, keys, x, y).map((area) =>
-      area.polygons.map((polygon, i) => (
-        <polygon
-          key={`${area.key}-${i}`}
-          points={polygon}
-          className={`${swatchOf(area.key).fill} opacity-80`}
-        />
-      )),
+    body = (
+      <>
+        {stackedRuns(visible, keys, x, y).map((area) =>
+          area.polygons.map((polygon, i) => (
+            <polygon
+              key={`${area.key}-${i}`}
+              points={polygon}
+              className={swatchOf(area.key).fill}
+            />
+          )),
+        )}
+        {delta ? null : <UnitemizedGap id={patternId} columns={visible} x={x} y={y} />}
+      </>
     );
   }
   let dots: React.ReactNode = null;
@@ -442,7 +482,7 @@ function TrendPlot({
   return (
     <svg
       width={width}
-      height={H}
+      height={H + 6}
       className="block cursor-crosshair overflow-visible"
       aria-hidden="true"
       onPointerMove={(event: PointerEvent<SVGSVGElement>) =>
@@ -451,8 +491,15 @@ function TrendPlot({
       onPointerLeave={() => onHover(null)}
       onClick={(event) => onPick(pick(event.clientX, event.currentTarget.getBoundingClientRect()))}
     >
-      {delta ? <line x1={0} x2={width} y1={zeroY} y2={zeroY} className="stroke-border" /> : null}
+      <TokenAxis
+        up={delta ? scale.up : scale.total}
+        down={delta ? scale.down : 0}
+        delta={delta}
+        width={width}
+        y={y}
+      />
       {body}
+      {delta ? null : <WindowLine columns={visible} top={scale.total} width={width} x={x} y={y} />}
       {lineRuns(
         visible.map((c) => c.observed),
         x,
@@ -498,7 +545,7 @@ function TrendTip({
   const sign = (v: number) => (delta ? signedTokens(v, formatTokens) : formatTokens(v));
   return (
     <div className="mt-1 rounded-md border border-border bg-surface-raised px-2 py-1 text-[12px] shadow-card">
-      <p className="font-medium text-foreground">
+      <p className="font-medium tabular-nums text-foreground">
         {granularity === 'turn'
           ? t('dashboard.trend.tipTurn', { turn: column.turnNo, requests: column.requests })
           : t('dashboard.trend.tipStep', { index: column.index + 1, turn: column.turnNo })}
@@ -506,7 +553,9 @@ function TrendTip({
         {t('dashboard.trend.observed')} {sign(column.observed)}
       </p>
       {column.cats ? (
-        <p className="text-muted">
+        <p className="tabular-nums text-foreground">
+          {/* The line above is reported; what follows is not, and says so. */}
+          <span className="text-muted">{t('dashboard.window.parts')}</span>{' '}
           {keys
             .map((key, k) => ({ key, value: column.cats![k] }))
             .filter((part) => part.value !== 0)
@@ -529,20 +578,27 @@ function TrendTip({
 
 function Legend({
   keys,
-  missing,
+  visible,
+  top,
+  delta,
   dna,
-  dnaLoading,
-  folded,
   overlay,
 }: {
   keys: string[];
-  missing: number;
-  dna: boolean;
-  dnaLoading: boolean;
-  folded: boolean;
+  visible: TrendColumn[];
+  /** The scale's top in Total: a larger window is above the plot. */
+  top: number;
+  delta: boolean;
+  /** The items drawn, while DNA is on. */
+  dna: ReturnType<typeof useDnaBands> | null;
   overlay: Overlay;
 }) {
   const { t } = useLocale();
+  const missing = visible.filter((column) => !column.cats).length;
+  const folded = dna !== null && [...dna.bands.values()].some((v) => v[0]?.[0] === FOLDED_KEY);
+  // The window and the gap are drawn in Total only, the gap only over areas.
+  const windows = delta ? [] : [...new Set(windowRuns(visible).map((run) => run.window))];
+  const gap = !delta && dna === null && gapRuns(visible, Number, Number).length > 0;
   return (
     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted">
       {keys.map((key) => (
@@ -555,6 +611,19 @@ function Legend({
         <span aria-hidden="true" className="h-0.5 w-3 bg-foreground" />
         {t('dashboard.trend.observedLegend')}
       </span>
+      {gap ? (
+        <span className="inline-flex items-center gap-1" title={t('dashboard.trend.gapTip')}>
+          <span aria-hidden="true" className={`h-2 w-3 rounded-sm ${HATCH}`} />
+          <span className={TERM_CLASS}>{t('dashboard.window.uncoveredShort')}</span>
+        </span>
+      ) : null}
+      {windows.map((window) => (
+        <span key={window} className="inline-flex items-center gap-1">
+          <span aria-hidden="true" className="w-3 border-t border-dashed border-muted" />
+          {t(window > top ? 'dashboard.trend.windowAbove' : 'dashboard.trend.windowLegend')}
+          <span className="tabular-nums text-foreground">{formatTokens(window)}</span>
+        </span>
+      ))}
       {overlay === 'duration' ? (
         <span className="inline-flex items-center gap-1">
           <span aria-hidden="true" className="h-0.5 w-3 bg-amber-500" />
@@ -568,9 +637,7 @@ function Legend({
         </span>
       ) : null}
       {missing > 0 ? <span>{t('dashboard.trend.missing', { count: missing })}</span> : null}
-      {dna ? (
-        <span>{t(dnaLoading ? 'dashboard.trend.dnaLoading' : 'dashboard.trend.dnaNote')}</span>
-      ) : null}
+      {dna?.loading ? <span>{t('dashboard.trend.dnaLoading')}</span> : null}
     </div>
   );
 }

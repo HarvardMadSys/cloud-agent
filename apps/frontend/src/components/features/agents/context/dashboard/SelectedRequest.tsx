@@ -49,7 +49,7 @@ export function SelectedRequest({
             })}
           </span>
           {point.delta_tokens !== null ? (
-            <span className="text-muted">
+            <span>
               {' · '}
               {t('context.delta', { delta: signedTokens(point.delta_tokens, formatTokens) })}
             </span>
@@ -58,7 +58,7 @@ export function SelectedRequest({
             <span className="text-muted">{` · ${t('context.change.afterCompaction')}`}</span>
           ) : null}
         </p>
-        <p className="tabular-nums text-muted" title={t('dashboard.selected.providerTip')}>
+        <p className="tabular-nums text-foreground" title={t('dashboard.selected.providerTip')}>
           {facts.join(' · ')}
         </p>
       </div>

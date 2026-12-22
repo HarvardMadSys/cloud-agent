@@ -1,11 +1,12 @@
 'use client';
 
-// A conversation's Context view, top to bottom: a line of counts, the latest
-// run's reported tokens (Chat leaves them here rather than under every
-// answer), the conversation's tokens and time, the selected request's window
-// and the trend of every request beside the browser of what it carried, the
-// context events (compactions among them), what the agent read and wrote, and
-// the commands it ran. One selection links the trend, the browser and the
+// A conversation's Context view, top to bottom: a line of counts, what the
+// agent sees now (the latest request's parts) and the trend of every request
+// beside the browser of what the selected one carried, the latest run's
+// reported tokens (Chat leaves them here rather than under every answer), the
+// conversation's tokens and time, and, folded under Diagnostics, the context
+// events (compactions among them), what the agent read and wrote, and the
+// commands it ran. One selection links the trend, the browser and the
 // events; each request, compaction and event opens its step in the trajectory,
 // or its turn when the step has not been read into this page.
 //
@@ -21,6 +22,7 @@ import { say, type Message } from '@/lib/i18n/translate';
 import { CommandExecutions } from './commands/CommandExecutions';
 import { ContextEvents } from './ContextEvents';
 import { ContextOverview } from './ContextOverview';
+import { Diagnostics } from './Diagnostics';
 import { FileActivity } from './FileActivity';
 import { ContextDashboard } from './dashboard/ContextDashboard';
 import { useThreadStats } from '../conversation/useThreadStats';
@@ -34,7 +36,7 @@ import {
 
 type ContextViewProps = {
   job: Pick<AgentJob, 'id' | 'threadId' | 'state' | 'conversationState'> &
-    Partial<Pick<AgentJob, 'turnNo'>>;
+    Partial<Pick<AgentJob, 'turnNo' | 'archivedAt' | 'nativeState' | 'contextStatus'>>;
   onOpenPoint: OpenPoint;
   onOpenTurn: OpenTurn;
 };
@@ -113,11 +115,11 @@ function ContextViewBody({ job, onOpenPoint, onOpenTurn }: ContextViewProps) {
   return (
     <div className="mx-auto grid w-full max-w-6xl gap-3 pb-8">
       <ContextOverview view={view} />
-      {runUsage ? <LedgerUsage usage={runUsage} turnNo={job.turnNo} /> : null}
       <ContextDashboard
-        jobId={job.id}
+        job={job}
         conversationKey={key}
         view={view}
+        runUsage={runUsage ? <LedgerUsage usage={runUsage} turnNo={job.turnNo} /> : null}
         stats={stats}
         statsStatus={statsStatus}
         nowMs={nowMs}
@@ -127,33 +129,35 @@ function ContextViewBody({ job, onOpenPoint, onOpenTurn }: ContextViewProps) {
         onOpenTurn={onOpenTurn}
         trendRef={trendRef}
       />
-      <ContextEvents
-        key={key}
-        view={view}
-        nowMs={nowMs}
-        onOpenPoint={onOpenPoint}
-        onSelect={showInTrend}
-      />
-      <FileActivity
-        key={`files:${key}`}
-        jobId={job.id}
-        conversationKey={key}
-        onOpenPoint={onOpenPoint}
-        onOpenTurn={onOpenTurn}
-        // The Context view's own read already refreshes while a turn runs; a
-        // settled read bumps this, so the section re-reads without a poll of
-        // its own touching the conversation.
-        refreshTick={settledRevision(view)}
-        active={view.latest?.turn_active === true}
-      />
-      <CommandExecutions
-        key={`commands:${key}`}
-        jobId={job.id}
-        conversationKey={key}
-        active={Boolean(view.latest?.turn_active)}
-        onOpenPoint={onOpenPoint}
-        onOpenTurn={onOpenTurn}
-      />
+      <Diagnostics>
+        <ContextEvents
+          key={key}
+          view={view}
+          nowMs={nowMs}
+          onOpenPoint={onOpenPoint}
+          onSelect={showInTrend}
+        />
+        <FileActivity
+          key={`files:${key}`}
+          jobId={job.id}
+          conversationKey={key}
+          onOpenPoint={onOpenPoint}
+          onOpenTurn={onOpenTurn}
+          // The Context view's own read already refreshes while a turn runs; a
+          // settled read bumps this, so the section re-reads without a poll of
+          // its own touching the conversation.
+          refreshTick={settledRevision(view)}
+          active={view.latest?.turn_active === true}
+        />
+        <CommandExecutions
+          key={`commands:${key}`}
+          jobId={job.id}
+          conversationKey={key}
+          active={Boolean(view.latest?.turn_active)}
+          onOpenPoint={onOpenPoint}
+          onOpenTurn={onOpenTurn}
+        />
+      </Diagnostics>
     </div>
   );
 }

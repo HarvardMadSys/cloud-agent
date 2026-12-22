@@ -103,7 +103,7 @@ function Label({ category, count }: { category: string; count?: string }) {
         className={`h-2 w-2 shrink-0 rounded-full ${swatchOf(category).bg}`}
       />
       <span className="truncate text-foreground">{t(labelOf(category))}</span>
-      {count ? <span className="tabular-nums text-muted">{count}</span> : null}
+      {count ? <span className="tabular-nums text-foreground">{count}</span> : null}
     </span>
   );
 }
@@ -113,7 +113,7 @@ function Size({ tokens, total }: { tokens: number; total?: number }) {
   return (
     <span className="shrink-0 tabular-nums text-foreground">
       {formatTokens(tokens)}
-      {total ? <span className="ml-1.5 text-muted">{shareText(tokens, total)}</span> : null}
+      {total ? <span className="ml-1.5">{shareText(tokens, total)}</span> : null}
     </span>
   );
 }
@@ -150,7 +150,7 @@ function ToolSchemasRow({ prefix, total }: { prefix: MeasuredPrefixApi; total?: 
                 <span className="min-w-0 truncate font-mono text-[12px] text-foreground">
                   {tool.label}
                 </span>
-                <span className="shrink-0 tabular-nums text-muted">
+                <span className="shrink-0 tabular-nums text-foreground">
                   {formatTokens(tool.tokens)}
                 </span>
               </li>
@@ -191,7 +191,7 @@ export function PrefixRows({
       <ToolSchemasRow prefix={prefix} total={total} />
       {prefix.other_prefixes > 0 ? (
         <li className="px-2 py-1 text-[12px] text-muted">
-          {t('dashboard.browser.prefix.others', { count: prefix.other_prefixes })}
+          {t('dashboard.browser.prefix.othersShort', { count: prefix.other_prefixes })}
         </li>
       ) : null}
     </>

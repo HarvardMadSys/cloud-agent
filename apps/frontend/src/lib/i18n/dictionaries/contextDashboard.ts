@@ -34,10 +34,11 @@ export const contextDashboardEn = {
   'dashboard.tokens.recordedSub': 'estimated',
   'dashboard.tokens.providerSub': 'reported',
   'dashboard.tokens.items': '{count} items',
-  'dashboard.tokens.recordedNote':
-    'Estimate from stored text; runs read: {read} of {turns}. Not a bill and not what a request sent.',
-  'dashboard.tokens.providerNote.one': 'Exact, as the agents reported them over {count} run.',
-  'dashboard.tokens.providerNote.other': 'Exact, as the agents reported them over {count} runs.',
+  'dashboard.tokens.recordedNote': 'It is not a bill and not what a request sent.',
+  'dashboard.tokens.runsRead': 'Runs read: {read} of {turns}',
+  'dashboard.tokens.runsReadLow': 'Runs read: {read} of {turns}; estimate is low',
+  'dashboard.tokens.providerNote.one': 'As reported over {count} run',
+  'dashboard.tokens.providerNote.other': 'As reported over {count} runs',
   'dashboard.tokens.unreported':
     'This task’s agent does not report token counts, so none are shown.',
   'dashboard.tokens.notReported': 'Not reported',
@@ -71,33 +72,39 @@ export const contextDashboardEn = {
   'dashboard.timing.noBlocks': 'Only Claude Code streams block times, from this release on.',
   'dashboard.timing.strip': 'Execution time in order',
   'dashboard.timing.stripBounded': 'The longest stretches are drawn; short ones are left out.',
-  'dashboard.timing.counts': '{executions} · {tools}.',
+  'dashboard.timing.counts': '{executions} · {tools}',
   'dashboard.timing.unpaired': '{count} calls had no result and no time.',
+  'dashboard.timing.untimed': '{count} without a time',
   'dashboard.timing.empty': 'No timed events yet.',
 
-  'dashboard.window.title': 'Context window',
-  'dashboard.window.latest': 'Latest observed request',
+  // The latest request reported; the card's own line and notes say it is not live.
+  'dashboard.window.latest': 'What the agent sees now',
   'dashboard.window.selected': 'Selected request',
   'dashboard.window.tokens': 'tokens',
   'dashboard.window.observedNote':
     'Input of that request as the provider reported it, cache reads and writes included; not the live window.',
-  'dashboard.window.observedTrack': 'Observed (reported)',
-  'dashboard.window.observedAria': '{used} of a {window} window',
   'dashboard.window.free': '{free} left in the reported window',
   'dashboard.window.noWindow': 'The window size was not reported, so no share is shown.',
-  'dashboard.window.recordedTrack': 'Recorded before it (estimate)',
+  'dashboard.window.beforeCompaction': 'Last request before the compaction',
+  // Before every list or total of a request's parts: none of them is reported.
+  'dashboard.window.parts': 'Parts, estimated',
+  // The parts of an earlier request, while the shown one's are read.
+  'dashboard.window.partsOf': 'Parts of request {index} · run {turn}, estimated',
+  'dashboard.window.compactedShort': 'Compacted since; it now holds less.',
+  'dashboard.window.nearFullShort': '{pct} of the window used; compaction may follow.',
   'dashboard.window.uncoveredShort': 'Rest of the input, not itemized',
   'dashboard.window.uncovered':
     'The part of the reported input that no record itemizes: here the system prompt and tool schemas, which nothing measured for this run, and text that was stored clipped. It is drawn without a size.',
   'dashboard.window.uncoveredMeasured':
     'The part of the reported input that no record itemizes: text that was stored clipped, runs a fork copied, and the error of the estimate. It is drawn without a size.',
-  'dashboard.window.estimate': '{estimate} recorded of {observed} observed.',
+  'dashboard.window.estimate':
+    'They add up to {estimate}, estimated from the text’s size. The provider reported {observed} for the whole request.',
   'dashboard.window.exceeds':
-    'The estimate ({estimate}) exceeds the observed {observed}: the estimate is rough, or the CLI sent less than was stored.',
+    'They add up to {estimate}, estimated from the text’s size, more than the {observed} the provider reported: the estimate is rough, or the CLI sent less than was stored.',
   'dashboard.window.noRecorded': 'No recorded composition for this request.',
-  'dashboard.window.nextLead': 'Next request:',
+  'dashboard.window.nextLead': 'Next request',
   'dashboard.window.next':
-    'if the conversation continues, it sends these parts again, with this request’s reply and what came after it, unless the agent compacts the conversation first. Nothing records the next request itself.',
+    'If the conversation continues, it sends these parts again, with this request’s reply and what came after it, unless the agent compacts the conversation first. Nothing records the next request itself.',
   'dashboard.window.nearFull':
     '{pct} of the reported window is in use. If the conversation continues, the agent may compact it close to the limit: it replaces earlier turns with a summary, and their details leave the context.',
   'dashboard.window.showLatest': 'Show the latest request',
@@ -144,8 +151,13 @@ export const contextDashboardEn = {
   'dashboard.trend.dnaLoading': 'Reading items…',
   'dashboard.trend.dnaNote': 'Items are recorded estimates.',
   'dashboard.trend.window': 'Showing {from}–{to} of {count}',
-  'dashboard.trend.note':
-    'Areas: stored text before each request, estimated. Line: the input the provider reported. A rise or drop alone is not an event.',
+  'dashboard.trend.note': 'A rise or drop alone is not an event.',
+  'dashboard.trend.gapTip':
+    'The hatched part of the reported input is in no area: the system prompt and tool schemas, text that was stored clipped, runs a fork copied, and the error of the estimate.',
+  'dashboard.trend.windowLegend': 'Context window',
+  'dashboard.trend.windowAbove': 'Context window, above this scale',
+  'dashboard.trend.windowTip':
+    'The dashed line is the window the agent reported with these requests. A window over ten times the largest request is left above the plot, and Adaptive leaves it out of the scale.',
 
   'dashboard.browser.title': 'Context browser',
   'dashboard.browser.sources': 'Sources, exclusions and the CLI’s own account',
@@ -172,6 +184,7 @@ export const contextDashboardEn = {
   'dashboard.browser.prefix.tools': '{count} tools',
   'dashboard.browser.prefix.toolList': 'Tool schemas by size',
   'dashboard.browser.prefix.omitted': '{count} smaller tools are not listed.',
+  'dashboard.browser.prefix.othersShort': 'Not shown: other prefixes ({count})',
   'dashboard.browser.prefix.others':
     'This run’s requests also sent other prefixes (delegated agents, titles), not shown here: {count}.',
 } as const;

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
@@ -107,6 +107,9 @@ describe('Timing stats ring', () => {
     await waitFor(() =>
       expect(centre()).toHaveAttribute('title', expect.stringMatching(/leaves out runs/)),
     );
+    // The card's notes say it too, for a reader with no mouse.
+    fireEvent.click(screen.getByRole('button', { name: 'About Timing stats' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent(/leaves out runs/);
     expect(screen.queryByText('Start-up and wrap-up')).not.toBeInTheDocument();
     // The shares are of the spans alone.
     expect(screen.getByText('Tool runs').closest('li')).toHaveTextContent('40%');

@@ -220,7 +220,42 @@ for (const { screen, width } of [
         await expect(trend.getByRole('button', { name })).toBeVisible();
       }
       // The latest request is 75% of its window: the card warns of a compaction.
-      await expect(page.getByText(/^75% of the reported window is in use\./)).toBeVisible();
+      await expect(
+        page.getByText(/^75% of the window used; compaction may follow\./),
+      ).toBeVisible();
+      // The axis is in tokens, up to the window the agent reported.
+      await expect(trend.getByTestId('trend-axis')).toContainText('200k');
+      await expect(trend.getByTestId('trend-window').locator('line')).toHaveCount(1);
+      await expect(trend.getByTestId('trend-gap').locator('polygon')).not.toHaveCount(0);
+    });
+
+    test('the notes behind a card’s (i) open by key and stay inside the page', async ({ page }) => {
+      await routeContext(page);
+      await page.goto('/source?view=context');
+      const button = page.getByRole('button', { name: 'About What the agent sees now' });
+      await button.focus();
+      await page.keyboard.press('Enter');
+      const notes = page.getByRole('dialog', { name: 'About What the agent sees now' });
+      await expect(notes).toBeFocused();
+      await expect(notes).toBeInViewport({ ratio: 1 });
+      await expect(notes).toContainText('75% of the reported window is in use.');
+      await page.keyboard.press('Escape');
+      await expect(notes).toHaveCount(0);
+      await expect(button).toBeFocused();
+    });
+
+    test('Diagnostics is folded, and keeps the reader’s choice', async ({ page }) => {
+      await routeContext(page);
+      await page.goto('/source?view=context');
+      const fold = page.getByRole('button', { name: /Diagnostics/ });
+      const events = page.getByRole('heading', { name: 'Context events' });
+      await expect(fold).toHaveAttribute('aria-expanded', 'false');
+      await expect(events).toHaveCount(0);
+      await fold.click();
+      await expect(events).toBeVisible();
+      await page.reload();
+      await expect(fold).toHaveAttribute('aria-expanded', 'true');
+      await expect(events).toBeVisible();
     });
 
     test('the Timing stats ring shows the Trajectory’s Elapsed, and what the spans leave out', async ({
@@ -257,3 +292,20 @@ for (const { screen, width } of [
     });
   });
 }
+
+test.describe('on a touch screen', () => {
+  test.use({ viewport: { width: 404, height: 685 }, hasTouch: true, isMobile: true });
+
+  test('a tap opens a card’s notes, and a tap outside closes them', async ({ page }) => {
+    await routeContext(page);
+    await page.goto('/source?view=context');
+    const button = page.getByRole('button', { name: 'About What the agent sees now' });
+    const box = (await button.boundingBox())!;
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    await button.tap();
+    const notes = page.getByRole('dialog', { name: 'About What the agent sees now' });
+    await expect(notes).toBeInViewport({ ratio: 1 });
+    await page.getByRole('heading', { name: 'What the agent sees now' }).tap();
+    await expect(notes).toHaveCount(0);
+  });
+});

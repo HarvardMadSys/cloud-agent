@@ -17,6 +17,7 @@ import {
 } from '@/lib/api/agents';
 import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
+import { CardInfo } from '../CardInfo';
 import { CommandRow } from './CommandRow';
 import { Attention, Coverage, Programs, SummaryRail, railClass } from './CommandExecutionsRail';
 import { COMMAND_FILTERS, COMMAND_SORTS, cutoffLabel } from './commandsPresent';
@@ -288,6 +289,23 @@ export function CommandExecutions({
           <h3 className="shrink-0 text-xs font-semibold text-foreground">
             {t('executions.title')}
           </h3>
+          <CardInfo
+            card={t('executions.title')}
+            notes={[
+              { text: t('executions.rail.summaryTip') },
+              { term: t('executions.rail.failed'), text: t('executions.rail.failedTip') },
+              { term: t('executions.rail.cumulative'), text: t('executions.rail.cumulativeTip') },
+              {
+                term: t('executions.filter.slow'),
+                text: t('executions.filter.slowTip', { cutoff }),
+              },
+              { text: t('executions.duration.eventsTip') },
+              { text: t('executions.rail.programsScope') },
+              ...(page?.coverage.results_partial
+                ? [{ text: t('executions.coveragePartial') }]
+                : []),
+            ]}
+          />
           <div
             className="flex min-w-0 flex-wrap items-center gap-1"
             role="group"
