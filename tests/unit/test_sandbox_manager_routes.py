@@ -435,9 +435,34 @@ def test_the_app_serves_exactly_the_frozen_routes() -> None:
 
 def test_every_route_checks_the_token_before_anything_else() -> None:
     for route in _routes():
-        dependencies = route.dependant.dependencies
-        assert [getattr(d.call, "__name__", None) for d in dependencies] == ["authenticate"]
-        assert [p.alias for p in dependencies[0].header_params] == ["x-agent-workspace-token"]
+        first, *rest = route.dependant.dependencies
+        assert getattr(first.call, "__name__", None) == "authenticate"
+        assert [p.alias for p in first.header_params] == ["x-agent-workspace-token"]
+        # The others only read a request header; none of them reaches the sandbox.
+        assert {getattr(d.call, "__name__", None) for d in rest} <= {
+            "_start_fence",
+            "_profiling_context",
+        }
+
+
+@pytest.mark.asyncio
+async def test_a_route_added_to_the_app_later_checks_the_token_too() -> None:
+    app = _app()
+
+    @app.get("/added-later")
+    async def added_later() -> dict[str, bool]:
+        return {"served": True}
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://sandbox_manager"
+    ) as client:
+        refused = await client.get("/added-later")
+        served = await client.get(
+            "/added-later", headers={"X-Agent-Workspace-Token": "sandbox-manager-secret"}
+        )
+
+    assert refused.status_code == 401
+    assert served.json() == {"served": True}
 
 
 @pytest.mark.asyncio
@@ -451,3 +476,33 @@ async def test_a_caller_without_the_token_is_refused_on_every_route() -> None:
                 response = await client.request(method, url, headers=headers)
                 assert response.status_code == 401, (method, path, response.text)
                 assert response.json() == {"detail": "invalid sandbox manager credential"}
+
+
+@pytest.mark.asyncio
+async def test_once_sealed_the_formerly_sync_routes_refuse_new_work() -> None:
+    app = _app()
+    # Shutdown's first step: every route is bound to the same context.
+    health: Any = next(route for route in _routes_of(app) if route.path == "/health").endpoint
+    await health.__self__._context.endpoint_calls.seal_and_wait()
+    headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://sandbox_manager"
+    ) as client:
+        for method, url, body in (
+            ("GET", "/health", None),
+            ("POST", "/profiling-policy", {}),
+            ("POST", "/host-settings", {}),
+            ("POST", "/sandbox-incidents/confirm", {"confirmed": {}}),
+            ("GET", "/workspaces/athr_source/files", None),
+            ("GET", "/workspaces/athr_source/files/image?path=a.png", None),
+            ("GET", "/workspaces/athr_source/artifacts/images", None),
+            ("PUT", "/workspaces/athr_source/files?path=a.txt", {"content": "a"}),
+        ):
+            response = await client.request(method, url, headers=headers, json=body)
+            assert response.status_code == 503, (method, url, response.text)
+            assert response.json() == {"detail": "sandbox manager is shutting down"}
+
+
+def _routes_of(app: Any) -> list[APIRoute]:
+    return [route for route in app.routes if isinstance(route, APIRoute)]

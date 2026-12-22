@@ -155,6 +155,13 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 `control_plane_client.py`, `drivers.py`, `resident_transport.py` and
 `session_lifecycle.py`.
 
+`sandbox_manager.py` builds the Sandbox Manager's app: it starts and stops the
+app's dependencies in order, and binds the route classes in `manager_api/` to
+one shared `ManagerContext`. The app checks the shared token before any route's
+own dependencies, so a route added later is refused without it. Routes run
+blocking work through `ManagerContext.endpoint_calls`, which shutdown seals and
+drains before it stops anything else.
+
 `runner.py` is the command line. The host service (`service/host_service.py`)
 enrolls the host, heartbeats, claims turns up to its limit and drains on
 SIGTERM; `service/host_capabilities.py` holds what it advertises and the proof

@@ -629,6 +629,21 @@ msgstr ""
 
 #: ../developer/code-structure.md:159
 msgid ""
+"`sandbox_manager.py` builds the Sandbox Manager's app: it starts and stops "
+"the app's dependencies in order, and binds the route classes in "
+"`manager_api/` to one shared `ManagerContext`. The app checks the shared "
+"token before any route's own dependencies, so a route added later is "
+"refused without it. Routes run blocking work through "
+"`ManagerContext.endpoint_calls`, which shutdown seals and drains before it"
+" stops anything else."
+msgstr ""
+"`sandbox_manager.py` 构建 Sandbox Manager 的应用：它按顺序启动和停止应用的依赖，并把 "
+"`manager_api/` 中的路由类绑定到同一个共享的 `ManagerContext`。应用在任何路由自己的依赖之前先检查共享令牌，"
+"因此之后新增的路由在没有令牌时也会被拒绝。路由通过 `ManagerContext.endpoint_calls` "
+"运行阻塞操作；关闭时会先封住并排空它，再停止其他任何东西。"
+
+#: ../developer/code-structure.md:159
+msgid ""
 "`runner.py` is the command line. The host service "
 "(`service/host_service.py`) enrolls the host, heartbeats, claims turns up"
 " to its limit and drains on SIGTERM; `service/host_capabilities.py` holds"

@@ -7,9 +7,9 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
-from fastapi import Header, HTTPException
+from fastapi import Depends, Header, HTTPException, Request
 
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec, RetainedChatLost
 from cloud_agent_host.container.chat_sandbox_models import SandboxRestoreFailed
@@ -26,6 +26,8 @@ from cloud_agent_host.session_lifecycle import (
     conflict_kind,
 )
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
+from cloud_agent_shared.operation_profiling import PROFILING_CONTEXT_HEADER
+from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER, parse_start_fence
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterator
@@ -57,6 +59,20 @@ def authenticator(expected_token: str | None) -> Callable[..., Awaitable[None]]:
             raise HTTPException(status_code=401, detail="invalid sandbox manager credential")
 
     return authenticate
+
+
+async def _start_fence(request: Request) -> int | None:
+    return parse_start_fence(request.headers.get(START_FENCE_HEADER))
+
+
+async def _profiling_context(request: Request) -> str | None:
+    return request.headers.get(PROFILING_CONTEXT_HEADER)
+
+
+#: The start fence a request's header names, or None without a valid one.
+StartSeq = Annotated[int | None, Depends(_start_fence)]
+#: The profiling selection a request inherits, unparsed: ``open_call`` validates it.
+ProfilingContext = Annotated[str | None, Depends(_profiling_context)]
 
 
 def supervisor_error(exc: Exception, *, safe_detail: str | None = None) -> HTTPException:
@@ -174,7 +190,6 @@ class ManagerContext:
     archive_pool: ThreadPoolExecutor
     environment_preparation: EnvironmentPreparation
     settings: ManagerSettings
-    authenticate: Callable[..., Awaitable[None]]
     incidents: SandboxIncidents
 
     def require_shared_supervisor(self) -> SharedChatSessionSupervisor:
