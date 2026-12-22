@@ -59,7 +59,7 @@ export function TypedConfirmation({
       role="group"
       aria-label={label}
       aria-describedby={`${id}-consequence ${id}-warning`}
-      className="space-y-3 rounded-lg border border-status-error/25 bg-status-error/5 p-4"
+      className="space-y-3 border-t border-border pt-4"
       onSubmit={submit}
     >
       <p id={`${id}-consequence`} className="text-sm">
