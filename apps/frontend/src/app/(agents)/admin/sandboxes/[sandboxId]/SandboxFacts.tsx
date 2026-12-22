@@ -1,0 +1,58 @@
+import type { AdminSandbox, AdminSandboxTrajectory } from '@/lib/api/adminSandboxes';
+
+import { AccountName } from '../../accountNames';
+import { EMPTY_VALUE, Fact, Facts } from '../../console';
+import { HostName, type useServerNames } from '../../serverNames';
+import { TimeWithUtc } from '../../shared';
+import { formatBytes } from '../present';
+
+/** What the sandbox is: its owner, where it runs, what it runs and when it was last used. */
+export function SandboxFacts({
+  sandbox,
+  memberCount,
+  checkpoint,
+  servers,
+}: {
+  sandbox: AdminSandbox;
+  memberCount: number;
+  checkpoint: AdminSandboxTrajectory['latest_checkpoint'] | null;
+  servers: ReturnType<typeof useServerNames>;
+}) {
+  return (
+    <Facts label="Sandbox facts" columns>
+      <Fact label="Owner">
+        <AccountName id={sandbox.user_id} />
+      </Fact>
+      <Fact label="Repository">
+        {sandbox.repo ?? <span className={EMPTY_VALUE}>None (Scratch)</span>}
+      </Fact>
+      <Fact label="Host">
+        <HostName host={sandbox.host} server={servers.get(sandbox.host)} />
+      </Fact>
+      <Fact label="Runtime">
+        {sandbox.runtime_version
+          ? `${sandbox.runtime_id} ${sandbox.runtime_version}`
+          : sandbox.runtime_id}
+      </Fact>
+      <Fact label="Container">{sandbox.container_name}</Fact>
+      <Fact label="Members">
+        <span className="tabular-nums">{String(memberCount)}</span>
+      </Fact>
+      <Fact label="Created">
+        <TimeWithUtc value={sandbox.created_at} />
+      </Fact>
+      <Fact label="Last activity">
+        <TimeWithUtc value={sandbox.last_activity_at} />
+      </Fact>
+      <Fact label="Latest checkpoint">
+        {checkpoint ? (
+          <>
+            {formatBytes(checkpoint.size_bytes)}, <TimeWithUtc value={checkpoint.captured_at} />
+          </>
+        ) : (
+          <span className={EMPTY_VALUE}>None</span>
+        )}
+      </Fact>
+    </Facts>
+  );
+}

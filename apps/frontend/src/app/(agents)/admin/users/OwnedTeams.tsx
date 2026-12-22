@@ -4,11 +4,11 @@
 // hands it to one of them first, as the owner's own ownership transfer would.
 // A team the account owns alone is deleted when it is erased.
 import { useCallback, useEffect, useState } from 'react';
-import { AccountNotice } from '@/components/features/auth/AccountFrame';
 import { Select } from '@/components/ui/Select';
 import { useT } from '@/components/providers/LocaleProvider';
 import { listOwnedTeams, transferOwnedTeam, type OwnedTeam } from '@/lib/api/accountAdmin';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { Notice } from '../console';
 
 function TeamRow({
   accountId,
@@ -46,15 +46,15 @@ function TeamRow({
     }
   }
   return (
-    <li className="space-y-2 rounded-lg border border-border p-3">
-      <p className="text-sm font-medium break-all">
+    <li className="space-y-2 border-b border-border/60 py-3 last:border-b-0">
+      <p className="text-sm font-medium break-all text-foreground">
         {team.name} <span className="font-mono text-xs text-muted">{team.id}</span>
       </p>
       {team.members.length === 0 ? (
         <p className="text-xs text-secondary">{t('adminAccounts.teams.alone')}</p>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <label className="text-sm" htmlFor={`team-owner-${team.id}`}>
+          <label className="text-sm text-secondary" htmlFor={`team-owner-${team.id}`}>
             {t('adminAccounts.teams.newOwner')}
           </label>
           <Select
@@ -77,7 +77,7 @@ function TeamRow({
           </button>
         </div>
       )}
-      {error && <AccountNotice error>{error}</AccountNotice>}
+      {error && <Notice error>{error}</Notice>}
     </li>
   );
 }
@@ -110,13 +110,13 @@ export function OwnedTeams({
     void load(controller.signal);
     return () => controller.abort();
   }, [load, reload]);
-  if (error) return <AccountNotice error>{error}</AccountNotice>;
+  if (error) return <Notice error>{error}</Notice>;
   if (!teams || teams.length === 0) return null;
   return (
-    <div className="space-y-2">
-      <p className="text-sm font-medium">{t('adminAccounts.teams.title')}</p>
-      <p className="text-xs text-secondary">{t('adminAccounts.teams.explain')}</p>
-      <ul className="space-y-2">
+    <div>
+      <p className="text-sm font-medium text-foreground">{t('adminAccounts.teams.title')}</p>
+      <p className="text-xs leading-5 text-secondary">{t('adminAccounts.teams.explain')}</p>
+      <ul className="mt-1 border-t border-border/60">
         {teams.map((team) => (
           <TeamRow
             key={team.id}

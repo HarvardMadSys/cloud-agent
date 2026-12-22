@@ -8,6 +8,7 @@ import {
   type ComputeProvider,
 } from '@/lib/api/compute';
 
+import { SECTION_HEADING } from '../console';
 import {
   ErrorNotice,
   Field,
@@ -15,6 +16,8 @@ import {
   inputClass,
   parseFields,
   ProviderFields,
+  TEXT_LINK,
+  WARNING_TEXT,
 } from './compute-ui';
 
 export const NEW_CREDENTIAL = '__new__';
@@ -105,7 +108,7 @@ export function CredentialFields({
 }) {
   const ssh = provider.id === 'existing_ssh';
   return (
-    <div className="space-y-4">
+    <div>
       <Field label={ssh ? 'Key name' : 'Account name'}>
         <input
           className={inputClass}
@@ -193,12 +196,11 @@ export function CredentialPicker({
     wasChoosing.current = choosing;
   }, [choosing]);
   return (
-    <fieldset
-      ref={fieldset}
-      tabIndex={-1}
-      className="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-white/10"
-    >
-      <legend className="px-1 text-sm font-medium">{label}</legend>
+    <fieldset ref={fieldset} tabIndex={-1} className="ui-focus-ring min-w-0 space-y-3 rounded">
+      <legend className={`float-left w-full border-b border-border pb-2 ${SECTION_HEADING}`}>
+        {label}
+      </legend>
+      <div className="clear-both" />
       {saved.length === 0 && (
         <p className="text-sm text-secondary">
           No {ssh ? 'SSH key' : label} is saved yet. Add {ssh ? 'one' : 'it'} under Settings →
@@ -207,12 +209,12 @@ export function CredentialPicker({
       )}
       {selected && !choosing && (
         <div className="flex items-center justify-between gap-3">
-          <span className="text-sm">{selected.name}</span>
+          <span className="text-sm text-foreground">{selected.name}</span>
           <button
             type="button"
             ref={changeButton}
             aria-label={`Change ${label}`}
-            className="text-sm text-crimson hover:underline dark:text-crimson-light"
+            className={`text-sm ${TEXT_LINK}`}
             onClick={() => setEditingSelection(selection)}
           >
             Change
@@ -242,7 +244,7 @@ export function CredentialPicker({
       {selected && choosing && (
         <button
           type="button"
-          className="text-sm text-crimson hover:underline dark:text-crimson-light"
+          className={`text-sm ${TEXT_LINK}`}
           onClick={() => setEditingSelection(null)}
         >
           Done
@@ -263,10 +265,7 @@ export function CredentialPicker({
 function AddInSettings({ providerId, another }: { providerId: string; another: boolean }) {
   const what = providerId === 'existing_ssh' ? 'SSH key' : 'account';
   return (
-    <Link
-      href={credentialSetupHref(providerId)}
-      className="inline-block text-sm text-crimson hover:underline dark:text-crimson-light"
-    >
+    <Link href={credentialSetupHref(providerId)} className={`inline-block text-sm ${TEXT_LINK}`}>
       {another ? `Add another ${what}` : `Add an ${what}`} in Settings
     </Link>
   );
@@ -286,7 +285,7 @@ export function CredentialNotes({
   return (
     <>
       {requireHostKeys && !hasHostKeys(selected) && (
-        <p className="text-sm text-amber-700 dark:text-amber-300">
+        <p className={WARNING_TEXT}>
           {selected.name} has no verified host keys, which this server checks. Add them to it under
           Settings → Compute.
         </p>
@@ -294,7 +293,7 @@ export function CredentialNotes({
       {selected.blocked_reasons
         .filter((reason) => !suppressUnverified || reason.code !== 'connection_unverified')
         .map((reason) => (
-          <p key={reason.code} className="text-sm text-amber-700 dark:text-amber-300">
+          <p key={reason.code} className={WARNING_TEXT}>
             {reason.message}
           </p>
         ))}

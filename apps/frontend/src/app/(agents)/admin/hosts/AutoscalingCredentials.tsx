@@ -14,7 +14,7 @@ import {
 } from './autoscaling-ui';
 import { storagePlaceholder } from './autoscalingPolicy';
 import { OneSshKeyNote } from './OneSshKey';
-import { Field, inputClass } from './compute-ui';
+import { Field, FORM_ROW, inputClass } from './compute-ui';
 
 /** The pool's provider, account, SSH key, storage path and the deployment profiles it may use. */
 export default function AutoscalingCredentials({
@@ -65,7 +65,7 @@ export default function AutoscalingCredentials({
         />
       </Field>
       {providerLocked && (
-        <p className="text-xs text-secondary">
+        <p className={`${FORM_ROW} text-xs leading-5 text-secondary`}>
           Release every auto-scaled Host before the pool grows with another provider.
         </p>
       )}
@@ -99,16 +99,18 @@ export default function AutoscalingCredentials({
           }
         />
       </Field>
-      <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">Deployment profiles</legend>
-        <p className="text-xs text-secondary">
+      <fieldset className={`${FORM_ROW} min-w-0 space-y-1`}>
+        <legend className="float-left w-full text-sm font-medium text-foreground">
+          Deployment profiles
+        </legend>
+        <p className="clear-both text-xs leading-5 text-secondary">
           {policy.deployment_profiles.length} selected; {requiredProfiles} required at this maximum.
         </p>
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid gap-x-6 sm:grid-cols-2">
           {profileChoices.map((profile) => (
             <label
               key={profile.id}
-              className="flex min-h-11 items-center gap-3 rounded-xl border border-border px-3 py-2 text-sm"
+              className="flex min-h-11 items-center gap-3 text-sm text-foreground"
             >
               <input
                 type="checkbox"
@@ -129,7 +131,7 @@ export default function AutoscalingCredentials({
         </div>
       </fieldset>
       {snapshot.profile_reservations.length > 0 && (
-        <p className="text-xs text-secondary">
+        <p className={`${FORM_ROW} text-xs leading-5 text-secondary`}>
           Reserved now:{' '}
           {snapshot.profile_reservations
             .map((reservation) => reservation.deployment_profile)

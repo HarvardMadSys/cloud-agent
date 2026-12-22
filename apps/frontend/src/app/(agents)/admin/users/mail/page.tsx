@@ -1,10 +1,8 @@
 'use client';
 // Mail to accounts: compose, then follow each message and its recipients, a
 // page at a time. Cancelling a scheduled message is confirmed first.
-import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
-import { AccountNotice } from '@/components/features/auth/AccountFrame';
 import {
   MAIL_PAGE,
   RECIPIENT_PAGE,
@@ -18,7 +16,8 @@ import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { AdminNavigation } from '../../AdminNavigation';
-import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
+import { ADMIN_PAGE } from '../../AdminPageHeader';
+import { DETAIL_COLUMN, PAGE_STACK, Section, BackLink, DetailHead, Notice } from '../../console';
 import { dateTime, timeTitle } from '../../shared';
 import { stateLabel } from '../options';
 import { MailComposer } from './MailComposer';
@@ -54,7 +53,7 @@ function Pager({
   const t = useT();
   if (total <= size) return null;
   return (
-    <div className="flex items-center gap-2 text-xs">
+    <div className="flex flex-wrap items-center gap-2 pt-3 text-xs">
       <button
         className="ui-button ui-button-ghost"
         disabled={offset === 0}
@@ -62,7 +61,7 @@ function Pager({
       >
         {t('adminAccounts.previous')}
       </button>
-      <span className="text-muted">
+      <span className="tabular-nums text-muted">
         {t('adminAccounts.mail.page', {
           from: offset + 1,
           to: Math.min(offset + size, total),
@@ -98,14 +97,14 @@ function Recipients({ id }: { id: string }) {
       });
     return () => controller.abort();
   }, [id, offset]);
-  if (error) return <AccountNotice error>{error}</AccountNotice>;
+  if (error) return <Notice error>{error}</Notice>;
   if (!rows)
     return <p className="text-xs text-muted">{t('adminAccounts.mail.loadingRecipients')}</p>;
   return (
-    <div className="space-y-2">
-      <ul className="space-y-1 text-xs">
+    <div className="mt-2">
+      <ul className="text-xs leading-5">
         {rows.map((row) => (
-          <li key={row.account_id} className="break-all">
+          <li key={row.account_id} className="break-all py-0.5 text-foreground">
             {row.email} · {stateLabel(RECIPIENT_STATUSES, row.status, t)}
             {row.error ? ` (${row.error})` : ''}
           </li>
@@ -161,22 +160,27 @@ function MailList({ reload }: { reload: number }) {
   }, [load, reload, tick]);
   const shown = entries?.map((entry) => listed(entry, t));
   return (
-    <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-base font-semibold">{t('adminAccounts.mail.messages')}</h2>
+    <Section
+      id="mail-messages"
+      title={t('adminAccounts.mail.messages')}
+      actions={
         <button className="ui-button ui-button-secondary" onClick={() => setTick((v) => v + 1)}>
           {t('adminAccounts.refresh')}
         </button>
-      </div>
-      {error && <AccountNotice error>{error}</AccountNotice>}
+      }
+    >
+      {error && <Notice error>{error}</Notice>}
       {entries?.length === 0 && (
         <p className="text-sm text-secondary">{t('adminAccounts.mail.none')}</p>
       )}
-      <ul className="space-y-2">
+      <ul>
         {shown?.map((entry) => (
-          <li key={entry.id} className="rounded-lg border border-border p-3 text-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="break-all font-medium">{entry.subject}</span>
+          <li
+            key={entry.id}
+            className="border-b border-border/60 py-3 text-sm leading-5 first:pt-0 last:border-b-0"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+              <span className="break-all font-medium text-foreground">{entry.subject}</span>
               <span
                 className="text-xs text-muted"
                 title={timeTitle(entry.scheduled_at ?? entry.created_at, locale)}
@@ -193,7 +197,7 @@ function MailList({ reload }: { reload: number }) {
                 )}
               </span>
             </div>
-            <div className="mt-2 flex gap-2">
+            <div className="mt-2 flex flex-wrap gap-2">
               <button
                 className="ui-button ui-button-ghost"
                 onClick={() => setOpen(open === entry.id ? null : entry.id)}
@@ -213,7 +217,7 @@ function MailList({ reload }: { reload: number }) {
             </div>
             {cancelling === entry.id && (
               <div className="mt-2 flex flex-wrap items-center gap-2" role="alertdialog">
-                <span className="text-sm">
+                <span className="text-sm text-foreground">
                   {t(
                     entry.recipient_count === 1
                       ? 'adminAccounts.mail.cancelConfirmOne'
@@ -245,7 +249,7 @@ function MailList({ reload }: { reload: number }) {
         ))}
       </ul>
       <Pager offset={offset} size={MAIL_PAGE} total={total} onOffset={setOffset} />
-    </section>
+    </Section>
   );
 }
 
@@ -253,17 +257,15 @@ export default function AccountMailPage() {
   const t = useT();
   const [reload, setReload] = useState(0);
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
-      <section className={ADMIN_PAGE}>
-        <AdminPageHeader
-          section={t('adminAccounts.section')}
+    <div className="min-w-0 flex-1 overflow-y-auto bg-surface">
+      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
+        <DetailHead
+          back={<BackLink href="/admin/users">{t('adminAccounts.back')}</BackLink>}
+          name={t('adminAccounts.tool.mail')}
           description={t('adminAccounts.mail.description')}
         />
         <AdminNavigation current="users" />
-        <div className="mt-5 space-y-4">
-          <Link className="text-sm text-accent underline" href="/admin/users">
-            {t('adminAccounts.back')}
-          </Link>
+        <div className={`${DETAIL_COLUMN} max-w-4xl`}>
           <MailComposer onSent={() => setReload((v) => v + 1)} />
           <MailList reload={reload} />
         </div>

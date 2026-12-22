@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 
 import type { ComputeCatalog, ComputeConnection } from '@/lib/api/compute';
 
-import { Field, inputClass } from './compute-ui';
+import { Field, FORM_ROW, inputClass, PanelSection } from './compute-ui';
 
 /** Providers that can grow the auto-scaling pool, in the order offered. */
 export const AUTOSCALING_PROVIDERS = ['cloudlab', 'chameleon'] as const;
@@ -43,12 +43,7 @@ export function connectionOptions(connections: ComputeConnection[]) {
 }
 
 export function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="space-y-4 border-t border-border pt-5" aria-label={title}>
-      <h3 className="text-sm font-semibold">{title}</h3>
-      {children}
-    </section>
-  );
+  return <PanelSection title={title}>{children}</PanelSection>;
 }
 
 export function NumericField({
@@ -104,9 +99,9 @@ export function NodeTypesField({
 
 export function RegisteredHostKeys() {
   return (
-    <div className="rounded-xl border border-border bg-surface p-3 text-sm">
-      <span className="font-medium">SSH host-key checking</span>
-      <span className="mt-1 block text-secondary">
+    <div className={`${FORM_ROW} text-sm`}>
+      <span className="font-medium text-foreground">SSH host-key checking</span>
+      <span className="block text-xs leading-5 text-secondary">
         Registered by each node at first boot (required)
       </span>
     </div>

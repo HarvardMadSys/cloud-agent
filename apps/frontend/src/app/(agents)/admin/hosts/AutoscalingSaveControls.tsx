@@ -1,5 +1,5 @@
 import { ReviewFooter } from '../settings/ReviewedEditing';
-import { buttonClass, ErrorNotice } from './compute-ui';
+import { buttonClass, ErrorNotice, WARNING_TEXT } from './compute-ui';
 
 /**
  * The form's error, conflict and saved notices, the revision, and while
@@ -40,8 +40,8 @@ export default function AutoscalingSaveControls({
     <>
       <ErrorNotice error={error} />
       {conflict && (
-        <div className="rounded-xl border border-status-warning/20 bg-status-warning/5 p-4 text-sm">
-          <p>
+        <div>
+          <p className={WARNING_TEXT}>
             Your draft is preserved. Refresh from the server to discard it and load the latest
             revision.
           </p>

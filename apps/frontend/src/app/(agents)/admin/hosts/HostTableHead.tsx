@@ -42,7 +42,7 @@ export function HostTableHead({ className }: { className: string }) {
 /** Two placeholder rows in the table's own shape, not a spinner over it. */
 export function TableSkeleton() {
   return (
-    <div className="mt-4 overflow-hidden border-y border-border">
+    <div className="mt-4 overflow-hidden">
       <table className="min-w-[1120px] w-full text-left text-sm">
         <HostTableHead className="border-b border-border text-xs text-muted" />
         <tbody aria-hidden className="divide-y divide-border">

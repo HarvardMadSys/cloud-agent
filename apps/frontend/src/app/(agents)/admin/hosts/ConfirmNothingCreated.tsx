@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { confirmComputeOperationAbsent, type ComputeOperation } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { buttonClass, ErrorNotice } from './compute-ui';
+import { SECTION_HEADING } from '../console';
+import { buttonClass, CHECK_ROW, ErrorNotice } from './compute-ui';
 
 /**
  * Close an acquisition whose provider result is unknown or never arrived, once
@@ -25,7 +26,7 @@ export default function ConfirmNothingCreated({
 
   return (
     <form
-      className="mt-4 space-y-3 border-t border-gray-200 pt-4 dark:border-white/10"
+      className="mt-6 space-y-3"
       onSubmit={async (event) => {
         event.preventDefault();
         if (busy || !checked) return;
@@ -40,14 +41,14 @@ export default function ConfirmNothingCreated({
         }
       }}
     >
-      <h3 className="text-sm font-semibold">Nothing was created?</h3>
-      <p className="text-sm">
+      <h3 className={`border-b border-border pb-2 ${SECTION_HEADING}`}>Nothing was created?</h3>
+      <p className="text-sm leading-6 text-secondary">
         If the provider portal shows no experiment for this request, close the request here. It is
         never retried, and the server can then be removed.
         {operation.allowed_actions.includes('resolve') &&
           ' If an experiment does exist, adopt it above instead.'}
       </p>
-      <label className="flex items-start gap-3 text-sm leading-6">
+      <label className={CHECK_ROW}>
         <input
           type="checkbox"
           className="mt-1"

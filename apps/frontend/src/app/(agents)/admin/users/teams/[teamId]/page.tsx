@@ -28,8 +28,27 @@ import { AdminNavigation } from '../../../AdminNavigation';
 import { describeTeamEvent } from '../describe';
 import { cannotAct, OwnerNotice, OwnerStanding, StandingPill } from '../standing';
 import { ADMIN_PAGE } from '../../../AdminPageHeader';
-import { accessDenied, AdminRequired, BUTTON, CARD, ErrorNotice, Time } from '../../../shared';
+import {
+  DATA_ROW,
+  DATA_TABLE,
+  DATA_TD,
+  DATA_TH,
+  DETAIL_COLUMN,
+  DETAIL_LINK,
+  Fact,
+  Facts,
+  FINE_PRINT,
+  PAGE_STACK,
+  Section,
+  Status,
+  TABLE_SCROLL,
+  BackLink,
+  DetailHead,
+} from '../../../console';
+import { accessDenied, AdminRequired, BUTTON, ErrorNotice, Time } from '../../../shared';
 
+/** A cell of the members table that stays on one line; the table scrolls sideways instead. */
+const CELL = `${DATA_TD} whitespace-nowrap`;
 const ROLE_LABELS = { owner: 'Owner', admin: 'Admin', member: 'Member' } as const;
 const STATE_LABELS = { active: 'Member', left: 'Left', removed: 'Removed' } as const;
 
@@ -66,10 +85,94 @@ function ShowInPeople({ team }: { team: AdminTeamSummary }) {
   return (
     <Link
       href={`/admin/users?team=${encodeURIComponent(team.id)}`}
-      className="ui-focus-ring rounded text-xs text-accent hover:underline"
+      className={`text-sm ${DETAIL_LINK}`}
     >
       Show in People
     </Link>
+  );
+}
+
+/** The team's members, those still in it first, then those who left or were removed. */
+function Members({ team, detail }: { team: AdminTeamSummary; detail: AdminTeamDetail }) {
+  const active = detail.members.filter((member) => member.state === 'active');
+  const departed = detail.members.filter((member) => member.state !== 'active');
+  return (
+    <Section
+      id="team-members"
+      title={`Members (${active.length})`}
+      actions={<ShowInPeople team={team} />}
+    >
+      <div className={TABLE_SCROLL}>
+        <table className={`${DATA_TABLE} min-w-[560px]`}>
+          <thead>
+            <tr>
+              {['Person', 'Role', 'Joined', 'Status'].map((column) => (
+                <th key={column} scope="col" className={`${DATA_TH} first:pl-0`}>
+                  {column}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {[...active, ...departed].map((member) => (
+              <tr key={member.user_id} className={DATA_ROW}>
+                <td className={`${DATA_TD} pl-0`}>
+                  <Person person={member} withState={member.state !== 'active'} />
+                </td>
+                <td className={CELL}>{ROLE_LABELS[member.role]}</td>
+                <td className={`${CELL} text-xs text-muted`}>
+                  <Time value={member.joined_at} />
+                </td>
+                <td className={CELL}>
+                  <MemberStatus member={member} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {detail.departed_member_count > departed.length && (
+        <p className={`pt-2 ${FINE_PRINT}`}>
+          Showing the latest {departed.length} of {detail.departed_member_count} people who left or
+          were removed.
+        </p>
+      )}
+    </Section>
+  );
+}
+
+/**
+ * The requests waiting on the team's owner. The list holds the oldest ones
+ * only; `waiting` is the team's count of all of them.
+ */
+function JoinRequests({ detail, waiting }: { detail: AdminTeamDetail; waiting: number }) {
+  const listed = detail.join_requests.length;
+  return (
+    <Section id="team-requests" title={`Waiting to join (${waiting})`}>
+      {listed ? (
+        <ul>
+          {detail.join_requests.map((request) => (
+            <li
+              key={request.id}
+              className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b border-border/60 py-2.5 text-sm leading-5 last:border-b-0"
+            >
+              <Person person={request} />
+              <p className="text-xs text-muted">
+                Asked <Time value={request.created_at} /> · expires{' '}
+                <Time value={request.expires_at} />
+              </p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-secondary">No open requests.</p>
+      )}
+      {listed > 0 && waiting > listed && (
+        <p className={`pt-2 ${FINE_PRINT}`}>
+          Showing the oldest {listed} of {waiting}.
+        </p>
+      )}
+    </Section>
   );
 }
 
@@ -130,193 +233,104 @@ export default function AdminTeamPage() {
   if (denied) return <AdminRequired />;
 
   const team = detail?.team;
-  const active = detail?.members.filter((member) => member.state === 'active') ?? [];
-  const departed = detail?.members.filter((member) => member.state !== 'active') ?? [];
-  // The list holds the oldest requests only; the team's count is all of them.
-  const requestsListed = detail?.join_requests.length ?? 0;
-  const requestsWaiting = team?.pending_request_count ?? 0;
 
   return (
-    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
-      <section className={ADMIN_PAGE}>
-        <header>
-          <h1 className="text-[12px] font-medium uppercase tracking-[0.12em] text-secondary">
-            <Link href="/admin/users/teams" className="hover:underline">
-              Admin · Users · Teams
-            </Link>
-          </h1>
-          <p className="text-lg font-semibold tracking-tight text-foreground">
-            {team?.name ?? (missing ? 'Team not found' : 'Team')}
-            {team?.state === 'deleted' && (
-              <span className="ml-2 rounded-full bg-surface-muted px-2 py-0.5 align-middle text-xs font-normal text-muted">
-                Deleted <Time value={team.deleted_at} />
-              </span>
-            )}
-          </p>
-          <p className="mt-0.5 font-mono text-[13px] text-secondary">{teamId}</p>
-        </header>
+    <div lang="en" className="min-w-0 flex-1 overflow-y-auto bg-surface">
+      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
+        <DetailHead
+          back={<BackLink href="/admin/users/teams">Admin · Users · Teams</BackLink>}
+          name={team?.name ?? (missing ? 'Team not found' : 'Team')}
+          states={
+            team?.state === 'deleted' && (
+              <Status tone="off">
+                <span>
+                  Deleted <Time value={team.deleted_at} />
+                </span>
+              </Status>
+            )
+          }
+          id={teamId}
+        />
         <AdminNavigation current="users" />
         <OwnerNotice detail={detail} />
 
         {error && (
-          <div className="mt-6">
-            <ErrorNotice>
-              {error}{' '}
-              <button type="button" className="font-medium underline" onClick={() => void load()}>
-                Retry
-              </button>
-            </ErrorNotice>
-          </div>
+          <ErrorNotice>
+            {error}{' '}
+            <button type="button" className="font-medium underline" onClick={() => void load()}>
+              Retry
+            </button>
+          </ErrorNotice>
         )}
-        {missing && <p className="mt-8 text-sm text-secondary">There is no team with this id.</p>}
+        {missing && <p className="text-sm text-secondary">There is no team with this id.</p>}
         {!detail && !missing && !error && (
-          <p role="status" className="mt-8 text-sm text-muted">
+          <p role="status" className="text-sm text-muted">
             Loading…
           </p>
         )}
 
         {detail && team && (
-          <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-            <div className="min-w-0 space-y-6">
-              <section aria-labelledby="team-members" className={`${CARD} overflow-x-auto`}>
-                <div className="flex flex-wrap items-baseline justify-between gap-2 px-4 pt-4">
-                  <h2 id="team-members" className="text-sm font-semibold text-foreground">
-                    Members ({active.length})
-                  </h2>
-                  <ShowInPeople team={team} />
-                </div>
-                <table className="mt-2 w-full min-w-[560px] text-left text-sm">
-                  <thead className="border-b border-border text-xs text-secondary">
-                    <tr>
-                      <th scope="col" className="px-4 py-2 font-medium">
-                        Person
-                      </th>
-                      <th scope="col" className="px-4 py-2 font-medium">
-                        Role
-                      </th>
-                      <th scope="col" className="px-4 py-2 font-medium">
-                        Joined
-                      </th>
-                      <th scope="col" className="px-4 py-2 font-medium">
-                        Status
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {[...active, ...departed].map((member) => (
-                      <tr key={member.user_id}>
-                        <td className="px-4 py-3">
-                          <Person person={member} withState={member.state !== 'active'} />
-                        </td>
-                        <td className="px-4 py-3">{ROLE_LABELS[member.role]}</td>
-                        <td className="px-4 py-3 text-xs text-muted">
-                          <Time value={member.joined_at} />
-                        </td>
-                        <td className="px-4 py-3 text-xs">
-                          <MemberStatus member={member} />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {detail.departed_member_count > departed.length && (
-                  <p className="px-4 py-3 text-xs text-secondary">
-                    Showing the latest {departed.length} of {detail.departed_member_count} people
-                    who left or were removed.
-                  </p>
-                )}
-              </section>
-
-              <section aria-labelledby="team-history" className={CARD}>
-                <h2 id="team-history" className="px-4 pt-4 text-sm font-semibold text-foreground">
-                  History
-                </h2>
-                {events && events.length > 0 ? (
-                  <ul className="mt-2 divide-y divide-border">
-                    {events.map((event) => (
-                      <li
-                        key={event.id}
-                        className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-3 text-sm"
-                      >
-                        <span className="font-medium text-foreground">
-                          {personLabel(event.actor)}
-                        </span>
-                        <span className="min-w-0 flex-1 text-foreground">
-                          {describeTeamEvent(event)}
-                        </span>
-                        <Time value={event.created_at} className="text-xs text-muted" />
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="px-4 py-3 text-sm text-secondary">Nothing recorded yet.</p>
-                )}
-                {nextBefore !== null && (
-                  <div className="px-4 pb-4">
-                    <button
-                      type="button"
-                      disabled={loadingMore}
-                      onClick={() => void showOlder(nextBefore)}
-                      className={BUTTON}
-                    >
-                      {loadingMore ? 'Loading…' : 'Show older'}
-                    </button>
-                  </div>
-                )}
-              </section>
-            </div>
-
-            <div className="min-w-0 space-y-6">
-              <section aria-labelledby="team-summary" className={`${CARD} p-4`}>
-                <h2 id="team-summary" className="text-sm font-semibold text-foreground">
-                  Summary
-                </h2>
-                <dl className="mt-3 grid grid-cols-[7rem_1fr] gap-x-3 gap-y-2 text-sm">
-                  <dt className="text-secondary">Owner</dt>
-                  <dd className="min-w-0 space-y-1">
+          <div className={DETAIL_COLUMN}>
+            <Section id="team-summary" title="Summary">
+              <Facts columns>
+                <Fact label="Owner">
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <Person person={team.owner} withState={team.state !== 'active'} />
                     <OwnerStanding team={team} />
-                  </dd>
-                  <dt className="text-secondary">Created</dt>
-                  <dd>
-                    <Time value={team.created_at} />
-                  </dd>
-                  <dt className="text-secondary">Admins</dt>
-                  <dd className="tabular-nums">{team.admin_count}</dd>
-                  <dt className="text-secondary">Links</dt>
-                  <dd className="text-xs text-secondary">
+                  </span>
+                </Fact>
+                <Fact label="Created">
+                  <Time value={team.created_at} />
+                </Fact>
+                <Fact label="Admins">
+                  <span className="tabular-nums">{team.admin_count}</span>
+                </Fact>
+                <Fact label="Links">
+                  <span className="tabular-nums">
                     {detail.invitations.open} open · {detail.invitations.claimed} claimed ·{' '}
                     {detail.invitations.expired} expired · {detail.invitations.revoked} revoked
-                  </dd>
-                </dl>
-              </section>
+                  </span>
+                </Fact>
+              </Facts>
+            </Section>
 
-              <section aria-labelledby="team-requests" className={CARD}>
-                <h2 id="team-requests" className="px-4 pt-4 text-sm font-semibold text-foreground">
-                  Waiting to join ({requestsWaiting})
-                </h2>
-                {detail.join_requests.length ? (
-                  <ul className="mt-2 divide-y divide-border">
-                    {detail.join_requests.map((request) => (
-                      <li key={request.id} className="px-4 py-3 text-sm">
-                        <Person person={request} />
-                        <p className="mt-1 text-xs text-muted">
-                          Asked <Time value={request.created_at} /> · expires{' '}
-                          <Time value={request.expires_at} />
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="px-4 py-3 text-sm text-secondary">No open requests.</p>
-                )}
-                {requestsListed > 0 && requestsWaiting > requestsListed && (
-                  <p className="px-4 pb-4 text-xs text-secondary">
-                    Showing the oldest {requestsListed} of {requestsWaiting}.
-                  </p>
-                )}
-              </section>
-            </div>
+            <Members team={team} detail={detail} />
+            <JoinRequests detail={detail} waiting={team.pending_request_count} />
+
+            <Section id="team-history" title="History">
+              {events && events.length > 0 ? (
+                <ul>
+                  {events.map((event) => (
+                    <li
+                      key={event.id}
+                      className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border/60 py-2.5 text-sm leading-5 last:border-b-0"
+                    >
+                      <span className="font-medium text-foreground">
+                        {personLabel(event.actor)}
+                      </span>
+                      <span className="min-w-0 flex-1 basis-48 text-foreground">
+                        {describeTeamEvent(event)}
+                      </span>
+                      <Time value={event.created_at} className="text-xs text-muted" />
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-secondary">Nothing recorded yet.</p>
+              )}
+              {nextBefore !== null && (
+                <div className="pt-3">
+                  <button
+                    type="button"
+                    disabled={loadingMore}
+                    onClick={() => void showOlder(nextBefore)}
+                    className={BUTTON}
+                  >
+                    {loadingMore ? 'Loading…' : 'Show older'}
+                  </button>
+                </div>
+              )}
+            </Section>
           </div>
         )}
       </section>

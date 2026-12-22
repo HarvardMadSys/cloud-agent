@@ -8,9 +8,9 @@ import { AccountName } from '../accountNames';
 export function SandboxMembers({ members }: { members: AdminSandboxMember[] }) {
   return (
     <>
-      <ul aria-label="Sandbox sessions" className="mt-3 divide-y divide-border">
+      <ul aria-label="Sandbox sessions" className="divide-y divide-border/60">
         {members.map((member) => (
-          <li key={member.thread_id} className="py-2 text-xs text-secondary">
+          <li key={member.thread_id} className="py-2.5 text-xs leading-5 text-secondary first:pt-0">
             <Link
               href={conversationHref(member.thread_id)}
               className="font-medium text-foreground hover:underline"
@@ -27,7 +27,7 @@ export function SandboxMembers({ members }: { members: AdminSandboxMember[] }) {
         ))}
       </ul>
       {members.length === 0 && (
-        <p className="mt-3 text-xs text-secondary">No member sessions are recorded.</p>
+        <p className="text-xs text-secondary">No member sessions are recorded.</p>
       )}
     </>
   );

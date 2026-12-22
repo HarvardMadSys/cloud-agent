@@ -37,7 +37,8 @@
         "src/components/features/agents/sidebar/ArchiveProjectSection.tsx",
         "src/components/features/agents/skills/SkillsSection.tsx",
         "src/components/features/agents/trajectory/trajectory.ts",
-        "src/app/(agents)/admin/conversations/\\[threadId\\]/page.tsx"
+        "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx",
+        "src/app/(agents)/admin/users/teams/\\[teamId\\]/page.tsx"
       ],
       "rules": {
         "complexity": ["error", 16]
@@ -59,10 +60,8 @@
     },
     {
       "files": [
-        "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx",
         "src/app/(agents)/admin/conversations/filters.ts",
         "src/app/(agents)/admin/hosts/CapacityChart.tsx",
-        "src/app/(agents)/admin/runs/Resources.tsx",
         "src/components/features/settings/ProfileSettings.tsx",
         "src/components/features/agents/sidebar/AddWorkspace.tsx"
       ],
@@ -123,10 +122,7 @@
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/users/teams/\\[teamId\\]/page.tsx",
-        "src/app/(agents)/admin/settings/AgentVersions.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/settings/AgentVersions.tsx"],
       "rules": {
         "complexity": ["error", 24]
       }
@@ -259,7 +255,7 @@
     {
       "files": ["src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx"],
       "rules": {
-        "complexity": ["error", 43]
+        "complexity": ["error", 39]
       }
     },
     {
@@ -271,13 +267,13 @@
     {
       "files": ["src/app/(agents)/admin/hosts/AddComputeServer.tsx"],
       "rules": {
-        "complexity": ["error", 38]
+        "complexity": ["error", 35]
       }
     },
     {
       "files": ["src/app/(agents)/admin/hosts/ComputeResources.tsx"],
       "rules": {
-        "complexity": ["error", 39]
+        "complexity": ["error", 26]
       }
     },
     {
@@ -295,7 +291,7 @@
     {
       "files": ["src/app/(agents)/admin/sandboxes/\\[sandboxId\\]/page.tsx"],
       "rules": {
-        "complexity": ["error", 34]
+        "complexity": ["error", 21]
       }
     },
     {

@@ -5,7 +5,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getAdminSandbox, type AdminSandboxDetail } from '@/lib/api/adminSandboxes';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { accessDenied, BUTTON, ErrorNotice } from '../shared';
+import { Notice, SECTION_HEADING } from '../console';
+import { accessDenied, BUTTON } from '../shared';
 
 import { SandboxControls } from './SandboxControls';
 import {
@@ -146,9 +147,9 @@ export function SandboxManagement({
   }
 
   return (
-    <section aria-label="Sandbox management" className="mt-5 border-t border-border pt-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold text-foreground">Sessions and controls</h3>
+    <section aria-label="Sandbox management" className="mt-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-2">
+        <h3 className={SECTION_HEADING}>Sessions and controls</h3>
         <button
           type="button"
           className={BUTTON}
@@ -161,35 +162,37 @@ export function SandboxManagement({
           Refresh details
         </button>
       </div>
-      {error && <ErrorNotice>{error}</ErrorNotice>}
-      {loading && !detail && (
-        <p role="status" className="mt-3 text-xs text-muted">
-          Loading sandbox details…
-        </p>
-      )}
-      {detail && sandbox && (
-        <>
-          <SandboxStateNotes
-            sandbox={sandbox}
-            observedAt={detail.observed_at}
-            deletionComplete={deletionComplete}
-          />
-          <SandboxDeletionNotes sandbox={sandbox} deletionComplete={deletionComplete} />
-          {sandbox.deletion_archive_key && <DeletionArchiveReceipt sandbox={sandbox} />}
-          {detail.deletion_attempts.length > 0 && (
-            <DeletionAttempts attempts={detail.deletion_attempts} />
-          )}
-          <SandboxMembers members={detail.members} />
-          <SandboxControls
-            sandbox={sandbox}
-            actionState={actionState}
-            pendingAction={pendingAction}
-            busy={busy}
-            loading={loading}
-            onAction={applyAction}
-          />
-        </>
-      )}
+      <div className="flex flex-col gap-3 pt-3">
+        {error && <Notice error>{error}</Notice>}
+        {loading && !detail && (
+          <p role="status" className="text-xs text-muted">
+            Loading sandbox details…
+          </p>
+        )}
+        {detail && sandbox && (
+          <>
+            <SandboxStateNotes
+              sandbox={sandbox}
+              observedAt={detail.observed_at}
+              deletionComplete={deletionComplete}
+            />
+            <SandboxDeletionNotes sandbox={sandbox} deletionComplete={deletionComplete} />
+            {sandbox.deletion_archive_key && <DeletionArchiveReceipt sandbox={sandbox} />}
+            {detail.deletion_attempts.length > 0 && (
+              <DeletionAttempts attempts={detail.deletion_attempts} />
+            )}
+            <SandboxMembers members={detail.members} />
+            <SandboxControls
+              sandbox={sandbox}
+              actionState={actionState}
+              pendingAction={pendingAction}
+              busy={busy}
+              loading={loading}
+              onAction={applyAction}
+            />
+          </>
+        )}
+      </div>
     </section>
   );
 }

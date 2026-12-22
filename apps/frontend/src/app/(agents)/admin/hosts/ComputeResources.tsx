@@ -20,23 +20,15 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import AddComputeServer from './AddComputeServer';
 import ConfirmNothingCreated from './ConfirmNothingCreated';
 import RemoveComputeServer from './RemoveComputeServer';
-import ServerAccess from './ServerAccess';
 import ServerActions from './ServerActions';
+import ServerDetail, { HostFeedback, RemovalSection, type ServerTab } from './ServerDetail';
 import ServersHead from './ServersHead';
-import { OperationTime, ServerActivity, SetupNeedsAttention } from './ServerOperations';
-import ComputeResourcePanel from './ComputeResourcePanel';
-import ComputeServerList, { type ComputeServerGroup } from './ComputeServerList';
+import { OperationList } from './ServerOperations';
+import ComputeServerList, { State, type ComputeServerGroup } from './ComputeServerList';
 import { addServerBlocked, NO_SECRET_STORE } from './InventoryActions';
-import {
-  buttonClass,
-  dangerClass,
-  ErrorNotice,
-  Field,
-  inputClass,
-  OperationDetails,
-  Panel,
-} from './compute-ui';
-import { PAGE_STACK } from '../console';
+import { buttonClass, ErrorNotice, Field, inputClass, OperationDetails, Panel } from './compute-ui';
+import { allocationHosts, serverStatus } from './serverStatus';
+import { FINE_PRINT, Notice, PAGE_STACK, Status } from '../console';
 import { accessDenied, Time } from '../shared';
 import type { ServerLoad } from './serverLoad';
 
@@ -104,9 +96,7 @@ export default function ComputeResources({
   const [allocations, setAllocations] = useState<ComputeAllocation[]>([]);
   const [operations, setOperations] = useState<ComputeOperation[]>([]);
   const [panel, setPanel] = useState<OpenPanel>(null);
-  const [serverTab, setServerTab] = useState<
-    'overview' | 'lease' | 'activity' | 'access' | 'retire' | 'remove'
-  >('overview');
+  const [serverTab, setServerTab] = useState<ServerTab>('overview');
   const [operationOrigin, setOperationOrigin] = useState<OpenPanel>({ kind: 'operations' });
   const [error, setError] = useState<string | null>(null);
   const [removalNotice, setRemovalNotice] = useState<string | null>(null);
@@ -241,18 +231,10 @@ export default function ComputeResources({
   const currentAllocation =
     panel?.kind === 'resource' ? allocations.find((item) => item.id === panel.id) : undefined;
   const selectedHost = activeHost === undefined ? (distribution?.active_host ?? null) : activeHost;
-  const hostFeedback = hostNotice ? (
-    <p role="status" className="mb-4 rounded-lg bg-surface-muted px-3 py-2 text-sm">
-      {hostNotice}
-    </p>
-  ) : null;
+  const hostFeedback = <HostFeedback notice={hostNotice} />;
   function placementControls(hosts: string[]) {
     if (selectedHost && hosts.includes(selectedHost))
-      return (
-        <p className="rounded-lg bg-crimson/5 px-3 py-2 text-sm text-crimson dark:text-crimson-light">
-          Default location for new sandboxes
-        </p>
-      );
+      return <Status tone="active">Default location for new sandboxes</Status>;
     const ready = [...new Set(hosts)].filter((host) => eligibleHosts.includes(host));
     return (
       onUseHost &&
@@ -267,26 +249,6 @@ export default function ComputeResources({
           Use for new sandboxes{ready.length > 1 ? ` · ${host}` : ''}
         </button>
       ))
-    );
-  }
-  // Removal comes last, usually after a release, so both stay in view on the
-  // server itself and not only in its actions menu.
-  function removalControls(hint: string, release?: { label: string; onSelect: () => void }) {
-    return (
-      <div className="mt-6 space-y-3 border-t border-border pt-5">
-        <h3 className="text-sm font-semibold">Remove from inventory</h3>
-        <p className="text-sm text-secondary">{hint}</p>
-        <div className="flex flex-wrap gap-2">
-          {release && (
-            <button type="button" className={buttonClass} onClick={release.onSelect}>
-              {release.label}
-            </button>
-          )}
-          <button type="button" className={dangerClass} onClick={() => setServerTab('remove')}>
-            Remove server
-          </button>
-        </div>
-      </div>
     );
   }
   const operationAllocation = allocations.find(
@@ -334,22 +296,22 @@ export default function ComputeResources({
         onAdd={() => setPanel({ kind: 'add' })}
       />
       {banners}
-      {removalNotice && (
-        <p role="status" className="rounded-lg bg-surface-muted px-3 py-2 text-sm">
-          {removalNotice}
-        </p>
-      )}
+      {removalNotice && <Notice>{removalNotice}</Notice>}
       {catalog && !catalog.secret_store_configured && (
         <p className="text-sm text-status-warning">{NO_SECRET_STORE}</p>
       )}
       {error && (
-        <div className="rounded-lg border border-status-warning/30 p-4">
+        <div className="[&>[role=alert]]:my-0">
           <ErrorNotice error={error} />
-          <p className="text-xs text-secondary">
+          <p className={FINE_PRINT}>
             Last updated <Time value={readAt} fallback="Not observed" />. Displayed data may be
             stale.
           </p>
-          <button className="mt-2 text-sm underline" type="button" onClick={() => void refresh()}>
+          <button
+            className="ui-focus-ring mt-1 rounded text-sm text-secondary underline underline-offset-2 hover:text-foreground"
+            type="button"
+            onClick={() => void refresh()}
+          >
             Refresh resource state
           </button>
         </div>
@@ -372,41 +334,16 @@ export default function ComputeResources({
       {footer}
       {panel?.kind === 'operations' && (
         <Panel title="Server activity" onClose={() => setPanel(null)}>
-          <div className="mb-4 flex items-center justify-between gap-3 text-sm">
-            <span className="text-muted">{pending.length} active</span>
-            <button
-              type="button"
-              className="underline underline-offset-4"
-              onClick={() => setShowAllOperations(!showAllOperations)}
-            >
-              {showAllOperations ? 'Show active operations' : 'Show recent operations'}
-            </button>
-          </div>
-          {shownOperations.length === 0 && (
-            <p className="py-6 text-center text-sm text-secondary">
-              No {showAllOperations ? 'recent' : 'active'} operations.
-            </p>
-          )}
-          <ul className="divide-y divide-border">
-            {shownOperations.map((operation) => (
-              <li key={operation.id}>
-                <button
-                  type="button"
-                  className="w-full rounded-lg px-3 py-4 text-left text-sm hover:bg-surface-hover"
-                  onClick={() => openOperation(operation.id)}
-                >
-                  {operation.kind} ·{' '}
-                  {allocations.find((item) => item.id === operation.allocation_id)?.name ??
-                    'New server'}{' '}
-                  · {operation.state}
-                  <span className="mt-1 block text-xs text-secondary">
-                    {operation.message || operation.step}
-                  </span>
-                  <OperationTime operation={operation} />
-                </button>
-              </li>
-            ))}
-          </ul>
+          <OperationList
+            operations={shownOperations}
+            active={pending.length}
+            showAll={showAllOperations}
+            onShowAll={setShowAllOperations}
+            nameOf={(operation) =>
+              allocations.find((item) => item.id === operation.allocation_id)?.name ?? 'New server'
+            }
+            onOpen={openOperation}
+          />
         </Panel>
       )}
 
@@ -439,138 +376,64 @@ export default function ComputeResources({
               onCancel={() => setServerTab('overview')}
             />
           ) : (
-            <>
-              {hostFeedback}
-              {placementControls(panel.hosts)}
-              {renderHostControls?.(panel.hosts)}
-              {removalControls(
-                'Stop the host agent first, then remove its records. The machine and its files stay intact.',
-              )}
-            </>
+            <div className="flex flex-col gap-8">
+              <div>
+                {hostFeedback}
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  {placementControls(panel.hosts)}
+                </div>
+                {renderHostControls?.(panel.hosts)}
+              </div>
+              <RemovalSection
+                hint="Stop the host agent first, then remove its records. The machine and its files stay intact."
+                onRemove={() => setServerTab('remove')}
+              />
+            </div>
           )}
         </Panel>
       )}
       {currentAllocation && (
         <Panel
           title={currentAllocation.name}
+          status={
+            <State
+              label={serverStatus(
+                currentAllocation,
+                allocationHosts(currentAllocation, distribution),
+              )}
+            />
+          }
           onClose={closeServer}
           actions={<ServerActions items={resourceActions} />}
         >
           {hostFeedback}
-          <nav className="mb-5 flex gap-1 border-b border-border" aria-label="Server sections">
-            {(['overview', 'lease', 'activity'] as const)
-              .filter(
-                (tab) =>
-                  tab !== 'lease' ||
-                  currentAllocation.allowed_actions.some((action) =>
-                    ['policy', 'extend'].includes(action),
-                  ),
-              )
-              .map((tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  aria-pressed={serverTab === tab}
-                  className={`border-b-2 px-4 py-2 text-sm ${serverTab === tab ? 'border-crimson font-medium text-crimson dark:text-crimson-light' : 'border-transparent text-secondary'}`}
-                  onClick={() => setServerTab(tab)}
-                >
-                  {tab === 'overview' ? 'Overview' : tab === 'lease' ? 'Lease' : 'Activity'}
-                </button>
-              ))}
-          </nav>
-          <div hidden={serverTab !== 'overview'} className="space-y-5">
-            <SetupNeedsAttention
-              allocation={currentAllocation}
-              operations={operations}
-              onOperation={receiveOperation}
-              onShowOperation={openOperation}
-            />
-            {placementControls(currentAllocation.nodes.flatMap((node) => node.hosts))}
-            {currentAllocation.nodes.some((node) => node.hosts.length) &&
-              renderHostControls?.(currentAllocation.nodes.flatMap((node) => node.hosts))}
-            <ComputeResourcePanel
-              section="details"
-              allocation={currentAllocation}
-              onSaved={() => undefined}
-              onOperation={receiveOperation}
-            />
-            {catalog && (
-              <button type="button" className={buttonClass} onClick={() => setServerTab('access')}>
-                Access settings
-              </button>
+          <ServerDetail
+            allocation={currentAllocation}
+            allocations={allocations}
+            catalog={catalog}
+            connections={connections}
+            operations={operations}
+            activity={visibleOperations}
+            tab={serverTab}
+            onTab={setServerTab}
+            release={releaseAction}
+            placement={placementControls(currentAllocation.nodes.flatMap((node) => node.hosts))}
+            hostControls={renderHostControls?.(
+              currentAllocation.nodes.flatMap((node) => node.hosts),
             )}
-            {removalControls(
-              releaseAction
-                ? currentAllocation.provider_id === 'existing_ssh'
-                  ? 'Disconnect the server first, then remove its records. The machine and its files stay intact.'
-                  : 'Release the cloud resource first, then remove its records.'
-                : 'Delete this server and its records from the inventory.',
-              releaseAction,
-            )}
-          </div>
-          {(serverTab === 'access' || serverTab === 'retire' || serverTab === 'remove') && (
-            <button
-              type="button"
-              className="mb-4 text-sm text-secondary hover:underline"
-              onClick={() => setServerTab('overview')}
-            >
-              ← Overview
-            </button>
-          )}
-          <div hidden={serverTab !== 'access'}>
-            {catalog && (
-              <ServerAccess
-                key={currentAllocation.id}
-                allocation={currentAllocation}
-                allocations={allocations}
-                catalog={catalog}
-                connections={connections}
-                onSaved={saveConnectionInList}
-              />
-            )}
-          </div>
-          <div hidden={serverTab !== 'retire'}>
-            <ComputeResourcePanel
-              section="retire"
-              allocation={currentAllocation}
-              onSaved={() => undefined}
-              onOperation={receiveOperation}
-            />
-          </div>
-          {serverTab === 'remove' && (
-            <RemoveComputeServer
-              key={currentAllocation.id}
-              name={currentAllocation.name}
-              allocation={currentAllocation}
-              onRemoved={() => removedServer(currentAllocation.name)}
-              onPartialRemoval={partialRemoval}
-              onCancel={() => setServerTab('overview')}
-              onShowActivity={() => setServerTab('activity')}
-              release={releaseAction}
-            />
-          )}
-          <div hidden={serverTab !== 'lease'}>
-            <ComputeResourcePanel
-              key={currentAllocation.id}
-              section="lease"
-              allocation={currentAllocation}
-              onOperation={receiveOperation}
-              onSaved={(allocation) => {
-                generation.current += 1;
-                setAllocations((current) =>
-                  current.map((item) => (item.id === allocation.id ? allocation : item)),
-                );
-                void refresh();
-              }}
-            />
-          </div>
-          <div hidden={serverTab !== 'activity'}>
-            <ServerActivity
-              allocationId={currentAllocation.id}
-              operations={visibleOperations}
-              onOpen={openOperation}
-            />
-          </div>
+            onOperation={receiveOperation}
+            onShowOperation={openOperation}
+            onConnectionSaved={saveConnectionInList}
+            onPolicySaved={(allocation) => {
+              generation.current += 1;
+              setAllocations((current) =>
+                current.map((item) => (item.id === allocation.id ? allocation : item)),
+              );
+              void refresh();
+            }}
+            onRemoved={() => removedServer(currentAllocation.name)}
+            onPartialRemoval={partialRemoval}
+          />
         </Panel>
       )}
       {currentOperation && (
@@ -609,7 +472,7 @@ export default function ComputeResources({
                 }
               }}
             >
-              <p className="text-sm">
+              <p className="text-sm leading-6 text-secondary">
                 Check the provider portal for the resource created by this request. Enter its
                 identity to reconcile this existing operation; this does not request another
                 machine.
@@ -637,7 +500,7 @@ export default function ComputeResources({
           <p className="mt-3 break-all text-xs text-muted">
             Request: {currentOperation.request_id}
           </p>
-          <div className="mt-4 flex gap-2">
+          <div className="mt-4 flex flex-wrap gap-2">
             {(['retry', 'cancel'] as const)
               .filter((action) => currentOperation.allowed_actions.includes(action))
               .map((action) => (

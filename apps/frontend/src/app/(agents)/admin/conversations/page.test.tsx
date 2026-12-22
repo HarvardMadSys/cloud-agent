@@ -198,7 +198,12 @@ describe('session navigation', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
     render(<Detail />);
-    expect(await screen.findByRole('heading', { name: 'Fix login' })).toBeInTheDocument();
+    // Until the session is read, the page is named for what it is.
+    expect(screen.getByRole('heading', { level: 1, name: 'Session details' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Fix login' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Inspect session activity, agent turns, and resource usage.'),
+    ).toBeInTheDocument();
     expect(screen.getAllByText('thread-1')).toHaveLength(1);
     expect(screen.queryByText(/titles taken from the owner/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Copy session ID' }));
@@ -430,7 +435,7 @@ describe('session turns', () => {
       'href',
       `/admin/runs/job-3?${context.query}`,
     );
-    expect(screen.getByRole('link', { name: '← All sessions' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'All sessions' })).toHaveAttribute(
       'href',
       `/admin/activity?${context.query}`,
     );
@@ -455,7 +460,7 @@ describe('session turns', () => {
     render(<SessionDetail />);
     await screen.findByRole('heading', { name: 'Fix login' });
     await screen.findByRole('link', { name: 'Turn 1' });
-    expect(screen.getByRole('link', { name: '← All sessions' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'All sessions' })).toHaveAttribute(
       'href',
       '/admin/activity',
     );

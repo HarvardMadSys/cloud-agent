@@ -4,10 +4,8 @@
 // the account has connected. Its Back and Close return to the People view it
 // was opened from, which its `from` query names. Like People, it follows the
 // administrator's language.
-import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState } from 'react';
-import { AccountNotice } from '@/components/features/auth/AccountFrame';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
@@ -16,12 +14,13 @@ import type { Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../AdminPageHeader';
+import { DETAIL_COLUMN, PAGE_STACK, BackLink, DetailHead, NAME_MARK, Notice } from '../../console';
 import { ErasureSummary, SUMMARY } from '../AccountActions';
 import { AccountPanel } from '../AccountPanel';
 import { ConnectedCredentials } from '../ConnectedCredentials';
 import { peopleHref } from '../filters';
 import { accountName, signInLabel } from '../naming';
-import { AccountSummary } from '../UserTable';
+import { AccountStates, AccountSummary } from '../UserTable';
 
 /** The account as the page heads it: its name, and how it signs in with its id. */
 function heading(account: AccountEntry | null, id: string, t: Translator) {
@@ -68,71 +67,48 @@ function AccountView() {
   const [erasure, setErasure] = useState<ErasureResult | null>(null);
   const { title, detail } = heading(account, accountId, t);
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
-      <section className={ADMIN_PAGE}>
-        <header>
-          <h1
-            lang="en"
-            className="text-[12px] font-semibold uppercase tracking-[0.12em] text-accent"
-          >
-            Admin
-          </h1>
-          <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xl font-semibold tracking-[-0.015em] text-foreground">
-            <span className="min-w-0 break-words">{title}</span>
-            {account?.is_admin && (
-              <span className="rounded bg-foreground px-1.5 py-px text-[12px] font-semibold uppercase tracking-wide text-surface">
-                {t('adminAccounts.adminBadge')}
-              </span>
-            )}
-          </p>
-          <p className="mt-1 break-all font-mono text-[13px] text-secondary">{detail}</p>
-        </header>
+    <div className="min-w-0 flex-1 overflow-y-auto bg-surface">
+      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
+        <DetailHead
+          back={<BackLink href={back}>{t('adminAccounts.back')}</BackLink>}
+          name={title}
+          mark={
+            account?.is_admin && <span className={NAME_MARK}>{t('adminAccounts.adminBadge')}</span>
+          }
+          states={account && <AccountStates account={account} />}
+          id={detail}
+        />
         <AdminNavigation current="users" />
-        <p className="mt-4">
-          <Link className="ui-focus-ring rounded text-sm text-accent underline" href={back}>
-            {t('adminAccounts.back')}
-          </Link>
-        </p>
         {erasure && (
-          <div role="status" className={`${SUMMARY} mt-4`}>
+          <div role="status" className={SUMMARY}>
             <ErasureSummary result={erasure} />
             <button className="ui-button ui-button-ghost mt-2" onClick={() => setErasure(null)}>
               {t('adminAccounts.dismiss')}
             </button>
           </div>
         )}
-        {error && (
-          <div className="mt-4">
-            <AccountNotice error>{error}</AccountNotice>
-          </div>
-        )}
-        {missing && <p className="mt-6 text-sm text-secondary">{t('adminAccounts.missing')}</p>}
+        {error && <Notice error>{error}</Notice>}
+        {missing && <p className="text-sm text-secondary">{t('adminAccounts.missing')}</p>}
         {!account && !missing && !error && (
-          <p role="status" className="mt-6 text-sm text-muted">
+          <p role="status" className="text-sm text-muted">
             {t('adminAccounts.loadingAccount')}
           </p>
         )}
         {account && (
-          <>
-            <div className="mt-4 rounded-lg border border-border bg-surface p-4">
-              <AccountSummary account={account} />
-            </div>
-            <div className="mt-4">
-              <AccountPanel
-                account={account}
-                onClose={() => router.push(back)}
-                onErased={setErasure}
-                onDone={() => {
-                  refresh();
-                  if (account.id === state.user?.id) void refreshUser();
-                }}
-                onSaved={refresh}
-              />
-            </div>
-            <div className="mt-4">
-              <ConnectedCredentials accountId={account.id} />
-            </div>
-          </>
+          <div className={DETAIL_COLUMN}>
+            <AccountSummary account={account} />
+            <AccountPanel
+              account={account}
+              onClose={() => router.push(back)}
+              onErased={setErasure}
+              onDone={() => {
+                refresh();
+                if (account.id === state.user?.id) void refreshUser();
+              }}
+              onSaved={refresh}
+            />
+            <ConnectedCredentials accountId={account.id} />
+          </div>
         )}
       </section>
     </div>

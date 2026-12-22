@@ -13,7 +13,9 @@ import {
 } from '@/lib/api/compute';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
+import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { ReviewChangesDialog, type ReviewOutcome } from '../settings/ReviewChangesDialog';
+import { SETTINGS_VIEW } from '../settings/settingRows';
 import { EditButton, EditingBadge, useReview } from '../settings/ReviewedEditing';
 import type { AutoscalingProviderId } from './autoscaling-ui';
 import {
@@ -52,13 +54,13 @@ function AutoscalingHeader({
   onEdit: () => void;
 }) {
   return (
-    <div className="flex items-start justify-between gap-4">
+    <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2.5">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-50">Auto-scaling</h2>
+          <h2 className={SECTION_HEADING}>Auto-scaling</h2>
           {editing && <EditingBadge />}
         </div>
-        <p className="mt-1 text-sm text-secondary">
+        <p className={FINE_PRINT}>
           Grow and shrink a pool of cloud servers with demand, using a verified account from
           Accounts & SSH keys and the SSH key above.
         </p>
@@ -246,7 +248,9 @@ export default function CloudLabAutoscaling({
     return (
       <>
         {header(false)}
-        <p role="status">Loading auto-scaling settings…</p>
+        <p role="status" className="text-sm text-muted">
+          Loading auto-scaling settings…
+        </p>
       </>
     );
   }
@@ -362,16 +366,16 @@ export default function CloudLabAutoscaling({
       >
         {/* Read-only until Edit: the fields show the saved policy. */}
         <fieldset
-          className={`m-0 min-w-0 space-y-6 border-0 p-0 ${editing ? '' : 'ui-settings-view'}`}
+          className={`m-0 flex min-w-0 flex-col gap-8 border-0 p-0 ${editing ? '' : SETTINGS_VIEW}`}
           disabled={saving || !editing}
         >
-          <div className="rounded-xl border border-border bg-surface p-4 text-sm leading-6">
+          <div className="text-xs leading-5 text-secondary">
             <p>
               Manual servers stay independent from this pool. Turning auto-scaling off only pauses
               new decisions; it does not release experiments or leases, or change manually allocated
               servers.
             </p>
-            <p className="mt-2 text-secondary">
+            <p className="mt-2">
               Auto-scaled CloudLab and Chameleon nodes use first-boot host-key registration. Each
               concurrent Host needs its own deployment profile. Lease rotation is not available for
               auto-scaled members in this version.

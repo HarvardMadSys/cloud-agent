@@ -1,8 +1,15 @@
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 
+import { Fact, Facts, Notice, Status, type StatusTone } from '../console';
 import { Time } from '../shared';
 
 import { deletedRemains } from './sandboxConfirmations';
+
+/** The dot beside the state: a turn in flight, a change under way, or neither. */
+function stateTone(sandbox: AdminSandbox): StatusTone {
+  if (sandbox.state === 'stopping' || sandbox.state === 'restoring') return 'warning';
+  return sandbox.active_attempt_count > 0 ? 'active' : 'off';
+}
 
 /**
  * The sandbox's state when the details were read, what that state means, and
@@ -19,44 +26,39 @@ export function SandboxStateNotes({
 }) {
   return (
     <>
-      <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-        State:{' '}
-        <strong className="font-medium text-gray-900 dark:text-gray-100">
-          {sandbox.state.replaceAll('_', ' ')}
-        </strong>
-        {' · '}Reviewed <Time value={observedAt} />
-      </p>
+      <Facts label="Reviewed state" columns>
+        <Fact label="State">
+          <Status tone={stateTone(sandbox)}>{sandbox.state.replaceAll('_', ' ')}</Status>
+        </Fact>
+        <Fact label="Reviewed">
+          <Time value={observedAt} />
+        </Fact>
+      </Facts>
       {sandbox.state === 'stopping' && (
-        <p role="status" className="mt-2 text-sm text-amber-700 dark:text-amber-400">
+        <Notice warning>
           {sandbox.stop_requested_at ? 'Stop requested.' : 'Container is stopping.'} Waiting for the
           host to confirm that the container has stopped.
-        </p>
+        </Notice>
       )}
-      {sandbox.state === 'stopped' && (
-        <p role="status" className="mt-2 text-sm text-gray-700 dark:text-gray-200">
-          The host reports this sandbox as stopped.
-        </p>
-      )}
+      {sandbox.state === 'stopped' && <Notice>The host reports this sandbox as stopped.</Notice>}
       {sandbox.state === 'cold' && (
-        <p role="status" className="mt-2 text-sm text-gray-700 dark:text-gray-200">
+        <Notice>
           Its host was removed. Only the latest checkpoint holds this sandbox; the next message to
           any of its chats restores it on another host.
-        </p>
+        </Notice>
       )}
       {sandbox.state === 'restoring' && (
-        <p role="status" className="mt-2 text-sm text-amber-700 dark:text-amber-400">
-          {sandbox.host} is recreating this sandbox from its checkpoint.
-        </p>
+        <Notice warning>{sandbox.host} is recreating this sandbox from its checkpoint.</Notice>
       )}
       {sandbox.archived_at && (
-        <p role="status" className="mt-2 text-sm text-gray-700 dark:text-gray-200">
+        <Notice>
           Removed from the admin inventory.{' '}
           {deletionComplete
             ? deletedRemains(sandbox)
             : sandbox.state !== 'stopped'
               ? 'Any retained container and workspace files are unchanged. Chat history and recorded native state remain.'
               : 'Workspace files, native sessions, and chat history are retained.'}
-        </p>
+        </Notice>
       )}
     </>
   );

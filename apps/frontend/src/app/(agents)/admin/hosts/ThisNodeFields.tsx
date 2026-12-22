@@ -2,7 +2,8 @@
 
 import type { ComputeConnection, ComputeProvider } from '@/lib/api/compute';
 
-import { inputClass } from './compute-ui';
+import { SECTION_HEADING } from '../console';
+import { Field, FORM_ROW, inputClass, TEXT_LINK, WARNING_TEXT } from './compute-ui';
 import { CredentialFields, initialCredential, SSH_KEY_SECTION } from './ComputeCredentials';
 import SshKeyName from './SshKeyName';
 
@@ -44,16 +45,19 @@ export default function ThisNodeFields({
 }) {
   const address = control.address.trim();
   return (
-    <fieldset className="space-y-3">
-      <legend className="mb-2 text-sm font-semibold">This node</legend>
+    <fieldset className="min-w-0">
+      <legend className={`float-left w-full border-b border-border pb-2 ${SECTION_HEADING}`}>
+        This node
+      </legend>
+      <div className="clear-both" />
       {/* Nothing is said while the deployment's address is still being read,
           or after the administrator clears it: the field itself asks then. */}
       {(address || addressMissing) && (
-        <p className="text-sm text-gray-600 dark:text-gray-300">
+        <p className={`${FORM_ROW} text-sm leading-6 text-secondary`}>
           {address ? (
             <>
               Setup signs in to{' '}
-              <span className="font-medium text-gray-900 dark:text-gray-50">
+              <span className="font-medium text-foreground">
                 {address}
                 {control.port !== '22' && control.port ? ` port ${control.port}` : ''}
               </span>{' '}
@@ -64,32 +68,29 @@ export default function ThisNodeFields({
           )}
         </p>
       )}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="block text-sm">
-          <span className="mb-1 block font-medium">SSH username</span>
-          <input
-            className={inputClass}
-            required
-            value={control.username}
-            onChange={(event) => onChange({ ...control, username: event.target.value })}
-          />
-        </label>
-        <div className="block text-sm">
-          <span className="mb-1 block font-medium">SSH key</span>
-          {sshKey ? (
-            <SshKeyName sshKey={sshKey} className="py-1" />
-          ) : (
-            <p className="flex min-h-11 items-center">
-              {keyName ?? (addingKey ? 'A new key, added below' : 'None chosen yet')}
-            </p>
-          )}
-          <p className="text-xs text-secondary">
-            Every server signs in with this key.{' '}
-            <a className="underline underline-offset-2" href={`#${SSH_KEY_SECTION}`}>
-              Change it under SSH key
-            </a>
+      <Field label="SSH username">
+        <input
+          className={inputClass}
+          required
+          value={control.username}
+          onChange={(event) => onChange({ ...control, username: event.target.value })}
+        />
+      </Field>
+      <div className={`${FORM_ROW} space-y-1 text-sm`}>
+        <span className="block font-medium text-foreground">SSH key</span>
+        {sshKey ? (
+          <SshKeyName sshKey={sshKey} className="py-1" />
+        ) : (
+          <p className="text-foreground">
+            {keyName ?? (addingKey ? 'A new key, added below' : 'None chosen yet')}
           </p>
-        </div>
+        )}
+        <p className="text-xs leading-5 text-secondary">
+          Every server signs in with this key.{' '}
+          <a className={TEXT_LINK} href={`#${SSH_KEY_SECTION}`}>
+            Change it under SSH key
+          </a>
+        </p>
       </div>
       {addingKey && sshProvider && (
         <CredentialFields
@@ -99,24 +100,24 @@ export default function ThisNodeFields({
           suggestedName={NEW_KEY_NAME}
         />
       )}
-      {keyWarning && <p className="text-sm text-amber-700 dark:text-amber-300">{keyWarning}</p>}
-      <details open={addressMissing}>
-        <summary className="cursor-pointer text-sm">Different SSH address or port</summary>
-        <p className="mt-3 text-sm text-gray-600 dark:text-gray-300">
+      {keyWarning && <p className={`${FORM_ROW} ${WARNING_TEXT}`}>{keyWarning}</p>}
+      <details open={addressMissing} className={FORM_ROW}>
+        <summary className="ui-focus-ring cursor-pointer rounded text-sm text-foreground">
+          Different SSH address or port
+        </summary>
+        <p className="mt-2 text-xs leading-5 text-secondary">
           For when servers reach this node by another name than the deployment gave.
         </p>
-        <div className="mt-3 grid gap-4 sm:grid-cols-2">
-          <label className="block text-sm">
-            <span className="mb-1 block font-medium">SSH address</span>
+        <div className="mt-1">
+          <Field label="SSH address">
             <input
               className={inputClass}
               required
               value={control.address}
               onChange={(event) => onChange({ ...control, address: event.target.value })}
             />
-          </label>
-          <label className="block text-sm">
-            <span className="mb-1 block font-medium">SSH port</span>
+          </Field>
+          <Field label="SSH port">
             <input
               className={inputClass}
               type="number"
@@ -126,7 +127,7 @@ export default function ThisNodeFields({
               value={control.port}
               onChange={(event) => onChange({ ...control, port: event.target.value })}
             />
-          </label>
+          </Field>
         </div>
       </details>
     </fieldset>

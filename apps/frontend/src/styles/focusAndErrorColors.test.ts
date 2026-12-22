@@ -147,11 +147,7 @@ function strayRuleColors(rule: postcss.Rule): string[] {
  * their own changes were in flight when the ring went blue. The list only
  * shrinks.
  */
-const ADMIN_PENDING = [
-  'app/(agents)/admin/hosts/AddComputeServer.tsx',
-  'app/(agents)/admin/hosts/CapacityChart.tsx',
-  'app/(agents)/admin/settings/SettingsSectionNav.tsx',
-];
+const ADMIN_PENDING = ['app/(agents)/admin/settings/SettingsSectionNav.tsx'];
 
 describe('focus and error colours', () => {
   it('draws the focus ring at 3:1 or more on every surface, in both themes', () => {

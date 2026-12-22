@@ -6,7 +6,6 @@
 // fingerprint). A line says what withdrawing, suspending or closing the
 // account does to them, since none of those actions removes one.
 import { useEffect, useId, useState, type ReactNode } from 'react';
-import { AccountNotice } from '@/components/features/auth/AccountFrame';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import {
   listAccountCredentials,
@@ -16,6 +15,7 @@ import {
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { EMPTY_VALUE, Section, Status, Notice } from '../console';
 
 /** The kinds in the order the page lists them, each under its own heading. */
 const KINDS: { kind: CredentialKind; label: TranslationKey }[] = [
@@ -28,7 +28,7 @@ const KINDS: { kind: CredentialKind; label: TranslationKey }[] = [
 ];
 /** The kinds whose runs record when they were last used. */
 const USE_RECORDED: ReadonlySet<CredentialKind> = new Set(['model_key', 'kept_sign_in']);
-const LABEL = 'text-[12px] font-medium uppercase tracking-wide text-secondary';
+const LABEL = 'text-xs font-semibold leading-5 text-secondary';
 
 /** A day in the administrator's language, its time on hover, as the page's other days. */
 function Day({ value, locale }: { value: string; locale: Locale }) {
@@ -42,9 +42,13 @@ function Day({ value, locale }: { value: string; locale: Locale }) {
 
 function lastUsed(item: ConnectedCredential, t: Translator, locale: Locale) {
   if (item.last_used_at) return <Day value={item.last_used_at} locale={locale} />;
-  return USE_RECORDED.has(item.kind)
-    ? t('adminAccounts.credentials.noRun')
-    : t('adminAccounts.credentials.notRecorded');
+  return (
+    <span className={EMPTY_VALUE}>
+      {USE_RECORDED.has(item.kind)
+        ? t('adminAccounts.credentials.noRun')
+        : t('adminAccounts.credentials.notRecorded')}
+    </span>
+  );
 }
 
 function Entry({ item }: { item: ConnectedCredential }) {
@@ -58,7 +62,11 @@ function Entry({ item }: { item: ConnectedCredential }) {
     [
       t(kept ? 'adminAccounts.credentials.stored' : 'adminAccounts.credentials.added'),
       kept ? t('adminAccounts.credentials.storedHint') : '',
-      item.added_at ? <Day value={item.added_at} locale={locale} /> : '—',
+      item.added_at ? (
+        <Day value={item.added_at} locale={locale} />
+      ) : (
+        <span className={EMPTY_VALUE}>—</span>
+      ),
     ],
     [
       t('adminAccounts.credentials.lastUsed'),
@@ -67,26 +75,27 @@ function Entry({ item }: { item: ConnectedCredential }) {
     ],
   ];
   return (
-    <li className="grid gap-x-6 gap-y-1 py-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-      <div className="min-w-0 text-[13px]">
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+    <li className="grid gap-x-6 gap-y-1 border-b border-border/60 py-2.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_auto]">
+      <div className="min-w-0 text-sm leading-5">
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
           <span className="break-words font-medium text-foreground">{item.name}</span>
           {!item.enabled && (
-            <span
-              title={t('adminAccounts.credentials.offHint')}
-              className="rounded-full bg-surface-muted px-2 py-px text-[12px] text-muted ring-1 ring-inset ring-border"
-            >
-              {t('adminAccounts.credentials.off')}
+            <span className="text-xs">
+              <Status tone="off">
+                <span title={t('adminAccounts.credentials.offHint')}>
+                  {t('adminAccounts.credentials.off')}
+                </span>
+              </Status>
             </span>
           )}
         </p>
-        {provider && <p className="break-all text-secondary">{provider}</p>}
+        {provider && <p className="break-all text-xs leading-5 text-secondary">{provider}</p>}
         {item.identifier && (
-          <p className="break-all font-mono text-[12px] text-foreground">{item.identifier}</p>
+          <p className="break-all font-mono text-xs leading-5 text-foreground">{item.identifier}</p>
         )}
       </div>
       {/* Two fixed columns, so the days line up from one entry to the next. */}
-      <dl className="grid grid-cols-[7rem_7rem] gap-x-4 text-[12px]">
+      <dl className="grid grid-cols-[7rem_7rem] gap-x-4 text-xs leading-5">
         {dates.map(([label, hint, value]) => (
           <div key={label} className="min-w-0">
             <dt className="text-secondary">
@@ -135,39 +144,39 @@ export function ConnectedCredentials({ accountId }: { accountId: string }) {
     items: (credentials ?? []).filter((item) => item.kind === kind),
   })).filter((group) => group.items.length > 0);
   return (
-    <section aria-labelledby={headingId} className="rounded-lg border border-border bg-surface p-4">
-      <h2 id={headingId} className="text-sm font-semibold text-foreground">
-        {t('adminAccounts.credentials.title')}
-      </h2>
-      <p className="mt-1 text-[13px] text-secondary">
-        {t('adminAccounts.credentials.description')}
+    <Section
+      id={headingId}
+      title={t('adminAccounts.credentials.title')}
+      note={t('adminAccounts.credentials.description')}
+    >
+      <p className="text-sm leading-5 text-foreground">
+        {t('adminAccounts.credentials.lifecycle')}
       </p>
-      <p className="mt-1 text-[13px] text-foreground">{t('adminAccounts.credentials.lifecycle')}</p>
       {error && (
         <div className="mt-3">
-          <AccountNotice error>{error}</AccountNotice>
+          <Notice error>{error}</Notice>
         </div>
       )}
       {!credentials && !error && (
-        <p role="status" className="mt-3 text-[13px] text-muted">
+        <p role="status" className="mt-3 text-sm text-muted">
           {t('adminAccounts.credentials.loading')}
         </p>
       )}
       {credentials?.length === 0 && (
-        <p className="mt-3 text-[13px] text-secondary">{t('adminAccounts.credentials.none')}</p>
+        <p className="mt-3 text-sm text-secondary">{t('adminAccounts.credentials.none')}</p>
       )}
       {groups.map(({ kind, label, items }) => (
-        <div key={kind} className="mt-4">
+        <div key={kind} className="mt-5">
           <h3 className={LABEL}>
-            {t(label)} <span className="tabular-nums">({items.length})</span>
+            {t(label)} <span className="font-normal tabular-nums text-muted">({items.length})</span>
           </h3>
-          <ul className="mt-1 divide-y divide-border">
+          <ul className="mt-1 border-t border-border/60">
             {items.map((item) => (
               <Entry key={item.id} item={item} />
             ))}
           </ul>
         </div>
       ))}
-    </section>
+    </Section>
   );
 }

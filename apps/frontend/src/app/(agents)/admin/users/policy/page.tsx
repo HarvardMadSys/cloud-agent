@@ -4,10 +4,8 @@
 // `*.` for subdomains) that the `domains` approval policy approves, and the
 // retention of sign-in records. The switches themselves are in
 // Admin → Settings → Accounts.
-import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
-import { AccountNotice } from '@/components/features/auth/AccountFrame';
 import {
   addSignupDomain,
   listSignupDomains,
@@ -17,8 +15,19 @@ import {
 } from '@/lib/api/accountAdmin';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { AdminNavigation } from '../../AdminNavigation';
-import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
+import { ADMIN_PAGE } from '../../AdminPageHeader';
+import {
+  DETAIL_COLUMN,
+  PAGE_STACK,
+  Section,
+  BackLink,
+  DetailHead,
+  FORM_LABEL,
+  FORM_ROW,
+  Notice,
+} from '../../console';
 import { TypedConfirmation } from '../../TypedConfirmation';
+import { FLAT_CONFIRMATION } from '../detail';
 
 function DomainList() {
   const t = useT();
@@ -54,17 +63,23 @@ function DomainList() {
   }
   const empty = domains?.domains.length === 0;
   return (
-    <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
-      <h2 className="text-base font-semibold">{t('adminAccounts.policy.domains')}</h2>
-      <p className="text-sm text-secondary">
-        {domains?.approval_policy === 'domains'
+    <Section
+      id="signup-domains"
+      title={t('adminAccounts.policy.domains')}
+      note={
+        domains?.approval_policy === 'domains'
           ? empty
             ? t('adminAccounts.policy.domainsEmpty')
             : t('adminAccounts.policy.domainsListed')
-          : t('adminAccounts.policy.manual')}
-      </p>
-      {error && <AccountNotice error>{error}</AccountNotice>}
-      <form className="flex flex-wrap gap-2" onSubmit={add}>
+          : t('adminAccounts.policy.manual')
+      }
+    >
+      {error && (
+        <div className="pb-3">
+          <Notice error>{error}</Notice>
+        </div>
+      )}
+      <form className="flex flex-wrap gap-2 pt-1" onSubmit={add}>
         <input
           className="ui-input min-w-[14rem] flex-1"
           aria-label={t('adminAccounts.policy.domainToAdd')}
@@ -77,13 +92,15 @@ function DomainList() {
           {t('adminAccounts.policy.addDomain')}
         </button>
       </form>
-      <ul className="space-y-1 text-sm">
+      <ul className="mt-3 text-sm leading-5">
         {domains?.domains.map((row) => (
           <li
             key={`${row.domain}:${row.is_wildcard}`}
-            className="flex items-center justify-between gap-2"
+            className="flex items-center justify-between gap-2 border-t border-border/60 py-1.5"
           >
-            <code className="break-all">{row.is_wildcard ? `*.${row.domain}` : row.domain}</code>
+            <code className="break-all text-foreground">
+              {row.is_wildcard ? `*.${row.domain}` : row.domain}
+            </code>
             <button
               className="ui-button ui-button-ghost"
               disabled={busy}
@@ -97,7 +114,7 @@ function DomainList() {
           </li>
         ))}
       </ul>
-    </section>
+    </Section>
   );
 }
 
@@ -128,71 +145,84 @@ function SignInRetention() {
   const asked = String(Number(days));
   const one = asked === '1';
   return (
-    <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
-      <h2 className="text-base font-semibold">{t('adminAccounts.policy.records')}</h2>
-      <p className="text-sm text-secondary">{t('adminAccounts.policy.recordsExplain')}</p>
-      {error && <AccountNotice error>{error}</AccountNotice>}
-      {message && <AccountNotice>{message}</AccountNotice>}
-      <form className="flex flex-wrap items-center gap-2" onSubmit={ask}>
-        <label htmlFor="purge-days" className="text-sm">
+    // The page's last section: what it deletes is gone for good.
+    <Section
+      id="signin-records"
+      title={t('adminAccounts.policy.records')}
+      note={t('adminAccounts.policy.recordsExplain')}
+    >
+      {error && (
+        <div className="pb-3">
+          <Notice error>{error}</Notice>
+        </div>
+      )}
+      {message && (
+        <p role="status" className="pb-3 text-sm leading-6 text-status-success">
+          {message}
+        </p>
+      )}
+      <form className={FORM_ROW} onSubmit={ask}>
+        <label htmlFor="purge-days" className={FORM_LABEL}>
           {t('adminAccounts.policy.olderThan')}
         </label>
-        <input
-          id="purge-days"
-          className="ui-input w-24"
-          type="number"
-          required
-          min={1}
-          max={36500}
-          value={days}
-          onChange={(e) => setDays(e.target.value)}
-        />
-        <button className="ui-button ui-button-secondary" disabled={confirming}>
-          {t('adminAccounts.policy.purge')}
-        </button>
+        <span className="flex flex-wrap items-center gap-2">
+          <input
+            id="purge-days"
+            className="ui-input w-24"
+            type="number"
+            required
+            min={1}
+            max={36500}
+            value={days}
+            onChange={(e) => setDays(e.target.value)}
+          />
+          <button className="ui-button ui-button-secondary" disabled={confirming}>
+            {t('adminAccounts.policy.purge')}
+          </button>
+        </span>
       </form>
       {confirming && (
         // Deleted records are gone for good: the number of days, typed out
         // again, enables the red button.
-        <TypedConfirmation
-          label={t('adminAccounts.policy.records')}
-          consequence={
-            one
-              ? t('adminAccounts.policy.purgeConfirmOne')
-              : t('adminAccounts.policy.purgeConfirm', { days: asked })
-          }
-          warning={t('adminAccounts.history.unrecoverable')}
-          prompt={t('adminAccounts.policy.typePrompt')}
-          phrase={asked}
-          confirm={
-            one
-              ? t('adminAccounts.policy.deleteOlderOne')
-              : t('adminAccounts.policy.deleteOlder', { days: asked })
-          }
-          cancel={t('adminAccounts.confirm.keep')}
-          autoFocus
-          onConfirm={() => void purge()}
-          onCancel={() => setConfirming(false)}
-        />
+        <div className={`pt-3 ${FLAT_CONFIRMATION}`}>
+          <TypedConfirmation
+            label={t('adminAccounts.policy.records')}
+            consequence={
+              one
+                ? t('adminAccounts.policy.purgeConfirmOne')
+                : t('adminAccounts.policy.purgeConfirm', { days: asked })
+            }
+            warning={t('adminAccounts.history.unrecoverable')}
+            prompt={t('adminAccounts.policy.typePrompt')}
+            phrase={asked}
+            confirm={
+              one
+                ? t('adminAccounts.policy.deleteOlderOne')
+                : t('adminAccounts.policy.deleteOlder', { days: asked })
+            }
+            cancel={t('adminAccounts.confirm.keep')}
+            autoFocus
+            onConfirm={() => void purge()}
+            onCancel={() => setConfirming(false)}
+          />
+        </div>
       )}
-    </section>
+    </Section>
   );
 }
 
 export default function AccountPolicyPage() {
   const t = useT();
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
-      <section className={ADMIN_PAGE}>
-        <AdminPageHeader
-          section={t('adminAccounts.section')}
+    <div className="min-w-0 flex-1 overflow-y-auto bg-surface">
+      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
+        <DetailHead
+          back={<BackLink href="/admin/users">{t('adminAccounts.back')}</BackLink>}
+          name={t('adminAccounts.tool.policy')}
           description={t('adminAccounts.policy.description')}
         />
         <AdminNavigation current="users" />
-        <div className="mt-5 space-y-4">
-          <Link className="text-sm text-accent underline" href="/admin/users">
-            {t('adminAccounts.back')}
-          </Link>
+        <div className={`${DETAIL_COLUMN} max-w-3xl`}>
           <DomainList />
           <SignInRetention />
         </div>

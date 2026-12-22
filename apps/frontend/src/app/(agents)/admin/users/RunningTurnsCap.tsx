@@ -2,12 +2,12 @@
 // How many turns one account may run at once: the deployment's default, no
 // limit, or a number of its own. A lower number stops nothing that runs.
 import { useId, useState } from 'react';
-import { AccountNotice } from '@/components/features/auth/AccountFrame';
 import { useT } from '@/components/providers/LocaleProvider';
 import { Select } from '@/components/ui/Select';
 import { saveRunningTurns } from '@/lib/api/accountAdmin';
 import type { AccountEntry, RunningTurns, RunningTurnsMode } from '@/lib/api/accounts';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { Section, FORM_ACTIONS, FORM_HELP, Notice } from '../console';
 
 /** As the control plane accepts. */
 const MAX_LIMIT = 10_000;
@@ -71,11 +71,16 @@ function CapForm({
   }
 
   return (
-    <div className="space-y-2">
-      <label className="block text-sm" id={`${id}-label`} htmlFor={`${id}-mode`}>
-        {t('adminAccounts.runningTurns.label')}
-      </label>
-      <div className="flex flex-wrap gap-2">
+    // The section's heading is the field's label, so the limit is named once.
+    <Section
+      id={`${id}-heading`}
+      title={
+        <label id={`${id}-label`} htmlFor={`${id}-mode`}>
+          {t('adminAccounts.runningTurns.label')}
+        </label>
+      }
+    >
+      <div className="flex flex-wrap gap-2 pt-1">
         <Select
           id={`${id}-mode`}
           className="ui-input min-w-[12rem] flex-1"
@@ -110,19 +115,21 @@ function CapForm({
           />
         )}
       </div>
-      <p id={`${id}-hint`} className="text-xs text-secondary">
+      <p id={`${id}-hint`} className={`mt-2 ${FORM_HELP}`}>
         {mode === 'limited' && typed !== '' && limit === null
           ? t('adminAccounts.runningTurns.range', { max: MAX_LIMIT })
           : t('adminAccounts.runningTurns.hint')}
       </p>
-      {error && <AccountNotice error>{error}</AccountNotice>}
-      <button
-        className="ui-button ui-button-secondary"
-        disabled={busy || !ready}
-        onClick={() => void save()}
-      >
-        {t('adminAccounts.runningTurns.save')}
-      </button>
-    </div>
+      {error && <Notice error>{error}</Notice>}
+      <div className={FORM_ACTIONS}>
+        <button
+          className="ui-button ui-button-secondary"
+          disabled={busy || !ready}
+          onClick={() => void save()}
+        >
+          {t('adminAccounts.runningTurns.save')}
+        </button>
+      </div>
+    </Section>
   );
 }

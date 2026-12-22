@@ -5,17 +5,26 @@
 // console calls the stored `delete` Close account and `resume` Reopen account;
 // erasing a closed account is the only permanent delete. Withdrawing access,
 // suspending, closing and erasing say what they reach before they apply.
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Select } from '@/components/ui/Select';
-import { AccountNotice } from '@/components/features/auth/AccountFrame';
 import { useT } from '@/components/providers/LocaleProvider';
 import { updateAccount, type AccountAction, type AccountEntry } from '@/lib/api/accounts';
 import { eraseAccount, type ErasureResult } from '@/lib/api/accountAdmin';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import {
+  DETAIL_COLUMN,
+  Section,
+  SECTION_HEADING,
+  FORM_HELP,
+  FORM_STACK,
+  STACK_LABEL,
+  Notice,
+} from '../console';
 import { ConfirmBar } from './AccountDetails';
 import { ENDS_ACCESS, ImpactList, stillStopping, useAccountImpact } from './AccountImpact';
 import { ActionComparison } from './ActionComparison';
+import { FLAT_CONFIRMATION, RESULT_NOTE } from './detail';
 import { accountLabel } from './naming';
 import { OwnedTeams } from './OwnedTeams';
 import { TypedConfirmation } from '../TypedConfirmation';
@@ -78,8 +87,7 @@ export function actionsFor(account: AccountEntry): AccountAction[] {
   return actions;
 }
 
-export const SUMMARY =
-  'rounded-lg border border-border bg-surface-muted p-3 text-sm text-secondary';
+export const SUMMARY = RESULT_NOTE;
 
 /** A count of things an erasure left, in the right number, or nothing for none. */
 function counted(
@@ -133,7 +141,7 @@ function Explanation({ action }: { action: AccountAction }) {
   const key = EXPLANATIONS[action];
   if (!key) return null;
   const listed = UNDONE_BY_ADMIN_LIST.has(action) ? ` ${t('adminAccounts.explain.listed')}` : '';
-  return <p className="text-sm text-secondary">{`${t(key)}${listed}`}</p>;
+  return <p className={FORM_HELP}>{`${t(key)}${listed}`}</p>;
 }
 
 export function ActionEditor({
@@ -185,58 +193,68 @@ export function ActionEditor({
   }
   const label = accountLabel(account, t);
   return (
-    <section
-      className="mt-3 space-y-3 rounded-lg border border-border bg-surface p-4"
-      aria-label={t('adminAccounts.reviewOf', { label })}
-    >
-      {actions.length === 0 ? (
-        <p className="text-sm text-secondary">{t('adminAccounts.erasedNothing')}</p>
-      ) : (
-        <>
-          <label className="block text-sm" htmlFor="account-action">
-            {t('adminAccounts.actionLabel')}
-          </label>
-          <Select<AccountAction | ''>
-            id="account-action"
-            value={action}
-            onValueChange={choose}
-            placeholder={t('adminAccounts.chooseAction')}
-            options={actions.map((value) => ({ value, label: t(LABELS[value]) }))}
-            disabled={busy || stale}
-          />
-          {(action === 'reject' || action === 'revoke') && (
-            <>
-              <label className="block text-sm" htmlFor="review-reason">
-                {t('adminAccounts.reasonLabel')}
-              </label>
-              <textarea
-                id="review-reason"
-                className="ui-input w-full"
-                rows={3}
-                maxLength={2000}
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                disabled={busy || stale}
-              />
-            </>
+    // The region keeps the name it has always had; its heading is what it is
+    // for. Erasing, which only a closed account offers, is its last block.
+    <section className={DETAIL_COLUMN} aria-label={t('adminAccounts.reviewOf', { label })}>
+      <div className="min-w-0">
+        <div className="border-b border-border pb-2">
+          <h2 className={SECTION_HEADING}>{t('adminAccounts.heading.decision')}</h2>
+        </div>
+        <div className="space-y-3 pt-3">
+          {actions.length === 0 ? (
+            <p className="text-sm text-secondary">{t('adminAccounts.erasedNothing')}</p>
+          ) : (
+            <div>
+              <div className={FORM_STACK}>
+                <label className={STACK_LABEL} htmlFor="account-action">
+                  {t('adminAccounts.actionLabel')}
+                </label>
+                <div className="min-w-0 space-y-2">
+                  <Select<AccountAction | ''>
+                    id="account-action"
+                    value={action}
+                    onValueChange={choose}
+                    placeholder={t('adminAccounts.chooseAction')}
+                    options={actions.map((value) => ({ value, label: t(LABELS[value]) }))}
+                    disabled={busy || stale}
+                  />
+                  {action && <Explanation action={action} />}
+                </div>
+              </div>
+              {(action === 'reject' || action === 'revoke') && (
+                <div className={FORM_STACK}>
+                  <label className={STACK_LABEL} htmlFor="review-reason">
+                    {t('adminAccounts.reasonLabel')}
+                  </label>
+                  <textarea
+                    id="review-reason"
+                    className="ui-input w-full"
+                    rows={3}
+                    maxLength={2000}
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    disabled={busy || stale}
+                  />
+                </div>
+              )}
+            </div>
           )}
-          {action && <Explanation action={action} />}
-        </>
-      )}
-      {!account.erased_at && <ActionComparison />}
-      {error && <AccountNotice error>{error}</AccountNotice>}
-      <ActionButtons
-        accountId={account.id}
-        action={action}
-        confirming={confirming}
-        offered={actions.length > 0}
-        busy={busy}
-        stale={stale}
-        label={label}
-        onApply={() => void apply()}
-        onConfirm={setConfirming}
-        onCancel={onCancel}
-      />
+          {!account.erased_at && <ActionComparison />}
+          {error && <Notice error>{error}</Notice>}
+          <ActionButtons
+            accountId={account.id}
+            action={action}
+            confirming={confirming}
+            offered={actions.length > 0}
+            busy={busy}
+            stale={stale}
+            label={label}
+            onApply={() => void apply()}
+            onConfirm={setConfirming}
+            onCancel={onCancel}
+          />
+        </div>
+      </div>
       {account.status === 'deleted' && !account.erased_at && (
         <ErasePanel account={account} onDone={onDone} onErased={onErased} />
       )}
@@ -266,6 +284,7 @@ function ErasePanel({
   // Counted again after a refusal or a handover, which change what erasure
   // waits for, and every few seconds while its work is still being stopped.
   const [recount, setRecount] = useState(0);
+  const id = useId();
   const counted = useAccountImpact(account.id, true, reload + recount, stillStopping);
   async function erase(typed: string) {
     setBusy(true);
@@ -284,32 +303,35 @@ function ErasePanel({
     }
   }
   return (
-    <div className="space-y-2 border-t border-border pt-3">
-      <p className="text-sm font-medium">{t('adminAccounts.erase.title')}</p>
-      {/* Teams are handed over first, outside the confirmation they would otherwise submit. */}
-      <OwnedTeams
-        accountId={account.id}
-        reload={reload}
-        onHandedOver={() => setRecount((value) => value + 1)}
-      />
-      <ImpactList impact={counted.impact} error={counted.error} action="erase" />
-      <TypedConfirmation
-        label={t('adminAccounts.erase.title')}
-        consequence={t('adminAccounts.erase.explain')}
-        warning={t('adminAccounts.erase.unrecoverable')}
-        prompt={t('adminAccounts.erase.confirm')}
-        phrase={account.id}
-        confirm={t('adminAccounts.erase.button')}
-        busy={busy}
-        onConfirm={(typed) => void erase(typed)}
-      />
-      {error && <AccountNotice error>{error}</AccountNotice>}
-      {result && (
-        <div role="status" className={SUMMARY}>
-          <ErasureSummary result={result} />
+    <Section id={`${id}-erase`} title={t('adminAccounts.erase.title')}>
+      <div className="space-y-4">
+        {/* Teams are handed over first, outside the confirmation they would otherwise submit. */}
+        <OwnedTeams
+          accountId={account.id}
+          reload={reload}
+          onHandedOver={() => setRecount((value) => value + 1)}
+        />
+        <ImpactList impact={counted.impact} error={counted.error} action="erase" />
+        <div className={FLAT_CONFIRMATION}>
+          <TypedConfirmation
+            label={t('adminAccounts.erase.title')}
+            consequence={t('adminAccounts.erase.explain')}
+            warning={t('adminAccounts.erase.unrecoverable')}
+            prompt={t('adminAccounts.erase.confirm')}
+            phrase={account.id}
+            confirm={t('adminAccounts.erase.button')}
+            busy={busy}
+            onConfirm={(typed) => void erase(typed)}
+          />
         </div>
-      )}
-    </div>
+        {error && <Notice error>{error}</Notice>}
+        {result && (
+          <div role="status" className={SUMMARY}>
+            <ErasureSummary result={result} />
+          </div>
+        )}
+      </div>
+    </Section>
   );
 }
 
@@ -361,7 +383,7 @@ function ActionButtons({
     );
   }
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap gap-2 pt-1">
       {offered && (
         <button
           className={`ui-button ${takes ? 'ui-button-danger' : 'ui-button-primary'}`}

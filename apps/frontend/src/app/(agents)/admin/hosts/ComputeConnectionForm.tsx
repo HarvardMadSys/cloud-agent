@@ -42,12 +42,12 @@ export default function ComputeConnectionForm({
   const [error, setError] = useState<string | null>(null);
 
   if (!catalog.secret_store_configured || !formProvider) {
-    return <p>Credential editing is unavailable.</p>;
+    return <p className="text-sm text-secondary">Credential editing is unavailable.</p>;
   }
 
   return (
     <form
-      className="space-y-4"
+      className="border-t border-border/60"
       onSubmit={async (event) => {
         event.preventDefault();
         if (busy) return;
@@ -73,10 +73,10 @@ export default function ComputeConnectionForm({
         }
       }}
     >
-      <fieldset disabled={busy} className="space-y-4">
+      <fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0">
         <CredentialFields provider={formProvider} value={draft} onChange={setDraft} editing />
         <ErrorNotice error={error} />
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2 pt-2">
           <button className={primaryClass} disabled={busy} type="submit">
             {busy ? 'Saving…' : 'Save changes'}
           </button>

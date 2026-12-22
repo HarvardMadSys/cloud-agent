@@ -1,9 +1,10 @@
 'use client';
 
-// One server's row in the host table: its name and details toggle, status,
-// execution slots, CPU, memory, storage, retained sandboxes and actions. The
-// details band under an open row is the page's, which holds the history it
-// shows.
+// One host inside a server's panel: its name and details toggle as a row
+// head, then its status, execution slots, CPU, memory, storage and retained
+// sandboxes as fact rows, and its actions at the end. It is a table row, drawn
+// flat by `host-controls.module.css`. The details band under an open row is
+// the page's, which holds the history it shows.
 
 import type { AgentRunnerHost } from '@/lib/api/admin';
 import { MAX_HOST_SLOTS, MIN_HOST_SLOTS } from '@/lib/api/admin';
@@ -65,9 +66,9 @@ export default function HostRow({
         onToggle();
       }}
     >
-      <th scope="row" aria-label={name} className="px-6 py-4 font-medium text-foreground">
+      <th scope="row" aria-label={name} className="text-left font-semibold text-foreground">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span>{name}</span>
+          <span className="leading-6">{name}</span>
           {/* The row header keeps the server's own name:
                 the toggle speaks for itself inside it, so a
                 reader asking "which machine is this row?"
@@ -84,38 +85,42 @@ export default function HostRow({
         busy={busy}
         onSlots={onSlots}
       />
-      <td data-label="CPU" className="px-3 py-4">
+      <td data-label="CPU">
         <CapabilityCell
+          className={hostStyles.value}
           cell={cpuCell(facts.capacity)}
           muted={facts.stale}
           meter={facts.capacity?.cpu_percent ?? null}
         />
       </td>
-      <td data-label="Memory" className="px-3 py-4">
+      <td data-label="Memory">
         <CapabilityCell
+          className={hostStyles.value}
           cell={memoryCell(facts.capacity)}
           muted={facts.stale}
           meter={facts.capacity?.memory_used_percent ?? null}
         />
       </td>
-      <td data-label="Storage" className="px-3 py-4">
-        <CapabilityCell
-          cell={storageCell(facts.capacity)}
-          muted={facts.stale}
-          meter={facts.capacity?.storage_used_percent ?? null}
-        />
-        {/* A recommendation, not a refusal: this host takes
+      <td data-label="Storage">
+        <div className={hostStyles.value}>
+          <CapabilityCell
+            cell={storageCell(facts.capacity)}
+            muted={facts.stale}
+            meter={facts.capacity?.storage_used_percent ?? null}
+          />
+          {/* A recommendation, not a refusal: this host takes
               untrusted work and gives each new sandbox an
               unbounded writable layer on the disk above. */}
-        {host.untrusted_without_disk_quota && (
-          <span
-            role="status"
-            title="This server runs untrusted sandboxes with no container disk quota, so one sandbox can fill the disk the others write to. Set Container disk above 0 (needs Docker overlay2 on XFS with project quotas)."
-            className="mt-1 block max-w-[15rem] text-xs font-medium text-status-warning"
-          >
-            No container disk quota
-          </span>
-        )}
+          {host.untrusted_without_disk_quota && (
+            <span
+              role="status"
+              title="This server runs untrusted sandboxes with no container disk quota, so one sandbox can fill the disk the others write to. Set Container disk above 0 (needs Docker overlay2 on XFS with project quotas)."
+              className="mt-1 block text-xs font-medium text-status-warning"
+            >
+              No container disk quota
+            </span>
+          )}
+        </div>
       </td>
       <SandboxesCell facts={facts} />
       <ActionsCell host={host} busy={busy} onUndrain={onUndrain} onRemove={onRemove} />
@@ -137,18 +142,16 @@ function removalProgress(host: AgentRunnerHost): string {
 
 function StatusCell({ host, facts }: { host: AgentRunnerHost; facts: HostGroupCapacity }) {
   return (
-    <td data-label="Status" className="px-3 py-4">
-      <StatusBadge host={host} />
-      {host.removal_pending && (
-        <span className="mt-1 block whitespace-nowrap text-xs text-secondary">
-          {removalProgress(host)}
-        </span>
-      )}
-      {facts.stale && (
-        <span className="mt-1 block whitespace-nowrap text-xs font-medium text-status-warning">
-          Capacity stale
-        </span>
-      )}
+    <td data-label="Status">
+      <div className={hostStyles.value}>
+        <StatusBadge host={host} />
+        {host.removal_pending && (
+          <span className="mt-1 block text-xs text-secondary">{removalProgress(host)}</span>
+        )}
+        {facts.stale && (
+          <span className="mt-1 block text-xs font-medium text-status-warning">Capacity stale</span>
+        )}
+      </div>
     </td>
   );
 }
@@ -177,69 +180,71 @@ function SlotsCell({
       .find((allocation) => allocation.id === allocationId)
       ?.blocked_reasons.some((reason) => reason.code === 'autoscaling_managed') ?? false;
   return (
-    <td data-label="Concurrent turns" className="px-3 py-4">
-      <CapabilityCell cell={executionSlotsCell(host)} muted={facts.stale} />
-      {/* The control sits under the number it changes.
-            It asks for a limit, not a fleet size: the host
-            starts a process per turn as it claims one, so
-            the input is bounded only by the protocol's
-            floor and a typo guard, and no machine capacity
-            is implied by either.
+    <td data-label="Concurrent turns">
+      <div className={hostStyles.value}>
+        <CapabilityCell cell={executionSlotsCell(host)} muted={facts.stale} />
+        {/* The control sits under the number it changes.
+              It asks for a limit, not a fleet size: the host
+              starts a process per turn as it claims one, so
+              the input is bounded only by the protocol's
+              floor and a typo guard, and no machine capacity
+              is implied by either.
 
-            The field is uncontrolled and re-keyed on the
-            saved value, so a poll landing mid-edit does not
-            overwrite what the operator is typing, and a
-            saved change does replace it.
+              The field is uncontrolled and re-keyed on the
+              saved value, so a poll landing mid-edit does not
+              overwrite what the operator is typing, and a
+              saved change does replace it.
 
-            Saving is not applying, and the cell's own note
-            says which happened — "applying 8" until the
-            host confirms, "not applied" for an offline
-            host — with the longer reason on hover.
-            Nothing else is written under the
-            field: the number is the host's number, and an
-            operator who wants a different one types it. */}
-      {autoscalingManaged ? (
-        <p className="mt-2 max-w-[15rem] text-xs text-secondary">
-          Slots are managed from fresh capacity by auto-scaling.
-        </p>
-      ) : (
-        <form
-          className="mt-2 flex min-w-0 max-w-full flex-wrap items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const value = Number(new FormData(event.currentTarget).get('slots'));
-            if (!Number.isInteger(value) || value < MIN_HOST_SLOTS || value > MAX_HOST_SLOTS) {
-              return;
-            }
-            void onSlots(host.host, value);
-          }}
-        >
-          <input
-            key={`${host.host}:${concurrency.requested ?? 'default'}`}
-            name="slots"
-            type="number"
-            min={MIN_HOST_SLOTS}
-            max={MAX_HOST_SLOTS}
-            step={1}
-            defaultValue={concurrency.requested ?? host.slots_total ?? MIN_HOST_SLOTS}
-            aria-label={`Turns at once for ${name}`}
-            disabled={busy}
-            className="ui-input min-h-9 w-20 min-w-0 max-w-full px-2.5 py-1.5 tabular-nums [@media(pointer:coarse)]:min-h-11"
-          />
-          <button
-            type="submit"
-            disabled={busy}
-            className="ui-button ui-button-secondary min-h-9 px-3 py-1.5 text-xs [@media(pointer:coarse)]:min-h-11"
+              Saving is not applying, and the cell's own note
+              says which happened — "applying 8" until the
+              host confirms, "not applied" for an offline
+              host — with the longer reason on hover.
+              Nothing else is written under the
+              field: the number is the host's number, and an
+              operator who wants a different one types it. */}
+        {autoscalingManaged ? (
+          <p className="mt-2 text-xs text-secondary">
+            Slots are managed from fresh capacity by auto-scaling.
+          </p>
+        ) : (
+          <form
+            className="mt-2 flex min-w-0 max-w-full flex-wrap items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const value = Number(new FormData(event.currentTarget).get('slots'));
+              if (!Number.isInteger(value) || value < MIN_HOST_SLOTS || value > MAX_HOST_SLOTS) {
+                return;
+              }
+              void onSlots(host.host, value);
+            }}
           >
-            Apply
-          </button>
-        </form>
-      )}
-      {concurrency.launchError !== null && (
-        <span role="alert" className="mt-1 block max-w-[15rem] text-xs text-status-error">
-          {concurrency.launchError}
-        </span>
-      )}
+            <input
+              key={`${host.host}:${concurrency.requested ?? 'default'}`}
+              name="slots"
+              type="number"
+              min={MIN_HOST_SLOTS}
+              max={MAX_HOST_SLOTS}
+              step={1}
+              defaultValue={concurrency.requested ?? host.slots_total ?? MIN_HOST_SLOTS}
+              aria-label={`Turns at once for ${name}`}
+              disabled={busy}
+              className="ui-input min-h-9 w-20 min-w-0 max-w-full px-2.5 py-1.5 tabular-nums [@media(pointer:coarse)]:min-h-11"
+            />
+            <button
+              type="submit"
+              disabled={busy}
+              className="ui-button ui-button-secondary min-h-9 px-3 py-1.5 text-xs [@media(pointer:coarse)]:min-h-11"
+            >
+              Apply
+            </button>
+          </form>
+        )}
+        {concurrency.launchError !== null && (
+          <span role="alert" className="mt-1 block text-xs text-status-error">
+            {concurrency.launchError}
+          </span>
+        )}
+      </div>
     </td>
   );
 }
@@ -249,21 +254,21 @@ function SandboxesCell({ facts }: { facts: HostGroupCapacity }) {
     .filter((part): part is string => Boolean(part))
     .join(' ');
   return (
-    <td data-label="Sandboxes" className="px-3 py-4" title={sandboxTitle || undefined}>
-      <span
-        className={`block whitespace-nowrap ${
-          facts.sandboxes.staleOnly ? 'text-status-warning' : 'text-foreground'
-        }`}
-      >
-        {facts.sandboxes.text}
-      </span>
-      {facts.sandboxes.partial && (
-        <span className="mt-0.5 block text-xs text-status-warning">
-          {facts.sandboxes.reasons.length > 0
-            ? facts.sandboxes.reasons.map(reasonLabel).join(' · ')
-            : 'Partial coverage'}
+    <td data-label="Sandboxes" title={sandboxTitle || undefined}>
+      <div className={hostStyles.value}>
+        <span
+          className={`block ${facts.sandboxes.staleOnly ? 'text-status-warning' : 'text-foreground'}`}
+        >
+          {facts.sandboxes.text}
         </span>
-      )}
+        {facts.sandboxes.partial && (
+          <span className="mt-0.5 block text-xs text-status-warning">
+            {facts.sandboxes.reasons.length > 0
+              ? facts.sandboxes.reasons.map(reasonLabel).join(' · ')
+              : 'Partial coverage'}
+          </span>
+        )}
+      </div>
     </td>
   );
 }
@@ -280,8 +285,8 @@ function ActionsCell({
   onRemove: () => void;
 }) {
   return (
-    <td className={`${hostStyles.actions} px-6 py-4`}>
-      <div className="flex flex-wrap items-center justify-end gap-2">
+    <td className={hostStyles.actions}>
+      <div className="flex flex-wrap items-center gap-2">
         {/* Draining is not offered as an action of its
               own: Remove drains a busy host by itself. Only
               a host already held back without a deployment

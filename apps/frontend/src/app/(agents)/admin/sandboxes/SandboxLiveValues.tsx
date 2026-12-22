@@ -1,7 +1,17 @@
 'use client';
 
 import { useMemo, type ComponentProps, type ReactNode } from 'react';
-import { DATA_TD, FINE_PRINT, Meter, NUMERIC, Stat, StatStrip } from '../console';
+import {
+  DATA_TD,
+  EMPTY_VALUE,
+  Fact,
+  Facts,
+  FINE_PRINT,
+  Meter,
+  NUMERIC,
+  Stat,
+  StatStrip,
+} from '../console';
 import { countOf } from '../hosts/format';
 import { ago, Time, timeTitle } from '../shared';
 import {
@@ -314,20 +324,23 @@ export function SandboxDetails({
       aria-label={`Stats for ${sandbox.title ?? sandbox.origin_thread_id}`}
     >
       <p
-        className={`mb-3 text-xs ${usage && freshness.stale ? 'text-status-warning' : 'text-secondary'}`}
+        className={`mb-1 text-xs leading-5 ${usage && freshness.stale ? 'text-status-warning' : 'text-secondary'}`}
       >
         {usage
           ? `Container metrics from Docker stats${freshness.stale ? ' · stale values are excluded from fleet totals' : ''}. Network and disk I/O are cumulative counters, with rates from consecutive samples.`
           : 'Resource usage is unavailable until the host reports a container sample.'}
       </p>
-      <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
+      <Facts columns>
         {stats.map(([label, value]) => (
-          <div key={label}>
-            <dt className="text-xs text-secondary">{label}</dt>
-            <dd className="mt-1 break-words text-xs tabular-nums text-foreground">{value}</dd>
-          </div>
+          <Fact key={label} label={label}>
+            {value === 'Unavailable' || value === 'Unknown' ? (
+              <span className={EMPTY_VALUE}>{value}</span>
+            ) : (
+              value
+            )}
+          </Fact>
         ))}
-      </dl>
+      </Facts>
     </div>
   );
 }

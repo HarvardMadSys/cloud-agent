@@ -13,8 +13,7 @@ import { conversationLink } from '../../conversations/filters';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { AdminNavigation } from '../../AdminNavigation';
-import { CopyableId } from '../../CopyableId';
-import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
+import { ADMIN_PAGE } from '../../AdminPageHeader';
 import { Resources } from '../Resources';
 import { serverName } from '../../serverName';
 import { SessionStatistics } from '../SessionStatistics';
@@ -22,7 +21,16 @@ import { TurnFacts } from '../TurnFacts';
 import { TurnFailure } from '../TurnFailure';
 import { duration, sampleResult } from '../../measurements/present';
 import { EMPTY_SELECTION, MEASUREMENTS_PATH, selectionHref } from '../../measurements/selection';
-import { accessDenied, AdminRequired, BUTTON, dateTime, ErrorNotice, RunState } from '../../shared';
+import { accessDenied, AdminRequired, BUTTON, dateTime, ErrorNotice } from '../../shared';
+import {
+  DETAIL_COLUMN,
+  PAGE_STACK,
+  BackLink,
+  DETAIL_LINK,
+  DetailHead,
+  WARNING_TEXT,
+} from '../../console';
+import { RunStatus } from '../RunStatus';
 import { UsageSnapshot } from '../UsageSnapshot';
 
 /** How an earlier run of the turn ended, in the words an admin reads it in. */
@@ -86,7 +94,7 @@ function startupValue(sample: MeasurementSummary): ReactNode {
   return (
     <>
       <Link
-        className="text-crimson hover:underline dark:text-crimson-light"
+        className={DETAIL_LINK}
         href={selectionHref(MEASUREMENTS_PATH, {
           ...EMPTY_SELECTION,
           measurement: sample.measurement_id,
@@ -97,7 +105,7 @@ function startupValue(sample: MeasurementSummary): ReactNode {
       </Link>
       {result.tone !== 'ok' && (
         <span
-          className={`ml-2 ${result.tone === 'bad' ? 'text-red-700 dark:text-red-400' : 'text-amber-700 dark:text-amber-400'}`}
+          className={`ml-2 ${result.tone === 'bad' ? 'text-status-error' : 'text-status-warning'}`}
           title={result.title}
         >
           {result.label}
@@ -162,59 +170,50 @@ function RunDetails({ jobId }: { jobId: string }) {
   if (denied) return <AdminRequired />;
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
-      <section className={ADMIN_PAGE}>
-        <AdminPageHeader
-          section="Turn details"
-          description="Inspect execution results, inference requests, and resource usage for this turn."
+      <section className={`${ADMIN_PAGE} ${PAGE_STACK} [&_[role=alert]]:my-0`}>
+        <TurnHead
+          back={
+            <BackLink href={sessionHref ?? '/admin/activity'}>
+              {sessionHref ? 'Back to session' : 'All sessions'}
+            </BackLink>
+          }
+          run={detail?.run}
+          sessionHref={sessionHref}
+          actions={
+            <button
+              className={BUTTON}
+              disabled={loading}
+              type="button"
+              onClick={() => setRevision((value) => value + 1)}
+            >
+              Refresh turn
+            </button>
+          }
         />
         <AdminNavigation current="runs" />
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-          <Link
-            href={sessionHref ?? '/admin/activity'}
-            className="ui-focus-ring inline-flex min-h-11 items-center rounded-lg text-sm text-accent hover:underline"
-          >
-            {sessionHref ? '← Back to session' : '← All sessions'}
-          </Link>
-          <button
-            className={BUTTON}
-            disabled={loading}
-            type="button"
-            onClick={() => setRevision((value) => value + 1)}
-          >
-            Refresh turn
-          </button>
-        </div>
         {error && <ErrorNotice>{error}</ErrorNotice>}
         {loading && !detail && (
-          <p role="status" className="mt-6 text-sm text-gray-500 dark:text-gray-400">
+          <p role="status" className="text-sm text-muted">
             Loading turn…
           </p>
         )}
         {detail && (
-          <>
-            <div className="mt-6 flex flex-wrap items-center gap-3">
-              <h2 className="break-words text-xl font-semibold text-gray-900 dark:text-gray-50">
-                {detail.run.title || `Turn ${detail.run.turn_no}`}
-              </h2>
-              <RunState state={detail.run.state} />
+          <div className={DETAIL_COLUMN}>
+            <div className="flex min-w-0 flex-col gap-5">
+              {detail.failure && <TurnFailure failure={detail.failure} />}
+              <TurnFacts
+                detail={detail}
+                latest={latest}
+                first={first}
+                startup={startup ? startupValue(startup) : null}
+                sessionHref={sessionHref}
+              />
+              {restarted && (
+                <p className={WARNING_TEXT} title={RESTART_SCOPE}>
+                  {restarted}
+                </p>
+              )}
             </div>
-            {detail.run.state === 'queued' && (
-              <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">Waiting to start</p>
-            )}
-            <CopyableId value={detail.run.id} name="turn ID" />
-            {detail.failure && <TurnFailure failure={detail.failure} />}
-            <TurnFacts
-              detail={detail}
-              latest={latest}
-              first={first}
-              startup={startup ? startupValue(startup) : null}
-              sessionHref={sessionHref}
-            />
-            {restarted && (
-              <p className="mt-3 text-sm text-amber-700 dark:text-amber-400" title={RESTART_SCOPE}>
-                {restarted}
-              </p>
-            )}
             {latest && (
               <Resources
                 key={`resources:${latest.attempt_id}:${revision}`}
@@ -225,9 +224,53 @@ function RunDetails({ jobId }: { jobId: string }) {
             )}
             <SessionStatistics statistics={detail.session_statistics} />
             <UsageSnapshot usage={detail.usage} />
-          </>
+          </div>
         )}
       </section>
     </div>
+  );
+}
+
+/** The turn's number, session title, state and ID; "Turn details" until it is read. */
+function TurnHead({
+  back,
+  run,
+  sessionHref,
+  actions,
+}: {
+  back: ReactNode;
+  run: AdminRunDetail['run'] | undefined;
+  sessionHref: string | null;
+  actions: ReactNode;
+}) {
+  return (
+    <DetailHead
+      back={back}
+      name={run ? `Turn ${run.turn_no}` : 'Turn details'}
+      description="Inspect execution results, inference requests, and resource usage for this turn."
+      actions={actions}
+      id={run?.id}
+      idName="turn ID"
+      states={
+        run && (
+          <>
+            <RunStatus state={run.state} />
+            {run.state === 'queued' && <span className="text-xs text-muted">Waiting to start</span>}
+          </>
+        )
+      }
+    >
+      {run?.title && (
+        <p className="mt-1 break-words text-sm leading-5 text-secondary">
+          {sessionHref ? (
+            <Link href={sessionHref} className={DETAIL_LINK}>
+              {run.title}
+            </Link>
+          ) : (
+            run.title
+          )}
+        </p>
+      )}
+    </DetailHead>
   );
 }

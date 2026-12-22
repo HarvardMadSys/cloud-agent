@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import {
   checkComputeServer,
@@ -26,31 +26,24 @@ import {
   SETUP_SECTION,
   type CredentialDraft,
 } from './ComputeCredentials';
+import { FINE_PRINT, SECTION_HEADING } from '../console';
 import {
   buttonClass,
+  CHECK_ROW,
   ErrorNotice,
   Field,
+  FORM_ROW,
   initialFields,
   inputClass,
+  PanelSection as Section,
   parseFields,
   primaryClass,
   ProviderFieldError,
   ProviderFields,
+  WARNING_TEXT,
 } from './compute-ui';
 import ServerCheckNotice, { type FailedServerCheck } from './ServerCheckNotice';
 import SettingsSummary, { SshKeySummary, missingSettings, signInKey } from './SettingsSummary';
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section
-      className="space-y-4 border-t border-gray-200 pt-5 dark:border-white/10"
-      aria-label={title}
-    >
-      <h3 className="text-sm font-semibold">{title}</h3>
-      {children}
-    </section>
-  );
-}
 
 // Where CloudLab's small-lan profile, and deploy/cloudlab/cloud-agent-node.py,
 // mount a new experiment's data disk unless told otherwise.
@@ -136,7 +129,7 @@ function SandboxStorage({
   if (prepared) {
     return (
       <Section title="Sandbox storage">
-        <p className="text-xs text-secondary">
+        <p className={`pt-2.5 ${FINE_PRINT}`}>
           Sandboxes, workspaces, and session data are stored at{' '}
           <code className="font-mono">{prepared}</code> on the node&apos;s own disk. The node
           prepares it when it first boots, so there is nothing to set.
@@ -146,37 +139,37 @@ function SandboxStorage({
   }
   return (
     <Section title="Sandbox storage">
-      <div>
-        <Field label="Sandbox storage path">
-          <input
-            className={inputClass}
-            required
-            maxLength={4096}
-            value={value}
-            placeholder="e.g. /mnt/data"
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={Boolean(error) || undefined}
-            aria-describedby={[`${id}-help`, error && `${id}-error`].filter(Boolean).join(' ')}
-            onChange={(event) => onChange(event.target.value)}
-          />
-        </Field>
-        <p id={`${id}-help`} className="mt-1 text-xs text-secondary">
-          Absolute path to a mount point on this server, such as a mounted data disk. Sandboxes,
-          workspaces, and session data are stored there. On a machine with one disk, bind a folder
-          onto itself in /etc/fstab.
-          {hint}
-        </p>
-        {error && (
-          <p
-            id={`${id}-error`}
-            role="alert"
-            className="mt-1 text-xs text-red-700 dark:text-red-300"
-          >
-            {error}
-          </p>
-        )}
-      </div>
+      <Field
+        label="Sandbox storage path"
+        help={
+          <>
+            <p id={`${id}-help`} className={FINE_PRINT}>
+              Absolute path to a mount point on this server, such as a mounted data disk. Sandboxes,
+              workspaces, and session data are stored there. On a machine with one disk, bind a
+              folder onto itself in /etc/fstab.
+              {hint}
+            </p>
+            {error && (
+              <p id={`${id}-error`} role="alert" className="text-xs leading-5 text-status-error">
+                {error}
+              </p>
+            )}
+          </>
+        }
+      >
+        <input
+          className={inputClass}
+          required
+          maxLength={4096}
+          value={value}
+          placeholder="e.g. /mnt/data"
+          autoComplete="off"
+          spellCheck={false}
+          aria-invalid={Boolean(error) || undefined}
+          aria-describedby={[`${id}-help`, error && `${id}-error`].filter(Boolean).join(' ')}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </Field>
     </Section>
   );
 }
@@ -399,68 +392,82 @@ export default function AddComputeServer({
   return (
     <form
       ref={form}
-      className="space-y-5"
       onChange={changed}
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
       }}
     >
-      <fieldset disabled={busy} className="space-y-5">
-        <fieldset>
-          <legend className="mb-2 text-sm font-medium">Server type</legend>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {catalog.providers.map((item) => (
-              <label key={item.id} className="cursor-pointer">
-                <input
-                  className="peer sr-only"
-                  type="radio"
-                  name="provider"
-                  value={item.id}
-                  checked={providerId === item.id}
-                  onChange={() => {
-                    setProviderId(item.id);
-                    setMode(item.modes.includes('provision') ? 'provision' : 'attach');
-                    setObserveOnly(false);
-                    setValues(initialFields(item.fields));
-                    setAccount(initialCredential(item, connections));
-                  }}
-                />
-                <span className="block h-full rounded-xl border border-gray-200 p-4 peer-checked:border-crimson peer-checked:bg-crimson/5 peer-focus-visible:ring-2 peer-focus-visible:ring-crimson dark:border-white/15 dark:peer-checked:border-crimson-light">
-                  <span className="block text-sm font-medium">{item.label}</span>
-                  <span className="mt-1 block text-xs text-secondary">
-                    {item.id === 'existing_ssh'
-                      ? 'Connect a machine you already have'
-                      : item.modes.includes('provision')
-                        ? 'Create or connect a cloud server'
-                        : 'Connect a cloud server'}
-                  </span>
-                </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        {provider && provider.modes.length > 1 && (
-          <fieldset className="flex flex-wrap gap-4" aria-label="Cloud resource">
-            {provider.modes.map((item) => (
-              <label key={item} className="flex items-center gap-2 text-sm">
-                <input
-                  type="radio"
-                  name="mode"
-                  value={item}
-                  checked={mode === item}
-                  onChange={() => {
-                    setMode(item);
-                    setObserveOnly(false);
-                  }}
-                />
-                {item === 'attach' ? 'Connect existing' : 'Create new'}
-              </label>
-            ))}
-          </fieldset>
-        )}
+      <fieldset disabled={busy} className="m-0 flex min-w-0 flex-col gap-8 border-0 p-0">
         <div>
-          <Field label="Server name">
+          <fieldset className="min-w-0">
+            <legend className={`float-left w-full border-b border-border pb-2 ${SECTION_HEADING}`}>
+              Server type
+            </legend>
+            <div className="clear-both">
+              {catalog.providers.map((item) => (
+                <label
+                  key={item.id}
+                  className={`${FORM_ROW} flex cursor-pointer items-start gap-3`}
+                >
+                  <input
+                    className="mt-1"
+                    type="radio"
+                    name="provider"
+                    value={item.id}
+                    checked={providerId === item.id}
+                    onChange={() => {
+                      setProviderId(item.id);
+                      setMode(item.modes.includes('provision') ? 'provision' : 'attach');
+                      setObserveOnly(false);
+                      setValues(initialFields(item.fields));
+                      setAccount(initialCredential(item, connections));
+                    }}
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium text-foreground">{item.label}</span>
+                    <span className="block text-xs leading-5 text-secondary">
+                      {item.id === 'existing_ssh'
+                        ? 'Connect a machine you already have'
+                        : item.modes.includes('provision')
+                          ? 'Create or connect a cloud server'
+                          : 'Connect a cloud server'}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {provider && provider.modes.length > 1 && (
+            <fieldset
+              className="flex min-w-0 flex-wrap gap-x-6 gap-y-2 border-t border-border/60 py-3.5"
+              aria-label="Cloud resource"
+            >
+              {provider.modes.map((item) => (
+                <label key={item} className="flex items-center gap-2 text-sm text-foreground">
+                  <input
+                    type="radio"
+                    name="mode"
+                    value={item}
+                    checked={mode === item}
+                    onChange={() => {
+                      setMode(item);
+                      setObserveOnly(false);
+                    }}
+                  />
+                  {item === 'attach' ? 'Connect existing' : 'Create new'}
+                </label>
+              ))}
+            </fieldset>
+          )}
+          <Field
+            label="Server name"
+            help={
+              <span id="server-name-help" className={`block ${FINE_PRINT}`}>
+                Name shown in your server list.
+              </span>
+            }
+          >
             <input
               className={inputClass}
               required
@@ -470,9 +477,6 @@ export default function AddComputeServer({
               onChange={(event) => setName(event.target.value)}
             />
           </Field>
-          <span id="server-name-help" className="block text-xs text-secondary">
-            Name shown in your server list.
-          </span>
         </div>
         {provider && cloud && (
           <CredentialPicker
@@ -493,28 +497,22 @@ export default function AddComputeServer({
         />
         {resourceFields.length > 0 && (
           <Section title={cloud ? 'Cloud resource' : 'Server address'}>
-            <div
-              className={resourceFields.length === 2 ? 'grid gap-4 sm:grid-cols-2' : 'space-y-4'}
-            >
-              <ProviderFields
-                fields={resourceFields}
-                values={values}
-                onChange={setValues}
-                errors={fieldErrors}
-              />
-            </div>
+            <ProviderFields
+              fields={resourceFields}
+              values={values}
+              onChange={setValues}
+              errors={fieldErrors}
+            />
           </Section>
         )}
         {templateFields.length > 0 && (
           <Section title="Machine template">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <ProviderFields
-                fields={templateFields}
-                values={values}
-                onChange={setValues}
-                errors={fieldErrors}
-              />
-            </div>
+            <ProviderFields
+              fields={templateFields}
+              values={values}
+              onChange={setValues}
+              errors={fieldErrors}
+            />
           </Section>
         )}
         {!observeOnly && (
@@ -532,30 +530,21 @@ export default function AddComputeServer({
         )}
         {!observeOnly && provider && (!cloud || accessFields.length > 0) && (
           <Section title="SSH access">
-            <div
-              className={
-                accessFields.length === 2 &&
-                accessFields.every((field) => field.type !== 'textarea' && field.type !== 'json')
-                  ? 'grid gap-4 sm:grid-cols-2'
-                  : 'space-y-4'
-              }
-            >
-              <ProviderFields
-                fields={accessFields}
-                values={values}
-                onChange={setValues}
-                errors={fieldErrors}
-              />
-            </div>
+            <ProviderFields
+              fields={accessFields}
+              values={values}
+              onChange={setValues}
+              errors={fieldErrors}
+            />
             {!cloud && (
               <>
-                <p className="text-xs text-secondary">
+                <p className={`pt-2.5 ${FINE_PRINT}`}>
                   The server needs Ubuntu 22.04, 24.04 or 26.04 on x86-64 with KVM, and the SSH user
                   needs passwordless sudo. Add server checks the machine first and adds nothing
                   until it passes.
                 </p>
                 {accountError && (
-                  <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+                  <p role="alert" className="mt-2 text-sm leading-6 text-status-error">
                     {accountError}
                   </p>
                 )}
@@ -565,7 +554,7 @@ export default function AddComputeServer({
         )}
         {(advancedFields.length > 0 || canObserve) && (
           <Section title="Additional options">
-            <div className="space-y-4">
+            <>
               <ProviderFields
                 fields={advancedFields}
                 values={values}
@@ -573,35 +562,32 @@ export default function AddComputeServer({
                 errors={fieldErrors}
               />
               {canObserve && (
-                <label className="flex items-start gap-2 text-sm">
+                <label className={CHECK_ROW}>
                   <input
                     type="checkbox"
+                    className="mt-1"
                     checked={observeOnly}
                     onChange={(event) => setObserveOnly(event.target.checked)}
                   />
                   Only track this resource (skip server setup)
                 </label>
               )}
-            </div>
+            </>
           </Section>
         )}
         {!deploymentConfigured && !observeOnly && (
-          <div
-            role="alert"
-            className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-200"
-          >
-            <p>No server setup is configured. Configure it before this server can run sandboxes.</p>
-            <Link
-              className={`${buttonClass} mt-3 bg-white dark:bg-gray-900`}
-              href={`${CREDENTIALS_SETUP}#${SETUP_SECTION}`}
-            >
+          <div role="alert">
+            <p className={WARNING_TEXT}>
+              No server setup is configured. Configure it before this server can run sandboxes.
+            </p>
+            <Link className={`${buttonClass} mt-3`} href={`${CREDENTIALS_SETUP}#${SETUP_SECTION}`}>
               Configure server setup
             </Link>
           </div>
         )}
         <ServerCheckNotice failed={failedCheck} />
-        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-white/10">
-          <p className="text-xs text-secondary">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border pt-4">
+          <p className={FINE_PRINT}>
             {observeOnly
               ? 'Tracks status only. This resource cannot run sandboxes.'
               : 'Access checks and setup run automatically.'}

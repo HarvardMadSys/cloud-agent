@@ -3,8 +3,11 @@
 // own page shows it: who it is and how it came in (with the other accounts
 // that have an applicant's name), the decision to take, the administrator's
 // notes, its own cap on running turns, and its sign-in and audit history.
+import { useId } from 'react';
+import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
 import type { ErasureResult } from '@/lib/api/accountAdmin';
+import { DETAIL_COLUMN, Section } from '../console';
 import { ActionEditor } from './AccountActions';
 import { AccountNotes, SignInHistory } from './AccountDetails';
 import { RunningTurnsCap } from './RunningTurnsCap';
@@ -28,13 +31,15 @@ export function AccountPanel({
   /** After the notes or the cap on running turns were saved. */
   onSaved: () => void;
 }) {
+  const t = useT();
+  const factsId = useId();
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <div className="min-w-0 space-y-4">
+    <div className="grid gap-x-12 gap-y-9 lg:grid-cols-2">
+      <div className={DETAIL_COLUMN}>
         <SameNameNotice account={account} />
-        <div className="rounded-lg border border-border bg-surface p-4">
+        <Section id={factsId} title={t('adminAccounts.heading.details')}>
           <AccountFacts account={account} />
-        </div>
+        </Section>
         <ActionEditor
           key={`${account.id}:${account.waitlist.version}`}
           account={account}
@@ -43,7 +48,7 @@ export function AccountPanel({
           onDone={onDone}
         />
       </div>
-      <div className="min-w-0 space-y-3 self-start rounded-lg border border-border bg-surface p-4">
+      <div className={DETAIL_COLUMN}>
         <AccountNotes account={account} onSaved={onSaved} />
         <RunningTurnsCap account={account} onSaved={onSaved} />
         <SignInHistory account={account} />

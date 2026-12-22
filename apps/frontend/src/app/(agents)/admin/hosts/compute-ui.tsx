@@ -10,14 +10,19 @@ import type {
 } from '@/lib/api/compute';
 import { Select } from '@/components/ui/Select';
 
+import { FINE_PRINT, SECTION_HEADING, Status, type StatusTone } from '../console';
+import { SETTING_LABEL, SETTING_ROW } from '../settings/settingRows';
 import { Time } from '../shared';
+
+/** A line a form or a panel says about itself, in the warning ink: the console's. */
+export { WARNING_TEXT } from '../console';
 
 export const inputClass =
   'ui-input min-h-11 w-full disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-status-error';
 export const buttonClass = 'ui-button ui-button-secondary min-h-11';
 export const primaryClass = 'ui-button ui-button-primary min-h-11';
 export const dangerClass =
-  'ui-button min-h-11 border border-status-error/25 bg-status-error/10 text-status-error hover:bg-status-error/20';
+  'ui-button min-h-11 border border-status-error/25 bg-status-error/10 text-status-error hover:border-status-error/60';
 
 /**
  * A form's `onInvalid`: open each collapsed section around a control the
@@ -32,8 +37,62 @@ export function revealInvalidControl(event: SyntheticEvent<HTMLFormElement>) {
   }
 }
 
+/** One row of a form that is not a labelled field: a tick box, a note or a choice. */
+export const FORM_ROW = 'border-t border-border/60 py-3.5 first:border-t-0';
+
+/** A tick box with its words, as a form row. */
+export const CHECK_ROW = `${FORM_ROW} flex items-start gap-3 text-sm leading-6 text-foreground`;
+
+/** A link inside a sentence. */
+export const TEXT_LINK =
+  'ui-focus-ring rounded text-accent underline underline-offset-2 hover:text-accent-hover';
+
+/**
+ * A switch between a panel's views: underlined, as the admin pages' view tabs
+ * are, and marked by `aria-pressed` because each is a button.
+ */
+export const PRESSED_TABS = 'flex flex-wrap gap-x-5 border-b border-border';
+export const PRESSED_TAB =
+  '-mb-px inline-flex min-h-11 items-center border-b-2 border-transparent text-sm text-secondary transition-colors hover:text-foreground aria-pressed:border-foreground aria-pressed:font-medium aria-pressed:text-foreground';
+
+/**
+ * One section of a panel or a form: a heading with its actions at the far
+ * end, a hairline, then its content. Drawn as the admin detail pages' sections
+ * are, with the heading one level down because a panel's title is the `h2`.
+ */
+export function PanelSection({
+  title,
+  label = title,
+  note,
+  actions,
+  className = '',
+  children,
+}: {
+  title: string;
+  /** The section's accessible name, when it is not its heading. */
+  label?: string;
+  note?: ReactNode;
+  actions?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-label={label} className={`min-w-0 ${className}`}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border pb-2">
+        <div className="min-w-0 flex-1">
+          <h3 className={SECTION_HEADING}>{title}</h3>
+          {note ? <p className={FINE_PRINT}>{note}</p> : null}
+        </div>
+        {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+      </div>
+      <div className="pt-1">{children}</div>
+    </section>
+  );
+}
+
 export function Panel({
   title,
+  status,
   onClose,
   onBack,
   titleRef,
@@ -41,6 +100,8 @@ export function Panel({
   children,
 }: {
   title: string;
+  /** The state of what the panel is about, beside its name. */
+  status?: ReactNode;
   onClose: () => void;
   onBack?: () => void;
   titleRef?: Ref<HTMLHeadingElement>;
@@ -68,10 +129,10 @@ export function Panel({
       ref={dialog}
       aria-label={title}
       onCancel={onClose}
-      className="ui-card m-auto max-h-[calc(100dvh-1rem)] w-[min(42rem,calc(100vw-1rem))] max-w-none overflow-y-auto p-0 shadow-xl backdrop:bg-black/40 dark:backdrop:bg-black/60 sm:max-h-[calc(100dvh-2rem)] sm:w-[min(42rem,calc(100vw-2rem))]"
+      className="m-auto max-h-[calc(100dvh-1rem)] w-[min(46rem,calc(100vw-1rem))] max-w-none overflow-y-auto rounded-xl border border-border bg-surface p-0 text-foreground shadow-xl backdrop:bg-black/40 dark:backdrop:bg-black/60 sm:max-h-[calc(100dvh-2rem)] sm:w-[min(46rem,calc(100vw-2rem))]"
     >
-      <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-border bg-surface-raised px-4 py-4 sm:px-6">
-        <div className="min-w-0">
+      <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-border bg-surface px-4 py-3 sm:px-6">
+        <div className="min-w-0 py-1.5">
           {onBack && (
             <button
               type="button"
@@ -84,10 +145,11 @@ export function Panel({
           <h2
             ref={titleRef}
             tabIndex={titleRef ? -1 : undefined}
-            className="ui-focus-ring break-words rounded text-lg font-semibold tracking-tight leading-8"
+            className="ui-focus-ring break-words rounded text-[1.375rem] font-semibold leading-7 tracking-[-0.02em] text-foreground"
           >
             {title}
           </h2>
+          {status ? <div className="mt-1 text-sm leading-5 text-foreground">{status}</div> : null}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {actions}
@@ -118,7 +180,7 @@ export function Panel({
 export function Reasons({ reasons }: { reasons: BlockedReason[] }) {
   if (!reasons.length) return null;
   return (
-    <ul className="mt-3 space-y-2 rounded-xl border border-status-warning/20 bg-status-warning/5 p-4 text-sm leading-6 text-status-warning">
+    <ul className="mt-3 space-y-1 text-sm leading-6 text-status-warning">
       {reasons.map((reason, index) => (
         <li key={`${reason.code}-${index}`}>{reason.message}</li>
       ))}
@@ -128,21 +190,36 @@ export function Reasons({ reasons }: { reasons: BlockedReason[] }) {
 
 export function ErrorNotice({ error }: { error: string | null }) {
   return error ? (
-    <p
-      role="alert"
-      className="my-3 rounded-xl border border-status-error/20 bg-status-error/5 p-4 text-sm leading-6 text-status-error"
-    >
+    <p role="alert" className="my-3 break-words text-sm leading-6 text-status-error">
       {error}
     </p>
   ) : null;
 }
 
-export function Field({ label, children }: { label: string; children: ReactNode }) {
+/**
+ * A labelled field as a form row: the label on one side, the field on the
+ * other, a hairline between rows. The label wraps the field, so its text names
+ * it; `help` and `error` sit under the field, outside the label, and the
+ * field points at them with `aria-describedby`.
+ */
+export function Field({
+  label,
+  help,
+  children,
+}: {
+  label: string;
+  /** What sits under the field: its help, and its error. */
+  help?: ReactNode;
+  children: ReactNode;
+}) {
   return (
-    <label className="block space-y-2 text-sm text-foreground">
-      <span className="font-medium">{label}</span>
-      {children}
-    </label>
+    <div className={`${SETTING_ROW} text-sm text-foreground`}>
+      <label className="contents">
+        <span className={`${SETTING_LABEL} sm:pt-2.5`}>{label}</span>
+        <span className="min-w-0">{children}</span>
+      </label>
+      {help ? <div className="min-w-0 sm:col-start-2">{help}</div> : null}
+    </div>
   );
 }
 
@@ -243,8 +320,34 @@ export function ProviderFields({
             onChange({ ...values, [field.key]: event.target.value }),
         };
         return (
-          <div key={field.key}>
-            <Field label={field.label}>
+          <Field
+            key={field.key}
+            label={field.label}
+            help={
+              (field.description || errors[field.key]) && (
+                <>
+                  {field.description && (
+                    <span
+                      id={`${id}-${field.key}-help`}
+                      className="block text-xs leading-5 text-secondary"
+                    >
+                      {field.description}
+                    </span>
+                  )}
+                  {errors[field.key] && (
+                    <span
+                      id={`${id}-${field.key}-error`}
+                      role="alert"
+                      className="block text-xs leading-5 text-status-error"
+                    >
+                      {errors[field.key]}
+                    </span>
+                  )}
+                </>
+              )
+            }
+          >
+            <>
               {field.type === 'select' ? (
                 <Select
                   className={common.className}
@@ -270,25 +373,8 @@ export function ProviderFields({
                   autoComplete="off"
                 />
               )}
-            </Field>
-            {field.description && (
-              <span
-                id={`${id}-${field.key}-help`}
-                className="mt-1.5 block text-xs leading-5 text-secondary"
-              >
-                {field.description}
-              </span>
-            )}
-            {errors[field.key] && (
-              <span
-                id={`${id}-${field.key}-error`}
-                role="alert"
-                className="mt-1.5 block text-xs leading-5 text-status-error"
-              >
-                {errors[field.key]}
-              </span>
-            )}
-          </div>
+            </>
+          </Field>
         );
       })}
     </>
@@ -322,11 +408,31 @@ export function remainingTime(value: string): string {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m remaining`;
 }
 
+const OPERATION_TONES: Record<string, StatusTone> = {
+  pending: 'active',
+  running: 'active',
+  waiting: 'active',
+  succeeded: 'good',
+  blocked: 'warning',
+  unknown: 'warning',
+  failed: 'bad',
+  cancelled: 'off',
+};
+
+/** The dot an operation's state takes wherever the console names one. */
+export function operationTone(state: string): StatusTone {
+  return OPERATION_TONES[state] ?? 'off';
+}
+
 export function OperationDetails({ operation }: { operation: ComputeOperation }) {
   return (
     <div className="space-y-3 break-words text-sm leading-6" aria-live="polite">
-      <p className="rounded-lg border border-border bg-surface-muted px-3 py-2 font-semibold text-foreground">
-        {operation.kind}: {operation.state}
+      <p className="font-semibold text-foreground">
+        <Status tone={operationTone(operation.state)}>
+          <span>
+            {operation.kind}: {operation.state}
+          </span>
+        </Status>
       </p>
       <p>Current step: {operation.step}</p>
       {IN_PROGRESS.has(operation.state) && (

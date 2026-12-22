@@ -32,7 +32,10 @@ import {
   inputClass,
   primaryClass,
   Reasons,
+  WARNING_TEXT,
 } from './compute-ui';
+import { SECTION_HEADING, Status } from '../console';
+import { SUBGROUP_HEADING } from '../settings/settingRows';
 import SshKeyFacts from './SshKeyFacts';
 import SshKeyName from './SshKeyName';
 
@@ -106,6 +109,8 @@ function withSignInKeys(
   return all;
 }
 
+const STATUS_TONES: Record<string, 'good' | 'bad'> = { verified: 'good', rejected: 'bad' };
+
 function statusText(connection: ComputeConnection): string {
   if (connection.status === 'verified') return 'Verified';
   if (connection.status === 'rejected') return 'Rejected';
@@ -152,20 +157,18 @@ export default function SavedConnections({
   const [adding, setAdding] = useState<string | null>(known(firstAdding) ? firstAdding : null);
   return (
     <div className="space-y-4">
-      <h2
-        ref={heading}
-        tabIndex={-1}
-        className="ui-focus-ring rounded text-lg font-semibold text-gray-900 dark:text-gray-50"
-      >
-        Accounts & SSH keys
-      </h2>
-      <p className="text-sm text-secondary">
-        Add each once and check it: Add server, auto-scaling and Server setup only choose from
-        these. One can be removed once nothing uses it; a server uses its account and SSH key until
-        it is removed from the inventory, even after it has ended.
-      </p>
+      <div className="border-b border-border pb-3">
+        <h2 ref={heading} tabIndex={-1} className={`ui-focus-ring rounded ${SECTION_HEADING}`}>
+          Accounts & SSH keys
+        </h2>
+        <p className="text-xs leading-5 text-secondary">
+          Add each once and check it: Add server, auto-scaling and Server setup only choose from
+          these. One can be removed once nothing uses it; a server uses its account and SSH key
+          until it is removed from the inventory, even after it has ended.
+        </p>
+      </div>
       {!catalog.secret_store_configured && (
-        <p className="text-sm text-amber-800 dark:text-amber-300">
+        <p className={WARNING_TEXT}>
           Set the compute credential encryption key, under Settings → Operations → Advanced, to add
           accounts and SSH keys.
         </p>
@@ -187,11 +190,11 @@ export default function SavedConnections({
 /** A group's heading and what its kind of credential is for. */
 function GroupHeading({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
-    <div className="space-y-2">
-      <h3 id={id} className="text-sm font-semibold text-gray-900 dark:text-gray-50">
+    <div className="space-y-1">
+      <h3 id={id} className={`pt-0 ${SUBGROUP_HEADING}`}>
         {title}
       </h3>
-      <div className="space-y-2 text-sm leading-6 text-secondary">{children}</div>
+      <div className="space-y-2 text-xs leading-5 text-secondary">{children}</div>
     </div>
   );
 }
@@ -206,22 +209,20 @@ function SshKeysIntro() {
       </p>
       <ul className="list-disc space-y-1 pl-5">
         <li>
-          <strong className="font-medium text-gray-700 dark:text-gray-200">Public key</strong>: a
-          machine accepts the key once this is in the SSH user&apos;s ~/.ssh/authorized_keys. A new
-          CloudLab or Chameleon server gets it when it is created; on a machine you already have,
-          add it yourself.
+          <strong className="font-medium text-foreground">Public key</strong>: a machine accepts the
+          key once this is in the SSH user&apos;s ~/.ssh/authorized_keys. A new CloudLab or
+          Chameleon server gets it when it is created; on a machine you already have, add it
+          yourself.
         </li>
         <li>
-          <strong className="font-medium text-gray-700 dark:text-gray-200">
-            Verified host keys
-          </strong>
-          : how Cloud Agent knows a machine is the one you mean. A new CloudLab or Chameleon server
-          registers its own at first boot; for Server setup and a machine you already have, save
-          that machine&apos;s host keys on the key with Edit.
+          <strong className="font-medium text-foreground">Verified host keys</strong>: how Cloud
+          Agent knows a machine is the one you mean. A new CloudLab or Chameleon server registers
+          its own at first boot; for Server setup and a machine you already have, save that
+          machine&apos;s host keys on the key with Edit.
         </li>
         <li>
-          <strong className="font-medium text-gray-700 dark:text-gray-200">Check</strong> only makes
-          sure the private key loads; it signs in nowhere.
+          <strong className="font-medium text-foreground">Check</strong> only makes sure the private
+          key loads; it signs in nowhere.
         </li>
       </ul>
     </>
@@ -389,7 +390,7 @@ function ConnectionList({
     items.length ? (
       <ul
         aria-labelledby={labelledBy}
-        className="divide-y divide-gray-100 rounded-xl border border-gray-200 dark:divide-white/10 dark:border-white/10"
+        className="divide-y divide-border/60 border-t border-border/60"
       >
         {items.map((connection) => (
           <ConnectionRow
@@ -459,7 +460,7 @@ function ConnectionList({
         {rows(keys, KEYS_HEADING, 'No SSH keys are saved.')}
       </div>
       {notice && !notice.refused && (
-        <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
+        <p role="status" className="text-sm leading-6 text-secondary">
           {notice.text}
         </p>
       )}
@@ -499,7 +500,7 @@ function AddConnectionForm({
     <form
       ref={form}
       aria-label={title}
-      className="space-y-4 rounded-xl border border-gray-200 p-4 dark:border-white/10"
+      className="border-t border-border/60 pt-3.5"
       onSubmit={async (event) => {
         event.preventDefault();
         if (busy) return;
@@ -513,8 +514,8 @@ function AddConnectionForm({
         }
       }}
     >
-      <h3 className="text-sm font-semibold">{title}</h3>
-      <fieldset disabled={busy} className="space-y-4">
+      <h3 className={SECTION_HEADING}>{title}</h3>
+      <fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0">
         {!ssh && clouds.length > 1 && (
           <Field label="Provider">
             <Select
@@ -532,7 +533,7 @@ function AddConnectionForm({
           suggestedName={suggested}
         />
         <ErrorNotice error={error} />
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 pb-4 pt-2">
           <button className={primaryClass} type="submit">
             {busy ? 'Saving…' : 'Save and check'}
           </button>
@@ -568,7 +569,7 @@ function GenerateKeyForm({
     <form
       ref={form}
       aria-label="Generate SSH key"
-      className="space-y-4 rounded-xl border border-gray-200 p-4 dark:border-white/10"
+      className="border-t border-border/60 pt-3.5"
       onSubmit={async (event) => {
         event.preventDefault();
         if (busy) return;
@@ -582,12 +583,12 @@ function GenerateKeyForm({
         }
       }}
     >
-      <h3 className="text-sm font-semibold">Generate SSH key</h3>
-      <p className="text-sm leading-6 text-secondary">
+      <h3 className={SECTION_HEADING}>Generate SSH key</h3>
+      <p className="text-xs leading-5 text-secondary">
         The control plane makes a new Ed25519 key pair and keeps its private key encrypted; only the
         public key is ever shown, to put on the machines the key signs in to.
       </p>
-      <fieldset disabled={busy} className="space-y-4">
+      <fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0">
         <Field label="Key name">
           <input
             className={inputClass}
@@ -599,7 +600,7 @@ function GenerateKeyForm({
           />
         </Field>
         <ErrorNotice error={error} />
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 pb-4 pt-2">
           <button className={primaryClass} type="submit">
             {busy ? 'Generating…' : 'Generate and check'}
           </button>
@@ -650,16 +651,21 @@ function ConnectionRow({
   const working = busy === connection.id;
   const usable = catalog.secret_store_configured;
   return (
-    <li className="space-y-2 p-4">
+    <li className="space-y-2 py-3.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs text-secondary">
-            {label} · {statusText(connection)}
+          <p className="text-xs leading-5 text-secondary">
+            {label} ·{' '}
+            <Status tone={STATUS_TONES[connection.status] ?? 'off'}>
+              {statusText(connection)}
+            </Status>
           </p>
           {connection.provider_id === SSH ? (
             <SshKeyName sshKey={connection} className="mt-1" />
           ) : (
-            <p className="mt-1 break-words text-sm font-medium">{connection.name}</p>
+            <p className="mt-1 break-words text-sm font-medium text-foreground">
+              {connection.name}
+            </p>
           )}
         </div>
         <div className="flex flex-wrap gap-2">
@@ -697,7 +703,7 @@ function ConnectionRow({
           )}
         </div>
       </div>
-      <p className="text-sm text-secondary">
+      <p className="text-xs leading-5 text-secondary">
         {users
           ? `Used by ${new Intl.ListFormat('en', { type: 'conjunction' }).format([...users])}.`
           : 'Not used by any server, auto-scaling or Server setup.'}
@@ -709,7 +715,7 @@ function ConnectionRow({
         )}
       />
       {refusal && (
-        <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+        <p role="alert" className="text-sm leading-6 text-status-error">
           {refusal}
         </p>
       )}
@@ -725,9 +731,9 @@ function ConnectionRow({
         <div
           role="group"
           aria-label={`Remove ${connection.name}?`}
-          className="space-y-3 rounded-xl border border-status-error/20 bg-status-error/5 p-4"
+          className="space-y-3 border-t border-border/60 pt-3"
         >
-          <p className="text-sm leading-6">
+          <p className="text-sm leading-6 text-foreground">
             Remove <strong>{connection.name}</strong>? Its saved credential is deleted. This cannot
             be undone.
           </p>

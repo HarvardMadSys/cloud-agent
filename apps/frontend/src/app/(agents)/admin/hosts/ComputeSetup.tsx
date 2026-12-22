@@ -17,12 +17,17 @@ import {
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { FINE_PRINT } from '../console';
 import {
   buttonClass,
   ErrorNotice,
+  Field,
   inputClass,
+  PRESSED_TAB,
+  PRESSED_TABS,
   primaryClass,
   revealInvalidControl,
+  WARNING_TEXT,
 } from './compute-ui';
 
 import { initialCredential, NEW_CREDENTIAL, saveNewCredential } from './ComputeCredentials';
@@ -52,18 +57,18 @@ function AutomaticSetupIntro({
 }) {
   return (
     <>
-      <p className="text-sm text-gray-600 dark:text-gray-300">
+      <p className="text-sm leading-6 text-secondary">
         Servers connect to this node: the one that serves this site and runs its control plane.
         Choose the SSH account setup signs in to it with and confirm the sandbox network. Cloud
         Agent uses its deployed release, creates the Host environment and dedicated tunnel
         credentials, and configures the connections automatically.
       </p>
       {!hasConnections && canAddKey && (
-        <p className="text-sm text-gray-600 dark:text-gray-300">
+        <p className="text-sm leading-6 text-secondary">
           Add an SSH key for this node below. Every server then signs in with it too.
         </p>
       )}
-      <p className="text-sm text-gray-600 dark:text-gray-300">
+      <p className="text-sm leading-6 text-secondary">
         The account needs passwordless sudo. Owners provide their own inference connections.
       </p>
     </>
@@ -268,9 +273,9 @@ export default function ComputeSetup({
 
   return (
     <div className="space-y-5">
-      <div className="flex gap-2" aria-label="Server setup method">
+      <div className={PRESSED_TABS} aria-label="Server setup method">
         <button
-          className={manual ? buttonClass : primaryClass}
+          className={`ui-focus-ring ${PRESSED_TAB}`}
           type="button"
           disabled={busy}
           aria-pressed={!manual}
@@ -279,7 +284,7 @@ export default function ComputeSetup({
           Automatic setup
         </button>
         <button
-          className={manual ? primaryClass : buttonClass}
+          className={`ui-focus-ring ${PRESSED_TAB}`}
           type="button"
           disabled={busy}
           aria-pressed={manual}
@@ -487,16 +492,20 @@ function AutomaticComputeSetup({
       }}
     >
       <AutomaticSetupIntro hasConnections={oneKey !== undefined} canAddKey={Boolean(sshProvider)} />
-      {!status && !error && <p role="status">Checking automatic setup availability…</p>}
+      {!status && !error && (
+        <p role="status" className="text-sm text-muted">
+          Checking automatic setup availability…
+        </p>
+      )}
       {status && !status.available && (
-        <div role="alert" className="space-y-2 text-sm text-amber-700 dark:text-amber-300">
+        <div role="alert" className={`space-y-2 ${WARNING_TEXT}`}>
           <p>Automatic setup is unavailable for this control-plane deployment.</p>
           {status.blocked_reasons.map((reason) => (
             <p key={reason.code}>{reason.message}</p>
           ))}
         </div>
       )}
-      <fieldset className="space-y-4" disabled={busy || !status?.available}>
+      <fieldset className="m-0 min-w-0 border-0 p-0" disabled={busy || !status?.available}>
         <ThisNodeFields
           control={control}
           onChange={setControl}
@@ -509,9 +518,15 @@ function AutomaticComputeSetup({
           onNewKeyChange={setNewKey}
           addressMissing={addressMissing}
         />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="text-sm">
-            <span className="mb-1 block font-medium">Server setup capacity</span>
+        <div>
+          <Field
+            label="Server setup capacity"
+            help={
+              <span className={`block ${FINE_PRINT}`}>
+                Two setups support one server plus a spare for replacement.
+              </span>
+            }
+          >
             <input
               className={inputClass}
               aria-label="Server setup capacity"
@@ -522,12 +537,15 @@ function AutomaticComputeSetup({
               value={slots}
               onChange={(event) => setSlots(event.target.value)}
             />
-            <span className="mt-1 block text-gray-600 dark:text-gray-300">
-              Two setups support one server plus a spare for replacement.
-            </span>
-          </label>
-          <label className="text-sm">
-            <span className="mb-1 block font-medium">Sandbox network pool</span>
+          </Field>
+          <Field
+            label="Sandbox network pool"
+            help={
+              <span className={`block ${FINE_PRINT}`}>
+                Choose a range that does not overlap your host or site networks.
+              </span>
+            }
+          >
             <input
               className={inputClass}
               aria-label="Sandbox network pool"
@@ -536,12 +554,8 @@ function AutomaticComputeSetup({
               placeholder="IPv4 CIDR approved for sandbox bridges"
               onChange={(event) => setNetworkPool(event.target.value)}
             />
-            <span className="mt-1 block text-gray-600 dark:text-gray-300">
-              Choose a range that does not overlap your host or site networks.
-            </span>
-          </label>
-          <label className="text-sm">
-            <span className="mb-1 block font-medium">Sandbox DNS server</span>
+          </Field>
+          <Field label="Sandbox DNS server">
             <input
               className={inputClass}
               required
@@ -549,27 +563,30 @@ function AutomaticComputeSetup({
               placeholder="Approved IPv4 resolver"
               onChange={(event) => setDnsServer(event.target.value)}
             />
-          </label>
+          </Field>
+          <Field
+            label="Protected infrastructure networks"
+            help={
+              <span className={`block ${FINE_PRINT}`}>
+                Include infrastructure networks that sandboxes must not reach.
+              </span>
+            }
+          >
+            <textarea
+              className={inputClass}
+              aria-label="Protected infrastructure networks"
+              rows={3}
+              required
+              value={protectedCidrs}
+              placeholder="IPv4 CIDRs, separated by commas or newlines"
+              onChange={(event) => setProtectedCidrs(event.target.value)}
+            />
+          </Field>
         </div>
-        <label className="block text-sm">
-          <span className="mb-1 block font-medium">Protected infrastructure networks</span>
-          <textarea
-            className={inputClass}
-            aria-label="Protected infrastructure networks"
-            rows={3}
-            required
-            value={protectedCidrs}
-            placeholder="IPv4 CIDRs, separated by commas or newlines"
-            onChange={(event) => setProtectedCidrs(event.target.value)}
-          />
-          <span className="mt-1 block text-gray-600 dark:text-gray-300">
-            Include infrastructure networks that sandboxes must not reach.
-          </span>
-        </label>
       </fieldset>
       {error && <ErrorNotice error={error} />}
       {pending && (
-        <div className="space-y-2 text-sm text-gray-600 dark:text-gray-300">
+        <div className="space-y-2 text-sm leading-6 text-secondary">
           <p>Resume the previous setup with these settings, or start a new setup.</p>
           <button
             className={buttonClass}
@@ -588,7 +605,7 @@ function AutomaticComputeSetup({
           <p>Any unfinished setup remains encrypted and unavailable for servers.</p>
         </div>
       )}
-      <div className="flex justify-end border-t border-gray-200 pt-4 dark:border-white/10">
+      <div className="flex justify-end border-t border-border pt-4">
         <button
           className={primaryClass}
           disabled={busy || !status?.available || !choice}
@@ -651,13 +668,12 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
         void submit();
       }}
     >
-      <p className="text-sm text-gray-600 dark:text-gray-300">
+      <p className="text-sm leading-6 text-secondary">
         Register the reviewed release and the credentials used to install an isolated Host. Secrets
         are encrypted before storage and are never returned by the API.
       </p>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="text-sm">
-          <span className="mb-1 block font-medium">Profile ID</span>
+      <div>
+        <Field label="Profile ID">
           <input
             className={inputClass}
             value={id}
@@ -666,9 +682,8 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
             placeholder="primary-kata"
             onChange={(event) => setId(event.target.value)}
           />
-        </label>
-        <label className="text-sm">
-          <span className="mb-1 block font-medium">Display name</span>
+        </Field>
+        <Field label="Display name">
           <input
             className={inputClass}
             value={label}
@@ -676,9 +691,8 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
             placeholder="Primary Kata host"
             onChange={(event) => setLabel(event.target.value)}
           />
-        </label>
-        <label className="text-sm sm:col-span-2">
-          <span className="mb-1 block font-medium">Reviewed release revision</span>
+        </Field>
+        <Field label="Reviewed release revision">
           <input
             className={inputClass}
             value={sha}
@@ -687,18 +701,16 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
             placeholder="40-character Git commit"
             onChange={(event) => setSha(event.target.value)}
           />
-        </label>
-        <label className="text-sm">
-          <span className="mb-1 block font-medium">Remote install directory</span>
+        </Field>
+        <Field label="Remote install directory">
           <input
             className={inputClass}
             value={root}
             required
             onChange={(event) => setRoot(event.target.value)}
           />
-        </label>
-        <label className="text-sm">
-          <span className="mb-1 block font-medium">Release bundle</span>
+        </Field>
+        <Field label="Release bundle">
           <input
             className={inputClass}
             type="file"
@@ -706,26 +718,26 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
             required
             onChange={(event) => setBundle(event.target.files?.[0] ?? null)}
           />
-        </label>
+        </Field>
+        <Field label="Host environment">
+          <textarea
+            className={inputClass}
+            rows={14}
+            value={environment}
+            required
+            spellCheck={false}
+            placeholder="Paste the completed compute-host.env template"
+            onChange={(event) => setEnvironment(event.target.value)}
+          />
+        </Field>
       </div>
-      <label className="block text-sm">
-        <span className="mb-1 block font-medium">Host environment</span>
-        <textarea
-          className={inputClass}
-          rows={14}
-          value={environment}
-          required
-          spellCheck={false}
-          placeholder="Paste the completed compute-host.env template"
-          onChange={(event) => setEnvironment(event.target.value)}
-        />
-      </label>
-      <details>
-        <summary className="cursor-pointer text-sm font-medium">Tunnel credentials</summary>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+      <details className="border-t border-border/60 pt-3.5">
+        <summary className="ui-focus-ring cursor-pointer rounded text-sm font-medium text-foreground">
+          Tunnel credentials
+        </summary>
+        <div className="mt-1">
           {CREDENTIALS.map(([name, title]) => (
-            <label className="text-sm" key={name}>
-              <span className="mb-1 block font-medium">{title}</span>
+            <Field label={title} key={name}>
               <textarea
                 className={inputClass}
                 rows={name.endsWith('.key') ? 7 : 4}
@@ -736,12 +748,12 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
                   setFiles((current) => ({ ...current, [name]: event.target.value }))
                 }
               />
-            </label>
+            </Field>
           ))}
         </div>
       </details>
       {error && <ErrorNotice error={error} />}
-      <div className="flex justify-end border-t border-gray-200 pt-4 dark:border-white/10">
+      <div className="flex justify-end border-t border-border pt-4">
         <button className={primaryClass} disabled={busy || !bundle} type="submit">
           {busy ? 'Encrypting and saving…' : 'Save server setup'}
         </button>

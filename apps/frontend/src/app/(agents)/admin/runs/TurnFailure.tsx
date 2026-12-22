@@ -1,5 +1,7 @@
 import type { AdminRunFailure, AdminRunFailureReason } from '@/lib/api/adminRuns';
 
+import { FINE_PRINT, Section } from '../console';
+
 /** Each reason the turn API can give, in the words an admin reads it in. */
 const REASONS: Record<AdminRunFailureReason, string> = {
   agent_error:
@@ -38,21 +40,18 @@ function exitNote(code: number | null | undefined): string {
  */
 export function TurnFailure({ failure }: { failure: AdminRunFailure }) {
   return (
-    <section
-      aria-labelledby="turn-failure-heading"
-      className="mt-5 rounded-xl border border-red-200 bg-red-50 px-5 py-4 text-sm dark:border-red-500/25 dark:bg-red-500/10"
+    <Section
+      id="turn-failure-heading"
+      title={<span className="text-status-error">Why it failed</span>}
     >
-      <h3 id="turn-failure-heading" className="font-medium text-red-800 dark:text-red-300">
-        Why it failed
-      </h3>
-      <p className="mt-1 text-red-700 dark:text-red-400">
+      <p className="text-sm leading-6 text-foreground">
         {REASONS[failure.reason] ?? REASONS.unrecognized}
         {exitNote(failure.exit_code)}
       </p>
-      <p className="mt-2 text-xs text-gray-600 dark:text-gray-400">
+      <p className={`mt-1 ${FINE_PRINT}`}>
         Admin pages do not show the failure message or the agent’s last output, because they can
         quote the owner’s prompt and code. The owner sees the message in the task.
       </p>
-    </section>
+    </Section>
   );
 }

@@ -126,6 +126,10 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.explain.resume': '允许该账号重新登录。Agent 权限保持撤销，直到再次批准。',
   'adminAccounts.explain.listed':
     '如果它的邮箱在“管理员邮箱地址”中（管理 → 设置 → 账号），此操作会被拒绝：请先从那里移除该地址，或者停用账号。',
+  'adminAccounts.heading.details': '详细信息',
+  'adminAccounts.heading.decision': '处理',
+  'adminAccounts.heading.notes': '备注',
+  'adminAccounts.heading.history': '记录',
   'adminAccounts.reviewOf': '审核 {label}',
   'adminAccounts.erasedNothing': '该账号已被彻底擦除，无法再执行任何操作。',
   'adminAccounts.actionLabel': '操作',

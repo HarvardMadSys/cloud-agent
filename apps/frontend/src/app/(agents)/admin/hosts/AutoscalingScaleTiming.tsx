@@ -1,6 +1,7 @@
 import type { CloudLabAutoscalingPolicy } from '@/lib/api/compute';
 
 import { NumericField, Section } from './autoscaling-ui';
+import { CHECK_ROW } from './compute-ui';
 
 /** How long pressure or idleness must last before the pool grows or shrinks. */
 export default function AutoscalingScaleTiming({
@@ -12,7 +13,7 @@ export default function AutoscalingScaleTiming({
 }) {
   return (
     <Section title="Scale timing">
-      <div className="grid gap-4 sm:grid-cols-3">
+      <>
         <NumericField
           label="Scale-up sustain (seconds)"
           value={policy.scale_up_sustain_seconds}
@@ -38,8 +39,8 @@ export default function AutoscalingScaleTiming({
             changePolicy((current) => ({ ...current, scale_down_idle_seconds: value }))
           }
         />
-      </div>
-      <label className="flex items-start gap-3 text-sm">
+      </>
+      <label className={CHECK_ROW}>
         <input
           className="mt-1 h-4 w-4"
           type="checkbox"
@@ -53,7 +54,7 @@ export default function AutoscalingScaleTiming({
         />
         <span>
           <span className="block font-medium">Allow guarded scale-down</span>
-          <span className="mt-1 block text-xs text-secondary">
+          <span className="block text-xs leading-5 text-secondary">
             Only controller-owned, idle members that pass the normal retirement checks are eligible.
             Manual servers are never selected.
           </span>

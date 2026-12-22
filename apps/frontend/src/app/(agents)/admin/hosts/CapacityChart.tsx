@@ -154,8 +154,8 @@ export default function CapacityChart({
           directly against the memory chart's title, where it read as the
           memory number. */}
       <figcaption className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-        <span className="text-sm font-semibold text-gray-900 dark:text-gray-50">{title}</span>
-        <span className="text-[12px] text-secondary">
+        <span className="text-sm font-semibold text-foreground">{title}</span>
+        <span className="text-xs text-secondary">
           {highest === null
             ? `· ${countOf(observed, 'observation', 'observations')}`
             : `· Highest observed in range: ${highest.toFixed(1)}%`}
@@ -163,7 +163,7 @@ export default function CapacityChart({
       </figcaption>
 
       {accumulating && (
-        <p className="mt-1 text-[12px] text-amber-700 dark:text-amber-300">
+        <p className="mt-1 text-xs text-status-warning">
           History is accumulating
           {observed > 0 ? ` · ${observed} of ${series.length} minutes observed` : ''}
         </p>
@@ -192,7 +192,7 @@ export default function CapacityChart({
                   x2={geometry.plotRight}
                   y1={y}
                   y2={y}
-                  className="stroke-gray-200/80 dark:stroke-white/10"
+                  className="stroke-border/70"
                   strokeWidth={1}
                 />
                 <text
@@ -200,7 +200,7 @@ export default function CapacityChart({
                   y={y + 3.5}
                   textAnchor="end"
                   fontSize={10}
-                  className="fill-gray-500 dark:fill-gray-400"
+                  className="fill-muted"
                 >
                   {tick}%
                 </text>
@@ -213,7 +213,7 @@ export default function CapacityChart({
             x2={geometry.plotLeft}
             y1={geometry.plotTop}
             y2={geometry.plotBottom}
-            className="stroke-gray-200 dark:stroke-white/15"
+            className="stroke-border"
             strokeWidth={1}
           />
           <line
@@ -221,7 +221,7 @@ export default function CapacityChart({
             x2={geometry.plotRight}
             y1={geometry.plotBottom}
             y2={geometry.plotBottom}
-            className="stroke-gray-200 dark:stroke-white/15"
+            className="stroke-border"
             strokeWidth={1}
           />
 
@@ -234,7 +234,7 @@ export default function CapacityChart({
                 index === 0 ? 'start' : index === labelTicks.length - 1 ? 'end' : 'middle'
               }
               fontSize={10}
-              className="fill-gray-500 dark:fill-gray-400"
+              className="fill-muted"
             >
               {formatUtcAxisTick(tick, range)}
             </text>
@@ -251,7 +251,7 @@ export default function CapacityChart({
             y={geometry.plotBottom + 27}
             textAnchor="middle"
             fontSize={10}
-            className="fill-gray-500 dark:fill-gray-400"
+            className="fill-muted"
           >
             UTC
           </text>
@@ -302,7 +302,7 @@ export default function CapacityChart({
               y={geometry.plotTop + 11}
               textAnchor="middle"
               fontSize={9}
-              className="fill-gray-400 dark:fill-gray-500"
+              className="fill-muted"
             >
               No data
             </text>
@@ -315,16 +315,11 @@ export default function CapacityChart({
                 x2={selected.x}
                 y1={geometry.plotTop}
                 y2={geometry.plotBottom}
-                className="stroke-gray-300 dark:stroke-white/25"
+                className="stroke-border-strong"
                 strokeWidth={1}
                 strokeDasharray="3 3"
               />
-              <circle
-                cx={selected.x}
-                cy={selected.y}
-                r={3.5}
-                className="fill-crimson dark:fill-crimson-light"
-              />
+              <circle cx={selected.x} cy={selected.y} r={3.5} className="fill-accent" />
             </g>
           )}
         </svg>
@@ -347,7 +342,7 @@ export default function CapacityChart({
           <div
             aria-hidden
             style={{ left: `${(selected.x / CHART_VIEW.width) * 100}%` }}
-            className={`pointer-events-none absolute top-0 whitespace-nowrap rounded-md border border-gray-200 bg-white px-2 py-0.5 text-[12px] text-gray-700 shadow-sm dark:border-white/10 dark:bg-gray-900 dark:text-gray-200 ${tooltipAnchor(
+            className={`pointer-events-none absolute top-0 whitespace-nowrap rounded-md border border-border bg-surface-raised px-2 py-0.5 text-xs text-foreground shadow-sm ${tooltipAnchor(
               selected.x,
             )}`}
           >
@@ -370,7 +365,7 @@ export default function CapacityChart({
             }}
             onPointerMove={handlePointer}
             onPointerDown={handlePointer}
-            className="absolute inset-0 cursor-crosshair rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson dark:focus-visible:ring-crimson-light"
+            className="ui-focus-ring absolute inset-0 cursor-crosshair rounded-sm"
           />
         )}
       </div>
@@ -383,14 +378,12 @@ export default function CapacityChart({
 }
 
 function lineClass(stale: boolean): string {
-  return stale
-    ? 'stroke-amber-600/70 dark:stroke-amber-400/70'
-    : 'stroke-crimson dark:stroke-crimson-light';
+  return stale ? 'stroke-status-warning/70' : 'stroke-accent';
 }
 
 /** The wash under a stroked run. Same colour, low enough to read as ground. */
 function areaClass(stale: boolean): string {
-  return stale ? 'fill-amber-500/10 dark:fill-amber-400/10' : 'fill-crimson/10';
+  return stale ? 'fill-status-warning/10' : 'fill-accent/10';
 }
 
 /**

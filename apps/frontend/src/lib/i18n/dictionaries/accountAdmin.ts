@@ -129,6 +129,10 @@ export const accountAdminEn = {
     'Lets the account sign in again. Agent access stays withdrawn until it is approved again.',
   'adminAccounts.explain.listed':
     'If its email is in Administrator email addresses (Admin → Settings → Accounts), this is refused: remove the address there first, or suspend the account.',
+  'adminAccounts.heading.details': 'Details',
+  'adminAccounts.heading.decision': 'Decision',
+  'adminAccounts.heading.notes': 'Notes',
+  'adminAccounts.heading.history': 'History',
   'adminAccounts.reviewOf': 'Review {label}',
   'adminAccounts.erasedNothing': 'This account was erased; nothing can be applied.',
   'adminAccounts.actionLabel': 'Action',
