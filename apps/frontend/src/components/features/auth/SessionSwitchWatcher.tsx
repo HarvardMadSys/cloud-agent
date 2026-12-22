@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import toast from 'react-hot-toast';
 import { useAuth, useT } from '@/components/providers';
 
@@ -12,7 +12,7 @@ import { useAuth, useT } from '@/components/providers';
  * unmounts everything under it.
  */
 export function SessionSwitchWatcher({ children }: { children: React.ReactNode }) {
-  const { sessionSwitched, acknowledgeSessionSwitch } = useAuth();
+  const { state, sessionSwitched, acknowledgeSessionSwitch } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const t = useT();
@@ -27,6 +27,17 @@ export function SessionSwitchWatcher({ children }: { children: React.ReactNode }
     toast(t('session.switchedElsewhere'));
     acknowledgeSessionSwitch();
   }, [sessionSwitched, atStart, router, t, acknowledgeSessionSwitch]);
+
+  // The router keeps opened pages for some minutes (`staleTimes` in `next.config.js`). Another
+  // account asks for its own, also when it signed in after the last one's sign-out. It comes after
+  // the move to the start: a navigation cancels a refresh that is still on its way.
+  const account = state.loading ? undefined : state.user?.id;
+  const last = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!account) return;
+    if (last.current && last.current !== account) router.refresh();
+    last.current = account;
+  }, [account, router]);
 
   if (sessionSwitched && !atStart) {
     return (

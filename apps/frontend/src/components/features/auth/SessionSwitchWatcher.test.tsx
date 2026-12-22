@@ -9,7 +9,7 @@ import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentAccessApi } from '@/lib/api/session';
 
-const router = vi.hoisted(() => ({ replace: vi.fn() }));
+const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
 let pathname = '/task-1';
 
 vi.mock('next/navigation', () => ({
@@ -27,6 +27,7 @@ vi.mock('@/components/providers', async () => {
   };
 });
 
+import { AUTH_EXPIRED_EVENT } from '@/lib/api/client';
 import { getSessionUser } from '@/lib/api/session';
 import { AuthProvider } from '@/components/providers/AuthProvider';
 import { ProtectedRoute } from './ProtectedRoute';
@@ -46,7 +47,7 @@ function app() {
   return (
     <AuthProvider>
       <SessionSwitchWatcher>
-        <ProtectedRoute>
+        <ProtectedRoute signedOut={pathname === '/' && <p>signed out</p>}>
           <p>page</p>
         </ProtectedRoute>
       </SessionSwitchWatcher>
@@ -74,6 +75,7 @@ describe('SessionSwitchWatcher', () => {
     await screen.findByText('page');
     await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
     expect(router.replace).not.toHaveBeenCalled();
+    expect(router.refresh).not.toHaveBeenCalled();
     expect(toast).not.toHaveBeenCalled();
 
     switchInAnotherTab('second');
@@ -101,5 +103,34 @@ describe('SessionSwitchWatcher', () => {
     await waitFor(() => expect(toast).toHaveBeenCalledWith(SWITCHED));
     expect(screen.getByText('page')).toBeInTheDocument();
     expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('asks the server again for the pages the last account opened, after the move to the start', async () => {
+    sessionAnswers('first');
+    render(app());
+    await screen.findByText('page');
+
+    switchInAnotherTab('second');
+
+    await waitFor(() => expect(router.refresh).toHaveBeenCalledTimes(1));
+    // The router drops a refresh that a navigation overtakes.
+    expect(router.replace.mock.invocationCallOrder[0]).toBeLessThan(
+      router.refresh.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('asks again too when the next account signs in after a sign-out shown in place', async () => {
+    pathname = '/';
+    sessionAnswers('first');
+    render(app());
+    await screen.findByText('page');
+
+    act(() => void window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT)));
+    await waitFor(() => expect(screen.queryByText('page')).toBeNull());
+    expect(router.refresh).not.toHaveBeenCalled();
+
+    switchInAnotherTab('second');
+    await screen.findByText('page');
+    expect(router.refresh).toHaveBeenCalledTimes(1);
   });
 });
