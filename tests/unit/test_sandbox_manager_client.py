@@ -35,11 +35,7 @@ def _spec() -> ChatSandboxSpec:
 
 
 def _client(handler) -> SandboxManagerClient:
-    """The client as the host builds it, over a transport that calls ``handler``.
-
-    Only the transport is replaced, so no TLS context is loaded per test. The
-    client timeout is httpx's own default: a request that keeps it reads 5.0.
-    """
+    """The client as the host builds it, over a transport that calls ``handler``."""
     build = httpx.Client
 
     def over_handler(**kwargs: Any) -> httpx.Client:
@@ -50,14 +46,7 @@ def _client(handler) -> SandboxManagerClient:
 
 
 def test_the_host_lets_an_idle_connection_go_before_the_sandbox_manager_does(monkeypatch):
-    """uvicorn closes an idle connection after its keep-alive timeout.
-
-    A request sent on a connection the server is closing is lost with it, so the
-    host must let go first. The sandbox manager runs uvicorn at its default, and
-    the host keeps clients of it across calls: the heartbeat thread's, the
-    settings relay's and the profiling sync's. httpx keeps the limits only in
-    its connection pool, so they are read where the client is built.
-    """
+    """uvicorn closes an idle connection after its keep-alive timeout."""
     import uvicorn
 
     built: list[dict[str, Any]] = []
@@ -143,7 +132,7 @@ _ORDINARY_REQUESTS = [
     pytest.param(
         lambda client: client.sync_ssh_access("athr/request", _SSH_ACCESS, starting=True),
         "sandbox manager is unavailable",
-        "SSH access returned invalid data",
+        "sandbox manager returned invalid data",
         "PUT",
         b"/workspaces/athr%2Frequest/ssh-access",
         120.0,
@@ -170,7 +159,6 @@ def test_initial_archive_sends_the_exact_sandbox_identity_with_a_long_timeout():
             expected_container_id="container-shared",
             preparation_id="ajob_initial",
             base_sha="b" * 40,
-            defer_upload=True,
         )
     finally:
         client.close()
@@ -203,7 +191,6 @@ def test_initial_archive_sends_the_exact_sandbox_identity_with_a_long_timeout():
         "preparation_id": "ajob_initial",
         "base_sha": "b" * 40,
         # Asked for; a sandbox manager without deferral ignores the field.
-        "defer_upload": True,
     }
     assert answer == {"enabled": True, "stored": True}
 
@@ -292,7 +279,13 @@ def test_clean_stop_allows_time_for_synchronous_final_archive():
 
     client = _client(handler)
     try:
-        client.stop_shared_idle("athr/current", generation=3, activation_generation=7)
+        client.stop_shared_idle(
+            "athr/current",
+            generation=3,
+            activation_generation=7,
+            reason="idle",
+            member_activation_generations=None,
+        )
     finally:
         client.close()
 
@@ -302,6 +295,7 @@ def test_clean_stop_allows_time_for_synchronous_final_archive():
         "generation": 3,
         "activation_generation": 7,
         "reason": "idle",
+        "member_activation_generations": None,
     }
     assert request.extensions["timeout"] == {
         "connect": 1800.0,

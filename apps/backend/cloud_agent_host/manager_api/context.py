@@ -1,10 +1,4 @@
-"""What every Sandbox Manager router shares: its dependencies and request helpers.
-
-``create_app`` builds one :class:`ManagerContext` and hands it to each router
-explicitly. The helpers here are the steps several routes take the same way:
-admitting a workspace operation, mapping a supervisor failure to a status, and
-naming a member's terminal namespace.
-"""
+"""What every Sandbox Manager router shares: its dependencies and request helpers."""
 
 from __future__ import annotations
 
@@ -17,14 +11,11 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import Header, HTTPException
 
-from cloud_agent_host.container.chat_sandbox import (
-    ChatSandboxSpec,
-    RetainedChatLost,
-    SandboxRestoreFailed,
-)
+from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec, RetainedChatLost
+from cloud_agent_host.container.chat_sandbox_models import SandboxRestoreFailed
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.driver_errors import DriverError
-from cloud_agent_host.operation_call import closed
+from cloud_agent_host.operation_call import SandboxManagerCall
 from cloud_agent_host.retained_workspace import RetainedWorkspaceError
 from cloud_agent_host.session_lifecycle import (
     CONFLICT_HEADER,
@@ -41,16 +32,13 @@ if TYPE_CHECKING:
     from concurrent.futures import ThreadPoolExecutor
 
     from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
-    from cloud_agent_host.archive.sandbox_archives import SandboxArchiveService
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
     from cloud_agent_host.environment_preparation import EnvironmentPreparation
     from cloud_agent_host.manager_api.calls import _CommandSlots, _EndpointLifecycleCalls
     from cloud_agent_host.manager_api.models import SharedSandboxIdentityRequest
     from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
-    from cloud_agent_host.operation_call import SandboxManagerCall
     from cloud_agent_host.sandbox_incidents import SandboxIncidents
-    from cloud_agent_host.supervisor.shared_session_state import SharedSessionDescriptor
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
     from cloud_agent_shared.sandbox_manager_wire import SharedMember
 
@@ -59,11 +47,8 @@ def authenticator(expected_token: str | None) -> Callable[..., Awaitable[None]]:
     """The dependency every route runs first: the caller holds the shared token."""
 
     async def authenticate(x_agent_workspace_token: str | None = Header(None)) -> None:
-        # A coroutine, so the check runs on the event loop: FastAPI runs a
-        # plain function on anyio's thread pool, and every request waited
-        # there for a free thread before its token was even looked at.
-        # Bytes, not str: compare_digest raises TypeError for a non-ASCII str,
-        # so any caller could turn this refusal into a 500.
+        # A coroutine, so no request waits for a thread before its token is checked.
+        # Bytes, not str: compare_digest raises TypeError for a non-ASCII str.
         if (
             not expected_token
             or not x_agent_workspace_token
@@ -76,37 +61,25 @@ def authenticator(expected_token: str | None) -> Callable[..., Awaitable[None]]:
 
 def supervisor_error(exc: Exception, *, safe_detail: str | None = None) -> HTTPException:
     """The status a supervisor failure answers with, and its detail."""
+    detail = str(exc) if safe_detail is None else safe_detail
+    brief = str(exc)[:300] if safe_detail is None else safe_detail
     if isinstance(exc, SandboxRestoreFailed):
         # The chat is intact in its checkpoint; the caller hands the turn back.
-        return HTTPException(
-            status_code=424,
-            detail=safe_detail if safe_detail is not None else str(exc)[:300],
-        )
+        return HTTPException(status_code=424, detail=brief)
     if isinstance(exc, RetainedChatLost):
-        return HTTPException(
-            status_code=410,
-            detail=safe_detail if safe_detail is not None else str(exc),
-        )
+        return HTTPException(status_code=410, detail=detail)
     if isinstance(exc, (SessionBusy, SessionLeaseLost)):
-        # Both are 409, and the detail is prose: the header is what tells a
-        # caller which conflict it is, and so whether asking again can help.
+        # The header tells a caller which conflict it is, and so whether to ask again.
         headers = {CONFLICT_HEADER: conflict_kind(exc)}
         if exc.container_action is not None:
             headers[CONTAINER_ACTION_HEADER] = exc.container_action
-        return HTTPException(
-            status_code=409,
-            detail=safe_detail if safe_detail is not None else str(exc),
-            headers=headers,
-        )
+        return HTTPException(status_code=409, detail=detail, headers=headers)
     if isinstance(exc, ValueError):
-        return HTTPException(
-            status_code=422,
-            detail=safe_detail if safe_detail is not None else str(exc),
-        )
+        return HTTPException(status_code=422, detail=detail)
     listed = exc.listed_models if isinstance(exc, DriverError) else ()
     return HTTPException(
         status_code=503,
-        detail=safe_detail if safe_detail is not None else str(exc)[:300],
+        detail=brief,
         headers={LISTED_MODELS_HEADER: ",".join(listed)} if listed else None,
     )
 
@@ -118,15 +91,8 @@ def supervised(
 ) -> Iterator[None]:
     """Answer the ``translated`` failures of a supervisor call as :func:`supervisor_error` does.
 
-    Each caller names the failures it translates, because the routes differ:
-    any other failure passes through unchanged to the app's own handlers
-    (:mod:`cloud_agent_host.manager_api.errors`), which answer an unnamed
-    ``ValueError`` or ``DriverError`` with a 500. ``safe_detail`` derives the
-    detail from the failure where its own message must not leave this process.
-
-    A caller that does more than translate, such as logging the failure or
-    releasing a token first, keeps its own ``except`` and raises
-    ``supervisor_error`` itself.
+    Any other failure passes through to the app's own handlers. ``safe_detail`` derives the
+    detail where the failure's own message must not leave this process.
     """
     try:
         yield
@@ -182,11 +148,7 @@ class SupervisorStart:
 
 @dataclass
 class ManagerSettings:
-    """The runtime limits the sandbox manager applies, and its own local values.
-
-    ``local`` is fixed at startup from the environment; ``applied`` is replaced
-    whole by every authenticated settings push, and each request reads it anew.
-    """
+    """The runtime limits applied now, and this host's own, fixed at startup."""
 
     local: dict[str, float]
     applied: dict[str, float] = field(init=False)
@@ -201,26 +163,19 @@ class ManagerContext:
 
     supervisor: SharedChatSessionSupervisor
     supervisor_start: SupervisorStart
-    archive_service: SandboxArchiveService | None
     archive_controller: SandboxArchiveController | None
     retained_manager: ChatSandboxManager | None
     terminals: _TerminalManager
     endpoint_calls: _EndpointLifecycleCalls
     command_pool: ThreadPoolExecutor
     command_slots: _CommandSlots
-    #: Archive and restore calls. Each can wait minutes for the host's one
-    #: capture slot or one of its transfers. On the loop's default executor,
-    #: as many as it has threads held every one of them, and turn starts,
-    #: interrupts and a dropped stream's abort waited behind them.
+    #: Archive and restore calls. Each can wait minutes for the host's one capture slot; on the
+    #: loop's default executor they would hold up turn starts and interrupts.
     archive_pool: ThreadPoolExecutor
     environment_preparation: EnvironmentPreparation
     settings: ManagerSettings
     authenticate: Callable[..., Awaitable[None]]
     incidents: SandboxIncidents
-    archive_boundary: SandboxArchiveService | SandboxArchiveController | None = field(init=False)
-
-    def __post_init__(self) -> None:
-        self.archive_boundary = self.archive_service or self.archive_controller
 
     def require_shared_supervisor(self) -> SharedChatSessionSupervisor:
         """The supervisor, once a dynamic archive policy has let it start."""
@@ -246,23 +201,13 @@ class ManagerContext:
         call: SandboxManagerCall | None = None,
         start_seq: int | None = None,
     ) -> dict[str, Any]:
-        """Open a workspace, run one operation, and answer its measurement call.
-
-        ``call`` is this request's measurement fragment, if the inherited
-        selection named one. It gates nothing: the workspace is admitted, which
-        proves its network or stands on a recent proof, and the operation runs
-        exactly as before. Only the timings are conditional, and the answer is
-        merged into the body so a caller can tell a producer that collected
-        nothing from one that never reported at all.
-        """
-        active = call if call is not None else closed()
+        """Open a workspace, run one operation, and answer its measurement ``call``."""
+        active = call or SandboxManagerCall()
         owner = self.retained_owner(workspace_id)
         token: str | None = None
         try:
-            # Admission proves the group network for this operation, or stands
-            # on a proof under a minute old (shared_admission_proof). A command
-            # the operation spawns stands on that proof rather than making
-            # another; its clock is the proof's, never later than this one.
+            # A command the operation spawns stands on admission's proof of the group network,
+            # so its clock must never be later than this one.
             admitted_from = time.monotonic()
             with active.stage("admission"):
                 token, _ = owner.operation_opened(workspace_id, start_seq=start_seq)
@@ -296,52 +241,26 @@ class ManagerContext:
         try:
             return await self.endpoint_calls.run_on(self.command_pool, run)
         except HTTPException:
-            # Refused before the pool ran it. A command that ran gave its slot
-            # back already, and a second give-back changes nothing.
+            # Refused before the pool ran it; a second give-back changes nothing.
             give_back()
             raise
 
-    def ensure_workspace(self, workspace_id: str) -> SharedSessionDescriptor:
-        """Validate a member alias and return its shared-group descriptor."""
+    def terminal_scope(self, workspace_id: str) -> str:
+        """Map any member onto the one terminal namespace for its group.
+
+        Every member's shell works in the group's single ``/workspace``, so a fork sibling must
+        not keep writing through a PTY that another member's suspension did not reach.
+        """
         owner = self.retained_owner(workspace_id)
         with supervised(SandboxError):
-            return owner.status(workspace_id)
-
-    def terminal_scope(self, workspace_id: str) -> str:
-        """Map any member URL onto the one terminal namespace for its group.
-
-        The public/control-plane route stays chat-scoped so ownership is still
-        checked against the addressed member.  The shell processes themselves
-        operate on the group's single ``/workspace`` as the group UID, though,
-        so capacity and suspension must be group-scoped too.  Otherwise a fork
-        sibling could keep writing through a PTY while another member had
-        installed the documented workspace preparation barrier.
-        """
-        return str(self.ensure_workspace(workspace_id).origin_thread_id)
+            return owner.status(workspace_id).origin_thread_id
 
     def keystroke_scope(self, workspace_id: str) -> str:
         """The same namespace for a terminal's input and resize, from memory.
 
-        Both reach only a terminal already open there, and the browser sends
-        one per keystroke: inspecting the container for each would put a
-        Docker CLI process in front of every echo. A container that died, or
-        that its group lost, has already ended its terminals with EOF, and
-        they refuse the keystroke themselves.
+        The browser sends one per keystroke, which must not wait for a Docker inspect. A dead
+        container has already ended its terminals, which refuse the keystroke themselves.
         """
         owner = self.retained_owner(workspace_id)
         with supervised(SandboxError):
-            # The group's origin chat names the namespace and is fixed with the
-            # group: the member's backend carries it in its spec, from memory.
             return owner.backend(workspace_id).spec.thread_id
-
-
-__all__ = [
-    "ManagerContext",
-    "ManagerSettings",
-    "SupervisorStart",
-    "authenticator",
-    "shared_manifest",
-    "shared_spec",
-    "supervised",
-    "supervisor_error",
-]

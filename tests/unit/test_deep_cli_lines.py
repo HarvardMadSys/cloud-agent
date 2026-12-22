@@ -1,16 +1,4 @@
-"""A CLI line nested deeper than Python's recursion limit no longer fails the turn.
-
-A tool's input is the model's to shape, so it can nest past the 1,000 frames a
-recursive walk gets, and past the levels ``json.loads`` reads at all (about
-10,000). The first failed the turn in the sandbox manager, as the second failed
-it where the line was parsed. Now a line nested no deeper than
-``MAX_CLI_LINE_DEPTH`` is read whole, and in a deeper one each object or array
-past the bound becomes a notice, so its record is read like any other: an event
-is an event, and a line that ends the turn still ends it. The bound is half
-what ``json.loads`` reads, so the frame that carries a line's event on to the
-runner, a little deeper than the line, is encoded and parsed again on any
-stack. An integer too long for ``int`` becomes a notice the same way.
-"""
+"""A CLI line nested deeper than Python's recursion limit no longer fails the turn."""
 
 from __future__ import annotations
 
@@ -160,7 +148,6 @@ def test_every_parser_of_a_cli_line_reads_the_record_of_one_nested_past_the_boun
     event = claude.parse_event(line)
     assert event.event_type == "tool_use"
     assert event.payload["input"] == _read_past_the_bound()["message"]["content"][0]["input"]
-    assert claude.turn_settled(line) is False
     # Codex, OpenCode, Kilo, Grok Build and Muse Code read their lines with the
     # shared session's parser.
     assert JsonResidentSession._object(line) == _read_past_the_bound()
@@ -229,7 +216,6 @@ def test_an_integer_too_long_for_int_is_read_as_a_notice(pad):
     line = json.dumps(record).replace('"n": null', f'"n": -{_LONG_INTEGER}')
 
     assert parsed_cli_line(line) == {**record, "n": INTEGER_NOTICE}
-    assert ClaudeCodeRuntime().turn_settled(line) is True
     assert JsonResidentSession._object(line) == {**record, "n": INTEGER_NOTICE}
 
 
@@ -245,7 +231,7 @@ def test_a_turn_whose_result_nests_past_the_bound_completes(resident):
 
 def test_a_codex_turn_whose_completion_nests_past_the_bound_completes(tmp_path):
     process = _LiveProcess()
-    context, _ = _live(process, tmp_path)
+    context, _ = _live(process, tmp_path, "codex")
     process.feed = _turn_lines(
         {"id": "initialize-1", "result": {}},
         {"id": "thread-2", "result": {"thread": {"id": "thread-a"}}},
@@ -325,10 +311,7 @@ def _acp_tool_call(raw_input_json: str) -> str:
 
 
 def _acp_turn(tmp_path, line: str) -> list[Any]:
-    """The events of one Grok Build turn whose stream carries ``line``.
-
-    Muse Code runs the same ACP session, so this is its path as well.
-    """
+    """The events of one Grok Build turn whose stream carries ``line``."""
     process = _AcpProcess(*_opened())
     process.feed += [line, json.dumps(_answer("prompt-3", {"stopReason": "end_turn"}))]
     session, _ = _session(process, tmp_path)

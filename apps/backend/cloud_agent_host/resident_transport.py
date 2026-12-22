@@ -1,8 +1,7 @@
 """Supervisor-owned live Agent CLI transports inside retained containers.
 
-The runner owns attempts; this module owns processes.  A transport is keyed by
-one sandbox membership and survives the runner request that delivered a turn.
-It deliberately contains no control-plane client, so a sandbox process can
+A transport is keyed by one sandbox membership and survives the runner request that
+delivered a turn. This module holds no control-plane client, so a sandbox process can
 never inherit the worker credential used to mutate jobs.
 """
 
@@ -16,7 +15,7 @@ import secrets
 import shlex
 from dataclasses import dataclass, field, replace
 from functools import cached_property
-from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
+from typing import TYPE_CHECKING, Generic, TypeVar
 
 from cloud_agent_host.container.chat_sandbox import (
     CHAT_STATE_DIR,
@@ -35,12 +34,10 @@ from cloud_agent_host.container.sandbox import (
 from cloud_agent_host.drivers import (
     DialectRuntime,
     DriverError,
-    HarnessEvent,
+    HarnessSession,
     HarnessTurn,
-    InputOutcome,
     LaunchContext,
     TurnInput,
-    TurnResult,
     stderr_diagnostic,
 )
 from cloud_agent_host.github_relay_env import relay_configured
@@ -69,7 +66,6 @@ from cloud_agent_host.member_setup.member_preparation import (
     MemberStep,
     run_member_steps,
 )
-from cloud_agent_host.request_prefixes import TurnPrefixes
 from cloud_agent_host.runtimes import (
     RuntimeMCPConfig,
     connection_base_url,
@@ -88,36 +84,25 @@ from cloud_agent_shared.runtime_catalog import runtime_forks
 from cloud_agent_shared.subscriptions import subscription_vendor
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
     from cloud_agent_host.launch.facet import LaunchFacet
     from cloud_agent_shared.environment import BoundEnvironment
     from cloud_agent_shared.kept_logins import KeptLogin
     from cloud_agent_shared.sandbox_mcp import SandboxMcpServer
 
-#: The dialect a resident transport is speaking; the transport only reads the
-#: session it was handed, so the parameter stays covariant and a caller that
-#: knows a narrower runtime can still hand it one.
-_RuntimeT_co = TypeVar("_RuntimeT_co", bound=DialectRuntime, covariant=True)
-#: The session contract itself is stated invariantly: a session hands back the
-#: turn type of exactly the runtime it was opened for.
-_SessionRuntimeT = TypeVar("_SessionRuntimeT", bound=DialectRuntime)
+_RuntimeT = TypeVar("_RuntimeT", bound=DialectRuntime)
 _FacetT = TypeVar("_FacetT", bound="LaunchFacet")
-#: The launch's own process-fixed identity, compared before its facets and
-#: after them, in the order a refused reuse reports them.
 logger = logging.getLogger("cloud_agent_host.resident_transport")
 
+#: The launch's own process-fixed identity, compared before its facets and the slot after
+#: them, in the order a refused reuse reports them.
 _IDENTITY_FIELDS = ("thread_id", "runtime_id", "runtime_version", "model", "reasoning_effort")
 _SLOT_FIELDS = ("slot_id",)
 
-# Host-owned exactly-once receipts must not live inside a provider home. Some
-# CLIs enumerate their whole state root, and the deliberately unreadable
-# platform directory otherwise turns into a provider-side EACCES. This path is
-# in the container writable layer (not tmpfs or a host mount), so docker stop /
-# start preserves it just like /workspace and /agent-state.
+# Outside every provider home, since some CLIs enumerate their whole state root and would
+# fail on the unreadable platform directory. In the container's writable layer, so docker
+# stop/start preserves it.
 PLATFORM_STATE_DIR = "/home/agent/.freeinference-platform"
-#: The most a native Fork's journal holds: a Codex journal carries the rollout
-#: inventory it was prepared with, and the rest is a few identifiers.
+#: The most a native Fork's journal holds, a Codex one's rollout inventory included.
 FORK_JOURNAL_MAX_BYTES = codex_member.INVENTORY_MAX_BYTES + 64 * 1024
 #: The journal read's exit status for a path that is not a regular file.
 _JOURNAL_NOT_A_FILE = 3
@@ -126,9 +111,7 @@ _JOURNAL_NOT_A_FILE = 3
 def _login_entries(runtime_id: str) -> str:
     """The Fork copy's ``case`` alternatives for a provider home's vendor login.
 
-    A login is the chat's own, kept on its member's tmpfs behind a link in the
-    home (:mod:`cloud_agent_host.subscription_sign_in`): a Fork child signs in
-    for itself, so neither the link nor anything at its name is copied.
+    A Fork child signs in for itself, so neither the link nor anything at its name is copied.
     """
     vendor = subscription_vendor(runtime_id)
     names = vendor.credential_files if vendor is not None else ()
@@ -139,10 +122,8 @@ def _login_entries(runtime_id: str) -> str:
 class ResidentLaunch:
     """Everything needed to open one member process, excluding its prompt.
 
-    The flat record the runner sends the sandbox manager (``asdict``) and
-    amends with ``replace``. Each platform capability reads its fields as one
-    facet (:mod:`cloud_agent_host.launch`), which states what the capability
-    fixes at process start, prepares, and adds to the CLI's environment.
+    The record the runner sends the sandbox manager (``asdict``). Each platform capability
+    reads its fields as one facet (:mod:`cloud_agent_host.launch`).
     """
 
     thread_id: str
@@ -151,58 +132,44 @@ class ResidentLaunch:
     native_session_id: str | None
     model: str
     reasoning_effort: str | None
-    # Never in a repr: the owner connection's own key.
+    # The owner connection's own key, or the relay's placeholder.
     credential: str | None = field(repr=False)
     mcp_server_ids: tuple[str, ...] = ()
     mcp_base_url: str = ""
     mcp_credential: str = field(default="", repr=False)
-    # MCP servers this member runs inside the sandbox, behind its MCP gateway
-    # (cloud_agent_host.sandbox_mcp). Fixed at process start like the relay's.
+    # Behind the sandbox's MCP gateway (cloud_agent_host.sandbox_mcp).
     sandbox_mcp_servers: tuple[SandboxMcpServer, ...] = ()
     slot_id: int = 0
     residency_generation: int = 0
     plugins: tuple[dict[str, str], ...] = ()
-    # The residency's GitHub relay placeholder (``agh.``), which only the
-    # GitHub relay accepts. Kept in this member's environment, never in shared
-    # workspace or image config. Like ``mcp_credential`` it names the
-    # residency, so a probe carries none and borrows a live process's.
+    # The residency's GitHub relay placeholder (``agh.``): only in this member's
+    # environment, never in shared workspace or image config.
     github_credential: str = field(default="", repr=False)
     github_repo: str = ""
-    # The owner as commit author, and the co-author line for the agent. Fixed
-    # per residency, like the credential they arrive with.
+    # The owner as commit author, and the co-author line for the agent.
     git_author_name: str = ""
     git_author_email: str = ""
     git_coauthor: str = ""
     environment: BoundEnvironment | None = field(default=None, repr=False)
-    # The owner model connection the member runs on: its exact Base URL,
-    # protocol, and ``<connection>@<revision>``. ``credential`` is that
-    # connection's key. All three are fixed at process start; the source is
-    # what tells a rotated key's process apart.
+    # The owner's model connection: its exact Base URL, protocol and
+    # ``<connection>@<revision>``, which tells a rotated key's process apart.
     inference_base_url: str = ""
     inference_protocol: str = ""
     inference_source: str = ""
-    # The CLI's own protocol when the member reaches the connection through
-    # its compatibility helper; empty is direct. Fixed at process start, like
-    # the source: a plan change restarts the member.
+    # The CLI's own protocol when the member reaches the connection through its
+    # compatibility helper; empty is direct.
     inference_client_protocol: str = ""
-    # Its loopback token on a translated plan (``ModelConnectionAccess.local_token``):
-    # fixed at process start and part of reuse identity, so a process never
-    # holds a token the turn's redactor does not mask.
+    # The helper's loopback token (``ModelConnectionAccess.local_token``): part of reuse
+    # identity, so a process never holds a token the turn's redactor does not mask.
     inference_local_token: str = field(default="", repr=False)
-    # ``"1"`` on a connection the deployment provides: ``inference_base_url``
-    # is then this host's model relay and ``credential`` the residency's
-    # placeholder for it, never a provider key. Fixed at process start.
+    # ``"1"`` on a provided connection: the URL is this host's model relay and
+    # ``credential`` the residency's placeholder for it, never a provider key.
     inference_relayed: str = ""
-    # ``"1"`` on its owner's own vendor sign-in (``cloud_agent_shared.subscriptions``):
-    # ``inference_base_url`` is the vendor's own origin, which the CLI is not
-    # given, ``credential`` is empty, and the CLI runs on the login its owner
-    # stored for its member (``cloud_agent_host.subscription_sign_in``).
+    # ``"1"`` on its owner's own vendor sign-in: the URL is the vendor's own origin, which
+    # the CLI is not given, and ``credential`` is empty.
     inference_subscription: str = ""
-    # On a subscription whose sign-in the deployment keeps: what is kept for
-    # the owner, taken into the member's login dir before the CLI starts
-    # (``cloud_agent_host.kept_logins``). Not fixed at process start: a live
-    # process serves a turn whatever is kept now, and only a new one takes
-    # it. The owner's credential, never in a repr.
+    # What the deployment keeps of the owner's sign-in, taken into the member's login dir
+    # before a new process starts; a live one serves a turn whatever is kept now.
     kept_login: KeptLogin | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
@@ -212,8 +179,6 @@ class ResidentLaunch:
             raise ValueError(
                 "a resident runs on its owner's model connection: URL, protocol and source"
             )
-        if self.inference_client_protocol and not self.inference_source:
-            raise ValueError("a translated launch needs its model connection")
         if bool(self.inference_client_protocol) != bool(self.inference_local_token):
             raise ValueError("a translated launch, and only one, carries its member's token")
         if self.inference_subscription and (
@@ -244,125 +209,17 @@ class ResidentLaunch:
         return next(facet for facet in self.facets if isinstance(facet, kind))
 
 
-class ResidentTurn(Generic[_RuntimeT_co]):
-    """One activation borrowing a live transport without owning its process."""
-
-    def __init__(self, turn: HarnessTurn[_RuntimeT_co]) -> None:
-        self._turn = turn
-
-    def lines(self) -> Iterator[HarnessEvent]:
-        """Yield normalized driver events through the exact turn boundary.
-
-        Ahead of each line's events, the prefixes the member's request meter
-        measured since the line before (``request_prefixes``): a request's
-        record is written as it is sent, before any of its answer.
-        """
-        prefixes = TurnPrefixes()
-        yield from self._turn.opening_events()
-        try:
-            for line in self._turn.raw_lines():
-                yield from prefixes.events(self._turn.request_prefixes())
-                yield from self._turn.events_for_line(line)
-        except Exception:
-            # A stream that breaks before its boundary still reports what the
-            # driver had gathered from it, ahead of the failure.
-            yield from self._turn.flush_events()
-            raise
-        yield from prefixes.events(self._turn.request_prefixes())
-
-    def wait(self) -> TurnResult:
-        """Return the settled result while leaving a healthy transport alive."""
-        return self._turn.wait()
-
-    def interrupt(self) -> None:
-        """Interrupt only this activation through the driver's native seam."""
-        self._turn.cancel()
-
-    def inject(self, text: str, *, message_id: str) -> InputOutcome:
-        """Hand ``text`` to this activation mid-turn through the driver's seam."""
-        return self._turn.inject(text, message_id=message_id)
-
-    def pending_questions(self) -> list[dict[str, Any]]:
-        """Return native questions still waiting on this exact activation."""
-        return self._turn.pending_questions()
-
-    def take_question_change(self) -> bool:
-        """Consume the turn's coalesced pending-question notification."""
-        return self._turn.take_question_change()
-
-    def answer_question(
-        self, request_id: str, answers: dict[str, list[str]], *, reject: bool = False
-    ) -> InputOutcome:
-        """Reply to one native request through the activation that raised it."""
-        return self._turn.answer_question(request_id, answers, reject=reject)
-
-    def claim_question_answer(
-        self, request_id: str, answers: dict[str, list[str]], *, reject: bool = False
-    ) -> Any:
-        """Reserve one answer while the supervisor still verifies turn ownership."""
-        return self._turn.claim_question_answer(request_id, answers, reject=reject)
-
-    def deliver_question_answer(self, claim: Any) -> InputOutcome:
-        """Deliver a reserved answer after supervisor and question locks are released."""
-        return self._turn.deliver_question_answer(claim)
-
-    def stderr_text(self) -> str:
-        """Return bounded diagnostic stderr from the resident process."""
-        return self._turn.stderr_text()
-
-
-class _ResidentSession(Protocol[_SessionRuntimeT]):
-    """The session surface one resident transport actually drives.
-
-    ``HarnessSession`` is the shared base every driver can hand back, but only
-    a live transport can be sent a turn, so the transport states that narrower
-    contract instead of the base one.
-    """
-
-    retire_after_turn: bool
-
-    @property
-    def runtime(self) -> _SessionRuntimeT:
-        """The dialect adapter this session speaks through."""
-        ...
-
-    def start_turn(self, turn_input: TurnInput) -> HarnessTurn[_SessionRuntimeT]:
-        """Send one prompt to this already-open native session."""
-        ...
-
-    def process_alive(self) -> bool:
-        """Whether the resident process still runs."""
-        ...
-
-    def stderr_text(self) -> str:
-        """Return bounded process diagnostics."""
-        ...
-
-    def process_exit_code(self) -> int | None:
-        """Return the resident process's status once it has exited."""
-        ...
-
-    def close(self) -> None:
-        """Release the process this session owns."""
-        ...
-
-
-class ResidentTransport(Generic[_RuntimeT_co]):
+class ResidentTransport(Generic[_RuntimeT]):
     """A single live native session owned by the host supervisor."""
 
     def __init__(
         self,
         *,
         launch: ResidentLaunch,
-        session: _ResidentSession[_RuntimeT_co],
+        session: HarnessSession[_RuntimeT],
     ) -> None:
         self.launch = launch
-        self._session = session
-
-    @property
-    def session(self) -> _ResidentSession[_RuntimeT_co]:
-        """The live session this transport owns."""
-        return self._session
+        self.session = session
 
     @property
     def native_session_id(self) -> str | None:
@@ -392,33 +249,22 @@ class ResidentTransport(Generic[_RuntimeT_co]):
     def compatible_with(self, launch: ResidentLaunch) -> bool:
         """Whether a new activation may borrow this exact process.
 
-        A residency MCP credential does not participate in equality: it
-        follows the residency, which the supervisor checks beside this, so a
-        probe that carries none may borrow the process holding one.
-        Everything else the CLI fixes at process start still participates,
-        including model, effort, the MCP servers and relay, the non-renewable
-        GitHub token and the model connection's source. A fresh
-        GitHub token requires native resume in a replacement process, and so
-        does a connection whose key, endpoint or protocols changed: its source
-        names the credential revision, so the old key never serves a new turn.
+        The residency's MCP credential does not count: the supervisor checks the residency
+        beside this. The connection's source names its credential revision, so an old key
+        never serves a new turn.
         """
         return not self.incompatible_fields(launch)
 
     def incompatible_fields(self, launch: ResidentLaunch) -> tuple[str, ...]:
-        """Name the process-fixed launch fields that keep ``launch`` from borrowing this process.
+        """The process-fixed launch fields that keep ``launch`` from borrowing this process.
 
-        The rule :meth:`compatible_with` applies, field by field. Only names
-        are returned, never values: several of these fields are credentials,
-        and the names are what a startup measurement records to explain why a
-        live process could not take another turn.
+        Names only: several of the fields are credentials.
         """
         held = self.launch
 
         def differing(names: tuple[str, ...]) -> tuple[str, ...]:
             return tuple(name for name in names if getattr(held, name) != getattr(launch, name))
 
-        # Each capability names what it fixes at process start
-        # (cloud_agent_host.launch); the slot is compared last.
         return (
             *differing(_IDENTITY_FIELDS),
             *facet_differences(held.facets, launch.facets),
@@ -431,16 +277,10 @@ class ResidentTransport(Generic[_RuntimeT_co]):
         prompt: str,
         model: str,
         reasoning_effort: str | None,
-    ) -> ResidentTurn[_RuntimeT_co]:
+    ) -> HarnessTurn[_RuntimeT]:
         """Send one prompt to this already-open native session."""
-        return ResidentTurn(
-            self.session.start_turn(
-                TurnInput(
-                    prompt=prompt,
-                    model=model,
-                    reasoning_effort=reasoning_effort,
-                )
-            )
+        return self.session.start_turn(
+            TurnInput(prompt=prompt, model=model, reasoning_effort=reasoning_effort)
         )
 
     def close(self) -> None:
@@ -495,9 +335,8 @@ class ResidentTransportFactory:
                 raise DriverError(f"runtime {runtime_id!r} resident process is not alive")
             return ResidentTransport(launch=launch, session=session)
         except Exception as exc:
-            # A CLI on a sign-in that listed its models and then refused the
-            # turn's model (one its owner's plan lacks) has no turn to report
-            # them: the failure carries them, so the owner is offered them.
+            # A CLI that listed its sign-in's models and then refused the turn's has no
+            # turn to report them: the failure carries them.
             if isinstance(exc, DriverError) and session.listed_models:
                 exc.listed_models = session.listed_models
             with contextlib.suppress(Exception):
@@ -509,9 +348,7 @@ class ResidentTransportFactory:
     ) -> tuple[MemberPreparation, bool]:
         """Queue what the member's own UID does before its CLI starts, in that order.
 
-        The queue runs in one exec (:mod:`cloud_agent_host.member_setup.member_preparation`):
-        before the first plugin installer, or otherwise at the spawn, with
-        Claude's hook merge. Returns it, and whether it holds the slot's reap.
+        Returns the queue, run in one exec, and whether it holds the slot's reap.
         """
         uid = MEMBER_UID_BASE + launch.slot_id
         preparation = MemberPreparation(
@@ -520,9 +357,8 @@ class ResidentTransportFactory:
         steps = member_launch(launch.runtime_id)
         reaped = steps.reaps_before_preparation or bool(launch.plugins)
         if reaped:
-            # A failed Fork can release a reserved slot. Reap that slot before
-            # preparing its next member's launch state, so an old same-UID
-            # process cannot race creation of the new private settings.
+            # A failed Fork can release a reserved slot: an old same-UID process must not
+            # race the creation of the new private settings.
             self._manager.reap_member_processes(
                 spec,
                 slot_id=launch.slot_id,
@@ -543,10 +379,7 @@ class ResidentTransportFactory:
         state_dir: str,
         batch: MemberPreparation | None = None,
     ) -> None:
-        """Create the member-owned provider home used by this shared group.
-
-        Queued on ``batch`` when one is given, and run now otherwise.
-        """
+        """Create the member-owned provider home, queued on ``batch`` if given, else now."""
         runtime_id = launch.runtime_id
         step = MemberStep(
             member_launch(runtime_id).member_state_argv(self._manager, launch, state_dir),
@@ -555,9 +388,8 @@ class ResidentTransportFactory:
                 f"{runtime_id} member state could not be prepared: "
                 + stderr.decode("utf-8", "replace")[-300:]
             ),
-            # Untrusted collections are secured here: a new group's, which no
-            # member start has needed yet, or one whose name a member squatted
-            # on before the sandbox user secured it.
+            # A new group's collections, or one whose name a member squatted on before the
+            # sandbox user secured it.
             retry_status=UNTRUSTED_COLLECTION_EXIT,
             before_retry=lambda: self._manager.ensure_private_member_collections(spec),
         )
@@ -584,10 +416,8 @@ class ResidentTransportFactory:
         runtime_id = source_launch.runtime_id
         if runtime_id != target_launch.runtime_id or runtime_id not in PRIVATE_MEMBER_STATE_ROOTS:
             raise DriverError("native fork cannot clone incompatible provider homes")
-        # Neither UID can open the other's home. The source archives its own
-        # flushed home, scratch excluded, and the child unpacks that stream
-        # into a home only it can open; the copy crosses this host's pipe and
-        # is never staged inside the container where a sibling could read it.
+        # Neither UID can open the other's home: the source archives its own and the child
+        # unpacks that stream, never staged where a sibling could read it.
         archive = (
             'set -eu; cd -- "$1"; set --; '
             "for entry in * .[!.]* ..?*; do "
@@ -613,8 +443,7 @@ class ResidentTransportFactory:
             ': > "$target/.freeinference-member-state-v1"'
         )
 
-        # The source's open already secured the collections; this also covers
-        # a fork recovered by a broker that has not opened the source yet.
+        # A fork may be recovered before the source is ever opened here.
         self._manager.ensure_private_member_collections(spec)
         source, target = self._manager.pipe_member_exec(
             spec,
@@ -642,12 +471,9 @@ class ResidentTransportFactory:
                 )
 
     def _prepare_before_launch(self, spec: ChatSandboxSpec, launch: ResidentLaunch) -> bool:
-        """Run the facets whose steps decide what the CLI is told; whether its sandbox servers are served.
+        """Run the facets whose steps decide what the CLI is told, before the member's reap.
 
-        In :data:`~cloud_agent_host.launch.facets.PREPARE_BEFORE_LAUNCH`: the
-        browser service, then sandbox MCP admission, which starts the gateway
-        and the slot's runner. Neither runs as the member, so they need not
-        wait for its reap.
+        Returns whether the launch's sandbox MCP servers are served.
         """
         context = PrepareContext(self._manager, spec, launch.slot_id)
         served = False
@@ -660,11 +486,7 @@ class ResidentTransportFactory:
         return served
 
     def _prepare_runtime_helpers(self, spec: ChatSandboxSpec, launch: ResidentLaunch) -> None:
-        """Run each remaining facet's trusted step before the first spawn.
-
-        In :data:`~cloud_agent_host.launch.facets.PREPARE_AT_SPAWN`: the
-        runtime's helpers (its CLI package's), then the compatibility helper.
-        """
+        """Run each remaining facet's trusted step before the first spawn."""
         context = PrepareContext(self._manager, spec, launch.slot_id)
         for kind in PREPARE_AT_SPAWN:
             launch.facet(kind).prepare(context)
@@ -672,10 +494,7 @@ class ResidentTransportFactory:
     def _member_env(self, launch: ResidentLaunch) -> tuple[dict[str, str], str]:
         """The environment one member's CLI starts with, and its inference script.
 
-        Exactly this member's own credentials: its private home and state, the
-        platform inference credential, an owner connection's token or an owner
-        environment's hand-off script, and the claim's repository-scoped GitHub
-        token. Nothing another member of the group could read.
+        Exactly this member's own credentials, nothing another member of the group could read.
         """
         runtime_id = launch.runtime_id
         home = f"/home/agent-member-{launch.slot_id}"
@@ -692,12 +511,9 @@ class ResidentTransportFactory:
             }
         )
         base_env.update(launch.facet(InferenceFacet).env())
-        # Only the residency's GitHub relay placeholder may authenticate gh and
-        # git, and only when this host sends github.com to the relay. Without
-        # that, GitHub itself rejects the placeholder, including a public
-        # repository that would have been reachable with no credential. Do not
-        # fall back to a token inherited from a custom host backend. The
-        # owner's author identity still applies.
+        # Only the residency's relay placeholder may authenticate gh and git, and only when
+        # this host sends github.com to the relay: GitHub itself rejects it, even for a
+        # public repository. Never fall back to a token inherited from the host backend.
         base_env.pop("GH_TOKEN", None)
         base_env.pop("GITHUB_TOKEN", None)
         github = launch.facet(GitHubRelayFacet)
@@ -715,9 +531,7 @@ class ResidentTransportFactory:
     ) -> None:
         """Take the owner's kept sign-in into the member's login dir, or drop a forgotten one.
 
-        A step that fails leaves the chat's own login as it was: the CLI's own
-        check judges that next, and the owner is asked to sign in only if it
-        holds none.
+        A step that fails leaves the chat's own login as it was.
         """
         try:
             action = sync_kept_login(
@@ -762,12 +576,11 @@ class ResidentTransportFactory:
         preparation: MemberPreparation | None = None,
         sandbox_served: bool = False,
     ) -> LaunchContext:
-        """Build one member-isolated launch seam used by live and fork probes.
+        """Build the launch seam one member's CLI starts through.
 
-        ``preparation`` holds what the member's UID still has to do before its
-        CLI starts; the first spawn adds its own steps and runs them all.
-        ``sandbox_served`` says this launch's sandbox MCP servers were admitted
-        and their gateway holds its address; the CLI is told of them only then.
+        The first spawn runs ``preparation`` with its own steps added. ``sandbox_served``
+        says the launch's sandbox MCP servers were admitted and their gateway holds its
+        address; the CLI is told of them only then.
         """
         uid = MEMBER_UID_BASE + launch.slot_id
         runtime_id = launch.runtime_id
@@ -779,8 +592,6 @@ class ResidentTransportFactory:
         base_env, inference_script = self._member_env(launch)
         steps = member_launch(runtime_id)
         instructions = steps.platform_instructions(launch)
-        # The connection's URL is used exactly as written (``ExactBaseUrl``),
-        # typed by its protocol, so only the adapter that speaks it accepts it.
         model_base_url = connection_base_url(
             launch.inference_base_url,
             launch.inference_protocol,
@@ -794,9 +605,8 @@ class ResidentTransportFactory:
         def spawn_live(argv: list[str], env: dict[str, str]) -> SandboxProcess:
             nonlocal reaped
             if not reaped:
-                # A sandbox manager restart cannot reattach Docker-exec pipes. Remove
-                # any prior tree in this member's distinct uid before native
-                # resume opens the replacement transport.
+                # A sandbox manager restart cannot reattach Docker-exec pipes: remove any
+                # prior tree of this member's uid before the replacement transport opens.
                 if not member_processes_reaped:
                     self._manager.reap_member_processes(
                         spec,
@@ -808,9 +618,8 @@ class ResidentTransportFactory:
                     )
                 preparation.run()
                 if inference_script:
-                    # An exec of its own, after the reap has run: a process an
-                    # earlier launch left as this UID could read it from the
-                    # exec that reaps (cloud_agent_host.member_setup.member_preparation).
+                    # An exec of its own, after the reap has run: a process an earlier launch
+                    # left as this UID could read it from the exec that reaps.
                     self._manager.write_member_inference_env(
                         spec,
                         inference_script,
@@ -820,14 +629,10 @@ class ResidentTransportFactory:
                     )
                 self._prepare_runtime_helpers(spec, launch)
                 if launch.kept_login is not None:
-                    # Once per process start from a claim, after the reap: what
-                    # the claim says is kept is what the control plane held
-                    # when this turn began.
                     self._take_kept_login(spec, launch, launch.kept_login, uid)
                 reaped = True
             if launch.inference_subscription:
-                # The owner's own login, kept on the member's own tmpfs: without
-                # one the CLI would start and fail its first request, or prompt.
+                # Without a login the CLI would start and fail its first request, or prompt.
                 env = require_signed_in(
                     self._manager,
                     spec,
@@ -843,8 +648,6 @@ class ResidentTransportFactory:
             pidfile = f"{MEMBER_TMPFS_ROOT}/{launch.slot_id}/resident-{secrets.token_hex(16)}.pid"
             argv, env = steps.with_platform_instructions(argv, env, instructions)
             if model_base_url.metered:
-                # On a provided connection this is the host's model relay,
-                # which ``meter_launch`` tells the launcher by its scheme.
                 argv, env = meter_launch(argv, env, launch.inference_base_url)
             process = self._manager.spawn(
                 spec,
@@ -857,9 +660,8 @@ class ResidentTransportFactory:
                 process_pidfile=pidfile,
             )
             if tuple(argv[: len(COMPAT_LAUNCHER)]) == COMPAT_LAUNCHER:
-                # The launcher forks the member's meter, then becomes the CLI.
-                # A turn's census taken before that misses the meter, and the
-                # turn's reap then kills it as a leftover of the turn.
+                # The launcher forks the member's meter, then becomes the CLI. A census
+                # taken before that misses the meter, and the turn's reap then kills it.
                 try:
                     self._manager.await_member_launch(
                         spec,
@@ -879,17 +681,14 @@ class ResidentTransportFactory:
             workdir=CHAT_WORKDIR,
             model_base_url=model_base_url,
             credential=credential,
-            provides_isolation=True,
             spawn_live=spawn_live,
             base_env=base_env,
             mcp_config=RuntimeMCPConfig(
                 server_ids=launch.mcp_server_ids,
                 base_url=launch.mcp_base_url if mcp_enabled else "",
                 credential=launch.mcp_credential if mcp_enabled else "",
-                # The gateway authenticates the relay's credential, so a launch
-                # with no relay has none to reach it with. And only a launch
-                # whose servers this host admitted and whose gateway holds the
-                # fixed address is pointed at it: the CLI sends that credential.
+                # The CLI sends the relay's credential to the gateway's fixed address, so
+                # only once this launch's admission and gateway start succeeded.
                 sandbox=mcp_enabled and bool(launch.sandbox_mcp_servers) and sandbox_served,
             ),
             state_dir=CHAT_STATE_DIR,
@@ -938,7 +737,7 @@ class ResidentTransportFactory:
         }
         runtime_id = source.launch.runtime_id
         existing = self._read_fork_journal(spec, operation_id)
-        codex_baseline: set[str] | None
+        baseline: set[str] | None
         if existing is not None:
             self._validate_journal(existing, expected)
             if existing.get("state") == "ready":
@@ -946,29 +745,23 @@ class ResidentTransportFactory:
                 if not child_id or child_id == source_id:
                     raise DriverError("native fork journal has an invalid child id")
                 return child_id
-            codex_baseline, child_id = self._recover_preparing_fork(
-                spec, source, existing, source_id
-            )
+            baseline, child_id = self._recover_preparing_fork(spec, source, existing, source_id)
         else:
-            codex_baseline = self._begin_fork_journal(
-                spec, source, operation_id, expected, source_id
-            )
+            baseline = self._begin_fork_journal(spec, source, operation_id, expected, source_id)
             child_id = ""
 
         if not child_id:
             child_id = self._make_fork_child(
-                spec, source, operation_id, source_id, source_native_turn_no, codex_baseline
+                spec, source, operation_id, source_id, source_native_turn_no, baseline
             )
         if not child_id or child_id == source_id:
             raise DriverError(f"runtime {runtime_id!r} returned an invalid fork child id")
-        if codex_baseline is not None and child_id in codex_baseline:
+        if baseline is not None and child_id in baseline:
             raise DriverError("Codex native fork reused a pre-existing child session")
 
         self._settle_forked_state(spec, source, target_launch)
         self._write_fork_journal(
-            spec,
-            operation_id,
-            {**expected, "state": "ready", "target_session_id": child_id},
+            spec, operation_id, {**expected, "state": "ready", "target_session_id": child_id}
         )
         return child_id
 
@@ -979,12 +772,8 @@ class ResidentTransportFactory:
         target_launch: ResidentLaunch,
         source_native_turn_no: int,
     ) -> str:
-        """Refuse a fork that cannot be made, before anything is journaled.
-
-        Returns the source's settled session id.
-        """
+        """The source's settled session id; refuses an impossible fork before journaling."""
         if not runtime_forks(source.launch.runtime_id):
-            # Refused before anything is journaled: there is nothing to recover.
             raise DriverError(f"runtime {source.launch.runtime_id!r} has no native fork")
         source_id = source.native_session_id
         if not source_id:
@@ -1012,19 +801,13 @@ class ResidentTransportFactory:
     ) -> tuple[set[str], str]:
         """Pick up a fork a crash left preparing: its Codex baseline and any child found."""
         if source.launch.runtime_id != "codex":
-            # The process may have persisted a child immediately before a
-            # crash. Retrying that ambiguous mutation would manufacture a
-            # second hidden child, so fail closed for the saga reconciler.
+            # A child may have been persisted just before the crash, and retrying would make
+            # a second hidden one: fail closed for the saga reconciler.
             raise DriverError("native fork has an ambiguous preparing journal")
-        codex_baseline = codex_member.journal_baseline(existing)
-        child_id = codex_member.recover_fork(
-            self._manager,
-            spec,
-            source.launch,
-            source_id=source_id,
-            baseline=codex_baseline,
+        baseline = codex_member.journal_baseline(existing)
+        return baseline, codex_member.recover_fork(
+            self._manager, spec, source.launch, source_id=source_id, baseline=baseline
         )
-        return codex_baseline, child_id
 
     def _begin_fork_journal(
         self,
@@ -1039,10 +822,7 @@ class ResidentTransportFactory:
         codex_baseline: set[str] | None = None
         if source.launch.runtime_id == "codex":
             codex_baseline = codex_member.fork_children(
-                self._manager,
-                spec,
-                source.launch,
-                source_id=source_id,
+                self._manager, spec, source.launch, source_id=source_id
             )
             preparing["source_child_session_ids"] = sorted(codex_baseline)
         self._write_fork_journal(spec, operation_id, preparing)
@@ -1059,51 +839,37 @@ class ResidentTransportFactory:
     ) -> str:
         """Ask the runtime for the fork's child session and return its id."""
         runtime_id = source.launch.runtime_id
-        if runtime_id in {"codex", "pi", "opencode", "kilo"}:
-            fork = getattr(source.session, "fork_native", None)
-            if fork is None:
-                raise DriverError(f"runtime {runtime_id!r} has no live native fork")
-            try:
-                return str(
-                    fork(
-                        source_session_id=source_id,
-                        operation_id=operation_id,
-                        source_native_turn_no=source_native_turn_no,
-                    )
-                    or ""
-                )
-            except Exception:
-                if runtime_id != "codex" or codex_baseline is None:
-                    raise
-                # Codex writes the child rollout before returning the RPC.
-                # A severed response is recoverable without issuing a second
-                # mutation when exactly one new child points at this source.
-                # Zero may simply mean the write has not become visible yet;
-                # preserve PREPARING and let the idempotent HTTP retry scan it.
-                recovered = codex_member.new_fork_children(
-                    self._manager,
-                    spec,
-                    source.launch,
-                    source_id=source_id,
-                    baseline=codex_baseline,
-                )
-                if len(recovered) != 1:
-                    raise
-                return next(iter(recovered))
         if runtime_id == "claude-code":
-            # Claude's result can precede the asynchronous transcript write.
-            # EOF and reap the settled source before the helper reads its
-            # historical boundary. The supervisor resumes this exact source
-            # after the fork, under the source member's existing turn lock.
+            # Claude's result can precede the asynchronous transcript write: EOF and reap the
+            # settled source before the helper reads its historical boundary.
             source.close()
             return claude_member.fork_session(
-                self._manager,
-                spec,
-                source_id,
-                source.launch,
-                source_native_turn_no,
+                self._manager, spec, source_id, source.launch, source_native_turn_no
             )
-        raise DriverError(f"runtime {runtime_id!r} has no native fork path")
+        fork = getattr(source.session, "fork_native", None)
+        if fork is None:
+            raise DriverError(f"runtime {runtime_id!r} has no live native fork")
+        try:
+            return str(
+                fork(
+                    source_session_id=source_id,
+                    operation_id=operation_id,
+                    source_native_turn_no=source_native_turn_no,
+                )
+                or ""
+            )
+        except Exception:
+            if codex_baseline is None:
+                raise
+            # Codex writes the child rollout before returning the RPC, so a severed answer
+            # is recoverable when exactly one new child points at this source. Zero may mean
+            # it is not visible yet: stay PREPARING for the idempotent HTTP retry.
+            recovered = codex_member.new_fork_children(
+                self._manager, spec, source.launch, source_id=source_id, baseline=codex_baseline
+            )
+            if len(recovered) != 1:
+                raise
+            return next(iter(recovered))
 
     def _settle_forked_state(
         self,
@@ -1113,44 +879,29 @@ class ResidentTransportFactory:
     ) -> None:
         """Flush, copy and share the files the fork wrote, before the target resumes."""
         runtime_id = source.launch.runtime_id
+        normalization_slot = source.launch.slot_id
         if runtime_id in PRIVATE_MEMBER_STATE_ROOTS:
-            # These providers use owner-only files, SQLite, or project locks.
-            # Stop the quiescent source so its state is flushed, publish its
-            # shared workspace writes, and copy that stable post-fork state
-            # from its private home into the child's. The supervisor
-            # resumes the exact source immediately after this method returns;
-            # PID continuity is not required. For Codex this materialization
-            # is also the recovery path when the original RPC response is lost.
+            # Stop the quiescent source so its state is flushed, publish its workspace
+            # writes, and copy its private home into the child's. The supervisor resumes the
+            # exact source right after.
             source.close()
             if runtime_id in {"opencode", "kilo"}:
                 http_member.clear_member_locks(self._manager, spec, source.launch)
-            self._manager.normalize_member_files(
-                spec,
-                slot_id=source.launch.slot_id,
-                user_uid=MEMBER_UID_BASE + source.launch.slot_id,
-                user_gid=self._manager.backend.gid,
-            )
-            self._clone_private_member_state(
-                spec,
-                source.launch,
-                target_launch,
-            )
+            self._normalize_member_files(spec, source.launch.slot_id)
+            self._clone_private_member_state(spec, source.launch, target_launch)
             normalization_slot = target_launch.slot_id
         elif runtime_id == "pi":
-            # Pi's RPC fork/clone switches the process itself onto the child.
-            # Close that probe so the supervisor resumes the source locator;
-            # the child is opened independently in its reserved slot.  The
-            # child session file was written by the source UID, so expose that
-            # UID's new files to the shared member group before target resume.
+            # Pi's fork switches the process itself onto the child, whose session file the
+            # source UID wrote: close it, and share that UID's files with the group.
             source.close()
-            normalization_slot = source.launch.slot_id
-        else:
-            normalization_slot = source.launch.slot_id
+        self._normalize_member_files(spec, normalization_slot)
+
+    def _normalize_member_files(self, spec: ChatSandboxSpec, slot_id: int) -> None:
 
         self._manager.normalize_member_files(
             spec,
-            slot_id=normalization_slot,
-            user_uid=MEMBER_UID_BASE + normalization_slot,
+            slot_id=slot_id,
+            user_uid=MEMBER_UID_BASE + slot_id,
             user_gid=self._manager.backend.gid,
         )
 
@@ -1164,9 +915,7 @@ class ResidentTransportFactory:
         operation_id: str,
     ) -> dict[str, object] | None:
         path = f"{PLATFORM_STATE_DIR}/session-forks/{self._journal_key(operation_id)}.json"
-        # A journal is a regular file this account wrote. Anything else at its
-        # path, a link to a device or a FIFO among them, is refused unread,
-        # and no more than one byte past a journal's bound is ever read.
+        # Anything but a regular file at the journal's path is refused unread.
         script = (
             f'test ! -L "$1" || exit {_JOURNAL_NOT_A_FILE}; test -e "$1" || exit 0; '
             f'test -f "$1" || exit {_JOURNAL_NOT_A_FILE}; exec head -c "$2" -- "$1"'
@@ -1176,10 +925,8 @@ class ResidentTransportFactory:
             ["/bin/sh", "-c", script, "sh", path, str(FORK_JOURNAL_MAX_BYTES + 1)],
             workdir="/",
             timeout_s=15,
-            # The sandbox drops every Linux capability. UID 0 therefore does
-            # not have CAP_DAC_OVERRIDE and cannot traverse the Docker-layer
-            # state root owned by the sandbox account. Use that exact owner
-            # for the platform journal instead of assuming root bypasses DAC.
+            # The sandbox drops every capability, so root lacks CAP_DAC_OVERRIDE and cannot
+            # traverse the state root: read as its owner.
             user_uid=self._manager.backend.uid,
             user_gid=self._manager.backend.gid,
             max_stdout_bytes=FORK_JOURNAL_MAX_BYTES + 1,
@@ -1210,7 +957,6 @@ class ResidentTransportFactory:
         path = f"{directory}/{self._journal_key(operation_id)}.json"
         payload = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
         if len(payload) > FORK_JOURNAL_MAX_BYTES:
-            # Its read would refuse it, and the Fork could not be recovered.
             raise DriverError("native fork journal would be larger than a journal can be")
         script = (
             'set -eu; directory="$1"; target="$2"; '
@@ -1243,12 +989,3 @@ class ResidentTransportFactory:
             raise DriverError("native fork journal identity does not match the request")
         if journal.get("state") not in {"preparing", "ready"}:
             raise DriverError("native fork journal has an invalid state")
-
-
-__all__ = [
-    "FORK_JOURNAL_MAX_BYTES",
-    "ResidentLaunch",
-    "ResidentTransport",
-    "ResidentTransportFactory",
-    "ResidentTurn",
-]

@@ -83,30 +83,23 @@ def test_completed_action_is_not_reexecuted_after_reaping_or_broker_restart(tmp_
         "action_id": "deploy",
         "run_id": "one-run",
     }
-    first = manager.create("workspace", "/workspace", **args)
+    first = manager.create("workspace", **args)
     _wait_for(lambda: receipts.read("workspace", first["id"])["state"] == "exited")
     released = []
-    assert (
-        manager.create("workspace", "/workspace", on_closed=released.append, **args)["id"]
-        == first["id"]
-    )
+    assert manager.create("workspace", on_closed=released.append, **args)["id"] == first["id"]
     assert len(released) == 1, "a duplicate request must release its own admission token"
     manager.delete("workspace", first["id"])
     restarted = _TerminalManager(
         idle_ttl_s=30, hard_ttl_s=60, max_sessions=4, action_receipts=ActionReceipts(tmp_path)
     )
     assert restarted.output("workspace", first["id"])["exit_code"] == 0
-    again = restarted.create("workspace", "/workspace", **args)
+    again = restarted.create("workspace", **args)
     assert again["state"] == "exited"
     assert len(backend.processes) == 1
 
 
 def test_reading_an_expired_action_terminal_closes_it_and_returns_its_result(tmp_path):
-    """A keystroke leaves a terminal past its lifetime to the reaper; this read does not.
-
-    Closing an action's terminal is what records its result. Read without that
-    close, the run would answer that its result is unavailable.
-    """
+    """A keystroke leaves a terminal past its lifetime to the reaper; this read does not."""
     receipts = ActionReceipts(tmp_path)
     manager = _TerminalManager(
         idle_ttl_s=30, hard_ttl_s=60, max_sessions=4, action_receipts=receipts
@@ -117,7 +110,6 @@ def test_reading_an_expired_action_terminal_closes_it_and_returns_its_result(tmp
     process = RunningTerminalProcess()
     created = manager.create(
         "workspace",
-        "/workspace",
         rows=24,
         cols=80,
         backend=_Spawner(process),
@@ -160,13 +152,13 @@ def test_action_result_disk_failure_releases_activity_but_still_blocks_replay(
         "action_id": "deploy",
         "run_id": "one-run",
     }
-    manager.create("w", "/workspace", on_closed=lambda _: released.set(), **args)
+    manager.create("w", on_closed=lambda _: released.set(), **args)
     assert released.wait(2), "a result write failure must not hold workspace activity"
     manager.close()
     restarted = _TerminalManager(
         idle_ttl_s=30, hard_ttl_s=60, max_sessions=4, action_receipts=ActionReceipts(tmp_path)
     )
-    assert restarted.create("w", "/workspace", **args)["state"] == "unknown"
+    assert restarted.create("w", **args)["state"] == "unknown"
     assert len(backend.processes) == 1
 
 
@@ -198,13 +190,7 @@ class _RecordingSlowSpawner(_SlowSpawner):
 
 
 def test_stopping_an_action_while_its_terminal_spawns_stops_it(tmp_path):
-    """A Stop that lands while an action's terminal spawns closes that terminal.
-
-    Creating an action's terminal reserves its receipt and then spawns the PTY
-    under the workspace's own lock only. A delete in between found no
-    terminal, and its tombstone leaves a reserved receipt alone, so the
-    command the owner had stopped started once its terminal was listed.
-    """
+    """A Stop that lands while an action's terminal spawns closes that terminal."""
     receipts = ActionReceipts(tmp_path)
     manager = _TerminalManager(
         idle_ttl_s=30, hard_ttl_s=60, max_sessions=4, action_receipts=receipts
@@ -218,7 +204,6 @@ def test_stopping_an_action_while_its_terminal_spawns_stops_it(tmp_path):
         target=functools.partial(
             manager.create,
             "workspace",
-            "/workspace",
             rows=24,
             cols=80,
             backend=spawner,
@@ -332,10 +317,10 @@ def test_a_poll_claims_with_the_loops_proof_on_the_workers_client(monkeypatch):
     )
     with httpx.Client(transport=httpx.MockTransport(handler), base_url="http://control") as client:
         claimed = environment_tests.claim_and_execute(
-            base_url="http://control",
-            credential="host-cred",
             backend=object(),
+            stop=threading.Event(),
             cleanup_orphans=False,
+            cleanup_snapshots=False,
             client=client,
             attestation={"proof": 1},
         )
@@ -347,14 +332,7 @@ def test_a_poll_claims_with_the_loops_proof_on_the_workers_client(monkeypatch):
 
 
 def _environment_worker(monkeypatch, tmp_path, prepare, status, *, environment=None, retained=None):
-    """A worker whose first claim runs one test run against stand-ins.
-
-    The run is handed the stop event the worker gives its claim, as the real
-    claim does; ``prepare`` stands in for installation and ``status`` answers
-    every report, or, called with each report, says how to answer it.
-    ``environment`` replaces the run's binding, and ``retained`` its
-    container's backend. Returns the worker, its claims and the run's reports.
-    """
+    """A worker whose first claim runs one test run against stand-ins."""
     claims = []
     reports = []
 
@@ -584,11 +562,7 @@ class _ChattyScript(SandboxProcess):
 
 
 def _run_a_chatty_step(monkeypatch, tmp_path, phase, *, answer):
-    """Run a test whose ``phase`` script prints until killed; return its final report.
-
-    The first report of the running step is accepted and every later one is
-    answered with ``answer``, so the run ends while the script prints.
-    """
+    """Run a test whose ``phase`` script prints until killed; return its final report."""
     # The second running report waits out this interval (5 s in production).
     monkeypatch.setattr(environment_tests, "RUNNING_PROGRESS_INTERVAL_S", 0.2)
     script = _ChattyScript()
@@ -754,11 +728,11 @@ def test_a_terminal_whose_output_cannot_be_read_never_starts(tmp_path, monkeypat
         patched.setattr(threading.Thread, "start", refuse)
         # What the route releases the workspace's activity token for.
         with pytest.raises(HTTPException) as raised:
-            manager.create("workspace", "/workspace", **args)
+            manager.create("workspace", **args)
 
     assert raised.value.status_code == 502
     assert isinstance(raised.value.__cause__, RuntimeError)
     assert backend.processes == [process], "no shell was started"
     assert receipts.read("workspace", "term_one-run") is None
-    assert manager.create("workspace", "/workspace", **args)["state"] == "running"
+    assert manager.create("workspace", **args)["state"] == "running"
     manager.close()

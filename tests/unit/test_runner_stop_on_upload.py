@@ -1,14 +1,4 @@
-"""An owner's Stop, read off the answers to a turn's event uploads.
-
-The control plane answers each event upload with whether the job has been asked
-to stop. While a turn's output flows its events are uploaded every few hundred
-milliseconds, and its lease is renewed every 30 seconds, so the answer brings a
-Stop long before the heartbeat does. These pin how the runner reads it: an
-answer that says so stops the turn with no heartbeat; an answer that does not
-say so, such as a body that is not JSON, is no Stop and leaves the heartbeat to
-decide; and a Stop once seen stays seen. The last one measures how much sooner
-the Stop is seen.
-"""
+"""An owner's Stop, read off the answers to a turn's event uploads."""
 
 from __future__ import annotations
 
@@ -36,14 +26,7 @@ _WAIT_S = 5.0
 
 
 class _Plane:
-    """A control plane on a mock wire, answering as the job's Stop stands.
-
-    ``stopped`` says whether the owner has pressed Stop (by default, whether
-    :meth:`stop` was called). A plane that ``answers_stop`` says so in its
-    upload answers; one that does not leaves the field out, so only its
-    heartbeats bring a Stop. ``body`` replaces an upload's JSON answer with
-    these bytes. Heartbeats always answer the flag.
-    """
+    """A control plane on a mock wire, answering as the job's Stop stands."""
 
     def __init__(
         self,
@@ -121,10 +104,7 @@ def _beat_once(heart: attempt_lease.Heartbeater) -> None:
 
 
 def test_an_upload_answering_a_stop_surfaces_it_and_it_stays_seen():
-    """The answer brings the Stop without a heartbeat, and nothing undoes it.
-
-    Neither an answer without the field nor a false one undoes it.
-    """
+    """The answer brings the Stop without a heartbeat, and nothing undoes it."""
     stopped = [False]
     plane = _Plane(stopped=lambda: stopped[0])
     control = _control(plane)
@@ -208,7 +188,11 @@ def test_the_turn_is_interrupted_on_an_uploads_answer_before_its_next_heartbeat(
     supervisor.start_shared_turn.return_value = stream = Stream()
     supervisor.interrupt_shared.side_effect = lambda *_args, **_kwargs: interrupted.set()
     job = SimpleNamespace(
-        thread_id="athr_stop", task_prompt="work", model="m", reasoning_effort=None
+        job_id="ajob_stop",
+        thread_id="athr_stop",
+        task_prompt="work",
+        model="m",
+        reasoning_effort=None,
     )
     heart.start()
     try:
@@ -247,12 +231,7 @@ _UPLOAD_EVERY_MS = 250
 
 
 def _ms_until_the_stop_is_seen(stop_at_ms: int, *, answers_stop: bool) -> tuple[int, int]:
-    """Virtual time from the owner's Stop until ``heart.cancel_requested``, and the renewals sent.
-
-    The real client, heartbeat loop and interval run against a fake clock:
-    between renewals the turn reports one event every ``_UPLOAD_EVERY_MS``
-    and each is stored before the clock moves on. Nothing else is simulated.
-    """
+    """Virtual time from the owner's Stop until ``heart.cancel_requested``, and the renewals sent."""
     clock = SimpleNamespace(ms=0)
     seen: list[int] = []
     plane = _Plane(stopped=lambda: clock.ms >= stop_at_ms, answers_stop=answers_stop)

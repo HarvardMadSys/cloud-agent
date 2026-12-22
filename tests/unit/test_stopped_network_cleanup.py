@@ -1,24 +1,4 @@
-"""A stopped group's network release must clear its own record, and only that.
-
-Docker keeps two views of a stopped container's network. Measured on Docker 29
-in a disposable daemon (``tests/external/test_stopped_network_release.py``
-repeats it in CI):
-
-* ``stop`` empties the network's ``Containers``; the container keeps
-  ``Networks[name]`` with the old ``NetworkID`` and an empty ``EndpointID``;
-* ``network rm`` then succeeds and the container record stays behind;
-* with the network gone, ``network disconnect --force <name>`` exits 0 and
-  clears the record, while ``<old id>`` exits 1 and leaves it;
-* with a same-name replacement, disconnect by name also clears the record.
-  The product still refuses that case rather than resolve the replacement.
-
-The retained record is what the supervisor reads as "final archive not yet
-finished", so a release that leaves it re-runs recovery on every listing and
-refuses every discard. ``_StoppedDocker`` adds those measured behaviours to
-the shared model. The real-Docker normal-stop regression also confirms that
-disconnect by an existing network's ID clears the stopped record. One fault
-injection test covers a daemon retaining it despite answering successfully.
-"""
+"""A stopped group's network release must clear its own record, and only that."""
 
 from __future__ import annotations
 
@@ -381,11 +361,7 @@ def test_opportunistic_pruning_never_detaches_a_stopped_sandbox(monkeypatch):
 
 
 class _DockerBackedManager(_Manager):
-    """The supervisor's fake, with containers and networks from ``_StoppedDocker``.
-
-    The shared fake's ``stop`` always empties ``networks``, which hid the
-    retained record from every supervisor test.
-    """
+    """The supervisor's fake, with containers and networks from ``_StoppedDocker``."""
 
     def __init__(self, real: ChatSandboxManager) -> None:
         super().__init__()

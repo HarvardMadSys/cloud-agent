@@ -1,12 +1,4 @@
-"""A turn's continuity report goes beside its process record, not after it.
-
-The report is best-effort observability, and the turn used to wait out its
-round trip on its own once the process record's had ended. Neither endpoint
-reads what the other writes, so the two are sent at once now. These pin what
-must not move with it: what each says, both having landed before the turn
-sends anything else, the record's own failure coming first, and a lease the
-report found lost still reaching the turn.
-"""
+"""A turn's continuity report goes beside its process record, not after it."""
 
 from __future__ import annotations
 
@@ -20,7 +12,6 @@ from tests.unit.test_agent_runner import _run_shared_boundary_case
 from tests.unit.test_event_sender import _WAIT_S, _control, _Plane
 from tests.unit.test_runner_host_settings import _run_new_chat
 
-from cloud_agent_host import control_plane_client
 from cloud_agent_host.claimed_job import LeaseLost
 
 
@@ -58,7 +49,7 @@ def _answering(*, process: int | None = None, continuity: int | None = None, del
     ("continuity", "said"),
     [
         (("hot", "live"), {"mode": "hot", "context_status": "live"}),
-        ((None, "new"), {"context_status": "new"}),
+        ((None, "new"), {"mode": None, "context_status": "new"}),
     ],
 )
 def test_the_report_and_the_record_are_in_flight_at_once(continuity, said):
@@ -79,17 +70,6 @@ def test_the_report_and_the_record_are_in_flight_at_once(continuity, said):
         ("continuity", said),
         ("sandbox/process", _PROCESS),
     ]
-
-
-def test_a_record_without_a_report_is_sent_alone():
-    plane = _Plane()
-    control = _control(plane)
-    try:
-        control.record_chat_process(**_PROCESS)
-    finally:
-        control.close()
-
-    assert plane.requests == [("sandbox/process", _PROCESS)]
 
 
 @pytest.mark.parametrize("process", [None, 500])
@@ -119,7 +99,6 @@ def test_a_lease_the_report_found_lost_reaches_the_turn():
 
 
 def test_the_record_s_own_failure_comes_first():
-    """As when the report was sent only once the record had succeeded."""
     answer, _landed = _answering(process=500, continuity=409)
     control = _control(_Plane(answer))
     try:
@@ -145,24 +124,6 @@ def test_any_other_report_failure_leaves_the_turn_alone(failure):
         control.close()
 
 
-def test_a_process_out_of_threads_sends_the_report_after_the_record(monkeypatch):
-    class Unstartable(threading.Thread):
-        def start(self) -> None:
-            raise RuntimeError("can't start new thread")
-
-    monkeypatch.setattr(control_plane_client.threading, "Thread", Unstartable)
-    answer, _landed = _answering(continuity=409)
-    plane = _Plane(answer)
-    control = _control(plane)
-    try:
-        with pytest.raises(LeaseLost):
-            control.record_chat_process(**_PROCESS, continuity=("hot", "live"))
-    finally:
-        control.close()
-
-    assert plane.endpoints() == ["sandbox/process", "continuity"]
-
-
 @pytest.mark.parametrize(
     ("resident_context", "continuity"),
     [("restored", ("warm_native", "restored"))],
@@ -185,7 +146,6 @@ def test_a_follow_up_reports_its_rung_with_its_process_record(
     assert result == 0
     assert control.record_chat_process.call_args.kwargs["continuity"] == continuity
     control.report_continuity.assert_not_called()
-    control.report_context_status.assert_not_called()
 
 
 def test_a_new_chat_reports_its_context_without_a_rung(monkeypatch):
@@ -194,4 +154,3 @@ def test_a_new_chat_reports_its_context_without_a_rung(monkeypatch):
     assert run.result == 0
     assert run.control.record_chat_process.call_args.kwargs["continuity"] == (None, "new")
     run.control.report_continuity.assert_not_called()
-    run.control.report_context_status.assert_not_called()

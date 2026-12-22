@@ -1,14 +1,4 @@
-"""A new group handed a snapshot no longer waits for the source archive.
-
-The group chooses its installation snapshot by the checkout's dependency
-manifests before it is created. That choice used to wait for the whole
-prepared source, archive included, so the archive was built before the
-snapshot load and the boot instead of beside them. The manifests are now
-published as soon as Git lists them. What must still hold: a preparation that
-fails, before the listing or after it, fails the turn at its checkout as
-before; one that is discarded stops and leaves nothing behind; and the turn
-imports exactly what was prepared.
-"""
+"""A new group handed a snapshot no longer waits for the source archive."""
 
 from __future__ import annotations
 

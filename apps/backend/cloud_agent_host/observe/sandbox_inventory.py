@@ -1,10 +1,7 @@
-"""The runner's bounded, read-only count of its Docker host's retained chat containers.
+"""The host's bounded, read-only count of its retained chat containers.
 
-One ``docker container ls`` with a JSON Go template and no inspection, run as
-a bounded child: killed at its timeout, its stdout capped in bytes and lines
-while it is read, and a capped or timed-out run reported unavailable rather
-than as the smaller count it managed to read. The host capacity collector
-(:mod:`cloud_agent_host.host_capacity`) samples it on its own thread.
+One ``docker container ls`` with a JSON Go template and no inspection. A capped or timed-out run is
+reported unavailable rather than as the smaller count it managed to read.
 """
 
 from __future__ import annotations
@@ -28,22 +25,20 @@ from cloud_agent_host.container.chat_sandbox_models import (
 from cloud_agent_shared.host_capacity import OTHER_STATES
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Mapping, Sequence
 
     from _typeshed import FileDescriptorLike
 
 
-#: Docker's own state vocabulary, partitioned exactly as the design requires.
+#: Docker states counted on their own.
 RUNNING_STATE = "running"
 STOPPED_STATE = "exited"
 
-#: Inventory outcomes.
 INVENTORY_AVAILABLE = "available"
 INVENTORY_PARTIAL = "partial"
 INVENTORY_UNAVAILABLE = "unavailable"
 
-#: Why an inventory is partial or unavailable. Bounded identifiers rather than
-#: prose: they are stored, compared and counted.
+#: Bounded identifiers: they are stored, compared and counted.
 REASON_NAMESPACE_UNSET = "namespace_unset"
 REASON_DOCKER_UNAVAILABLE = "docker_unavailable"
 REASON_DOCKER_TIMEOUT = "docker_timeout"
@@ -65,14 +60,7 @@ class CommandStatus(StrEnum):
 
 @dataclass(frozen=True)
 class CommandResult:
-    """The outcome of one bounded child process.
-
-    Attributes:
-        status: Why it ended.
-        stdout: Captured output, empty unless ``status`` is ``OK``. A capped
-            run returns nothing rather than its prefix.
-        stderr: A bounded prefix of stderr, for the log line.
-    """
+    """The outcome of one bounded child process; output only when ``status`` is ``OK``."""
 
     status: CommandStatus
     stdout: str = ""
@@ -86,31 +74,13 @@ def run_bounded_command(
     max_stdout_bytes: int,
     max_stderr_bytes: int,
     max_lines: int,
-    binary_check: Callable[[str], str | None] | None = None,
 ) -> CommandResult:
-    """Run one child process with output read under a hard ceiling.
+    """Run one child process, with its output capped while it is read, not after.
 
-    The ceiling is enforced while reading, not after. ``communicate()`` would
-    buffer whatever the child writes and only then let the caller decide it was
-    too much, which is not a bound at all — a Docker daemon answering with a
-    gigabyte of diagnostics would be fully resident before the first check.
-
-    Args:
-        argv: The exact argument vector. Never a shell string.
-        timeout_s: Wall-clock budget for the whole child.
-        max_stdout_bytes: Ceiling on captured stdout.
-        max_stderr_bytes: Ceiling on captured stderr.
-        max_lines: Ceiling on newline count in stdout.
-        binary_check: Optional resolver; ``None`` means the binary is missing.
-
-    Returns:
-        The outcome. Over-budget and timed-out runs have had their process
-        group killed and reaped before this returns.
+    Over-budget and timed-out runs have had their process group killed and reaped before this
+    returns.
     """
-    if not argv:
-        return CommandResult(status=CommandStatus.UNAVAILABLE)
-    resolver = binary_check or shutil.which
-    if resolver(argv[0]) is None:
+    if shutil.which(argv[0]) is None:
         return CommandResult(status=CommandStatus.UNAVAILABLE)
     try:
         child = subprocess.Popen(
@@ -133,8 +103,6 @@ def run_bounded_command(
 
 @dataclass
 class _BoundedOutput:
-    """What a child has written so far, and the ceilings on it."""
-
     max_stdout_bytes: int
     max_stderr_bytes: int
     max_lines: int
@@ -143,7 +111,6 @@ class _BoundedOutput:
     lines: int = 0
 
     def add(self, sink: bytearray, chunk: bytes) -> CommandStatus | None:
-        """Append a chunk to ``stdout`` or ``stderr``, or return the ceiling it breaks."""
         limit = self.max_stdout_bytes if sink is self.stdout else self.max_stderr_bytes
         if len(sink) + len(chunk) > limit:
             return CommandStatus.OUTPUT_LIMIT if sink is self.stdout else CommandStatus.UNAVAILABLE
@@ -163,7 +130,6 @@ def _drain_child(
     max_stderr_bytes: int,
     max_lines: int,
 ) -> CommandResult:
-    """Read a running child's pipes until EOF, a ceiling, or the deadline."""
     deadline = time.monotonic() + timeout_s
     output = _BoundedOutput(
         max_stdout_bytes=max_stdout_bytes,
@@ -175,7 +141,6 @@ def _drain_child(
         if status is None:
             status = _wait_for_exit(child, deadline=deadline)
     except BaseException:
-        # Such as a selector that cannot be created with no descriptor left.
         # Nothing else holds the child, so it would outlive its deadline.
         _kill_child(child)
         raise
@@ -196,9 +161,6 @@ def _read_pipes(
 ) -> CommandStatus | None:
     """Read both pipes into ``output``; ``None`` means both reached EOF in time."""
     selector = selectors.DefaultSelector()
-    # The selector reports each registered stream back as whatever
-    # ``register`` accepted (``FileDescriptorLike``), so the table it is read
-    # through is keyed by that type rather than by the concrete pipes.
     streams: dict[FileDescriptorLike | None, bytearray] = {
         child.stdout: output.stdout,
         child.stderr: output.stderr,
@@ -228,7 +190,6 @@ def _read_pipes(
 
 
 def _wait_for_exit(child: subprocess.Popen[bytes], *, deadline: float) -> CommandStatus:
-    """Wait for a child whose pipes are at EOF, for what is left of its budget."""
     try:
         code = child.wait(timeout=max(0.0, deadline - time.monotonic()))
     except subprocess.TimeoutExpired:
@@ -241,8 +202,7 @@ def _kill_child(child: subprocess.Popen[bytes]) -> None:
     try:
         os.killpg(os.getpgid(child.pid), 9)
     except OSError:
-        # The group is gone, or the pid was reaped between the two calls. Fall
-        # back to the child alone rather than leaving it running.
+        # The group is gone, or the pid was reaped between the two calls.
         with contextlib.suppress(OSError):
             child.kill()
     with contextlib.suppress(subprocess.TimeoutExpired):
@@ -255,23 +215,9 @@ def _kill_child(child: subprocess.Popen[bytes]) -> None:
 
 @dataclass(frozen=True)
 class SandboxInventory:
-    """Entity counts of retained chat containers on one Docker host.
+    """Counts of one deployment namespace's retained containers on one Docker host.
 
-    Counts are of **containers**, not of memberships: a Fork adds a member to a
-    group that already has one container, so counting memberships would report
-    a machine as busier every time a user branched a chat.
-
-    Attributes:
-        namespace: The deployment namespace the counts are scoped to.
-        status: ``available``, ``partial`` or ``unavailable``.
-        running: Containers in ``running``.
-        stopped: Containers in ``exited``.
-        other_states: Fixed-key breakdown of every other Docker state, with
-            ``None`` where the count could not be established.
-        reason: Bounded identifier explaining a non-available status.
-        duplicate_sandbox_id: A sandbox id observed on more than one
-            container. Both containers are counted, because both hold
-            resources, but the condition is worth surfacing.
+    Containers, not memberships: a Fork adds a member to a group that already has one.
     """
 
     namespace: str | None
@@ -296,16 +242,7 @@ class SandboxInventory:
 
 
 def unavailable_inventory(*, namespace: str | None, reason: str) -> SandboxInventory:
-    """Return an inventory that could not be established at all.
-
-    Args:
-        namespace: The namespace the attempt was scoped to, if any.
-        reason: Bounded identifier for the failure.
-
-    Returns:
-        An inventory whose counts are ``None``. Never zero: a failed listing
-        and an empty host are different facts, and the page says so.
-    """
+    """An inventory that could not be established: its counts are ``None``, never zero."""
     return SandboxInventory(
         namespace=namespace,
         status=INVENTORY_UNAVAILABLE,
@@ -317,17 +254,7 @@ def unavailable_inventory(*, namespace: str | None, reason: str) -> SandboxInven
 
 
 def docker_list_argv(*, docker_binary: str) -> list[str]:
-    """Return the exact read-only listing command this module runs.
-
-    Args:
-        docker_binary: The Docker CLI to invoke.
-
-    Returns:
-        An argument vector. No shell, no ``--size``, no inspection, no state
-        change: the four fields are read straight off the list, because a
-        per-container inspect is what makes inventory collection expensive
-        enough to be a lifecycle hazard.
-    """
+    """The read-only listing command; no per-container inspect, whose cost disturbs lifecycles."""
     template = (
         '{"id":{{json .ID}}'
         f',"namespace":{{{{json (.Label "{CHAT_NAMESPACE_LABEL}")}}}}'
@@ -348,27 +275,12 @@ def docker_list_argv(*, docker_binary: str) -> list[str]:
 
 
 def parse_docker_rows(stdout: str) -> list[dict[str, Any]]:
-    """Parse the Go-template JSON lines the listing emits.
-
-    Args:
-        stdout: Raw child output.
-
-    Returns:
-        One mapping per listed container.
-
-    Raises:
-        ValueError: Any line is blank or not a JSON object with the four
-            expected keys. A malformed listing is reported as unavailable
-            rather than as the smaller count that happened to parse.
-    """
+    """Parse the listing's JSON lines; any malformed line raises ``ValueError``."""
     rows: list[dict[str, Any]] = []
     for line in stdout.splitlines():
         if not line.strip():
             continue
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError as exc:
-            raise ValueError("listing line is not JSON") from exc
+        row = json.loads(line)
         if not isinstance(row, dict):
             raise ValueError("listing line is not an object")
         if not isinstance(row.get("id"), str) or not row["id"]:
@@ -380,22 +292,8 @@ def parse_docker_rows(stdout: str) -> list[dict[str, Any]]:
 
 
 def build_inventory(rows: Sequence[Mapping[str, Any]], *, namespace: str) -> SandboxInventory:
-    """Count retained containers from already-parsed listing rows.
-
-    Args:
-        rows: Parsed listing rows.
-        namespace: This deployment's namespace. Only exact matches count.
-
-    Returns:
-        The inventory. Containers labelled with another namespace, or with
-        none, are excluded silently: every chat container this deployment
-        creates carries its own namespace, so the others belong to another
-        stack on the same daemon and are not this deployment's business.
-    """
-    if not namespace:
-        return unavailable_inventory(namespace=None, reason=REASON_NAMESPACE_UNSET)
-    counts: dict[str, int] = {RUNNING_STATE: 0, STOPPED_STATE: 0}
-    counts.update(dict.fromkeys(OTHER_STATES, 0))
+    """Count the retained containers whose namespace label is exactly ``namespace``."""
+    counts: dict[str, int] = dict.fromkeys((RUNNING_STATE, STOPPED_STATE, *OTHER_STATES), 0)
     unknown = False
     seen_sandbox_ids: set[str] = set()
     duplicate = False
@@ -412,21 +310,12 @@ def build_inventory(rows: Sequence[Mapping[str, Any]], *, namespace: str) -> San
             counts[state] += 1
         else:
             unknown = True
-    if unknown:
-        return SandboxInventory(
-            namespace=namespace,
-            status=INVENTORY_PARTIAL,
-            running=counts[RUNNING_STATE],
-            stopped=counts[STOPPED_STATE],
-            other_states={name: counts[name] for name in OTHER_STATES},
-            reason=REASON_UNKNOWN_STATE,
-            duplicate_sandbox_id=duplicate,
-        )
     return SandboxInventory(
         namespace=namespace,
-        status=INVENTORY_AVAILABLE,
+        status=INVENTORY_PARTIAL if unknown else INVENTORY_AVAILABLE,
         running=counts[RUNNING_STATE],
         stopped=counts[STOPPED_STATE],
         other_states={name: counts[name] for name in OTHER_STATES},
+        reason=REASON_UNKNOWN_STATE if unknown else None,
         duplicate_sandbox_id=duplicate,
     )

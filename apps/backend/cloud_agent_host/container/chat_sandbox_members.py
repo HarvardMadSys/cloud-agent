@@ -1,14 +1,4 @@
-"""Commands run in a retained chat container as its members, and their processes.
-
-:class:`MemberExecMixin` is the part of
-:class:`~cloud_agent_host.container.chat_sandbox.ChatSandboxManager` that runs
-``docker exec`` inside one exact container: bounded captures, attached
-processes and member-to-member pipes, each environment value passed by name
-rather than in argv. It also owns what a member's processes leave behind: the
-PID/start-time receipts, the check for the image's reaper, the census and reap
-around each activation, the writer freeze around a capture, and the owner
-inference script each member's bash reads.
-"""
+"""Commands run in a retained chat container as its members, and their processes."""
 
 from __future__ import annotations
 
@@ -45,7 +35,6 @@ from cloud_agent_host.container.sandbox import (
     SandboxError,
     SandboxProcess,
 )
-from cloud_agent_host.container.stream_input import interactive_input
 from cloud_agent_host.member_setup import member_preparation
 from cloud_agent_shared.environment import (
     DOCKER_CLIENT_ENV as _DOCKER_CLIENT_ENV,
@@ -64,19 +53,13 @@ if TYPE_CHECKING:
 
 
 MEMBER_REAPER_TARGET = "/usr/local/bin/member-process-reaper"
-#: What one bounded exec holds of each output stream unless its caller asks
-#: for more stdout. Replies read this way are receipts, censuses and small
-#: JSON documents of a few kilobytes; stderr is only ever an error's excerpt.
+#: What one bounded exec holds of each output stream unless its caller asks for more stdout.
 EXEC_CAPTURE_LIMIT_BYTES = 1024 * 1024
 _UNPRIVILEGED_EXEC = ("/usr/bin/setpriv", "--no-new-privs", "--")
-# A sandbox environment reaches ``docker exec`` by name (``--env KEY``), its
-# value through the Docker CLI's own environment, so a member's inference or
-# MCP credential never sits in the client's argv (``/proc/<pid>/cmdline``,
-# ``ps``, process accounting) for the life of a resident CLI. Only the names
-# the Docker CLI itself reads -- its endpoint and config directory, executable,
-# plugin and credential-helper lookup, TLS roots, proxies, the Go runtime and
-# the dynamic loader -- still travel as ``KEY=VALUE``: a sandbox value under one
-# of them must not reconfigure the client, and none of them carries a secret.
+# A sandbox environment reaches ``docker exec`` by name (``--env KEY``), its value through the
+# Docker CLI's own environment, so a credential never sits in the client's argv. Only the names the
+# Docker CLI itself reads travel as ``KEY=VALUE``: a sandbox value under one of them must not
+# reconfigure the client, and none carries a secret.
 
 
 _PROXY_ENV = frozenset(name.upper() for name in PROXY_ENV)
@@ -110,7 +93,7 @@ def _reap_step(user_uid: int, baseline: bytes) -> member_preparation.MemberStep:
 
 
 class MemberExecMixin(GuestRootExec):
-    """Run bounded execs as a chat's members and fence their processes; part of ``ChatSandboxManager``."""
+    """Run bounded execs as a chat's members and fence their processes."""
 
     backend: ContainerBackend
 
@@ -127,11 +110,7 @@ class MemberExecMixin(GuestRootExec):
         user_gid: int | None = None,
         container_id: str | None = None,
     ) -> builtins.list[str]:
-        """Compose ``docker exec`` after identity/running checks at spawn time.
-
-        Most of ``env`` is named here and valued only in the client environment
-        :meth:`exec_client_env` builds; run the command with that environment.
-        """
+        """Compose ``docker exec``; run it with the environment :meth:`exec_client_env` builds."""
         if not argv:
             raise ValueError("a retained sandbox exec needs an argv")
         command = [self.backend.docker_binary, "exec"]
@@ -154,19 +133,14 @@ class MemberExecMixin(GuestRootExec):
         if self.backend.runtime == KATA_RUNTIME:
             command += list(_UNPRIVILEGED_EXEC)
             if not interactive:
-                # Kata leaves an unattached stdin pipe open. Give commands
-                # that have no input a real EOF, without interpolating argv.
+                # Kata leaves an unattached stdin pipe open; give the command a real EOF.
                 command += ["/bin/sh", "-c", 'exec "$@" </dev/null', "sh"]
         command += argv
         return command
 
     @staticmethod
     def exec_client_env(env: dict[str, str] | None = None) -> dict[str, str]:
-        """Return the Docker CLI environment that supplies a named ``env``.
-
-        The sandbox manager's own environment still configures the client; only the
-        values :meth:`build_exec_command` passed by name are added to it.
-        """
+        """The Docker CLI environment: this process's own, plus the values passed by name."""
         client = {**os.environ}
         client.update({key: value for key, value in (env or {}).items() if _exec_env_by_name(key)})
         return client
@@ -188,10 +162,9 @@ class MemberExecMixin(GuestRootExec):
         exec_argv = argv
         if process_pidfile is not None:
             self._validate_member_pidfile(spec, process_pidfile, user_uid=user_uid)
-            # The CLI is a session leader, so its complete child tree can be
-            # interrupted without stopping sibling sessions in this container.
-            # Persist both PID and Linux start time: a stale numeric PID must
-            # never be allowed to signal a later, unrelated process.
+            # A session leader, so its whole child tree can be interrupted without stopping sibling
+            # sessions. The receipt holds the PID and its Linux start time: a stale PID must never
+            # signal a later, unrelated process.
             wrapper = (
                 'pidfile="$1"; shift; temporary="$pidfile.tmp.$$"; umask 0077; '
                 'cleanup() { rm -f -- "$pidfile" "$temporary"; }; '
@@ -199,9 +172,8 @@ class MemberExecMixin(GuestRootExec):
                 "setsid --fork --wait /bin/sh -c '"
                 'pidfile="$1"; temporary="$2"; shift 2; '
                 'fields=$(sed "s/^[^)]*) //" "/proc/$$/stat") || exit 126; '
-                # Read field 22 (start time; field 20 after stripping pid and
-                # comm) in a subshell.  Doing ``set -- $fields`` in this shell
-                # would overwrite the CLI argv that must remain in ``$@``.
+                # Read field 22, the start time, in a subshell: ``set --`` here would overwrite the
+                # CLI argv that must remain in ``$@``.
                 'started=$(set -- $fields; printf "%s" "${20:-}"); '
                 'case "$started" in ""|*[!0-9]*) exit 126;; esac; '
                 'printf "%s %s\\n" "$$" "$started" > "$temporary" || exit 126; '
@@ -277,16 +249,11 @@ class MemberExecMixin(GuestRootExec):
         user_uid: int,
         user_gid: int,
     ) -> str:
-        """Write one member's ``BASH_ENV`` script of owner inference credentials.
+        """Write one member's ``BASH_ENV`` script of owner inference credentials; return its path.
 
-        The member tmpfs is private to that uid and gone with the container; the
-        values travel over stdin, never argv. Returns the path to point
-        ``BASH_ENV`` at.
+        The member tmpfs is private to that uid; the values travel over stdin, never argv.
         """
-        if not 0 <= slot_id < spec.resident_slot_capacity:
-            raise ValueError("resident slot is outside this shared sandbox")
-        if user_uid != MEMBER_UID_BASE + slot_id:
-            raise ValueError("resident slot does not match its member uid")
+        self._validate_member_identity(spec, slot_id=slot_id, user_uid=user_uid)
         path = member_inference_env_path(slot_id)
         write_script = (
             'set -eu; target="$1"; temporary="$target.tmp.$$"; umask 077; '
@@ -311,14 +278,9 @@ class MemberExecMixin(GuestRootExec):
         return path
 
     def ensure_member_process_reaper(self, spec: ChatSandboxSpec) -> None:
-        """Check that the image's immutable, root-owned helper is in place.
-
-        Found once per proven container (``ExactContainer.note_helper``), then
-        not probed again on each turn's census and reap. A container without
-        it is refused rather than repaired: the sandbox image ships it.
-        """
-        proven = self.exact.proven_container(spec)
-        if self.exact.holds_helper(proven, MEMBER_REAPER_TARGET):
+        """Refuse a container without the image's root-owned reaper; probed once per container."""
+        proven = self.exact.proven.get(spec)
+        if self.exact.proven.holds_helper(proven, MEMBER_REAPER_TARGET):
             return
         probe = self.exec_capture(
             spec,
@@ -338,7 +300,7 @@ class MemberExecMixin(GuestRootExec):
             raise SandboxError(
                 f"chat sandbox has no root-owned member-process-reaper at {MEMBER_REAPER_TARGET}"
             )
-        self.exact.note_helper(proven, MEMBER_REAPER_TARGET)
+        self.exact.proven.note_helper(proven, MEMBER_REAPER_TARGET)
 
     def ensure_codex_mcp_policy(self, spec: ChatSandboxSpec, base_url: str) -> None:
         """Allow only this deployment's relay before starting a Codex member."""
@@ -368,22 +330,12 @@ class MemberExecMixin(GuestRootExec):
     ) -> None:
         """Kill unattached live CLI trees in exactly one private member slot.
 
-        Every launch reaps its slot first, which also drops the owner inference
-        credentials an earlier launch left for its bash: a launch with them
-        writes them again, and one whose owner removed them must not find them.
-        It drops the vendor logins of the chats the slot held before too, on
-        any source: ``login_dir`` is the launching chat's own
-        (:func:`cloud_agent_host.subscription_sign_in.member_login_dir`), the
-        only one the slot keeps. A slot freed by a deleted chat may next run
-        another's member, under the same UID, so its plugin installers and CLI
-        must not find that chat's login. The reap and the removals after it run
-        in one exec, or are queued on ``batch`` with the rest of the member's
-        preparation.
+        Also drops what an earlier launch in the slot left: its owner inference credentials, and
+        every vendor login but ``login_dir``, the launching chat's own. A slot freed by a deleted
+        chat may next run another's member under the same UID, which must not find them. Runs in one
+        exec, or queued on ``batch``.
         """
-        if not 0 <= slot_id < spec.resident_slot_capacity:
-            raise ValueError("resident slot is outside this shared sandbox")
-        if user_uid != MEMBER_UID_BASE + slot_id:
-            raise ValueError("resident slot does not match its member uid")
+        self._validate_member_identity(spec, slot_id=slot_id, user_uid=user_uid)
         if not re.fullmatch(
             rf"{re.escape(MEMBER_TMPFS_ROOT)}/{slot_id}/logins/[0-9a-f]{{64}}", login_dir
         ):
@@ -426,7 +378,7 @@ class MemberExecMixin(GuestRootExec):
         user_uid: int,
         user_gid: int,
     ) -> tuple[tuple[int, int], ...]:
-        """Capture the reviewed resident PID/start-time set before one turn."""
+        """Capture the resident PID/start-time set before one turn."""
         self._validate_member_identity(spec, slot_id=slot_id, user_uid=user_uid)
         self.ensure_member_process_reaper(spec)
         result = self.exec_capture(
@@ -454,12 +406,8 @@ class MemberExecMixin(GuestRootExec):
     ) -> None:
         """Return once the process ``pidfile`` names has stopped being ``launcher``.
 
-        The member's request meter starts in front of its CLI: the launcher
-        forks the meter, waits until it serves, then replaces itself with the
-        CLI. Until it has, the meter may not exist yet, and a turn's process
-        census taken then leaves it out, so the turn's reap kills it as the
-        turn's own leftover. Once the receipt's process no longer runs the
-        launcher, the meter is up, and a census includes it.
+        The launcher forks the member's request meter, waits until it serves, then becomes the CLI.
+        A process census taken earlier would miss the meter, and the turn's reap would kill it.
         """
         self._validate_member_pidfile(spec, pidfile, user_uid=user_uid)
         result = self.exec_capture(
@@ -471,13 +419,9 @@ class MemberExecMixin(GuestRootExec):
             user_gid=user_gid,
         )
         if result.returncode != 0:
-            stderr = (
-                result.stderr.decode("utf-8", "replace")
-                if isinstance(result.stderr, bytes)
-                else str(result.stderr or "")
-            )
             raise SandboxError(
-                f"member CLI launch did not finish (exit {result.returncode}): {stderr[:300]}"
+                f"member CLI launch did not finish (exit {result.returncode}): "
+                + result.stderr.decode("utf-8", "replace")[:300]
             )
 
     def reap_member_processes_except(
@@ -491,10 +435,8 @@ class MemberExecMixin(GuestRootExec):
     ) -> None:
         """Reap every member process not present in a fenced baseline.
 
-        This is the activation boundary for background tools. It runs as the
-        member UID (the container has no CAP_KILL), validates Linux start times
-        to defeat PID reuse, and repeats through SIGKILL so a process cannot
-        escape merely by changing process groups or forking during cleanup.
+        Runs as the member UID (the container has no CAP_KILL), validates start times against PID
+        reuse, and repeats through SIGKILL so a process cannot escape by forking during cleanup.
         """
         self._validate_member_identity(spec, slot_id=slot_id, user_uid=user_uid)
         step = _reap_step(user_uid, self._encode_member_processes(baseline))
@@ -541,7 +483,7 @@ class MemberExecMixin(GuestRootExec):
         return "".join(f"{pid} {started}\n" for pid, started in canonical).encode("ascii")
 
     def operation_writer_uids(self, spec: ChatSandboxSpec) -> builtins.list[int]:
-        """Enumerate active operation identities without reading their environments."""
+        """Enumerate active operation identities (:func:`writers.operation_writer_uids`)."""
         return writers.operation_writer_uids(self, spec)
 
     def freeze_shared_writers(
@@ -552,14 +494,7 @@ class MemberExecMixin(GuestRootExec):
         token: str,
         expected_container_id: str | None = None,
     ) -> str:
-        """Stop every existing shared-workspace writer for one short capture.
-
-        Agent processes use per-member UIDs, while terminals/setup commands
-        use the sandbox UID.  Freezing the complete existing UID census closes
-        the detached-child gap that a process-group-only barrier leaves.  The
-        Git capture exec starts after this census and is the sole new writer;
-        admissions remain blocked by the supervisor until thaw completes.
-        """
+        """Stop every shared-workspace writer for one short capture (:func:`writers.freeze`)."""
         return writers.freeze(
             self,
             spec,
@@ -577,7 +512,7 @@ class MemberExecMixin(GuestRootExec):
         require_exact_census: bool = True,
         expected_container_id: str | None = None,
     ) -> None:
-        """Resume exactly the frozen PID/start pairs and detect new writers."""
+        """Resume exactly the frozen processes (:func:`writers.thaw`)."""
         writers.thaw(
             self,
             spec,
@@ -597,14 +532,7 @@ class MemberExecMixin(GuestRootExec):
     ) -> None:
         """Signal one verified resident or command process group, never the container."""
         self._validate_member_pidfile(spec, pidfile, user_uid=user_uid)
-        argv = [
-            "/bin/sh",
-            "-c",
-            self._member_reaper_script('"$2"'),
-            "sh",
-            str(user_uid),
-            pidfile,
-        ]
+        argv = ["/bin/sh", "-c", _MEMBER_REAPER_SCRIPT, "sh", str(user_uid), pidfile]
         result = (
             self._kata_privileged_exec(spec, argv, timeout_s=20)
             if self.backend.runtime == KATA_RUNTIME
@@ -625,45 +553,6 @@ class MemberExecMixin(GuestRootExec):
             )
             raise _member_kill_failure(result.returncode, stderr)
 
-    @staticmethod
-    def _member_reaper_script(pidfile_expression: str) -> str:
-        """Build an exact PID/start receipt wait, verification, and group kill."""
-        return (
-            'set -eu; expected_uid="$1"; '
-            # kill -0 sees zombies too. Docker's init normally reaps them,
-            # but a delayed reap is not a surviving command. Examine state
-            # before declaring cleanup failed, without requiring procps.
-            'group_alive() { kill -0 "-$pid" 2>/dev/null || return 1; '
-            "for task in /proc/[0-9]*/stat; do "
-            'read -r raw < "$task" 2>/dev/null || continue; '
-            'set -- ${raw##*) }; [ "${3:-}" = "$pid" ] || continue; '
-            'case "${1:-}" in Z|X) continue;; esac; return 0; '
-            "done; return 1; }; "
-            f"for pidfile in {pidfile_expression}; do "
-            'attempt=0; ready=0; pid=""; started=""; '
-            'while [ "$attempt" -lt 40 ]; do '
-            'receipt=$(cat -- "$pidfile" 2>/dev/null || :); set -- $receipt; '
-            'if [ "$#" -eq 2 ]; then pid="$1"; started="$2"; '
-            'case "$pid" in ""|*[!0-9]*) ;; *) case "$started" in '
-            '""|*[!0-9]*) ;; *) ready=1; break;; esac;; esac; fi; '
-            "attempt=$((attempt + 1)); sleep 0.05; done; "
-            '[ "$ready" = 1 ] || exit 125; '
-            '[ "$(stat -c %u "/proc/$pid" 2>/dev/null || :)" = "$expected_uid" ] '
-            '|| { rm -f -- "$pidfile"; continue; }; '
-            'fields=$(sed "s/^[^)]*) //" "/proc/$pid/stat" 2>/dev/null || :); '
-            "set -- $fields; current_pgid=${3:-}; current_started=${20:-}; "
-            '[ "$current_pgid" = "$pid" ] && [ "$current_started" = "$started" ] '
-            '|| { rm -f -- "$pidfile"; exit 126; }; '
-            'kill -TERM "-$pid" 2>/dev/null || :; attempt=0; '
-            "while group_alive; do attempt=$((attempt + 1)); "
-            '[ "$attempt" -lt 40 ] || { kill -KILL "-$pid" 2>/dev/null || :; '
-            "attempt=0; while group_alive; do "
-            'attempt=$((attempt + 1)); [ "$attempt" -lt 100 ] || exit 124; '
-            "sleep 0.05; done; break; }; "
-            'sleep 0.05; done; rm -f -- "$pidfile"; '
-            "done"
-        )
-
     def exec_capture(
         self,
         spec: ChatSandboxSpec,
@@ -680,29 +569,22 @@ class MemberExecMixin(GuestRootExec):
         expected_container_id: str | None = None,
         max_stdout_bytes: int = EXEC_CAPTURE_LIMIT_BYTES,
     ) -> subprocess.CompletedProcess[bytes]:
-        """Run one bounded command and capture bytes without opening a host path.
+        """Run one bounded command and capture its bytes.
 
         The capture holds at most ``max_stdout_bytes`` of stdout and
-        :data:`EXEC_CAPTURE_LIMIT_BYTES` of stderr. What a command prints is
-        not its program's alone to bound: it may print files the sandbox
-        controls, and any process running as the exec's user can write to its
-        pipes. A command that passes a limit is killed, and
-        :class:`~cloud_agent_host.bounded_output.OutputLimitExceeded` reports
-        it with the stream's tail. A caller whose honest reply is larger
-        passes its own bound.
+        :data:`EXEC_CAPTURE_LIMIT_BYTES` of stderr: any process running as the exec's user can write
+        to its pipes. A command that passes a limit is killed and raises
+        :class:`~cloud_agent_host.bounded_output.OutputLimitExceeded`.
 
-        ``observer`` times the exec as one stage covering the attach, the
-        process start and the command's own run. That is a combination and is
-        reported as one: it is never presented as pure disk-read time, and
-        splitting it further would need the exec'd helper to report its own
-        sub-durations rather than a second exec to probe them.
-
-        ``expected_container_id`` fences an archive or lifecycle read on that
-        exact container, inspected first; otherwise a proven container is
-        entered by id without an inspection (:meth:`ExactContainer.exec_target`).
+        ``expected_container_id`` fences the exec on that exact container, inspected first;
+        otherwise a proven container is entered by id (:meth:`ExactContainer.exec_target`).
         """
         current, proven = self.exact.exec_target(spec, expected_container_id)
-        interactive = interactive_input(input_bytes, stdin, self.backend.runtime == KATA_RUNTIME)
+        # Attaching and immediately closing an empty stdin can wedge the Kata shim; without an
+        # interactive source the command reads /dev/null.
+        interactive = stdin is not None or (
+            input_bytes is not None and (bool(input_bytes) or self.backend.runtime != KATA_RUNTIME)
+        )
         command = self.build_exec_command(
             spec,
             argv,
@@ -741,11 +623,9 @@ class MemberExecMixin(GuestRootExec):
     ) -> tuple[subprocess.CompletedProcess[bytes], subprocess.CompletedProcess[bytes]]:
         """Stream one member exec's stdout into another member exec's stdin.
 
-        The two commands meet only in a pipe on this host, so a file private to
-        one member UID can reach another member without being widened inside
-        the container or staged where a sibling could read it. Both run in the
-        one inspected container. Returns ``(source, target)`` results carrying
-        each command's bounded stderr tail; the target's stdout is discarded.
+        They meet only in a pipe on this host, so a file private to one member UID reaches another
+        without being widened in the container or staged where a sibling could read it. Returns
+        ``(source, target)`` results carrying each command's bounded stderr tail.
         """
         current, proven = self.exact.exec_target(spec)
         commands = (
@@ -794,8 +674,8 @@ class MemberExecMixin(GuestRootExec):
                         )
                     )
                 finally:
-                    # The target owns the read end now; a target that exits
-                    # early ends the source on a broken pipe.
+                    # The target owns the read end; one that exits early ends the source on a broken
+                    # pipe.
                     source.stdout.close()
                 codes = [
                     process.wait(timeout=max(0.0, deadline - time.monotonic()))
@@ -815,19 +695,16 @@ class MemberExecMixin(GuestRootExec):
             ):
                 stderr.seek(max(0, stderr.seek(0, os.SEEK_END) - 4096))
                 results.append(subprocess.CompletedProcess(command, code, b"", stderr.read()))
-        # Either exec that failed is explained as a lone exec's failure would be.
         self.exact.checked_exec(spec, proven, results[0] if results[0].returncode else results[1])
         return results[0], results[1]
 
 
 #: How long a launcher may take to start its meter and become the CLI.
 _AWAIT_LAUNCH_TIMEOUT_S = 15
-#: ``$1`` the receipt, ``$2`` the launcher's path. Exit 125: no receipt in
-#: time; 126: the process ended, or its PID now names another; 124: the
-#: launcher never became the CLI. The receipt's start time fences PID reuse.
-#: An exiting process has an empty command line before it turns Z, so only a
-#: non-empty one that is not the launcher's is the CLI; an empty one is looked
-#: at again, and then reads as ended.
+#: ``$1`` the receipt, ``$2`` the launcher's path. Exit 125: no receipt in time; 126: the process
+#: ended, or its PID now names another; 124: the launcher never became the CLI. An exiting process
+#: has an empty command line before it turns Z, so only a non-empty one that is not the launcher's
+#: is the CLI.
 _AWAIT_LAUNCH_SCRIPT = (
     'set -u; pidfile="$1"; launcher="$2"; attempt=0; '
     f"limit={_AWAIT_LAUNCH_TIMEOUT_S * 50}; "
@@ -846,6 +723,39 @@ _AWAIT_LAUNCH_SCRIPT = (
 )
 #: The member reaper's exit when no process receipt appeared in its wait.
 _REAPER_NO_RECEIPT = 125
+#: Wait for one PID/start receipt, verify it, and kill its process group.
+_MEMBER_REAPER_SCRIPT = (
+    'set -eu; expected_uid="$1"; pidfile="$2"; '
+    # kill -0 sees zombies too, and a delayed reap is not a surviving command, so look at each
+    # process's state.
+    'group_alive() { kill -0 "-$pid" 2>/dev/null || return 1; '
+    "for task in /proc/[0-9]*/stat; do "
+    'read -r raw < "$task" 2>/dev/null || continue; '
+    'set -- ${raw##*) }; [ "${3:-}" = "$pid" ] || continue; '
+    'case "${1:-}" in Z|X) continue;; esac; return 0; '
+    "done; return 1; }; "
+    'attempt=0; ready=0; pid=""; started=""; '
+    'while [ "$attempt" -lt 40 ]; do '
+    'receipt=$(cat -- "$pidfile" 2>/dev/null || :); set -- $receipt; '
+    'if [ "$#" -eq 2 ]; then pid="$1"; started="$2"; '
+    'case "$pid" in ""|*[!0-9]*) ;; *) case "$started" in '
+    '""|*[!0-9]*) ;; *) ready=1; break;; esac;; esac; fi; '
+    "attempt=$((attempt + 1)); sleep 0.05; done; "
+    f'[ "$ready" = 1 ] || exit {_REAPER_NO_RECEIPT}; '
+    '[ "$(stat -c %u "/proc/$pid" 2>/dev/null || :)" = "$expected_uid" ] '
+    '|| { rm -f -- "$pidfile"; exit 0; }; '
+    'fields=$(sed "s/^[^)]*) //" "/proc/$pid/stat" 2>/dev/null || :); '
+    "set -- $fields; current_pgid=${3:-}; current_started=${20:-}; "
+    '[ "$current_pgid" = "$pid" ] && [ "$current_started" = "$started" ] '
+    '|| { rm -f -- "$pidfile"; exit 126; }; '
+    'kill -TERM "-$pid" 2>/dev/null || :; attempt=0; '
+    "while group_alive; do attempt=$((attempt + 1)); "
+    '[ "$attempt" -lt 40 ] || { kill -KILL "-$pid" 2>/dev/null || :; '
+    "attempt=0; while group_alive; do "
+    'attempt=$((attempt + 1)); [ "$attempt" -lt 100 ] || exit 124; '
+    "sleep 0.05; done; break; }; "
+    'sleep 0.05; done; rm -f -- "$pidfile"'
+)
 
 #: How long a killed command whose receipt is gone may take to finish exiting.
 _RECEIPT_EXIT_GRACE_S = 5.0
@@ -854,8 +764,8 @@ _RECEIPT_EXIT_GRACE_S = 5.0
 def _member_kill_failure(returncode: int, stderr: str) -> SandboxError:
     """Name a failed member reaper run.
 
-    Only the reaper's own silent exit means the receipt is missing: a Docker
-    exec failure that shares the code always explains itself on stderr.
+    Only the reaper's own silent exit means a missing receipt: a Docker failure that shares the code
+    explains itself on stderr.
     """
     if returncode == _REAPER_NO_RECEIPT and not stderr.strip():
         return MemberProcessReceiptMissing("resident process receipt is missing")
@@ -863,7 +773,7 @@ def _member_kill_failure(returncode: int, stderr: str) -> SandboxError:
 
 
 class _RetainedExecProcess(SandboxProcess):
-    """An attached ``docker exec`` with container- or member-scoped cleanup."""
+    """An attached ``docker exec`` with member-scoped cleanup."""
 
     def __init__(
         self,
@@ -889,10 +799,6 @@ class _RetainedExecProcess(SandboxProcess):
                 self._drain_stderr
             )
 
-    @property
-    def container(self) -> str:
-        return self._spec.container_name
-
     def _drain_stderr(self) -> None:
         assert self._process.stderr is not None
         for chunk in text_chunks(self._process.stderr):
@@ -902,9 +808,8 @@ class _RetainedExecProcess(SandboxProcess):
         try:
             yield from protocol_lines(self.chunks())
         except SandboxError:
-            # Docker's attached exec channels can backpressure cleanup execs.
-            # Discard any remaining stdout while the scoped reaper runs.
-            # Without a thread to discard it, the reaper still runs.
+            # Docker's attached exec channels can backpressure cleanup execs, so discard the
+            # remaining stdout while the scoped reaper runs.
             with contextlib.suppress(Exception):
                 drain = OutputPump(self.chunks(), name="oversized-resident-output")
                 drain.close(drain=True)
@@ -946,10 +851,8 @@ class _RetainedExecProcess(SandboxProcess):
                     user_gid=self._user_gid,
                 )
             except MemberProcessReceiptMissing:
-                # A resident CLI exits on its own after stdin EOF, and its
-                # launcher then deletes the receipt. Once this exec has
-                # returned too, nothing is left to signal. A receipt missing
-                # while the exec still runs remains a failed kill.
+                # A resident CLI exits on its own after stdin EOF, and its launcher then deletes the
+                # receipt. A receipt missing while the exec still runs remains a failed kill.
                 if not self._exits_within(_RECEIPT_EXIT_GRACE_S):
                     raise
         finally:
@@ -967,18 +870,7 @@ class _RetainedExecProcess(SandboxProcess):
         return self._process.wait()
 
     def stderr_text(self) -> str:
-        # A resident CLI holds stderr open for its whole life, so the drain
-        # reaches EOF only after the exec exits. Waiting on a live process
-        # would hold every turn's result for the full timeout; the tail
-        # collected so far is the answer until then.
+        # A live CLI holds stderr open for its whole life; the tail so far is the answer until then.
         if self._stderr_thread is not None and self._process.poll() is not None:
             self._stderr_thread.join(timeout=5)
         return self._stderr_tail.text()
-
-
-__all__ = [
-    "EXEC_CAPTURE_LIMIT_BYTES",
-    "MEMBER_REAPER_TARGET",
-    "MemberExecMixin",
-    "member_inference_env_path",
-]

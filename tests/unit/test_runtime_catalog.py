@@ -32,9 +32,7 @@ def test_shared_catalog_matches_the_host_registry() -> None:
     assert len({definition.name for definition in definitions}) == len(definitions)
     for definition in definitions:
         adapter = runtimes.get_runtime(definition.name)
-        capabilities = adapter.capabilities()
-        assert capabilities.mcp == definition.mcp
-        assert capabilities.reasoning_efforts == definition.reasoning_efforts
+        assert adapter.definition is definition
 
 
 def test_discovery_returns_independent_mutable_projections() -> None:

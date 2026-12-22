@@ -27,26 +27,26 @@ def test_hint_relay_posts_off_the_frame_loop_and_coalesces_changes():
     calls = []
 
     class _Control:
-        def report_question_change(self, job_id):
-            calls.append(job_id)
+        def report_question_change(self):
+            calls.append(1)
             entered.set()
             assert release.wait(2)
 
-    relay = question_change_signals.QuestionHintRelay(_Control(), "ajob_1")
+    relay = question_change_signals.QuestionHintRelay(_Control())
     try:
-        relay.report_question_change("ajob_1")
+        relay.report_question_change()
         assert entered.wait(2)
         started = time.monotonic()
         for _ in range(5):
-            relay.report_question_change("ajob_1")
+            relay.report_question_change()
         assert time.monotonic() - started < 0.5
-        assert calls == ["ajob_1"]
+        assert calls == [1]
         release.set()
         assert _wait_for(lambda: len(calls) == 2)
         time.sleep(0.02)
-        assert calls == ["ajob_1", "ajob_1"]
+        assert calls == [1, 1]
         relay.close()
-        relay.report_question_change("ajob_1")
+        relay.report_question_change()
         time.sleep(0.02)
         assert len(calls) == 2
     finally:
@@ -56,12 +56,12 @@ def test_hint_relay_posts_off_the_frame_loop_and_coalesces_changes():
 
 def test_hint_relay_hands_a_fenced_hint_to_the_loop():
     class _Fenced:
-        def report_question_change(self, _job_id):
+        def report_question_change(self):
             raise LeaseLost("fenced")
 
-    relay = question_change_signals.QuestionHintRelay(_Fenced(), "ajob_1")
+    relay = question_change_signals.QuestionHintRelay(_Fenced())
     try:
-        relay.report_question_change("ajob_1")
+        relay.report_question_change()
         assert _wait_for(lambda: relay.lease_lost)
     finally:
         relay.close()
@@ -107,24 +107,24 @@ def test_failed_hint_clears_inflight_and_close_discards_pending():
     calls = []
 
     class Control:
-        def report_question_change(self, job_id):
-            calls.append(job_id)
+        def report_question_change(self):
+            calls.append(1)
             if len(calls) == 1:
                 raise OSError("temporary network error")
             entered.set()
             assert release.wait(2)
 
-    relay = question_change_signals.QuestionHintRelay(Control(), "ajob_1")
+    relay = question_change_signals.QuestionHintRelay(Control())
     try:
-        relay.report_question_change("ajob_1")
+        relay.report_question_change()
         assert _wait_for(lambda: not relay._in_flight)
-        relay.report_question_change("ajob_1")
+        relay.report_question_change()
         assert entered.wait(2)
-        relay.report_question_change("ajob_1")
+        relay.report_question_change()
         relay.close()
         release.set()
         assert _wait_for(lambda: not relay._in_flight)
-        assert calls == ["ajob_1", "ajob_1"]
+        assert calls == [1, 1]
     finally:
         release.set()
         relay.close()

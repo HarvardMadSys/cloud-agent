@@ -12,7 +12,9 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 HELPER_IN_PLACE = SimpleNamespace(
-    proven_container=lambda spec: None,
-    holds_helper=lambda proven, key: True,
-    note_helper=lambda proven, key: None,
+    proven=SimpleNamespace(
+        get=lambda spec: None,
+        holds_helper=lambda proven, key: True,
+        note_helper=lambda proven, key: None,
+    ),
 )

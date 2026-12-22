@@ -31,11 +31,9 @@ if TYPE_CHECKING:
     from cloud_agent_host.manager_api.context import ManagerContext
     from cloud_agent_host.terminal_session import _TerminalEvent
 
-#: How long a terminal stream waits for output before it writes a keepalive
-#: comment. The control plane relays the stream to the web client, which gives
-#: up a stream that delivers nothing for 45 s (``STREAM_IDLE_TIMEOUT_MS`` in
-#: ``apps/frontend/src/lib/api/streamWatchdog.ts``). Keep this well under that,
-#: and raise both together.
+#: How long a terminal stream waits for output before it writes a keepalive comment. Keep it
+#: well under the web client's 45 s idle limit (``STREAM_IDLE_TIMEOUT_MS`` in
+#: ``apps/frontend/src/lib/api/streamWatchdog.ts``).
 TERMINAL_STREAM_WAIT_S = 15.0
 
 
@@ -57,11 +55,8 @@ def _terminal_sse_frame(event: _TerminalEvent) -> str:
 def _terminal_attached_frame(last_seq: int) -> str:
     """Tell a new viewer where the terminal's history ends.
 
-    Events up to ``last_seq`` were produced before the viewer attached. A fresh
-    screen replaying them must not answer the terminal queries among them --
-    the program that asked is long past waiting, or gone -- or the answers
-    reach the shell as typed input. It is not a resumable event, so it has no
-    id; a client that does not know it ignores it.
+    A fresh screen replaying events up to ``last_seq`` must not answer the terminal queries
+    among them, or the answers reach the shell as typed input. Not resumable, so it has no id.
     """
     data = json.dumps({"seq": last_seq}, separators=(",", ":"))
     return f"event: attached\ndata: {data}\n\n"
@@ -102,7 +97,6 @@ class TerminalRoutes:
                     context.environment_preparation,
                     start_seq=start_seq,
                 )
-            # Admission proves the group network for this PTY.
             with call.stage("admission"):
                 token, descriptor = await endpoint_calls.run(
                     owner.terminal_opened, workspace_id, start_seq=start_seq
@@ -121,7 +115,6 @@ class TerminalRoutes:
                 body_out = await endpoint_calls.run(
                     context.terminals.create,
                     descriptor.origin_thread_id,
-                    "/workspace",
                     rows=body.rows,
                     cols=body.cols,
                     backend=retained,
@@ -155,8 +148,6 @@ class TerminalRoutes:
                 output["state"] = "paused"
             return output
 
-        # Resolving the scope and the status inspect Docker; reaping and the
-        # durable receipt touch Docker and disk. None of it runs on the loop.
         return await context.endpoint_calls.run(read_output)
 
     @route("POST", "/workspaces/{workspace_id}/terminals/suspend")
@@ -173,17 +164,6 @@ class TerminalRoutes:
         self, workspace_id: str, body: TerminalCoordinationRequest
     ) -> dict[str, Any]:
         """Release one turn's suspension, resuming the terminals after the last."""
-        endpoint_calls = self._context.endpoint_calls
-        scope = await endpoint_calls.run(self._context.terminal_scope, workspace_id)
-        return await endpoint_calls.run(self._context.terminals.resume, scope, job_id=body.job_id)
-
-    @route("POST", "/workspaces/{workspace_id}/terminals/resume-settled")
-    async def resume_settled_terminals(
-        self, workspace_id: str, body: TerminalCoordinationRequest
-    ) -> dict[str, Any]:
-        """Release a settled turn's suspension."""
-        # A settled turn releases its own token like any other resume; a
-        # concurrent sibling's suspension stays in force.
         endpoint_calls = self._context.endpoint_calls
         scope = await endpoint_calls.run(self._context.terminal_scope, workspace_id)
         return await endpoint_calls.run(self._context.terminals.resume, scope, job_id=body.job_id)
@@ -242,8 +222,6 @@ class TerminalRoutes:
                     if descriptor["state"] != "running" and cursor >= descriptor["last_seq"]:
                         return
                     if not events:
-                        # Keep intermediaries from timing out a quiet interactive
-                        # shell without inventing a sequenced client event.
                         yield ": keepalive\n\n"
             finally:
                 session.close_stream()
@@ -251,8 +229,6 @@ class TerminalRoutes:
         return StreamingResponse(
             event_stream(),
             media_type="text/event-stream",
-            # A stream's body is the terminal's own bytes, so this call's
-            # measurement answer travels in headers rather than in the body.
             headers=call.headers(extra={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}),
         )
 
@@ -299,6 +275,3 @@ class TerminalRoutes:
         context = self._context
         scope = await context.endpoint_calls.run(context.terminal_scope, workspace_id)
         return await context.endpoint_calls.run(context.terminals.delete, scope, terminal_id)
-
-
-__all__ = ["TerminalRoutes"]

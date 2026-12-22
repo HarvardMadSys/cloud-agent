@@ -1,13 +1,4 @@
-"""Claude Code's notice that a background task ended is the one record of that end.
-
-A command run in the background has a ``Bash`` result that only says it
-started (``backgroundTaskId``). The ``system``/``task_notification`` Claude
-Code writes as the task ends is stored as a ``background_task_ended``
-lifecycle event with the task's and the call's ids and how it ended, so the
-web app can tell a command still in the background from one that finished.
-Shapes from the pinned 2.1.337's stream-json; the statuses are those its
-notices carry (``completed``, ``failed``, ``stopped``, ``killed``).
-"""
+"""Claude Code's notice that a background task ended is the one record of that end."""
 
 from __future__ import annotations
 

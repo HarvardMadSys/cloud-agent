@@ -2,22 +2,18 @@
 
 On a line that only reports, such a value is read as the malformed input it is
 and the turn goes on. On one that may end the turn, or carry its answer, it
-must fail the turn: read as absent, it could leave the turn waiting for an end
-that has come, or complete it without its answer. There are two ways to fail:
+must fail the turn, which could otherwise wait for an end that has come, or
+complete without its answer:
 
-- The line's kind is known and is not the turn's end: the turn is failed and
-  read on to the end the CLI gives it. The process and its history are then
-  as after any turn the CLI ends in failure, so the chat goes on.
-- The line may itself be the turn's end, or a request the CLI waits on. No
-  later line need come, and nothing says whether the CLI is still working, so
-  :class:`~cloud_agent_host.driver_errors.UnreadableLine` fails the turn at
-  once, and the chat's context counts as lost.
+- a line whose kind is known and is not the turn's end fails the turn, which is
+  read on to the end the CLI gives it, so the chat goes on;
+- a line that may itself be the end, or a request the CLI waits on, fails the
+  turn at once with :class:`~cloud_agent_host.driver_errors.UnreadableLine`,
+  and the chat's context counts as lost: no later line need come.
 
-A missing field is not a wrong type, nor is an unknown string: a newer CLI may
-send either, and each keeps its own meaning. ``null`` reads as a missing field
-where a CLI may write it for "none" (the ``OPTIONAL_`` types). It is a wrong
-type where it would hide an end, a request or the answer: in a line's kind, in
-the id that says whose end it is, and in the answer's own text.
+A missing field is not a wrong type, nor is an unknown string. ``null`` reads
+as missing where a CLI may write it for "none" (the ``OPTIONAL_`` types), but
+not where it would hide an end, a request or the answer.
 """
 
 from __future__ import annotations
@@ -46,10 +42,7 @@ OPTIONAL_OBJECT = (dict, type(None))
 
 
 def unreadable(value: Mapping[str, Any], field: str, *types: type) -> str | None:
-    """What is wrong with ``field``, if ``value`` holds one of none of ``types``.
-
-    Names the field and the type it holds, never the value.
-    """
+    """What is wrong with ``field``, if it holds none of ``types``; never names the value."""
     if field not in value or type(value[field]) in types:
         return None
     return f"its {field!r} is {_JSON_NAMES.get(type(value[field]), 'of an unknown type')}"
@@ -65,14 +58,3 @@ def require(value: Mapping[str, Any], field: str, *types: type) -> None:
 def unreadable_text(problem: str) -> str:
     """What the owner reads of a line that failed the turn."""
     return f"a line the agent CLI sent could not be read: {problem}"
-
-
-__all__ = [
-    "OPTIONAL_FLAG",
-    "OPTIONAL_LIST",
-    "OPTIONAL_OBJECT",
-    "OPTIONAL_TEXT",
-    "require",
-    "unreadable",
-    "unreadable_text",
-]

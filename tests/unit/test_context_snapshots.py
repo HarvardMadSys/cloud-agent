@@ -1,13 +1,4 @@
-"""Context reads that leave the conversation alone.
-
-No CLI is asked anything after a turn's result: the drivers' tests drive the
-real session classes over scripted processes and check what was written to
-them. OpenCode and Kilo are read by the bridge itself, beside the turn; its
-tests run the real bridge against a loopback fake of the server, including a
-read that hangs, one that is too large, and an immediate interrupt and
-follow-up turn, and check that the turn never waits and a read never follows
-its turn's end.
-"""
+"""Context reads that leave the conversation alone."""
 
 from __future__ import annotations
 
@@ -20,9 +11,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from tests.support.model_urls import connection_url
 
 from cloud_agent_host.drivers import LaunchContext, TurnInput
-from cloud_agent_host.resident_transport import ResidentTurn
 from cloud_agent_host.runtimes import (
     EMPTY_RUNTIME_MCP_CONFIG,
     ClaudeCodeRuntime,
@@ -179,10 +170,7 @@ def test_snapshots_keep_the_largest_entries_and_count_the_rest():
 
 
 class _QueuedProcess:
-    """A resident process whose stdout blocks until a line is queued.
-
-    ``on_write`` answers stdin lines, as the CLI would.
-    """
+    """A resident process whose stdout blocks until a line is queued."""
 
     def __init__(self, on_write=None) -> None:
         self.sent: list[dict] = []
@@ -227,12 +215,11 @@ class _QueuedProcess:
         return []
 
 
-def _context(process, tmp_path) -> LaunchContext:
+def _context(process, tmp_path, runtime_id: str) -> LaunchContext:
     return LaunchContext(
         workdir="/w",
-        model_base_url="http://model",
+        model_base_url=connection_url(runtime_id),
         credential="agr",
-        provides_isolation=True,
         mcp_config=EMPTY_RUNTIME_MCP_CONFIG,
         state_dir=str(tmp_path),
         spawn_live=lambda argv, env: process,
@@ -248,7 +235,7 @@ _ANSWER = {
 
 def _turn_events(session, prompt="go"):
     turn = session.start_turn(TurnInput(prompt=prompt, model="m"))
-    events = list(ResidentTurn(turn).lines())
+    events = list(turn.lines())
     return turn, events
 
 
@@ -258,7 +245,9 @@ def test_claude_is_asked_nothing_after_a_result_and_the_next_turn_goes_straight_
             process.emit(_ANSWER, _RESULT)
 
     process = _QueuedProcess(answer)
-    session = driver_for(ClaudeCodeRuntime()).launch_live(_context(process, tmp_path))
+    session = driver_for(ClaudeCodeRuntime()).launch_live(
+        _context(process, tmp_path, "claude-code")
+    )
     assert isinstance(session, ClaudeCodeLiveSession)
     first, events = _turn_events(session)
     assert first.wait().status == "completed"
@@ -292,7 +281,7 @@ def test_pi_is_asked_nothing_after_its_turn(tmp_path):
             )
 
     process = _QueuedProcess(answer)
-    session = driver_for(PiRuntime()).launch_live(_context(process, tmp_path))
+    session = driver_for(PiRuntime()).launch_live(_context(process, tmp_path, "pi"))
     assert isinstance(session, PiRpcSession)
     turn, events = _turn_events(session)
     assert turn.wait().status == "completed"
@@ -320,7 +309,7 @@ def test_the_bridges_read_arrives_inside_its_turn_and_nothing_is_asked_for_it(tm
 
     process = _QueuedProcess(answer)
     process.emit({"bridge": "ready", "session_id": "ses_1"})
-    session = driver_for(OpencodeRuntime()).launch_live(_context(process, tmp_path))
+    session = driver_for(OpencodeRuntime()).launch_live(_context(process, tmp_path, "opencode"))
     assert isinstance(session, HttpAgentLiveSession)
     turn, events = _turn_events(session)
     assert turn.wait().status == "completed"

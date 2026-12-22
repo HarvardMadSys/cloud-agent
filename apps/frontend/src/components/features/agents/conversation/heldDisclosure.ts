@@ -3,6 +3,7 @@
 // the reading line would move a toggle above that line. `useConversationScroll` makes the write;
 // this module says where.
 
+import { glideAround, glideShift } from '@/lib/glide';
 import { clampScrollTop } from './readingPosition';
 
 /**
@@ -44,7 +45,8 @@ export function holdDisclosure(
   const toggle = target.closest(DISCLOSURE_SELECTOR);
   if (toggle === null || !container.contains(toggle)) return null;
   if (toggle.closest('[data-turn-key]') === null) return null;
-  const offset = toggle.getBoundingClientRect().top - container.getBoundingClientRect().top;
+  const offset =
+    toggle.getBoundingClientRect().top - glideShift(toggle) - container.getBoundingClientRect().top;
   const controls = toggle.getAttribute('aria-controls');
   return {
     element: toggle,
@@ -64,6 +66,19 @@ function regionOf(toggle: Element, controls: string | null): Element | null {
   if (controls !== null) return toggle.ownerDocument.getElementById(controls);
   if (toggle.tagName === 'SUMMARY') return toggle.parentElement;
   return toggle.closest('[data-block-key]') ?? toggle.closest('[data-turn-key]');
+}
+
+/**
+ * Moves what a pressed toggle displaces: the rows around it slide to where
+ * they now are, and what it closes fades out where it was. Called at the
+ * press, before the toggle's own handler changes the page.
+ */
+export function glideDisclosure(toggle: Element): void {
+  const region = regionOf(toggle, toggle.getAttribute('aria-controls'));
+  const around = region ?? toggle.closest('[data-block-key]') ?? toggle.closest('[data-turn-key]');
+  if (!(around instanceof HTMLElement)) return;
+  const closing = [...around.children].filter((child) => !child.contains(toggle));
+  glideAround(around, { closing });
 }
 
 function heightOf(region: Element | null): number {
@@ -96,6 +111,9 @@ export function heldScrollTop(
   if (performance.now() > held.until) return null;
   if (following && held.offset - openedHeight(held) >= 0) return null;
   const moved =
-    held.element.getBoundingClientRect().top - container.getBoundingClientRect().top - held.offset;
+    held.element.getBoundingClientRect().top -
+    glideShift(held.element) -
+    container.getBoundingClientRect().top -
+    held.offset;
   return clampScrollTop(container.scrollTop + moved, maxScroll);
 }

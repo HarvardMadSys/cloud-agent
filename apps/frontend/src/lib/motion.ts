@@ -21,6 +21,15 @@ export const UI_SPRING_SMOOTH =
   'linear(0, 0.1, 0.287, 0.473, 0.627, 0.743, 0.827, 0.886, 0.925, 0.952, 0.969, 0.98, 0.987, 0.992, 0.995, 0.997, 1)';
 export const UI_SPRING_GENTLE = UI_SPRING_SMOOTH;
 
+/** `--ui-shift-sm`: how far a row, a label or an opened section settles as it arrives. */
+export const UI_SHIFT_SM_PX = 4;
+/** `--ui-shift-lg`: how far a side panel travels from the edge it is on. */
+export const UI_SHIFT_LG_PX = 24;
+/** `--ui-stagger`: between the parts of a group that arrives together. */
+export const UI_STAGGER_MS = 30;
+/** At most this many parts are staggered; the rest arrive with the last of them. */
+export const UI_STAGGER_MOST = 4;
+
 /**
  * The stylesheet's reduced-motion rule cannot switch off a script's animation, so it is asked here.
  */
@@ -33,4 +42,13 @@ export function motionAllowed(element: Element): boolean {
     // A media query that cannot answer is no reason to make the UI jump.
     return false;
   }
+}
+
+/**
+ * Whether `element` may fade: the browser runs Web Animations. With reduced
+ * motion a surface or a label still fades, over `UI_DURATION_FAST_MS` and
+ * without moving; only `motionAllowed` permits movement.
+ */
+export function fadeAllowed(element: Element): boolean {
+  return typeof element.animate === 'function';
 }

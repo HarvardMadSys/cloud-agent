@@ -1,16 +1,10 @@
 """Why a turn could not borrow its chat's live CLI process, for the startup measurement.
 
-When the lease says a member's resident is ``live``, the runner first asks the
-sandbox manager to reuse it with a probe that carries no credential and may
-only borrow (``borrow_only``): it never opens a process, which would run
-without the residency's credentials. A refused
-probe makes the runner rotate the residency and reopen the CLI -- the
-``resume_running`` startup path, seconds slower than ``reuse_live``. Both
-sides of that exchange live here so they cannot drift apart: the supervisor
-names the differing fields in its refusal (:func:`probe_refusal_message`) and
-the runner copies only that field list into the measurement
-(:func:`probe_refusal_fields`). The rest of an error message is free text,
-and a measurement is not redacted, so it never reaches the record.
+When the lease says a member's resident is ``live``, the runner first probes the sandbox
+manager with no credential, which may only borrow, never open, a process. A refused probe
+costs a process restart, seconds slower. The supervisor names the differing fields in its
+refusal and the runner copies only that field list into the measurement: the rest of an error
+message is free text, and a measurement is not redacted.
 """
 
 from __future__ import annotations
@@ -34,9 +28,8 @@ def probe_refusal_message(
 ) -> str:
     """The refusal of a credential-less probe, naming what differs by field name only.
 
-    ``residency_generation`` means the process holds an older residency grant
-    than the activation; any other name is a process-fixed launch setting that
-    changed. The values stay out: several of these fields are credentials.
+    ``residency_generation`` means the process holds an older grant. Values stay out: several
+    of these fields are credentials.
     """
     fields = list(current.incompatible_fields(launch))
     if not same_residency:
@@ -46,11 +39,7 @@ def probe_refusal_message(
 
 
 def probe_refusal_fields(message: str) -> str:
-    """The process-fixed fields a refused probe named, or ``other`` when it named none.
-
-    ``other`` is a refusal that is not a field mismatch -- the process died,
-    the lease was lost, the sandbox manager restarted.
-    """
+    """The process-fixed fields a refused probe named, or ``other`` when it named none."""
     found = _REFUSAL_FIELDS.search(message or "")
     return found.group(1) if found else "other"
 
@@ -74,13 +63,8 @@ def probe_live_resident(
 ) -> tuple[dict[str, Any] | None, str | None]:
     """Borrow the member's live process if the lease says it has one.
 
-    Returns the sandbox manager's descriptor and the fragment call id it
-    answered, or ``(None, None)`` when there is no live process to borrow or it
-    refused: a process-fixed model/MCP setting changed, the process died, or
-    the sandbox manager restarted. The caller then rotates only this member's
-    grant and resumes its exact native session. Either way the outcome is kept
-    on the startup measurement, because a probe that keeps failing turns every
-    follow-up into a process restart.
+    Returns the sandbox manager's descriptor and the fragment call id it answered, or
+    ``(None, None)``: the caller then rotates this member's grant and resumes its session.
     """
     if lease.get("resident_state") != "live":
         operation_profiling.set_attributes(
@@ -92,8 +76,7 @@ def probe_live_resident(
     call_id = operation_profiling.expect_fragment(
         measurement, SANDBOX_MANAGER_PRODUCER, "resident_start"
     )
-    # Timed here, not by the sandbox manager: a refused probe answers with an
-    # error, which carries no profiling fragment.
+    # Timed here: a refused probe answers with an error, which carries no fragment.
     started = measurement.offset_us() if measurement is not None else 0
     try:
         descriptor = supervisor.ensure_shared_resident(
@@ -114,11 +97,3 @@ def probe_live_resident(
         return None, None
     operation_profiling.set_attributes(measurement, resident_probe="accepted")
     return descriptor, call_id
-
-
-__all__ = [
-    "probe_lease_state",
-    "probe_live_resident",
-    "probe_refusal_fields",
-    "probe_refusal_message",
-]

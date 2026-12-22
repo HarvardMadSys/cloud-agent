@@ -75,7 +75,7 @@ def _context(runtime_id="claude-code", **changes):
 @pytest.mark.parametrize("runtime_id", ["claude-code", "codex", "pi", "opencode", "kilo"])
 def test_github_authentication_is_in_the_members_process_environment(runtime_id):
     context, calls, inherited = _context(runtime_id, slot_id=2)
-    context.spawn_live(["agent"], context.base_env)
+    context.spawn_live(["agent", "app-server"], context.base_env)
 
     assert calls[0]["user_uid"] == MEMBER_UID_BASE + 2
     assert calls[0]["env"]["GH_TOKEN"] == _PLACEHOLDER

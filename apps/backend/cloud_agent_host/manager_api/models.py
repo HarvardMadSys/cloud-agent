@@ -1,9 +1,4 @@
-"""Request bodies the Sandbox Manager validates, shared with the runner's client.
-
-Each model is the one shape a route accepts. Where the runner's
-``SandboxManagerClient`` sends exactly that shape, it builds the body from
-the same model, so the two sides cannot drift apart field by field.
-"""
+"""Request bodies the Sandbox Manager validates, shared with the runner's client."""
 
 from __future__ import annotations
 
@@ -23,8 +18,6 @@ from cloud_agent_shared.sandbox_manager_wire import SharedGroupIdentity
 from cloud_agent_shared.sandbox_restore import CheckpointRestore
 from cloud_agent_shared.ssh_access import SshAccess  # noqa: TC001
 
-#: Protocol validation keeps this upper bound even when the runtime admin value
-#: is lower. The shared registry is the single source for the default.
 MAX_FILE_WRITE_BYTES = (
     default_values(SANDBOX_MANAGER_SETTING_KEYS)["workspace_file_write_max_mib"] * 1024 * 1024
 )
@@ -35,9 +28,8 @@ class SshAccessRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     access: SshAccess = Field(repr=False)
-    #: The workspace's own turn starts with this state, so its member's keys
-    #: are written. Only the runner, which masks exactly those keys, says so;
-    #: a push leaves it False and can only take access away.
+    #: The workspace's own turn starts with this state, so its member's keys are written. Only
+    #: the runner, which masks exactly those keys, says so; a push can only take access away.
     starting: bool = False
 
 
@@ -58,10 +50,7 @@ class FileWriteRequest(BaseModel):
 class TerminalSignIn(BaseModel):
     """The member whose own agent CLI a sign-in terminal runs its login command for.
 
-    The control plane names the chat's member: its runtime and pinned version,
-    its slot and its thread. The terminal runs that CLI's login as that
-    member, with the private home its CLI keeps its login in, and nothing
-    else: no shell, no environment, no credential.
+    The terminal runs nothing else: no shell, no environment, no credential.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -69,8 +58,7 @@ class TerminalSignIn(BaseModel):
     runtime_version: str | None = Field(None, max_length=128)
     slot_id: int = Field(..., ge=0, le=127)
     thread_id: str = Field(..., min_length=1, max_length=128)
-    #: Whether the deployment keeps this agent's sign-ins across the owner's
-    #: chats: a sign-in that succeeds is then marked to be kept.
+    #: Whether the deployment keeps this agent's sign-ins across the owner's chats.
     keep: bool = False
 
 
@@ -102,11 +90,7 @@ class TerminalResizeRequest(BaseModel):
 
 
 class TerminalCoordinationRequest(BaseModel):
-    """The protected turn owning one suspension token.
-
-    Each turn holds a token of its own, so concurrent fork siblings in one
-    shared workspace never thaw each other's suspension.
-    """
+    """The turn owning one suspension token, so fork siblings never thaw each other's."""
 
     job_id: str = Field(..., min_length=1, max_length=128)
 
@@ -118,11 +102,7 @@ class SharedLeaseRequest(BaseModel):
 
 
 class SharedStopTurnRequest(BaseModel):
-    """The control plane's Stop for one member's running turn.
-
-    ``owner`` names the attempt the owner stopped (``attempt:<id>``); a member
-    leased to anyone else is left running.
-    """
+    """The control plane's Stop for the turn of the attempt ``owner`` (``attempt:<id>``)."""
 
     owner: str = Field(..., min_length=1, max_length=128)
 
@@ -130,10 +110,7 @@ class SharedStopTurnRequest(BaseModel):
 class SharedInputRequest(BaseModel):
     """The control plane's message for one member's running turn.
 
-    ``owner`` names the activation the control plane saw running
-    (``attempt:<id>``); a member now leased to anyone else does not take it.
-    ``message_id`` names the waiting message, so the turn's stream can say
-    which one it took.
+    A member now leased to anyone but ``owner`` (``attempt:<id>``) does not take it.
     """
 
     owner: str = Field(..., min_length=1, max_length=128)
@@ -169,9 +146,7 @@ class SharedIdleStopRequest(BaseModel):
     """Durable control-plane fence authorizing one shared-container stop."""
 
     generation: int = Field(..., ge=1)
-    # A sandbox manager reconstructed before the first agent activation may observe a
-    # generation-zero container after a file/terminal wake. The durable stop
-    # fence must still be able to name that exact container.
+    # Zero names a container that only a file or terminal wake has started.
     activation_generation: int = Field(..., ge=0)
     reason: Literal["idle", "orphaned_attempt", "lost"] = "idle"
     member_activation_generations: (
@@ -204,8 +179,7 @@ class SandboxArchiveDiscardRequest(BaseModel):
 
     request_id: str = Field(..., min_length=1, max_length=128)
     generation: int = Field(..., ge=1)
-    # The durable identity that lets the sandbox manager prove an
-    # already-absent target.
+    # Lets the sandbox manager prove an already-absent target.
     sandbox_id: str = Field(..., min_length=1, max_length=256)
     expected_container_id: str = Field(..., min_length=1, max_length=256)
 
@@ -244,22 +218,13 @@ class SharedSandboxAcquireRequest(SharedSandboxIdentityRequest):
     owner: str = Field(..., min_length=1, max_length=256)
     activation_generation: int = Field(..., ge=1)
     has_settled_context: bool = False
-    #: An installation snapshot a new group may start from; ignored for a
-    #: group that already has a container here.
+    #: An installation snapshot a new group may start from.
     environment_snapshot: EnvironmentSnapshotRef | None = None
-    #: The most this request may wait at conflicts, counted once, from its
-    #: arrival, across every wait it meets. A caller asking again within a
-    #: budget of its own sends what is left of it, so a repeat cannot wait out
-    #: more than that. Absent, as on a first request, each wait keeps its own
-    #: 30 seconds; a larger value is held to that.
+    #: The most this request may wait at conflicts, across every wait it meets: what is left of
+    #: the caller's own budget. Absent, each wait keeps its own 30 seconds.
     conflict_wait_s: float | None = Field(None, ge=0, allow_inf_nan=False)
-    #: The measurement selection the caller is profiling this path under.
-    #: Deliberately unvalidated: a sandbox manager sees one call at a time and cannot
-    #: know which attempt it belongs to, so the caller states the selection and
-    #: `operation_profiling.start_stage_recording` decides whether to honour
-    #: it. Typing or bounding this field would let a malformed *measurement*
-    #: setting reject a sandbox request with 422 before the supervisor ever saw
-    #: it, and measurement configuration must never fail the business call.
+    #: The caller's measurement selection. Deliberately unvalidated: a malformed one must never
+    #: reject the business call with 422.
     profiling: Any = None
 
 
@@ -298,8 +263,7 @@ class SharedResidentLaunchRequest(SharedLeaseRequest):
     launch: SharedResidentLaunchConfig
     #: A runner's probe: reuse the live process or refuse, never open one.
     borrow_only: bool = False
-    #: See ``SharedSandboxAcquireRequest.profiling``. Deliberately unvalidated
-    #: here too, so a malformed selection cannot reject a resident request.
+    #: Unvalidated, as ``SharedSandboxAcquireRequest.profiling`` is.
     profiling: Any = None
 
 
@@ -312,12 +276,7 @@ class SharedTurnRequest(SharedLeaseRequest):
 
 
 class SharedKeptLoginRequest(SharedLeaseRequest):
-    """Copy a member's changed login out, or mark the copy the control plane kept.
-
-    Without ``mark``: the member's login, when it changed since its marker.
-    With it: ``mark`` (a kept file's SHA-256, or ``new``) becomes the member's
-    marker.
-    """
+    """Copy a member's changed login out, or make ``mark`` its marker."""
 
     mark: str | None = Field(None, pattern=MARKER_PATTERN)
 
@@ -325,10 +284,7 @@ class SharedKeptLoginRequest(SharedLeaseRequest):
 class SharedNewSignInRequest(BaseModel):
     """Take the sign-in the owner just made in a chat's Terminal, or give it back.
 
-    No lease: the control plane asks once the chat's sign-in terminal
-    succeeded. Without ``give_back``: the member's login, only when it is a
-    new sign-in, marked with its SHA-256 as it is taken. With it: the copy
-    the control plane certainly did not store, marked new again.
+    ``give_back`` is a taken copy the control plane certainly did not store, marked new again.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -367,9 +323,6 @@ class SharedInitialArchiveRequest(SharedSandboxIdentityRequest):
     token: str = Field(..., min_length=1, max_length=512)
     preparation_id: str = Field(..., min_length=1, max_length=256)
     base_sha: str = Field(..., min_length=7, max_length=64)
-    #: Return once the bundle is durable on this host (``upload: pending``) and
-    #: upload it after; without it, the request waits for the upload.
-    defer_upload: bool = False
 
 
 class SharedInitialArchiveStatusRequest(SharedSandboxIdentityRequest):

@@ -34,12 +34,7 @@ import pytest
 from cloud_agent_host.container.chat_sandbox import (
     CHAT_BOOTSTRAP_NETWORK,
     CHAT_NAMESPACE_LABEL,
-    CHAT_NETWORK_BRIDGE_OPTION,
-    CHAT_NETWORK_LABEL,
-    CHAT_NETWORK_SERVICES_LABEL,
     CHAT_NULL_NETWORK,
-    CHAT_OFFLINE_DNS,
-    RELAY_GATEWAY_PRIORITY,
     ChatSandboxInspection,
     ChatSandboxManager,
     ChatSandboxSpec,
@@ -47,7 +42,16 @@ from cloud_agent_host.container.chat_sandbox import (
     RetainedChatFailStopped,
     RetainedChatLost,
 )
+from cloud_agent_host.container.chat_sandbox_models import (
+    CHAT_NETWORK_LABEL,
+    CHAT_NETWORK_SERVICES_LABEL,
+)
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
+from cloud_agent_host.network.chat_sandbox_network import (
+    CHAT_NETWORK_BRIDGE_OPTION,
+    CHAT_OFFLINE_DNS,
+    RELAY_GATEWAY_PRIORITY,
+)
 from cloud_agent_host.network.guest_network_check import _GUEST_NETWORK_CHECK
 from cloud_agent_host.network.network_guard import (
     GUARD_RECHECK_S,
@@ -93,19 +97,20 @@ class FakeGuard:
         self.rechecks = 0
         #: Each recheck's ``renew_after_s``, ``None`` for the guard's default.
         self.renew_after: list[float | None] = []
-        #: How many rules checks asked to warm the helper.
         self.warmed = 0
         self.relays: dict[str, set[tuple[str, int]]] = {}
         self.network_ids: dict[str, str | None] = {}
         self.ssh_targets: dict[str, set[tuple[str, int]]] = {}
         self.events: list[str] = []
 
-    def ensure(self, *, warm: bool = False, **_kwargs: Any) -> None:
+    def ensure(self, **_kwargs: Any) -> None:
         self.events.append("ensure")
         if self.fail is not None:
             raise self.fail
         self.ensured += 1
-        self.warmed += warm
+
+    def warm(self) -> None:
+        self.warmed += 1
 
     def recheck(self, *, renew_after_s: float | None = None) -> None:
         self.events.append("recheck")

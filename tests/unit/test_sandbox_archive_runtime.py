@@ -13,13 +13,13 @@ import pytest
 from cloud_agent_host.archive import sandbox_archive_runtime as archive_runtime
 from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
 from cloud_agent_host.archive.sandbox_archive_s3 import SandboxArchiveReceipt
-from cloud_agent_host.archive.sandbox_archives import CaptureGate, SandboxInitialArchiveMarker
+from cloud_agent_host.archive.sandbox_archives import SandboxInitialArchiveMarker
 from cloud_agent_host.container.chat_sandbox_markers import FINAL_ARCHIVE_MARKER_MAX_BYTES
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 if TYPE_CHECKING:
-    from cloud_agent_host.archive.sandbox_archive_s3 import SandboxArchiveS3Config
+    from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate
 
 _ACCOUNT = "123456789012"
 _REGION = "us-east-1"
@@ -47,7 +47,7 @@ def _policy(
 
 
 class _Service:
-    def __init__(self, config: SandboxArchiveS3Config) -> None:
+    def __init__(self, config: SandboxArchivePolicy) -> None:
         self.config = config
         self.started = False
         self.closed = False
@@ -86,7 +86,7 @@ class _Service:
         self.initial_capture_calls += 1
         return {"enabled": True, "stored": True}
 
-    def queue_final(self, spec, _inspection, _members) -> SandboxArchiveReceipt:
+    def queue_final(self, spec, _inspection) -> SandboxArchiveReceipt:
         self.final_calls += 1
         if self.fail_final:
             raise RuntimeError("upload failed")
@@ -100,10 +100,7 @@ class _Service:
             ),
             size=123,
             sha256="a" * 64,
-            etag="etag",
             version_id="version-1",
-            s3_checksum_sha256="checksum",
-            multipart=False,
         )
 
 
@@ -150,7 +147,7 @@ def _controller(
 ) -> tuple[SandboxArchiveController, list[_Service]]:
     services: list[_Service] = []
 
-    def factory(config: SandboxArchiveS3Config) -> _Service:
+    def factory(config: SandboxArchivePolicy) -> _Service:
         service = _Service(config)
         services.append(service)
         return service
@@ -215,10 +212,7 @@ def test_maximum_valid_uploaded_final_marker_fits_durable_bound() -> None:
             key=key,
             size=policy.max_archive_bytes,
             sha256="a" * 64,
-            etag="etag",
             version_id="v" * 1024,
-            s3_checksum_sha256="checksum",
-            multipart=True,
         )
     )
 
@@ -259,10 +253,7 @@ def test_a_final_receipt_must_come_from_the_policys_bucket(
         ),
         size=123,
         sha256="a" * 64,
-        etag="etag",
         version_id="version-1",
-        s3_checksum_sha256="checksum",
-        multipart=False,
     )
 
     if accepted:
@@ -337,7 +328,6 @@ def test_in_flight_call_keeps_its_service_until_the_revision_swaps() -> None:
                 _initial_backend(),
                 expected_container_id="container",
                 preparation_id="ajob",
-                members=(),
             )
         )
     )
@@ -392,8 +382,8 @@ def test_default_factory_shares_one_capture_gate_across_policy_revisions(
             self.config = config
 
     class Service(_Service):
-        def __init__(self, _manager, *, config, capture_slots, **_kwargs: Any) -> None:
-            super().__init__(config)
+        def __init__(self, _manager, *, uploader, capture_slots, **_kwargs: Any) -> None:
+            super().__init__(uploader.config)
             gates.append(capture_slots)
             services.append(self)
 
@@ -410,9 +400,10 @@ def test_default_factory_shares_one_capture_gate_across_policy_revisions(
 
     assert len(gates) == 2
     assert gates[0] is gates[1]
-    assert gates[0].acquire(blocking=False)
-    assert not gates[1].acquire(blocking=False)
-    gates[0].release()
+    slot = gates[0].acquire(timeout=0)
+    assert slot is not None
+    assert not gates[1].acquire(timeout=0)
+    gates[0].release(slot)
     assert services[0].close_calls == 1
     controller.close()
     assert services[1].close_calls == 1
@@ -737,7 +728,6 @@ def test_initial_recovery_uses_marker_policy_before_current_policy(current_polic
         _initial_backend(),
         expected_container_id="container",
         preparation_id="ajob_replacement",
-        members=(),
     )
 
     recovered = next(service for service in services if service.initial_probe_calls)
@@ -761,7 +751,6 @@ def test_capture_with_a_prepared_initial_marker_reconciles_instead_of_replacing_
         expected_container_id="container",
         preparation_id="ajob",
         base_sha="b" * 40,
-        members=(),
     )
 
     recovered = next(service for service in services if service.initial_probe_calls)
@@ -795,7 +784,6 @@ def test_untrusted_initial_marker_fails_closed_before_current_policy(kind: str) 
             _initial_backend(),
             expected_container_id="container",
             preparation_id="ajob",
-            members=(),
         )
 
     assert all(service.initial_probe_calls == 0 for service in services)
@@ -839,7 +827,7 @@ def test_untrusted_uploaded_final_receipt_cannot_authorize_release(
 
 
 class _CheckpointingService(_Service):
-    def __init__(self, config: SandboxArchiveS3Config) -> None:
+    def __init__(self, config: SandboxArchivePolicy) -> None:
         super().__init__(config)
         self.checkpoint_calls: list[tuple[str, int]] = []
         self.fail_checkpoint = False
@@ -856,7 +844,7 @@ def _checkpointing_controller(
 ) -> tuple[SandboxArchiveController, list[_CheckpointingService]]:
     services: list[_CheckpointingService] = []
 
-    def factory(config: SandboxArchiveS3Config) -> _CheckpointingService:
+    def factory(config: SandboxArchivePolicy) -> _CheckpointingService:
         service = _CheckpointingService(config)
         services.append(service)
         return service
@@ -1033,7 +1021,6 @@ def test_a_restored_container_probes_its_baseline_under_the_current_policy() -> 
         restored,
         expected_container_id="container-b",
         preparation_id="ajob",
-        members=(),
     )
 
     assert [(service.config.revision, service.initial_probe_calls) for service in services] == [

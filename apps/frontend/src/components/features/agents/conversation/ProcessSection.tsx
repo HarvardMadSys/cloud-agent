@@ -5,6 +5,7 @@ import { memo, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useT } from '@/components/providers';
 import { Chevron } from './activityIcons';
 import { drawsSame } from './drawsSame';
+import { useChanged } from './useArrivals';
 import { ProcessDisclosureState, type DisclosureState } from './transcriptDisclosure';
 
 function ProcessDisclosure({
@@ -24,6 +25,8 @@ function ProcessDisclosure({
   const bodyId = useId();
   const states = useRef(new Map<string, DisclosureState>());
   const collapsed = enabled && !expanded;
+  // The run ended with the reader watching: the toggle takes its steps' place.
+  const folded = useChanged(enabled);
   return (
     <section data-transcript-process data-transcript-process-collapsed={collapsed || undefined}>
       {enabled ? (
@@ -32,7 +35,9 @@ function ProcessDisclosure({
           aria-expanded={expanded}
           aria-controls={bodyId}
           onClick={() => setExpanded((value) => !value)}
-          className="ui-focus-ring my-1 inline-flex min-h-7 items-center gap-1.5 rounded-md text-[13px] text-secondary transition-colors hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+          className={`ui-focus-ring ui-press-wide my-1 inline-flex min-h-7 items-center gap-1.5 rounded-md text-[13px] text-secondary hover:text-foreground [@media(pointer:coarse)]:min-h-11 ${
+            folded ? 'ui-enter [animation-delay:calc(var(--ui-stagger)*2)]' : ''
+          }`}
         >
           <Chevron
             className={`transition-transform duration-snappy ease-spring-snappy motion-reduce:transition-none ${expanded ? 'rotate-90' : ''}`}

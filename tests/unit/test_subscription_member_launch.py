@@ -18,7 +18,7 @@ from cloud_agent_host.launch.inference import InferenceFacet
 from cloud_agent_host.manager_api.models import TerminalCreateRequest, TerminalSignIn
 from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig, resident_launch
 from cloud_agent_host.resident_transport import ResidentLaunch, _login_entries
-from cloud_agent_host.runtimes import ClaudeCodeRuntime, CodexRuntime, GrokRuntime
+from cloud_agent_host.runtimes import ClaudeCodeRuntime, CodexRuntime, ExactBaseUrl, GrokRuntime
 from cloud_agent_host.runtimes.base import (
     MCP_TOKEN_ENV,
     RuntimeConnectionUnsupportedError,
@@ -474,7 +474,7 @@ def test_grok_build_runs_on_the_stored_login_with_no_key_or_address() -> None:
     [
         # A connection: Grok Build speaks no protocol one offers.
         (
-            {"model_base_url": "http://gateway:8080", "credential": "agr.fake.fake"},
+            {"model_base_url": ExactBaseUrl("http://gateway:8080"), "credential": "agr.fake.fake"},
             RuntimeConnectionUnsupportedError,
         ),
         # No private home to find its login in.

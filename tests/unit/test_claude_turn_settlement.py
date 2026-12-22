@@ -1,19 +1,4 @@
-"""A resident Claude turn ends when Claude has answered everything it owes.
-
-Claude Code tells the driver a background task finished with a ``system``
-``task_notification``. It then answers that notification either inside the
-turn it is running, by reading it into the model's next request between tool
-calls, or in a turn of its own that it opens after its result with a
-``system``/``init``. With ``--replay-user-messages`` the read is visible on
-stdout: the notification is echoed as a ``user`` replay whose text is the
-``<task-notification><task-id>...`` message (Claude Code 2.1.220, the pin) and
-which also carries ``origin: {"kind": "task-notification"}`` (2.1.300).
-
-The process here stays alive and silent after its last line, as a resident
-CLI does between turns: a turn that waits for a notification turn Claude will
-never open hangs exactly as it did on a host, instead of ending at the end of
-a scripted feed.
-"""
+"""A resident Claude turn ends when Claude has answered everything it owes."""
 
 from __future__ import annotations
 
@@ -24,12 +9,14 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.support.model_urls import connection_url
 from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
 from tests.unit.test_agent_runner import _run_shared_boundary_case
 
 from cloud_agent_host.drivers import (
     TURN_COMPLETED,
     USER_MESSAGE_EVENT,
+    HarnessTurn,
     InputOutcome,
     LaunchContext,
     StaleActivationWrite,
@@ -37,7 +24,6 @@ from cloud_agent_host.drivers import (
     TurnResult,
 )
 from cloud_agent_host.observe.guest_observer import GuestObservation
-from cloud_agent_host.resident_transport import ResidentTurn
 from cloud_agent_host.runtimes import EMPTY_RUNTIME_MCP_CONFIG, ClaudeCodeRuntime
 from cloud_agent_host.runtimes.claude import background as claude_background
 from cloud_agent_host.runtimes.claude.background import notified_tasks
@@ -117,9 +103,8 @@ def resident(tmp_path):
     session = driver_for(ClaudeCodeRuntime()).launch_live(
         LaunchContext(
             workdir="/w",
-            model_base_url="http://gw",
+            model_base_url=connection_url("claude-code"),
             credential="agr",
-            provides_isolation=True,
             mcp_config=EMPTY_RUNTIME_MCP_CONFIG,
             state_dir=str(tmp_path),
             spawn_live=spawn_live,
@@ -682,14 +667,7 @@ def _prompts(process: _ResidentProcess) -> list[str]:
 def test_a_background_shell_notice_read_inside_the_turn_settles_at_its_result(
     resident, monkeypatch, origin, read_first
 ):
-    """The hang on a host: Agent Finished was shown, the attempt never ended.
-
-    ``npm test`` was backgrounded by its tool timeout, finished while Claude
-    was still working, and Claude answered it in the same turn. No turn of
-    its own follows, so the turn ends at its result, and the next prompt on
-    the same process is answered on its own. Settling on a line and turning
-    it into events read it once between them.
-    """
+    """The hang on a host: Agent Finished was shown, the attempt never ended."""
     parsed: list[str] = []
     matched: list[str] = []
     real_parse, real_notified = claude_background.parsed_cli_line, claude_background.notified_tasks
@@ -768,11 +746,7 @@ def test_a_running_background_agent_still_holds_the_result(resident):
 
 
 def test_a_notice_left_unread_at_the_result_still_waits_for_its_own_turn(resident):
-    """A task that ends during the model's last request is answered after the result.
-
-    Only the notice Claude read is answered by this result; a task whose notice
-    it had not read gets a turn of its own, and that answer is still this turn's.
-    """
+    """A task that ends during the model's last request is answered after the result."""
     process = resident.process
     process.emit(
         _INIT,
@@ -800,12 +774,7 @@ def test_a_notice_left_unread_at_the_result_still_waits_for_its_own_turn(residen
     ("status", "reason"), [("failed", "unfinished_at_resume"), ("stopped", "worker_restart")]
 )
 def test_a_task_a_resumed_process_closed_opens_no_turn(resident, status, reason):
-    """Claude Code starts no turn for a task its resumed process closed.
-
-    The pinned 2.1.337 marks such a notification with a ``reason``; one found
-    unfinished in the transcript may be ``failed``, which the turn would
-    otherwise wait on.
-    """
+    """Claude Code starts no turn for a task its resumed process closed."""
     process = resident.process
     closed = {**_finished("agent-1", status), "reason": reason}
     if reason == "unfinished_at_resume":
@@ -838,7 +807,7 @@ def test_cancelling_a_turn_waiting_for_a_notification_turn_still_cancels(residen
     turn = _turn(resident, "serve")
     for event in turn.iter_events():
         if event.payload.get("phase") == "result":
-            turn.cancel()
+            turn.interrupt()
             process.emit(_INTERRUPTED)
 
     result = _settled(turn)
@@ -849,12 +818,7 @@ def test_cancelling_a_turn_waiting_for_a_notification_turn_still_cancels(residen
 
 
 def test_a_notice_read_between_turns_is_not_taken_for_the_next_prompt(resident):
-    """``status`` appears in every notice; reading one is not reading the prompt.
-
-    A shell that ended between turns opens a notification turn the next turn
-    reads first. Taking its notice for the prompt ended the turn with the
-    notification's answer and left the prompt's answer to the turn after it.
-    """
+    """``status`` appears in every notice; reading one is not reading the prompt."""
     process = resident.process
     process.emit(_INIT, _running(("bash-1", "local_bash")), _say("server up"), _RESULT)
     assert _settled(_turn(resident, "serve")).final_output == "server up"
@@ -904,11 +868,7 @@ def test_a_notice_is_not_taken_for_an_owner_message_written_into_the_turn(reside
 
 
 def test_a_notice_read_in_one_turn_and_reported_in_the_next_is_not_owed_again(resident):
-    """Read before its ``task_notification``, the read still counts a turn later.
-
-    Should that record reach stdout only after the result, it falls in the
-    next turn's slice, after that turn's ``init``; the read is the session's.
-    """
+    """Read before its ``task_notification``, the read still counts a turn later."""
     process = resident.process
     process.emit(
         _INIT,
@@ -1054,13 +1014,7 @@ def _ends(events) -> list[dict[str, Any]]:
 
 
 def test_a_background_commands_end_is_stored_in_the_turn_that_reads_it(resident):
-    """The one record that a background command ended, wherever Claude reports it.
-
-    Its ``Bash`` result only says it started. One that ends during the turn is
-    recorded there; one still running at the result is not, and its end is
-    recorded in the next turn, which reads the notification turn Claude opened
-    between the two.
-    """
+    """The one record that a background command ended, wherever Claude reports it."""
     process = resident.process
     process.emit(
         _INIT,
@@ -1114,15 +1068,15 @@ class _ResidentSupervisor(SharedSupervisor):
         super().__init__()
         self.threads.add("athr_1")
         self.session = session
-        self.turn: ResidentTurn | None = None
-        self.completed: list[ResidentTurn] = []
-        self.aborted: list[ResidentTurn] = []
+        self.turn: HarnessTurn | None = None
+        self.completed: list[HarnessTurn] = []
+        self.aborted: list[HarnessTurn] = []
 
     def start_turn(self, _thread_id, _token, *, prompt, model, reasoning_effort):
         live = self.session.start_turn(
             TurnInput(prompt=prompt, model=model, reasoning_effort=reasoning_effort)
         )
-        self.turn = ResidentTurn(live)
+        self.turn = live
         return self.turn
 
     def complete_turn(self, _thread_id, _token, turn):
@@ -1138,13 +1092,7 @@ class _ResidentSupervisor(SharedSupervisor):
 
 
 def test_a_completed_resident_turn_finishes_the_platform_attempt(resident, monkeypatch):
-    """From Claude's final result to the attempt's terminal ``succeeded``.
-
-    The real driver, the sandbox manager's turn endpoint, the runner's
-    supervisor client and its shared-turn relay and settlement. Before the
-    fix the sandbox manager never wrote its ``result`` frame and the runner
-    kept renewing the lease of a turn Claude had finished.
-    """
+    """From Claude's final result to the attempt's terminal ``succeeded``."""
     from starlette.testclient import TestClient
 
     process = resident.process

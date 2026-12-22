@@ -1,23 +1,13 @@
 """Agent CLI versions this host downloaded, kept as local Docker images.
 
-The sandbox image carries the versions it was built with. A version an admin
-updates to later is downloaded by the runner (``runtime_downloads``) into an
-image of its own: the sandbox image plus ``/opt/runtimes/<runtime>/<version>``,
-tagged here. Docker is the store on purpose. The runner, each turn process and
-the sandbox manager are separate processes — the sandbox manager a separate
-container — and the daemon is the one thing they already share, so no host
-directory has to be mounted anywhere and no process has to ask another what
-it holds.
+``runtime_downloads`` builds each version into an image of its own: the sandbox image plus
+``/opt/runtimes/<runtime>/<version>``. Docker is the store because the runner, each turn
+process and the sandbox manager share nothing else.
 
-A retained chat never runs *from* one of these images: its container is still
-created from the deployment's sandbox image, and the version's files are copied
-into its writable layer the first time a member starts (``runtime_install``).
-The chat therefore carries its CLI wherever its writable layer goes, and these
-images can be replaced or removed without touching any chat.
-
-Images are keyed by the sandbox image they were built on as well, because the
-check a version passed is a check against that image's wrappers and Node. A
-new release downloads and checks its targets again.
+A retained chat never runs from one of these images: the version's files are copied into
+its writable layer the first time a member starts (``runtime_install``), so they can be
+removed without touching any chat. Images are keyed by the sandbox image they were built
+on, since the check a version passed is a check against that image.
 """
 
 from __future__ import annotations
@@ -44,31 +34,21 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection
 
 LABEL = "org.freeinference.runtime-download"
-#: Which deployment downloaded it. Staging and production share a Docker daemon
-#: on some machines, and neither may offer the other's downloads.
+#: Which deployment downloaded it: some machines' Docker daemon is shared by several.
 NAMESPACE_LABEL = f"{LABEL}.namespace"
 RUNTIME_LABEL = f"{LABEL}.runtime"
 VERSION_LABEL = f"{LABEL}.version"
-#: Transient install and probe containers, so a runner restarted mid-download
-#: can remove what its predecessor left.
+#: Transient install and probe containers, which a restarted runner removes.
 WORK_LABEL = f"{LABEL}.work"
-#: The stopped container a chat copies a tree out of (``tree_copy``): a
-#: downloaded version, or the deployment's Kilo build. The copy removes it;
-#: one its process died before removing pins its image until the downloader
-#: removes it, once it is too old to belong to a copy still running.
+#: The stopped container a chat copies a tree out of (``tree_copy``), which pins its image
+#: until the copy, or else the downloader, removes it.
 SOURCE_LABEL = f"{LABEL}.source"
 
-#: How long a discovered menu is answered before it is read again. Short: a
-#: version that finished downloading should be offered on the next beat, not a
-#: minute later. Past it the menu is still answered, and read again in the
-#: background (:meth:`DownloadedVersions.versions`).
+#: How old the menu may be before it is read again in the background.
 _CACHE_S = 5.0
-#: The oldest menu answered without waiting for Docker. The host service's
-#: heartbeat asks every beat, so its menu never gets this old; a process that
-#: asks rarely waits for a new one rather than offering an old one.
+#: The oldest menu answered without waiting for Docker.
 _STALE_S = 60.0
-#: How long what chats run is reused for a menu too long to report. Read only
-#: then, but a host can stay that way a while, and every beat and claim asks.
+#: How long what chats run is reused for a menu too long to report.
 _IN_USE_CACHE_S = 60.0
 
 
@@ -83,23 +63,15 @@ class RuntimeImage:
     ref: str
 
 
-def _readable(namespace: str) -> str:
-    """``namespace`` lowercased, every run of anything but ``a-z0-9`` folded to ``-``."""
-    return re.sub(r"[^a-z0-9]+", "-", namespace.lower()).strip("-") or "default"
-
-
 def repository(namespace: str) -> str:
     """This deployment's repository name for downloaded versions.
 
-    The namespace, readable, then the first 12 hex digits of its SHA-256.
-    Reading it loses case and punctuation: ``foo_bar`` and ``foo-bar`` read
-    the same, and two such deployments on one Docker daemon would share a
-    repository, each download moving the other's tag off its image. The
-    digest of the exact namespace keeps them apart, as it does their bridges
-    and tables (``egress``).
+    The readable name loses case and punctuation, so the digest of the exact namespace
+    keeps two deployments on one Docker daemon apart.
     """
     digest = hashlib.sha256(namespace.encode()).hexdigest()[:12]
-    return f"{_readable(namespace)}-agent-runtime-{digest}"
+    readable = re.sub(r"[^a-z0-9]+", "-", namespace.lower()).strip("-") or "default"
+    return f"{readable}-agent-runtime-{digest}"
 
 
 def short_id(image_id: str) -> str:
@@ -108,11 +80,7 @@ def short_id(image_id: str) -> str:
 
 
 def image_ref(namespace: str, runtime: str, version: str, base: str) -> str:
-    """The tag of ``runtime`` ``version`` built on sandbox image ``base``.
-
-    ``_`` separates the parts: runtime IDs and exact versions never contain
-    one, and Docker tags allow it.
-    """
+    """The tag of ``runtime`` ``version`` built on sandbox image ``base``."""
     return f"{repository(namespace)}:{runtime}_{version}_{short_id(base)}"
 
 
@@ -131,19 +99,13 @@ def _parse(ref: str, namespace: str) -> RuntimeImage | None:
     return RuntimeImage(runtime=runtime, version=version, base=base, ref=ref)
 
 
-def discover(docker: str, namespace: str, *, timeout: float = 15) -> list[RuntimeImage]:
+def discover(docker: str, namespace: str) -> list[RuntimeImage]:
     """Every downloaded version this deployment holds; empty if Docker cannot say."""
-    return discover_or_none(docker, namespace, timeout=timeout) or []
+    return discover_or_none(docker, namespace) or []
 
 
-def discover_or_none(
-    docker: str, namespace: str, *, timeout: float = 15
-) -> list[RuntimeImage] | None:
-    """Every downloaded version this deployment holds; ``None`` if Docker cannot say.
-
-    For a caller that must not take a failed listing for holding nothing, such
-    as a cleanup deciding whether it is still owed.
-    """
+def discover_or_none(docker: str, namespace: str) -> list[RuntimeImage] | None:
+    """Every downloaded version this deployment holds; ``None`` if Docker cannot say."""
     listed = _read(
         docker,
         [
@@ -154,7 +116,6 @@ def discover_or_none(
             "--format",
             "{{.Repository}}:{{.Tag}}",
         ],
-        timeout,
     )
     if listed is None:
         return None
@@ -162,7 +123,7 @@ def discover_or_none(
     return [image for image in found if image is not None]
 
 
-def _read(docker: str, args: list[str], timeout: float) -> str | None:
+def _read(docker: str, args: list[str], timeout: float = 15) -> str | None:
     """What one Docker command prints, or None if it fails."""
     try:
         done = subprocess.run(
@@ -173,15 +134,10 @@ def _read(docker: str, args: list[str], timeout: float) -> str | None:
     return done.stdout if done.returncode == 0 else None
 
 
-def chat_versions(
-    docker: str, namespace: str, *, timeout: float = 15
-) -> set[tuple[str, str]] | None:
+def chat_versions(docker: str, namespace: str) -> set[tuple[str, str]] | None:
     """The (runtime, version) each chat container and checkpoint image of ``namespace`` runs.
 
-    Containers count in any state. So do checkpoint images: ``docker commit``
-    keeps a container's labels, so a checkpoint carries its chat's. ``None``
-    when Docker cannot say, which a caller removing images must read as every
-    version being in use.
+    ``None`` when Docker cannot say: a caller removing images must then keep every version.
     """
     owned = [
         "--filter",
@@ -192,8 +148,8 @@ def chat_versions(
     fields = "\t".join(
         '{{.Label "' + label + '"}}' for label in (CHAT_RUNTIME_LABEL, CHAT_RUNTIME_VERSION_LABEL)
     )
-    containers = _read(docker, ["ps", "--all", *owned, "--format", fields], timeout)
-    images = _read(docker, ["image", "ls", "--quiet", "--no-trunc", *owned], timeout)
+    containers = _read(docker, ["ps", "--all", *owned, "--format", fields])
+    images = _read(docker, ["image", "ls", "--quiet", "--no-trunc", *owned])
     if containers is None or images is None:
         return None
     found: set[tuple[str, str]] = set()
@@ -203,9 +159,7 @@ def chat_versions(
     ids = sorted(set(images.split()))
     if ids:
         # ``image ls`` cannot print labels; one inspect reads them all.
-        inspected = _read(
-            docker, ["image", "inspect", "--format", "{{json .Config.Labels}}", *ids], timeout
-        )
+        inspected = _read(docker, ["image", "inspect", "--format", "{{json .Config.Labels}}", *ids])
         if inspected is None:
             return None
         for line in inspected.splitlines():
@@ -221,20 +175,10 @@ def chat_versions(
     return {pair for pair in found if all(pair)}
 
 
-def image_id(docker: str, ref: str, *, timeout: float = 30) -> str | None:
+def image_id(docker: str, ref: str) -> str | None:
     """The full ID of a local image, or None if it is not there."""
-    try:
-        inspected = subprocess.run(
-            [docker, "image", "inspect", ref, "--format", "{{.Id}}"],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    value = inspected.stdout.strip()
-    return value if inspected.returncode == 0 and value.startswith("sha256:") else None
+    value = (_read(docker, ["image", "inspect", ref, "--format", "{{.Id}}"], 30) or "").strip()
+    return value if value.startswith("sha256:") else None
 
 
 def _version_key(version: str) -> tuple[int, ...]:
@@ -252,43 +196,31 @@ def by_runtime(images: list[RuntimeImage]) -> dict[str, list[str]]:
 class DownloadedVersions:
     """A cached :func:`discover`, for the version stamp, read off the paths that wait on it.
 
-    Listing images by label takes seconds on a host that holds many (about
-    3 s with some 1,500), and every beat and every claim asks. So a menu that
-    has been read is answered at once: once it is ``_CACHE_S`` old, Docker is
-    read again in the background, one read at a time, and the next caller
-    gets what it found. A caller waits for Docker only for the first menu of
-    the process, the first after :meth:`invalidate`, one older than
-    ``_STALE_S``, or one it asks to be ``fresh``.
+    Listing images takes seconds on a host that holds many, and every beat and claim asks. A
+    menu older than ``_CACHE_S`` is answered and read again in the background; a caller waits
+    for Docker only for the first menu, after :meth:`invalidate`, or past ``_STALE_S``.
     """
 
     def __init__(self, docker: str, namespace: str) -> None:
         self._docker = docker
         self._namespace = namespace
         self._lock = threading.Lock()
-        #: When the menu held was read: ``None`` before the first read, and
-        #: after :meth:`invalidate`, so the next caller waits for a new one.
+        #: When the menu held was read; ``None`` makes the next caller wait for a new one.
         self._read_at: float | None = None
         self._versions: dict[str, list[str]] = {}
-        #: Moved on by every invalidation and every read a caller waited for,
-        #: so a background read begun before either never replaces it.
+        #: Moved on by every invalidation and awaited read, so a background read begun
+        #: before either never replaces it.
         self._generation = 0
-        #: The background read in flight, if any.
         self._refresher: threading.Thread | None = None
-        #: The versions this host was told to hold. The runner wires in its
-        #: downloader's; a process with none has no targets.
+        #: The versions this host was told to hold, wired in by the runner.
         self.targets: Callable[[], Collection[tuple[str, str]]] | None = None
-        #: Its own lock: reading what chats run takes Docker seconds too, and
-        #: must not hold up a caller the menu would answer at once.
+        #: Its own lock: reading what chats run must not hold up a menu already held.
         self._in_use_lock = threading.Lock()
         self._in_use: set[tuple[str, str]] = set()
         self._in_use_at = float("-inf")
 
     def versions(self, *, fresh: bool = False) -> dict[str, list[str]]:
-        """Downloaded versions per runtime, without waiting for Docker once there is a menu.
-
-        The menu answered is at most ``_STALE_S`` old, and normally one
-        background read behind; ``fresh`` waits for Docker to be read now.
-        """
+        """Downloaded versions per runtime; ``fresh`` waits for Docker to be read now."""
         with self._lock:
             now = time.monotonic()
             if fresh or self._read_at is None or now - self._read_at >= _STALE_S:
@@ -319,11 +251,7 @@ class DownloadedVersions:
                     self._read_at = started
 
     def needed(self) -> set[tuple[str, str]]:
-        """What a menu too long to report keeps first: targets, and what chats run.
-
-        What chats run is at most a minute old; when Docker cannot say, the
-        last answer stands.
-        """
+        """What a menu too long to report keeps first: targets, and what chats run."""
         with self._in_use_lock:
             if time.monotonic() - self._in_use_at >= _IN_USE_CACHE_S:
                 found = chat_versions(self._docker, self._namespace)
@@ -336,11 +264,7 @@ class DownloadedVersions:
         return needed
 
     def invalidate(self) -> None:
-        """Wait for Docker next time: a download has just finished, or a version was removed.
-
-        The next caller reads the menu itself rather than being answered the
-        old one, and a background read already under way is discarded.
-        """
+        """Make the next caller wait for Docker: a version was added or removed."""
         with self._lock:
             self._read_at = None
             self._generation += 1
