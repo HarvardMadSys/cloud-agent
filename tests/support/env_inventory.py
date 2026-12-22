@@ -791,7 +791,7 @@ RAW_SETTING_READS: dict[tuple[str, str, str], str] = {
     ): "the credential the archive relay checks its one caller, the sandbox manager, against",
     (
         "apps/backend/cloud_agent_host/service/host_service.py",
-        "run_forever",
+        "_runtime_downloads",
         "AGENT_RUNTIME_REGISTRY_URL",
     ): (
         "the host's registry until the first heartbeat answer names the saved one; the "
