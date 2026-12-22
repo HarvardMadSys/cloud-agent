@@ -85,11 +85,17 @@ function handedOff(snapshot: AgentThreadApi | null, jobId: string, handOff?: boo
   return Boolean(handOff && current) && current !== jobId;
 }
 
-/** Scoped to one mounted owner's hook; no transcript survives an account change. */
-export function createThreadHistoryReader(reads: AgentReadScope) {
-  let held: AgentThreadApi | null = null;
-  let selectedJob = '';
-  let selectedTurn = 0;
+/**
+ * Scoped to one mounted owner's hook; no transcript survives an account change. `start` is the
+ * conversation the page already shows, whose next read asks only for what was added since.
+ */
+export function createThreadHistoryReader(
+  reads: AgentReadScope,
+  start?: { jobId: string; thread: AgentThreadApi },
+) {
+  let held: AgentThreadApi | null = start?.thread ?? null;
+  let selectedJob = start?.jobId ?? '';
+  let selectedTurn = held?.jobs.find((job) => job.id === selectedJob)?.turn_no ?? 0;
   let version = 0;
 
   async function tail(jobId: string, snapshot: AgentThreadApi, cursor: string) {

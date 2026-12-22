@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentJobApi } from '@/lib/api/agents';
 import {
   openCreatedTask,
@@ -13,10 +13,12 @@ import {
 beforeEach(resetTaskOpenings);
 afterEach(cleanup);
 
+const reread = vi.fn();
 function page(jobId: string, settled: boolean) {
-  return renderHook((props: { settled: boolean }) => useShownTaskOpening(jobId, props.settled), {
-    initialProps: { settled },
-  });
+  return renderHook(
+    (props: { settled: boolean }) => useShownTaskOpening(jobId, props.settled, reread),
+    { initialProps: { settled } },
+  );
 }
 
 describe('the task being opened', () => {
@@ -51,6 +53,34 @@ describe('the task being opened', () => {
     const destination = page('job-b', true);
     expect(destination.result.current).toBeNull();
     expect(page('job-b', false).result.current).toBeNull();
+  });
+});
+
+describe('a page that shows another task at once', () => {
+  it('stays on screen until then', () => {
+    const source = page('job-a', true);
+    act(() => openTask({ jobId: 'job-b', title: 'Other task', shown: true }));
+    expect(source.result.current).toBeNull();
+    // Of two clicks the later one counts, and its task is not at hand.
+    act(() => openTask({ jobId: 'job-c', title: 'Third task' }));
+    expect(source.result.current?.title).toBe('Third task');
+  });
+});
+
+describe('coming back before the page has left', () => {
+  it('shows the task again, and reads it again once', () => {
+    reread.mockClear();
+    const source = page('job-a', true);
+    act(() => openTask({ jobId: 'job-b', title: 'Other task' }));
+    expect(source.result.current?.jobId).toBe('job-b');
+    expect(reread).not.toHaveBeenCalled();
+    act(() => openTask({ jobId: 'job-a', title: 'First task' }));
+    expect(source.result.current).toBeNull();
+    source.rerender({ settled: true });
+    expect(reread).toHaveBeenCalledOnce();
+    // Forgotten, so the next load of the task is not named by it.
+    source.rerender({ settled: false });
+    expect(source.result.current).toBeNull();
   });
 });
 

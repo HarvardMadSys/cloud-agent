@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AgentThreadApi } from '@/lib/api/agents';
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
+import { createShownTasks } from '@/lib/api/shownTasks';
 import { APIError } from '@/lib/utils/errors';
 import { useThreadHistory } from './useThreadHistory';
 
@@ -29,7 +30,9 @@ function owner(thread: string) {
       ),
     getUsage: vi.fn(),
     setUsage: vi.fn(),
+    shownTasks: createShownTasks(),
     prefetch: vi.fn(),
+    takeEvents: vi.fn(),
     invalidate: vi.fn(),
   };
   return { reads, finish: (value: AgentThreadApi) => finish(value) };
@@ -82,7 +85,9 @@ it.each([
       .mockRejectedValueOnce(cause),
     getUsage: vi.fn(),
     setUsage: vi.fn(),
+    shownTasks: createShownTasks(),
     prefetch: vi.fn(),
+    takeEvents: vi.fn(),
     invalidate: vi.fn(),
   };
   const { result } = renderHook(() => {

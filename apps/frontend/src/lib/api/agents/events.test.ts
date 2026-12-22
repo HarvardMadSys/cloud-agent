@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as client from '../client';
 import { StreamRefusedError } from '../reconnect';
 import { drawReconnectsAt } from '../reconnectTestSupport';
-import { streamAgentJob } from './events';
+import { listAllAgentThreadEvents, streamAgentJob } from './events';
 import { FINISHED, frame, sseResponse } from '../responseTestSupport';
 
 let fetchWithAuth: ReturnType<typeof vi.spyOn>;
@@ -200,5 +200,32 @@ describe('streamAgentJob reconnecting', () => {
       retryAfterMs: 0,
       code: 'SERVICE_UNAVAILABLE',
     });
+  });
+});
+
+describe('listAllAgentThreadEvents with its first page read ahead', () => {
+  const pageOf = (count: number, from = 1) => ({
+    events: Array.from({ length: count }, (_, index) => ({ id: from + index })),
+    next_cursor: from + count - 1,
+  });
+  const answers = (body: unknown) => async () => Response.json(body);
+  const paths = () => fetchWithAuth.mock.calls.map(([path]: unknown[]) => String(path));
+
+  it('goes on from it, and shows it as any other page', async () => {
+    fetchWithAuth.mockImplementation(answers(pageOf(2, 1001)));
+    const onPage = vi.fn();
+    const first = Promise.resolve(pageOf(1000) as never);
+    const events = await listAllAgentThreadEvents('ajob_1', { onPage, first });
+    expect(events).toHaveLength(1002);
+    expect(onPage).toHaveBeenCalledTimes(2);
+    expect(paths()).toEqual([expect.stringContaining('after=1000')]);
+  });
+
+  it('reads the page itself when that failed', async () => {
+    fetchWithAuth.mockImplementation(answers(pageOf(3, 6)));
+    const first = Promise.reject(new Error('offline'));
+    const events = await listAllAgentThreadEvents('ajob_1', { after: 5, first });
+    expect(events).toHaveLength(3);
+    expect(paths()).toEqual([expect.stringContaining('after=5')]);
   });
 });

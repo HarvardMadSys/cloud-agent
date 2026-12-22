@@ -1,30 +1,6 @@
-import { type Page, type Route } from '@playwright/test';
-import { configure, noUnknownCalls } from './fixture';
+import { type Page } from '@playwright/test';
+import { configure, hold, noUnknownCalls, recordApi } from './fixture';
 import { expect, test } from './network-change';
-
-function hold(page: Page, matches: (url: URL) => boolean) {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const held: string[] = [];
-  void page.route(matches, async (route: Route) => {
-    held.push(route.request().url());
-    await gate;
-    await route.continue();
-  });
-  return { release, held };
-}
-
-function recordApi(page: Page) {
-  const seen: string[] = [];
-  page.on('request', (request) => {
-    const url = new URL(request.url());
-    if (url.pathname.startsWith('/api/'))
-      seen.push(`${request.method()} ${url.pathname}${url.search}`);
-  });
-  return seen;
-}
 
 test.afterEach(noUnknownCalls);
 
@@ -33,7 +9,11 @@ test('a task opened from the sidebar replaces the one on screen at the click', a
   const followUp = page.getByLabel('Add a follow-up', { exact: true });
   await expect(followUp).toBeVisible();
   const api = recordApi(page);
-  const route = hold(page, (url) => url.pathname === '/other');
+  const thread = hold(page, (url) => url.pathname === '/api/v1/agent/jobs/other/thread');
+  const routes: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).searchParams.has('_rsc')) routes.push(request.url());
+  });
 
   const sidebar = page.locator('#agents-sidebar');
   const other = sidebar.getByRole('link', { name: 'Other conversation', exact: true });
@@ -45,7 +25,6 @@ test('a task opened from the sidebar replaces the one on screen at the click', a
   const opening = page.locator('[data-task-opening]');
   await expect(opening).toBeVisible();
   await expect(opening.getByRole('status')).toHaveText('Loading task…');
-  expect(route.held).toHaveLength(1);
   await expect(other).toHaveAttribute('aria-current', 'page');
   await expect(
     sidebar.getByRole('link', { name: 'Source conversation', exact: true }),
@@ -59,11 +38,13 @@ test('a task opened from the sidebar replaces the one on screen at the click', a
       ]),
     );
 
-  route.release();
-  await page.waitForURL('**/other');
+  thread.release();
+  await expect(page).toHaveURL(/\/other$/);
   await expect(followUp).toBeEnabled();
   await expect(page.getByRole('heading', { level: 1, name: 'Other conversation' })).toBeVisible();
   await expect(opening).toHaveCount(0);
+  // The route answers alike for every task, so the page moves without asking for it.
+  expect(routes).toEqual([]);
   await expect.poll(() => api.filter((line) => line.includes('/git/metadata'))).toHaveLength(1);
   for (const read of [
     'GET /api/v1/agent/jobs/other?include_resources=false',

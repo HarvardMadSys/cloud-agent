@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentJob } from '@/components/features/agents/types';
 import { useConversationReadState } from '@/components/features/agents/sidebar/useConversationReadState';
+import { showTurn } from '@/components/features/agents/conversation/turnAddress';
 import { openTask, resetTaskOpenings } from '@/components/features/agents/taskOpening';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
@@ -16,6 +17,12 @@ const fixture = vi.hoisted(() => ({
   reload: vi.fn(),
   options: undefined as { onNewerTurn?: (jobId: string) => void } | undefined,
 }));
+/** The page moves its address to another turn of its conversation, as `useAgentJob` asks. */
+function moveToTurn(jobId: string) {
+  window.history.replaceState(null, '', `/${fixture.id}`);
+  showTurn(jobId, fixture.id);
+  fixture.id = jobId;
+}
 vi.mock('@/lib/api/agents/readReceipts', () => ({
   listAgentReadReceipts: vi.fn(async () => ({
     user_id: 'reader',
@@ -158,7 +165,7 @@ describe('follow-up loading', () => {
     fixture.job = completed;
     const view = render(<AgentJobPage />);
     const conversation = screen.getByText('Open conversation');
-    fixture.id = 'job-b';
+    moveToTurn('job-b');
     fixture.loading = true;
     view.rerender(<AgentJobPage />);
     expect(screen.queryByText('Loading task…')).not.toBeInTheDocument();
@@ -210,7 +217,7 @@ describe('opening another task', () => {
 
     // The address named an earlier turn, and the page moves on to the newest
     // without remounting (`showTurn`): the task keeps its name meanwhile.
-    fixture.id = 'job-b';
+    moveToTurn('job-b');
     view.rerender(<AgentJobPage />);
     expect(
       screen.getByRole('heading', { level: 1, name: 'Fix the flaky test' }),
@@ -227,6 +234,38 @@ describe('opening another task', () => {
     view.rerender(<AgentJobPage />);
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
     expect(screen.getByText('Loading task…')).toBeInTheDocument();
+  });
+});
+
+describe('an address the page moved to another task', () => {
+  it('starts that task’s page anew, with nothing of the one before', () => {
+    fixture.job = completed;
+    const view = render(<AgentJobPage />);
+    const conversation = screen.getByText('Open conversation');
+    fixture.id = 'job-c';
+    fixture.job = { ...completed, id: 'job-c', title: 'Third task' };
+    view.rerender(<AgentJobPage />);
+    expect(screen.getByText('Open conversation')).not.toBe(conversation);
+    expect(document.title).toContain('Third task');
+    expect(fixture.options).toMatchObject({ keepShown: true });
+  });
+
+  it('keeps the conversation being left on screen for a task that shows at once', () => {
+    fixture.job = completed;
+    render(<AgentJobPage />);
+    act(() => openTask({ jobId: 'job-c', title: 'Third task', shown: true }));
+    expect(screen.getByText('Open conversation')).toBeInTheDocument();
+    expect(screen.queryByText('Loading task…')).not.toBeInTheDocument();
+  });
+
+  it('reads the task again when the reader comes back before the page has left it', () => {
+    fixture.job = completed;
+    render(<AgentJobPage />);
+    act(() => openTask({ jobId: 'job-c', title: 'Third task' }));
+    expect(fixture.reload).not.toHaveBeenCalled();
+    act(() => openTask({ jobId: 'job-a', title: 'First task' }));
+    expect(screen.getByText('Open conversation')).toBeInTheDocument();
+    expect(fixture.reload).toHaveBeenCalledOnce();
   });
 });
 

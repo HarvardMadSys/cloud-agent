@@ -28,11 +28,16 @@ export interface AgentThreadEventApi extends AgentJobEventApi {
 
 const PAGE = 1000;
 
+export interface AgentThreadEventsPage {
+  events: AgentThreadEventApi[];
+  next_cursor: number;
+}
+
 export async function listAgentThreadEvents(
   jobId: string,
   after = 0,
   signal?: AbortSignal,
-): Promise<{ events: AgentThreadEventApi[]; next_cursor: number }> {
+): Promise<AgentThreadEventsPage> {
   const path = `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/events?after=${after}&limit=${PAGE}`;
   return signal ? requestJson(path, { signal }) : requestJson(path);
 }
@@ -43,9 +48,12 @@ export async function listAllAgentThreadEvents(
     after = 0,
     signal,
     onPage,
+    first,
   }: {
     /** The caller already holds the thread up to this event id. */
     after?: number;
+    /** The page after `after`, already being read. Read again here if that fails. */
+    first?: Promise<AgentThreadEventsPage>;
     signal?: AbortSignal;
     /** In ascending id order. */
     onPage?: (page: AgentThreadEventApi[]) => void;
@@ -53,9 +61,12 @@ export async function listAllAgentThreadEvents(
 ): Promise<AgentThreadEventApi[]> {
   const events: AgentThreadEventApi[] = [];
   let cursor = after;
+  let ahead = first;
   for (;;) {
     signal?.throwIfAborted();
-    const page = await listAgentThreadEvents(jobId, cursor, signal);
+    const read = () => listAgentThreadEvents(jobId, cursor, signal);
+    const page = await (ahead ? ahead.catch(read) : read());
+    ahead = undefined;
     signal?.throwIfAborted();
     events.push(...page.events);
     if (page.events.length) onPage?.(page.events);

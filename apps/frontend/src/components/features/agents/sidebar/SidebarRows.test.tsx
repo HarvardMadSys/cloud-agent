@@ -10,6 +10,7 @@ const OPEN_ROW = 'conversation-1';
 
 const mocks = vi.hoisted(() => ({ review: vi.fn() }));
 vi.mock('./useSessionReview', () => ({ useSessionReview: mocks.review }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ prefetch: vi.fn() }) }));
 // jsdom never prefetches, so the anchor shows the prefetch the row asked for.
 vi.mock('next/link', () => ({
   default: ({

@@ -13,6 +13,11 @@ export function isTooLarge(cause: unknown): boolean {
   return cause instanceof APIError && cause.statusCode === 413;
 }
 
+/** The API's 403: this account may no longer read it. */
+export function isForbidden(cause: unknown): boolean {
+  return cause instanceof APIError && cause.statusCode === 403;
+}
+
 /**
  * A failed read of the turn on screen in words, or `null` for a turn that is not there, which no
  * retry could read.

@@ -30,6 +30,7 @@ import {
   type AgentNotice,
 } from './AgentNotifications';
 import { AgentReadProvider } from './AgentReadProvider';
+import { useTaskPageAddress } from './conversation/turnAddress';
 import { NOTIFICATION_PERMISSION_EVENT } from './notificationPreferences';
 import { QUESTION_POLL_MS, useNativeQuestions } from './conversation/useNativeQuestions';
 
@@ -1024,6 +1025,38 @@ it('opens the notified job on click without requesting permission automatically'
   constructed[0].onclick?.();
   expect(push).toHaveBeenCalledTimes(1);
   focus.mockRestore();
+});
+
+it('moves a task page to the notified job without the router, which would mount it again', async () => {
+  const constructed: { onclick?: () => void }[] = [];
+  const notification = vi.fn(
+    class {
+      close = vi.fn();
+      onclick?: () => void;
+      constructor() {
+        constructed.push(this);
+      }
+    },
+  );
+  Object.assign(notification, { permission: 'granted' });
+  vi.stubGlobal('Notification', notification);
+  vi.spyOn(window, 'focus').mockImplementation(() => {});
+  questions.mockResolvedValue(snapshot());
+  window.history.replaceState(null, '', '/job-9');
+  function TaskPage() {
+    useTaskPageAddress(true);
+    return <AgentNotifications />;
+  }
+  await act(async () => {
+    render(<TaskPage />);
+  });
+  act(() => constructed[0].onclick?.());
+  expect(window.location.pathname).toBe('/job-1');
+  // Again, for the task that is now on screen.
+  const { length } = window.history;
+  act(() => constructed[0].onclick?.());
+  expect(window.history.length).toBe(length);
+  expect(push).not.toHaveBeenCalled();
 });
 
 it('names a chat with no title or repository in the reader’s language', async () => {

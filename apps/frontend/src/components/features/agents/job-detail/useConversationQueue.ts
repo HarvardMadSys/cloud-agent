@@ -18,14 +18,14 @@ import type { OutgoingMessageView } from './OutgoingMessage';
  * names the newest turn.
  */
 export function useConversationQueue(job: AgentJob, followLatest: () => void): PendingQueue {
+  const viewedJobId = job.id;
   const followTurn = useCallback(
     (jobId: string) => {
-      showTurn(jobId);
+      showTurn(jobId, viewedJobId);
       followLatest();
     },
-    [followLatest],
+    [followLatest, viewedJobId],
   );
-  const viewedJobId = job.id;
   // The turn shown before the page last moved: the conversation read can move the page before the
   // queue read that announces the turn.
   const shown = useRef({ jobId: viewedJobId, before: null as string | null });
@@ -48,8 +48,8 @@ export function useConversationQueue(job: AgentJob, followLatest: () => void): P
   const newerTurn =
     queue.latestJobId && (queue.latestTurnNo ?? 0) > job.turnNo ? queue.latestJobId : null;
   useEffect(() => {
-    if (newerTurn) showTurn(newerTurn);
-  }, [newerTurn]);
+    if (newerTurn) showTurn(newerTurn, viewedJobId);
+  }, [newerTurn, viewedJobId]);
   return queue;
 }
 
