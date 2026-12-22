@@ -1,22 +1,10 @@
 """Put a downloaded agent CLI version into a retained chat before it runs.
 
-A chat on a version the sandbox image was built with finds the binary where
-the image put it. A chat on a version downloaded since (``runtime_downloads``)
-gets that version's files copied into its own writable layer, at the same
-path, the first time a member starts:
-
-    /opt/runtimes/<runtime>/<version>
-
-Selecting the version is then the same ``PATH`` prepend as for an image
-version, and nothing else changes. Copied rather than mounted, because a
-retained chat's state must live in its writable layer (``_verify_mounts``
-refuses any mount): the copy travels with the chat when its layer is archived
-or restored, and the host can drop its download without breaking the chat.
-
-The files come from the host's own runtime image through a stopped,
-networkless source container (``tree_copy``, which the Kilo runtime uses
-too), and are activated only if every one is root-owned and writable by root
-alone, so no member can change the CLI another member runs.
+Its files are copied, from the host's own runtime image, to the path an image version
+has, ``/opt/runtimes/<runtime>/<version>``. Copied rather than mounted: a retained
+chat's state must live in its writable layer (``_verify_mounts``), so the copy
+travels with the chat's archive. Activated only if every file is root-owned and
+writable by root alone, so no member can change the CLI another member runs.
 """
 
 from __future__ import annotations
@@ -27,11 +15,7 @@ from typing import TYPE_CHECKING
 from cloud_agent_host.container.chat_sandbox_exec import install_once
 from cloud_agent_host.container.sandbox import runtime_bin_dir
 from cloud_agent_host.member_setup.tree_copy import has_root_marker, staged_tree
-from cloud_agent_host.runtime_images import (
-    discover,
-    image_id,
-    short_id,
-)
+from cloud_agent_host.runtime_images import discover, image_id, short_id
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.runtime_catalog import downloadable_runtimes
 
@@ -108,13 +92,8 @@ def ensure_downloaded_runtime_once(
 ) -> None:
     """Run :func:`ensure_downloaded_runtime` under the chat's install lock, once per container.
 
-    Its marker names the runtime and version, and once found it holds for
-    the container's life. The activation moves in only a tree that root owns
-    and no one else can write, into a directory of the same kind under the
-    image's root-owned ``/opt/runtimes``, and writes the marker last, as root,
-    mode 0644. No member is ever root, so none can change, move or remove
-    either, and no platform exec replaces a version that has its marker. A
-    container proven since, or never proven, is asked again.
+    No member can change or remove a copy or its marker, so one found holds for
+    the container's life.
     """
     marker = _marker(manager, runtime_id, version)
     if marker is not None:
@@ -129,14 +108,9 @@ def ensure_downloaded_runtime_once(
 def ensure_downloaded_runtime(
     manager: ChatSandboxManager, spec: ChatSandboxSpec, runtime_id: str, version: str
 ) -> None:
-    """Make ``version`` runnable in this chat; a no-op when it already is.
-
-    The caller serializes this with other trusted runtime preparation.
-    """
+    """Make ``version`` runnable in this chat; a no-op when it already is."""
     marker = _marker(manager, runtime_id, version)
-    if marker is None:
-        return
-    if has_root_marker(manager, spec, marker, version):
+    if marker is None or has_root_marker(manager, spec, marker, version):
         return
     prefix = marker.removesuffix(f"/{MARKER}")
     stage = f"/opt/runtimes/{runtime_id}/.install-{secrets.token_hex(8)}"
@@ -158,8 +132,5 @@ def ensure_downloaded_runtime(
             user_gid=0,
         )
         if activated.returncode != 0:
-            stderr = activated.stderr
-            detail = stderr.decode("utf-8", "replace") if isinstance(stderr, bytes) else stderr
-            raise SandboxError(
-                f"could not activate {runtime_id} {version} in this chat: " + detail.strip()[-300:]
-            )
+            detail = activated.stderr.decode("utf-8", "replace").strip()[-300:]
+            raise SandboxError(f"could not activate {runtime_id} {version} in this chat: {detail}")

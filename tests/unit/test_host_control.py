@@ -1,14 +1,10 @@
-"""The host's own control-plane calls keep one connection instead of opening one each.
-
-An idle host claims, waits and claims again, and each call used to open a
-connection and build an SSL context of its own. These run against a real local
-HTTP/1.1 server, because a connection that is reused is only visible to one.
-"""
+"""The host's own control-plane calls keep one connection instead of opening one each."""
 
 from __future__ import annotations
 
 import http.server
 import threading
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -57,7 +53,7 @@ def control_plane() -> Iterator[tuple[str, list[int], list[tuple[str, str]]]]:
         server.server_close()
 
 
-def _idle_cycle(url: str, client: Any = None) -> None:
+def _idle_cycle(url: str, client: httpx.Client) -> None:
     """One empty claim and the wait after it."""
     claimed = host_control.claim_payload(
         base_url=url, host_credential="aht.host", worker_id="w", lease_ttl=120.0, client=client
@@ -89,11 +85,7 @@ def test_claims_waits_and_a_release_share_one_connection(control_plane) -> None:
 
 
 def test_the_host_lets_an_idle_connection_go_before_the_control_plane_does() -> None:
-    """uvicorn closes an idle connection after its keep-alive timeout.
-
-    A request sent on a connection the server is closing is lost with it, so the
-    host must let go first. The control plane runs uvicorn at its default.
-    """
+    """uvicorn closes an idle connection after its keep-alive timeout."""
     import uvicorn
 
     server_idle_s = uvicorn.Config(app="cloud_agent.app:create_app").timeout_keep_alive
@@ -105,14 +97,7 @@ def test_the_host_lets_an_idle_connection_go_before_the_control_plane_does() -> 
 def test_a_turns_client_and_the_profiling_poll_let_an_idle_connection_go_first_too(
     monkeypatch,
 ) -> None:
-    """A turn's client and the profiling poll are built with the claim loop's limits.
-
-    Both talk to the same control plane. The turn's client carries its event
-    uploads, lease renewals and sandbox reservation, and the reservation is
-    not retried: a request lost with a closing connection failed the turn.
-    httpx keeps the limits only in its connection pool, so they are read where
-    each client is built, and each keeps its own timeout and headers.
-    """
+    """A turn's client and the profiling poll are built with the claim loop's limits."""
     built: list[tuple[httpx.Client, httpx.Limits | None]] = []
     build = httpx.Client
 
@@ -143,18 +128,22 @@ def test_a_turns_client_and_the_profiling_poll_let_an_idle_connection_go_first_t
         (401, {"detail": "unauthorized"}, httpx.HTTPStatusError),
     ],
 )
-def test_the_wait_request_and_how_its_answers_are_read(monkeypatch, status, body, outcome):
+def test_the_wait_request_and_how_its_answers_are_read(status, body, outcome):
     sent: dict[str, Any] = {}
 
     def post(url: str, **kwargs: Any) -> httpx.Response:
         sent.update(url=url, **kwargs)
         return httpx.Response(status, json=body, request=httpx.Request("POST", url))
 
-    monkeypatch.setattr(httpx, "post", post)
+    client = SimpleNamespace(post=post)
 
     def call() -> host_control.WorkWait:
         return host_control.wait_for_work(
-            base_url="http://control/", host_credential="aht.cred", since="abc:2", timeout_s=5.0
+            base_url="http://control/",
+            host_credential="aht.cred",
+            since="abc:2",
+            timeout_s=5.0,
+            client=client,
         )
 
     if isinstance(outcome, host_control.WorkWait):
@@ -168,14 +157,17 @@ def test_the_wait_request_and_how_its_answers_are_read(monkeypatch, status, body
     assert sent["timeout"] > 5.0, "the control plane answers before the client gives up"
 
 
-def test_an_unreachable_control_plane_is_reported_as_one(monkeypatch):
+def test_an_unreachable_control_plane_is_reported_as_one():
     def post(url: str, **_kwargs: Any) -> httpx.Response:
         raise httpx.ConnectError("connection refused", request=httpx.Request("POST", url))
 
-    monkeypatch.setattr(httpx, "post", post)
     with pytest.raises(claimed_job.ClaimUnreachable):
         host_control.wait_for_work(
-            base_url="http://control", host_credential="aht.cred", since=None, timeout_s=5.0
+            base_url="http://control",
+            host_credential="aht.cred",
+            since=None,
+            timeout_s=5.0,
+            client=SimpleNamespace(post=post),
         )
 
 

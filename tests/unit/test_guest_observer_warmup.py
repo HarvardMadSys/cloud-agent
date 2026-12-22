@@ -53,7 +53,7 @@ def _proven_manager(*, runtime: str = KATA_RUNTIME) -> ChatSandboxManager:
     """A manager whose last start proved ``_CONTAINER`` for ``_spec()``."""
     manager = ChatSandboxManager(ContainerBackend(image="registry/agent:1", runtime=runtime))
     spec = _spec()
-    manager.exact._proven.record(
+    manager.exact.proven.record(
         spec,
         ChatSandboxInspection(
             container_id=_CONTAINER,
@@ -87,8 +87,8 @@ class _Controller:
             raise self.failure
         self.order.append("ensure")
 
-    def begin(self, *, user_uid, restart_if_missing, rotate_threshold, measurement_id):
-        self.order.append(f"begin:restart={restart_if_missing}")
+    def begin(self, *, user_uid, idle, measurement_id):
+        self.order.append(f"begin:idle={idle}")
         return GuestObserverCursor(uid=user_uid, observer_pid=91, available=True)
 
 
@@ -96,10 +96,7 @@ class _Controller:
 def controller(monkeypatch) -> Iterator[_Controller]:
     fake = _Controller()
 
-    def bind(_manager, _spec, *, lock=None):
-        return fake
-
-    monkeypatch.setattr(ChatSandboxManager, "_guest_observer_controller", bind)
+    monkeypatch.setattr(ChatSandboxManager, "_guest_observer_controller", lambda *_args: fake)
     yield fake
 
 
@@ -115,10 +112,10 @@ def test_only_the_exact_proven_container_is_warmed(controller, proven):
     """A container replaced under the same name since the proof is left alone."""
     manager = _proven_manager()
     if proven == "none":
-        manager.exact._proven.forget(_spec())
+        manager.exact.proven.forget(_spec())
     else:
-        current = manager.exact._proven.get(_spec())
-        manager.exact._proven.record(_spec(), replace(current, container_id="sha256:container-two"))
+        current = manager.exact.proven.get(_spec())
+        manager.exact.proven.record(_spec(), replace(current, container_id="sha256:container-two"))
 
     thread = warm_guest_observer(manager, _spec(), _CONTAINER)
     thread.join(5)
@@ -157,7 +154,7 @@ def test_the_first_prompt_waits_on_the_same_lock_for_the_start_to_finish(control
     warming.join(5)
     prompt.join(5)
 
-    assert controller.order == ["ensure", "begin:restart=True"]
+    assert controller.order == ["ensure", "begin:idle=True"]
     assert cursors[0].available is True
 
 
@@ -171,7 +168,7 @@ def test_a_failed_start_is_logged_and_leaves_the_prompt_its_own(controller, capl
     cursor = manager.begin_guest_observation(_spec(), user_uid=MEMBER_UID_BASE)
 
     assert [record.event for record in caplog.records] == ["guest_observer_warmup_failed"]
-    assert controller.order == ["begin:restart=True"]
+    assert controller.order == ["begin:idle=True"]
     assert cursor.available is True
 
 
@@ -224,7 +221,7 @@ def test_a_warmed_guest_is_fenced_with_nothing_left_to_start(stopped_helper, mon
             stopped_helper.polling.set()
         return subprocess.CompletedProcess(args=argv, returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(manager, "_observer_privileged_exec", start_helper)
+    monkeypatch.setattr(manager, "_kata_privileged_exec", start_helper)
 
     warm_guest_observer(manager, _spec(), _CONTAINER).join(10)
     started = len(privileged)

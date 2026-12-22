@@ -29,10 +29,8 @@ class CheckpointArchiveInvalid(SandboxCheckpointError):
 class SandboxCheckpointStore:
     """Keep the latest checkpoint receipt of each sandbox on broker-private disk.
 
-    The heartbeat repeats the latest receipt until the group is gone, and the
-    control plane records it idempotently, so no acknowledgement is needed. A
-    receipt that cannot be read is reported as absent rather than failing the
-    listing that carries it.
+    The heartbeat repeats the latest receipt until the group is gone. One that cannot be read is
+    reported as absent rather than failing the listing that carries it.
     """
 
     def __init__(self, root: Path) -> None:
@@ -49,8 +47,7 @@ class SandboxCheckpointStore:
         with self._lock:
             self._root.mkdir(mode=0o700, parents=True, exist_ok=True)
             target = self._path(receipt.sandbox_id)
-            # This was strict before the shared helper: a checkpoint receipt is
-            # not reported until both its file and directory entry are durable.
+            # Strict: no receipt is reported until its file and directory entry are durable.
             atomic_replace_bytes(target, payload, directory_sync="strict")
 
     def latest(self, sandbox_id: str) -> SandboxCheckpointReceipt | None:
@@ -75,10 +72,3 @@ class SandboxCheckpointStore:
             )
             return None
         return receipt if receipt.sandbox_id == sandbox_id else None
-
-
-__all__ = [
-    "CheckpointArchiveInvalid",
-    "SandboxCheckpointError",
-    "SandboxCheckpointStore",
-]

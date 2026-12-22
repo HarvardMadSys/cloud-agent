@@ -51,7 +51,6 @@ if TYPE_CHECKING:
     from cloud_agent_host.archive.sandbox_checkpoints import SandboxCheckpointStore
     from cloud_agent_host.manager_api.context import ManagerContext
 
-# The sandbox manager's own logger, as its other routes use.
 logger = get_logger("cloud_agent_host.sandbox_manager")
 
 
@@ -67,12 +66,10 @@ class SharedSessionRoutes:
         self, thread_id: str, body: SharedSandboxAcquireRequest
     ) -> dict[str, Any]:
         """Lease one member while preserving sibling concurrency."""
-        # A caller's wait is counted from here, not from when a worker thread
-        # takes the call up: its own budget runs while the call is queued.
+        # A caller's budget runs while its call is queued, so its wait is counted from here.
         arrived = time.monotonic()
         owner = self._context.require_shared_supervisor()
-        # A restore, or a new group started from an installation snapshot,
-        # loads its image in the archive service's one capture slot.
+        # Loading an image waits for the archive service's one capture slot.
         loads_image = body.restore is not None or body.environment_snapshot is not None
         try:
             lease = await self._context.endpoint_calls.run_on(
@@ -88,21 +85,16 @@ class SharedSessionRoutes:
                 profiling=body.profiling,
                 start_seq=body.start_seq,
                 restore=None if body.restore is None else body.restore.require_supported(),
-                **(
-                    {"environment_snapshot": body.environment_snapshot}
-                    if body.environment_snapshot is not None
-                    else {}
-                ),
-                **(
-                    {"wait_until": arrived + min(body.conflict_wait_s, CONFLICT_WAIT_S)}
-                    if body.conflict_wait_s is not None
-                    else {}
+                environment_snapshot=body.environment_snapshot,
+                wait_until=(
+                    None
+                    if body.conflict_wait_s is None
+                    else arrived + min(body.conflict_wait_s, CONFLICT_WAIT_S)
                 ),
             )
         except (SandboxError, ValueError) as exc:
             if isinstance(exc, (SessionBusy, SessionLeaseLost)):
-                # The runner logs only the kind of conflict: the refusal itself
-                # is this process's own words, so it is named here.
+                # The runner logs only the kind of conflict.
                 logger.warning(
                     "shared_acquire_conflict thread_id=%s owner=%s conflict=%s "
                     "container_action=%s conflict_wait_s=%s detail=%s",
@@ -168,10 +160,8 @@ class SharedSessionRoutes:
     async def stop_shared_turn(self, thread_id: str, body: SharedStopTurnRequest) -> dict[str, Any]:
         """Interrupt the turn of the attempt the owner's Stop names, at once.
 
-        The runner hears of a Stop only with its next event upload or
-        heartbeat, which a turn waiting on its model provider may not send for
-        half a minute. ``interrupted`` is False when that attempt runs no turn
-        here: it has not started one, or it has ended.
+        The runner hears of a Stop only with its next upload or heartbeat. ``interrupted`` is
+        False when that attempt runs no turn here.
         """
         supervisor = self._context.require_shared_supervisor()
         with supervised(DriverError, SandboxError):
@@ -184,9 +174,7 @@ class SharedSessionRoutes:
     async def inject_shared_input(self, thread_id: str, body: SharedInputRequest) -> dict[str, Any]:
         """Give the member's turn a message for the model's next step, or say why not.
 
-        Accepted means the turn has it; the turn's own stream reports where the
-        model got it. A refusal is an answer, not an error: the message stays
-        waiting on the control plane and goes when the turn ends.
+        A refusal is an answer: the message stays waiting and goes when the turn ends.
         """
         supervisor = self._context.require_shared_supervisor()
         with supervised(SandboxError):
@@ -266,8 +254,7 @@ class SharedSessionRoutes:
     ) -> dict[str, Any]:
         """Copy a leased member's changed login out, or mark the copy that was kept.
 
-        The answer carries the owner's credential: only the turn that holds
-        the member's lease asks for it, to give it to the control plane.
+        The answer carries the owner's credential, for the turn that holds the lease.
         """
         owner = self._context.require_shared_supervisor()
         with supervised(SandboxError, ValueError):
@@ -289,9 +276,7 @@ class SharedSessionRoutes:
     ) -> dict[str, Any]:
         """Take the sign-in the owner just made in a member's Terminal, or give it back.
 
-        The answer carries the owner's credential: only the control plane
-        asks, once the chat's sign-in terminal succeeded, to keep it for the
-        owner's other chats at once rather than at the end of the next turn.
+        The answer carries the owner's credential, for the control plane alone.
         """
         owner = self._context.require_shared_supervisor()
         with supervised(SandboxError, ValueError):
@@ -310,11 +295,7 @@ class SharedSessionRoutes:
     async def shared_native_memories(
         self, thread_id: str, body: SharedNativeMemoriesRequest
     ) -> dict[str, Any]:
-        """Read the notes a leased member's CLI keeps in the sandbox, as the member.
-
-        Only the turn that holds the member's lease asks, at its settlement, to
-        give them to the control plane, which imports them as memory.
-        """
+        """Read the notes a leased member's CLI keeps in the sandbox, as the member."""
         owner = self._context.require_shared_supervisor()
         with supervised(SandboxError, ValueError):
             notes = await self._context.endpoint_calls.run(
@@ -370,11 +351,9 @@ class SharedSessionRoutes:
         owner = self._context.require_shared_supervisor()
         calls = self._context.endpoint_calls
         with supervised(DriverError, SandboxError, ValueError):
-            # The target already has a durable slot reservation, but Fork
-            # itself installs its native identity. Reconciling that placeholder
-            # first would occupy the identity with None, or overwrite a child
-            # recovered after a lost receipt. Keep local live-child ownership
-            # intact so fork_native can recover it under the existing fences.
+            # Fork itself installs the target's native identity: registering its placeholder
+            # first would occupy it with None, or overwrite a child recovered after a lost
+            # receipt.
             source_members = [
                 member for member in body.members if member.thread_id != body.target_thread_id
             ]
@@ -405,13 +384,7 @@ class SharedSessionRoutes:
     ) -> dict[str, Any]:
         """Return Docker-observed state for all groups or one member's group.
 
-        The full listing is a complete observation, not an ownership mutation. The
-        control plane keeps the durable thread/container mapping and accepts
-        only exact identity matches; the sandbox manager supplies the fact it alone
-        can see: whether each retained Docker container is currently running.
-        Reconciliation also makes a sandbox manager restart self-healing because it
-        rebuilds the supervisor's in-memory index from Docker labels first.
-        A member query inspects only its known group without host reconciliation.
+        A member query inspects only its known group, without host reconciliation.
         """
         with supervised(SandboxError):
             owner = self._context.require_shared_supervisor()
@@ -425,21 +398,19 @@ class SharedSessionRoutes:
         for descriptor in shared_descriptors:
             shared_groups.setdefault(descriptor.sandbox_id, []).append(asdict(descriptor))
         for members in shared_groups.values():
-            origin = next(
-                (row for row in members if row["thread_id"] == row["origin_thread_id"]),
-                members[0],
+            origin = dict(
+                next(
+                    (row for row in members if row["thread_id"] == row["origin_thread_id"]),
+                    members[0],
+                )
             )
-            origin = dict(origin)
-            # Descriptors count each member's PTYs; the heartbeat observes the
-            # whole shared container, including terminals opened by a fork.
+            # The whole shared container's, including terminals opened by a fork.
             origin["terminal_count"] = sum(row["terminal_count"] for row in members)
             origin["members"] = member_manifest(members)
             rows.append(origin)
         resource_collector = self._state.sandbox_resource_collector
         if resource_collector is not None and thread_id is None:
-            # The listing already proved each group's labels and exact ID.
-            # Synchronization and cache reads perform no Docker stats I/O.
-            # A partial listing must not evict unrelated collection targets.
+            # Performs no Docker stats I/O; a partial listing must not evict other targets.
             resource_collector.sync_targets(rows)
         self._context.incidents.annotate(rows, shared_groups, complete=thread_id is None)
         checkpoints: SandboxCheckpointStore | None = self._state.sandbox_checkpoint_store
@@ -449,11 +420,7 @@ class SharedSessionRoutes:
                 if resource_collector is None or not row["running"]
                 else resource_collector.latest(row["container_id"])
             )
-            # The latest checkpoint repeats on every beat; the control plane
-            # records it idempotently, so a lost beat needs no retry state.
+            # Repeated on every beat: the control plane records it idempotently.
             receipt = None if checkpoints is None else checkpoints.latest(row["sandbox_id"])
             row["checkpoint"] = None if receipt is None else receipt.as_dict()
         return {"sandboxes": rows}
-
-
-__all__ = ["SharedSessionRoutes"]

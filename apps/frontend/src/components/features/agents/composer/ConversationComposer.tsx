@@ -1,6 +1,7 @@
 'use client';
-import type { Ref, TextareaHTMLAttributes } from 'react';
+import { useRef, type Ref, type TextareaHTMLAttributes } from 'react';
 import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
+import { SwapFade } from '@/components/ui/SwapFade';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { chordAriaLabel } from '@/lib/keyboardShortcuts';
 import { isComposerSubmit } from './composerKeys';
@@ -130,42 +131,49 @@ export function ComposerMessageActions({
   labelled: boolean;
 }) {
   const apple = useApplePlatform();
+  const buttons = useRef<HTMLDivElement>(null);
+  // What changes the buttons' number or width; a round button's spinner does not.
+  const drawn = [label, labelled, Boolean(onSteer), labelled && busy].join();
   return (
-    <div className="ml-auto flex shrink-0 items-center gap-1.5">
-      {onSteer ? (
-        <Tooltip content={steerTitle}>
+    <div className="relative ml-auto shrink-0">
+      <div ref={buttons} className="flex items-center gap-1.5">
+        {onSteer ? (
+          <Tooltip content={steerTitle}>
+            <button
+              type="button"
+              onClick={onSteer}
+              disabled={disabled || busy}
+              aria-keyshortcuts={chordAriaLabel('Enter', apple)}
+              className="ui-button ui-button-secondary min-h-8 rounded-full border-border px-3 py-1 text-xs [@media(pointer:coarse)]:min-h-11"
+            >
+              {steerLabel}
+              {labelled ? <KeyHint keys={apple ? '⌘⏎' : 'Ctrl ⏎'} /> : null}
+            </button>
+          </Tooltip>
+        ) : null}
+        <Tooltip content={title}>
           <button
-            type="button"
-            onClick={onSteer}
+            type="submit"
             disabled={disabled || busy}
-            aria-keyshortcuts={chordAriaLabel('Enter', apple)}
-            className="ui-button ui-button-secondary min-h-8 rounded-full border-border px-3 py-1 text-xs [@media(pointer:coarse)]:min-h-11"
+            aria-label={label}
+            aria-busy={busy || undefined}
+            className={`ui-focus-ring ui-press ui-button-primary inline-flex h-8 shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed [@media(pointer:coarse)]:h-11 ${
+              labelled ? 'gap-1.5 px-3 text-xs font-medium' : 'w-8 [@media(pointer:coarse)]:w-11'
+            }`}
           >
-            {steerLabel}
-            {labelled ? <KeyHint keys={apple ? '⌘⏎' : 'Ctrl ⏎'} /> : null}
+            {labelled && !busy ? (
+              <>
+                <span aria-hidden="true">{label}</span>
+                <KeyHint keys="⏎" />
+              </>
+            ) : (
+              <SendMark busy={busy} />
+            )}
           </button>
         </Tooltip>
-      ) : null}
-      <Tooltip content={title}>
-        <button
-          type="submit"
-          disabled={disabled || busy}
-          aria-label={label}
-          aria-busy={busy || undefined}
-          className={`ui-focus-ring ui-button-primary inline-flex h-8 shrink-0 items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed [@media(pointer:coarse)]:h-11 ${
-            labelled ? 'gap-1.5 px-3 text-xs font-medium' : 'w-8 [@media(pointer:coarse)]:w-11'
-          }`}
-        >
-          {labelled && !busy ? (
-            <>
-              <span aria-hidden="true">{label}</span>
-              <KeyHint keys="⏎" />
-            </>
-          ) : (
-            <SendMark busy={busy} />
-          )}
-        </button>
-      </Tooltip>
+      </div>
+      {/* One slot for both sets, which end at the same edge, as a run starts and ends. */}
+      <SwapFade on={drawn} target={buttons} align="end" />
     </div>
   );
 }

@@ -1,20 +1,13 @@
 """Live, revision-fenced sandbox archive policy inside the sandbox manager.
 
-The control plane owns the policy in Postgres.  A host runner receives the
-complete desired revision on every heartbeat and relays it over the sandbox manager's
-authenticated private channel.  This controller is the stable lifecycle hook:
-the shared-session supervisor binds it once, while the controller atomically
-swaps the immutable S3 service behind that hook.
+The supervisor binds this controller once; each new policy revision swaps the immutable S3 service
+behind it. An archive in flight keeps the service it began with, and a failed final archive pins its
+service for the exact stopped container, so a policy change cannot turn its retry into an unarchived
+successful stop.
 
-An archive already in flight keeps the service it began with.  A failed final
-archive pins that same service for the exact stopped container, so a policy
-change cannot turn its retry into an unarchived successful stop.
-
-A lifecycle whose native history cannot be proven flushed (a crash, a reboot,
-a stop that bypassed the broker, or a failed transport close) is never
-archived. Its marker records an explicit ``skipped`` final instead, and the
-sandbox continues: resuming it relies on the ordinary native-resume checks,
-exactly as with archives disabled. The next clean stop archives normally.
+A lifecycle whose native history cannot be proven flushed (a crash, a reboot, a stop that bypassed
+the broker, or a failed transport close) is never archived: its marker records an explicit
+``skipped`` final, and the sandbox continues.
 """
 
 from __future__ import annotations
@@ -22,34 +15,35 @@ from __future__ import annotations
 import hashlib
 import logging
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.archive.sandbox_archive_s3 import (
     SandboxArchiveReceipt,
-    SandboxArchiveS3Config,
     SandboxArchiveS3Uploader,
+    archive_destination,
     lifecycle_object_key,
 )
 from cloud_agent_host.archive.sandbox_archives import (
     DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES,
-    CaptureGate,
     SandboxArchiveService,
     SandboxInitialArchiveMarker,
     carried_by_checkpoint,
     check_marker_identity,
     decode_marker,
     encode_marker,
+    names_container,
     safe_archive_error_type,
 )
+from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate
 from cloud_agent_host.archive.sandbox_initial_uploads import InitialUploadSpool, InitialUploadWorker
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 logger = logging.getLogger(__name__)
 
-# The final states that complete a stopped lifecycle: ``uploaded``, and
-# ``skipped``, which never uploads.
+# The final states that complete a stopped lifecycle; ``skipped`` never uploads.
 _COMPLETED_FINAL_STATES = frozenset({"uploaded", "skipped"})
 _FINAL_MARKER_KEYS = frozenset(
     {
@@ -65,14 +59,13 @@ _FINAL_MARKER_KEYS = frozenset(
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from cloud_agent_host.archive.sandbox_archive_s3 import S3ArchiveClient
     from cloud_agent_host.archive.sandbox_checkpoints import (
         CheckpointRestore,
         SandboxCheckpointCapture,
-        SandboxCheckpointReceipt,
     )
     from cloud_agent_host.archive.sandbox_initial_uploads import SpooledInitialUpload
     from cloud_agent_host.container.chat_sandbox import (
@@ -85,83 +78,18 @@ if TYPE_CHECKING:
     from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef
 
 
-class _ArchiveService(Protocol):
-    """The immutable service surface one policy revision owns."""
-
-    def start(self) -> None: ...
-
-    def close(self) -> None: ...
-
-    def status(self) -> dict[str, object]: ...
-
-    def probe_initial(
-        self,
-        backend: RetainedChatBackend,
-        *,
-        expected_container_id: str,
-        preparation_id: str,
-        members: Sequence[SharedMemberManifest],
-        marker_payload: object = ...,
-    ) -> dict[str, object]: ...
-
-    def capture_initial(
-        self,
-        backend: RetainedChatBackend,
-        *,
-        expected_container_id: str,
-        preparation_id: str,
-        base_sha: str,
-        members: Sequence[SharedMemberManifest],
-        marker_payload: object = ...,
-        defer_upload: bool = False,
-    ) -> dict[str, object]: ...
-
-    def upload_spooled_initial(self, entry: SpooledInitialUpload) -> dict[str, object] | None: ...
-
-    def queue_final(
-        self,
-        spec: ChatSandboxSpec,
-        inspection: ChatSandboxInspection,
-        members: tuple[SharedMemberManifest, ...],
-    ) -> SandboxArchiveReceipt: ...
-
-    def capture_checkpoint(
-        self,
-        spec: ChatSandboxSpec,
-        inspection: ChatSandboxInspection,
-        members: tuple[SharedMemberManifest, ...],
-        *,
-        start_seq: int | None = None,
-    ) -> SandboxCheckpointReceipt: ...
-
-    def restore_checkpoint(self, sandbox_id: str, restore: CheckpointRestore) -> str: ...
-
-    def capture_environment_snapshot(
-        self,
-        spec: ChatSandboxSpec,
-        inspection: ChatSandboxInspection,
-        *,
-        owner: str,
-        snapshot_id: str,
-    ) -> dict[str, Any]: ...
-
-    def load_environment_snapshot(self, snapshot: EnvironmentSnapshotRef) -> str: ...
-
-    def delete_environment_snapshot(
-        self, *, owner: str, snapshot_id: str, key: str, version_id: str | None
-    ) -> None: ...
+#: One stopped container's lifecycle: sandbox id, generation and container id.
+_LifecycleKey = tuple[str, int, str]
 
 
 @dataclass(eq=False)
 class _ServiceSlot:
-    """One immutable service plus calls and retries that still own it."""
+    """One immutable service, and the calls and retries that still own it."""
 
-    revision: int
     policy: SandboxArchivePolicy
-    service: _ArchiveService
+    service: SandboxArchiveService
     active: int = 0
-    retired: bool = False
-    pins: set[tuple[str, int, str]] = field(default_factory=set)
+    pins: set[_LifecycleKey] = field(default_factory=set)
 
 
 @dataclass(frozen=True)
@@ -224,8 +152,7 @@ class _FinalArchiveMarker:
             if not self.policy.enabled:
                 raise ValueError("disabled final archive marker cannot be uploaded")
             if (
-                not isinstance(self.object_key, str)
-                or self.object_key != expected_key
+                self.object_key != expected_key
                 or not isinstance(self.archive_size_bytes, int)
                 or isinstance(self.archive_size_bytes, bool)
                 or self.archive_size_bytes <= 0
@@ -321,24 +248,17 @@ class SandboxArchiveController:
         *,
         namespace: str,
         s3_client: S3ArchiveClient | None = None,
-        service_factory: Callable[[SandboxArchiveS3Config], _ArchiveService] | None = None,
+        service_factory: Callable[[SandboxArchivePolicy], SandboxArchiveService] | None = None,
         checkpoint_capture: SandboxCheckpointCapture | None = None,
         initial_upload_dir: Path | None = None,
     ) -> None:
-        """Archive through ``s3_client``, shared by every policy's service and closed last.
-
-        The default ``service_factory`` needs the client; a factory given
-        instead makes its own services.
-        """
-        if not namespace:
-            raise ValueError("sandbox archive namespace must not be empty")
+        """Archive through ``s3_client``, shared by every policy's service and closed last."""
         self._manager = manager
         self._namespace = namespace
         self._s3_client = s3_client
         self._checkpoint_capture = checkpoint_capture
-        # A first prompt waits only for its initial bundle to be durable here,
-        # one directory per deployment namespace; a worker uploads it after.
-        # Without a directory every capture stores its bundle before it returns.
+        # A first prompt waits only for its initial bundle to be durable here; a worker uploads it
+        # after. Without a directory every capture stores its bundle before it returns.
         self._initial_uploads: InitialUploadSpool | None = None
         self._initial_upload_worker: InitialUploadWorker | None = None
         if initial_upload_dir is not None:
@@ -349,29 +269,24 @@ class SandboxArchiveController:
                 self._initial_uploads, self._upload_spooled_initial
             )
         self._service_factory = service_factory or self._new_service
-        # Every policy revision may temporarily retain its own service for an
-        # in-flight capture or failed final retry. They nevertheless share one
-        # host-wide spool admission gate, so rapid policy changes cannot
-        # multiply the service's documented aggregate scratch-space bound. A
-        # capture someone waits on spools beside a background one only while
-        # both worst cases fit that same bound.
+        # One admission gate for every policy revision's service, so rapid policy changes cannot
+        # multiply the host's scratch-space bound. A capture someone waits on spools beside a
+        # background one only while both worst cases fit that bound.
         self._capture_slots = CaptureGate(1, spool_budget_bytes=DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES)
         self._condition = threading.Condition()
         self._policy: SandboxArchivePolicy | None = None
         self._current: _ServiceSlot | None = None
         self._retired: set[_ServiceSlot] = set()
-        self._final_pins: dict[tuple[str, int, str], _ServiceSlot] = {}
-        self._final_receipts: dict[tuple[str, int, str], SandboxArchiveReceipt] = {}
+        self._final_pins: dict[_LifecycleKey, _ServiceSlot] = {}
+        self._final_receipts: dict[_LifecycleKey, SandboxArchiveReceipt] = {}
         self._started = False
         self._closed = False
 
-    def _new_service(self, config: SandboxArchiveS3Config) -> _ArchiveService:
-        uploader = SandboxArchiveS3Uploader(config, client=self._s3_client)
+    def _new_service(self, policy: SandboxArchivePolicy) -> SandboxArchiveService:
         return SandboxArchiveService(
             self._manager,
             namespace=self._namespace,
-            uploader=uploader,
-            config=config,
+            uploader=SandboxArchiveS3Uploader(policy, client=self._s3_client),
             capture_slots=self._capture_slots,
             checkpoint_capture=self._checkpoint_capture,
             initial_uploads=self._initial_uploads,
@@ -391,22 +306,14 @@ class SandboxArchiveController:
 
     def start(self) -> None:
         """Admit policy application and start an already-configured service."""
-        service: _ArchiveService | None = None
         with self._condition:
             if self._closed:
                 raise RuntimeError("sandbox archive controller is closed")
             if self._started:
                 return
-            self._started = True
             if self._current is not None:
-                service = self._current.service
-        if service is not None:
-            try:
-                service.start()
-            except Exception:
-                with self._condition:
-                    self._started = False
-                raise
+                self._current.service.start()
+            self._started = True
         self._start_initial_uploads()
 
     def _start_initial_uploads(self) -> None:
@@ -433,10 +340,8 @@ class SandboxArchiveController:
     def _upload_spooled_initial(self, entry: SpooledInitialUpload) -> bool:
         """Store one committed hand-off under the policy its marker pinned.
 
-        ``False`` until a policy has been delivered: until the runner has
-        heard from the control plane, nothing is signed for this host. A
-        disabled or rotated policy does not abandon it, as for a baseline
-        whose upload result is unresolved.
+        ``False`` until a policy has been delivered: until then nothing is signed for this host. A
+        disabled or rotated policy does not abandon it.
         """
         try:
             marker = SandboxInitialArchiveMarker.decode(entry.marker)
@@ -459,9 +364,8 @@ class SandboxArchiveController:
     def close(self) -> None:
         """Stop policy changes after lifecycle callers have drained.
 
-        The background upload stops after its attempt in flight; what it has
-        not stored stays committed on disk for the next start. The S3 client
-        closes after every service that used it.
+        What the background upload has not stored stays committed on disk for the next start. The S3
+        client closes after every service that used it.
         """
         if self._initial_upload_worker is not None:
             self._initial_upload_worker.close()
@@ -486,116 +390,70 @@ class SandboxArchiveController:
     def apply(self, settings: Mapping[str, Any]) -> dict[str, object]:
         """Validate and atomically apply one complete DB policy revision."""
         policy = SandboxArchivePolicy.from_mapping(settings)
-        # Heartbeats re-offer the complete current revision.  Resolve that
-        # overwhelmingly common case before allocating an unused uploader and
-        # service.  The guarded checks below repeat this after construction to
-        # fence concurrent policy calls.
+        # Heartbeats re-offer the current revision, so check that before building a service.
         with self._condition:
-            if self._closed:
-                raise RuntimeError("sandbox archive controller is closed")
-            if self._policy is not None and policy.revision < self._policy.revision:
-                raise ValueError("sandbox archive policy revision is stale")
-            if self._policy is not None and policy.revision == self._policy.revision:
-                if not policy.equivalent(self._policy):
-                    raise ValueError("sandbox archive policy changed without a new revision")
+            if self._already_applied_locked(policy):
                 return self.status()
-
-        candidate: _ArchiveService | None = None
-        if policy.enabled:
-            candidate = self._service_factory(SandboxArchiveS3Config.from_policy(policy))
-
-        close_candidate = False
-        services_to_close: list[_ArchiveService] = []
-        with self._condition:
-            if self._closed:
-                close_candidate = candidate is not None
-                error: Exception | None = RuntimeError("sandbox archive controller is closed")
-            elif self._policy is not None and policy.revision < self._policy.revision:
-                close_candidate = candidate is not None
-                error = ValueError("sandbox archive policy revision is stale")
-            elif self._policy is not None and policy.revision == self._policy.revision:
-                close_candidate = candidate is not None
-                error = (
-                    None
-                    if policy.equivalent(self._policy)
-                    else ValueError("sandbox archive policy changed without a new revision")
-                )
-            else:
-                close_candidate, error = self._install_policy_locked(
-                    policy, candidate, services_to_close
-                )
-
-        if close_candidate and candidate is not None:
-            self._close_services([candidate])
-        self._close_services(services_to_close)
-        if error is not None:
-            raise error
+        candidate = self._service_factory(archive_destination(policy)) if policy.enabled else None
+        services_to_close = [] if candidate is None else [candidate]
+        try:
+            with self._condition:
+                # Again: another call may have applied a revision meanwhile.
+                if not self._already_applied_locked(policy):
+                    if candidate is not None and self._started:
+                        candidate.start()
+                    if self._current is not None:
+                        self._retired.add(self._current)
+                    self._policy = policy
+                    self._current = None if candidate is None else _ServiceSlot(policy, candidate)
+                    services_to_close = self._closable_locked()
+                    self._condition.notify_all()
+        finally:
+            self._close_services(services_to_close)
         # A restart's committed hand-offs wait for the first policy.
         self._wake_initial_uploads()
         return self.status()
 
-    def _install_policy_locked(
-        self,
-        policy: SandboxArchivePolicy,
-        candidate: _ArchiveService | None,
-        services_to_close: list[_ArchiveService],
-    ) -> tuple[bool, Exception | None]:
-        """Start ``candidate`` and make it current, retiring the previous service.
+    def _already_applied_locked(self, policy: SandboxArchivePolicy) -> bool:
+        """Whether this exact revision is current; raises for a stale or altered one."""
+        if self._closed:
+            raise RuntimeError("sandbox archive controller is closed")
+        if self._policy is None or policy.revision > self._policy.revision:
+            return False
+        if policy.revision < self._policy.revision:
+            raise ValueError("sandbox archive policy revision is stale")
+        if not policy.equivalent(self._policy):
+            raise ValueError("sandbox archive policy changed without a new revision")
+        return True
 
-        The caller holds the condition's lock and has fenced the revision.
-        Returns whether to close the candidate and the error to raise.
-        """
-        close_candidate = False
-        error: Exception | None = None
-        if candidate is not None and self._started:
-            # start() is local state only; no AWS request occurs here.
-            try:
-                candidate.start()
-            except Exception as exc:
-                close_candidate = True
-                error = exc
-        if error is None:
-            previous = self._current
-            self._policy = policy
-            self._current = (
-                None
-                if candidate is None
-                else _ServiceSlot(
-                    revision=policy.revision,
-                    policy=policy,
-                    service=candidate,
-                )
-            )
-            if previous is not None:
-                previous.retired = True
-                self._retired.add(previous)
-                services_to_close.extend(self._closable_locked())
-        return close_candidate, error
+    def _running_policy_locked(self) -> SandboxArchivePolicy:
+        """The delivered policy; raises until there is one, and while not running."""
+        self._require_running_locked()
+        if self._policy is None:
+            raise SandboxError("sandbox archive policy has not been delivered")
+        return self._policy
+
+    def _require_running_locked(self) -> None:
+        if self._closed or not self._started:
+            raise SandboxError("sandbox archive controller is not running")
 
     def status(self) -> dict[str, object]:
         """Return policy rollout and bounded counters, never destination identity."""
         with self._condition:
             policy = self._policy
             slot = self._current
-        if policy is None:
-            return {
-                "configured": False,
-                "enabled": False,
-                "running": False,
-                "applied_revision": None,
-            }
         if slot is None:
             return {
-                "configured": True,
+                "configured": policy is not None,
                 "enabled": False,
                 "running": False,
-                "applied_revision": policy.revision,
+                "applied_revision": None if policy is None else policy.revision,
             }
         return {
             **slot.service.status(),
             "configured": True,
             "enabled": True,
-            "applied_revision": policy.revision,
+            "applied_revision": slot.policy.revision,
         }
 
     def probe_initial(
@@ -604,7 +462,6 @@ class SandboxArchiveController:
         *,
         expected_container_id: str,
         preparation_id: str,
-        members: Sequence[SharedMemberManifest],
     ) -> dict[str, object]:
         """Probe using the immutable service revision acquired for this call."""
         slot, marker, payload = self._acquire_initial_slot(
@@ -615,18 +472,13 @@ class SandboxArchiveController:
         if slot is None:
             return {"enabled": False, "prepared": False, "stored": False}
         try:
-            # The marker names the activation that created the immutable
-            # baseline. A later never-settled job may recover it, but recovery
-            # must continue using that original identity all the way through
-            # the service's marker and S3 checks.
-            effective_preparation_id = (
-                marker.preparation_id if marker is not None else preparation_id
-            )
+            # A later never-settled job may recover the baseline an earlier activation created,
+            # and must use that original identity throughout.
+            effective_preparation_id = preparation_id if marker is None else marker.preparation_id
             return slot.service.probe_initial(
                 backend,
                 expected_container_id=expected_container_id,
                 preparation_id=effective_preparation_id,
-                members=members,
                 marker_payload=payload,
             )
         finally:
@@ -639,13 +491,10 @@ class SandboxArchiveController:
         expected_container_id: str,
         preparation_id: str,
         base_sha: str,
-        members: Sequence[SharedMemberManifest],
-        defer_upload: bool = False,
     ) -> dict[str, object]:
         """Capture using the immutable service revision acquired for this call.
 
-        ``defer_upload`` lets the service return once the bundle is durable in
-        the hand-off spool (``upload: pending``) when this host has one.
+        The answer is ``upload: pending`` once the bundle is durable in this host's hand-off spool.
         """
         slot, marker, payload = self._acquire_initial_slot(
             backend,
@@ -662,7 +511,6 @@ class SandboxArchiveController:
                     backend,
                     expected_container_id=expected_container_id,
                     preparation_id=marker.preparation_id,
-                    members=members,
                     marker_payload=payload,
                 )
             receipt = slot.service.capture_initial(
@@ -670,9 +518,7 @@ class SandboxArchiveController:
                 expected_container_id=expected_container_id,
                 preparation_id=preparation_id,
                 base_sha=base_sha,
-                members=members,
                 marker_payload=payload,
-                defer_upload=defer_upload and self._initial_upload_worker is not None,
             )
         finally:
             self._release(slot)
@@ -687,12 +533,8 @@ class SandboxArchiveController:
     ) -> None:
         """Durably bind the next exact stop to the currently applied policy.
 
-        The marker is written while the container is still running and before
-        Docker stop. An enabled service is pinned first, so a concurrent policy
-        revision cannot close it while the fsynced marker is being published.
-        Disabled policies are marked too: after a crash, they distinguish an
-        intentionally unarchived stop from a stale marker left by an older
-        enabled lifecycle.
+        The marker is written before Docker stop. A disabled policy is marked too: after a crash,
+        that tells an intentionally unarchived stop from an earlier lifecycle's marker.
         """
         self._prepare_final_marker(spec, inspection, stopped=False)
 
@@ -703,37 +545,22 @@ class SandboxArchiveController:
     ) -> bool:
         """Fence a recovered markerless lifecycle so it can finish without upload.
 
-        A running group normally has no final marker: ``complete_start`` removes
-        its start fail-stop fence.  After a sandbox manager restart, a reboot or a stop
-        that bypassed the broker, its native history is unknown. Under a
-        disabled policy this writes the ordinary disabled marker; under an
-        enabled one it writes an explicit ``skipped`` final, never an archive of
-        unknown history. Hold the policy lock through the durable marker write
-        so a concurrent enable cannot turn unknown native history into an
-        enabled archive.
+        Its native history is unknown (a sandbox manager restart, a reboot, a stop that bypassed the
+        broker), so it is never archived: a disabled policy gets the ordinary disabled marker, an
+        enabled one an explicit ``skipped`` final. The policy lock is held through the durable
+        write, so a concurrent enable cannot archive unknown history.
 
-        ``True`` means a durable marker now authorizes ordinary finalization.
-        ``False`` means no policy has been delivered yet, so the supervisor must
-        keep the markerless group fenced until one arrives.
+        ``False`` means no policy has been delivered yet, and the group must stay fenced.
         """
         with self._condition:
-            if self._closed or not self._started:
-                raise SandboxError("sandbox archive controller is not running")
+            self._require_running_locked()
             policy = self._policy
             if policy is None:
                 return False
             if policy.enabled:
-                # A markerless lifecycle has no prepare pin to release.
-                self._write_skipped_final(spec, inspection, policy, release_pin=False)
-                return True
-            # Condition uses an RLock.  Keeping this outer acquisition while
-            # the shared helper re-enters it freezes the disabled revision
-            # until its marker is fsynced.
-            self._prepare_final_marker(
-                spec,
-                inspection,
-                stopped=not inspection.running,
-            )
+                self._write_skipped_final(spec, inspection, policy)
+            else:
+                self._prepare_final_marker(spec, inspection, stopped=not inspection.running)
             return True
 
     def prepare_start(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
@@ -742,11 +569,9 @@ class SandboxArchiveController:
 
     def complete_start(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
         """Clear the start fail-stop fence once the container is safely running."""
-        key = (spec.sandbox_id, spec.generation, inspection.container_id)
-        # Release the in-memory pin before deleting the durable fence. Retired
-        # client cleanup is best-effort, so it cannot turn this committed
-        # lifecycle transition back into a start failure.
-        self._release_final_pin(key)
+        # First, because closing a retired service is best effort: after the durable delete it could
+        # turn this committed transition back into a start failure.
+        self._release_final_pin(_lifecycle_key(spec, inspection))
         self._manager.clear_final_archive_marker(
             spec,
             expected_container_id=inspection.container_id,
@@ -755,23 +580,18 @@ class SandboxArchiveController:
     def invalidate_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
         """Durably skip this lifecycle's archive when native history was not flushed."""
         with self._condition:
-            if self._closed or not self._started:
-                raise SandboxError("sandbox archive controller is not running")
-            policy = self._policy
-            if policy is None:
-                raise SandboxError("sandbox archive policy has not been delivered")
+            policy = self._running_policy_locked()
         self._write_skipped_final(spec, inspection, policy)
+        # A pin left by an earlier prepare must not upload this lifecycle.
+        self._release_final_pin(_lifecycle_key(spec, inspection))
 
     def _write_skipped_final(
         self,
         spec: ChatSandboxSpec,
         inspection: ChatSandboxInspection,
         policy: SandboxArchivePolicy,
-        *,
-        release_pin: bool = True,
     ) -> None:
         """Record that this exact lifecycle finishes without a final archive."""
-        key = (spec.sandbox_id, spec.generation, inspection.container_id)
         marker = replace(
             _FinalArchiveMarker.create(
                 namespace=self._namespace,
@@ -791,9 +611,6 @@ class SandboxArchiveController:
             marker.encode(),
             expected_container_id=inspection.container_id,
         )
-        # A pin left by an earlier prepare must not upload this lifecycle.
-        if release_pin:
-            self._release_final_pin(key)
         logger.warning(
             "sandbox final archive skipped: native history was not proven flushed",
             extra={
@@ -803,142 +620,91 @@ class SandboxArchiveController:
             },
         )
 
-    def _prepare_final_marker(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
+    def _existing_final_marker(
+        self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection, *, stopped: bool
+    ) -> _FinalArchiveMarker | None:
+        """This container's own final marker, not one a checkpoint carried into it."""
+        reader = (
+            self._manager.read_stopped_final_archive_marker_optional
+            if stopped
+            else self._manager.read_running_final_archive_marker
+        )
+        payload = reader(spec, expected_container_id=inspection.container_id)
+        if payload is None:
+            return None
+        marker = _FinalArchiveMarker.decode(payload)
+        if carried_by_checkpoint(marker, spec):
+            return None
+        self._require_own_marker(marker, spec, inspection)
+        return marker
+
+    def _require_own_marker(
+        self,
+        marker: _FinalArchiveMarker,
+        spec: ChatSandboxSpec,
+        inspection: ChatSandboxInspection,
+    ) -> None:
+        if not names_container(
+            marker,
+            namespace=self._namespace,
+            spec=spec,
+            container_id=inspection.container_id,
+        ):
+            raise SandboxError("final archive marker does not match the sandbox")
+
+    def _prepare_final_marker(
         self,
         spec: ChatSandboxSpec,
         inspection: ChatSandboxInspection,
         *,
         stopped: bool,
     ) -> None:
-        key = (spec.sandbox_id, spec.generation, inspection.container_id)
-        reader = (
-            self._manager.read_stopped_final_archive_marker_optional
-            if stopped
-            else self._manager.read_running_final_archive_marker
-        )
-        existing_payload = reader(
-            spec,
-            expected_container_id=inspection.container_id,
-        )
-        existing: _FinalArchiveMarker | None = None
-        if existing_payload is not None:
-            existing = _FinalArchiveMarker.decode(existing_payload)
-        if existing is not None and carried_by_checkpoint(
-            marker_sandbox_id=existing.sandbox_id,
-            marker_generation=existing.generation,
-            sandbox_id=spec.sandbox_id,
-            generation=spec.generation,
-        ):
-            # The stopped generation's marker, committed into the checkpoint
-            # this container was restored from. This container's lifecycle has
-            # no marker yet; the one written below replaces it.
-            existing = None
-        if existing is not None and (
-            existing.sandbox_id != spec.sandbox_id
-            or existing.generation != spec.generation
-            or existing.container_id != inspection.container_id
-            or existing.namespace_sha256
-            != hashlib.sha256(self._namespace.encode("utf-8")).hexdigest()
-        ):
-            raise SandboxError("final archive marker does not match the sandbox")
-        # An uploaded or skipped final completed the prior stopped lifecycle.
-        replace_uploaded_history = bool(
-            stopped and existing is not None and existing.state in _COMPLETED_FINAL_STATES
-        )
-        added_pin = False
-        services_to_close: list[_ArchiveService] = []
-        with self._condition:
-            if self._closed or not self._started:
-                raise SandboxError("sandbox archive controller is not running")
-            policy = self._policy
-            if policy is None:
-                raise SandboxError("sandbox archive policy has not been delivered")
-            slot = self._final_pins.get(key)
-            if replace_uploaded_history:
-                assert existing is not None
-                if slot is not None and slot.policy != existing.policy:
-                    raise SandboxError(
-                        "final archive in-memory pin does not match its durable policy"
-                    )
-                current_slot = self._current
-                if policy.enabled and (current_slot is None or current_slot.policy != policy):
-                    raise SandboxError("sandbox archive service does not match current policy")
+        """Pin the service of the policy that governs the next stop, then write its marker.
 
-                # The completed marker closed the prior stopped lifecycle.
-                # Starting the same container again needs a fresh fence under
-                # today's policy so a start fail-stop cannot reuse that outcome.
-                if slot is not None:
-                    self._final_pins.pop(key, None)
-                    slot.pins.discard(key)
-                self._final_receipts.pop(key, None)
-                marker_policy = policy
-                slot = current_slot
-                if marker_policy.enabled:
-                    assert slot is not None
-                    self._final_pins[key] = slot
-                    slot.pins.add(key)
-                    added_pin = True
-                services_to_close = self._closable_locked()
-                self._condition.notify_all()
-            elif existing is not None:
-                # A marker that made it to the sandbox-manager-private filesystem is
-                # the durable revision fence. A replacement sandbox manager may see a
-                # newer (or disabled) DB policy before it finishes stopping a
-                # running orphan; never overwrite the already-fsynced policy.
-                marker_policy = existing.policy
-                if existing.state in _COMPLETED_FINAL_STATES:
+        The pin goes first, so a concurrent policy revision cannot close the service while the
+        marker is being published.
+        """
+        key = _lifecycle_key(spec, inspection)
+        existing = self._existing_final_marker(spec, inspection, stopped=stopped)
+        added: _ServiceSlot | None = None
+        with self._condition:
+            policy = self._running_policy_locked()
+            pinned = self._final_pins.get(key)
+            if existing is not None:
+                completed = existing.state in _COMPLETED_FINAL_STATES
+                if completed and not stopped:
                     return
-                if slot is not None and slot.policy != marker_policy:
+                if pinned is not None and pinned.policy != existing.policy:
                     raise SandboxError(
                         "final archive in-memory pin does not match its durable policy"
                     )
-                if marker_policy.enabled and slot is None:
-                    slot = next(
-                        (
-                            candidate
-                            for candidate in self._all_slots_locked()
-                            if candidate.policy == marker_policy
-                        ),
-                        None,
-                    )
-                    if slot is None:
-                        service = self._service_factory(
-                            SandboxArchiveS3Config.from_policy(marker_policy)
-                        )
-                        try:
-                            service.start()
-                        except BaseException:
-                            self._close_services([service])
-                            raise
-                        slot = _ServiceSlot(
-                            revision=marker_policy.revision,
-                            policy=marker_policy,
-                            service=service,
-                            retired=True,
-                        )
-                        self._retired.add(slot)
-                    self._final_pins[key] = slot
-                    slot.pins.add(key)
-                    added_pin = True
-            elif slot is not None:
-                marker_policy = slot.policy
+                if not completed:
+                    # A pending marker is the durable revision fence: a replacement sandbox
+                    # manager may hold a newer policy, but never overwrites it.
+                    if existing.policy.enabled and pinned is None:
+                        self._pin_locked(key, self._slot_for_policy_locked(existing.policy))
+                    return
+                # The completed marker closed the prior stopped lifecycle. Starting the container
+                # again needs a fresh fence, so a start fail-stop cannot reuse that outcome.
+                pinned = None
+            if pinned is not None:
+                policy = pinned.policy
             else:
-                marker_policy = policy
-                slot = self._current
-                if marker_policy.enabled:
-                    if slot is None or slot.policy != marker_policy:
-                        raise SandboxError("sandbox archive service does not match current policy")
-                    self._final_pins[key] = slot
-                    slot.pins.add(key)
-                    added_pin = True
+                current = self._current
+                if policy.enabled and (current is None or current.policy != policy):
+                    raise SandboxError("sandbox archive service does not match current policy")
+                self._unpin_locked(key)
+                if policy.enabled and current is not None:
+                    self._pin_locked(key, current)
+                    added = current
+            services_to_close = self._closable_locked()
+            self._condition.notify_all()
         self._close_services(services_to_close)
-        if existing is not None and not replace_uploaded_history:
-            return
         marker = _FinalArchiveMarker.create(
             namespace=self._namespace,
             spec=spec,
             inspection=inspection,
-            policy=marker_policy,
+            policy=policy,
         )
         try:
             writer = (
@@ -952,24 +718,25 @@ class SandboxArchiveController:
                 expected_container_id=inspection.container_id,
             )
         except BaseException:
-            services_to_close = []
-            if added_pin:
-                with self._condition:
-                    if self._final_pins.get(key) is slot:
-                        self._final_pins.pop(key, None)
-                        assert slot is not None
-                        slot.pins.discard(key)
-                    services_to_close = self._closable_locked()
-                    self._condition.notify_all()
-            self._close_services(services_to_close)
+            if added is not None:
+                self._release_final_pin(key, only=added)
             raise
 
-    def _release_final_pin(self, key: tuple[str, int, str]) -> None:
+    def _pin_locked(self, key: _LifecycleKey, slot: _ServiceSlot) -> None:
+        self._final_pins[key] = slot
+        slot.pins.add(key)
+
+    def _unpin_locked(self, key: _LifecycleKey) -> None:
+        self._final_receipts.pop(key, None)
+        slot = self._final_pins.pop(key, None)
+        if slot is not None:
+            slot.pins.discard(key)
+
+    def _release_final_pin(self, key: _LifecycleKey, *, only: _ServiceSlot | None = None) -> None:
+        """Drop a lifecycle's pin, or only that of the slot ``only``."""
         with self._condition:
-            slot = self._final_pins.pop(key, None)
-            self._final_receipts.pop(key, None)
-            if slot is not None:
-                slot.pins.discard(key)
+            if only is None or self._final_pins.get(key) is only:
+                self._unpin_locked(key)
             services_to_close = self._closable_locked()
             self._condition.notify_all()
         self._close_services(services_to_close)
@@ -986,7 +753,7 @@ class SandboxArchiveController:
 
         ``start_seq`` labels the run the stop ended; its checkpoint records it.
         """
-        key = (spec.sandbox_id, spec.generation, inspection.container_id)
+        key = _lifecycle_key(spec, inspection)
         slot = self._acquire_final_slot(spec, inspection, key)
         if slot is None:
             return
@@ -995,7 +762,7 @@ class SandboxArchiveController:
             with self._condition:
                 receipt = self._final_receipts.get(key)
             if receipt is None:
-                receipt = slot.service.queue_final(spec, inspection, members)
+                receipt = slot.service.queue_final(spec, inspection)
                 with self._condition:
                     self._final_receipts[key] = receipt
             uploaded_marker = _FinalArchiveMarker.create(
@@ -1013,13 +780,10 @@ class SandboxArchiveController:
                 self._capture_checkpoint(slot, spec, inspection, members, start_seq)
             succeeded = True
         finally:
-            services_to_close: list[_ArchiveService]
             with self._condition:
                 slot.active -= 1
                 if succeeded:
-                    self._final_pins.pop(key, None)
-                    self._final_receipts.pop(key, None)
-                    slot.pins.discard(key)
+                    self._unpin_locked(key)
                 services_to_close = self._closable_locked()
                 self._condition.notify_all()
             self._close_services(services_to_close)
@@ -1034,8 +798,7 @@ class SandboxArchiveController:
     ) -> None:
         """Checkpoint a clean stop whose final archive is already durable.
 
-        A checkpoint is an optimisation for moving the chat later, never a
-        condition of stopping it: a failure is logged and the stop completes.
+        Only an optimisation for moving the chat later: a failure is logged and the stop completes.
         """
         try:
             receipt = slot.service.capture_checkpoint(
@@ -1073,33 +836,34 @@ class SandboxArchiveController:
         return self._checkpoint_capture.receipt_start_seq(spec, inspection)
 
     def restore_checkpoint(self, sandbox_id: str, restore: CheckpointRestore) -> str:
-        """Load a moved group's checkpoint image with the currently applied policy.
+        """Load a moved group's checkpoint image with the currently applied policy."""
+        with self._current_service(
+            disabled="sandbox archives are disabled; a checkpoint cannot be restored"
+        ) as slot:
+            return slot.service.restore_checkpoint(sandbox_id, restore)
 
-        The checkpoint lives in the archive bucket, so restoring needs enabled
-        archives.
-        """
+    @contextmanager
+    def _current_service(self, *, disabled: str) -> Iterator[_ServiceSlot]:
+        """Hold the current service for one call; raise ``disabled`` when there is none."""
         with self._condition:
-            if self._closed or not self._started:
-                raise SandboxError("sandbox archive controller is not running")
+            self._require_running_locked()
             slot = self._current
-            if slot is None or not slot.policy.enabled:
-                raise SandboxError("sandbox archives are disabled; a checkpoint cannot be restored")
+            if slot is None:
+                raise SandboxError(disabled)
             slot.active += 1
         try:
-            return slot.service.restore_checkpoint(sandbox_id, restore)
+            yield slot
         finally:
             self._release(slot)
 
-    def _snapshot_slot(self) -> _ServiceSlot:
+    @contextmanager
+    def _snapshot_service(self) -> Iterator[SandboxArchiveService]:
         """The current service, when it may store snapshots: they ride on checkpoints."""
-        with self._condition:
-            if self._closed or not self._started:
-                raise SandboxError("sandbox archive controller is not running")
-            slot = self._current
-            if slot is None or not slot.policy.enabled or not slot.policy.checkpoints_enabled:
-                raise SandboxError("sandbox checkpoints are disabled; snapshots are unavailable")
-            slot.active += 1
-            return slot
+        disabled = "sandbox checkpoints are disabled; snapshots are unavailable"
+        with self._current_service(disabled=disabled) as slot:
+            if not slot.policy.checkpoints_enabled:
+                raise SandboxError(disabled)
+            yield slot.service
 
     def capture_environment_snapshot(
         self,
@@ -1110,33 +874,24 @@ class SandboxArchiveController:
         snapshot_id: str,
     ) -> dict[str, Any]:
         """Save an environment run's stopped container as an installation snapshot."""
-        slot = self._snapshot_slot()
-        try:
-            return slot.service.capture_environment_snapshot(
+        with self._snapshot_service() as service:
+            return service.capture_environment_snapshot(
                 spec, inspection, owner=owner, snapshot_id=snapshot_id
             )
-        finally:
-            self._release(slot)
 
     def load_environment_snapshot(self, snapshot: EnvironmentSnapshotRef) -> str:
         """Load an installation snapshot's image with the currently applied policy."""
-        slot = self._snapshot_slot()
-        try:
-            return slot.service.load_environment_snapshot(snapshot)
-        finally:
-            self._release(slot)
+        with self._snapshot_service() as service:
+            return service.load_environment_snapshot(snapshot)
 
     def delete_environment_snapshot(
         self, *, owner: str, snapshot_id: str, key: str, version_id: str | None
     ) -> None:
         """Delete a snapshot's stored object with the currently applied policy."""
-        slot = self._snapshot_slot()
-        try:
-            slot.service.delete_environment_snapshot(
+        with self._snapshot_service() as service:
+            service.delete_environment_snapshot(
                 owner=owner, snapshot_id=snapshot_id, key=key, version_id=version_id
             )
-        finally:
-            self._release(slot)
 
     def remove_environment_snapshot_image(self, owner: str, snapshot_id: str) -> None:
         """Drop a snapshot's local image; no bucket access is needed."""
@@ -1153,47 +908,32 @@ class SandboxArchiveController:
         self,
         spec: ChatSandboxSpec,
         inspection: ChatSandboxInspection,
-        key: tuple[str, int, str],
+        key: _LifecycleKey,
     ) -> _ServiceSlot | None:
         """Acquire an in-memory pin or reconstruct its exact persisted policy."""
         with self._condition:
-            if self._closed or not self._started:
-                raise SandboxError("sandbox archive controller is not running")
-            if self._policy is None:
-                raise SandboxError("sandbox archive policy has not been delivered")
+            self._running_policy_locked()
             slot = self._final_pins.get(key)
             if slot is not None:
                 slot.active += 1
                 return slot
 
-        # No in-memory pin means this is recovery after sandbox manager restart. The
-        # retained bridge says completion is pending; only the root-owned marker
-        # may choose a policy. Never substitute the current DB revision.
+        # Recovery after a sandbox manager restart: only the root-owned marker may choose a policy,
+        # never the current DB revision.
         marker = _FinalArchiveMarker.decode(
             self._manager.read_final_archive_marker(
                 spec,
                 expected_container_id=inspection.container_id,
             )
         )
-        expected_namespace = hashlib.sha256(self._namespace.encode("utf-8")).hexdigest()
-        if (
-            marker.namespace_sha256 != expected_namespace
-            or marker.sandbox_id != spec.sandbox_id
-            or marker.generation != spec.generation
-            or marker.container_id != inspection.container_id
-        ):
-            raise SandboxError("final archive marker does not match the stopped sandbox")
-        if not marker.policy.enabled:
-            return None
-        if marker.state in _COMPLETED_FINAL_STATES:
+        self._require_own_marker(marker, spec, inspection)
+        if not marker.policy.enabled or marker.state in _COMPLETED_FINAL_STATES:
             return None
 
         with self._condition:
-            if self._closed or not self._started:
-                raise SandboxError("sandbox archive controller is not running")
+            self._require_running_locked()
             slot = self._final_pins.get(key) or self._slot_for_policy_locked(marker.policy)
-            self._final_pins[key] = slot
-            slot.pins.add(key)
+            self._pin_locked(key, slot)
             slot.active += 1
             return slot
 
@@ -1204,18 +944,13 @@ class SandboxArchiveController:
             None,
         )
         if slot is None:
-            service = self._service_factory(SandboxArchiveS3Config.from_policy(policy))
+            service = self._service_factory(archive_destination(policy))
             try:
                 service.start()
             except BaseException:
                 self._close_services([service])
                 raise
-            slot = _ServiceSlot(
-                revision=policy.revision,
-                policy=policy,
-                service=service,
-                retired=True,
-            )
+            slot = _ServiceSlot(policy, service)
             self._retired.add(slot)
         return slot
 
@@ -1228,46 +963,30 @@ class SandboxArchiveController:
     ) -> tuple[_ServiceSlot | None, SandboxInitialArchiveMarker | None, bytes | None]:
         """Resolve a prepared baseline before consulting the current policy.
 
-        A response-lost initial upload can outlive a disable or key/size
-        rotation. The root-owned marker is therefore authoritative for that
-        immutable baseline, and recovery reconstructs its exact original
-        service instead of probing or overwriting it with current settings.
-        The marker read here is returned too, as read: the service is handed
-        it rather than reading it again inside the same frozen boundary.
+        The root-owned marker is authoritative: recovery reconstructs its exact original service
+        even after the policy was disabled or rotated. The marker is returned too, as read, so the
+        service need not read it again inside the same frozen boundary.
         """
         with self._condition:
-            if self._closed or not self._started:
-                raise SandboxError("sandbox archive controller is not running")
-            if self._policy is None:
-                raise SandboxError("sandbox archive policy has not been delivered")
+            self._running_policy_locked()
 
         payload = self._manager.read_initial_archive_marker(
             backend.spec,
             expected_container_id=expected_container_id,
         )
         marker = None if payload is None else SandboxInitialArchiveMarker.decode(payload)
-        if marker is not None and carried_by_checkpoint(
-            marker_sandbox_id=marker.sandbox_id,
-            marker_generation=marker.generation,
-            sandbox_id=backend.spec.sandbox_id,
-            generation=backend.spec.generation,
-        ):
+        if marker is not None and carried_by_checkpoint(marker, backend.spec):
             marker = None
-        if marker is not None:
-            expected_namespace = hashlib.sha256(self._namespace.encode("utf-8")).hexdigest()
-            if (
-                marker.namespace_sha256 != expected_namespace
-                or marker.sandbox_id != backend.spec.sandbox_id
-                or marker.generation != backend.spec.generation
-                or marker.container_id != expected_container_id
-            ):
-                raise SandboxError("initial archive marker does not match this preparation")
+        if marker is not None and not names_container(
+            marker,
+            namespace=self._namespace,
+            spec=backend.spec,
+            container_id=expected_container_id,
+        ):
+            raise SandboxError("initial archive marker does not match this preparation")
 
         with self._condition:
-            if self._closed or not self._started:
-                raise SandboxError("sandbox archive controller is not running")
-            if self._policy is None:
-                raise SandboxError("sandbox archive policy has not been delivered")
+            self._running_policy_locked()
             slot = self._current if marker is None else self._slot_for_policy_locked(marker.policy)
             if slot is not None:
                 slot.active += 1
@@ -1281,7 +1000,7 @@ class SandboxArchiveController:
         self._close_services(services_to_close)
 
     @staticmethod
-    def _close_services(services: Sequence[_ArchiveService]) -> None:
+    def _close_services(services: Sequence[SandboxArchiveService]) -> None:
         """Close every retired client without changing committed lifecycle state."""
         for service in services:
             try:
@@ -1302,11 +1021,12 @@ class SandboxArchiveController:
         slots.update(self._final_pins.values())
         return list(slots)
 
-    def _closable_locked(self) -> list[_ArchiveService]:
+    def _closable_locked(self) -> list[SandboxArchiveService]:
         closable = [slot for slot in self._retired if slot.active == 0 and not slot.pins]
         for slot in closable:
             self._retired.discard(slot)
         return [slot.service for slot in closable]
 
 
-__all__ = ["SandboxArchiveController"]
+def _lifecycle_key(spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> _LifecycleKey:
+    return (spec.sandbox_id, spec.generation, inspection.container_id)

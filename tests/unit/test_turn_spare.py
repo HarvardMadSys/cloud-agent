@@ -1,13 +1,4 @@
-"""A spare turn child: started before its claim, then handed the turn as a cold child is.
-
-What the spare must not change: the turn, and every credential in it, still
-travels on the child's standard input only, and the lease owner name with
-it, set by the host; a spare that exited or wrote before its turn is never
-given one, and a cold child takes the turn; a failed write to a live spare
-is as ambiguous as one to a cold child; a spare retired without a turn never
-runs the probe the deployment canary relies on; and a host that keeps no
-spare starts its children exactly as before.
-"""
+"""A spare turn child: started before its claim, then handed the turn as a cold child is."""
 
 from __future__ import annotations
 
@@ -84,7 +75,7 @@ def _launch(
     worker_id: str = "runner-a-3",
 ) -> LaunchResult:
     """Hand a turn over through the runner's own entry point and the real handover pipe."""
-    return host_service._spawn_turn(payload, worker_id=worker_id, spare=spare, **_CONFIG)
+    return host_service.spawn_turn(payload, worker_id=worker_id, spare=spare, **_CONFIG)
 
 
 # ── Children, as their host sees them ──────────────────────────────────
@@ -111,12 +102,7 @@ class _Stdin(io.BytesIO):
 
 
 class FakeChild:
-    """A turn child: its input, its own copy of the handover descriptor, and its exit.
-
-    ``answer`` is what it says when handed a turn; any answer but an
-    acceptance is followed by its exit, as a declining child's is. At
-    end-of-file without a turn it exits, unless ``exits_on_eof`` is false.
-    """
+    """A turn child: its input, its own copy of the handover descriptor, and its exit."""
 
     def __init__(
         self,
@@ -350,7 +336,7 @@ def test_ctrl_c_during_a_spares_handover_kills_it_and_starts_no_other(children, 
         os.close(fd)
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(host_service, "read_handover", interrupted)
+    monkeypatch.setattr(turn_launch, "read_handover", interrupted)
     with pytest.raises(KeyboardInterrupt):
         _launch(_delivered_job(), spare=spare)
 
@@ -546,7 +532,7 @@ def test_the_service_hands_its_spare_to_each_launch_and_retires_it(service, monk
         return None
 
     monkeypatch.setattr(host_service, "claim_payload", claim)
-    monkeypatch.setattr(host_service, "_spawn_turn", spawn)
+    monkeypatch.setattr(host_service, "spawn_turn", spawn)
 
     assert (
         host_service.run_forever(
@@ -600,11 +586,7 @@ def test_a_service_given_its_own_launcher_starts_no_spare(service, monkeypatch):
 
 
 def test_a_real_spare_retired_without_a_turn_runs_nothing_the_canary_runs(monkeypatch):
-    """The same command with and without ``--spare``, given empty input.
-
-    The unacknowledged process backend declines its probe, so a child that
-    ran it would answer and exit 2, as the cold one does.
-    """
+    """The same command with and without ``--spare``, given empty input."""
     monkeypatch.setenv("AGENT_SANDBOX_BACKEND", "process")
     monkeypatch.delenv("AGENT_SANDBOX_ALLOW_UNISOLATED", raising=False)
     outcomes: dict[bool, tuple[int, str]] = {}

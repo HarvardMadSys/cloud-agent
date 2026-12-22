@@ -1,13 +1,4 @@
-"""The runner's masking set is derived from the claim, and covers every marked credential.
-
-A credential a claim puts into the sandbox is marked
-:class:`~cloud_agent_shared.secret_redaction.Masked` on the model that carries
-it. These tests walk every model ``ClaimedJob`` can hold: each marked field
-must stay out of ``repr``, be filled by the representative claim below, and
-have every value it holds in :func:`claim_secret_values`. A new credential
-that is marked but not named by its model's ``secrets()`` fails here instead
-of reaching durable output.
-"""
+"""The runner's masking set is derived from the claim, and covers every marked credential."""
 
 from __future__ import annotations
 

@@ -187,15 +187,7 @@ def test_codex_rollout_rebase_rejects_parent_traversal(tmp_path: Path):
 def _link_once_unpacked(
     monkeypatch: pytest.MonkeyPatch, stubs: Path, link: Path, target: Path
 ) -> None:
-    """Make ``link`` lead to ``target`` once the child's home is unpacked, before the rebase.
-
-    The sandbox's GNU tar unpacks a source member's link into the child's home
-    as it is. A tar that keeps an archive's links inside the folder it unpacks
-    into saves one that leads out as a plain file instead, and the rebase then
-    meets nothing to refuse. The unpack runs the rebase with the ``python3`` on
-    ``PATH``: this one first puts the link where GNU tar leaves it, then runs
-    the real interpreter on the real script.
-    """
+    """Make ``link`` lead to ``target`` once the child's home is unpacked, before the rebase."""
     interpreter = shutil.which("python3")
     assert interpreter is not None
     stubs.mkdir()
@@ -461,11 +453,7 @@ def test_codex_rollout_rebase_ignores_the_member_python_environment(tmp_path: Pa
 
 
 def test_the_rollout_inventory_and_its_journal_hold_every_child_it_may_name():
-    """An inventory names up to 4,096 children; Codex's ids are ASCII.
-
-    The inventory's exec holds every one at the longest id it accepts, and so
-    does the journal that carries them into a recovery.
-    """
+    """An inventory names up to 4,096 children; Codex's ids are ASCII."""
     children = sorted(f"{index:04d}" + "x" * 252 for index in range(4096))
     inventory = json.dumps(children, separators=(",", ":")).encode()
     calls: list[dict[str, object]] = []

@@ -1,11 +1,8 @@
 """Download one object version as parallel byte ranges, each into its place in a file.
 
-A restore waits for its checkpoint, and one S3 stream reads roughly 50 to
-100 MB/s: 20 to 40 s for a GiB. A few workers, each fetching a range of the
-same exact version into its own place in the output file, take a fraction of
-that, and a range whose stream breaks is fetched again instead of failing the
-restore. The file is hashed in order as its ranges complete, so the digest
-still covers every byte before anything reads the file, as one stream's did.
+One S3 stream reads roughly 50 to 100 MB/s, 20 to 40 s for a GiB that a restore waits for. A range
+whose stream breaks is fetched again, and the digest covers every byte before anything reads the
+file.
 """
 
 from __future__ import annotations
@@ -24,13 +21,11 @@ from cloud_agent_shared.errors import SandboxError
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-#: Smaller objects are read in one stream: a range's request costs more than
-#: it would save.
+#: Smaller objects are read in one stream.
 RANGED_DOWNLOAD_MIN_BYTES: Final = 64 * 1024 * 1024
 RANGE_BYTES: Final = 16 * 1024 * 1024
 RANGE_WORKERS: Final = 8
-#: Each range is fetched at most this many times. The S3 client retries a
-#: request that fails on its own, but not a stream that breaks after its headers.
+#: The S3 client retries a request that fails, but not a stream that breaks after its headers.
 RANGE_ATTEMPTS: Final = 3
 _CHUNK_BYTES: Final = 1024 * 1024
 _CONTENT_RANGE = re.compile(r"bytes (\d+)-(\d+)/(\d+)")
@@ -45,7 +40,7 @@ class RangeTruncated(SandboxError):
 
 
 class _Stopped(SandboxError):
-    """Another range failed first. That failure, not this, is the one reported."""
+    """Another range failed first, and its failure is the one reported."""
 
 
 def download_ranges(
@@ -60,14 +55,10 @@ def download_ranges(
 ) -> None:
     """Write the object's ``size`` bytes into ``fd`` from offset 0, then check ``sha256``.
 
-    ``get_range(Range=...)`` reads one range of the object, of its exact
-    version when ``pinned``. Without a version, the ranges after the first
-    are read only while the object keeps the first one's ETag, so a replaced
-    object can never be mixed into this one. Raises ``RangeMismatch`` for an
-    object that is not the receipt's, replaced ones included, and a range's
-    last error once it has failed ``RANGE_ATTEMPTS`` times.
-    ``check_deadline`` runs before every chunk fetched or read back, and once
-    more before the digest is accepted.
+    ``get_range(Range=...)`` reads one range, of the exact version when ``pinned``. Without a
+    version, the ranges after the first are read only while the object keeps the first one's ETag,
+    so a replaced object is never mixed in. Raises ``RangeMismatch`` for an object that is not the
+    receipt's, and a range's last error once it has failed ``RANGE_ATTEMPTS`` times.
     """
     starts = list(range(0, size, RANGE_BYTES))
     condition: dict[str, str] = {}
@@ -106,8 +97,7 @@ def download_ranges(
             failed.set()
             for _start, future in pending:
                 future.cancel()
-            # The range waited on may only have been stopped by a later one:
-            # an object that is not the receipt's must still read as one.
+            # The range waited on may only have been stopped by a later one's failure.
             if isinstance(exc, _Stopped) and causes:
                 raise causes[0] from None
             raise
@@ -117,10 +107,7 @@ def download_ranges(
 
 
 def planned_ranges(size: int) -> list[str]:
-    """The ``Range`` of each request a pinned download of ``size`` bytes makes, in order.
-
-    Its first attempts, that is: a range whose stream breaks is asked for again.
-    """
+    """The ``Range`` of each request a pinned download of ``size`` bytes makes, retries aside."""
     return [_range_header(start, size) for start in range(0, size, RANGE_BYTES)]
 
 
@@ -184,14 +171,12 @@ def _write_range(
         if body.read(1):
             raise RangeMismatch(f"{what} object returned more than the range asked for")
     finally:
-        close = getattr(body, "close", None)
-        if callable(close):
-            close()
+        body.close()
     return str(response.get("ETag") or "")
 
 
 def _precondition_failed(exc: Exception) -> bool:
-    """Whether S3 refused a range's ``If-Match``: the object is no longer the first range's."""
+    """Whether S3 refused a range's ``If-Match``."""
     response = getattr(exc, "response", None)
     if not isinstance(response, dict):
         return False
@@ -214,9 +199,8 @@ def _hash(fd: int, hasher: Any, start: int, size: int, check: Callable[[], None]
 def empty_file(output: BinaryIO) -> int | None:
     """The descriptor of ``output`` when it is an empty regular file open to read and write.
 
-    Ranges are written at their offsets and read back to be hashed. A file
-    open to append would put every write at its end, and one open only to
-    write could not be read back, so either keeps the one stream.
+    Ranges are written at their offsets and read back to be hashed, which a file open to append or
+    only to write does not allow.
     """
     try:
         fd = output.fileno()

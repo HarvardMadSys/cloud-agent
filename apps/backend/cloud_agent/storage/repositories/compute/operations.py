@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, override
 
 import asyncpg
 
@@ -15,6 +15,7 @@ from cloud_agent.domain.compute import (
     fingerprint as operation_fingerprint,
     retirement_cancellable,
 )
+from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.rows import load_json
@@ -26,9 +27,10 @@ from cloud_agent.storage.repositories.compute._common import (
 )
 
 
-class OperationsMixin(ComputeRepositoryBase):
+class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
     """Operation intents, their worker leases, and how they end."""
 
+    @override
     async def create_operation(
         self,
         *,
@@ -39,7 +41,6 @@ class OperationsMixin(ComputeRepositoryBase):
         parameters: dict[str, Any],
         requested_by: str | None,
     ) -> dict[str, Any]:
-        """Persist an idempotent operation with immutable execution parameters."""
         async with self._pool.acquire() as conn, conn.transaction():
             existing = await self._existing_request(conn, request_id, fingerprint)
             if existing is not None:
@@ -87,8 +88,8 @@ class OperationsMixin(ComputeRepositoryBase):
                     raise StorageConflict(ConflictCode.ROTATION_IN_PROGRESS) from None
                 raise
 
+    @override
     async def get_operation(self, operation_id: str) -> dict[str, Any] | None:
-        """Read the durable state and recovery receipt of one operation."""
         async with self._pool.acquire() as conn:
             return _optional_row(
                 await conn.fetchrow(
@@ -96,6 +97,7 @@ class OperationsMixin(ComputeRepositoryBase):
                 )
             )
 
+    @override
     async def list_operations(
         self,
         *,
@@ -103,18 +105,6 @@ class OperationsMixin(ComputeRepositoryBase):
         request_id: str | None = None,
         kinds: list[str] | None = None,
     ) -> list[dict[str, Any]]:
-        """Find recent operation state, including recovery by request ID.
-
-        Newest first: the 200 newest matches, every match not yet settled
-        however old, and every failed or blocked acquisition of a server not
-        confirmed gone. Each live server is inspected every few minutes, so
-        newer rows soon push an acquisition out of the window. One whose
-        outcome is unknown holds its server until an administrator adopts or
-        retries it, and one that stopped past its first step holds it until a
-        retry or "Nothing was created" settles it; the Servers page reaches
-        either only through this listing. A server has one acquisition, so
-        this stays small, unlike its stream of inspections.
-        """
         async with self._pool.acquire() as conn:
             return [
                 _row(r)
@@ -140,17 +130,10 @@ class OperationsMixin(ComputeRepositoryBase):
                 )
             ]
 
+    @override
     async def claim_operation(
         self, *, worker_id: str, lease_seconds: float = 120
     ) -> dict[str, Any] | None:
-        """Claim one allocation at a time, recovering an expired call before newer intents.
-
-        An expired call retains its step/result for query recovery. The lease
-        cannot cancel a remote request; adapters must never blindly replay it.
-        A waiting extension may coexist with recovery rotation: it only changes
-        the old resource's deadline, and no local provider call is still running.
-        Other mutations, especially retirement, still wait for confirmation.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             # Serialize the short dispatcher decision. Provider calls are outside
             # this transaction; a blocked retirement relinquishes its lease.
@@ -184,10 +167,10 @@ class OperationsMixin(ComputeRepositoryBase):
                 )
             )
 
+    @override
     async def renew_operation_lease(
         self, *, operation_id: str, generation: int, worker_id: str, lease_seconds: float = 120
     ) -> bool:
-        """Extend only the still-current worker lease."""
         async with self._pool.acquire() as conn, conn.transaction():
             try:
                 await self._fence(conn, operation_id, generation, worker_id)
@@ -206,6 +189,7 @@ class OperationsMixin(ComputeRepositoryBase):
                 )
             )
 
+    @override
     async def checkpoint_operation(
         self,
         *,
@@ -216,11 +200,6 @@ class OperationsMixin(ComputeRepositoryBase):
         result: dict[str, Any] | None = None,
         drop: tuple[str, ...] = (),
     ) -> bool:
-        """Merge a durable step receipt without releasing the external-call lease.
-
-        ``drop`` names result keys to remove first, as if never written: checks
-        that ask whether a key exists then see it absent, not null.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             try:
                 await self._fence(conn, operation_id, generation, worker_id)
@@ -241,6 +220,7 @@ class OperationsMixin(ComputeRepositoryBase):
                 )
             )
 
+    @override
     async def finish_operation(
         self,
         *,
@@ -253,7 +233,6 @@ class OperationsMixin(ComputeRepositoryBase):
         result: dict[str, Any] | None = None,
         retry_after_seconds: float | None = None,
     ) -> bool:
-        """Commit a fenced result and relinquish the external-call lease."""
         if state not in {"waiting", "blocked", "succeeded", "failed", "cancelled", "unknown"}:
             raise StorageConflict(ConflictCode.INVALID_OPERATION_STATE)
         async with self._pool.acquire() as conn, conn.transaction():
@@ -284,11 +263,8 @@ class OperationsMixin(ComputeRepositoryBase):
                 await self._release_terminal_autoscaling_reservation(conn, row["allocation_id"])
             return True
 
+    @override
     async def cancel_operation(self, operation_id: str) -> dict[str, Any]:
-        """Cancel a safe pre-submit acquisition, retirement or rotation intent.
-
-        A retirement only until it stops its runners; a rotation until its old node stops.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             row, allocation = await self._lock_for_cancellation(conn, operation_id)
             operation = _row(row)
@@ -488,12 +464,8 @@ class OperationsMixin(ComputeRepositoryBase):
             )
         )
 
+    @override
     async def resolve_acquisition(self, *, operation_id: str, external_id: str) -> dict[str, Any]:
-        """Record explicit administrator identification of an unknown acquisition.
-
-        This never asserts ownership or success. The same operation resumes
-        through provider inspection and scope validation before any deployment.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             await conn.execute(
@@ -540,16 +512,8 @@ class OperationsMixin(ComputeRepositoryBase):
                 )
             )
 
+    @override
     async def confirm_acquisition_absent(self, *, operation_id: str) -> dict[str, Any]:
-        """Close an acquisition an administrator confirmed created nothing.
-
-        Nothing here asks the provider: the administrator checked its portal,
-        and ``acquisition_absence_confirmable`` names the acquisitions whose
-        records cannot contradict them. A node that registered can, since only
-        a created machine runs one. The operation is cancelled, so nothing
-        retries it into a new request, and the allocation becomes absent,
-        which lets its records be removed.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             await conn.execute(
@@ -603,8 +567,8 @@ class OperationsMixin(ComputeRepositoryBase):
                 )
             )
 
+    @override
     async def retry_operation(self, operation_id: str) -> dict[str, Any]:
-        """Resume an operation from its durable step and original parameters."""
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             await conn.execute(

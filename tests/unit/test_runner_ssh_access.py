@@ -1,9 +1,4 @@
-"""The runner applies a claim's SSH state before anything runs in the sandbox.
-
-The heavy collaborators are mocks, as in the turn-reporting tests: the subject
-is the runner's own ordering, what it hands the sandbox manager, and what it
-keeps out of output.
-"""
+"""The runner applies a claim's SSH state before anything runs in the sandbox."""
 
 from __future__ import annotations
 
@@ -85,9 +80,7 @@ def _run(monkeypatch, job: ClaimedJob) -> Mock:
     )
     monkeypatch.setattr(shared_live_attempt, "_resident_base_ready", lambda *_args: True)
     prepared = SimpleNamespace(import_into=lambda *_args, **_kwargs: "b" * 40, discard=lambda: None)
-    monkeypatch.setattr(
-        shared_live_attempt, "_prefetch_retained_source", lambda **_kwargs: prepared
-    )
+    monkeypatch.setattr(shared_live_attempt, "GitSourcePrefetch", lambda **_kwargs: prepared)
     monkeypatch.setattr(shared_live_attempt, "runtime_version_unavailable", lambda *_args: None)
     control = Mock(spec=ControlPlane)
     control.reserve_chat_sandbox.side_effect = lambda seed: {

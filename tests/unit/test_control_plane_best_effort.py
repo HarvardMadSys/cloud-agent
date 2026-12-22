@@ -1,9 +1,4 @@
-"""Observability writes never fail the turn, except by a lost lease.
-
-Each ``report_*`` method sends through one best-effort post: a refusal or an
-unreachable control plane is swallowed, and only a lost lease (409) escapes,
-since every later write of the attempt would be refused too.
-"""
+"""Observability writes never fail the turn, except by a lost lease."""
 
 from __future__ import annotations
 
@@ -18,9 +13,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 _REPORTS: dict[str, Callable[[ControlPlane], None]] = {
-    "continuity": lambda c: c.report_continuity("resume", context_status="LIVE"),
-    "context_status": lambda c: c.report_context_status("NEW"),
-    "question_change": lambda c: c.report_question_change("ajob_1"),
+    "continuity": lambda c: c.report_continuity("hot", "live"),
+    "question_change": lambda c: c.report_question_change(),
     "environment_snapshot": lambda c: c.report_environment_snapshot(
         snapshot_id="snap_1", outcome="restored", base_sha="abc"
     ),

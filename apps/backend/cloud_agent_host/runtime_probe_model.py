@@ -1,14 +1,8 @@
 """A one-answer model server for checking a downloaded agent CLI.
 
-Runs **inside** the probe container, as its main process, on loopback: the
-probe has no network at all, so the CLI under test can reach this and nothing
-else. The runner passes this file's source to ``python3 -I -c``; it therefore
-imports only the standard library and reads its port from ``argv``.
-
-Every request is answered with the same short text, in whichever dialect the
-path names. That is all a compatibility check needs from a model: the CLI must
-start, send a request, read a streamed answer and settle the turn, and the
-production driver must understand everything it printed along the way.
+Runs inside the probe container, on loopback. The runner passes this file's source to
+``python3 -I -c``, so it imports only the standard library and reads its port from
+``argv``. Every request is answered with the same short text, in the path's dialect.
 """
 
 from __future__ import annotations
@@ -18,9 +12,7 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-#: What the model says. The probe requires the turn's final output to carry it.
 REPLY = "probe-ok"
-#: The only model the server lists; the probe asks every CLI for it.
 MODEL = "probe-model"
 
 

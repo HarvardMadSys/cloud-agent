@@ -1,19 +1,4 @@
-"""Choosing a CLI version: what gets picked, and what actually runs.
-
-Three seams, each of which fails silently if it is wrong, which is why each is
-pinned here rather than left to the end-to-end run:
-
-* **Resolution order** decides which version an attempt is stamped with. Get it
-  wrong in favour of the admin's selection and every in-flight thread may lose
-  access to the native session files in its retained container.
-* **Label parsing** decides what the pool believes each host can run. Leave
-  the default off a menu that omits it and the host refuses every job that
-  selects nothing.
-* **PATH selection** decides what the sandbox executes. This is the one that
-  cannot be allowed to fall back: the binary name still resolves without the
-  versioned directory — to the image default — so a job would run one version
-  while its attempt row and audit trail record another.
-"""
+"""Choosing a CLI version: what gets picked, and what actually runs."""
 
 from __future__ import annotations
 
@@ -25,6 +10,7 @@ from cloud_agent.domain.runtimes import resolve_runtime_version
 from cloud_agent.schemas import WorkerClaimAttestation, WorkerClaimResponse
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.container.sandbox import (
+    RUNTIME_VERSION_LABEL_PREFIX,
     ContainerBackend,
     _labelled,
     _split_menu,
@@ -74,12 +60,7 @@ def test_a_selection_the_host_offers_wins_over_its_default() -> None:
 
 
 def test_a_thread_keeps_the_version_it_started_on() -> None:
-    """An admin switching versions must not reach into live conversations.
-
-    Honouring the new selection here would make one admin click point a live
-    conversation at a different CLI build than the one that owns its native
-    session files.
-    """
+    """An admin switching versions must not reach into live conversations."""
     assert (
         resolve_runtime_version(
             runtime="claude-code",
@@ -93,12 +74,7 @@ def test_a_thread_keeps_the_version_it_started_on() -> None:
 
 
 def test_a_selection_this_host_cannot_serve_falls_back() -> None:
-    """An image rebuilt with a shorter menu must not park the queue.
-
-    The selection outliving the version is a real sequence — rebuild the image
-    without an extra, and the stored choice names something no longer installed.
-    Running the default is a smaller wrong than refusing every claim.
-    """
+    """An image rebuilt with a shorter menu must not park the queue."""
     assert (
         resolve_runtime_version(
             runtime="claude-code",
@@ -148,8 +124,10 @@ def test_the_menu_and_the_default_come_from_different_labels() -> None:
         "org.freeinference.runtime.claude-code.version": "2.1.220",
         "org.freeinference.runtime.claude-code.versions": "2.1.220,2.1.235",
     }
-    assert _labelled(labels, ".version") == {"claude-code": "2.1.220"}
-    assert _labelled(labels, ".versions") == {"claude-code": "2.1.220,2.1.235"}
+    assert _labelled(labels, RUNTIME_VERSION_LABEL_PREFIX, ".version") == {"claude-code": "2.1.220"}
+    assert _labelled(labels, RUNTIME_VERSION_LABEL_PREFIX, ".versions") == {
+        "claude-code": "2.1.220,2.1.235"
+    }
 
 
 def test_a_menu_missing_its_own_default_still_offers_it() -> None:
@@ -161,11 +139,7 @@ def test_a_menu_missing_its_own_default_still_offers_it() -> None:
 
 
 class _Backend:
-    """Only what version selection reads off a sandbox backend.
-
-    ``available`` is the image's own menu; ``downloaded`` what a fresh Docker
-    listing finds since. ``asked`` records how each stamp read the latter.
-    """
+    """Only what version selection reads off a sandbox backend."""
 
     def __init__(
         self,
@@ -250,23 +224,7 @@ def test_an_installed_vendor_release_is_confirmed_like_any_download() -> None:
 
 
 def test_the_claim_schema_declares_everything_the_runner_attests() -> None:
-    """A key the model does not name is a key the model throws away.
-
-    This is the general form of a bug that reached staging. The runner sends
-    its whole ``version_stamp()`` as the claim attestation and ``claim_job``
-    read ``runtime_versions_available`` out of it — but nothing declared that
-    field on ``WorkerClaimAttestation``, so Pydantic dropped it in validation.
-    The claim saw an empty menu, every stored selection failed its
-    "does this host offer it?" check, and each one silently became a no-op.
-    One log line was the only sign.
-
-    Nothing caught it because every test went around the wire: the unit tests
-    pass ``available=`` straight into ``resolve_runtime_version``, and the
-    dbtests call ``store.claim_job(claim_attestation=...)`` directly. Both
-    skip the model that was doing the dropping.
-
-    So this asserts the join itself, and it fails for the *next* field too.
-    """
+    """A key the model does not name is a key the model throws away."""
     # Constructed rather than hand-built, so a key added to the real stamp is
     # a key this test sees. The docker binary does not exist, which takes the
     # degraded path — its keys are the ones a working inspect produces too, and
@@ -397,21 +355,7 @@ def _full_claim() -> WorkerClaimResponse:
 
 
 def test_the_claim_response_declares_everything_the_runner_reads() -> None:
-    """The other direction of the same wire, and the same failure.
-
-    ``ClaimedJob.from_response`` reads the claim body by key. A key the
-    response model does not declare is a key the endpoint cannot send, so the
-    runner reads ``None`` and carries on with its default — which for
-    ``runtime_version`` meant the attempt row recorded 2.1.235 while the
-    sandbox ran 2.1.220. The job succeeded. Nothing in its output disagreed
-    with the row.
-
-    Asserted as a join rather than a field list: this fails for whatever is
-    threaded through next and forgotten in the middle. The runner reads some
-    keys only when a section is there, so it is handed two bodies the response
-    model produced, one with no optional field and one with every one. Each
-    remembers every key the runner asks it for, present or not.
-    """
+    """The other direction of the same wire, and the same failure."""
     full = _full_claim()
     unfilled = [
         name

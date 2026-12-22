@@ -18,21 +18,14 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class SandboxMcpFacet(LaunchFacet):
-    """The servers, and what admitting them takes: the relay's credential and address.
-
-    Reported under the relay's name, ``mcp``: to the CLI both are its MCP
-    servers, fixed at process start.
-    """
+    """The servers, and what admitting them takes; to the CLI they are ``mcp`` like the relay's."""
 
     servers: tuple[SandboxMcpServer, ...]
-    # The gateway authenticates the relay's credential, and a server reports
-    # through the relay's address. The relay's facet names that credential
-    # among its secrets, so this one does not.
+    # Named among the relay facet's secrets, so not here.
     relay_credential: str = field(repr=False)
     relay_url: str
-    # The chat's environment, for the servers' ${NAME} references.
+    # For the servers' ${NAME} references.
     environment: BoundEnvironment | None = field(repr=False)
-    # The chat the servers run for, which the gateway names in its incident reports.
     thread_id: str = ""
 
     @override
@@ -46,9 +39,7 @@ class SandboxMcpFacet(LaunchFacet):
     def admit(self, context: PrepareContext) -> bool:
         """Admit its sandbox MCP servers, or remove an earlier launch's; whether they are served.
 
-        The gateway starts before the slot's runner (``admit_sandbox_mcp``).
-        Only a launch whose servers are served tells its CLI of the ``sandbox``
-        server: one told of it otherwise would send its MCP credential to
+        A CLI told of a server that is not served would send its MCP credential to
         whatever holds the gateway's address.
         """
         return admit_sandbox_mcp(

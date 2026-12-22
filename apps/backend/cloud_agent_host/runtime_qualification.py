@@ -1,14 +1,10 @@
 """Prove a host's Kata runtime once, and again only when something changes.
 
-The full probe boots a throwaway Kata guest (``ContainerBackend.preflight``),
-so the long-lived host service runs it rather than every turn's child: when it
-starts, whenever the installer's runtime epoch or the sandbox image changes,
-and at least every half hour. Each child receives the verdict inside the turn
-payload the host already writes to its standard input. A claim's own
-underscore keys are stripped before delivery, so only this host can supply it.
-Mutable network rules stay outside the verdict: they travel as a verification of
-their own, at most a minute old (``network_guard.VERIFICATION_KEY``), and every
-child checks the network before it accepts its turn.
+The full probe boots a throwaway Kata guest (``ContainerBackend.preflight``), so the host
+service runs it, not every turn's child: at start, when the installer's runtime epoch or
+the sandbox image changes, and at least every half hour. Each child receives the verdict
+in its turn payload. The network rules are mutable, so they travel as a verification of
+their own (``network_guard.VERIFICATION_KEY``).
 """
 
 from __future__ import annotations
@@ -30,16 +26,13 @@ from cloud_agent_host.service.host_runtime import LAUNCH_BACKOFF_CAP_S, LAUNCH_B
 from cloud_agent_shared.errors import SandboxError
 
 RUNTIME_STATE_PATH = "/run/agent-kata-runtime/epoch.json"
-#: The turn-payload key a verdict travels under. The parent adds it after the
-#: claim's underscore keys are stripped, so a claim can never supply one.
+#: The turn-payload key a verdict travels under, added after the claim's underscore keys
+#: are stripped, so a claim can never supply one.
 VERDICT_KEY = "_runtime"
-#: How long a verdict stands when nothing it can see has changed. It bounds how
-#: long a change made outside the installer, which no marker records, can go
-#: unnoticed.
+#: How long a verdict stands: a change made outside the installer leaves no marker.
 RECHECK_S = 1800.0
-#: How often the host looks at its network verification between claims, and
-#: the age at which it renews it there: before a handover would find it
-#: ``GUARD_RENEW_S`` old and renew it inside the claim it hands over.
+#: How often the host looks at its network verification between claims, and the age at
+#: which it renews it, so that no handover has to renew it inside a claim.
 NETWORK_RENEW_CHECK_S = 5.0
 NETWORK_RENEW_AGE_S = GUARD_RENEW_S - 2 * NETWORK_RENEW_CHECK_S
 
@@ -156,20 +149,13 @@ class HostQualification:
         runtime_state_path: str = RUNTIME_STATE_PATH,
         renew_network: bool = False,
     ) -> None:
-        """Hold ``backend``'s proofs; ``renew_network`` keeps its network one fresh between claims.
-
-        A handover renews a network verification ``GUARD_RENEW_S`` old itself,
-        inside the claim it hands over: about half a second of the first turn
-        after any quiet minute. The host service renews it ahead instead, on a
-        thread of its own (:meth:`renew_network_ahead`).
-        """
+        """Hold ``backend``'s proofs; ``renew_network`` keeps its network one fresh too."""
         self.backend = backend
         self.runtime_state_path = runtime_state_path
         self._verdict: dict[str, Any] | None = None
         self._image_id = ""
         self._checked_at = 0.0
-        # A failed probe stops claims and is retried on a backoff, so a broken
-        # runtime neither takes work nor boots a probe guest on every poll.
+        # Retried on a backoff, so a broken runtime does not boot a guest on every poll.
         self._failure = ""
         self._failures = 0
         self._retry_at = 0.0
@@ -184,12 +170,8 @@ class HostQualification:
     def renew_network_ahead(self, stop: threading.Event) -> None:
         """Renew the network verification a handover carries until ``stop`` is set.
 
-        It is renewed at :data:`NETWORK_RENEW_AGE_S`, so a claim never finds
-        it old enough to renew itself. The first look waits that long too: the
-        host service's startup check has just verified the rules. A failure is
-        logged once until a renewal succeeds, and tried again only after
-        ``GUARD_RENEW_S``: a handover still checks for itself, and hands its
-        failure to the turn to decline with.
+        The host service's startup check has just verified the rules, so the first look
+        waits. A handover still checks for itself, and declines the turn on a failure.
         """
         guard = self.backend.network_guard()
         failing = False
@@ -213,10 +195,8 @@ class HostQualification:
     def refresh(self) -> bool:
         """Keep the proof current before a claim.
 
-        ``False`` leaves every child to its own full probe: the backend is not
-        Kata, or there is no runtime epoch by which an update could be noticed.
-        Raises while the runtime is being updated or its probe is failing, and
-        the host claims nothing meanwhile.
+        ``False`` leaves every child to its own full probe: the backend is not Kata, or has
+        no runtime epoch. Raises while the runtime is being updated or its probe is failing.
         """
         if self.backend.runtime != KATA_RUNTIME:
             return False
@@ -249,8 +229,7 @@ class HostQualification:
     def _prove(self, epoch: dict[str, Any]) -> None:
         image = _image_id(self.backend)
         self.backend.preflight(check_network=False)
-        # An update or a rebuilt image during the probe would leave the verdict
-        # describing the runtime as it was rather than as it is.
+        # An update during the probe would leave the verdict describing the old runtime.
         if (
             check_runtime_state(self.runtime_state_path) != epoch
             or _image_id(self.backend) != image
@@ -276,23 +255,15 @@ class HostQualification:
         except SandboxError:
             current = False
         if not current:
-            # The next refresh proves the runtime as it is now.
             self._verdict = None
             return None
         return dict(self._verdict)
 
     def handover(self) -> dict[str, Any]:
-        """What a turn handed over now carries of this host's proofs.
+        """This host's proofs for a turn handed over now.
 
-        The runtime verdict while it stands (:meth:`verdict`), and the
-        verification of the network rules from the guard this service's
-        startup check verified them with, renewed first once it is no longer
-        recent (``HostNetworkGuard.handover``). With the verification the
-        child starts no helper container of its own; with one that aged out
-        before a slow child could adopt it, the child installs and reads back
-        the rules itself; with a failed one it declines the turn. The caller
-        adds both after the claim's own underscore keys are stripped, so only
-        this host can supply them.
+        A child whose network verification aged out installs and reads back the rules
+        itself; one handed a failed verification declines the turn.
         """
         handed: dict[str, Any] = {}
         verdict = self.verdict()
@@ -311,9 +282,7 @@ def adopt_verdict(
 ) -> bool:
     """Take the host's verdict for this turn, or return ``False`` for a full probe.
 
-    The epoch is read once more: an update that began after the host's check
-    stops this turn (``check_runtime_state`` raises), and one that finished
-    means the verdict describes a runtime that is no longer installed.
+    The epoch is read once more: an update that began since the host's check raises.
     """
     if not isinstance(backend, ContainerBackend) or backend.runtime != KATA_RUNTIME:
         return False

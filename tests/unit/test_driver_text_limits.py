@@ -1,15 +1,4 @@
-"""What a driver leaves the runner to cut, and what the runner keeps of it.
-
-A driver used to cut a tool's output, its reasoning, a diff, an error and a
-summary to what the event keeps before anything masked them, so a value the cut
-fell inside kept a piece of itself that no masking finds. Each now sends such a
-field whole, or cut far past its limit with the truncation notice, and names the
-limit (``cut_by_runner``); the runner masks the field, then keeps as much of it
-as the event kept before (``cut_once_masked``), and masks the rest of the
-payload as it masks every event's. Each case puts a value across the limit and
-across the bound a field is sent within, a few characters into it and all but a
-few, and finds no 12-character piece of it in what is kept.
-"""
+"""What a driver leaves the runner to cut, and what the runner keeps of it."""
 
 from __future__ import annotations
 
@@ -49,8 +38,8 @@ from cloud_agent_host.runtimes import (
     raw_payload,
     sent_whole_chars,
 )
-from cloud_agent_host.runtimes.codex.session import _codex_raw_row
-from cloud_agent_host.runtimes.http_bridge.session import _bridge_raw_row
+from cloud_agent_host.runtimes.codex.session import _raw_row as _codex_raw_row
+from cloud_agent_host.runtimes.http_bridge.session import _raw_row as _bridge_raw_row
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_shared.event_payloads import TRUNCATION_NOTICE
 from cloud_agent_shared.secret_redaction import SecretRedactor
@@ -61,12 +50,7 @@ _INSIDE = (12, len(STRADDLED) - 12)
 
 
 def _across(limit: int, inside: int, *, lead: int = 0) -> str:
-    """A field's text after its first ``lead`` characters, with the value across both its cuts.
-
-    The value starts ``inside`` characters before the field's ``limit``, and
-    again before the bound the field is sent within. Cut before it was masked,
-    the field kept a piece of the value at either cut.
-    """
+    """A field's text after its first ``lead`` characters, with the value across both its cuts."""
     bound = sent_whole_chars(limit) - lead
     first = "x" * (limit - lead - inside) + STRADDLED
     text = first + "y" * (bound - len(first) - inside) + STRADDLED + "z" * 100
@@ -75,11 +59,7 @@ def _across(limit: int, inside: int, *, lead: int = 0) -> str:
 
 
 def _stored(payload: dict[str, Any], field: str, limit: int) -> dict[str, Any]:
-    """What the runner stores of a driver's ``payload``, which left ``field`` to it at ``limit``.
-
-    The event keeps as many characters of the field as it kept before, and no
-    piece of the value anywhere.
-    """
+    """What the runner stores of a driver's ``payload``, which left ``field`` to it at ``limit``."""
     assert payload[TEXT_LIMITS] == {field: limit}
     assert payload[field].endswith(TRUNCATION_NOTICE)
     redactor = SecretRedactor({"API_KEY": STRADDLED})
@@ -155,22 +135,17 @@ def test_limits_the_runner_cannot_read_cut_nothing(limits):
 
 @pytest.mark.parametrize("inside", _INSIDE)
 def test_a_raw_line_is_cut_only_where_masking_sees_the_cut(inside):
-    """The runner keeps ``RAW_TEXT_CHARS`` of a raw line once masked, so the line goes whole.
-
-    A line too long to send is cut with the truncation notice, which makes
-    masking hide the start of a value that cut split. Neither cut keeps a
-    piece of a value it falls in.
-    """
+    """The runner keeps ``RAW_TEXT_CHARS`` of a raw line once masked, so the line goes whole."""
     line = _across(RAW_TEXT_CHARS, inside)
     event = ClaudeCodeRuntime().parse_event(line)
 
     assert event is not None and event.payload == raw_payload(line, reason="not json")
     assert _stored(event.payload, "text", RAW_TEXT_CHARS)["reason"] == "not json"
     # Every adapter's raw row carries its line the same way.
-    assert _codex_raw_row({}, line).payload == raw_payload(
+    assert _codex_raw_row({}, line, {}).payload == raw_payload(
         line, protocol="codex-app-server", notification={}
     )
-    assert _bridge_raw_row({}, line).payload == raw_payload(line)
+    assert _bridge_raw_row(line).payload == raw_payload(line)
     retry = {"type": "auto_retry_start", "attempt": 1, "maxAttempts": 3, "errorMessage": line}
     (notice,) = PiRuntime().parse_events(json.dumps(retry))
     assert notice.payload == raw_payload(

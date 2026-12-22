@@ -1,11 +1,4 @@
-"""Why a turn could not borrow its chat's live CLI process, and what the record keeps.
-
-A credential-less probe that the sandbox manager refuses turns a follow-up
-into a ``resume_running`` startup. The refusal names the differing fields,
-never their values, and the runner copies only that field list into the
-startup measurement. A probe only ever borrows: the launch holding the new
-grant replaces the process, a launch on its owner's own sign-in included.
-"""
+"""Why a turn could not borrow its chat's live CLI process, and what the record keeps."""
 
 from __future__ import annotations
 
@@ -56,13 +49,7 @@ from cloud_agent_shared.profiling.schema import ENV_PROFILING_SINK
     ],
 )
 def test_a_refused_probe_names_what_differs_without_its_value(change, reason, borrow_only):
-    """A credential-less probe that cannot borrow the live process says why.
-
-    The startup measurement records this reason, so it carries field names
-    only: the model, keys and tokens a launch holds never reach the message.
-    A launch that is not a probe but carries no key is refused the same way,
-    before the live process is closed.
-    """
+    """A credential-less probe that cannot borrow the live process says why."""
     supervisor = SharedChatSessionSupervisor(_Manager(), transport_factory=_TransportFactory())
     first = supervisor.acquire(
         _spec(),
@@ -132,11 +119,7 @@ def _settled_member(factory, launch):
 
 
 def test_a_grant_on_its_owners_own_sign_in_replaces_the_process_a_probe_could_not_borrow():
-    """Neither carries a key, so only the probe's own mark tells the two apart.
-
-    A follow-up that switches the subscription's model cannot borrow the live
-    process; the launch holding the new residency grant replaces it.
-    """
+    """Neither carries a key, so only the probe's own mark tells the two apart."""
     factory = _TransportFactory()
     launch = _signed_in(_launch("athr_source", native_session_id="native-source", slot=0))
     supervisor, lease = _settled_member(factory, launch)

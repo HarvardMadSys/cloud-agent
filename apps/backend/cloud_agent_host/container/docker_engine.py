@@ -1,35 +1,13 @@
 """Docker commands for retained chats, with plain inspects read from the daemon's socket.
 
-A sandbox's start reads far more than it changes: a follow-up turn's activation
-is ten ``docker container inspect`` and ``docker network inspect`` calls and
-nothing else, and a cold start is around thirty among its few creates, starts
-and connects. Each read through the CLI pays the ``docker`` binary's own
-startup, around 25 ms, for an answer the daemon's Engine API gives in under a
-millisecond on the unix socket the CLI would use itself.
+A chat's start makes ten to thirty ``docker ... inspect`` calls, and each pays the CLI's own
+startup, around 25 ms, for an answer the Engine API gives in under a millisecond. So
+:func:`run_docker` answers exactly those reads (one or more references, no flags) from the API,
+shaped as the CLI shapes them. Anything that changes something, any read with flags, and any read
+the API does not answer plainly runs the CLI.
 
-So :func:`run_docker` answers exactly those reads, in their plain form (one
-or more references, no flags), from the API, shaped as the CLI shapes them:
-the JSON array of what was found on stdout, one ``Error response from daemon:
-...`` line per reference that was not, and exit status 1 when any was not.
-Every caller's parsing, identity, mount and membership checks run on that
-unchanged, and a fresh read is still a fresh read. Anything that changes
-something, and any read with flags, runs the CLI, as does a read the API does
-not answer plainly: an unreachable socket, a status other than found or not
-found, or a body that is not JSON.
-
-The API is used only where it is certainly the CLI's own daemon
-(:func:`engine_from_env`): the default ``docker`` executable, reaching a unix
-socket by ``DOCKER_HOST`` or by the default context. Pointed anywhere else, a
-process keeps the CLI for every call, since an answer from a daemon the CLI
-does not talk to would be worse than a slow one. The requests are GETs, over
-the socket the processes that build a backend from the environment already
-mount.
-
-One read here has no CLI counterpart in :func:`run_docker`:
-:meth:`DockerEngine.archive`, the tar stream ``docker cp`` reads, which the
-sandbox manager may use to see whether a running Kata guest's relay hosts and
-resolver are already current
-(:mod:`cloud_agent_host.network.guest_network_resync`).
+The API is used only where it is certainly the CLI's own daemon (:func:`engine_from_env`): an answer
+from another daemon would be worse than a slow one.
 """
 
 from __future__ import annotations
@@ -52,12 +30,10 @@ if TYPE_CHECKING:
 
     from _typeshed import WriteableBuffer
 
-#: The Engine API version every read names: the oldest a supported daemon
-#: serves (``sandbox.DOCKER_MIN_API``), so a newer daemon still answers in the
-#: shape the readers were written against.
+#: The API version every read names: the oldest a supported daemon serves
+#: (``sandbox.DOCKER_MIN_API``), so a newer one still answers in the shape the readers expect.
 API_VERSION = "1.48"
 
-#: Where the CLI finds its daemon when nothing points it elsewhere.
 DEFAULT_SOCKET = "/var/run/docker.sock"
 
 #: The objects whose plain inspect is read here, and each one's API path.
@@ -65,11 +41,7 @@ _INSPECT_PATHS = {"container": "/containers/{}/json", "network": "/networks/{}"}
 
 
 class _DeadlineSocket(socket.socket):
-    """A socket each of whose receives waits only until one deadline (monotonic).
-
-    A socket timeout bounds each wait for the next bytes; this bounds a whole
-    answer, however slowly its bytes arrive.
-    """
+    """A socket whose receives all end by one deadline (monotonic), however slowly bytes arrive."""
 
     deadline = math.inf
 
@@ -82,19 +54,18 @@ class _DeadlineSocket(socket.socket):
         return super().recv_into(buffer, nbytes, flags)
 
 
-class _UnixHTTPConnection(http.client.HTTPConnection):
-    """One HTTP/1.1 connection to the daemon over its unix socket."""
+class _EngineConnection(http.client.HTTPConnection):
+    """One HTTP/1.1 connection to the daemon's unix socket, whose every receive ends by ``deadline``."""
 
-    def __init__(self, socket_path: str, *, timeout: float) -> None:
-        super().__init__("localhost", timeout=timeout)
+    def __init__(self, socket_path: str, *, deadline: float) -> None:
+        super().__init__("localhost", timeout=max(0.0, deadline - time.monotonic()))
         self._socket_path = socket_path
-
-    def _new_socket(self) -> socket.socket:
-        return socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self._deadline = deadline
 
     def connect(self) -> None:
         """Connect to the socket instead of a TCP host."""
-        sock = self._new_socket()
+        sock = _DeadlineSocket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.deadline = self._deadline
         try:
             sock.settimeout(self.timeout)
             sock.connect(self._socket_path)
@@ -102,19 +73,6 @@ class _UnixHTTPConnection(http.client.HTTPConnection):
             sock.close()
             raise
         self.sock = sock
-
-
-class _DeadlineConnection(_UnixHTTPConnection):
-    """A connection whose every receive, the answer's body included, ends by ``deadline``."""
-
-    def __init__(self, socket_path: str, *, deadline: float) -> None:
-        super().__init__(socket_path, timeout=max(0.0, deadline - time.monotonic()))
-        self._deadline = deadline
-
-    def _new_socket(self) -> socket.socket:
-        sock = _DeadlineSocket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.deadline = self._deadline
-        return sock
 
 
 class DockerEngine:
@@ -128,12 +86,8 @@ class DockerEngine:
     ) -> subprocess.CompletedProcess[str] | None:
         """The CLI's answer to a plain inspect ``argv``, or ``None`` to run the CLI.
 
-        One connection per reference: a connection costs well under a
-        millisecond here, and none outlives the call that opened it.
-
-        Raises:
-            SandboxError: The daemon did not answer within ``timeout``, as the
-                CLI's own timeout would; a hung daemon would hang it too.
+        Raises :class:`SandboxError` when the daemon does not answer within ``timeout``; it would
+        hang the CLI too.
         """
         path = _INSPECT_PATHS.get(argv[1]) if len(argv) > 3 and argv[2] == "inspect" else None
         refs = argv[3:]
@@ -161,15 +115,13 @@ class DockerEngine:
     def archive(
         self, container_id: str, path: str, *, max_bytes: int, timeout: float
     ) -> bytes | None:
-        """The tar stream ``docker cp`` reads for ``path`` in a container; ``None`` if unread.
+        """The tar stream ``docker cp`` reads for ``path``; ``None`` if unread or over ``max_bytes``.
 
-        A stream longer than ``max_bytes`` is unread too: its caller then has
-        no evidence, rather than part of some. ``timeout`` bounds the whole
-        read, however slowly the daemon sends it. Nothing here raises, a
-        timeout included, because the one caller has a way that needs no read.
+        ``timeout`` bounds the whole read. Nothing here raises: the one caller has a way that needs
+        no read.
         """
         query = urlencode({"path": path})
-        connection = _DeadlineConnection(self.socket_path, deadline=time.monotonic() + timeout)
+        connection = _EngineConnection(self.socket_path, deadline=time.monotonic() + timeout)
         try:
             connection.request(
                 "GET",
@@ -187,10 +139,9 @@ class DockerEngine:
 
     def _get(self, path: str, *, deadline: float) -> tuple[int, object] | None:
         """One GET's status and decoded body, or ``None`` when it cannot be read."""
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
+        if deadline <= time.monotonic():
             raise SandboxError("Docker lifecycle command failed: the Engine API timed out")
-        connection = _UnixHTTPConnection(self.socket_path, timeout=remaining)
+        connection = _EngineConnection(self.socket_path, deadline=deadline)
         try:
             connection.request("GET", f"/v{API_VERSION}{path}")
             response = connection.getresponse()
@@ -230,18 +181,16 @@ def run_docker(
 def engine_from_env(env: Mapping[str, str], docker_binary: str) -> DockerEngine | None:
     """The Engine API ``docker_binary`` reaches under ``env``, when that is certain.
 
-    The CLI's own order: ``DOCKER_HOST`` overrides any context; otherwise
-    ``DOCKER_CONTEXT``, then the configuration's ``currentContext``, then the
-    default socket. ``None`` keeps every read on the CLI: another executable,
-    a daemon reached other than by a unix socket, or a named context, whose
-    endpoint only the CLI's context store knows.
+    The CLI's own order: ``DOCKER_HOST``, then ``DOCKER_CONTEXT``, then the configuration's
+    ``currentContext``, then the default socket. ``None`` keeps every read on the CLI: another
+    executable, a daemon not on a unix socket, or a named context, which only the CLI can resolve.
     """
     if docker_binary != "docker":
         return None
     host = env.get("DOCKER_HOST") or ""
     if host:
-        path = host.removeprefix("unix://") if host.startswith("unix://") else ""
-        return DockerEngine(path) if path else None
+        scheme, _, path = host.partition("://")
+        return DockerEngine(path) if scheme == "unix" and path else None
     context = env.get("DOCKER_CONTEXT") or _configured_context(env)
     return DockerEngine() if context == "default" else None
 
@@ -258,6 +207,3 @@ def _configured_context(env: Mapping[str, str]) -> str:
         return ""
     context = config.get("currentContext") if isinstance(config, dict) else None
     return context if isinstance(context, str) and context else "default"
-
-
-__all__ = ["API_VERSION", "DEFAULT_SOCKET", "DockerEngine", "engine_from_env", "run_docker"]

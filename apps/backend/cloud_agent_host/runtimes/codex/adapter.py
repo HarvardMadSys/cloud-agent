@@ -6,21 +6,19 @@ import json
 from dataclasses import dataclass
 
 from cloud_agent_host.container.sandbox import RUNTIME_BIN_ROOT
+from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER, TOKEN_PLACEHOLDER
 from cloud_agent_shared.runtime_catalog import CODEX
 from cloud_agent_shared.sandbox_mcp import SANDBOX_MCP_SERVER_NAME
-from cloud_agent_shared.subscriptions import CODEX_SUBSCRIPTION
 
 from ..base import (
-    COMPAT_ORIGIN,
     EMPTY_RUNTIME_MCP_CONFIG,
     MCP_TOKEN_ENV,
     AgentRuntime,
+    ExactBaseUrl,
     ResponsesViaChatUrl,
-    RuntimeCapabilities,
     RuntimeConnectionUnsupportedError,
     RuntimeMCPConfig,
     SubscriptionBaseUrl,
-    compat_cli_credential,
     compat_launch,
     openai_base_url,
 )
@@ -30,12 +28,9 @@ from ..base import (
 class ReviewedShim:
     """One ``bin/codex.js`` of the npm package, whose work :data:`NATIVE_LAUNCH` does.
 
-    ``sha256`` names the file's exact bytes and ``releases`` the first and last
-    release that shipped them when they were read. Each of these shims picks
-    the binary the same way, adds nothing to ``PATH``, and gives the binary its
-    inherited environment plus ``CODEX_MANAGED_PACKAGE_ROOT`` and one
-    ``CODEX_MANAGED_BY_*`` flag. They differ only in the inherited flags they
-    remove first, ``clears``.
+    ``sha256`` names the file's exact bytes, ``releases`` the first and last release known
+    to ship them, and ``clears`` the inherited flags the shim removes first, which is all
+    these shims differ in.
     """
 
     sha256: str
@@ -50,15 +45,10 @@ _MANAGED_BY = (
     "CODEX_MANAGED_BY_VITE_PLUS",
 )
 
-#: The shims the launch replaces. None of them touches ``PATH``: the binary
-#: puts its bundled ripgrep there itself, found beside its own executable
-#: (``codex-rs/arg0`` and ``install-context`` at 0.145.0), so it does the same
-#: when started directly. Before 0.138.0 the shim did that instead, and those
-#: releases keep their shim. To add a shim, read its ``bin/codex.js`` against
-#: the newest one here: if it still picks ``vendor/<triple>/bin/codex`` from
-#: the platform package, leaves ``PATH`` alone and sets only these variables,
-#: add its digest; otherwise change the launch first. An unlisted shim keeps
-#: running as it always has.
+#: The shims the launch replaces. Each picks ``vendor/<triple>/bin/codex`` from the
+#: platform package, leaves ``PATH`` alone and sets only ``CODEX_MANAGED_PACKAGE_ROOT`` and
+#: one ``CODEX_MANAGED_BY_*`` flag. Read a new release's ``bin/codex.js`` against that
+#: before adding its digest; an unlisted shim runs as it is.
 REVIEWED_SHIMS = (
     ReviewedShim(
         "d3be844c45c4fd89392536e56e1010963f94785592596b50cd0c45bb8a341406",
@@ -80,7 +70,6 @@ REVIEWED_SHIMS = (
         ("0.166.0", "0.166.0"),
         clears=_MANAGED_BY,
     ),
-    # Against 0.166.0's, only how it forwards signals to the child changed.
     ReviewedShim(
         "2df5872e22d0da48d1a4bcc4791ce30ae7e00f9b9214b2dd261ba6d9baae590b",
         ("0.174.0", "0.174.0"),
@@ -120,38 +109,23 @@ exec "$CODEX_LAUNCH_NATIVE" "$@"
 
 
 def _reviewed_case(shim: ReviewedShim) -> str:
-    """The launch's ``case`` arm for one reviewed shim's digest."""
     clears = f"unset {' '.join(shim.clears)} " if shim.clears else ""
     return f"{shim.sha256}) {clears};;\n"
 
 
-#: How a Codex member starts: ``sh`` resolves ``codex`` on ``PATH`` as before,
-#: so the directory the runner prepends still selects the version, then execs
-#: that version's native binary in place of the npm package's Node shim, which
-#: cost every member start a Node process and about 44 ms.
+#: How a Codex member starts: ``sh`` resolves ``codex`` on ``PATH``, which selects the
+#: version, then execs that version's native binary in place of the npm package's Node
+#: shim, which costs every start a Node process and about 44 ms.
 #:
-#: It does so only when ``codex`` resolves into the npm install both the image
-#: (``deploy/sandbox/install-runtimes.sh``) and an admin's download
-#: (``runtime_downloads``) make under ``/opt/runtimes/codex/<version>``, the
-#: shim there is byte for byte one in :data:`REVIEWED_SHIMS`, and the binary
-#: that shim would pick for this machine is in place: the platform package's
-#: ``vendor/<triple>/bin/codex``, chosen by the same architecture table. Then
-#: the binary gets what that shim would have given it: the same path and
-#: arguments, the inherited environment less the flags the shim clears, the
-#: package root, and the npm flag, or the Bun one when the shim's own test of
-#: ``npm_config_user_agent`` and ``npm_execpath`` says so. The shims' pnpm and
-#: Vite+ tests look for those managers' record of this very install, which an
-#: npm install never has, and their Bun path test cannot match under this
-#: prefix. Anything else -- an unknown machine, an unread shim, a missing
-#: binary -- execs ``codex`` exactly as before.
+#: Only when ``codex`` resolves into the npm install under ``/opt/runtimes/codex/<version>``,
+#: its shim is byte for byte one in :data:`REVIEWED_SHIMS`, and the binary that shim would
+#: pick is in place; anything else execs ``codex`` itself. The binary gets the environment
+#: the shim would give it: the npm flag, or the Bun one by the shim's own test. (Its pnpm and
+#: Vite+ tests never match an npm install.)
 #:
-#: Exec, not a child: the binary keeps the process the runner started as the
-#: member's session leader, so the PID file, the group signals that stop it
-#: and its exit status are the binary's own, with no forwarding in between.
-#: The script's own variables are named ``CODEX_LAUNCH_*`` because an owner's
-#: environment can never hold a ``CODEX_`` name (``environment.validate_name``
-#: in ``cloud_agent_shared``), so none of them shadows a variable the binary
-#: would see.
+#: Exec, not a child: the PID file, the signals and the exit status are the binary's own.
+#: The variables are named ``CODEX_LAUNCH_*`` because an owner's environment can hold no
+#: ``CODEX_`` name (``environment.validate_name``), so none shadows one of theirs.
 NATIVE_LAUNCH = _NATIVE_LAUNCH.replace("__PREFIX__", f"{RUNTIME_BIN_ROOT}/{CODEX.name}/").replace(
     "__REVIEWED__", "".join(_reviewed_case(shim) for shim in REVIEWED_SHIMS)
 )
@@ -160,15 +134,25 @@ NATIVE_LAUNCHER = ("/bin/sh", "-c", NATIVE_LAUNCH)
 
 
 class CodexRuntime(AgentRuntime):
-    """OpenAI Codex's ``app-server``, over stdio.
-
-    Speaks the OpenAI surface, configured through command-line provider flags
-    so nothing writes to or depends on the operator's own Codex config. Its
-    events are read by ``session.CodexAppServerSession``, not here.
-    """
+    """OpenAI Codex's ``app-server``, over stdio, configured by command-line flags alone."""
 
     name = CODEX.name
     binary = "codex"
+    definition = CODEX
+
+    #: The provider id of a model connection, and Codex's own, which a ChatGPT sign-in runs
+    #: on. The session's thread RPCs name them.
+    PROVIDER = "hybridinference"
+    SUBSCRIPTION_PROVIDER = "openai"
+
+    #: From 0.174.0 Codex retries a failed connection without end by default, so a turn
+    #: whose upstream is down would wait out the whole turn limit. Off, it gets the bounded
+    #: retries every other failure gets.
+    LAUNCH_ARGS = ("-c", "features.unbounded_connection_retries=false")
+
+    #: The hosted ``web_search`` tool, which only a Responses provider runs: the helper
+    #: refuses a request carrying one.
+    TRANSLATED_ARGS = ("-c", 'web_search="disabled"')
 
     def __init__(self) -> None:
         """Remember the native thread locator the app-server announces."""
@@ -179,9 +163,8 @@ class CodexRuntime(AgentRuntime):
         *,
         workdir: str,
         model: str,
-        model_base_url: str,
+        model_base_url: ExactBaseUrl,
         credential: str,
-        provides_isolation: bool = False,
         mcp_config: RuntimeMCPConfig = EMPTY_RUNTIME_MCP_CONFIG,
         reasoning_effort: str | None = None,
         session_state_dir: str | None = None,
@@ -190,31 +173,20 @@ class CodexRuntime(AgentRuntime):
     ) -> tuple[list[str], dict[str, str]]:
         """Build the stdio app-server transport.
 
-        Thread creation/resume is an RPC after the initialize handshake, so
-        ``model``, ``workdir`` and ``resume_session_id`` intentionally do not
-        become positional CLI arguments here.  Provider configuration remains
-        command-line overrides, and the root-owned
-        managed MCP allowlist installed before launch remains the final policy
-        layer for app-server (which has no ``--ignore-user-config`` flag).
-        The argv starts with :data:`NATIVE_LAUNCHER`, which runs the version's
-        native binary without its npm shim when it can.
+        The thread, its model and its working directory are RPCs after the handshake. The
+        root-owned MCP allowlist installed before launch is the final policy layer.
         """
-        _ = (workdir, provides_isolation, resume_session_id, activation_dir)
+        del workdir, resume_session_id, activation_dir
         if isinstance(model_base_url, SubscriptionBaseUrl):
             return self._subscription_launch(
                 mcp_config=mcp_config,
                 reasoning_effort=reasoning_effort,
                 session_state_dir=session_state_dir,
             )
-        # An owner connection's exact URL, or the Gateway's normalized one. The
-        # provider id stays the one ``CodexAppServerSession`` names in its
-        # thread RPC; only where it points changes. Both speak Responses,
-        # which is the only wire Codex has -- on a Chat Completions connection
-        # through the member's compatibility helper, which this URL then names.
         translated = isinstance(model_base_url, ResponsesViaChatUrl)
-        base_url = f"{COMPAT_ORIGIN}/v1" if translated else openai_base_url(model_base_url)
-        cli_credential = compat_cli_credential(credential) if translated else credential
-        provider = "hybridinference"
+        base_url = f"{ORIGIN_PLACEHOLDER}/v1" if translated else openai_base_url(model_base_url)
+        cli_credential = TOKEN_PLACEHOLDER if translated else credential
+        provider = f"model_providers.{self.PROVIDER}"
         argv = [
             *NATIVE_LAUNCHER,
             self.binary,
@@ -223,15 +195,15 @@ class CodexRuntime(AgentRuntime):
             *(self.TRANSLATED_ARGS if translated else ()),
             *self._mcp_args(mcp_config),
             "-c",
-            f'model_provider="{provider}"',
+            f'model_provider="{self.PROVIDER}"',
             "-c",
-            f'model_providers.{provider}.name="HybridInference"',
+            f'{provider}.name="HybridInference"',
             "-c",
-            f"model_providers.{provider}.base_url={json.dumps(base_url)}",
+            f"{provider}.base_url={json.dumps(base_url)}",
             "-c",
-            f'model_providers.{provider}.env_key="CODEX_API_KEY"',
+            f'{provider}.env_key="CODEX_API_KEY"',
             "-c",
-            f'model_providers.{provider}.wire_api="responses"',
+            f'{provider}.wire_api="responses"',
             "app-server",
         ]
         env = {
@@ -253,10 +225,6 @@ class CodexRuntime(AgentRuntime):
             )
         return argv, env
 
-    #: The provider a ChatGPT sign-in runs on: Codex's own, which reads the
-    #: login from ``$CODEX_HOME/auth.json``. The session's thread RPCs name it.
-    SUBSCRIPTION_PROVIDER = "openai"
-
     def _subscription_launch(
         self,
         *,
@@ -264,13 +232,10 @@ class CodexRuntime(AgentRuntime):
         reasoning_effort: str | None,
         session_state_dir: str | None,
     ) -> tuple[list[str], dict[str, str]]:
-        """The app-server on its owner's own ChatGPT sign-in.
+        """The app-server on the ChatGPT login stored in the member's own ``CODEX_HOME``.
 
-        No provider override, key or URL: the built-in ``openai`` provider
-        uses the login ``codex login --device-auth`` stored in the member's
-        own ``CODEX_HOME``, and reaches OpenAI itself. Every variable that
-        would outrank that login (``CODEX_SUBSCRIPTION.clear_env``) is left
-        unset.
+        No key or URL: any variable that outranks that login must stay unset
+        (``CODEX_SUBSCRIPTION.clear_env``).
         """
         if not session_state_dir:
             raise RuntimeConnectionUnsupportedError(
@@ -284,40 +249,19 @@ class CodexRuntime(AgentRuntime):
             *self._mcp_args(mcp_config),
             "-c",
             f'model_provider="{self.SUBSCRIPTION_PROVIDER}"',
-            # The login method stays the stored one even if a key is ever set.
+            # The stored login stays the method even if a key is ever set.
             "-c",
             'forced_login_method="chatgpt"',
             "app-server",
         ]
-        env = {MCP_TOKEN_ENV: mcp_config.credential, "CODEX_HOME": session_state_dir}
-        for name in CODEX_SUBSCRIPTION.clear_env:
-            env.pop(name, None)
-        return argv, env
-
-    #: What every launch sets. From 0.174.0 Codex retries a request whose
-    #: connection failed without end (``unbounded_connection_retries``, on by
-    #: default), saying only "Reconnecting... waiting for network" in an error
-    #: it marks for retry: a turn whose upstream is down would wait out the
-    #: whole turn limit. Off, a failed connection gets the bounded retries
-    #: every other failure gets and then fails the turn. An earlier Codex an
-    #: administrator installs only warns of the key it does not know.
-    LAUNCH_ARGS = ("-c", "features.unbounded_connection_retries=false")
-
-    #: What a translated Codex leaves out of its requests: 0.145.0 otherwise
-    #: offers the hosted ``web_search`` tool, which only a Responses provider
-    #: runs; a Chat Completions upstream has no such tool, and the helper
-    #: refuses a request carrying one rather than dropping it. Every function
-    #: tool stays, namespaced ones (sub-agents, MCP) included.
-    TRANSLATED_ARGS = ("-c", 'web_search="disabled"')
+        return argv, {MCP_TOKEN_ENV: mcp_config.credential, "CODEX_HOME": session_state_dir}
 
     def _mcp_args(self, config: RuntimeMCPConfig) -> list[str]:
         """The authenticated relay entry, as a ``-c`` override; empty without servers."""
-        endpoints = self.relay_urls(config)
         entries = []
-        for name, url in endpoints.items():
-            # The sandbox gateway is optional: a server the user chose that
-            # fails to start must not stop the turn, and its first start may
-            # install a package.
+        for name, url in self.relay_urls(config).items():
+            # The owner's own sandbox servers may fail to start without stopping the turn,
+            # and a first start may install a package.
             startup = (
                 "required = false, startup_timeout_sec = 180"
                 if name == SANDBOX_MCP_SERVER_NAME
@@ -330,21 +274,8 @@ class CodexRuntime(AgentRuntime):
             )
         return ["-c", "mcp_servers = { " + ", ".join(entries) + " }"]
 
-    #: What ``model_reasoning_effort`` may be set to. Codex 0.145.0 does **not**
-    #: validate this locally -- ``--strict-config`` checks the key's name and
-    #: nothing else, and a nonsense value reaches the wire unchallenged -- so
-    #: this list is not the CLI enforcing anything. It is the vocabulary the
-    #: CLI is documented to use, and the real constraint is the intersection
-    #: with the model's own declared domain, which is where a level the model
-    #: never heard of gets refused.
-    EFFORT_LEVELS = CODEX.reasoning_efforts
-
     def effort_args(self, effort: str | None) -> list[str]:
         """Express effort as a ``-c model_reasoning_effort`` override."""
         if self._check_effort(effort) is None:
             return []
         return ["-c", f'model_reasoning_effort="{effort}"']
-
-    def capabilities(self) -> RuntimeCapabilities:
-        """Codex takes the platform's MCP relay and an effort level."""
-        return RuntimeCapabilities(reasoning_efforts=self.EFFORT_LEVELS, mcp=CODEX.mcp)

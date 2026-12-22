@@ -16,6 +16,30 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.service.enrollment import credential_path
 
 
+def _receipt(
+    terminal_id: str,
+    state: str,
+    output: str,
+    binding_id: str | None = None,
+    action_id: str | None = None,
+) -> dict[str, Any]:
+    return {
+        "binding_id": binding_id,
+        "action_id": action_id,
+        "result": {
+            "id": terminal_id,
+            "state": state,
+            "output": output,
+            "exit_code": None,
+            "shell": "sh",
+            "cwd": "/workspace",
+            "rows": 24,
+            "cols": 100,
+            "last_seq": 0,
+        },
+    }
+
+
 class ActionReceipts:
     """Reserve before spawning; keep results after terminal eviction and broker restart."""
 
@@ -58,24 +82,7 @@ class ActionReceipts:
                 ):
                     raise SandboxError("Action run identity conflicts with its receipt")
                 return self.read(workspace_id, terminal_id)
-            self._save(
-                path,
-                {
-                    "binding_id": binding_id,
-                    "action_id": action_id,
-                    "result": {
-                        "id": terminal_id,
-                        "state": "starting",
-                        "output": "",
-                        "exit_code": None,
-                        "shell": "sh",
-                        "cwd": "/workspace",
-                        "rows": 24,
-                        "cols": 100,
-                        "last_seq": 0,
-                    },
-                },
-            )
+            self._save(path, _receipt(terminal_id, "starting", "", binding_id, action_id))
         return None
 
     def finish(self, workspace_id: str, terminal_id: str, result: dict[str, Any]) -> None:
@@ -91,13 +98,8 @@ class ActionReceipts:
 
     @staticmethod
     def _save(path: Path, receipt: dict[str, Any]) -> None:
-        # A reservation prevents replay, so a directory-sync failure remains a
-        # hard error even though the replacement may already be visible.
-        atomic_replace_bytes(
-            path,
-            json.dumps(receipt).encode(),
-            directory_sync="strict",
-        )
+        # A reservation prevents replay, so a directory-sync failure is a hard error.
+        atomic_replace_bytes(path, json.dumps(receipt).encode(), directory_sync="strict")
 
     def stop(self, workspace_id: str, terminal_id: str) -> None:
         """Fence an action stopped before its delayed create request reaches the broker."""
@@ -106,23 +108,5 @@ class ActionReceipts:
         with path.with_suffix(".lock").open("a+") as lock:
             os.chmod(lock.name, 0o600)
             fcntl.flock(lock, fcntl.LOCK_EX)
-            if path.exists():
-                return
-            self._save(
-                path,
-                {
-                    "binding_id": None,
-                    "action_id": None,
-                    "result": {
-                        "id": terminal_id,
-                        "state": "closed",
-                        "exit_code": None,
-                        "output": "Stopped before launch",
-                        "shell": "sh",
-                        "cwd": "/workspace",
-                        "rows": 24,
-                        "cols": 100,
-                        "last_seq": 0,
-                    },
-                },
-            )
+            if not path.exists():
+                self._save(path, _receipt(terminal_id, "closed", "Stopped before launch"))

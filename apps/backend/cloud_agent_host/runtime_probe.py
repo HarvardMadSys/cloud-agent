@@ -1,24 +1,13 @@
 """Check that a downloaded agent CLI works with this release's driver.
 
-A version an admin can switch new chats to must be one the production driver
-can actually hold a conversation with. Parsing ``--version`` proves only that
-a binary exists; the failure that matters — an event shape the driver does not
-understand — shows up only in a real turn.
+``--version`` proves only that a binary exists, so the probe holds one real turn: a
+container from the candidate image with no network, whose main process is
+:mod:`cloud_agent_host.runtime_probe_model` on loopback, with the CLI started as a
+retained chat starts a member. The version passes when the turn completes with the
+model's answer and nothing it printed was a shape the driver gave up on.
 
-So the probe runs one: a container from the candidate image, with **no
-network**, whose main process is :mod:`cloud_agent_host.runtime_probe_model`
-on loopback. The CLI is started exactly as a member is started in a retained
-chat — the same driver, ``docker exec -i`` as the member uid, the version's
-directory first on ``PATH`` — and asked one question. The version passes when
-the turn completes with the model's answer, and nothing it printed was a
-shape the driver had to give up on.
-
-An agent that runs only on its owner's own vendor sign-in (one that speaks no
-connection's protocol) has no model a host could stand in for. Its check
-starts it the same way, with an empty login dir, and opens a session: the
-version passes when the CLI answers its live protocol and refuses the session
-for want of a sign-in. One that opened a session would be signed in to
-something else.
+An agent that runs only on its owner's own vendor sign-in is started the same way with an
+empty login dir: it passes when it refuses the session for want of a sign-in.
 """
 
 from __future__ import annotations
@@ -41,11 +30,14 @@ from cloud_agent_host.container.sandbox import (
     runtime_bin_dir,
 )
 from cloud_agent_host.drivers import DriverError, LaunchContext, TurnInput
-from cloud_agent_host.runtimes.base import SubscriptionBaseUrl
+from cloud_agent_host.runtimes.base import (
+    ExactBaseUrl,
+    SubscriptionBaseUrl,
+    connection_base_url,
+)
 from cloud_agent_host.runtimes.events import MESSAGE, RAW
 from cloud_agent_host.runtimes.live import get_driver
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired, login_env
-from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 from cloud_agent_shared.model_connections import runtime_protocol
 from cloud_agent_shared.runtime_catalog import downloadable_runtimes
 from cloud_agent_shared.runtime_downloads import reports_version
@@ -53,11 +45,8 @@ from cloud_agent_shared.subscriptions import SUBSCRIPTION_VENDORS
 
 logger = logging.getLogger(__name__)
 
-#: Loopback port of the probe model inside the probe container.
 PROBE_MODEL_PORT = 18765
-#: Long enough for a cold CLI start under load; a hung CLI fails at this.
 PROBE_TIMEOUT_S = 240.0
-#: How long the model server may take to start listening.
 _MODEL_READY_S = 20.0
 
 _MEMBER_UID = MEMBER_UID_BASE
@@ -67,13 +56,8 @@ _STATE_DIR = "/agent-state/runtime-probe"
 _ACTIVATION_DIR = f"{_MEMBER_HOME}/activation"
 _PROMPT = "Reply with one word."
 
-#: Raw-row reasons that mean the driver could not read a line at all. Matched
-#: as prefixes because some carry the offending value. A line of an unknown
-#: *type* is deliberately not here: every live dialect passes its protocol
-#: acknowledgements and progress notices through as raw rows (pi's
-#: ``{"type": "response"}`` to each command is one), so an unfamiliar type is
-#: ordinary. What a user would notice is the answer missing from the chat, and
-#: :func:`_turn` requires exactly that answer as a message event.
+#: Raw-row reasons that mean the driver could not read a line at all, as prefixes. A line
+#: of an unknown type is ordinary: every live dialect passes some through as raw rows.
 _STRUCTURAL = ("not json", "not an object")
 
 
@@ -87,10 +71,7 @@ class ProbeResult:
 
 @dataclass(frozen=True)
 class ContainerBounds:
-    """What a container running a package's own code may use, as ``docker create`` takes it.
-
-    A sandbox's limits, not the host's: the code is a registry package's.
-    """
+    """What a container running a registry package's own code may use: a sandbox's limits."""
 
     memory: str
     cpus: str
@@ -99,14 +80,6 @@ class ContainerBounds:
 def sandbox_bounds(memory_mib: int, millicores: int) -> ContainerBounds:
     """A sandbox's memory and CPU, written as its own container's are."""
     return ContainerBounds(memory=f"{memory_mib}m", cpus=f"{millicores / 1000:g}")
-
-
-#: A new sandbox's limits at the settings' defaults: what the probe gets when
-#: its caller does not say what a sandbox gets on this host.
-DEFAULT_SANDBOX_BOUNDS = sandbox_bounds(
-    HOST_SETTINGS_BY_KEY["sandbox_memory_mib"].default,
-    HOST_SETTINGS_BY_KEY["sandbox_cpu_millicores"].default,
-)
 
 
 def _model_source() -> str:
@@ -121,16 +94,14 @@ class _Container:
         docker: str,
         image: str,
         label: str,
-        runtime: str | None = None,
-        bounds: ContainerBounds = DEFAULT_SANDBOX_BOUNDS,
+        runtime: str | None,
+        bounds: ContainerBounds,
     ) -> None:
         self.docker = docker
         created = subprocess.run(
             [
                 docker,
                 "create",
-                # The sandboxes' runtime: the CLI under test is a registry
-                # package's code, and on a Kata host it runs in its own kernel.
                 *(["--runtime", runtime] if runtime else []),
                 "--network",
                 "none",
@@ -140,8 +111,7 @@ class _Container:
                 "no-new-privileges",
                 "--pids-limit",
                 "1024",
-                # The install containers' bounds (``runtime_downloads``), and
-                # no swap beyond the memory limit.
+                # No swap beyond the memory limit.
                 "--memory",
                 bounds.memory,
                 "--memory-swap",
@@ -190,9 +160,7 @@ def _prepare(box: _Container, runtime_id: str, version: str) -> str | None:
     )
     if started.returncode != 0:
         return f"the probe container did not start: {started.stderr.strip()}"
-    # As the member, like a retained chat's own setup: the image gives the
-    # member group the state and workspace roots, and root in a container
-    # with every capability dropped could not enter them anyway.
+    # As the member: root with every capability dropped could not enter these roots.
     member = f"{_MEMBER_UID}:{SANDBOX_GID}"
     made = box.run("install", "-d", "-m", "0700", _STATE_DIR, _ACTIVATION_DIR, user=member)
     if made.returncode != 0:
@@ -206,12 +174,10 @@ def _prepare(box: _Container, runtime_id: str, version: str) -> str | None:
     )
     if git.returncode != 0:
         return f"could not prepare the probe workspace: {git.stderr.strip()}"
-    # The version's own directory leads PATH, but a missing one would let the
-    # image's default answer instead and pass a version that is not there.
+    # The whole path: through PATH, the image's default could answer for a missing version.
     binary = f"{runtime_bin_dir(runtime_id, version)}/{downloadable_runtimes()[runtime_id].binary}"
     reported = box.run(binary, "--version", user=member)
-    # Either stream: some CLIs print the version to stdout and a warning
-    # about their environment to stderr after it.
+    # Either stream: some CLIs print a warning beside the version.
     if reported.returncode != 0 or not (
         reports_version(reported.stdout, version) or reports_version(reported.stderr, version)
     ):
@@ -233,7 +199,7 @@ def _context(
     runtime_id: str,
     version: str,
     *,
-    model_base_url: str = f"http://127.0.0.1:{PROBE_MODEL_PORT}",
+    model_base_url: ExactBaseUrl,
     credential: str = "runtime-probe",
     member_config_dir: str | None = None,
     base_env: dict[str, str] | None = None,
@@ -259,8 +225,7 @@ def _context(
             "--workdir",
             _WORKDIR,
         ]
-        # Named here, valued only in the client's environment, so no value —
-        # the probe credential included — is ever a process argument.
+        # Named here, valued only in the client's environment: no value is an argument.
         for key in sorted(values):
             command += ["--env", key]
         with ReadyThread("sandbox-stderr") as stderr_thread:
@@ -273,13 +238,12 @@ def _context(
                 text=True,
                 bufsize=1,
             )
-            return _PopenProcess(process, container=box.id, stderr_thread=stderr_thread)
+            return _PopenProcess(process, stderr_thread=stderr_thread)
 
     return LaunchContext(
         workdir=_WORKDIR,
         model_base_url=model_base_url,
         credential=credential,
-        provides_isolation=True,
         base_env=dict(base_env or {}),
         state_dir=_STATE_DIR,
         session_state_dir=_STATE_DIR,
@@ -292,12 +256,7 @@ def _context(
 
 
 def _sign_in_refused(box: _Container, runtime_id: str, version: str) -> ProbeResult:
-    """Open a session with an empty login dir: a working CLI refuses it for want of a sign-in.
-
-    Started as a member's launch starts it on its owner's subscription: no key,
-    no Base URL, the vendor's own lock to the sign-in, its home and its login
-    dir the member's own (here, empty directories of the probe's).
-    """
+    """Open a session with an empty login dir: a working CLI refuses it for want of a sign-in."""
     vendor = SUBSCRIPTION_VENDORS[runtime_id]
     member = f"{_MEMBER_UID}:{SANDBOX_GID}"
     home, login = f"{_STATE_DIR}/home", f"{_STATE_DIR}/login"
@@ -336,7 +295,11 @@ def _turn(box: _Container, runtime_id: str, version: str) -> ProbeResult:
 
     # Opened and started as the sandbox manager opens and starts a member
     # (``ResidentTransportFactory``), then given one turn.
-    session = get_driver(runtime_id).launch_live(_context(box, runtime_id, version))
+    url = f"http://127.0.0.1:{PROBE_MODEL_PORT}/v1"
+    model_base_url = connection_base_url(url, runtime_protocol(runtime_id) or "")
+    session = get_driver(runtime_id).launch_live(
+        _context(box, runtime_id, version, model_base_url=model_base_url)
+    )
     try:
         session.ensure_started(model=MODEL, reasoning_effort=None)
         if not session.process_alive():
@@ -370,7 +333,6 @@ def _turn(box: _Container, runtime_id: str, version: str) -> ProbeResult:
             False, f"{runtime_id} {version} did not complete a turn: {detail or result.status}"
         )
     if not answered or REPLY not in result.final_output:
-        # The chat would show the turn ending without what the model said.
         return ProbeResult(
             False,
             f"{runtime_id} {version} completed a turn without the model's answer",
@@ -386,18 +348,13 @@ def probe_runtime(
     version: str,
     label: str,
     timeout_s: float = PROBE_TIMEOUT_S,
-    container_runtime: str | None = None,
-    bounds: ContainerBounds = DEFAULT_SANDBOX_BOUNDS,
+    container_runtime: str | None,
+    bounds: ContainerBounds,
 ) -> ProbeResult:
     """Check ``runtime_id`` ``version`` from ``image``; never raises.
 
-    One turn against the probe model, or, for an agent that runs only on its
-    owner's own vendor sign-in, a session it must refuse for want of one.
-
-    ``label`` (``key=value``) marks the probe container so a runner restarted
-    mid-probe can find and remove what it left behind. ``container_runtime``
-    is the Docker runtime the host's sandboxes use (``kata``), or ``None`` for
-    Docker's default; ``bounds`` is what one of those sandboxes may use.
+    ``label`` (``key=value``) marks the probe container, so a runner restarted mid-probe
+    can remove what it left behind.
     """
     try:
         box = _Container(docker, image, label, container_runtime, bounds)
@@ -427,8 +384,7 @@ def probe_runtime(
         worker.start()
         worker.join(timeout_s)
     finally:
-        # Removing the container also ends every exec in it, which is what
-        # unblocks a turn that would otherwise wait on a hung CLI forever.
+        # Also ends every exec in it, which unblocks a turn waiting on a hung CLI.
         box.close()
         worker.join(30)
     if not outcome:

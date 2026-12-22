@@ -1,13 +1,4 @@
-"""Codex's own usage report, from the pinned app-server to the usage summary.
-
-Codex 0.145.0 reports token use in ``thread/tokenUsage/updated``: ``last`` is the
-thread's latest model call, ``total`` the thread's running sum, both in
-camelCase. Its ``turn/completed`` carries no usage at all. These cases feed
-notifications of exactly that shape (each is checked against the schema the
-pinned app-server generates, kept under ``tests/fixtures``) through
-``CodexAppServerSession``, then reduce what it emitted the way the usage pages
-do: one rollup per attempt, then the turn's runtime-reported summary.
-"""
+"""Codex's own usage report, from the pinned app-server to the usage summary."""
 
 from __future__ import annotations
 

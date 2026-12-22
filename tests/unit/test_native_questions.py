@@ -13,33 +13,11 @@ import pytest
 from tests.unit.test_live_sessions import _live, _LiveProcess, _turn_lines
 
 from cloud_agent_host.drivers import TurnInput
-from cloud_agent_host.question_change_signals import (
-    ChangeTrackedDict,
-    QuestionChangeTrackable,
-    question_change_frames,
-)
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, CodexRuntime, OpencodeRuntime
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_shared.shared_protocol import INPUT_REFUSED, INPUT_TURN_ENDED
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures/agent_runtime_streams"
-
-
-def test_pending_question_mutations_coalesce_to_one_stream_frame():
-    class _Turn(QuestionChangeTrackable):
-        def __init__(self):
-            self._questions_lock = threading.Lock()
-            self._questions = ChangeTrackedDict()
-
-    turn = _Turn()
-    turn._questions["first"] = object()
-    turn._questions["second"] = object()
-
-    assert list(question_change_frames(turn)) == ['{"kind":"question_changed"}\n']
-    assert list(question_change_frames(turn)) == []
-
-    turn._questions.pop("first")
-    assert list(question_change_frames(turn)) == ['{"kind":"question_changed"}\n']
 
 
 def _fixture(runtime, kind="question"):
@@ -49,9 +27,26 @@ def _fixture(runtime, kind="question"):
     ]
 
 
+def test_question_changes_coalesce_until_taken(tmp_path):
+    _process, _session, turn, request, _response, _spawned = _turn(tmp_path, "claude")
+    second = copy.deepcopy(request)
+    second["request_id"] = "second"
+    turn.events_for_line(json.dumps(second))
+    assert len(turn.pending_questions()) == 2
+    assert turn.take_question_change() is True
+    assert turn.take_question_change() is False
+
+    turn.forget_question("second")
+    assert turn.take_question_change() is True
+    turn._clear_questions()
+    assert turn.take_question_change() is True
+    turn._clear_questions()
+    assert turn.take_question_change() is False
+
+
 def _turn(tmp_path, runtime, kind="question"):
     process = _LiveProcess()
-    context, spawned = _live(process, tmp_path)
+    context, spawned = _live(process, tmp_path, "claude-code" if runtime == "claude" else "codex")
     if runtime == "claude":
         session = driver_for(ClaudeCodeRuntime()).launch_live(context)
     else:
@@ -124,7 +119,7 @@ def test_reject_sends_native_skip_and_cancel_closes_requests(tmp_path, runtime):
         assert reply["response"]["response"]["behavior"] == "deny"
     else:
         assert reply == {"id": request["id"], "result": {"answers": {}}}
-    turn.cancel()
+    turn.interrupt()
     assert turn.pending_questions() == []
     assert turn.answer_question(pending["request_id"], {}, reject=True).reason == INPUT_TURN_ENDED
 
@@ -186,7 +181,7 @@ def test_terminal_native_boundary_clears_question_before_yielding(tmp_path, runt
 def _http_turn(tmp_path, runtime=OpencodeRuntime):
     process = _LiveProcess()
     process.feed = _turn_lines({"bridge": "ready", "session_id": "session-a"})
-    session = driver_for(runtime()).launch_live(_live(process, tmp_path)[0])
+    session = driver_for(runtime()).launch_live(_live(process, tmp_path, runtime.name)[0])
     session.ensure_started(model="m", reasoning_effort=None)
     turn = session.start_turn(TurnInput(prompt="choose", model="m"))
     request = {
@@ -312,7 +307,7 @@ def test_late_question_command_error_cannot_replace_a_newer_restoration(tmp_path
     # A concurrently reconciled known pre-delivery failure has already made
     # this request eligible again. The older command result must not replace
     # that newer request identity.
-    turn._restore_question("que-1")
+    turn._restore_question(turn._question_records["que-1"])
     (new_request,) = turn.pending_questions()
     assert new_request["request_id"] != original["request_id"]
 
@@ -380,12 +375,7 @@ def test_claude_unsupported_or_malformed_interactions_are_denied(tmp_path, tool_
 
 
 def test_claude_a_safety_check_ask_is_refused_with_its_own_reason(tmp_path):
-    """Bypass mode still asks about a dangerous ``rm``; the model is told why it was refused.
-
-    The request is the one the pinned 2.1.337 sent for ``rm -rf ./*`` under the
-    production launch, its path shortened, with a terminal escape and a line
-    break added to the reason.
-    """
+    """Bypass mode still asks about a dangerous ``rm``; the model is told why it was refused."""
     process, _session, turn, request, _response, _spawned = _turn(tmp_path, "claude")
     turn.events_for_line(
         json.dumps({"type": "control_cancel_request", "request_id": request["request_id"]})
@@ -538,7 +528,7 @@ def test_claude_plan_approval_cannot_survive_its_native_boundary(tmp_path, bound
     process, _session, turn, request = _plan_turn(tmp_path, {})
     (pending,) = turn.pending_questions()
     if boundary == "cancel":
-        turn.cancel()
+        turn.interrupt()
     else:
         turn.events_for_line(json.dumps({"type": boundary, "request_id": "plan-native-1"}))
     assert turn.pending_questions() == []

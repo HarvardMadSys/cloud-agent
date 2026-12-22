@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.support.claude_cli import sse
+from tests.support.model_urls import connection_url
 
 from cloud_agent_host.container.sandbox import _PopenProcess
 from cloud_agent_host.drivers import InputOutcome, LaunchContext, PendingInput, TurnInput
@@ -273,7 +274,7 @@ class _Sandbox:
     def close(self) -> None:
         subprocess.run(["docker", "rm", "-fv", self.container], capture_output=True, timeout=60)
 
-    def context(self, model: _Model) -> LaunchContext:
+    def context(self, model: _Model, runtime: str) -> LaunchContext:
         host = os.environ.get("STEER_TEST_HOST", "host.docker.internal")
         trace = self.trace
         container = self.container
@@ -310,13 +311,12 @@ class _Sandbox:
                 text=True,
                 bufsize=1,
             )
-            return TracedProcess(process, container=container)
+            return TracedProcess(process)
 
         return LaunchContext(
             workdir="/workspace",
-            model_base_url=f"http://{host}:{model.port}",
+            model_base_url=connection_url(runtime, f"http://{host}:{model.port}"),
             credential="test-model-key",
-            provides_isolation=True,
             state_dir="/agent-state/steer-test",
             session_state_dir="/agent-state/steer-test",
             activation_dir="/home/agent-member-0/activation",
@@ -371,7 +371,7 @@ def _sent(sandbox: Any, text: str) -> bool:
 def test_claude_folds_a_message_sent_while_a_tool_runs_into_the_same_turn(sandbox):
     model = _Model("tool")
     try:
-        session = get_driver("claude-code").launch_live(sandbox.context(model))
+        session = get_driver("claude-code").launch_live(sandbox.context(model, "claude-code"))
         turn = session.start_turn(TurnInput(prompt="run the slow check", model="test-model"))
         stream = _Stream(turn)
         assert stream.saw_tool.wait(_WAIT_S), "the model's tool call never reached the turn"
@@ -402,7 +402,7 @@ def test_claude_folds_a_message_sent_while_a_tool_runs_into_the_same_turn(sandbo
 def test_claude_holds_a_message_until_the_model_calls_a_tool(sandbox):
     model = _Model("hold_tool")
     try:
-        session = get_driver("claude-code").launch_live(sandbox.context(model))
+        session = get_driver("claude-code").launch_live(sandbox.context(model, "claude-code"))
         turn = session.start_turn(TurnInput(prompt="take a look", model="test-model"))
         stream = _Stream(turn)
         assert model.first_arrived.wait(_WAIT_S)
@@ -433,7 +433,7 @@ def test_claude_holds_a_message_until_the_model_calls_a_tool(sandbox):
 def test_claude_never_gives_a_message_to_a_turn_that_answers_without_a_tool(sandbox):
     model = _Model("hold")
     try:
-        session = get_driver("claude-code").launch_live(sandbox.context(model))
+        session = get_driver("claude-code").launch_live(sandbox.context(model, "claude-code"))
         turn = session.start_turn(TurnInput(prompt="just answer", model="test-model"))
         stream = _Stream(turn)
         assert model.first_arrived.wait(_WAIT_S)
@@ -459,7 +459,7 @@ def test_claude_never_gives_a_message_to_a_turn_that_answers_without_a_tool(sand
 def test_a_message_claude_read_too_late_leaves_the_next_turn_clean(sandbox):
     model = _Model("hold")
     try:
-        session = get_driver("claude-code").launch_live(sandbox.context(model))
+        session = get_driver("claude-code").launch_live(sandbox.context(model, "claude-code"))
         turn = session.start_turn(TurnInput(prompt="just answer", model="test-model"))
         stream = _Stream(turn)
         assert model.first_arrived.wait(_WAIT_S)
@@ -492,7 +492,7 @@ def test_a_message_claude_read_too_late_leaves_the_next_turn_clean(sandbox):
 def test_codex_steers_the_running_turn_into_its_next_request(sandbox):
     model = _Model("hold")
     try:
-        session = get_driver("codex").launch_live(sandbox.context(model))
+        session = get_driver("codex").launch_live(sandbox.context(model, "codex"))
         turn = session.start_turn(TurnInput(prompt="take your time", model="test-model"))
         stream = _Stream(turn)
         assert model.first_arrived.wait(_WAIT_S), "the turn never asked the model"

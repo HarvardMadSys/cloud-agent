@@ -19,6 +19,7 @@ import shutil
 
 import pytest
 from tests.support.claude_cli import ClaudeCli, FakeAnthropicGateway
+from tests.support.model_urls import connection_url
 
 from cloud_agent_host.runtimes import ClaudeCodeRuntime
 
@@ -52,7 +53,7 @@ def _windows(tmp_path, monkeypatch, model: str, *, disable_1m: bool) -> dict[str
     _argv, runtime_env = ClaudeCodeRuntime().prepare_live(
         workdir=str(workdir),
         model=model,
-        model_base_url=f"http://127.0.0.1:{gateway.port}",
+        model_base_url=connection_url("claude-code", f"http://127.0.0.1:{gateway.port}"),
         credential="window-key",
     )
     if not disable_1m:

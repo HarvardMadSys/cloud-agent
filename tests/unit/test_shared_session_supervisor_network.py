@@ -1,14 +1,4 @@
-"""One network proof per request, and Docker reads the supervisor does not repeat.
-
-Each admitted request -- a turn's lease, an environment preparation that runs
-a script, a workspace operation or a terminal -- proves its group's network
-once, and the runner's commands stand on that proof. A preparation already
-done for the running boot runs nothing and proves nothing. A keystroke reaches
-a terminal that is already open without inspecting the container first.
-
-The core module retains the shared fakes; this file keeps these cases
-independently schedulable without extracting their fixture machinery.
-"""
+"""One network proof per request, and Docker reads the supervisor does not repeat."""
 
 from __future__ import annotations
 
@@ -71,13 +61,7 @@ def test_a_lease_claims_a_bridge_proof_only_for_a_call_that_made_one():
 
 @pytest.mark.parametrize("entrypoint", ["acquire", "environment", "operation", "terminal"])
 def test_a_request_after_a_failed_start_completion_is_proved_exactly_once(entrypoint: str) -> None:
-    """Every admitted request gets one fresh network proof before it runs.
-
-    A start that proved the network and then failed to complete its archive
-    marker leaves the group running. A request that only retries that
-    completion starts nothing, so the running container is proved as a start
-    proves one; a request that starts it afterwards is proved by that start.
-    """
+    """Every admitted request gets one fresh network proof before it runs."""
     manager = _Manager()
     completions = 0
 
@@ -179,14 +163,7 @@ def _counting_inspections(manager: _Manager) -> list[str]:
 
 @pytest.mark.asyncio
 async def test_terminal_keystrokes_reach_the_shell_without_inspecting_the_container():
-    """The browser sends about one input per keystroke, and each inspected the container first.
-
-    That is a Docker CLI process in front of every echo. A keystroke reaches
-    only a terminal already open, so it needs only the member's group, from
-    memory. A container that died, or that its group lost, ended its
-    terminals with EOF, and they refuse the keystroke themselves. Listing the
-    terminals still observes the container.
-    """
+    """The browser sends about one input per keystroke, and each inspected the container first."""
     manager = _Manager()
     supervisor = SharedChatSessionSupervisor(manager)
     supervisor.register_manifest(_spec(), _members())
@@ -200,7 +177,6 @@ async def test_terminal_keystrokes_reach_the_shell_without_inspecting_the_contai
     session = _TerminalSession(
         terminal_id="term_shell",
         process=shell,
-        workdir=None,
         rows=24,
         cols=80,
         now=time.monotonic(),

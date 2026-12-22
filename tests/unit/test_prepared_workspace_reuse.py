@@ -1,15 +1,4 @@
-"""A new chat's next turn keeps the tree an unadmitted first turn prepared.
-
-A chat whose first turn ends before its prompt reaches the CLI (its agent not
-signed in to its subscription, a Stop, a runtime that cannot start) has no
-settled turn, so its next turn is a first turn again. It used to reset the
-workspace and clone the same pinned commit again: on a large repository, most
-of that turn's wait. What has to hold: such a turn leaves a marker naming what
-it prepared; the next first turn in the same container keeps the tree when the
-marker names exactly what it would prepare itself, imports nothing and resets
-only what is not the workspace; anything else prepares as before; and a turn
-whose prompt was admitted, or that settled, leaves no marker.
-"""
+"""A new chat's next turn keeps the tree an unadmitted first turn prepared."""
 
 from __future__ import annotations
 

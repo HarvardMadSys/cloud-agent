@@ -236,5 +236,5 @@ def test_the_manager_runs_each_program_as_guest_root_trusting_only_root(
         "user_uid": 0,
         "user_gid": 0,
         "expected_container_id": CONTAINER,
-        **({"input_bytes": PAYLOAD} if sends_payload else {}),
+        "input_bytes": PAYLOAD if sends_payload else None,
     }

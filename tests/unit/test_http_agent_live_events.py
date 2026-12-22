@@ -243,10 +243,7 @@ def test_bridge_waits_for_fresh_sse_after_idle_disconnect():
 
 
 def test_bridge_disconnect_during_prompt_admission_aborts_after_acceptance():
-    """Loss waits for admission ownership, then terminates that exact turn.
-
-    Missing live-only events must become a terminal result, never a wait.
-    """
+    """Loss waits for admission ownership, then terminates that exact turn."""
     script = Path(__file__).resolve().parents[2] / "deploy/sandbox/http-agent-live-bridge"
     bridge_type = runpy.run_path(str(script))["Bridge"]
     bridge = object.__new__(bridge_type)
@@ -759,13 +756,7 @@ def test_a_task_result_keeps_its_whole_answer_and_other_clipped_results_say_so(t
 
 
 def test_a_tool_call_is_reported_with_the_input_it_runs_with(tmp_path):
-    """The pinned 1.18.9 (and Kilo) open a tool part before its input is known.
-
-    The part is pending, with an empty input, while the model is still writing
-    the call's arguments; it carries them from the update that starts it
-    running. A call stopped while pending, as an interrupt stops one, goes
-    straight to an error and is reported with it, ahead of its result.
-    """
+    """The pinned 1.18.9 (and Kilo) open a tool part before its input is known."""
     process = _LiveProcess()
     context, _ = _protocol_context(process, tmp_path)
     process.feed = _turn_lines({"bridge": "ready", "session_id": "session-a"})
@@ -976,11 +967,7 @@ def test_a_session_error_reads_the_way_the_clis_own_output_prints_it(tmp_path, e
 
 @pytest.mark.parametrize("stopped", [True, False])
 def test_a_stops_internal_request_error_is_not_the_agents_error(tmp_path, stopped):
-    """A Stop whose abort timed out does not show the bridge's request error (#1689).
-
-    The run's outcome says what the Stop cost; the line stays in the raw record.
-    A turn nobody stopped still reports the bridge's failure as its error.
-    """
+    """A Stop whose abort timed out does not show the bridge's request error (#1689)."""
     process = _LiveProcess()
     context, _ = _protocol_context(process, tmp_path)
     process.feed = _turn_lines({"bridge": "ready", "session_id": "session-a"})
@@ -988,7 +975,7 @@ def test_a_stops_internal_request_error_is_not_the_agents_error(tmp_path, stoppe
     session.ensure_started(model="deepseek-v4-flash", reasoning_effort=None)
     turn = session.start_turn(TurnInput(prompt="sleep 90", model="deepseek-v4-flash"))
     if stopped:
-        turn.cancel()
+        turn.interrupt()
         interrupt = json.loads(process.sent[-1])
         assert interrupt["type"] == "interrupt"
     timed_out = "POST /session/ses_a/abort failed: timed out"
@@ -1210,15 +1197,7 @@ def live_bridge(tmp_path, monkeypatch):
 
 
 def test_bridge_refuses_a_port_another_member_listens_on_first(live_bridge, monkeypatch):
-    """A member that takes the server's port first gets no password.
-
-    The bridge holds the port until just before it spawns the server. Another
-    member reads the port from the wrapper's argv and listens on it before the
-    slow server binds it. Answering the health poll with a 503 used to hand it
-    the Authorization header, after which it let the port go and the turn
-    carried on on the real server. The start must fail instead, before
-    anything, the health poll included, reaches that listener.
-    """
+    """A member that takes the server's port first gets no password."""
     bridge, namespace = live_bridge
     monkeypatch.setenv("FAKE_SERVE_BOOT_S", "1")
     competitor = socket.socket()
@@ -1487,14 +1466,7 @@ def _alive(pid: int) -> bool:
 def test_a_stop_ends_the_command_an_abort_waits_for_and_keeps_the_session(
     runtime, tmp_path, monkeypatch
 ):
-    """Stop during a long shell command ends the turn promptly, and a follow-up runs.
-
-    The server's abort waits for the cancelled command (#1689): before, the
-    interrupt's request timed out after 30 seconds, the turn never settled and
-    the session was lost. The bridge now stops the processes the turn started,
-    so the abort returns, the turn ends at the server's own idle and the next
-    prompt is admitted.
-    """
+    """Stop during a long shell command ends the turn promptly, and a follow-up runs."""
     live = _StuckAbortBridge(runtime, tmp_path, monkeypatch)
     bridge = live.bridge
     try:
@@ -1535,13 +1507,7 @@ os.execvp("sleep", ["sleep", "60"])
 
 @pytest.mark.parametrize("detach", ["nohup", "double-fork"])
 def test_a_stop_ends_a_command_that_left_the_servers_tree(detach, tmp_path, monkeypatch):
-    """A command that detached from the server is still the stopped turn's to end.
-
-    ``nohup … &`` from a shell that has exited, and a daemon's double fork into
-    a session of its own, are reparented away from the server, so a Stop that
-    looked only below the server left them running, and an abort waiting for
-    them hung as before. Both still carry the server's mark.
-    """
+    """A command that detached from the server is still the stopped turn's to end."""
     pidfile = tmp_path / "detached.pid"
     argv = (
         ["sh", "-c", 'nohup sleep 60 >/dev/null 2>&1 & echo $! > "$0.part"; mv "$0.part" "$0"']
@@ -1606,11 +1572,7 @@ class _NoServer:
 
 
 def test_a_stop_kills_what_a_stopped_process_forks_as_it_goes(tmp_path, monkeypatch):
-    """The turn's processes are looked for again before SIGKILL, not fixed at the first look.
-
-    Before, a child forked by a SIGTERM handler was outside the set the
-    SIGKILL pass signalled, and once its parent had exited it ran on.
-    """
+    """The turn's processes are looked for again before SIGKILL, not fixed at the first look."""
     monkeypatch.setenv("OPENCODE_GATEWAY_MODEL", "model-a")
     namespace = runpy.run_path(str(BRIDGE_SCRIPT))
     bridge = namespace["Bridge"]("opencode")
@@ -1644,11 +1606,7 @@ def test_a_stop_kills_what_a_stopped_process_forks_as_it_goes(tmp_path, monkeypa
 
 
 def test_a_failed_turns_abort_is_bounded_by_its_timeout(monkeypatch):
-    """An abort that never returns holds the turn lock until its timeout and a second.
-
-    The wait for the request counts from when it was sent, not from the end of
-    the stop that the grace period started.
-    """
+    """An abort that never returns holds the turn lock until its timeout and a second."""
     monkeypatch.setenv("OPENCODE_GATEWAY_MODEL", "model-a")
     namespace = runpy.run_path(str(BRIDGE_SCRIPT))
     monkeypatch.setitem(namespace["Bridge"].__init__.__globals__, "ABORT_GRACE_S", 0.5)
@@ -1750,13 +1708,7 @@ def test_the_mark_is_read_from_the_environment_a_process_started_with(tmp_path):
 
 
 def test_bridge_sends_nothing_on_a_connection_another_uid_completed(monkeypatch):
-    """A member that bound the port without listening cannot read a request.
-
-    SO_REUSEADDR lets its socket share the port with the server's listener, and
-    a TCP simultaneous open can join that socket to one of the bridge's
-    connections while this UID's listener is the only one. The listener check
-    passes; the connection's far end does not, and nothing is sent.
-    """
+    """A member that bound the port without listening cannot read a request."""
     monkeypatch.setenv("OPENCODE_GATEWAY_MODEL", "model-a")
     namespace = runpy.run_path(str(BRIDGE_SCRIPT))
     bridge = namespace["Bridge"]("opencode")
@@ -1796,11 +1748,7 @@ def test_bridge_sends_nothing_on_a_connection_another_uid_completed(monkeypatch)
 
 
 def test_bridge_waits_for_an_unaccepted_connection_to_become_its_servers(monkeypatch):
-    """Older kernels list a connection not yet accepted as uid 0 with no inode.
-
-    That is no one's yet: the bridge waits for the accept that makes it the
-    server's, and gives up without sending if it never comes.
-    """
+    """Older kernels list a connection not yet accepted as uid 0 with no inode."""
     monkeypatch.setenv("OPENCODE_GATEWAY_MODEL", "model-a")
     namespace = runpy.run_path(str(BRIDGE_SCRIPT))
     bridge = namespace["Bridge"]("opencode")

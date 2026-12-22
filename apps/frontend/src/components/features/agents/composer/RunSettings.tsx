@@ -152,7 +152,7 @@ export function RunSettings({
           onOpenChange(true);
         }}
         // Wide enough at rest to read: in a narrow box it takes the next row with Run.
-        className={`ui-focus-ring inline-flex min-w-0 max-w-max grow basis-48 items-center text-foreground transition-colors hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11 ${TOOLBAR_CONTROL} ${
+        className={`ui-focus-ring inline-flex min-w-0 max-w-max grow basis-48 items-center text-foreground ui-press-wide hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11 ${TOOLBAR_CONTROL} ${
           open ? 'bg-surface-hover' : ''
         }`}
       >
@@ -342,7 +342,7 @@ export function TaskRunSettings({
             />
           </RunSetting>
           <RunSetting name="model" lead={<NewModelsJump unseen={newModels.unseen} />}>
-            <ModelChoices picker={picker} newModels={newModels} />
+            <ModelChoices agent={modes.runtime} picker={picker} newModels={newModels} />
           </RunSetting>
         </RunSettingColumns>
         {effort.choice.offer ? (

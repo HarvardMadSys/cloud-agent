@@ -1,67 +1,43 @@
 """Per-tool-call windows, the timing they give a turn, and their boundary marks.
 
-A member's turn shares its container with its siblings, so no call is measured
-from the container's counters: a shared member never receives its group's
-Docker totals. Each bounded call gets a row with its timing, to which the
-guest observer may add the UID-filtered process accounting it charged to that
-call (``guest_observer``).
-
-Timestamps are taken in the sandbox manager's turn loop, where the harness line was read.
-That is a different clock from the one the turn footer has shown until now,
-which is the control plane's insert time for the event and therefore carries
-the upload queue inside every duration it displays.
+Timestamps are taken in the sandbox manager's turn loop, where the harness line was read, not at the
+control plane's insert time.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import math
-import os
-import pathlib
 import re
 import shlex
 import time
+from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-#: Windows kept per attempt. A turn issuing more than this reports the
-#: overflow through ``truncated`` — a cap nobody is told about reads exactly
-#: like a turn that made fewer calls.
+#: Windows kept per attempt; an overflow is reported through ``truncated``.
 MAX_TOOL_CALLS = 500
 
-#: Tool names are a bounded vocabulary in principle and arbitrary strings in
-#: practice (MCP servers name their own). Bounded here so one hostile name
-#: cannot widen every row that carries it.
+#: Bounds a tool name: MCP servers name their own.
 MAX_TOOL_NAME = 120
 
-#: The worker request and database row both bound this identifier. Enforce the
-#: same limit while tracking so a malformed runtime event cannot retain an
-#: unbounded dictionary key and then make the entire resource report fail
-#: validation at the end of an otherwise successful turn.
+#: The bound of the worker request and the database row.
 MAX_TOOL_USE_ID = 200
 
-# Exact marks are an optional precision upgrade, never an unbounded telemetry
-# channel. A turn that exceeds this simply stays message-timed.
 MAX_TOOL_MARK_BYTES = 1024 * 1024
 
 
-#: The non-Kata file for boundary marks, relative to the state mount. Kata
-#: sends the same bounded fields to the guest-root observer instead; the
-#: agent-writable file is never trusted there.
-TOOL_MARK_FILE = "tool-marks.log"
-TOOL_MARK_SANDBOX_PATH = f"/agent-state/{TOOL_MARK_FILE}"
+#: The non-Kata file for boundary marks, on the state mount. Kata sends them to the
+#: guest-root observer instead and never trusts this agent-writable file.
+TOOL_MARK_SANDBOX_PATH = "/agent-state/tool-marks.log"
 
-#: The immutable image helper used by Claude's command hooks.  ``exec``-ing
-#: this binary gives the eBPF census one recognizable instrumentation process
-#: instead of a shell + date + sed process tree.
+#: The immutable image helper used by Claude's command hooks.
 TOOL_MARK_HELPER = "/usr/local/libexec/freeinference-tool-mark"
 
-#: What the hook is allowed to have extracted. Bounding the charset is what
-#: keeps a tool argument from writing a second line into the mark file: an id
-#: that does not match is simply not written, and the call stays message-level.
+#: Bounding the charset keeps a tool argument from writing a second line into the mark file.
 _MARK_ID = re.compile(r"^[A-Za-z0-9_-]{1,200}$")
 
 
@@ -73,24 +49,17 @@ class ToolWindow:
     tool: str
     opened_mono: float
     closed_mono: float | None = None
-    #: ``message`` — the window is when the event was parsed, which brackets
-    #: the call from outside. ``exact`` — the sandbox's own hooks marked the
-    #: boundaries, so the window is the execution itself.
+    #: ``message``: when the event was parsed, which brackets the call from outside. ``exact``: the
+    #: sandbox's own hooks marked the boundaries.
     source: Literal["message", "exact"] = "message"
-    #: The exact boundaries as the guest's own monotonic clock read them, set
-    #: only when the trusted guest observer journaled the marks. The process
-    #: journal carries that same clock, so the two compare directly, without
-    #: the guest-to-host bridge and its error band.
+    #: The exact boundaries on the guest's own clock, which the process journal shares; set only for
+    #: marks the trusted guest observer journaled.
     opened_guest_ns: int | None = None
     closed_guest_ns: int | None = None
 
     @property
     def duration_ms(self) -> int | None:
-        """Wall time from the call being issued to its result arriving.
-
-        ``None`` for a call that never returned — which is a real outcome
-        worth showing, not a missing measurement.
-        """
+        """Wall time from issue to result; ``None`` for a call that never returned."""
         if self.closed_mono is None:
             return None
         return max(0, round((self.closed_mono - self.opened_mono) * 1000))
@@ -100,22 +69,14 @@ class ToolWindow:
 class ToolMark:
     """One boundary the sandbox recorded for a tool call.
 
-    ``host_mono`` places the mark on the sandbox manager's monotonic axis, where the
-    message-level windows live. ``guest_mono_ns`` is the guest's own reading
-    and is present only for a mark the trusted guest observer journaled; a
-    file mark read back from the agent-writable file carries a converted
-    wall clock and no guest reading.
+    ``host_mono`` is on the sandbox manager's monotonic axis. ``guest_mono_ns`` is present only for
+    a mark the trusted guest observer journaled.
     """
 
     host_mono: float
     phase: Literal["pre", "post"]
     tool_use_id: str
     guest_mono_ns: int | None = None
-
-    @property
-    def from_guest(self) -> bool:
-        """Whether the guest observer, not the agent-writable file, recorded it."""
-        return self.guest_mono_ns is not None
 
 
 #: Why a call did, or did not, take the sandbox's own boundaries.
@@ -138,12 +99,8 @@ class MarkOutcome:
     tool_use_id: str
     tool: str
     status: MarkStatus
-    #: How far the message-level bracket lagged the sandbox's own marks, in
-    #: milliseconds: the ``tool_use`` parse time minus the pre mark, and the
-    #: ``tool_result`` parse time minus the post mark. Positive means the
-    #: event reached the sandbox manager after the boundary it announces, which is the
-    #: ordinary case for the opening: the harness runs the hook the moment it
-    #: has emitted the message, while the message is still in the pipe.
+    #: How far the message-level bracket lagged the sandbox's own marks: positive means that the
+    #: event reached the sandbox manager after the boundary it announces.
     open_lag_ms: int | None = None
     close_lag_ms: int | None = None
     message_duration_ms: int | None = None
@@ -170,29 +127,16 @@ class MarkReport:
     """One turn's mark adoption: what was upgraded, and why the rest was not."""
 
     outcomes: tuple[MarkOutcome, ...] = ()
-    #: Marks naming no retained window: a call the tracker dropped as
-    #: ambiguous, or a hook that fired for a call the event stream never
-    #: announced. Counted so a mismatch between hook and stream is visible.
+    #: Marks naming no retained window: a call dropped as ambiguous or never announced.
     unknown_calls: int = 0
-
-    @property
-    def upgraded(self) -> int:
-        """How many windows now carry the sandbox's own boundaries."""
-        return sum(1 for outcome in self.outcomes if outcome.status == "applied")
-
-    def counts(self) -> dict[str, int]:
-        """Outcomes tallied by status."""
-        tally: dict[str, int] = {}
-        for outcome in self.outcomes:
-            tally[outcome.status] = tally.get(outcome.status, 0) + 1
-        return tally
 
     def describe(self) -> str:
         """One log line: the tally, then every call with its lags."""
-        tally = " ".join(f"{status}={count}" for status, count in sorted(self.counts().items()))
+        counts = Counter(outcome.status for outcome in self.outcomes)
+        tally = " ".join(f"{status}={count}" for status, count in sorted(counts.items()))
         calls = " ".join(outcome.describe() for outcome in self.outcomes)
         return (
-            f"windows={len(self.outcomes)} applied={self.upgraded}"
+            f"windows={len(self.outcomes)} applied={counts['applied']}"
             f" unknown_calls={self.unknown_calls} {tally} calls=[{calls}]"
         )
 
@@ -203,26 +147,14 @@ def _text(value: Any) -> str:
 
 
 class ToolWindowTracker:
-    """Turns one attempt's driver event stream into one window per call.
+    """Turns one attempt's driver event stream into one window per call; it holds no payloads."""
 
-    Fed from the sandbox manager's turn loop, so it sees exactly the events
-    the runner will later read, in the order they were parsed. It holds no
-    payloads: a window is four scalars, and the arguments and results the call
-    carried are already stored once.
-    """
-
-    def __init__(self, *, limit: int = MAX_TOOL_CALLS) -> None:
-        self._limit = max(0, int(limit))
-        # The public contract says call_seq is issuance order. Keep one bounded
-        # list in that order and let open ids point into it; moving completed
-        # calls into a separate list would silently reorder parallel calls by
-        # whichever result happened to arrive first.
+    def __init__(self) -> None:
+        # In issuance order, which ``call_seq`` promises; open ids point into it.
         self._windows: list[ToolWindow | None] = []
         self._open: dict[str, int] = {}
-        # Once two concurrent calls reuse one id, no later result can say
-        # which call it closes. Tombstone the retained row and keep the id
-        # invalid for the rest of this attempt instead of pairing the first
-        # result with whichever call happened to arrive first.
+        # Once two concurrent calls reuse one id, no result can say which call it closes: both rows
+        # are dropped and the id stays invalid for the rest of the attempt.
         self._ambiguous_ids: set[str] = set()
         self._dropped = 0
 
@@ -232,26 +164,20 @@ class ToolWindowTracker:
         if event_type == "tool_use":
             tool_use_id = _text(fields.get("id"))
             if not tool_use_id or len(tool_use_id) > MAX_TOOL_USE_ID:
-                # Without an id there is nothing to pair a result against, so
-                # the call could only ever be reported unfinished. A row that
-                # says "unfinished" about a call that finished is worse than
-                # no row. Say explicitly that the resulting list is partial.
+                # Without an id no result can be paired, and the row would say "unfinished" for
+                # good.
                 self._dropped += 1
                 return
             if tool_use_id in self._ambiguous_ids:
                 self._dropped += 1
                 return
             if tool_use_id in self._open:
-                # Neither duplicate can be retained honestly. Leaving the
-                # original row in place would let the first result close it,
-                # even though that result could belong to the second call.
                 dropped_index = self._open.pop(tool_use_id)
                 self._windows[dropped_index] = None
                 self._ambiguous_ids.add(tool_use_id)
                 self._dropped += 2
                 return
-            if len(self._windows) >= self._limit:
-                # An open-call storm must not grow memory past the wire cap.
+            if len(self._windows) >= MAX_TOOL_CALLS:
                 self._dropped += 1
                 return
             self._open[tool_use_id] = len(self._windows)
@@ -264,41 +190,21 @@ class ToolWindowTracker:
             )
         elif event_type == "tool_result":
             tool_use_id = _text(fields.get("tool_use_id"))
-            if tool_use_id in self._ambiguous_ids:
-                return
-            index = self._open.pop(tool_use_id, None) if tool_use_id else None
-            if index is None:
-                return
-            window = self._windows[index]
-            if window is None:  # Defensive; ambiguous ids are handled above.
-                return
-            self._windows[index] = dataclasses.replace(
-                window,
-                closed_mono=mono,
-            )
+            index = self._open.pop(tool_use_id, None)
+            window = None if index is None else self._windows[index]
+            if index is not None and window is not None:
+                self._windows[index] = dataclasses.replace(window, closed_mono=mono)
 
     def apply_marks(self, marks: Iterable[ToolMark]) -> MarkReport:
         """Adopt the boundaries the sandbox's own hooks recorded, where they hold.
 
-        A guest-journaled mark is already fenced by everything that matters:
-        the observer accepted it from the immutable helper under the member's
-        UID, inside this turn's journal slice, on a monotonic clock that
-        cannot step. What is checked here is the pairing — the mark names a
-        call this turn issued, exactly one pre and one post exist for it, and
-        the pre comes first. The message-level window is not a bound on those
-        marks and is not used as one: the sandbox manager timestamps an event when it
-        reads the line, and a short call can run and finish while the line
-        announcing it is still in the pipe. How far the bracket lagged is
-        reported per call for diagnosis instead.
+        A guest-journaled mark is already fenced: the observer accepted it from the immutable
+        helper, under the member's UID, on a monotonic clock. Only the pairing is checked. The
+        message window is no bound on it, since a short call can finish while the line announcing it
+        is still in the pipe.
 
-        A file mark comes from the agent-writable file with a wall clock
-        converted onto the sampler's axis, so both marks must land inside the
-        message window that brackets the call: a clock that stepped mid-turn
-        cannot move a call somewhere it never ran.
-
-        A window that never closed is left alone whichever marks it has. Its
-        open row is the record of a turn that ended mid-call; the pair is
-        still reported, so the log says whether the sandbox saw it finish.
+        A file mark carries a converted wall clock from an agent-writable file, so both of a pair
+        must land inside the message window. A window that never closed is left alone.
         """
         retained = {window.tool_use_id for window in self._windows if window is not None}
         guest: dict[str, list[ToolMark]] = {}
@@ -310,7 +216,7 @@ class ToolWindowTracker:
             if mark.tool_use_id not in retained:
                 unknown += 1
                 continue
-            bucket = guest if mark.from_guest else filed
+            bucket = guest if mark.guest_mono_ns is not None else filed
             bucket.setdefault(mark.tool_use_id, []).append(mark)
         outcomes: list[MarkOutcome] = []
         call_seq = 0
@@ -318,8 +224,7 @@ class ToolWindowTracker:
             if window is None:
                 continue
             call_seq += 1
-            # The guest journal is the authority wherever it spoke; the file
-            # is only read where there is no observer to speak.
+            # The guest journal is the authority wherever it spoke.
             candidates = guest.get(window.tool_use_id) or filed.get(window.tool_use_id) or []
             outcome, adopted = _adopt(window, call_seq, candidates)
             outcomes.append(outcome)
@@ -328,12 +233,7 @@ class ToolWindowTracker:
         return MarkReport(outcomes=tuple(outcomes), unknown_calls=unknown)
 
     def windows(self) -> list[ToolWindow]:
-        """Every call this attempt issued, in the order it was issued.
-
-        Calls still open when the turn ended are included in issuance order
-        with no close time. A turn that ends mid-call is the shape of a timeout
-        or a cancel, and dropping those rows would delete the evidence.
-        """
+        """Every call this attempt issued, in order, those still open at the end included."""
         return [window for window in self._windows if window is not None]
 
     @property
@@ -343,11 +243,7 @@ class ToolWindowTracker:
 
 
 def _milliseconds(seconds: float) -> int | None:
-    """``seconds`` in whole milliseconds, or ``None`` when that is no number.
-
-    A file mark's clock is whatever the agent-writable file says, and one
-    too far from the window has no lag a report can carry.
-    """
+    """``seconds`` in whole milliseconds, or ``None`` when a file mark's clock makes it no number."""
     value = seconds * 1000
     return round(value) if math.isfinite(value) else None
 
@@ -374,8 +270,7 @@ def _adopt(
     pres = [mark for mark in candidates if mark.phase == "pre"]
     posts = [mark for mark in candidates if mark.phase == "post"]
     if len(pres) > 1 or len(posts) > 1:
-        # More than one possible boundary is ambiguity, not precision. This
-        # also keeps a reused id from cross-pairing two calls.
+        # Ambiguity, not precision: a reused id could cross-pair two calls.
         return outcome("duplicate"), None
     if not pres or not posts:
         return outcome("unpaired"), None
@@ -387,7 +282,6 @@ def _adopt(
     guest_bounds: tuple[int, int] | None = None
     exact_ms: int | None
     if pre.guest_mono_ns is not None and post.guest_mono_ns is not None:
-        # Ordered on the clock the pair was taken from: the guest's own.
         elapsed_ns = post.guest_mono_ns - pre.guest_mono_ns
         misordered = elapsed_ns < 0
         exact_ms = round(elapsed_ns / 1_000_000)
@@ -421,11 +315,7 @@ def _adopt(
 
 
 def tool_call_rows(windows: list[ToolWindow]) -> list[dict[str, Any]]:
-    """One row per tool call, in the order issued, with its timing.
-
-    A call that never returned is a row too, with no duration: dropping it
-    would read as a turn that made fewer calls.
-    """
+    """One row per tool call, in the order issued, with its timing."""
     return [
         {
             "call_seq": call_seq,
@@ -441,47 +331,27 @@ def tool_call_rows(windows: list[ToolWindow]) -> list[dict[str, Any]]:
 def tool_time_ms(windows: list[ToolWindow]) -> int | None:
     """How long the turn spent inside tool calls: the union, never the sum.
 
-    Parallel calls overlap, and adding their durations produces a number that
-    can exceed the turn itself — which a reader would rightly report as a bug.
-    The union is the honest answer to "how much of this turn was bracketed by
-    tool-call events". The remainder is non-tool time: model work plus harness
-    and platform overhead, which this measurement cannot separate. An open
-    call makes even that two-way split incomplete, so return no number rather
-    than silently counting the unfinished call as non-tool time.
+    ``None`` while any call is unfinished, rather than counting it as non-tool time.
     """
     if any(window.closed_mono is None for window in windows):
         return None
     spans = sorted((w.opened_mono, w.closed_mono) for w in windows if w.closed_mono is not None)
     total = 0.0
-    current_start: float | None = None
-    current_end = 0.0
+    covered = -math.inf
     for start, end in spans:
-        if current_start is None:
-            current_start, current_end = start, end
-            continue
-        if start > current_end:
-            total += current_end - current_start
-            current_start, current_end = start, end
-        else:
-            current_end = max(current_end, end)
-    if current_start is not None:
-        total += current_end - current_start
+        total += max(0.0, end - max(start, covered))
+        covered = max(covered, end)
     return max(0, round(total * 1000))
 
 
-def hook_settings(mark_path: str) -> dict[str, Any]:
+def hook_settings() -> dict[str, Any]:
     """The claude-code settings that make a turn's tool boundaries visible.
 
-    Passive by contract. The shell ``exec`` replaces itself with one immutable
-    image helper, which timestamps before reading stdin and always exits zero.
-    In Kata that helper sends the mark to the guest-root observer; trusted
-    non-Kata development falls back to the bounded mark file. Without the
-    helper the shell exits zero and the call simply stays message-level.
+    Passive by contract: the shell ``exec``s one immutable image helper, which timestamps before
+    reading stdin and always exits zero.
     """
-    if mark_path != TOOL_MARK_SANDBOX_PATH:
-        raise ValueError("tool mark path must use the fixed sandbox state location")
     helper = shlex.quote(TOOL_MARK_HELPER)
-    marks = shlex.quote(mark_path)
+    marks = shlex.quote(TOOL_MARK_SANDBOX_PATH)
 
     def command(phase: str) -> str:
         return f"if [ -x {helper} ]; then exec {helper} {phase} {marks}; fi; exit 0"
@@ -506,65 +376,30 @@ def hook_settings(mark_path: str) -> dict[str, Any]:
 
 
 class ToolMarkReader:
-    """Reads the sandbox's boundary marks onto the sampler's clock.
+    """Reads this turn's boundary marks from a non-Kata sandbox's mark file.
 
-    Constructed at turn start so it can remember where the file already ended:
-    a resident session writes every turn's marks to the same file, and reading
-    from the top would give turn two the boundaries of turn one.
-
-    File marks carry a wall clock while samples carry a monotonic one. The
-    offset between them is taken once, here, and the tracker refuses any mark
-    that lands outside the window it is meant to narrow. Kata does not use
-    this reader: its guest-root journal carries monotonic marks directly.
+    Built at turn start to remember where the file already ended: a resident session appends every
+    turn's marks to it. Marks carry a wall clock and samples a monotonic one, so the offset between
+    them is taken here once.
     """
 
-    def __init__(
-        self,
-        state_dir: str | None,
-        *,
-        remote_size: Callable[[], int] | None = None,
-        remote_read: Callable[[int, int], bytes] | None = None,
-    ) -> None:
-        self._path = pathlib.Path(state_dir) / TOOL_MARK_FILE if state_dir else None
-        self._remote_size = remote_size
-        self._remote_read = remote_read
-        self._remote_fenced = True
-        self._offset = self._size()
+    def __init__(self, size: Callable[[], int], read: Callable[[int, int], bytes]) -> None:
+        self._read = read
+        try:
+            self._offset: int | None = max(0, size())
+        except Exception:
+            # Reading from zero could replay an older turn's marks.
+            self._offset = None
         self._wall0 = time.time()
         self._mono0 = time.monotonic()
 
-    def _size(self) -> int:
-        if self._remote_size is not None:
-            try:
-                return max(0, int(self._remote_size()))
-            except Exception:
-                # Reading from zero after a failed retained-state fence could
-                # replay marks from an older turn. Disable the optional exact
-                # path instead; message-level windows remain valid.
-                self._remote_fenced = False
-                return 0
-        try:
-            return os.path.getsize(self._path) if self._path else 0
-        except OSError:
-            return 0
-
     def read(self) -> list[ToolMark]:
-        """This turn's marks, placed on the sampler's monotonic axis.
-
-        Every failure is empty rather than raised: the marks are an upgrade to
-        a measurement that already works without them.
-        """
-        if (self._path is None and self._remote_read is None) or not self._remote_fenced:
+        """This turn's marks on the sampler's monotonic axis; empty on any failure."""
+        if self._offset is None:
             return []
         try:
-            if self._remote_read is not None:
-                payload = self._remote_read(self._offset, MAX_TOOL_MARK_BYTES)
-                lines = payload.decode("utf-8", "replace").splitlines()
-            else:
-                assert self._path is not None
-                with self._path.open("r", errors="replace") as handle:
-                    handle.seek(self._offset)
-                    lines = handle.read(MAX_TOOL_MARK_BYTES).splitlines()
+            payload = self._read(self._offset, MAX_TOOL_MARK_BYTES)
+            lines = payload.decode("utf-8", "replace").splitlines()
         except Exception:
             return []
         marks: list[ToolMark] = []
@@ -579,7 +414,7 @@ class ToolMarkReader:
             except ValueError:
                 continue
             if not math.isfinite(wall):
-                # ``float`` also reads "nan" and "inf", which no clock wrote.
+                # ``float`` also reads "nan" and "inf".
                 continue
             phase: Literal["pre", "post"] = "pre" if fields[1] == "pre" else "post"
             marks.append(
@@ -590,21 +425,3 @@ class ToolMarkReader:
                 )
             )
         return marks
-
-
-__all__ = [
-    "MAX_TOOL_CALLS",
-    "MAX_TOOL_MARK_BYTES",
-    "TOOL_MARK_FILE",
-    "TOOL_MARK_HELPER",
-    "TOOL_MARK_SANDBOX_PATH",
-    "MarkOutcome",
-    "MarkReport",
-    "ToolMark",
-    "ToolMarkReader",
-    "ToolWindow",
-    "ToolWindowTracker",
-    "hook_settings",
-    "tool_call_rows",
-    "tool_time_ms",
-]

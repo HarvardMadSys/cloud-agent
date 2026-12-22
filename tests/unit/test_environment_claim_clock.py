@@ -1,14 +1,4 @@
-"""When an idle host asks the control plane for an environment run.
-
-Every idle environment-capable host asked every five seconds, and nearly every
-ask found an empty queue. Now each wait's answer names the newest run the
-control plane announced that no claim has taken, and a host asks when that is
-one announced after its own last claim that found nothing, and otherwise once a
-minute, so no run depends on an announcement arriving. Before its first wait,
-after one failed, and after a claim that took a run or failed, it asks every
-five seconds as before. The control plane's side is
-``test_environment_run_wakes.py``.
-"""
+"""When an idle host asks the control plane for an environment run."""
 
 from __future__ import annotations
 

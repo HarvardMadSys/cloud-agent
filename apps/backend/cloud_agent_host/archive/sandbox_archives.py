@@ -1,9 +1,7 @@
 """Lifecycle orchestration for export-only retained-sandbox S3 archives.
 
-Only the trusted sandbox manager constructs this service.  A runner can ask
-for the one pre-prompt baseline over the sandbox manager API, and the shared-session
-supervisor can hand it a stopped container for a final capture.  Neither path
-puts S3 credentials or an S3 client in the agent container.
+Only the trusted sandbox manager constructs this service: no S3 credential or client ever reaches
+the agent container.
 """
 
 from __future__ import annotations
@@ -11,7 +9,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import math
 import re
 import tempfile
 import threading
@@ -29,11 +26,9 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
     SandboxArchiveAlreadyExists,
     SandboxArchiveDeadlineExceeded,
     SandboxArchiveReceipt,
-    SandboxArchiveS3Config,
     SandboxArchiveS3Uploader,
     is_sandbox_archive_conditional_conflict,
 )
-from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate, CaptureWaiter
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
@@ -41,6 +36,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
 
     from cloud_agent_host.archive.sandbox_archive_bundle import ArchivePhase, SpooledSandboxArchive
+    from cloud_agent_host.archive.sandbox_archive_runtime import _FinalArchiveMarker
+    from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate, CaptureWaiter
     from cloud_agent_host.archive.sandbox_checkpoints import (
         CheckpointRestore,
         SandboxCheckpointCapture,
@@ -63,58 +60,50 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 GIB: Final = 1024 * 1024 * 1024
-# Building one bundle temporarily holds both the uncompressed Docker archive
-# streams and the compressed outer object. Keep that aggregate bounded even
-# when a caller raises the per-object S3 limit to its supported maximum.
+# Building one bundle holds the uncompressed Docker streams and the compressed object, each up to
+# the object limit, whose maximum is 4 GiB.
 DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES: Final = 8 * GIB
 DEFAULT_ARCHIVE_OPERATION_TIMEOUT_S: Final = 12 * 60.0
 INITIAL_ARCHIVE_MARKER_FORMAT_VERSION: Final = 2
-# The gzip level of every initial bundle. A new chat's first prompt waits for
-# this archive, so it is written at level 1: about 2.4 times as fast as 6 for
-# 10-14% more bytes (a 598 MB checkout: 18.5 s at 6, 7.6 s at 1; #760). The
-# marker names its bundle's exact size and SHA-256, not the level, so a probe
-# that has to rebuild writes the workspace at this level and compares the two.
-# A new level must be rebuilt for one release before it is written, so that a
-# host rolled back by one release still proves what the next one stored.
+# A new chat's first prompt waits for this archive: level 1 is about 2.4 times as fast as 6 for
+# 10-14% more bytes. The marker names its bundle's exact bytes, so a probe's rebuild must use the
+# level that wrote them; a new level must be rebuilt for one release before it is written.
 INITIAL_ARCHIVE_COMPRESSION_LEVEL: Final = 1
-# A final bundle replaces the one before it at its key and is never rebuilt to
-# match a digest, so its level only trades bytes for the stop's time, which an
-# idle stop spends on the network guard's thread: on a 460 MB workspace, 8.0 s
-# at 1 against 18.3 s at 6, for 8% more bytes. One that outgrows the object
-# ceiling at 1 is written again at 6, as finals were, so what fitted still fits.
+# A final bundle is never rebuilt to match a digest, so its level only trades bytes for the stop's
+# time. One that outgrows the object ceiling at 1 is written again at 6.
 FINAL_ARCHIVE_COMPRESSION_LEVELS: Final = (1, 6)
-#: ``marker_payload`` default: the service reads the marker itself.
-_UNREAD: Final = object()
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _GIT_OBJECT_ID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 _ERROR_TYPE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 
 
 def carried_by_checkpoint(
-    *,
-    marker_sandbox_id: str,
-    marker_generation: int,
-    sandbox_id: str,
-    generation: int,
+    marker: SandboxInitialArchiveMarker | _FinalArchiveMarker, spec: ChatSandboxSpec
 ) -> bool:
     """Whether a marker came into this container with the checkpoint it was restored from.
 
-    A checkpoint is the stopped container committed whole, the sandbox
-    manager's own markers included, so a container restored from one holds the
-    markers of the generation that stopped. A marker is written only under its
-    container's own generation, and a restore always raises the generation: a
-    marker of this same group from an earlier generation can have come only
-    that way. It describes the earlier container's lifecycle, not this one's,
-    so readers treat it as absent and this container writes its own. A marker
-    of another group, or of this generation with another container or
-    deployment, still refuses the container.
-
-    The marker's deployment namespace is not compared: the checkpoint was
-    taken on another host, and every host is its own deployment. A container
-    of a sibling deployment on this daemon is refused by its namespace label
-    before any marker is read.
+    A checkpoint is the stopped container committed whole, markers included, and a restore always
+    raises the generation. So this group's marker of an earlier generation describes the earlier
+    container's lifecycle, and readers treat it as absent. Its deployment namespace is not
+    compared: the checkpoint was taken on another host, which is another deployment.
     """
-    return marker_sandbox_id == sandbox_id and marker_generation < generation
+    return marker.sandbox_id == spec.sandbox_id and marker.generation < spec.generation
+
+
+def names_container(
+    marker: SandboxInitialArchiveMarker | _FinalArchiveMarker,
+    *,
+    namespace: str,
+    spec: ChatSandboxSpec,
+    container_id: str,
+) -> bool:
+    """Whether a marker was written by this deployment for exactly this container."""
+    return (
+        marker.namespace_sha256 == hashlib.sha256(namespace.encode("utf-8")).hexdigest()
+        and marker.sandbox_id == spec.sandbox_id
+        and marker.generation == spec.generation
+        and marker.container_id == container_id
+    )
 
 
 def safe_archive_error_type(error: BaseException) -> str:
@@ -130,9 +119,8 @@ class _TooLargeAtLevel(Exception):
 class _TrialWriter(BoundedDigestWriter):
     """Bound a write by the object ceiling, raising ``_TooLargeAtLevel`` past it.
 
-    Outgrowing it is not an object-limit failure: a final's next gzip level may
-    fit where this one did not, and a rebuild of a marked initial bundle that
-    outgrows the ceiling is simply not that bundle.
+    Outgrowing it is no failure: a final's next gzip level may still fit, and a rebuild that
+    outgrows it is simply not the marked bundle.
     """
 
     def write(self, chunk: bytes | bytearray | memoryview) -> int:
@@ -157,8 +145,7 @@ class _BuiltArchive:
 class _Capture:
     """One admitted operation: its deadline, and how it is counted when it ends.
 
-    ``outcome`` is True once stored and None when the operation stores
-    nothing; otherwise it counts as failed.
+    ``outcome`` is True once stored and None when it stores nothing; otherwise it failed.
     """
 
     deadline: float
@@ -173,8 +160,7 @@ def encode_marker(payload: dict[str, object]) -> bytes:
 def decode_marker(payload: bytes, *, keys: frozenset[str], what: str) -> dict[str, Any]:
     """Parse a marker that has exactly ``keys``.
 
-    The caller builds the marker from the result and refuses it unless it
-    encodes back to ``payload``: a marker is accepted only in canonical form.
+    The caller refuses the marker it builds unless that encodes back to ``payload``.
     """
     try:
         value = json.loads(payload.decode("ascii"))
@@ -273,25 +259,6 @@ class SandboxInitialArchiveMarker:
             }
         )
 
-    def matches(
-        self,
-        *,
-        namespace_sha256: str,
-        spec: ChatSandboxSpec,
-        container_id: str,
-        preparation_id: str,
-        policy: SandboxArchivePolicy,
-    ) -> bool:
-        """Whether this container prepared this marker, for this preparation, under ``policy``."""
-        return (
-            self.namespace_sha256 == namespace_sha256
-            and self.sandbox_id == spec.sandbox_id
-            and self.generation == spec.generation
-            and self.container_id == container_id
-            and self.preparation_id == preparation_id
-            and self.policy == policy
-        )
-
     @classmethod
     def decode(cls, payload: bytes) -> SandboxInitialArchiveMarker:
         """Decode and validate one canonical initial-archive marker."""
@@ -311,11 +278,9 @@ class SandboxInitialArchiveMarker:
 class SandboxArchiveService:
     """Capture immutable points and synchronously persist stopped sandboxes.
 
-    Final capture deliberately has no in-memory work queue. The stop hook
-    returns only after S3 accepted the final object, so a successful clean stop
-    cannot silently lose an archive to queue pressure or a later sandbox manager
-    shutdown. A small deadline-bounded semaphore applies backpressure
-    *before* Docker starts copying bytes.
+    Final capture has no in-memory queue: the stop hook returns only after S3 accepted the object,
+    so a clean stop cannot silently lose an archive. The capture gate applies backpressure before
+    Docker starts copying bytes.
     """
 
     def __init__(
@@ -324,10 +289,7 @@ class SandboxArchiveService:
         *,
         namespace: str,
         uploader: SandboxArchiveS3Uploader,
-        config: SandboxArchiveS3Config,
-        capture_capacity: int = 1,
-        capture_slots: CaptureGate | None = None,
-        spool_budget_bytes: int = DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES,
+        capture_slots: CaptureGate,
         max_upload_attempts: int = 3,
         retry_delay_s: float = 1.0,
         sleep: Callable[[float], None] = time.sleep,
@@ -336,63 +298,16 @@ class SandboxArchiveService:
         checkpoint_capture: SandboxCheckpointCapture | None = None,
         initial_uploads: InitialUploadSpool | None = None,
     ) -> None:
-        if not namespace:
-            raise ValueError("sandbox archive namespace must not be empty")
-        _require_positive_int(
-            capture_capacity, "sandbox archive capture capacity must be a positive integer"
-        )
-        if capture_slots is not None and capture_capacity != 1:
-            raise ValueError(
-                "an injected sandbox archive capture gate requires capture capacity one"
-            )
-        _require_positive_int(
-            spool_budget_bytes, "sandbox archive spool budget must be a positive integer"
-        )
-        _require_positive_int(
-            max_upload_attempts, "sandbox archive upload attempts must be a positive integer"
-        )
-        if (
-            isinstance(retry_delay_s, bool)
-            or not isinstance(retry_delay_s, (int, float))
-            or not math.isfinite(retry_delay_s)
-            or retry_delay_s < 0
-        ):
-            raise ValueError("sandbox archive retry delay must be finite and non-negative")
-        if not callable(sleep):
-            raise TypeError("sandbox archive sleep callback must be callable")
-        if (
-            isinstance(operation_timeout_s, bool)
-            or not isinstance(operation_timeout_s, (int, float))
-            or not math.isfinite(operation_timeout_s)
-            or operation_timeout_s <= 0
-        ):
-            raise ValueError("sandbox archive operation timeout must be finite and positive")
-        if not callable(clock):
-            raise TypeError("sandbox archive clock must be callable")
-        if uploader.config != config:
-            raise ValueError("sandbox archive uploader and service configuration differ")
-        # At peak, one build owns input Docker tar streams totaling at most
-        # max_archive_bytes and one compressed outer bundle with the same
-        # ceiling. Refuse unsafe concurrency at construction rather than
-        # discovering disk pressure after a stopped container emitted bytes.
-        worst_case_spool_bytes = 2 * config.max_archive_bytes * capture_capacity
-        if worst_case_spool_bytes > spool_budget_bytes:
-            raise ValueError(
-                "sandbox archive capture capacity and object limit require "
-                f"{worst_case_spool_bytes} spool bytes, above the "
-                f"{spool_budget_bytes}-byte budget"
-            )
         self._manager = manager
         self._namespace = namespace
         self._namespace_sha256 = hashlib.sha256(namespace.encode("utf-8")).hexdigest()
         self._uploader = uploader
-        self._config = config
-        self._policy = config.as_policy()
-        self._capture_slots = capture_slots or CaptureGate(capture_capacity)
+        self._policy = uploader.config
+        self._capture_slots = capture_slots
         self._max_upload_attempts = max_upload_attempts
         self._retry_delay_s = retry_delay_s
         self._sleep = sleep
-        self._operation_timeout_s = float(operation_timeout_s)
+        self._operation_timeout_s = operation_timeout_s
         self._clock = clock
         self._lock = threading.Condition()
         self._accepting = False
@@ -400,20 +315,18 @@ class SandboxArchiveService:
         self._closed = False
         self._checkpoint_capture = checkpoint_capture
         self._initial_uploads = initial_uploads
-        self._phase_counts = {
-            "initial": {"pending": 0, "uploaded": 0, "failed": 0},
-            "final": {"pending": 0, "uploaded": 0, "failed": 0},
-        }
-        if checkpoint_capture is not None:
-            self._phase_counts["checkpoint"] = {"pending": 0, "uploaded": 0, "failed": 0}
+        phases = (
+            ("initial", "final")
+            if checkpoint_capture is None
+            else ("initial", "final", "checkpoint")
+        )
+        self._phase_counts = {phase: {"pending": 0, "uploaded": 0, "failed": 0} for phase in phases}
 
     def start(self) -> None:
         """Allow archive captures before the sandbox manager accepts requests."""
         with self._lock:
             if self._closed or self._closing:
                 raise RuntimeError("sandbox archive service is closed")
-            if self._accepting:
-                return
             self._accepting = True
 
     def close(self) -> None:
@@ -454,9 +367,8 @@ class SandboxArchiveService:
     def _capture(self, phase: str | None, *, urgent: bool = False) -> Iterator[_Capture]:
         """Admit one operation, hold a capture slot while it runs, then count it.
 
-        Restores and loads pass no phase: they take a slot but are not counted.
-        ``urgent`` is an operation someone is waiting on, a first prompt or a
-        cold start: it takes the next free slot ahead of background work.
+        Restores and loads pass no phase and are not counted. ``urgent`` is an operation someone is
+        waiting on: it goes ahead of background work.
         """
         operation = _Capture(self._new_deadline())
         if phase is not None:
@@ -493,18 +405,14 @@ class SandboxArchiveService:
         expected_container_id: str,
         preparation_id: str,
         base_sha: str,
-        members: Sequence[SharedMemberManifest],
-        marker_payload: object = _UNREAD,
-        defer_upload: bool = False,
+        marker_payload: bytes | None,
     ) -> dict[str, object]:
         """Build the one pre-prompt workspace baseline and store it.
 
-        ``marker_payload`` is the marker the caller already read from this
-        exact container inside the same frozen boundary, sparing a second
-        guest exec. With ``defer_upload`` and room in the hand-off spool, the
-        bundle is written there and this returns ``upload: pending`` once it
-        is durable and committed under the container's marker; the upload
-        follows in the background. Otherwise it is stored before returning.
+        ``marker_payload`` is the marker the caller read from this exact container inside the same
+        frozen boundary. While the hand-off spool has room, this returns
+        ``upload: pending`` once the bundle is durable there and committed under the container's
+        marker; the upload follows in the background.
         """
         _validate_preparation_id(preparation_id)
         with self._capture("initial", urgent=True) as operation:
@@ -520,17 +428,16 @@ class SandboxArchiveService:
             self._refuse_existing_initial(
                 backend.spec,
                 inspection,
-                self._marker_payload(backend.spec, inspection, marker_payload),
+                marker_payload,
                 preparation_id=preparation_id,
                 base_sha=base_sha,
             )
-            reservation = self._reserve_initial(backend.spec) if defer_upload else None
+            reservation = self._reserve_initial(backend.spec)
             try:
                 archive = self._build(
                     backend.spec,
                     inspection,
                     phase="initial",
-                    members=members,
                     base_sha=base_sha,
                     compression_levels=(INITIAL_ARCHIVE_COMPRESSION_LEVEL,),
                     deadline=deadline,
@@ -555,7 +462,7 @@ class SandboxArchiveService:
                 if reservation is not None:
                     pending = self._hand_off_initial(backend.spec, inspection, reservation, marker)
                     reservation = None
-                    # Neither stored nor failed yet: the background upload counts it.
+                    # The background upload counts it.
                     operation.outcome = None
                     return pending
                 self._manager.write_initial_archive_marker(
@@ -577,18 +484,6 @@ class SandboxArchiveService:
                 if reservation is not None:
                     self._discard_initial(reservation)
 
-    def _marker_payload(
-        self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection, payload: object
-    ) -> bytes | None:
-        """The container's initial marker: as the caller read it, or read now."""
-        if payload is _UNREAD:
-            return self._manager.read_initial_archive_marker(
-                spec, expected_container_id=inspection.container_id
-            )
-        if payload is not None and not isinstance(payload, bytes):
-            raise TypeError("initial archive marker payload must be bytes or None")
-        return payload
-
     def _refuse_existing_initial(
         self,
         spec: ChatSandboxSpec,
@@ -599,41 +494,49 @@ class SandboxArchiveService:
         base_sha: str,
     ) -> None:
         """Clear a checkpoint's carried marker; refuse a capture over any other."""
-        existing = None if payload is None else SandboxInitialArchiveMarker.decode(payload)
-        if existing is None:
+        if payload is None:
             return
-        if self._carried_by_checkpoint(existing, spec):
-            # Generation that stopped's baseline, not one this container
-            # prepared. The marker is never overwritten, so it goes first.
-            assert payload is not None
+        existing = SandboxInitialArchiveMarker.decode(payload)
+        if carried_by_checkpoint(existing, spec):
+            # A marker is never overwritten, so the earlier generation's goes first.
             self._manager.delete_initial_archive_marker(
                 spec, payload, expected_container_id=inspection.container_id
             )
             return
         if (
-            not existing.matches(
-                namespace_sha256=self._namespace_sha256,
-                spec=spec,
-                container_id=inspection.container_id,
-                preparation_id=preparation_id,
-                policy=self._policy,
-            )
+            not self._prepared_here(existing, spec, inspection.container_id, preparation_id)
             or existing.base_sha != base_sha
         ):
             raise SandboxError("existing initial archive marker does not match this preparation")
         raise SandboxError("initial sandbox archive is already prepared and must be probed")
+
+    def _prepared_here(
+        self,
+        marker: SandboxInitialArchiveMarker,
+        spec: ChatSandboxSpec,
+        container_id: str,
+        preparation_id: str,
+    ) -> bool:
+        """Whether this container prepared the marker, for this preparation, under this policy."""
+        return (
+            names_container(marker, namespace=self._namespace, spec=spec, container_id=container_id)
+            and marker.preparation_id == preparation_id
+            and marker.policy == self._policy
+        )
+
+    def _entry_id(self, spool: InitialUploadSpool, spec: ChatSandboxSpec) -> str:
+        return spool.entry_id(
+            namespace_sha256=self._namespace_sha256,
+            sandbox_id=spec.sandbox_id,
+            generation=spec.generation,
+        )
 
     def _reserve_initial(self, spec: ChatSandboxSpec) -> InitialUploadReservation | None:
         """Scratch space in the hand-off spool, or ``None`` to store synchronously."""
         spool = self._initial_uploads
         if spool is None:
             return None
-        entry_id = spool.entry_id(
-            namespace_sha256=self._namespace_sha256,
-            sandbox_id=spec.sandbox_id,
-            generation=spec.generation,
-        )
-        return spool.reserve(entry_id, self._config.max_archive_bytes)
+        return spool.reserve(self._entry_id(spool, spec), self._policy.max_archive_bytes)
 
     def _discard_initial(self, handoff: InitialUploadReservation | SpooledInitialUpload) -> None:
         assert self._initial_uploads is not None
@@ -648,14 +551,11 @@ class SandboxArchiveService:
     ) -> dict[str, object]:
         """Publish the bundle durably, write the marker naming it, then commit it.
 
-        Publishing goes first, so a marker never names bytes this host could
-        lose. Until the commit, a failure leaves the supervisor's frozen-writer
-        rules to keep the workspace for a probe's rebuild, exactly as when a
-        synchronous upload fails; the published entry is dropped.
+        Publishing goes first, so a marker never names bytes this host could lose.
         """
         assert self._initial_uploads is not None
         encoded = marker.encode()
-        # A publish that fails leaves only the reservation, which the caller drops.
+        # If this fails, only the reservation is left, which the caller drops.
         entry = self._initial_uploads.publish(
             reservation, marker=encoded, size=marker.bundle_size_bytes
         )
@@ -678,8 +578,8 @@ class SandboxArchiveService:
     def upload_spooled_initial(self, entry: SpooledInitialUpload) -> dict[str, object] | None:
         """Store one committed hand-off's exact bundle, off any request, then forget it.
 
-        ``None`` when there is nothing left to store: a probe stored it first,
-        or the bundle lost its marked bytes (logged by the spool).
+        ``None`` when there is nothing left to store: a probe stored it first, or the bundle lost
+        its marked bytes.
         """
         spool = self._initial_uploads
         if spool is None:
@@ -717,8 +617,7 @@ class SandboxArchiveService:
     ) -> dict[str, object] | None:
         """Upload a hand-off's bundle, then remove it.
 
-        ``None`` if another uploader here already removed it, or it lost the
-        marked bytes and was dropped.
+        ``None`` if another uploader already removed it, or it lost the marked bytes.
         """
         with spool.claim(entry.entry_id, timeout=self._remaining(deadline)):
             if spool.find(entry.entry_id, entry.marker) is None:
@@ -749,18 +648,14 @@ class SandboxArchiveService:
         *,
         expected_container_id: str,
         preparation_id: str,
-        members: Sequence[SharedMemberManifest],
-        marker_payload: object = _UNREAD,
+        marker_payload: bytes | None,
     ) -> dict[str, object]:
         """Resolve a prior prepared baseline without reading its S3 body.
 
-        An authoritative exact-key 404 uploads the bytes the marker names:
-        from this host's hand-off when the capture deferred its upload, else
-        by rebuilding the frozen prepared state, retried only if its bytes
-        still exactly match the durable marker. Every identity mismatch,
-        drift, or other HEAD failure stops the activation before the runner
-        can reset the existing workspace. ``marker_payload`` is as for
-        :meth:`capture_initial`.
+        An authoritative 404 uploads the bytes the marker names: from this host's hand-off, else by
+        rebuilding the frozen prepared state, stored only if it still matches the marker. Every
+        identity mismatch, drift or other HEAD failure stops the activation before the runner can
+        reset the workspace.
         """
         _validate_preparation_id(preparation_id)
         with self._capture("initial", urgent=True) as operation:
@@ -773,33 +668,16 @@ class SandboxArchiveService:
                 running=True,
                 deadline=deadline,
             )
-            payload = self._marker_payload(backend.spec, inspection, marker_payload)
-            self._check_deadline(deadline)
-            if payload is None:
+            marker = (
+                None
+                if marker_payload is None
+                else SandboxInitialArchiveMarker.decode(marker_payload)
+            )
+            if marker is None or carried_by_checkpoint(marker, backend.spec):
                 operation.outcome = None
-                return {
-                    "enabled": True,
-                    "prepared": False,
-                    "stored": False,
-                }
-            marker = SandboxInitialArchiveMarker.decode(payload)
-            if self._carried_by_checkpoint(marker, backend.spec):
-                # The earlier generation's baseline, not one this container prepared.
-                operation.outcome = None
-                return {
-                    "enabled": True,
-                    "prepared": False,
-                    "stored": False,
-                }
-            if (
-                not marker.matches(
-                    namespace_sha256=self._namespace_sha256,
-                    spec=backend.spec,
-                    container_id=inspection.container_id,
-                    preparation_id=preparation_id,
-                    policy=self._policy,
-                )
-                or marker.bundle_size_bytes > self._config.max_archive_bytes
+                return {"enabled": True, "prepared": False, "stored": False}
+            if not self._prepared_here(
+                marker, backend.spec, inspection.container_id, preparation_id
             ):
                 raise SandboxError("initial archive marker does not match this preparation")
             identity = {
@@ -812,8 +690,9 @@ class SandboxArchiveService:
             if self._initial_stored(backend.spec, marker, deadline=deadline):
                 operation.outcome = None
                 return {"enabled": True, **identity}
+            assert marker_payload is not None
             receipt = self._store_marked_initial(
-                backend.spec, inspection, payload, marker, members=members, deadline=deadline
+                backend.spec, inspection, marker_payload, marker, deadline=deadline
             )
             operation.outcome = True
             return {**receipt, **identity}
@@ -849,51 +728,26 @@ class SandboxArchiveService:
         payload: bytes,
         marker: SandboxInitialArchiveMarker,
         *,
-        members: Sequence[SharedMemberManifest],
         deadline: float,
     ) -> dict[str, object]:
         """Upload the bytes ``marker`` names, which S3 does not hold.
 
-        A deferred capture's hand-off holds them: once its prompt ran, the
-        workspace no longer does. Without one, a timed-out conditional write
-        can still commit after HEAD returns 404. Never delete the marker and
-        rerun a potentially non-idempotent setup. Rebuild while the supervisor
-        holds the writer freeze, then retry only the exact immutable bytes
-        named by the marker. Either racing conditional writer may win; the
-        other can reconcile its 412 only when the same metadata is present.
+        Once a deferred capture's prompt ran, only its hand-off still holds them. Without one, never
+        delete the marker and rerun a potentially non-idempotent setup: a timed-out conditional
+        write can still commit after HEAD returns 404. The rebuild runs under the supervisor's
+        writer freeze and may store only the exact bytes the marker names.
         """
         spool = self._initial_uploads
-        entry = (
-            None
-            if spool is None
-            else spool.find(
-                spool.entry_id(
-                    namespace_sha256=self._namespace_sha256,
-                    sandbox_id=spec.sandbox_id,
-                    generation=spec.generation,
-                ),
-                payload,
-            )
-        )
-        if entry is not None:
-            assert spool is not None
+        entry = None if spool is None else spool.find(self._entry_id(spool, spec), payload)
+        if spool is not None and entry is not None:
             receipt = self._upload_spooled(spool, entry, marker, deadline=deadline)
             if receipt is not None:
                 return receipt
-        # With a hand-off directory, a missing entry may be one the background
-        # upload stored and removed -- while this waited for it, or after the
-        # caller's HEAD and before the lookup -- or a bundle that lost its
-        # bytes. Only S3 can say which, and a rebuild after the prompt changed
-        # the workspace could only fail.
+        # A missing entry may be one the background upload just stored and removed. Only S3 can say,
+        # and a rebuild after the prompt changed the workspace could only fail.
         if spool is not None and self._initial_stored(spec, marker, deadline=deadline):
             return {"enabled": True, "stored": True, "already_exists": True}
-        archive = self._rebuild_initial(
-            spec,
-            inspection,
-            marker,
-            members=members,
-            deadline=deadline,
-        )
+        archive = self._rebuild_initial(spec, inspection, marker, deadline=deadline)
         try:
             return self._upload_initial(
                 sandbox_id=spec.sandbox_id,
@@ -905,10 +759,7 @@ class SandboxArchiveService:
             archive.close()
 
     def queue_final(
-        self,
-        spec: ChatSandboxSpec,
-        inspection: ChatSandboxInspection,
-        members: tuple[SharedMemberManifest, ...],
+        self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
     ) -> SandboxArchiveReceipt:
         """Spool and store a stopped container before its clean stop succeeds."""
         with self._capture("final") as operation:
@@ -922,7 +773,6 @@ class SandboxArchiveService:
                 spec,
                 exact,
                 phase="final",
-                members=members,
                 base_sha=None,
                 compression_levels=FINAL_ARCHIVE_COMPRESSION_LEVELS,
                 deadline=operation.deadline,
@@ -949,13 +799,9 @@ class SandboxArchiveService:
     ) -> SandboxCheckpointReceipt:
         """Upload a restorable checkpoint of an exact cleanly stopped container.
 
-        It shares the final archive's capture slot, so scratch space stays
-        within the same budget, and its operation deadline. ``start_seq``
-        labels the run the stop ended.
+        ``start_seq`` labels the run the stop ended.
         """
-        capture = self._checkpoint_capture
-        if capture is None:
-            raise SandboxError("sandbox checkpoints are not configured on this sandbox manager")
+        capture = self._require_checkpoints()
         with self._capture("checkpoint") as operation:
             exact = self._exact_inspection(
                 spec,
@@ -968,7 +814,7 @@ class SandboxArchiveService:
                 exact,
                 members,
                 upload=self._uploader.upload_checkpoint,
-                max_bytes=self._config.max_archive_bytes,
+                max_bytes=self._policy.max_archive_bytes,
                 deadline=operation.deadline,
                 start_seq=start_seq,
             )
@@ -978,18 +824,15 @@ class SandboxArchiveService:
     def restore_checkpoint(self, sandbox_id: str, restore: CheckpointRestore) -> str:
         """Load the image a moved group is recreated from, under the capture budget.
 
-        A restore spools the object twice (as downloaded, then as checked), so
-        it takes the same host-wide capture slot as an archive or checkpoint.
+        A restore spools the object twice, so it takes a host-wide capture slot too.
         """
-        capture = self._checkpoint_capture
-        if capture is None:
-            raise SandboxError("sandbox checkpoints are not configured on this sandbox manager")
+        capture = self._require_checkpoints()
         with self._capture(None, urgent=True) as operation:
             return capture.restore(
                 sandbox_id,
                 restore,
                 download=self._uploader.download_checkpoint,
-                max_bytes=self._config.max_archive_bytes,
+                max_bytes=self._policy.max_archive_bytes,
                 deadline=operation.deadline,
             )
 
@@ -1001,14 +844,8 @@ class SandboxArchiveService:
         owner: str,
         snapshot_id: str,
     ) -> dict[str, Any]:
-        """Upload an installation snapshot of a stopped environment run's container.
-
-        It shares the checkpoint's capture slot and deadline, so scratch space
-        stays within the same budget.
-        """
-        capture = self._checkpoint_capture
-        if capture is None:
-            raise SandboxError("sandbox checkpoints are not configured on this sandbox manager")
+        """Upload an installation snapshot of a stopped environment run's container."""
+        capture = self._require_checkpoints()
         with self._capture("checkpoint") as operation:
             exact = self._exact_inspection(
                 spec,
@@ -1022,7 +859,7 @@ class SandboxArchiveService:
                 owner=owner,
                 snapshot_id=snapshot_id,
                 upload=self._uploader.upload_environment_snapshot,
-                max_bytes=self._config.max_archive_bytes,
+                max_bytes=self._policy.max_archive_bytes,
                 deadline=operation.deadline,
             )
             operation.outcome = True
@@ -1030,14 +867,12 @@ class SandboxArchiveService:
 
     def load_environment_snapshot(self, snapshot: EnvironmentSnapshotRef) -> str:
         """Load an installation snapshot's image under the capture budget."""
-        capture = self._checkpoint_capture
-        if capture is None:
-            raise SandboxError("sandbox checkpoints are not configured on this sandbox manager")
+        capture = self._require_checkpoints()
         with self._capture(None, urgent=True) as operation:
             return capture.load_environment(
                 snapshot,
                 download=self._uploader.download_environment_snapshot,
-                max_bytes=self._config.max_archive_bytes,
+                max_bytes=self._policy.max_archive_bytes,
                 deadline=operation.deadline,
             )
 
@@ -1050,26 +885,21 @@ class SandboxArchiveService:
             owner=owner, snapshot_id=snapshot_id, key=key, version_id=version_id
         )
 
+    def _require_checkpoints(self) -> SandboxCheckpointCapture:
+        if self._checkpoint_capture is None:
+            raise SandboxError("sandbox checkpoints are not configured on this sandbox manager")
+        return self._checkpoint_capture
+
     def _require_accepting(self) -> None:
         with self._lock:
             if not self._accepting or self._closed:
                 raise SandboxError("sandbox archive service is not running")
 
     def _new_deadline(self) -> float:
-        now = self._now()
-        deadline = now + self._operation_timeout_s
-        if not math.isfinite(deadline):
-            raise SandboxError("sandbox archive operation deadline is not finite")
-        return deadline
-
-    def _now(self) -> float:
-        now = self._clock()
-        if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
-            raise SandboxError("sandbox archive clock returned a non-finite timestamp")
-        return float(now)
+        return self._clock() + self._operation_timeout_s
 
     def _remaining(self, deadline: float) -> float:
-        remaining = deadline - self._now()
+        remaining = deadline - self._clock()
         if remaining <= 0:
             raise SandboxError("sandbox archive operation timed out")
         return remaining
@@ -1077,26 +907,14 @@ class SandboxArchiveService:
     def _check_deadline(self, deadline: float) -> None:
         self._remaining(deadline)
 
-    def _carried_by_checkpoint(
-        self, marker: SandboxInitialArchiveMarker, spec: ChatSandboxSpec
-    ) -> bool:
-        """Whether ``marker`` is an earlier generation's, restored with its checkpoint."""
-        return carried_by_checkpoint(
-            marker_sandbox_id=marker.sandbox_id,
-            marker_generation=marker.generation,
-            sandbox_id=spec.sandbox_id,
-            generation=spec.generation,
-        )
-
     def _acquire_capture_slot(self, deadline: float, *, urgent: bool = False) -> CaptureWaiter:
         """Backpressure before Docker copy, then fence a concurrent close."""
         self._require_accepting()
-        # At peak a build holds its input streams and its bundle, each up to
-        # the object limit (the construction check above).
+        # Its input streams and its bundle, each up to the object limit.
         slot = self._capture_slots.acquire(
             timeout=self._remaining(deadline),
             urgent=urgent,
-            spool_bytes=2 * self._config.max_archive_bytes,
+            spool_bytes=2 * self._policy.max_archive_bytes,
         )
         if slot is None:
             raise SandboxError("sandbox archive operation timed out waiting for capture capacity")
@@ -1136,7 +954,6 @@ class SandboxArchiveService:
         inspection: ChatSandboxInspection,
         *,
         phase: ArchivePhase,
-        members: Sequence[SharedMemberManifest],
         base_sha: str | None,
         compression_levels: Sequence[int],
         deadline: float,
@@ -1144,15 +961,13 @@ class SandboxArchiveService:
     ) -> _BuiltArchive:
         """Spool once, then keep the bundle of the first level that fits the object ceiling.
 
-        Each level but the last is a trial in scratch space of its own, gone
-        before the next level is written. The last is bounded like any bundle,
-        and only it is written to ``stream``.
+        Each level but the last is a trial in scratch space of its own; only the last is written to
+        ``stream``.
         """
         with self._spool(
             spec,
             inspection,
             phase=phase,
-            members=members,
             base_sha=base_sha,
             deadline=deadline,
         ) as spooled:
@@ -1169,19 +984,13 @@ class SandboxArchiveService:
         inspection: ChatSandboxInspection,
         marker: SandboxInitialArchiveMarker,
         *,
-        members: Sequence[SharedMemberManifest],
         deadline: float,
     ) -> _BuiltArchive:
-        """Rebuild the frozen workspace as exactly the bundle ``marker`` names.
-
-        The workspace is written once, at the initial level, and kept only if
-        it has the marked size and SHA-256.
-        """
+        """Rebuild the frozen workspace as exactly the bundle ``marker`` names, or raise."""
         with self._spool(
             spec,
             inspection,
             phase="initial",
-            members=members,
             base_sha=marker.base_sha,
             deadline=deadline,
         ) as spooled:
@@ -1194,8 +1003,7 @@ class SandboxArchiveService:
                     trial=True,
                 )
             except _TooLargeAtLevel:
-                # The marked bundle fitted under the object ceiling, so a
-                # rebuild that outgrows it cannot be that bundle.
+                # The marked bundle fitted under the object ceiling, so this is not it.
                 pass
             else:
                 if (
@@ -1213,19 +1021,12 @@ class SandboxArchiveService:
         inspection: ChatSandboxInspection,
         *,
         phase: ArchivePhase,
-        members: Sequence[SharedMemberManifest],
         base_sha: str | None,
         deadline: float,
     ) -> Iterator[SpooledSandboxArchive]:
         self._check_deadline(deadline)
-        # Membership is an admission-time fence, not durable archive identity.
-        # A replacement sandbox manager can reconstruct a stopped container before the
-        # control plane sends its full fork manifest, and retries must not
-        # replace an otherwise identical archive with origin-only metadata.
-        # The selected /agent-state payload still contains every runtime's
-        # native histories; keep the outer manifest limited to immutable
-        # sandbox/container facts so the same stopped bytes stay deterministic.
-        _ = members
+        # Immutable sandbox and container facts only, so that the same stopped bytes stay
+        # deterministic: membership may not be known yet when a replacement manager retries.
         metadata: dict[str, object] = {
             "sandbox_namespace": self._namespace,
             "sandbox": {
@@ -1263,8 +1064,8 @@ class SandboxArchiveService:
             phase=phase,
             fetch_archive=fetch_archive,
             metadata=metadata,
-            max_member_bytes=self._config.max_archive_bytes,
-            max_total_bytes=self._config.max_archive_bytes,
+            max_member_bytes=self._policy.max_archive_bytes,
+            max_total_bytes=self._policy.max_archive_bytes,
         ) as spooled:
             yield spooled
 
@@ -1280,8 +1081,7 @@ class SandboxArchiveService:
     ) -> _BuiltArchive:
         """Write one bundle from ``spooled`` to ``stream`` or new scratch space.
 
-        The bundle is bounded by the object ceiling. For a ``trial``,
-        outgrowing it raises :class:`_TooLargeAtLevel` instead.
+        For a ``trial``, outgrowing the object ceiling raises :class:`_TooLargeAtLevel`.
         """
         self._check_deadline(deadline)
         if stream is None:
@@ -1291,7 +1091,7 @@ class SandboxArchiveService:
                     prefix=f"sandbox-{phase}-archive-"
                 ),
             )
-        maximum = self._config.max_archive_bytes
+        maximum = self._policy.max_archive_bytes
         writer = _TrialWriter if trial else BoundedDigestWriter
         bounded = writer(
             stream,
@@ -1318,8 +1118,83 @@ class SandboxArchiveService:
             stream.close()
             raise
 
-    @staticmethod
-    def _initial_receipt(receipt: SandboxArchiveReceipt) -> dict[str, object]:
+    def _upload_with_retries(
+        self,
+        phase: ArchivePhase,
+        *,
+        sandbox_id: str,
+        generation: int,
+        archive: _BuiltArchive,
+        deadline: float,
+    ) -> SandboxArchiveReceipt:
+        """Retry one immutable bundle without ever rebuilding its bytes."""
+        timed_out = f"{phase} sandbox archive operation timed out"
+        attempt = 0
+        while True:
+            attempt += 1
+            try:
+                self._check_deadline(deadline)
+                archive.stream.seek(0)
+                receipt = self._uploader.upload(
+                    namespace=self._namespace,
+                    sandbox_id=sandbox_id,
+                    generation=generation,
+                    phase=phase,
+                    body=archive.stream,
+                    size=archive.size,
+                    sha256=archive.sha256,
+                    deadline=deadline,
+                )
+                self._check_deadline(deadline)
+                return receipt
+            except SandboxArchiveAlreadyExists:
+                raise
+            except Exception as exc:
+                retry_delay = self._retry_delay_s * attempt
+                # The uploader already retried S3's conditional-write 409 race itself.
+                conflict = phase == "initial" and is_sandbox_archive_conditional_conflict(exc)
+                if isinstance(exc, SandboxArchiveDeadlineExceeded) or (
+                    not conflict and self._clock() >= deadline
+                ):
+                    raise SandboxError(timed_out) from exc
+                if conflict or attempt == self._max_upload_attempts:
+                    logger.error(
+                        "%s sandbox archive upload failed",
+                        phase,
+                        extra={
+                            "event": f"sandbox_{phase}_archive_upload_failed",
+                            "attempts": attempt,
+                            "error_type": safe_archive_error_type(exc),
+                        },
+                    )
+                    raise SandboxError(f"{phase} sandbox archive could not be stored") from exc
+                if self._clock() + retry_delay >= deadline:
+                    raise SandboxError(timed_out) from exc
+                self._sleep(retry_delay)
+                if self._clock() >= deadline:
+                    raise SandboxError(timed_out) from exc
+
+    def _upload_initial(
+        self, *, sandbox_id: str, generation: int, archive: _BuiltArchive, deadline: float
+    ) -> dict[str, object]:
+        try:
+            receipt = self._upload_with_retries(
+                "initial",
+                sandbox_id=sandbox_id,
+                generation=generation,
+                archive=archive,
+                deadline=deadline,
+            )
+        except SandboxArchiveAlreadyExists as exc:
+            # An earlier attempt committed these exact bytes and its response was lost: the
+            # uploader accepts the 412 only after an exact-key metadata match.
+            return {
+                "enabled": True,
+                "stored": True,
+                "already_exists": True,
+                "bucket": exc.bucket,
+                "key": exc.key,
+            }
         return {
             "enabled": True,
             "stored": True,
@@ -1331,161 +1206,27 @@ class SandboxArchiveService:
             "version_id": receipt.version_id,
         }
 
-    def _upload_initial(
-        self,
-        *,
-        sandbox_id: str,
-        generation: int,
-        archive: _BuiltArchive,
-        deadline: float,
-    ) -> dict[str, object]:
-        """Retry one immutable bundle without ever rebuilding its bytes."""
-        for attempt in range(1, self._max_upload_attempts + 1):
-            try:
-                self._check_deadline(deadline)
-                archive.stream.seek(0)
-                receipt = self._uploader.upload(
-                    namespace=self._namespace,
-                    sandbox_id=sandbox_id,
-                    generation=generation,
-                    phase="initial",
-                    body=archive.stream,
-                    size=archive.size,
-                    sha256=archive.sha256,
-                    deadline=deadline,
-                )
-                self._check_deadline(deadline)
-            except SandboxArchiveAlreadyExists as exc:
-                # A prior attempt committed these exact immutable bytes but
-                # its response was lost. The uploader accepted the 412 only
-                # after an exact-key metadata match.
-                return {
-                    "enabled": True,
-                    "stored": True,
-                    "already_exists": True,
-                    "bucket": exc.bucket,
-                    "key": exc.key,
-                }
-            except Exception as exc:
-                if isinstance(exc, SandboxArchiveDeadlineExceeded):
-                    raise SandboxError("initial sandbox archive operation timed out") from exc
-                # The uploader itself owns the bounded three-attempt retry for
-                # S3's conditional-write 409 race. Retrying that exhausted
-                # result here would silently multiply the documented cap.
-                if is_sandbox_archive_conditional_conflict(exc):
-                    logger.error(
-                        "initial sandbox archive conditional conflict exhausted",
-                        extra={
-                            "event": "sandbox_initial_archive_upload_failed",
-                            "error_type": safe_archive_error_type(exc),
-                        },
-                    )
-                    raise SandboxError("initial sandbox archive could not be stored") from exc
-                try:
-                    self._check_deadline(deadline)
-                except SandboxError:
-                    raise SandboxError("initial sandbox archive operation timed out") from exc
-                if attempt == self._max_upload_attempts:
-                    logger.error(
-                        "initial sandbox archive upload failed",
-                        extra={
-                            "event": "sandbox_initial_archive_upload_failed",
-                            "attempts": attempt,
-                            "error_type": safe_archive_error_type(exc),
-                        },
-                    )
-                    raise SandboxError("initial sandbox archive could not be stored") from exc
-                retry_delay = self._retry_delay_s * attempt
-                remaining = self._remaining(deadline)
-                if retry_delay >= remaining:
-                    raise SandboxError("initial sandbox archive operation timed out") from exc
-                self._sleep(retry_delay)
-                try:
-                    self._check_deadline(deadline)
-                except SandboxError:
-                    raise SandboxError("initial sandbox archive operation timed out") from exc
-            else:
-                return self._initial_receipt(receipt)
-        raise AssertionError("unreachable initial sandbox archive retry state")
-
     def _upload_final(
-        self,
-        *,
-        sandbox_id: str,
-        generation: int,
-        archive: _BuiltArchive,
-        deadline: float,
+        self, *, sandbox_id: str, generation: int, archive: _BuiltArchive, deadline: float
     ) -> SandboxArchiveReceipt:
-        for attempt in range(1, self._max_upload_attempts + 1):
-            try:
-                self._check_deadline(deadline)
-                archive.stream.seek(0)
-                receipt = self._uploader.upload(
-                    namespace=self._namespace,
-                    sandbox_id=sandbox_id,
-                    generation=generation,
-                    phase="final",
-                    body=archive.stream,
-                    size=archive.size,
-                    sha256=archive.sha256,
-                    deadline=deadline,
-                )
-                self._check_deadline(deadline)
-            except Exception as exc:
-                if isinstance(exc, SandboxArchiveDeadlineExceeded):
-                    raise SandboxError("final sandbox archive operation timed out") from exc
-                try:
-                    self._check_deadline(deadline)
-                except SandboxError:
-                    raise SandboxError("final sandbox archive operation timed out") from exc
-                if attempt == self._max_upload_attempts:
-                    logger.error(
-                        "sandbox final archive upload failed",
-                        extra={
-                            "event": "sandbox_final_archive_upload_failed",
-                            "attempts": attempt,
-                            "error_type": safe_archive_error_type(exc),
-                        },
-                    )
-                    raise SandboxError("final sandbox archive could not be stored") from exc
-                retry_delay = self._retry_delay_s * attempt
-                remaining = self._remaining(deadline)
-                if retry_delay >= remaining:
-                    raise SandboxError("final sandbox archive operation timed out") from exc
-                self._sleep(retry_delay)
-                try:
-                    self._check_deadline(deadline)
-                except SandboxError:
-                    raise SandboxError("final sandbox archive operation timed out") from exc
-            else:
-                logger.info(
-                    "sandbox final archive uploaded",
-                    extra={
-                        "event": "sandbox_final_archive_uploaded",
-                        "archive_sha256": receipt.sha256,
-                        "archive_size_bytes": receipt.size,
-                    },
-                )
-                return receipt
-        raise AssertionError("unreachable final sandbox archive retry state")
-
-
-def _require_positive_int(value: object, message: str) -> None:
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        raise ValueError(message)
+        receipt = self._upload_with_retries(
+            "final",
+            sandbox_id=sandbox_id,
+            generation=generation,
+            archive=archive,
+            deadline=deadline,
+        )
+        logger.info(
+            "sandbox final archive uploaded",
+            extra={
+                "event": "sandbox_final_archive_uploaded",
+                "archive_sha256": receipt.sha256,
+                "archive_size_bytes": receipt.size,
+            },
+        )
+        return receipt
 
 
 def _validate_preparation_id(value: str) -> None:
     if not isinstance(value, str) or not value or "\x00" in value or len(value) > 256:
         raise ValueError("initial archive preparation id is invalid")
-
-
-__all__ = [
-    "DEFAULT_ARCHIVE_OPERATION_TIMEOUT_S",
-    "CaptureGate",
-    "SandboxArchiveService",
-    "SandboxInitialArchiveMarker",
-    "check_marker_identity",
-    "decode_marker",
-    "encode_marker",
-]

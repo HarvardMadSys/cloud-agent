@@ -1,16 +1,9 @@
 """Bounded descriptions of archive failures, safe to cross the broker API.
 
-An archive failure can carry text a storage provider wrote, so its message
-never leaves the host. What does is recorded here: the phase, a bounded type
-name, and an error code and HTTP status that pass a strict token check. The
-supervisor attaches them to the exception it raises, and the sandbox manager
-answers with :func:`archive_failure_http_detail`.
-
-A clean stop's two steps after Docker stop are logged the same way when they
-fail (:func:`logged_stopped_archive_failure`): the final archive, and then the
-release of the group bridge that marks it unfinished. A failed release names
-which Docker step failed, read from the fixed sentences the release raises;
-Docker's own output is never logged.
+A failure can carry text a storage provider wrote, so its message never leaves the host: only the
+phase, a bounded type name, and an error code and HTTP status that pass a strict token check. The
+two steps after a clean Docker stop, the final archive and the bridge's release, are logged the same
+way; Docker's own output never is.
 """
 
 from __future__ import annotations
@@ -46,15 +39,10 @@ class _ArchiveFailureDiagnostic:
     http_status: int | None = None
 
     def render(self) -> str:
-        error_type = self.error_type if _ARCHIVE_ERROR_TOKEN.fullmatch(self.error_type) else "Error"
-        parts = [f"phase={self.phase}", f"type={error_type}"]
-        if self.error_code is not None and _ARCHIVE_ERROR_TOKEN.fullmatch(self.error_code):
+        parts = [f"phase={self.phase}", f"type={self.error_type}"]
+        if self.error_code is not None:
             parts.append(f"code={self.error_code}")
-        if (
-            self.http_status is not None
-            and not isinstance(self.http_status, bool)
-            and 100 <= self.http_status <= 599
-        ):
+        if self.http_status is not None:
             parts.append(f"status={self.http_status}")
         return f"archive failure ({', '.join(parts)})"
 
@@ -74,10 +62,7 @@ def _archive_failure_diagnostic(
             break
         seen.add(id(current))
         selected = current
-        try:
-            response = getattr(current, "response", None)
-        except Exception:
-            response = None
+        response = getattr(current, "response", None)
         if isinstance(response, Mapping):
             error_payload = response.get("Error")
             metadata = response.get("ResponseMetadata")
@@ -100,12 +85,9 @@ def _archive_failure_diagnostic(
         current = current.__cause__
         if current is None and not selected.__suppress_context__:
             current = selected.__context__
-    error_type = type(selected).__name__
-    if _ARCHIVE_ERROR_TOKEN.fullmatch(error_type) is None:
-        error_type = "Error"
     return _ArchiveFailureDiagnostic(
         phase=phase,
-        error_type=error_type,
+        error_type=_safe_error_type(selected),
         error_code=error_code,
         http_status=http_status,
     )
@@ -132,17 +114,12 @@ def _record_archive_failure_diagnostics(
 
 def archive_failure_http_detail(error: BaseException) -> str | None:
     """Return a bounded broker response for a recorded initial archive failure."""
-    diagnostics = getattr(error, _ARCHIVE_FAILURE_DIAGNOSTICS_ATTR, None)
-    if not isinstance(diagnostics, tuple) or not diagnostics:
-        return None
-    if not all(isinstance(item, _ArchiveFailureDiagnostic) for item in diagnostics):
-        return None
-    return "; ".join(item.render() for item in diagnostics)
+    diagnostics = getattr(error, _ARCHIVE_FAILURE_DIAGNOSTICS_ATTR, ())
+    return "; ".join(item.render() for item in diagnostics) or None
 
 
-#: How the exact network release (``ChatSandboxManager.stop``) says it failed,
-#: by the start of its message, and which step that was. A message that only
-#: begins with one of these goes on with Docker's own output, never logged.
+#: How the exact network release says it failed, by the start of its message, and which step that
+#: was. Some go on with Docker's own output, which is never logged.
 NETWORK_RELEASE_FAILURES: tuple[tuple[str, str], ...] = (
     ("Docker network inspect failed: ", "inspect"),
     ("Docker returned an invalid network inspection", "inspect"),
@@ -215,7 +192,6 @@ def _failure_fields(phase: str, error: BaseException) -> dict[str, Any]:
             "error": diagnostic.error_type,
             "code": diagnostic.error_code,
             "status": diagnostic.http_status,
-            # The field this failure was logged with before it named its phase.
             "detail": diagnostic.render(),
         }
     return {
@@ -248,11 +224,3 @@ def logged_stopped_archive_failure(
         summary = " ".join(f"{key}={_render(value)}" for key, value in shown.items())
         logger.error(message, summary, extra={"event": event, **fields})
         raise
-
-
-__all__ = [
-    "NETWORK_RELEASE_FAILURES",
-    "archive_failure_http_detail",
-    "logged_stopped_archive_failure",
-    "network_release_category",
-]

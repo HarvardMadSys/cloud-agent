@@ -1,13 +1,4 @@
-"""Which step of a clean stop failed, logged when it fails.
-
-After Docker stops a group, the supervisor stores its final archive and then
-releases the group bridge that marks the archive unfinished. Either can fail,
-and both leave the group pending; these tests check that each failure is
-logged, as it happens, with its own phase, in both log formats, without the
-provider's or Docker's own text, and that the failure is still raised and
-nothing is deleted. The supervisor and deletion receipts are real; Docker and
-the archive upload are stand-ins.
-"""
+"""Which step of a clean stop failed, logged when it fails."""
 
 from __future__ import annotations
 

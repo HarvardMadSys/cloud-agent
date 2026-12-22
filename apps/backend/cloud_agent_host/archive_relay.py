@@ -1,28 +1,12 @@
 """The sandbox manager's one way to the control plane: having archive requests signed.
 
-The sandbox manager runs every archive transfer, but holds neither an S3
-credential nor this host's control-plane credential, the ``aht.`` the runner
-enrolled for. The control plane signs a host's archive requests only when that
-credential authenticates them
-(:mod:`cloud_agent_host.archive.sandbox_archive_presigned`). This relay joins
-the two, and does nothing else:
+The sandbox manager runs every archive transfer, but holds neither an S3 credential nor the
+host credential the control plane requires before it signs. This relay forwards one bounded
+batch of archive operations, and nothing else the caller sent, under the host credential, so a
+flaw in the sandbox manager cannot claim work or read anything else as the host.
 
-* it serves one request, ``POST /archive-requests``, to a caller holding the
-  sandbox manager's token, which every other caller is refused;
-* it forwards a batch of archive operations, no larger than one can be, to the
-  control plane's ``/v1/agent/host/archive-requests`` with the host credential,
-  read from the runner's credential file at each request, so a host that
-  enrolled again is used at once;
-* it answers with what the control plane answered, and nothing the caller
-  sent travels on but the batch itself.
-
-So a flaw in the sandbox manager can have only archive requests signed, and
-only those the control plane would sign for this host anyway: it cannot send
-a heartbeat, claim work or read anything else as the host.
-
-It is a service of its own rather than part of the runner: a deployment drains
-the runner before the sandbox manager, whose shutdown stores each retained
-group's final archive, and this stays up until Compose replaces the stack.
+It is a service of its own because a deployment drains the runner before the sandbox manager,
+whose shutdown still stores each retained group's final archive.
 """
 
 from __future__ import annotations
@@ -110,8 +94,7 @@ def create_app(
             app.state.upstream = client
             yield
 
-    # No schema or docs routes: nothing reads them, and they would be served
-    # to callers without the token.
+    # Schema and docs routes would be served to callers without the token.
     app = FastAPI(
         title="Archive request relay",
         docs_url=None,
@@ -231,6 +214,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
-
-__all__ = ["MAX_ANSWER_BYTES", "MAX_REQUEST_BYTES", "UPSTREAM_PATH", "create_app", "main"]

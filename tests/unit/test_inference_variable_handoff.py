@@ -197,7 +197,10 @@ def test_the_script_crosses_stdin_into_the_member_tmpfs():
         calls.append((argv, kwargs))
         return subprocess.CompletedProcess(argv, 0, b"", b"")
 
-    manager = SimpleNamespace(exec_capture=exec_capture)
+    manager = SimpleNamespace(
+        exec_capture=exec_capture,
+        _validate_member_identity=ChatSandboxManager._validate_member_identity,
+    )
     spec = ChatSandboxSpec(
         thread_id="athr_owner",
         sandbox_id="asbx_owner",
@@ -220,11 +223,7 @@ def test_the_script_crosses_stdin_into_the_member_tmpfs():
 
 
 def test_a_launch_without_them_leaves_no_earlier_credentials_in_the_slot(tmp_path):
-    """An owner who removes their key also removes it from the member tmpfs.
-
-    The script is only rewritten when a launch has inference credentials, so a
-    launch after they were removed must not find the earlier one still there.
-    """
+    """An owner who removes their key also removes it from the member tmpfs."""
     root = tmp_path / "members"
     (root / "1").mkdir(parents=True)
     reaper = tmp_path / "reaper.py"
@@ -244,6 +243,7 @@ def test_a_launch_without_them_leaves_no_earlier_credentials_in_the_slot(tmp_pat
     manager = SimpleNamespace(
         exec_capture=exec_capture,
         ensure_member_process_reaper=lambda spec: None,
+        _validate_member_identity=ChatSandboxManager._validate_member_identity,
         backend=SimpleNamespace(gid=10001, base_env=lambda: {}, runtime=None),
         spawn=lambda spec, argv, **kwargs: object(),
         await_member_launch=lambda spec, **kwargs: None,

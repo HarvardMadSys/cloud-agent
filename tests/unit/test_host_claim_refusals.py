@@ -1,14 +1,4 @@
-"""A claim the control plane refuses: back off, and say why.
-
-A refused claim is not an empty queue. A control plane that cannot hand out
-work (its sandbox manager credential unset, its database down) answers every
-claim 503 until an operator fixes it, and the work it holds waits. The host
-used to print only the HTTP status and ask again after one tick: a staging host
-asked more than 6,700 times in under ten hours, and its log never named the
-reason the control plane gave. It now waits twice as long after each refusal,
-up to a minute or as long as ``Retry-After`` asks, prints the control plane's
-reason once each time it changes, and says when claims are accepted again.
-"""
+"""A claim the control plane refuses: back off, and say why."""
 
 # ruff: noqa: F811 -- imported pytest fixtures remain parameters
 from __future__ import annotations

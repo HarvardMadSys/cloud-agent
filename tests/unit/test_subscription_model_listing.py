@@ -1,9 +1,4 @@
-"""The models an owner's own sign-in offers, as each subscription CLI lists them at its start.
-
-Over the fake resident process of ``test_live_sessions``: what the session
-asks its CLI, what it reads from the answer, and the one ``lifecycle`` event
-the turn after reports it in. A launch on a model connection asks nothing.
-"""
+"""The models an owner's own sign-in offers, as each subscription CLI lists them at its start."""
 
 from __future__ import annotations
 
@@ -101,7 +96,7 @@ def test_codex_whose_model_list_fails_still_starts_and_lists_nothing(tmp_path) -
 
 def test_codex_on_a_model_connection_asks_for_no_model_list(tmp_path) -> None:
     process = _LiveProcess()
-    context, _ = _live(process, tmp_path)
+    context, _ = _live(process, tmp_path, "codex")
     session = driver_for(CodexRuntime()).launch_live(context)
     process.feed = _turn_lines(
         {"id": "initialize-1", "result": {"userAgent": "codex"}},

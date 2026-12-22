@@ -1,17 +1,8 @@
-"""The shared workspace and private member homes inside a retained chat container.
-
-:class:`WorkspaceFilesMixin` is the part of
-:class:`~cloud_agent_host.container.chat_sandbox.ChatSandboxManager` that keeps
-the group-writable workspace and state roots, secures the collections each
-member's provider home lives in, resets a container's unsettled state, and
-moves trees in and out of it: a base bundle, an imported archive, and a bounded
-``docker cp`` export.
-"""
+"""The shared workspace and private member homes inside a retained chat container."""
 
 from __future__ import annotations
 
 import contextlib
-import math
 import os
 import re
 import selectors
@@ -20,7 +11,6 @@ import tempfile
 import time
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.container import chat_sandbox_export
 from cloud_agent_host.container.chat_sandbox_members import MemberExecMixin
 from cloud_agent_host.container.chat_sandbox_models import (
     ACTIVATION_TMPFS,
@@ -28,54 +18,36 @@ from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_WORKDIR,
     CLAUDE_SHARED_PROJECTS_DIR,
     MEMBER_UID_BASE,
+    ArchiveExportTooLarge,
     ChatSandboxSpec,
     RetainedChatLost,
 )
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.container.stream_input import require_nonempty_rewindable
 
 if TYPE_CHECKING:
-    from typing import BinaryIO
+    from typing import IO, BinaryIO
 
     from _typeshed import SupportsWrite
 
 
-#: ``docker cp`` time allowed per GiB of an imported archive, and the floor for
-#: a smaller one: the two minutes a 1 GiB checkout always had, kept in step with
-#: a host that raised its source import limit.
-ARCHIVE_IMPORT_TIMEOUT_PER_GIB_S = 120.0
-#: Export gets the same per-GiB allowance as import. The floor also bounds a
-#: Docker daemon that accepts the request but never produces the first tar
-#: header; callers additionally provide a byte ceiling for the path itself.
-ARCHIVE_EXPORT_TIMEOUT_PER_GIB_S = ARCHIVE_IMPORT_TIMEOUT_PER_GIB_S
+#: ``docker cp`` time allowed per GiB, and the floor for a smaller archive. The floor also bounds a
+#: Docker daemon that accepts an export but never produces its first tar header.
+ARCHIVE_TIMEOUT_PER_GIB_S = 120.0
 #: Where Codex, OpenCode and Kilo keep one mode-0700 provider home per member
-#: (``member_homes.PRIVATE_MEMBER_STATE_ROOTS``). Only a home's own
-#: member UID can open it, and no member can rename or replace one: each
-#: collection is owned by the sandbox user and sticky, inside a sticky
-#: /agent-state (see :meth:`ChatSandboxManager.ensure_private_member_collections`).
+#: (``member_homes.PRIVATE_MEMBER_STATE_ROOTS``); see
+#: :meth:`WorkspaceFilesMixin.ensure_private_member_collections`.
 PRIVATE_MEMBER_HOME_COLLECTIONS = tuple(
     f"{CHAT_STATE_DIR}/{runtime}-homes" for runtime in ("codex", "opencode", "kilo")
 )
-#: Opens a new chat's imported tree to the shared group, run as the sandbox
-#: user before its first turn. Only the sandbox user's own files change. A
-#: workspace started from an installation snapshot already holds the
-#: installer's files (another UID, which the sandbox user may not chmod); they
-#: keep the modes the installer gave them, as in a workspace that installs in
-#: full, where installation runs after this step. A directory of theirs the
-#: sandbox user cannot search is skipped rather than failing the turn. The
-#: member pass skips a sibling's the same way in the workspace and the state
-#: root: ``mkdir -m 700`` in one member's turn must not fail every other
-#: member's. Not in Claude's shared ``projects/``, whose directories are
-#: conversation history a later resume reads.
+#: A directory of another UID's that this user cannot search is skipped: an installation snapshot
+#: holds the installer's files, and ``mkdir -m 700`` in one member's turn must not fail every other
+#: member's. Not in Claude's shared ``projects/``, whose directories are history a later resume
+#: reads.
 _NOT_OURS_AND_UNSEARCHABLE = '\\( -type d ! -uid "$me" ! \\( -readable -executable \\) -prune \\)'
-#: What both permission passes do to an entry they reach: open a directory to
-#: the group (rwx and setgid, ``-2070``) or a file (rw, ``-0060``) unless it
-#: already is. One walk does both, and an entry that already has its bits is
-#: left alone, so a pass over a tree that has not changed since the last one
-#: changes nothing: no chmod, and no new ctime for Git's index to re-check.
-#: The two branches are one parenthesized group so that a ``-uid`` written
-#: before it applies to both: ``find`` binds an implicit AND tighter than
-#: ``-o``.
+#: Opens a directory (rwx and setgid) or a file (rw) to the group in one walk. An entry that already
+#: has its bits is left alone: no chmod, and no new ctime for Git's index to re-check. One group,
+#: because ``find`` binds an implicit AND tighter than ``-o`` and a ``-uid`` before it must apply to
+#: both branches.
 _OPEN_TO_GROUP = (
     "\\( \\( -type d ! -perm -2070 -exec chmod g+rwx,g+s -- {} + \\) "
     "-o \\( -type f ! -perm -0060 -exec chmod g+rw -- {} + \\) \\)"
@@ -87,6 +59,37 @@ SHARED_WORKSPACE_PERMISSIONS_SCRIPT = (
     f"git -C {CHAT_WORKDIR} config core.sharedRepository group"
 )
 _FULL_OBJECT_ID = re.compile(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})")
+
+
+def _pump_archive_export(
+    process: subprocess.Popen[bytes],
+    stdout: IO[bytes],
+    destination: SupportsWrite[bytes],
+    *,
+    export_deadline: float,
+    max_bytes: int,
+    path: str,
+) -> int:
+    """Copy ``docker cp``'s output to ``destination`` until it ends; return the bytes copied."""
+    total = 0
+    with selectors.DefaultSelector() as selector:
+        selector.register(stdout, selectors.EVENT_READ)
+        while True:
+            remaining = export_deadline - time.monotonic()
+            if remaining <= 0:
+                raise SandboxError("chat sandbox archive export timed out")
+            if not selector.select(timeout=min(remaining, 1.0)) and process.poll() is None:
+                continue
+            chunk = os.read(stdout.fileno(), 1024 * 1024)
+            if not chunk:
+                return total
+            total += len(chunk)
+            if total > max_bytes:
+                raise ArchiveExportTooLarge(
+                    f"chat sandbox archive for {path!r} exceeds its byte limit"
+                )
+            if destination.write(chunk) != len(chunk):
+                raise SandboxError("chat sandbox archive destination accepted a short write")
 
 
 class WorkspaceFilesMixin(MemberExecMixin):
@@ -109,16 +112,11 @@ class WorkspaceFilesMixin(MemberExecMixin):
     def ensure_private_member_collections(self, spec: ChatSandboxSpec) -> None:
         """Make every provider-home collection one no member can rename or swap.
 
-        A member's home is mode 0700, but that alone does not stop a sibling
-        from renaming it out of a group-writable directory and putting its own
-        tree at the known path before the member's CLI starts. Run as the
-        sandbox user, which owns /agent-state and is no member's UID, this sets
-        the sticky bit on /agent-state and creates each collection owned by the
-        sandbox user with mode 3770 (setgid, sticky). A member can then add its
-        own home but cannot rename or remove another's, nor the collection, and
-        no member UID can undo either bit. An entry at a collection's name that
-        the sandbox user does not own -- a sibling's squat, or a symlink -- is
-        moved aside, which the owner of a sticky directory may always do.
+        A home's mode 0700 does not stop a sibling from renaming it out of a group-writable
+        directory and putting its own tree at the known path. So /agent-state is made sticky, and
+        each collection is owned by the sandbox user, which is no member's UID, with mode 3770. An
+        entry at a collection's name that the sandbox user does not own (a sibling's squat, or a
+        symlink) is moved aside, which the owner of a sticky directory may always do.
         """
         script = (
             'set -eu; me=$(id -u); group=$(id -g); root="$1"; shift; '
@@ -157,33 +155,13 @@ class WorkspaceFilesMixin(MemberExecMixin):
         user_gid: int,
     ) -> None:
         """Expose one member's credential-free workspace/state writes to peers."""
-        if not 0 <= slot_id < spec.resident_slot_capacity:
-            raise ValueError("resident slot is outside this shared sandbox")
-        if user_uid != MEMBER_UID_BASE + slot_id:
-            raise ValueError("resident slot does not match its member uid")
-        # Codex, OpenCode, and Kilo each need a member-private provider home:
-        # Codex can make temp files owner-only, while the HTTP runtimes keep
-        # SQLite databases and per-project process locks. Each home is mode
-        # 0700 to its member UID and is never widened, not even by its owner:
-        # its config and plugins run as that member, with that member's
-        # credentials, at every process start. Fork copies a child's home
-        # through a pipe between the two UIDs, so no sibling needs to read it.
-        # Claude loads settings and its sessions/ process registry from
-        # /home/agent-member-N/.claude-members, outside this traversal; of
-        # /agent-state/claude, only projects/ is shared, so only it is opened.
-        # Normalize shared roots while pruning every private-home collection,
-        # and every directory of a sibling's this member cannot search: it is
-        # not this member's to open, and walking into it would fail the pass.
-        # Claude's shared projects/ is walked without that prune: what is
-        # there is native conversation history, and a directory of it this
-        # member cannot search is history the next member's resume would miss
-        # without a word, so the pass fails there instead.
-        # This runs at the end of every turn, so it walks each root once and
-        # touches only what the turn left without its group bits.
-        # What find and its chmods print is thrown away: a tree any turn can
-        # build makes find print a line for each entry it cannot reach, at a
-        # path's length, as fast as it walks. A walk that fails still fails
-        # the step, with a message of the script's own naming its root.
+        self._validate_member_identity(spec, slot_id=slot_id, user_uid=user_uid)
+        # Private homes are never widened, not even by their owner: their config and plugins run
+        # with that member's credentials at every process start. Of /agent-state/claude only
+        # projects/ is shared, so only it is opened, and without the prune for unsearchable
+        # directories: one there is history that the next member's resume would miss without a word,
+        # so the pass fails instead. What find and chmod print is thrown away, since a hostile tree
+        # makes them print without bound; a failed walk is named by the script itself.
         trusted_prunes = "".join(f"-o -path {path} " for path in PRIVATE_MEMBER_HOME_COLLECTIONS)
         script = (
             "set -eu; me=$1; "
@@ -217,23 +195,13 @@ class WorkspaceFilesMixin(MemberExecMixin):
     def reset_unsettled_state(self, spec: ChatSandboxSpec, *, keep_workspace: bool = False) -> None:
         """Clear a never-settled first-turn import before an idempotent retry.
 
-        ``keep_workspace`` leaves ``/workspace`` alone for a group created
-        from an installation snapshot: it holds that installation, without
-        the repository, which the import that follows adds or replaces. It
-        also keeps the tree an unadmitted earlier first turn prepared and left
-        for this one (``cloud_agent_host.turn.prepared_workspace``), which no
-        import follows.
+        Only for checkout or setup failures before the Agent CLI saw the user's message; a failed
+        prompt admission is marked LOST and never gets here. ``keep_workspace`` leaves
+        ``/workspace`` alone where it holds an installation snapshot, or the tree that an unadmitted
+        first turn prepared for this one (``cloud_agent_host.turn.prepared_workspace``).
 
-        This is deliberately unavailable as a generic path-taking primitive:
-        only the two Docker-layer roots owned by this exact, label-verified
-        sandbox are cleared. A failed prompt admission is marked LOST and can
-        never reach this method; it is only for checkout/setup failures before
-        the Agent CLI saw the user's message.
-
-        A resident that started before the failure left a member-private
-        provider home that only its member UID can open. The reset names
-        those owners before it deletes anything, has each member remove its
-        own homes, and only then clears both roots.
+        Only a member's own UID can open its private home, so the reset first has each owner remove
+        its homes, and only then clears the roots.
         """
         collections = " ".join(PRIVATE_MEMBER_HOME_COLLECTIONS)
         script = (
@@ -306,11 +274,11 @@ class WorkspaceFilesMixin(MemberExecMixin):
     ) -> None:
         """Import a follow-up's base objects without changing workspace Git state.
 
-        The bundle crosses stdin into activation tmpfs and is removed before
-        this command returns. ``git bundle unbundle`` adds objects only: it
-        does not move HEAD, refs, the real index, or working-tree files.
+        ``git bundle unbundle`` adds objects only: HEAD, refs, the index and files stay.
         """
-        require_nonempty_rewindable(bundle)
+        if bundle.seek(0, os.SEEK_END) == 0:
+            raise ValueError("base bundle must be non-empty")
+        bundle.seek(0)
         if not _FULL_OBJECT_ID.fullmatch(commit):
             raise ValueError("base bundle commit must be a full Git object id")
         script = (
@@ -324,11 +292,9 @@ class WorkspaceFilesMixin(MemberExecMixin):
             'git bundle unbundle "$bundle" >/dev/null; '
             'git cat-file -e "$object"'
         )
-        # A partial clone fetches a missing prerequisite on demand, through a
-        # transport the workspace's own config names (``remote.*.uploadpack``,
-        # ``core.sshCommand``). These objects come only from the bundle, so an
-        # empty ``GIT_ALLOW_PROTOCOL`` allows no transport, whatever
-        # ``protocol.*.allow`` says.
+        # A partial clone fetches a missing prerequisite through a transport the workspace's own
+        # config names (``remote.*.uploadpack``, ``core.sshCommand``). An empty
+        # ``GIT_ALLOW_PROTOCOL`` allows none, whatever ``protocol.*.allow`` says.
         result = self.exec_capture(
             spec,
             ["/bin/sh", "-c", script, "sh", commit, f"{commit}^{{commit}}"],
@@ -345,11 +311,10 @@ class WorkspaceFilesMixin(MemberExecMixin):
             )
 
     def import_archive(self, spec: ChatSandboxSpec, path: str, archive: bytes | BinaryIO) -> None:
-        """Write a validated caller-provided tar through Docker's archive boundary.
+        """Write a validated tar, or a real file positioned at its start, through ``docker cp``.
 
-        ``archive`` is the tar itself or a real file positioned at its start. A
-        file becomes ``docker cp``'s standard input, so a large checkout is never
-        read into this process.
+        A file becomes the command's standard input, so a large checkout is never read into this
+        process.
         """
         self.exact.require(spec)
         self._validate_container_path(path)
@@ -359,13 +324,8 @@ class WorkspaceFilesMixin(MemberExecMixin):
             size = os.fstat(archive.fileno()).st_size - archive.tell()
             input_bytes, stdin = None, archive
         result = self.exact.run_bytes(
-            [
-                self.backend.docker_binary,
-                "cp",
-                "-",
-                f"{spec.container_name}:{path}",
-            ],
-            timeout=ARCHIVE_IMPORT_TIMEOUT_PER_GIB_S * max(1.0, size / (1 << 30)),
+            [self.backend.docker_binary, "cp", "-", f"{spec.container_name}:{path}"],
+            timeout=ARCHIVE_TIMEOUT_PER_GIB_S * max(1.0, size / (1 << 30)),
             input_bytes=input_bytes,
             stdin=stdin,
         )
@@ -385,68 +345,42 @@ class WorkspaceFilesMixin(MemberExecMixin):
         expected_container_id: str | None = None,
         deadline: float | None = None,
     ) -> int:
-        """Stream one container-owned path as Docker's tar archive.
+        """Stream one container-owned path as Docker's tar archive; return its size.
 
-        The exact inspected container id is used rather than its reusable
-        name, and the writable layer is read through Docker's archive
-        boundary rather than by walking the daemon's overlay directory. The
-        method works for both running and stopped containers. Callers own the
-        lifecycle barrier that makes the selected point in time consistent.
+        Works on running and stopped containers, by the inspected container id rather than its
+        reusable name. Callers own the lifecycle barrier that makes the point in time consistent.
         """
         if max_bytes <= 0:
             raise ValueError("chat sandbox archive export limit must be positive")
-        if deadline is not None and (
-            isinstance(deadline, bool)
-            or not isinstance(deadline, (int, float))
-            or not math.isfinite(deadline)
-        ):
-            raise ValueError("chat sandbox archive deadline must be a finite monotonic time")
         current = self.exact.require(spec)
         if expected_container_id and current.container_id != expected_container_id:
             raise RetainedChatLost("chat sandbox container identity changed during archive export")
         self._validate_container_path(path)
-        command = [
-            self.backend.docker_binary,
-            "cp",
-            f"{current.container_id}:{path}",
-            "-",
-        ]
-        timeout_s = ARCHIVE_EXPORT_TIMEOUT_PER_GIB_S * max(1.0, max_bytes / (1 << 30))
-        local_deadline = time.monotonic() + timeout_s
-        export_deadline = (
-            local_deadline if deadline is None else min(local_deadline, float(deadline))
+        command = [self.backend.docker_binary, "cp", f"{current.container_id}:{path}", "-"]
+        export_deadline = time.monotonic() + ARCHIVE_TIMEOUT_PER_GIB_S * max(
+            1.0, max_bytes / (1 << 30)
         )
+        if deadline is not None:
+            export_deadline = min(export_deadline, deadline)
         if export_deadline <= time.monotonic():
             raise SandboxError("chat sandbox archive export timed out")
-        total = 0
         with tempfile.TemporaryFile(prefix="cloud-agent-docker-cp-error-") as stderr:
             try:
-                process = subprocess.Popen(
-                    command,
-                    env={**os.environ},
-                    stdout=subprocess.PIPE,
-                    stderr=stderr,
-                )
+                process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=stderr)
             except OSError as exc:
                 raise SandboxError(f"chat sandbox archive export failed: {exc}") from exc
             assert process.stdout is not None
             try:
-                with selectors.DefaultSelector() as selector:
-                    selector.register(process.stdout, selectors.EVENT_READ)
-                    total = chat_sandbox_export.pump_archive_export(
-                        process,
-                        process.stdout,
-                        selector,
-                        destination,
-                        export_deadline=export_deadline,
-                        max_bytes=max_bytes,
-                        path=path,
-                    )
-                remaining = export_deadline - time.monotonic()
-                if remaining <= 0:
-                    raise SandboxError("chat sandbox archive export timed out")
+                total = _pump_archive_export(
+                    process,
+                    process.stdout,
+                    destination,
+                    export_deadline=export_deadline,
+                    max_bytes=max_bytes,
+                    path=path,
+                )
                 try:
-                    returncode = process.wait(timeout=remaining)
+                    returncode = process.wait(timeout=max(0.0, export_deadline - time.monotonic()))
                 except subprocess.TimeoutExpired as exc:
                     raise SandboxError("chat sandbox archive export timed out") from exc
             except BaseException:
@@ -457,8 +391,13 @@ class WorkspaceFilesMixin(MemberExecMixin):
             finally:
                 process.stdout.close()
             if returncode != 0:
-                chat_sandbox_export.raise_archive_export_failure(
-                    stderr, path=path, container_id=current.container_id, total=total
+                stderr.seek(0)
+                detail = stderr.read(4096).decode("utf-8", "replace").strip()
+                missing = f"Could not find the file {path} in container {current.container_id}"
+                if total == 0 and detail in {missing, f"Error response from daemon: {missing}"}:
+                    raise FileNotFoundError(path)
+                raise SandboxError(
+                    "chat sandbox archive export failed: " + (detail[:300] or "Docker cp failed")
                 )
         return total
 
@@ -466,12 +405,3 @@ class WorkspaceFilesMixin(MemberExecMixin):
     def _validate_container_path(path: str) -> None:
         if not path.startswith("/") or "\x00" in path:
             raise ValueError("container archive path must be absolute")
-
-
-__all__ = [
-    "ARCHIVE_EXPORT_TIMEOUT_PER_GIB_S",
-    "ARCHIVE_IMPORT_TIMEOUT_PER_GIB_S",
-    "PRIVATE_MEMBER_HOME_COLLECTIONS",
-    "SHARED_WORKSPACE_PERMISSIONS_SCRIPT",
-    "WorkspaceFilesMixin",
-]

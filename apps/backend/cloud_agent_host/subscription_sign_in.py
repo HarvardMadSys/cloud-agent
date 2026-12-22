@@ -1,25 +1,12 @@
 """A member on its owner's own vendor sign-in: where the login is kept, and the check.
 
-The owner signs in with the agent's own CLI (``claude auth login``, ``codex
-login --device-auth``, ``grok login --device-auth``, ``muse login``, ``agy acp
---login``) in a terminal that runs as the chat's member, with the same private
-home the member's CLI keeps its state in, so the CLI finds the login where it
-looks for it. The login itself is kept on the member's own tmpfs
-(:func:`member_login_dir`), never in that home: the home is on the sandbox's
-disk, which checkpoints, archives and deletion backups copy out of the
-sandbox. Every check and every sign-in first puts the login's
-place in order (:data:`_LOGIN_PLACE`), as the member, then runs the CLI's own
-command.
+The owner signs in with the agent CLI's own login command, in a terminal that runs as the
+chat's member. The login is kept on the member's own tmpfs (:func:`member_login_dir`), never in
+the CLI's home: the home is on the sandbox's disk, which checkpoints, archives and deletion
+backups copy. Every check and sign-in first puts the login's place in order
+(:data:`_LOGIN_PLACE`), as the member. Nothing here reads the login.
 
-Nothing here reads the login: the check asks the CLI's own status command,
-and only its exit status is used. A CLI with no status command that keeps its
-login in one file (Grok Build) has only that file's presence checked, never
-what it holds. Where a deployment keeps an owner's sign-in
-across their chats, ``cloud_agent_host.kept_logins`` copies the one login file
-in and out; a sign-in here removes the chat's marker once it succeeds.
-
-See ``cloud_agent_shared.subscriptions`` for the vocabulary and "Subscription
-sign-in" in ``docs/developer/operations.md``.
+See "Subscription sign-in" in ``docs/developer/operations.md``.
 """
 
 from __future__ import annotations
@@ -50,29 +37,19 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
     from cloud_agent_host.manager_api.models import TerminalSignIn
 
-#: How long the CLI's status command may take. It reads a local file; a CLI
-#: that may refresh an expired login first is given time for that.
+#: How long the CLI's status command may take; one may first refresh an expired login.
 STATUS_TIMEOUT_S = 60.0
-#: What the check and the sign-in terminal pass on from the member's launch
-#: environment: where the CLI is, whose home it is, and where it keeps state.
+#: What the check passes on from the member's launch environment.
 _PASSED_ON = ("HOME", "PATH", "LANG", "LC_ALL", "TERM")
-#: The check's exit status when a CLI with no status command has no login file
-#: at all: nobody has signed in, so its CLI is not started only to say so.
+#: The check's exit status when a CLI with no status command has no login file at all.
 _NO_LOGIN_FILE = 79
 
-# Run as the member before the CLI's own status or login command, with the
-# member's login dir, its provider home, whether the login files are links
-# (1) or must be absent from the home (0), the login file names, ``--``, the
-# session dirs, ``--``, and the command. A home that is not there yet belongs
-# to a member that has never started here, so there is nothing to sign in to.
-# The login dir's siblings are the logins of chats this slot held before; only
-# this chat's is kept (removing one never follows its links into a home). A
-# login file in the home is on the sandbox's disk: it is replaced by a link
-# into the login dir, or removed where the CLI keeps its login in the dir
-# itself, and so are the leftovers of a write the CLI did not finish. Each
-# session dir, a path in the login dir, is made a link to the same path in the
-# home, created if it is not there: the sessions the CLI keeps in it are on
-# the sandbox's disk, as every other agent's are.
+# Run as the member before the CLI's own command, with the member's login dir, its provider home,
+# whether the login files are links (1) or must be absent from the home (0), the login file
+# names, ``--``, the session dirs, ``--``, and the command. The login dir's siblings are the
+# logins of chats this slot held before; only this chat's is kept. A login file in the home is on
+# the sandbox's disk: it is replaced by a link into the login dir or removed, with the leftovers
+# of an unfinished write. Each session dir in the login dir links to the home, on the disk.
 _LOGIN_PLACE = (
     'set -eu; login="$1"; home="$2"; link="$3"; shift 3; umask 077; '
     'if test ! -d "$home" || test -L "$home"; then '
@@ -97,11 +74,8 @@ _LOGIN_PLACE = (
 )
 
 
-# Around the CLI's own login command, for an agent whose sign-in a deployment
-# may keep: once the command succeeds, the chat's marker says where its new
-# login comes from (``cloud_agent_shared.kept_logins``): a sign-in to keep,
-# where the deployment keeps the agent's sign-ins, or none, the chat's own.
-# A login command that fails leaves the marker as it was.
+# Around the CLI's own login command: once it succeeds, the chat's marker says whether its new
+# login is a sign-in to keep or the chat's own (``cloud_agent_shared.kept_logins``).
 _MARK_AFTER = (
     'marker="$1"; mark="$2"; shift 2; "$@" || exit; rm -f -- "$marker"; '
     'test -z "$mark" || { umask 077; printf %s "$mark" > "$marker"; }'
@@ -111,16 +85,12 @@ _MARK_AFTER = (
 class SubscriptionSignInRequired(DriverError):
     """The member's CLI holds no login of its owner's: the turn cannot start.
 
-    Its message is what the owner reads on the failed turn. It ends with the
-    machine-readable reason, so the web app can offer sign-in next to it.
+    The owner reads the message on the failed turn. It ends with the machine-readable reason,
+    so the web app can offer sign-in next to it.
     """
 
     def __init__(self, vendor: SubscriptionVendor, *, kept: bool = False) -> None:
-        """Name the agent, the account, the way to sign in and how long it lasts.
-
-        ``kept``: the deployment keeps the owner's sign-in across their chats,
-        so one sign-in serves them all.
-        """
+        """``kept``: the deployment keeps the owner's sign-in across their chats."""
         lasts = (
             "Your other chats then start signed in too."
             if kept
@@ -135,7 +105,7 @@ class SubscriptionSignInRequired(DriverError):
 
 
 def required_vendor(runtime_id: str) -> SubscriptionVendor:
-    """The vendor ``runtime_id`` signs in to; a runtime without one cannot run on a subscription."""
+    """The vendor ``runtime_id`` signs in to."""
     vendor = subscription_vendor(runtime_id)
     if vendor is None:
         raise DriverError(f"{runtime_id} cannot run on its own vendor sign-in")
@@ -145,9 +115,7 @@ def required_vendor(runtime_id: str) -> SubscriptionVendor:
 def member_login_dir(slot_id: int, thread_id: str) -> str:
     """Where a member's vendor login is kept: on its own tmpfs, one directory per chat.
 
-    The slot's tmpfs is the member UID's alone (mode 0700) and is not part of
-    the sandbox's disk, so no checkpoint, archive, deletion backup or Fork
-    copy reads it. It is empty again whenever the sandbox starts.
+    No checkpoint, archive, deletion backup or Fork copy reads the tmpfs.
     """
     if not 0 <= slot_id < MAX_RESIDENT_SLOTS or not thread_id:
         raise DriverError("a vendor login needs its member's slot and chat")
@@ -156,12 +124,7 @@ def member_login_dir(slot_id: int, thread_id: str) -> str:
 
 
 def login_env(vendor: SubscriptionVendor, login_dir: str) -> dict[str, str]:
-    """What tells a CLI where in the member's login dir its login is kept.
-
-    The directory itself for a CLI that keeps its login in a directory it is
-    given, the login file in that directory for one that is given its file,
-    and nothing for one whose login files are links into the directory.
-    """
+    """What tells a CLI where in the member's login dir its login is kept, unless by links."""
     if vendor.login_dir_env:
         return {vendor.login_dir_env: login_dir}
     if vendor.login_file_env:
@@ -195,9 +158,7 @@ def member_cli_env(
 ) -> dict[str, str]:
     """The part of a member's launch environment its CLI's own commands need.
 
-    The member's HOME and PATH (with the pinned CLI first), the private home
-    the platform points the CLI at, and where its login is kept. Nothing that
-    would outrank the login, and no other credential.
+    Nothing that would outrank the login, and no other credential.
     """
     home = env.get(vendor.home_env)
     if not home:
@@ -207,13 +168,7 @@ def member_cli_env(
 
 
 def member_vendor_home(runtime_id: str, slot_id: int, thread_id: str) -> str:
-    """The private home a member's CLI keeps its state, and so its login, in.
-
-    The same directory its launch points the CLI at: Claude Code's per-member
-    config dir, and Grok Build's, Muse Code's and Antigravity's per-chat
-    homes, under the slot's home; Codex's per-member home in its private
-    collection.
-    """
+    """The private home a member's CLI keeps its state in, where its launch points the CLI."""
     if runtime_id == "claude-code":
         return claude_member_config_dir(slot_id, thread_id)
     if runtime_id == "grok":
@@ -243,18 +198,9 @@ def require_signed_in(
 ) -> dict[str, str]:
     """Refuse to start a member's CLI that its owner has not signed in; else its env.
 
-    Puts the login's place in order, then runs the CLI's own status command as
-    the member, with the member's own home: exit status 0 is signed in,
-    anything else is not. The output is not read and not kept. ``kept``: the
-    deployment keeps the owner's sign-in, which the refusal says. A CLI with no
-    status command has its login's place put in order, and its session says
-    itself, when it starts, whether anyone is signed in. One that keeps its
-    login in a file it is given (Grok Build) is first refused when that file is
-    absent or empty, without reading it: starting the CLI, which takes seconds,
-    would only end in its session's refusal. Returns
-    the CLI's launch environment ``env`` with where its login is kept, and
-    without any variable that would outrank it (``clear_env``), wherever in
-    the launch it came from.
+    Runs the CLI's own status command as the member; its output is not read. ``kept`` only
+    words the refusal. Returns ``env`` with where the login is kept, and without any variable
+    that would outrank it (``clear_env``).
     """
     vendor = required_vendor(runtime_id)
     login_dir = member_login_dir(slot_id, thread_id)
@@ -281,12 +227,7 @@ def require_signed_in(
 
 
 def _status_argv(vendor: SubscriptionVendor, binary: str, login_dir: str) -> list[str]:
-    """What :func:`require_signed_in` runs once the login's place is in order.
-
-    The CLI's own status command. Without one, for a CLI given its login file
-    (``login_file_env``), a test that the file is there, a file and not empty, which
-    exits :data:`_NO_LOGIN_FILE` when it is not; for any other, nothing.
-    """
+    """The CLI's own status command; without one, a test that its login file is there."""
     if vendor.status:
         return [binary, *vendor.status]
     if vendor.login_file_env:
@@ -301,11 +242,7 @@ def _status_argv(vendor: SubscriptionVendor, binary: str, login_dir: str) -> lis
 
 
 def sign_in_argv(runtime_id: str, binary: str, login_dir: str) -> list[str]:
-    """The CLI's own login command, exactly as its vendor documents it.
-
-    With its flag naming the member's login dir, for a CLI that keeps part of
-    its state, the login included, where a flag says (``login_dir_flag``).
-    """
+    """The CLI's own login command, exactly as its vendor documents it."""
     vendor = required_vendor(runtime_id)
     flag = [vendor.login_dir_flag, login_dir] if vendor.login_dir_flag else []
     return [binary, *vendor.login, *flag]
@@ -314,10 +251,7 @@ def sign_in_argv(runtime_id: str, binary: str, login_dir: str) -> list[str]:
 def sign_in_spec(base_env: dict[str, str], sign_in: TerminalSignIn) -> SandboxSpec:
     """The terminal a member signs in with: its CLI's login, as that member, in its home.
 
-    The pinned CLI first on PATH, as when the member's CLI starts, so the
-    login is written in the format that CLI reads, to where the member's CLI
-    will look for it (:func:`member_login_dir`). Nothing that would outrank
-    the login, and no credential of any kind: the terminal starts with none.
+    It holds no credential and nothing that would outrank the login.
     """
     from cloud_agent_host.runtimes import get_runtime
 
@@ -353,18 +287,3 @@ def sign_in_spec(base_env: dict[str, str], sign_in: TerminalSignIn) -> SandboxSp
         env=env,
         member_slot=sign_in.slot_id,
     )
-
-
-__all__ = [
-    "STATUS_TIMEOUT_S",
-    "SubscriptionSignInRequired",
-    "login_env",
-    "login_place_argv",
-    "member_cli_env",
-    "member_login_dir",
-    "member_vendor_home",
-    "require_signed_in",
-    "required_vendor",
-    "sign_in_argv",
-    "sign_in_spec",
-]

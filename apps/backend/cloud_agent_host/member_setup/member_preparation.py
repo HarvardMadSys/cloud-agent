@@ -1,29 +1,13 @@
 """One exec for the commands a member's own UID runs before its CLI starts.
 
-Before a member's CLI starts, its UID reaps what earlier launches left running
-in its slot, removes their pidfiles and the owner credentials the last launch
-left for its bash, prepares its provider home and, for Claude, merges the
-platform's tool hooks into its settings. Each was a ``docker exec`` of its
-own, about 100 ms on runc and 100-300 ms through kata-agent.
+Each exec costs about 100 ms on runc and 100-300 ms through kata-agent, so
+:class:`MemberPreparation` queues them and runs the queue in one exec of
+:data:`RUNNER`. Each command keeps its own argv, input, timeout and error, and a
+failure stops the queue unless its step is soft.
 
-:class:`MemberPreparation` queues them in the order they ran and runs the
-queue in one exec of :data:`RUNNER`. The runner is sent with the exec like
-every guest script, so a sandbox image of any age runs it. It runs each
-command as a process of its own, with the argv, input, timeout and working
-directory it had, and with the environment ``docker exec`` gave the runner,
-which is the one each command's own exec had. Each command keeps its own
-error, and a failure stops the queue there, as a failed exec stopped the
-launch; only a command whose failure must not cost the launch (the hook
-merge) is reported, and the queue goes on.
-
-Three kinds of work never join a queue. Root's: the reaper's installation
-runs before the exec, and the runtime and adapter checks after it. A plugin
-installer: the queue is run before it starts, so a slot is reaped and its
-home prepared first, and the hook merge waits for a later queue. And the
-owner's inference credentials, which an exec of their own writes after the
-reap, as before: a process an earlier launch left running as this UID lives
-until the reap kills it, and could read the runner's input through ``/proc``
-meanwhile.
+The owner's inference credentials never join a queue: a process an earlier launch
+left running as this UID lives until the reap kills it, and could read the runner's
+input through ``/proc`` meanwhile.
 """
 
 from __future__ import annotations
@@ -46,8 +30,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox_members import MemberExecMixin
 
 #: Reads its steps as JSON on stdin and writes each one's exit status (``null``
-#: for a step that outlived its timeout) and stderr as a line of JSON on stdout
-#: when it ends. It stops after the first failure of a step that is not soft.
+#: for a timeout) and stderr as a line of JSON when it ends.
 RUNNER = r"""
 import base64
 import json
@@ -55,15 +38,13 @@ import os
 import subprocess
 import sys
 
-# What docker exec gave this process, and so each step's own exec: Python's
-# start may have added to os.environ (PEP 538's LC_CTYPE, in an image that
-# sets no locale).
+# What docker exec gave this process: Python's start may have added to
+# os.environ (PEP 538's LC_CTYPE, in an image that sets no locale).
 with open("/proc/self/environ", "rb") as handle:
     environment = dict(
         entry.split(b"=", 1) for entry in handle.read().split(b"\0") if b"=" in entry
     )
-# This process as the reaper names one, so that a reap run from here spares
-# the process running it, as the reaper spares itself.
+# As the reaper names a process, so that a reap run from here spares this one.
 with open("/proc/self/stat", encoding="ascii") as handle:
     started = handle.read().rsplit(") ", 1)[1].split()[19]
 runner = f"{os.getpid()} {started}\n".encode("ascii")
@@ -109,12 +90,10 @@ class MemberStep:
     #: The error its failure raises, built from its stderr.
     failure: Callable[[bytes], Exception]
     input_bytes: bytes | None = None
-    #: It runs the member-process reaper: the reaper is installed before the
-    #: exec, and a runner adds itself to the processes the reap spares.
+    #: It runs the member-process reaper, which is installed before the exec.
     reaps: bool = False
     #: How a failure that must not cost the launch is reported; empty for one
-    #: that stops the queue. Only a step queued behind others is soft: run
-    #: alone, its failure is its caller's to judge.
+    #: that stops the queue. Only a step queued behind others is soft.
     soft: str = ""
     #: An exit status after which ``before_retry`` runs, and the queue runs
     #: again from this step, once.
@@ -187,10 +166,8 @@ class MemberPreparation:
         if any(step.reaps for step in steps):
             self._manager.ensure_member_process_reaper(self._spec)
         # Kata's exec transport can close its output when interactive stdin
-        # closes, losing reports emitted after the first child exits, even
-        # though the runner finishes successfully. Execute the queue as
-        # individual commands there: commands without input get a real EOF
-        # without an interactive attachment, as before batching was added.
+        # closes, losing reports after the first child exits, so the queue runs
+        # as individual commands there.
         if len(steps) == 1 or self._manager.backend.runtime == KATA_RUNTIME:
             step = steps[0]
             result = self._exec(list(step.argv), step.timeout_s, step.input_bytes)
@@ -245,7 +222,6 @@ def run_member_steps(
 
 def _failure(step: MemberStep, outcome: _Outcome) -> Exception:
     if outcome.status is None:
-        # What an exec of its own that ran out of time raised.
         return SandboxError(
             f"chat sandbox exec failed: {step.argv[0]} timed out after {step.timeout_s:g} seconds"
         )
@@ -287,9 +263,7 @@ def _outcomes(stdout: bytes, limit: int) -> list[_Outcome]:
     return outcomes
 
 
-#: Claude reads its hooks from the member's private settings, which only the
-#: member's UID can write: a host-side write would configure the sandbox
-#: manager, not the CLI.
+#: Merges the platform's hooks into the member's private Claude settings.
 TOOL_HOOKS_SCRIPT = (
     "import contextlib, fcntl, json, os, pathlib, stat, sys, tempfile\n"
     "config = pathlib.Path(sys.argv[1])\n"
@@ -340,6 +314,3 @@ TOOL_HOOKS_SCRIPT = (
     "        with contextlib.suppress(FileNotFoundError):\n"
     "            temporary.unlink()\n"
 )
-
-
-__all__ = ["RUNNER", "TOOL_HOOKS_SCRIPT", "MemberPreparation", "MemberStep", "run_member_steps"]
