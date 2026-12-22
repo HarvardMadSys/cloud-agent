@@ -391,7 +391,7 @@ const SMALL = [
     mark: "the Stop button's Esc key, hidden from assistive technology",
   },
   {
-    path: 'components/features/agents/trajectory/TrajectoryView.tsx',
+    path: 'components/features/agents/trajectory/TrajectoryStepRow.tsx',
     classes: 'h-[19px] rounded px-1.5 text-[10px] font-semibold uppercase tracking-wide',
     mark: "a trajectory step's actor badge, in the 76px slot every step aligns on",
   },

@@ -6,6 +6,7 @@ import { useStaleFade } from '../ReconnectingNotice';
 import { SubagentConversation } from '../conversation/SubagentConversation';
 import { SubagentLinks } from '../conversation/SubagentSwitch';
 import type { TranscriptPresentation } from '../conversation/transcriptPresentation';
+import type { RunState } from '../runState';
 import type { AgentJob } from '../types';
 import { useForkedTrajectory, type ForkLineage } from '../fork/useForkLineage';
 import { ContextView, TrajectoryView } from './LazyPanels';
@@ -29,6 +30,8 @@ export function JobMainPane({
   subagentView,
   transcript,
   lineage = null,
+  run,
+  eventsLoading,
 }: {
   panels: JobDetailPanels;
   job: AgentJob;
@@ -39,6 +42,10 @@ export function JobMainPane({
   transcript: ReactNode;
   /** Where a fork came from: the trajectory starts with its inherited steps. */
   lineage?: ForkLineage | null;
+  /** Where the run stands, which the trajectory's last row says. */
+  run: RunState;
+  /** The page is still reading the conversation's events. */
+  eventsLoading: boolean;
 }) {
   const { tab, subagent, setSubagent, inspector, focusJobId, selectStep, openRun } = panels;
   const { trajectoryQuery, setTrajectoryQuery, stepFilter, setStepFilter } = panels;
@@ -70,6 +77,8 @@ export function JobMainPane({
           onSelectStep={selectStep}
           onOpenRun={openRun}
           focusJobId={focusJobId}
+          live={{ job, run }}
+          loading={eventsLoading}
         />
       </div>
     ) : openSubagent ? (

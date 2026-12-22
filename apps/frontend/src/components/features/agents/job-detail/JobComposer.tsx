@@ -97,6 +97,13 @@ export function runtimeNote(job: AgentJob, t: ReturnType<typeof useT>): string {
   return t('composer.runtimeInherits', { runtime });
 }
 
+type ComposerView = 'chat' | 'trajectory' | 'context' | 'subagent';
+
+/** Whether the box has the run's status above it, because the view above does not say it. */
+function saysStatus(view: ComposerView, oneAgent: boolean): boolean {
+  return view === 'context' || (view === 'trajectory' && oneAgent);
+}
+
 /**
  * Composer controls and dialogs; request handling remains with the page.
  *
@@ -135,6 +142,7 @@ export function JobComposer({
   onReload,
   todo,
   view,
+  oneAgent = false,
   commands,
   run,
   backToBottom,
@@ -175,15 +183,17 @@ export function JobComposer({
   todo?: ComposerTodosControl;
   /**
    * What the page shows above it. A subagent's conversation hides it, kept
-   * mounted with its draft. Chat's transcript ends by saying what the agent is
-   * doing; the other views say it above the box.
+   * mounted with its draft. Chat's transcript and the Trajectory's list end by
+   * saying what the agent is doing; Context says it above the box.
    */
-  view: 'chat' | 'trajectory' | 'context' | 'subagent';
+  view: ComposerView;
+  /** One subagent is read: the Trajectory lists only its steps, without the run's status. */
+  oneAgent?: boolean;
   /** The commands that act on the task (`useJobCommandActions`); this box adds `/model`. */
   commands?: ComposerActions;
   /**
-   * Where the run stands (`runState`): said above the box outside Chat, and,
-   * while it is live, the status line's time counts up.
+   * Where the run stands (`runState`): said above the box where the view does
+   * not (`saysStatus`), and, while it is live, the status line's time counts up.
    */
   run: RunState;
   /** Back to bottom on the top edge, where the turn rail does not show (`ComposerBackToBottom`). */
@@ -266,11 +276,12 @@ export function JobComposer({
           tint, gradient or blur, so it reads as page rather than a band. */}
       <div
         ref={composerRef}
+        data-composer-dock=""
         hidden={view === 'subagent'}
         className="sticky bottom-0 z-10 -mx-1 mt-3 bg-surface px-1 pb-2 pt-2"
       >
         {backToBottom}
-        <LiveAgentStatus job={job} run={run} hidden={view === 'chat'} />
+        <LiveAgentStatus job={job} run={run} hidden={!saysStatus(view, oneAgent)} />
         {/* `/goal` on its own is not an objective. It is consumed
                     rather than sent to the model, and this is where the owner
                     is told what is missing — beside the box the token is still

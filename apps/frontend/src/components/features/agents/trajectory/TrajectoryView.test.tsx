@@ -247,7 +247,10 @@ describe('TrajectoryView', () => {
     fireEvent.change(screen.getByLabelText('Search steps'), { target: { value: 'cargo' } });
 
     expect(screen.getByText('1 of 2')).toBeInTheDocument();
-    expect(screen.queryByText('the build passes')).toBeNull();
+    // The step beside the match stays as its context, and says so.
+    expect(screen.getByText('the build passes').closest('[data-step-key]')).toHaveTextContent(
+      'Context, not a match:',
+    );
   });
 
   it('offers the stored stream as a download rather than a rendering of it, and says it started', async () => {

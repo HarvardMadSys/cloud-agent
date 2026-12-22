@@ -741,6 +741,17 @@
   }
 }
 
+/* The row over the Trajectory's steps stays one line beside the sidebar: its
+   download button keeps its icon, and its words are left for screen readers. */
+.trajectory-toolbar {
+  container: trajectory-toolbar / inline-size;
+}
+@container trajectory-toolbar (width < 54rem) {
+  .trajectory-toolbar-word {
+    @apply sr-only;
+  }
+}
+
 /* The home page's small swaps: a card replaced by another fades in. */
 @keyframes landing-fade {
   from {
