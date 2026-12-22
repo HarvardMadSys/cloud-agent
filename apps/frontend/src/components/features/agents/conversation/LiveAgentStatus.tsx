@@ -185,20 +185,10 @@ export function LiveAgentStatus({
   if (!status) return null;
   const { said, agent, tool, startedAt } = status;
 
-  if (byRow) {
-    return (
-      <div className="sr-only">
-        <StatusWords said={said} agent={agent} tool={tool} />
-      </div>
-    );
-  }
+  const line = `text-[13px] leading-5 text-gray-600 dark:text-gray-300 ${inline ? 'py-2' : 'mb-2 px-2'}`;
+  // One tree for both, so the live region stays on the page and its next words are read out.
   return (
-    <div
-      data-glide-row=""
-      className={`text-[13px] leading-5 text-gray-600 dark:text-gray-300 ${
-        inline ? 'py-2' : 'mb-2 px-2'
-      }`}
-    >
+    <div data-glide-row={byRow ? undefined : ''} className={byRow ? 'sr-only' : line}>
       <div className="flex items-start gap-2.5">
         <span
           aria-hidden="true"
@@ -206,13 +196,17 @@ export function LiveAgentStatus({
         />
         <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
           <StatusWords said={said} agent={agent} tool={tool} />
-          <span aria-hidden="true" className="shrink-0">
-            ·
-          </span>
-          <ActivityTimer key={status.doing} startedAt={startedAt} />
+          {byRow ? null : (
+            <>
+              <span aria-hidden="true" className="shrink-0">
+                ·
+              </span>
+              <ActivityTimer key={status.doing} startedAt={startedAt} />
+            </>
+          )}
         </div>
       </div>
-      {REPORTS_OUTPUT.has(job.runtime) ? (
+      {!byRow && REPORTS_OUTPUT.has(job.runtime) ? (
         <LatestOutputLine key={tool?.call.id} tool={tool} />
       ) : null}
     </div>
