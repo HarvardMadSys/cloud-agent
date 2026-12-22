@@ -38,6 +38,7 @@ from cloud_agent.ports.external.compute_provider import (
     ResourceObservation,
     ResourceRef,
     UnsupportedCapability,
+    safe_diagnostic_label,
 )
 from cloud_agent.providers.compute import cloud_common
 from cloud_agent.providers.compute.cloud_common import (
@@ -467,6 +468,46 @@ class CloudLabProvider(ComputeProvider):
         self._api_url = api_url
         self._resolver = resolver
         self._client = client
+
+    @staticmethod
+    def observation_diagnostics(
+        observation: ResourceObservation, *, reason_code: str
+    ) -> dict[str, str | int | bool]:
+        """Summarize a successful CloudLab read without retaining provider text."""
+        config = observation.ref.config
+        details: dict[str, str | int | bool] = {
+            "provider_operation": "experiments.read",
+            "provider_reason_code": reason_code,
+            "external_id": observation.ref.external_id,
+            "provider_state": observation.state,
+            "provider_observed_at": observation.observed_at.isoformat(),
+        }
+        project = config.get("project")
+        if isinstance(project, str) and safe_diagnostic_label(project):
+            details["requested_project"] = project
+        if observation.provider_http_status is not None:
+            details["http_status"] = observation.provider_http_status
+        if observation.provider_request_id is not None:
+            details["provider_request_id"] = observation.provider_request_id
+        for source, target in (
+            ("profile_name", "requested_profile"),
+            ("profile_project", "requested_profile_project"),
+        ):
+            value = config.get(source)
+            if isinstance(value, str) and safe_diagnostic_label(value):
+                details[target] = value
+        bindings = config.get("bindings")
+        if isinstance(bindings, dict):
+            for keys, target in (
+                (("site", "cluster"), "requested_site"),
+                (("phystype", "hardware", "node_type"), "requested_hardware"),
+            ):
+                value = next(
+                    (bindings[key] for key in keys if isinstance(bindings.get(key), str)), None
+                )
+                if isinstance(value, str) and safe_diagnostic_label(value):
+                    details[target] = value
+        return details
 
     def capabilities(self) -> ProviderCapabilities:
         """Return the actions this adapter implements."""

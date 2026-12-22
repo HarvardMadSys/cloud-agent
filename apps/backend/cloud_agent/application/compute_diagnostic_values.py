@@ -6,16 +6,16 @@ credentials and opaque tokens never are.
 
 from __future__ import annotations
 
-import re
 from contextlib import suppress
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from cloud_agent.application.compute_clock import now as _now
+from cloud_agent.ports.external.compute_provider import safe_diagnostic_label
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.external.compute_provider import ProviderReceipt, ResourceObservation
+    from cloud_agent.ports.external.compute_provider import ProviderReceipt
 
 
 def _safe_uuid_fields(source: dict[str, Any]) -> dict[str, str]:
@@ -48,10 +48,6 @@ def _safe_observed_at(observed_at: Any) -> str | None:
     return None
 
 
-_SAFE_DIAGNOSTIC_LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
-_SENSITIVE_DIAGNOSTIC_LABEL = re.compile(
-    r"token|secret|password|credential|bearer|api[_-]?key|jwt", re.IGNORECASE
-)
 _SAFE_PROVIDER_OPERATIONS = {
     "experiments.create",
     "experiments.delete",
@@ -150,60 +146,11 @@ def _safe_provider_fields(source: dict[str, Any]) -> dict[str, str | int | bool]
         "provider_state",
     ):
         value = source.get(key)
-        if isinstance(value, str) and _safe_diagnostic_label(value):
+        if isinstance(value, str) and safe_diagnostic_label(value):
             details[key] = value
     moment = _safe_observed_at(source.get("provider_observed_at"))
     if moment is not None:
         details["provider_observed_at"] = moment
-    return details
-
-
-def _safe_diagnostic_label(value: str) -> bool:
-    """Reject label-shaped values that look like credentials or opaque tokens."""
-    return bool(
-        _SAFE_DIAGNOSTIC_LABEL.fullmatch(value)
-        and not _SENSITIVE_DIAGNOSTIC_LABEL.search(value)
-        and not (len(value) >= 32 and re.fullmatch(r"[A-Za-z0-9_-]+", value))
-    )
-
-
-def cloudlab_observation_diagnostics(
-    observation: ResourceObservation, *, reason_code: str
-) -> dict[str, str | int | bool]:
-    """Summarize a successful CloudLab read without retaining provider text."""
-    config = observation.ref.config
-    details: dict[str, str | int | bool] = {
-        "provider_operation": "experiments.read",
-        "provider_reason_code": reason_code,
-        "external_id": observation.ref.external_id,
-        "provider_state": observation.state,
-        "provider_observed_at": observation.observed_at.isoformat(),
-    }
-    project = config.get("project")
-    if isinstance(project, str) and _safe_diagnostic_label(project):
-        details["requested_project"] = project
-    if observation.provider_http_status is not None:
-        details["http_status"] = observation.provider_http_status
-    if observation.provider_request_id is not None:
-        details["provider_request_id"] = observation.provider_request_id
-    for source, target in (
-        ("profile_name", "requested_profile"),
-        ("profile_project", "requested_profile_project"),
-    ):
-        value = config.get(source)
-        if isinstance(value, str) and _safe_diagnostic_label(value):
-            details[target] = value
-    bindings = config.get("bindings")
-    if isinstance(bindings, dict):
-        for keys, target in (
-            (("site", "cluster"), "requested_site"),
-            (("phystype", "hardware", "node_type"), "requested_hardware"),
-        ):
-            value = next(
-                (bindings[key] for key in keys if isinstance(bindings.get(key), str)), None
-            )
-            if isinstance(value, str) and _safe_diagnostic_label(value):
-                details[target] = value
     return details
 
 

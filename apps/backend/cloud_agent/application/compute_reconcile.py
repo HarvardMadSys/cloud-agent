@@ -14,7 +14,6 @@ from cloud_agent.application.compute_acquisition import ComputeAcquisition
 from cloud_agent.application.compute_clock import moment as _moment, now as _now
 from cloud_agent.application.compute_creation_progress import missed_read
 from cloud_agent.application.compute_diagnostic_values import (
-    cloudlab_observation_diagnostics,
     provider_diagnostic_result,
 )
 from cloud_agent.application.compute_release import EXPIRED_NOT_FOUND, ComputeRelease
@@ -438,8 +437,7 @@ class ComputeReconciler:
         operation: dict[str, Any],
         reasons: tuple[str, ...],
         *,
-        observation: ResourceObservation | None = None,
-        provider_id: str | None = None,
+        diagnostics: dict[str, str | int | bool] | None = None,
     ) -> None:
         blocked = bootstrap_reasons(reasons)
         if not blocked:
@@ -450,13 +448,11 @@ class ComputeReconciler:
                 }
             ]
         result: dict[str, Any] = {"blocked_reasons": blocked}
-        if observation is not None and provider_id == "cloudlab":
+        if diagnostics:
             error = ProviderError(
                 "host_initialization_failed",
-                "CloudLab resource is ready but host initialization did not pass.",
-                diagnostics=cloudlab_observation_diagnostics(
-                    observation, reason_code="experiment_ready"
-                ),
+                "The resource is ready but host initialization did not pass.",
+                diagnostics=diagnostics,
             )
             result.update(provider_diagnostic_result(error, operation, outcome="blocked"))
         await self.steps.finish(
