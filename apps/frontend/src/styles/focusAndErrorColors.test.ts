@@ -208,9 +208,9 @@ describe('focus and error colours', () => {
     expect(themeColor('dark', 'status-error')).toEqual(hex(ERROR_SCALE[400]));
   });
 
-  it('marks the current tab in the foreground ink, not the accent', async () => {
+  it('marks the current tab in the foreground ink over a rule in the accent', async () => {
     const tab = declarations(await compiled('ui-tab'), ".ui-tab[aria-selected='true']");
-    expect(tab['border-color']).toMatch(/--ui-foreground/);
+    expect(tab['border-color']).toMatch(/--ui-accent/);
     expect(tab.color).toMatch(/--ui-foreground/);
   });
 

@@ -247,7 +247,7 @@ export function TaskRow({
             <span
               aria-label={t('sidebar.unread')}
               title={t('sidebar.unread')}
-              className={`h-1.5 w-1.5 shrink-0 rounded-full bg-status-info ${GIVES_WAY_TO_MORE}`}
+              className={`h-1.5 w-1.5 shrink-0 rounded-full bg-accent ${GIVES_WAY_TO_MORE}`}
             />
           ) : null}
           {activity && (
