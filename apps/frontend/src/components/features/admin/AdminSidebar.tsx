@@ -1,10 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
 import { useT } from '@/components/providers';
 import { AccountMenu } from '@/components/features/agents/sidebar/AccountMenu';
 import { PaneResizer } from '@/components/features/agents/PaneResizer';
+import { useSectionPath } from '@/components/features/agents/sectionOpening';
 import { SidebarBrand } from '@/components/features/agents/sidebar/SidebarBrand';
 import type { ResizablePane } from '@/components/features/agents/useResizablePane';
 import { AdminSectionLinks } from './AdminSectionLinks';
@@ -22,7 +22,7 @@ export function AdminSidebar({
   backHref: string;
 }) {
   const t = useT();
-  const pathname = usePathname() ?? '';
+  const pathname = useSectionPath();
   if (collapsed) return null;
   return (
     <>

@@ -1,11 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useLocale } from '@/components/providers';
-import { Select } from '@/components/ui/Select';
 import {
-  AGENT_SESSION_SEARCH_MAX_CHARS,
   AGENT_SESSION_SELECTION_LIMIT as BULK_LIMIT,
   deleteAgentSessions,
   listAgentSessions,
@@ -34,14 +31,13 @@ import {
   TEXT_BUTTON,
   type Notice,
 } from './ArchiveMessages';
-import { ARCHIVE_LOAD, ArchiveProjectSection, type ArchiveProject } from './ArchiveProjectSection';
-import { ArchiveListSkeleton } from './ArchiveSkeleton';
+import { ArchiveFilters, ArchivePage } from './ArchivePage';
+import { ArchiveProjectSection, type ArchiveProject } from './ArchiveProjectSection';
+import { ARCHIVE_LOAD, ArchiveListSkeleton } from './ArchiveSkeleton';
 import { projectTitle } from './conversations';
-import { CONVERSATION_STATE_KEYS } from './conversationState';
 import type { ConversationState } from '../types';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-const FILTER_SELECT = 'ui-input flex min-w-0 text-xs';
 const GROUPS_PER_PAGE = 6;
 const BULK_PAGE_SIZE = 100;
 
@@ -56,7 +52,6 @@ const isFiltered = ({ search, repo, state }: AgentSessionListOptions) =>
 
 export function ArchivedTasksView() {
   const { t } = useLocale();
-  useDocumentTitle({ key: 'archive.title' });
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [repo, setRepo] = useState('');
@@ -344,26 +339,12 @@ export function ArchivedTasksView() {
   }
 
   return (
-    <section
+    <ArchivePage
       ref={page}
-      className="relative mx-auto w-full max-w-5xl px-4 py-8 sm:px-5 sm:py-12 lg:px-6 lg:py-16"
-      aria-labelledby="archive-page-title"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1
-            id="archive-page-title"
-            className="text-[1.75rem] font-semibold leading-tight tracking-[-0.024em] text-foreground"
-          >
-            {t('archive.title')}
-          </h1>
-          <p className="mt-2 max-w-xl text-pretty text-[15px] leading-[1.375rem] text-secondary">
-            {t('archive.subtitle')}
-          </p>
-        </div>
-        {/* A new filter keeps the last count until its own read answers, so the button waits
-            disabled rather than flickering out and back. */}
-        {total > 0 ? (
+      action={
+        // A new filter keeps the last count until its own read answers, so the button waits
+        // disabled rather than flickering out and back.
+        total > 0 ? (
           <button
             type="button"
             disabled={controlsDisabled || loading || error || filterPending}
@@ -373,9 +354,9 @@ export function ArchivedTasksView() {
             <ArchiveIcon name="delete" />
             {t(filtered ? 'archive.deleteFiltered' : 'archive.deleteAll')}
           </button>
-        ) : null}
-      </div>
-
+        ) : null
+      }
+    >
       {notice ? (
         <ArchiveNotice
           notice={notice}
@@ -407,58 +388,16 @@ export function ArchivedTasksView() {
         </p>
       ) : null}
 
-      <div
-        {...{ [FLIP_KEY]: 'filters' }}
-        className="my-7 grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(130px,auto)_minmax(140px,auto)]"
-      >
-        <label className="col-span-2 flex min-h-8 min-w-0 items-center gap-2 rounded-lg border border-border bg-surface px-3 text-secondary focus-within:border-focus focus-within:ring-1 focus-within:ring-focus sm:col-span-1 [@media(pointer:coarse)]:min-h-11">
-          <ArchiveIcon name="search" className="h-4 w-4 shrink-0" />
-          <span className="sr-only">{t('archive.search')}</span>
-          <input
-            type="search"
-            value={search}
-            // The API refuses a longer search.
-            maxLength={AGENT_SESSION_SEARCH_MAX_CHARS}
-            disabled={filtersDisabled}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder={t('archive.search')}
-            className="min-w-0 flex-1 bg-transparent py-1 text-xs text-foreground outline-none placeholder:text-muted disabled:opacity-50"
-          />
-        </label>
-        <Select
-          aria-label={t('archive.statusFilter')}
-          icon={<ArchiveIcon name="filter" className="h-4 w-4" />}
-          value={state}
-          disabled={filtersDisabled}
-          onValueChange={setState}
-          className={FILTER_SELECT}
-          options={[
-            { value: '', label: t('archive.allStates') },
-            ...Object.entries(CONVERSATION_STATE_KEYS).map(([value, key]) => ({
-              value: value as ConversationState,
-              label: t(key),
-            })),
-          ]}
-        />
-        <Select
-          aria-label={t('archive.projectFilter')}
-          icon={<ArchiveIcon name="folder" className="h-4 w-4" />}
-          value={repo}
-          disabled={filtersDisabled}
-          onValueChange={setRepo}
-          className={FILTER_SELECT}
-          options={[
-            { value: '', label: t('archive.allProjects') },
-            ...(repo && !projects.some((project) => project.repo === repo)
-              ? [{ value: repo, label: projectTitle(repo, t) }]
-              : []),
-            ...projects.map((project) => ({
-              value: project.repo,
-              label: projectTitle(project.repo, t),
-            })),
-          ]}
-        />
-      </div>
+      <ArchiveFilters
+        search={search}
+        state={state}
+        repo={repo}
+        repos={projects.map((project) => project.repo)}
+        disabled={filtersDisabled}
+        onSearch={setSearch}
+        onState={setState}
+        onRepo={setRepo}
+      />
 
       {loading ? (
         <p role="status" className="sr-only">
@@ -466,7 +405,7 @@ export function ArchivedTasksView() {
         </p>
       ) : null}
       {outlined ? (
-        <ArchiveListSkeleton phase={outline.phase} />
+        <ArchiveListSkeleton phase={outline.phase} carried={outline.carried} />
       ) : error && !loading && !hasCurrentIndex ? (
         <ArchiveLoadFailed onRetry={() => setRevision((current) => current + 1)} />
       ) : total === 0 ? (
@@ -517,6 +456,6 @@ export function ArchivedTasksView() {
           onConfirm={() => void confirmDelete()}
         />
       ) : null}
-    </section>
+    </ArchivePage>
   );
 }

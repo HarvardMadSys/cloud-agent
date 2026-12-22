@@ -22,6 +22,8 @@ import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '
 import { changesSidebarRows, SIDEBAR_ACTIVITY_REFRESH_MS } from './sidebarRecordChanges';
 import { GettingStarted } from './GettingStarted';
 import { PaneResizer } from '../PaneResizer';
+import { SectionLink } from '../SectionLink';
+import { useSectionPath } from '../sectionOpening';
 import { useStaleFade } from '../ReconnectingNotice';
 import { useAgentProjects } from '../useAgentProjects';
 import { useSidebarBackgroundRefresh } from './useSidebarBackgroundRefresh';
@@ -75,6 +77,7 @@ export function AgentsSidebar({
   adminNavigation?: { backHref: string };
 }) {
   const route = usePathname() ?? '';
+  const sectionPath = useSectionPath();
   const routeParams = useSearchParams();
   const replacement = sidebarReplacement(settingsNavigation, adminNavigation);
   const active = !replacement;
@@ -405,7 +408,7 @@ export function AgentsSidebar({
           <ActiveRowSlide on={activeKey} list={scrollRef} />
           <Link
             href="/"
-            aria-current={pathname === '/' ? 'page' : undefined}
+            aria-current={sectionPath === '/' ? 'page' : undefined}
             className="ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md bg-surface-raised px-2 text-[13.5px] font-medium leading-5 text-foreground shadow-xs ring-1 ring-inset ring-border transition-[background-color,box-shadow] hover:ring-border-control active:bg-surface-hover [@media(pointer:coarse)]:min-h-11"
           >
             <NewTaskIcon />
@@ -638,13 +641,11 @@ export function AgentsSidebar({
         {shown && <GettingStarted />}
 
         <div className="shrink-0 px-2 pb-2">
-          <Link
+          <SectionLink
             href="/archived"
-            // It would fetch only the route tree, as for the conversation rows (`SidebarRows.tsx`).
-            prefetch={false}
-            aria-current={pathname === '/archived' ? 'page' : undefined}
+            aria-current={sectionPath === '/archived' ? 'page' : undefined}
             className={`ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 transition-colors [@media(pointer:coarse)]:min-h-11 ${
-              pathname === '/archived'
+              sectionPath === '/archived'
                 ? 'relative bg-surface-hover font-medium text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-accent active:bg-border'
                 : 'text-secondary hover:bg-surface-hover hover:text-foreground active:bg-border'
             }`}
@@ -663,7 +664,7 @@ export function AgentsSidebar({
               <path d="M3 6v5.5A1.5 1.5 0 0 0 4.5 13h7a1.5 1.5 0 0 0 1.5-1.5V6M6.5 9h3" />
             </svg>
             {t('sidebar.archived')}
-          </Link>
+          </SectionLink>
           <div aria-hidden="true" className="mx-2 my-2 h-px bg-border" />
           {shown && <AccountMenu variant="sidebar" />}
         </div>

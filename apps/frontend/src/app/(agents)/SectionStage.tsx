@@ -1,0 +1,53 @@
+'use client';
+
+import dynamic from 'next/dynamic';
+import { useLayoutEffect, useTransition, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
+import { useDocumentTitle } from '@/components/DocumentTitle';
+import {
+  provideSectionNavigation,
+  settleSectionOpening,
+  useSectionOpening,
+  useTaskSinceSection,
+} from '@/components/features/agents/sectionOpening';
+import type { TaskOpening } from '@/components/features/agents/taskOpening';
+import { useSkeleton } from '@/lib/useSkeleton';
+import { SectionOutline } from './SectionOutline';
+
+// It draws messages, whose code only a task's page needs otherwise.
+const TaskOpeningView = dynamic(
+  () =>
+    import('@/components/features/agents/job-detail/TaskOpeningView').then(
+      (module) => module.TaskOpeningView,
+    ),
+  { ssr: false },
+);
+
+/** A task opened while a section was on its way, drawn as the task's own page draws it. */
+function TaskOutline({ task }: { task: TaskOpening }) {
+  const outline = useSkeleton(true, task.jobId);
+  useDocumentTitle(task.title || { key: 'pageTitle.chat' });
+  return <TaskOpeningView opening={task} {...outline} />;
+}
+
+/**
+ * The page, or the outline of the section being opened until the router has moved to it. `opening`
+ * also ends when another link, Back or Forward takes the router somewhere else.
+ */
+export function SectionStage({ children }: { children: ReactNode }) {
+  const router = useRouter();
+  const [opening, start] = useTransition();
+  const path = useSectionOpening();
+  const task = useTaskSinceSection();
+  useLayoutEffect(
+    () => provideSectionNavigation((href) => start(() => router.push(href))),
+    [router],
+  );
+  const over = !opening || task !== null;
+  useLayoutEffect(() => {
+    if (over) settleSectionOpening();
+  }, [over]);
+  if (!opening) return children;
+  if (task) return <TaskOutline key={task.seq} task={task} />;
+  return path ? <SectionOutline key={path} path={path} /> : children;
+}

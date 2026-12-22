@@ -2,6 +2,11 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  openSection,
+  provideSectionNavigation,
+  settleSectionOpening,
+} from '@/components/features/agents/sectionOpening';
 import { openTask, resetTaskOpenings } from '@/components/features/agents/taskOpening';
 import { UI_DURATION_ENTER_MS, UI_EASE } from '@/lib/motion';
 import { PAGE_ENTRANCE, usePageEntrance, usePageIdentity } from './pageEntrance';
@@ -151,6 +156,27 @@ describe('usePageIdentity', () => {
     segments = ['ajob_2'];
     view.rerender(<Identity />);
     expect(identity()).toBe('task:ajob_2');
+  });
+
+  it('moves to a section at the click, and not again when its route arrives', () => {
+    const stop = provideSectionNavigation(() => undefined);
+    segments = ['ajob_1'];
+    const view = render(<Identity />);
+
+    act(() => void openSection('/settings/models'));
+    expect(identity()).toBe('settings/models');
+
+    segments = ['settings', 'models'];
+    view.rerender(<Identity />);
+    expect(identity()).toBe('settings/models');
+    act(settleSectionOpening);
+    expect(identity()).toBe('settings/models');
+
+    act(() => void openSection('/admin/users'));
+    expect(identity()).toBe('admin');
+    act(settleSectionOpening);
+    expect(identity()).toBe('settings/models');
+    act(stop);
   });
 
   it('leaves a page that draws no opening as it is until the route arrives', () => {

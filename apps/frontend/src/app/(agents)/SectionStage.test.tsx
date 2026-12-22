@@ -1,0 +1,93 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { Suspense, useState } from 'react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { openSection } from '@/components/features/agents/sectionOpening';
+import { openTask, resetTaskOpenings } from '@/components/features/agents/taskOpening';
+import { SectionStage } from './SectionStage';
+
+const router = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => router,
+  usePathname: () => window.location.pathname,
+}));
+
+/** The routes whose payload has arrived; a page of another one suspends, as Next's router does. */
+const arrived = new Map<string, true | Promise<void>>();
+const arrivals = new Map<string, () => void>();
+
+function hold(route: string) {
+  arrived.set(route, new Promise<void>((resolve) => arrivals.set(route, resolve)));
+}
+
+async function arrive(route: string) {
+  await act(async () => {
+    arrived.set(route, true);
+    arrivals.get(route)?.();
+  });
+}
+
+function RoutePage({ route }: { route: string }) {
+  const state = arrived.get(route);
+  if (state instanceof Promise) throw state;
+  return <h1>The page at {route}</h1>;
+}
+
+function Shell() {
+  const [route, setRoute] = useState('/ajob_1');
+  router.push.mockImplementation(setRoute);
+  return (
+    <main id="agents-workspace">
+      <Suspense>
+        <SectionStage>
+          <RoutePage route={route} />
+        </SectionStage>
+      </Suspense>
+    </main>
+  );
+}
+
+const heading = () => screen.getByRole('heading', { level: 1 }).textContent;
+
+beforeEach(() => {
+  Element.prototype.scrollTo = vi.fn();
+  arrived.clear();
+  for (const route of ['/settings/memory', '/admin/users', '/archived', '/ajob_2']) hold(route);
+});
+afterEach(() => {
+  cleanup();
+  act(() => resetTaskOpenings());
+});
+
+it('draws a section from the click until its route is here', async () => {
+  render(<Shell />);
+  expect(heading()).toBe('The page at /ajob_1');
+  act(() => void openSection('/settings/memory'));
+  expect(heading()).toBe('Memory');
+  expect(screen.getByRole('status')).toHaveTextContent('Loading…');
+  await arrive('/settings/memory');
+  expect(heading()).toBe('The page at /settings/memory');
+});
+
+it('draws the newest of several sections clicked', async () => {
+  render(<Shell />);
+  act(() => void openSection('/settings/memory'));
+  act(() => void openSection('/admin/users'));
+  expect(heading()).toBe('Users');
+  await arrive('/settings/memory');
+  expect(heading()).toBe('Users');
+  await arrive('/admin/users');
+  expect(heading()).toBe('The page at /admin/users');
+});
+
+it('draws a task opened after the section in its place', async () => {
+  render(<Shell />);
+  act(() => void openSection('/archived'));
+  expect(heading()).toBe('Archived tasks');
+  act(() => openTask({ jobId: 'ajob_2', title: 'The other task' }));
+  expect(await screen.findByRole('heading', { name: 'The other task' })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Archived tasks' })).toBeNull();
+  await arrive('/archived');
+  expect(heading()).toBe('The page at /archived');
+});

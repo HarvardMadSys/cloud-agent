@@ -1,7 +1,7 @@
 'use client';
 
-import Link from 'next/link';
 import { useId } from 'react';
+import { SectionLink } from '@/components/features/agents/SectionLink';
 import { sidebarNavItem } from '@/components/features/agents/sidebar/sidebarNavItem';
 import { ADMIN_SECTION_GROUPS, type AdminSectionKey } from './adminSections';
 
@@ -43,14 +43,14 @@ export function AdminSectionLinks({
               {group.sections.map((item) => {
                 const active = current === item.key;
                 return (
-                  <Link
+                  <SectionLink
                     key={item.key}
                     href={item.href}
                     aria-current={active ? 'page' : undefined}
                     className={sidebarNavItem(active)}
                   >
                     {item.label}
-                  </Link>
+                  </SectionLink>
                 );
               })}
             </div>

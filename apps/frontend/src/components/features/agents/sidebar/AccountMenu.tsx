@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -48,6 +47,7 @@ import { accountSignInUrl } from '@/lib/auth/signin';
 import { LOCALES, LOCALE_LABELS } from '@/lib/i18n/locales';
 import { THEME_PREFERENCES, type ThemePreference } from '@/lib/theme';
 import { ExitGhost } from '@/lib/exitGhost';
+import { SectionLink } from '../SectionLink';
 
 type Submenu = 'appearance' | 'language' | 'help';
 
@@ -100,7 +100,7 @@ function AdminItem({ pathname, onChoose, ...plain }: ItemProps & { pathname: str
   if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) return null;
   const current = pathname === '/admin' || pathname?.startsWith('/admin/');
   return (
-    <Link
+    <SectionLink
       role="menuitem"
       href="/admin"
       aria-current={current ? (pathname === '/admin' ? 'page' : 'true') : undefined}
@@ -109,7 +109,7 @@ function AdminItem({ pathname, onChoose, ...plain }: ItemProps & { pathname: str
       {...plain}
     >
       <ItemText icon={ShieldIcon}>{t('nav.admin')}</ItemText>
-    </Link>
+    </SectionLink>
   );
 }
 
@@ -477,7 +477,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
                   {signedInAs}
                 </div>
               ) : null}
-              <Link
+              <SectionLink
                 role="menuitem"
                 href={SETTINGS_PATHS.profile}
                 aria-current={onSettings ? 'page' : undefined}
@@ -486,7 +486,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
                 {...plain}
               >
                 <ItemText icon={GearIcon}>{t('settings.title')}</ItemText>
-              </Link>
+              </SectionLink>
               <AdminItem pathname={pathname} onChoose={() => close(false)} {...plain} />
               <div role="separator" className={MENU_DIVIDER} />
               {parentItem(

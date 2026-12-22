@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useSelectedLayoutSegments } from 'next/navigation';
 import { AGENTS_GROUP_PAGES } from '@/components/features/agents/taskAddress';
+import { useSectionOpening } from '@/components/features/agents/sectionOpening';
 import { useTaskOpening } from '@/components/features/agents/taskOpening';
 import { motionAllowed, UI_DURATION_ENTER_MS, UI_EASE } from '@/lib/motion';
 
@@ -27,22 +28,31 @@ const PAGE_ENTRANCE_TIMING: KeyframeAnimationOptions = {
 const OVERLAY = '[aria-modal="true"]';
 
 /**
- * The section of the route, whose own tabs are one page here, or the task it draws. Each settings
- * page is a page of its own: their list is in the sidebar. A task opened from a task's page is
- * drawn at the click, before its route answers (`taskOpening.ts`), so the page changes then and
- * not when the route arrives.
+ * The section of the route, whose own tabs are one page here, or null for a task. Each settings
+ * page is a page of its own: their list is in the sidebar.
+ */
+function sectionIdentity(segments: string[]): string | null {
+  const [section = ''] = segments;
+  if (section === 'settings') return segments.slice(0, 2).join('/');
+  return segments.length !== 1 || AGENTS_GROUP_PAGES.has(section) ? section : null;
+}
+
+/**
+ * The section or the task the workspace draws. A section, and a task opened from a task's page, is
+ * drawn at the click, before its route answers (`sectionOpening.ts`, `taskOpening.ts`), so the page
+ * changes then and not when the route arrives.
  */
 export function usePageIdentity(): string {
   const segments = useSelectedLayoutSegments();
+  const opened = useSectionOpening();
   const opening = useTaskOpening();
   const route = segments.join('/');
   // The opening that was current when the route arrived: a later one is new.
   const [arrival, setArrival] = useState({ route, seq: opening?.seq ?? 0 });
   if (arrival.route !== route) setArrival({ route, seq: opening?.seq ?? 0 });
-  const [section = ''] = segments;
-  if (section === 'settings') return segments.slice(0, 2).join('/');
-  if (segments.length !== 1 || AGENTS_GROUP_PAGES.has(section)) return section;
-  const task = section;
+  const section = sectionIdentity(opened ? opened.split('/').slice(1) : segments);
+  if (section !== null) return section;
+  const [task] = segments;
   const drawn = opening && (opening.seq > arrival.seq || opening.jobId === task);
   return `task:${drawn ? opening.jobId : task}`;
 }

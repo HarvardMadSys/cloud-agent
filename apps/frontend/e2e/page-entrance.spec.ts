@@ -7,6 +7,8 @@ import { expect, test } from './network-change';
 
 interface Entrance {
   path: string;
+  /** The page's, or its outline's. */
+  heading: string | null | undefined;
   opacity: number;
   transform: string;
   duration: unknown;
@@ -51,6 +53,7 @@ async function recordEntrances(page: Page) {
         const timing = typeof options === 'object' ? options : { duration: options };
         window.entrances.push({
           path: window.location.pathname,
+          heading: this.querySelector('h1')?.textContent,
           opacity: Number(style.opacity),
           transform: style.transform,
           duration: timing.duration,
@@ -173,8 +176,10 @@ test('each settings page fades in, and the list of them stays still', async ({ p
   await page.waitForURL('**/settings/environments');
   await expect(page.getByRole('button', { name: 'New environment', exact: true })).toBeVisible();
   const seen = await entrances(page);
-  expect(new Set(seen.map((entrance) => entrance.path))).toEqual(
-    new Set(['/settings/keyboard-shortcuts', '/settings/environments']),
+  // From the click, so before the address moves (`sectionOpening.ts`).
+  expect(seen[0]).toMatchObject({ path: '/settings/my-settings', heading: 'Keyboard shortcuts' });
+  expect(new Set(seen.map((entrance) => entrance.heading))).toEqual(
+    new Set(['Keyboard shortcuts', 'Environments']),
   );
   for (const entrance of seen) expect(entrance).toMatchObject(FIRST_FRAME);
   // Only the page's own column: the list is in the sidebar, outside the workspace.
@@ -194,7 +199,9 @@ test('a task opened from the sidebar fades in at the click, once', async ({ page
 
   const opening = page.locator('[data-task-opening]');
   await expect(opening).toBeVisible();
-  expect(await entrances(page)).toEqual([{ ...FIRST_FRAME, path: '/source', taskOpening: true }]);
+  expect(await entrances(page)).toEqual([
+    { ...FIRST_FRAME, path: '/source', heading: 'Other conversation', taskOpening: true },
+  ]);
 
   await expect.poll(() => entering(page)).toBe(false);
   release();
@@ -235,10 +242,16 @@ test('a task whose route answers within the entrance joins it where it is', asyn
 });
 
 test('a dialog that opens as the page fades in ends the entrance at once', async ({ page }) => {
-  // It is read as it opens, 60ms into the entrance, and again at the first frame drawn after it.
+  // It opens over the page once that has taken its outline's place, 60ms into the entrance or
+  // later, and is read then and again at the first frame drawn after it.
   await page.addInitScript(() => {
     window.dialogReads = [];
-    const openOver = (shown: Element) => {
+    const openOver = () => {
+      if (window.location.pathname !== '/settings/my-settings') {
+        setTimeout(openOver, 10);
+        return;
+      }
+      const shown = document.querySelector('#agents-workspace > *')!;
       const dialog = document.createElement('div');
       dialog.setAttribute('role', 'dialog');
       dialog.setAttribute('aria-modal', 'true');
@@ -261,13 +274,15 @@ test('a dialog that opens as the page fades in ends the entrance at once', async
       const animation = animate.call(this, keyframes, options);
       if (!armed && this.parentElement?.id === 'agents-workspace') {
         armed = true;
-        setTimeout(openOver, 60, this);
+        setTimeout(openOver, 60);
       }
       return animation;
     };
   });
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
+  // Slow enough that the page arrives before the entrance is over, also on a busy machine.
+  await slowMotion(page);
 
   await openSettings(page);
   await page.waitForURL('**/settings/my-settings');

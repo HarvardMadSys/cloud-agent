@@ -104,15 +104,10 @@
       "files": [
         "src/app/(agents)/admin/hosts/page.tsx",
         "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
-        "src/components/features/agents/mcp/McpAddDialog.tsx"
-      ],
-      "rules": { "complexity": ["error", 27] }
-    },
-    {
-      "files": [
+        "src/components/features/agents/mcp/McpAddDialog.tsx",
         "src/components/features/agents/sidebar/ArchivedTasksView.tsx"
       ],
-      "rules": { "complexity": ["error", 29] }
+      "rules": { "complexity": ["error", 27] }
     },
     { "files": ["src/lib/codeHighlight.ts"], "rules": { "complexity": ["error", 30] } },
     {
