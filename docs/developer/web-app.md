@@ -48,12 +48,26 @@ start. The fold does not change the remembered collapse preference, which only
 the toggle and its shortcut set (`sidebarFold.ts`, `sidebarFoldPreference.ts`).
 
 Opening or closing the sidebar beside the page, with the toggle, its shortcut
-or the fold, animates its width over 240 ms. The header's toggle and account
+or the fold, animates its width: opening takes 240 ms, the app's entrance
+duration, and closing 170 ms, its exit duration. The header's toggle and account
 menu, which show only while the sidebar is closed, take or give back their
 places at the same pace, so the page and the header move with the sidebar. A
 closing sidebar stays drawn, but inert, until it has shrunk away. With reduced motion,
 and on a phone, where the open list covers the page, the change is immediate
 (`sidebarMotion.ts`).
+
+Moving to another section of the shell, or to another task, fades the new page
+in over 240 ms, from half opacity and 4px higher, so the workspace does not cut
+from one page to the next. The page starts higher rather than lower so that a
+page that fits the workspace never reaches past its end and makes it scrollable
+during the motion. The new page is drawn at once, and nothing waits for the
+motion. A task opened from the sidebar fades in at the click, as its outline
+replaces the conversation; if its route answers before the fade ends, the
+conversation continues the fade from where the outline was. Moving between the
+tabs of one section, such as Admin's or those of **My settings**, or to another
+turn of the same conversation, does not fade. A dialog or sheet that opens over
+the page ends the motion at once, and the motion leaves no style behind on the
+page. With reduced motion the change is immediate (`pageEntrance.ts`).
 
 Tasks, Admin and **My settings** share this shell. Whether the sidebar is open
 is one remembered choice for all three, so its toggle and the account menu stay
@@ -459,6 +473,13 @@ visually hidden status text is positioned against the column, outside the
 transcript's scroller, so the row had content below its end. When something
 brought that text into view, the row scrolled: the chat column moved up and
 a blank band stayed under the composer until a reload.
+
+The composer's sticky block, its status line included, takes in the chat
+column's 16px bottom padding (`JobComposer.tsx`). The block ends at the
+transcript's lower edge both at the end and while the reader scrolls back, so
+the box stays where it is between the two. Sitting above that padding, the
+block dropped 16px as the reader began to scroll back and rose again at the
+end.
 
 [`steady-layout.spec.ts`](../../apps/frontend/e2e/steady-layout.spec.ts)
 checks these in a browser at 1046x685, with a run streaming.
@@ -1181,6 +1202,47 @@ Sources: [`TurnBackgroundCommands.tsx`](../../apps/frontend/src/components/featu
 [`backgroundCommands.ts`](../../apps/frontend/src/components/features/agents/adapt/backgroundCommands.ts)
 and [`adapter.py`](../../apps/backend/cloud_agent_host/runtimes/claude/adapter.py).
 
+### A run's plan in the Trajectory
+
+A run whose agent recorded to-dos reads as its plan. Below the run's prompt is
+the checklist, as the run's last attempt that recorded one left it. The steps
+that ran while one to-do was in progress are a section under that to-do's name,
+with how many there are, how many failed and how long they took, from the first
+step's recorded start to the last recorded end. The section a live run is on
+shows no time. A card ends the run: its outcome (`runOutcome.ts`), the main
+agent's last message, and the files and pull request the run recorded. The
+message is called final when the run completed and no call came after it. A
+long one is cut, with **Show more** below it.
+
+The to-do in progress is read only from the main agent's recorded task calls,
+by the projection behind the [To-dos and subagents](#to-dos-and-subagents)
+window (`planSections.ts`). The call that starts a to-do, and the message that
+made it just before, begin its section. Steps that ran with no to-do in
+progress, or with more than one, are in no section, and each attempt starts
+with none in progress.
+
+The agent keeps its to-dos from one run to the next, since a later run resumes
+its session, so a run's checklist goes on from the runs before it. Being given
+a number that was used before means that the agent began a new list. The
+checklist counts how many are done only when the loaded calls account for the
+whole list: the agent numbers its to-dos in turn, so a number without a create
+call, or a run that is not loaded between two that are, leaves the count out.
+
+A run without to-dos, and the steps of one subagent, are
+a plain list.
+
+Sections start folded, except the one a live run is on. After that only the
+reader folds one, and a section also opens when a key, a link, the overview,
+**N new steps** or **Open step** reaches a step in it (`useSectionFolds.ts`). A
+search or a filter shows its matches in open sections, says how many of each
+section's steps match, and hides the checklist and the card. Opening or folding
+a section keeps its header where it is on screen, and counts no step as new.
+**Show more** and the changed files on the card keep their place the same way,
+also at the end of the list (`toggledBy` in `useTrajectoryScroll.ts`).
+
+[`trajectory-plan.spec.ts`](../../apps/frontend/e2e/trajectory-plan.spec.ts)
+checks in a browser that the list keeps its place.
+
 ### Finding steps in the Trajectory
 
 Chips above the step list keep only the **Errors** steps or the steps of one
@@ -1218,9 +1280,19 @@ Outside text fields, dialogs, menus and the workspace, the Trajectory tab
 answers to single keys: `j` and `k` select the next and previous listed step,
 `]` and `[` the first step of the next and previous run, `e` the next failed
 step, `c` copies the selected step's stored records, and `?` lists the keys.
+`/` focuses the step search. `f` and then, within a second and a half, `e`,
+`t` or `m` turns the **Errors**, **Tools** or **Assistant** chip on, or off
+again. `o` opens or folds one to-do's section: the one with focus, else the
+selected step's while it is in view, else the one at the top of the view or
+the first below it with its header in view. `O` opens every
+section, or folds them all when all are open. `1`, `2` and `3` show Chat,
+Trajectory and Context, from any of the three (`singleKeys.ts`).
 None of them takes a modifier, so the Ctrl and Command chords keep working,
 and Escape closes the key list before the step inspector. **Settings →
-Keyboard shortcuts** lists them as well.
+Keyboard shortcuts** lists them as well, and its **Single-key shortcuts**
+switch turns all of them off for the account in this browser
+(`singleKeysPreference.ts`). The `?` button still opens the list, which then
+says that they are off.
 
 The step open in the inspector is in the page's address as a fragment, such as
 `#run-2/step-tool:1:toolu_01`: the run number, then the step's key without the

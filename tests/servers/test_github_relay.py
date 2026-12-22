@@ -22,6 +22,7 @@ from cloud_agent.api import github_relay
 from cloud_agent.api._github_relay_limits import RelayLimits
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.tokens import mint_residency_github_token
+from cloud_agent_shared.shared_protocol import RESIDENCY_GITHUB_CREDENTIAL_PREFIX
 
 pytestmark = pytest.mark.asyncio
 
@@ -1201,3 +1202,28 @@ async def test_an_answer_github_breaks_off_gives_its_place_back_at_once():
         assert closed.is_set()
     finally:
         gc.enable()
+
+
+@pytest.mark.parametrize("host", ["github.com", "api.github.com"])
+@pytest.mark.parametrize("made_up", [False, True])
+async def test_without_the_signing_key_github_is_refused_for_now(
+    monkeypatch, caplog, host, made_up
+):
+    """A 503: a 401 would have git ask for another credential, and gh call it bad."""
+    token = f"{RESIDENCY_GITHUB_CREDENTIAL_PREFIX}e30.e30" if made_up else _placeholder()
+    monkeypatch.delenv("AGENT_CONTROL_TOKEN_SECRET")
+    store, github = _Store(), _GitHub()
+
+    async def untouched(**_kwargs: Any) -> None:
+        pytest.fail("the store was asked about an unverified credential")
+
+    monkeypatch.setattr(store.github_relay, "resolve_github_caller", untouched)
+    response = await _send(
+        store, github, "GET", f"https://{host}/repos/owner/repo", auth=_basic(token)
+    )
+
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "5"
+    assert github.requests == []
+    assert not [record for record in caplog.records if record.exc_info]
+    assert token not in caplog.text

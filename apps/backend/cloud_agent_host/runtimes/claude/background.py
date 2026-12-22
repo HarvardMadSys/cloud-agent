@@ -24,6 +24,16 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from cloud_agent_host.driver_errors import UnreadableLine
+from cloud_agent_host.runtimes.unreadable import (
+    OPTIONAL_FLAG,
+    OPTIONAL_LIST,
+    OPTIONAL_OBJECT,
+    OPTIONAL_TEXT,
+    require,
+    unreadable,
+    unreadable_text,
+)
 from cloud_agent_shared.event_payloads import parsed_cli_line
 
 #: Claude's notification message, and the task it names.
@@ -70,6 +80,75 @@ def notified_tasks(record: dict[str, Any], text: str, known: set[str]) -> frozen
     return listed or None
 
 
+def _unreadable_tasks(record: dict[str, Any]) -> str | None:
+    """What keeps a ``background_tasks_changed`` record's list from being read."""
+    problem = unreadable(record, "tasks", *OPTIONAL_LIST)
+    for task in [] if problem else record.get("tasks") or []:
+        if not isinstance(task, dict):
+            return "one of its tasks is not an object"
+        problem = (
+            problem
+            or unreadable(task, "task_id", *OPTIONAL_TEXT)
+            or unreadable(task, "task_type", *OPTIONAL_TEXT)
+        )
+    return problem
+
+
+def require_readable(record: dict[str, Any]) -> None:
+    """Fail the turn on a record that may bear on when it ends, if it cannot be read.
+
+    Such are its kind, whose it is, a result's origin, a message Claude read, a
+    task's end, and a request of Claude's, which waits for an answer.
+    """
+    require(record, "type", str)
+    kind = record.get("type")
+    if kind in ("system", "user"):
+        require(record, "parent_tool_use_id", *OPTIONAL_TEXT)
+    if kind == "system":
+        _require_readable_system(record)
+    elif kind == "result":
+        require(record, "session_id", *OPTIONAL_TEXT)
+        _require_readable_origin(record)
+    elif kind == "control_request":
+        require(record, "request_id", str)
+        require(record, "request", dict)
+        require(record.get("request") or {}, "subtype", str)
+    elif kind == "user":
+        require(record, "isReplay", *OPTIONAL_FLAG)
+        if record.get("isReplay") is True:
+            _require_readable_origin(record)
+            _require_readable_message(record)
+
+
+def _require_readable_system(record: dict[str, Any]) -> None:
+    require(record, "subtype", str)
+    if record.get("subtype") == "init":
+        require(record, "session_id", *OPTIONAL_TEXT)
+    elif record.get("subtype") == "task_notification":
+        require(record, "task_id", str)
+        require(record, "status", *OPTIONAL_TEXT)
+        require(record, "reason", *OPTIONAL_TEXT)
+
+
+def _require_readable_origin(record: dict[str, Any]) -> None:
+    """Whether a notification is the origin says which prompt a result or message is for."""
+    require(record, "origin", *OPTIONAL_OBJECT)
+    require(record.get("origin") or {}, "kind", *OPTIONAL_TEXT)
+
+
+def _require_readable_message(record: dict[str, Any]) -> None:
+    require(record, "message", dict)
+    message = record.get("message") or {}
+    require(message, "content", str, list)
+    content = message.get("content")
+    for block in content if isinstance(content, list) else []:
+        if not isinstance(block, dict):
+            raise UnreadableLine(unreadable_text("a block of its content is not an object"))
+        require(block, "type", str)
+        if block.get("type") == "text":
+            require(block, "text", str)
+
+
 class SessionTasks:
     """Claude's background tasks as one resident session saw them, across its turns."""
 
@@ -90,6 +169,9 @@ class BackgroundWork:
         self._known = session.known
         self._read = session.read
         self.running_agents: set[str] = set()
+        #: Why the last list of tasks could not be read. Until Claude sends
+        #: another, nobody knows which agents are running.
+        self.unlisted: str | None = None
         # Finished tasks whose notification Claude has not read yet.
         self._unread: set[str] = set()
         # Notifications read but matched to no task, whose ``task_notification``
@@ -134,7 +216,10 @@ class BackgroundWork:
         """Follow one top-level ``system`` record."""
         subtype = record.get("subtype")
         if subtype == "background_tasks_changed":
-            tasks = [task for task in record.get("tasks") or [] if isinstance(task, dict)]
+            self.unlisted = _unreadable_tasks(record)
+            if self.unlisted is not None:
+                return  # Whatever ran may still run: the next list says.
+            tasks: list[dict[str, Any]] = record.get("tasks") or []
             listed = {str(task["task_id"]): task for task in tasks if task.get("task_id")}
             self._known |= set(listed)
             self.running_agents = {

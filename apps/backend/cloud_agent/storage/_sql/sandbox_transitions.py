@@ -253,8 +253,8 @@ RECORD_TERMINAL_OBSERVATION_GROUP_SQL = f"""
                     RETURNING TRUE
                     """
 
-#: Executed by ``request_admin_stop``, ``request_deleted_sessions_stop`` and
-#: ``request_move_out_stop``.
+#: Executed by ``_mark_stop_requested``, for ``request_admin_stop``,
+#: ``request_deleted_sessions_stop`` and ``request_move_out_stop``.
 REQUEST_GROUP_STOP_SQL = (
     f"UPDATE agent_sandboxes SET state = {GroupState.STOPPING.sql}, "
     "stop_requested_at = NOW(), idle_deadline = NULL, updated_at = NOW() WHERE id = $1"
@@ -831,12 +831,9 @@ TRANSITION_GROUP_SQL = f"""
                             WHERE g.id = $1
                             """
 
-#: Executed by ``_reap_attempt``.
-REAP_ATTEMPT_MEMBERS_SQL = """
-                UPDATE agent_thread_sandbox_memberships
-                SET native_state = 'lost', context_status = 'lost',
-                    resident_state = 'lost',
-                    active_attempt_id = CASE
+#: Takes the turn ``$1`` and its attempt ``$2`` off a membership, leaving any
+#: other turn or attempt it names. Shared by the two reaper statements below.
+_END_MEMBER_TURN = """active_attempt_id = CASE
                         WHEN active_attempt_id = $2 THEN NULL
                         ELSE active_attempt_id
                     END,
@@ -847,7 +844,14 @@ REAP_ATTEMPT_MEMBERS_SQL = """
                     admitted_at = CASE
                         WHEN admitted_job_id = $1 THEN NULL
                         ELSE admitted_at
-                    END,
+                    END,"""
+
+#: Executed by ``_end_member_turn``.
+REAP_ATTEMPT_MEMBERS_SQL = f"""
+                UPDATE agent_thread_sandbox_memberships
+                SET native_state = 'lost', context_status = 'lost',
+                    resident_state = 'lost',
+                    {_END_MEMBER_TURN}
                     last_error = CASE
                         WHEN admitted_job_id = $1
                             THEN 'attempt lease expired after prompt admission'
@@ -860,7 +864,7 @@ REAP_ATTEMPT_MEMBERS_SQL = """
                 RETURNING residency_generation
                 """
 
-#: Executed by ``_reap_attempt``.
+#: Executed by ``_lose_member_context``.
 REAP_ATTEMPT_GROUP_SQL = f"""
                     UPDATE agent_sandboxes g
                     SET state = CASE
@@ -883,7 +887,7 @@ REAP_ATTEMPT_GROUP_SQL = f"""
                     WHERE g.id = $1
                     """
 
-#: Executed by ``_reap_attempt``.
+#: Executed by ``_lose_member_context``.
 REAP_ATTEMPT_MEMBERS_2_SQL = """
                         UPDATE agent_thread_sandbox_memberships m
                         SET residency_status = 'none',
@@ -897,21 +901,10 @@ REAP_ATTEMPT_MEMBERS_2_SQL = """
                                   g.host
                         """
 
-#: Executed by ``_reap_attempt``.
-REAP_ATTEMPT_MEMBERS_3_SQL = """
+#: Executed by ``_end_member_turn``.
+REAP_ATTEMPT_MEMBERS_3_SQL = f"""
                 UPDATE agent_thread_sandbox_memberships
-                SET active_attempt_id = CASE
-                        WHEN active_attempt_id = $2 THEN NULL
-                        ELSE active_attempt_id
-                    END,
-                    admitted_job_id = CASE
-                        WHEN admitted_job_id = $1 THEN NULL
-                        ELSE admitted_job_id
-                    END,
-                    admitted_at = CASE
-                        WHEN admitted_job_id = $1 THEN NULL
-                        ELSE admitted_at
-                    END,
+                SET {_END_MEMBER_TURN}
                     last_error = 'job finalization expired after context settlement',
                     updated_at = NOW()
                 WHERE thread_id = $3

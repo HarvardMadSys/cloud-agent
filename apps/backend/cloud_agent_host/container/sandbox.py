@@ -24,12 +24,17 @@ import os
 import shlex
 import shutil
 import subprocess
-import threading
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
-from cloud_agent_host.bounded_output import TextTail, byte_chunks, protocol_lines, text_chunks
+from cloud_agent_host.bounded_output import (
+    ReadyThread,
+    TextTail,
+    byte_chunks,
+    protocol_lines,
+    text_chunks,
+)
 from cloud_agent_host.container.docker_engine import DockerEngine, engine_from_env
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.request_prefixes import PrefixRecords
@@ -39,6 +44,7 @@ from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.shared_protocol import HOST_VERSION_MENU_MAX_ITEMS
 
 if TYPE_CHECKING:
+    import threading
     from collections.abc import Collection, Iterator, Mapping
     from typing import IO
 
@@ -244,6 +250,25 @@ class SandboxProcess(ABC):
     def wait(self) -> int:
         """Wait for exit and return the status code."""
 
+    def abandon(self) -> None:
+        """Stop a process its caller is giving up on because of an error.
+
+        The caller is about to raise that error, so a failure here is logged,
+        not raised. A failed kill is tried once more: a command that had only
+        just been asked for may not have had anything to kill yet. The first
+        failure is logged even if the second succeeds, which it does for a
+        command still without a receipt once the first has ended its client.
+        """
+        for _ in range(2):
+            try:
+                self.kill()
+            except Exception:
+                logger.warning("sandbox_process_abandon_failed", exc_info=True)
+            else:
+                break
+        with contextlib.suppress(Exception):
+            self.wait()
+
     @abstractmethod
     def stderr_text(self) -> str:
         """Return whatever the agent wrote to stderr."""
@@ -440,16 +465,21 @@ class _PopenProcess(SandboxProcess):
     that will never produce another line.
     """
 
-    def __init__(self, process: subprocess.Popen[str], *, container: str | None = None) -> None:
+    def __init__(
+        self,
+        process: subprocess.Popen[str],
+        *,
+        container: str | None = None,
+        stderr_thread: ReadyThread | None = None,
+    ) -> None:
         self._process = process
         self._container = container
         self._stderr_tail = TextTail()
         self._stderr_thread: threading.Thread | None = None
         if process.stderr is not None:
-            self._stderr_thread = threading.Thread(
-                target=self._drain_stderr, daemon=True, name="sandbox-stderr"
+            self._stderr_thread = (stderr_thread or ReadyThread("sandbox-stderr")).give(
+                self._drain_stderr
             )
-            self._stderr_thread.start()
 
     @property
     def container(self) -> str | None:
@@ -555,8 +585,8 @@ class ProcessBackend(SandboxBackend):
 
     def spawn(self, spec: SandboxSpec) -> SandboxProcess:
         """Start the agent directly on this host."""
-        return _PopenProcess(
-            subprocess.Popen(
+        with ReadyThread("sandbox-stderr") as stderr_thread:
+            process = subprocess.Popen(
                 spec.argv,
                 cwd=spec.workdir,
                 env=spec.env,
@@ -568,7 +598,7 @@ class ProcessBackend(SandboxBackend):
                 text=True,
                 bufsize=1,
             )
-        )
+            return _PopenProcess(process, stderr_thread=stderr_thread)
 
 
 # ── container: docker / kata ───────────────────────────────────────────

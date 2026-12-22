@@ -154,14 +154,16 @@ minutes old:
 
 | Event | Meaning |
 | --- | --- |
-| `execution_unconfigured` | The sandbox manager credential the control plane reads is empty, so every claim is refused and no turn can start, queued or not. It is also logged once, as an error, when the monitor starts. The saved setting is the one read: a value only in `AGENT_SANDBOX_MANAGER_TOKEN` does not count, and the alert's `sandbox_manager_credential_in_environment` says when that is the case. Save it in Admin → Settings. |
+| `execution_unconfigured` | The sandbox manager credential or the host and worker signing key the control plane reads is empty, so every claim is refused and no turn can start, queued or not. It is also logged once, as an error, when the monitor starts, and shown on every admin page. The saved setting is the one read: a value only in `AGENT_SANDBOX_MANAGER_TOKEN` or `AGENT_CONTROL_TOKEN_SECRET` does not count, and the alert's `sandbox_manager_credential_in_environment` or `control_signing_key_in_environment` says when that is the case. Save it in Admin → Settings. |
 | `queued_without_host` | Waiting work has no enrolled, fresh, compatible host, accounting for retained ownership and the new-chat placement pin. A turn of a `cold` sandbox counts any Host that restores, but not the Host it left while that one still holds its container. |
 | `queue_not_starting` | Old queue heads remain and no job is running, even if host heartbeats look healthy. |
 | `queue_health_unavailable` | Repeated database observations failed. |
 | `queue_recovered` | A reported problem cleared. |
 
 Follow-ups waiting behind an earlier turn are excluded, and occupied slots with
-running work are normal backpressure. The monitor only reports: it never claims
+running work are normal backpressure. So is a turn held back by
+[Running turns per user](operations.md#running-turns-per-user): its user has a
+turn running. The monitor only reports: it never claims
 jobs, restarts hosts, changes scheduling or relaxes isolation. A dead API cannot
 monitor itself, so keep external process and HTTP monitoring.
 
@@ -178,6 +180,60 @@ Redirects are refused, and a failed delivery is logged without the URL and does
 not affect requests. Notifications follow state changes, repeat at most every 30
 minutes while unchanged, and retry a failed delivery the next minute.
 Deployment-workflow alerts belong to the downstream distribution.
+
+### An empty signing key
+
+The control plane starts without a host and worker signing key, and an
+administrator can clear it while turns run. Until one is saved, nothing it signs
+can be verified, and every request that needs it is refused:
+
+- Worker requests of running turns, and the MCP, model and GitHub relays, answer
+  503 with `Retry-After`. A runner retries an event upload for up to 60 seconds
+  and its lease renewal until the lease runs out, 120 seconds by default after the
+  last one. If the same key is saved again before either ends, the turn goes on;
+  otherwise it ends as failed or lost.
+- Host requests answer 503 with `Retry-After`. A host gets no work, but keeps
+  sending heartbeats and claims. When the same key is saved again, it takes work
+  within about a minute, without a restart. An environment test or build that
+  was running is cancelled if one of its reports is refused.
+- Registering a host answers 503 and does not spend the enrollment token.
+
+Saving a different key is a replacement: running turns end at their next
+heartbeat, and every host must enroll again.
+
+## Readiness and background loops
+
+`GET /healthz` answers 200 while the API process serves requests. `GET /readyz`
+also checks what the control plane needs to do its work, and answers 503 when a
+check fails, or 200 when none does:
+
+| `failed` contains | Meaning |
+| --- | --- |
+| `database` | The database gave no answer within two seconds, the wait for a free connection of the API's pool included. |
+| `background_loops` | `reaper_task` (ends the attempts of hosts that went away), `settings_task` (applies saved settings to this process) or `account_access_task` (stops the work of an owner whose access ended) is not running, or crashed more than once in a row and has not yet run for five minutes since. |
+
+```json
+{"status": "unavailable", "failed": ["database"]}
+```
+
+Point external monitoring at it, and alert after a few failures in a row: a
+restarting loop or a busy pool can fail one check. Through the edge its path is
+`/api/readyz`. It needs no credential, names only the check, and asks the
+database at most once a second however many callers there are. The log event
+`agent_not_ready` names the loops. A single crash fails the check only until the loop restarts, a
+second later. Do not restart the API when it fails: a
+restart does not repair a database, and a crashed loop is restarted without it.
+`deploy.sh` waits on `/healthz`: the API does not start without its database,
+and the first answer after a start comes before the loops have done a pass.
+
+Every listener restarts a background loop that crashes, after 1 second and then
+twice as long for each crash in a row, up to 60 seconds. A loop that ran for
+five minutes before it crashed starts again at 1 second. Each crash is logged as
+`agent_background_task_failed` with its traceback and each restart as
+`agent_background_task_restarted`. The alert webhook described above receives
+the event `background_loop_failed` with the loop's name in `details`, and never
+the error. Each process sends it for a loop at most once per alert reminder
+interval. A loop that keeps crashing needs its cause fixed: read the traceback.
 
 ## Recovery boundaries
 

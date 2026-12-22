@@ -19,6 +19,7 @@ from tests.support.sandbox_manager_stand_ins import (
     manager_app,
     session_descriptor,
 )
+from tests.support.turn_outcomes import completed_turn
 from tests.unit.test_agent_runner import (  # noqa: F401 - the autouse pytest fixture
     _configure_host,
     _enable_profiling,
@@ -205,7 +206,7 @@ def test_a_refused_probe_records_why_the_live_process_was_not_reused(
 
         def stream(**kwargs):
             operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return 0, "", [], {"kind": "result", "status": "completed", "exit_code": 0}, None
+            return completed_turn()
 
         monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
 
@@ -244,7 +245,7 @@ def test_an_accepted_probe_is_recorded_as_accepted(monkeypatch, tmp_path):
     def configure(_control, _supervisor, _finish):
         def stream(**kwargs):
             operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return 0, "", [], {"kind": "result", "status": "completed", "exit_code": 0}, None
+            return completed_turn()
 
         monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
 

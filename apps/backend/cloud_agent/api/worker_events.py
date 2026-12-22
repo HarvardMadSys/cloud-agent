@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, Header, Response
 
 from cloud_agent.api._body_limits import HostBodyLimitRoute
 from cloud_agent.api.deps import get_storage, require_store
-from cloud_agent.api.worker import _lease_lost, _match_job, _worker_claims
+from cloud_agent.api.worker import _lease_lost, _worker_claims
 from cloud_agent.schemas import (
     WorkerEventBatchRequest,
     WorkerEventBatchResponse,
@@ -62,8 +62,7 @@ async def worker_notify_question_change(
 ) -> Response:
     """Wake owner question readers for this attempt's exact conversation."""
     job_store = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     notified = await job_store.attempt_commands.notify_question_change(
         job_id=job_id,
         attempt_id=claims["attempt_id"],
@@ -92,8 +91,7 @@ async def worker_append_events(
     event's id, so a batch whose answer was lost is sent again whole.
     """
     job_store = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     appended = await job_store.attempt_commands.append_events(
         attempt_id=claims["attempt_id"],
         lease_generation=claims["lease_generation"],

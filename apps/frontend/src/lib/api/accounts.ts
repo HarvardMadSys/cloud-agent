@@ -68,6 +68,17 @@ export interface AccountEntry {
    * absent or null when no other account has the name.
    */
   same_name?: SameNameAccounts | null;
+  running_turns?: RunningTurns;
+}
+/** `default`: the deployment's cap applies; the other two are the account's own and replace it. */
+export type RunningTurnsMode = 'default' | 'unlimited' | 'limited';
+/** How many turns the account may run at once. */
+export interface RunningTurns {
+  mode: RunningTurnsMode;
+  /** The account's own cap; null unless `mode` is `limited`. */
+  limit: number | null;
+  /** The deployment's cap; null when it sets no limit. */
+  default_limit: number | null;
 }
 /** The other accounts with an application's name: how many, and the first few, admins first. */
 export interface SameNameAccounts {

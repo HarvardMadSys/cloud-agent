@@ -46,6 +46,7 @@ class ConversationCommands(Protocol):
         client_request_id: str | None = None,
         client_request_fingerprint: str | None = None,
         ssh_server_ids: list[str] | None = None,
+        max_queued_turns_per_user: int = 0,
     ) -> dict[str, Any]:
         """Create a queued job and return it.
 
@@ -71,8 +72,12 @@ class ConversationCommands(Protocol):
         unique per owner, with ``client_request_fingerprint`` describing what
         was submitted under it. A resend with the same pair returns the job
         the first send created; the same key with a different fingerprint
-        returns ``{"error": "client_request_conflict"}`` instead of someone
+        raises ``ClientRequestConflict`` instead of returning someone
         else's task. Both or neither.
+
+        ``max_queued_turns_per_user`` is how many turns the owner may have
+        queued, 0 for no limit. At the limit this raises
+        ``QueuedTurnLimitReached`` and creates nothing.
         """
         ...
 
@@ -89,6 +94,7 @@ class ConversationCommands(Protocol):
         client_request_id: str,
         client_request_fingerprint: str,
         wakeup_id: str | None = None,
+        max_queued_turns_per_user: int = 0,
     ) -> dict[str, Any] | None:
         """Append one automatic round inside the caller's transaction.
 
@@ -109,13 +115,20 @@ class ConversationCommands(Protocol):
         one: this insert commits with the wakeup's completion. The fallback is
         for a caller that wants a round on its own, and in that case this method
         owns the transaction.
+
+        Raises ``QueuedTurnLimitReached``, having written nothing, when the
+        owner already has ``max_queued_turns_per_user`` queued turns (0: no
+        limit). The caller's transaction stays usable.
         """
         ...
 
     async def set_sessions_archived(
         self, *, thread_ids: list[str], user_id: str, archived: bool
     ) -> dict[str, Any]:
-        """Set every owned selected thread's archive state, or change none."""
+        """Set every owned selected thread's archive state, or change none.
+
+        Raises ``SelectedSessionsNotFound`` when one of them is not the owner's.
+        """
         ...
 
     async def delete_sessions(self, *, thread_ids: list[str], user_id: str) -> dict[str, Any]:
@@ -127,6 +140,9 @@ class ConversationCommands(Protocol):
         generation with its host, for the caller to close on the owning host.
         The job, residency and sandbox ledgers are kept; uploaded files and
         unsent messages are deleted outright.
+
+        Raises ``SelectedSessionsNotFound``, or ``SelectedSessionForking`` while
+        a Fork of a selected chat is being made. Nothing is deleted then.
         """
         ...
 
@@ -164,7 +180,9 @@ class ConversationCommands(Protocol):
     async def replayed_submission(
         self, *, user_id: str, client_request_id: str, fingerprint: str | None
     ) -> dict[str, Any] | None:
-        """The job an owner's key already made, a conflict, or ``None`` for a new key.
+        """The job an owner's key already made, or ``None`` for a new key.
+
+        Raises ``ClientRequestConflict`` when the key named another submission.
 
         Public because the routes ask it *before* their checks that can change
         between two sends of one submission — model resolution, repo

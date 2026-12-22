@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Literal
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-RefusalKind = Literal["invalid", "forbidden", "not_found", "conflict"]
+RefusalKind = Literal["invalid", "forbidden", "not_found", "conflict", "limited"]
 
 
 class Refused(Exception):
@@ -28,7 +28,8 @@ class Refused(Exception):
 
     Nothing about it improves by retrying the same request unchanged, except a
     ``conflict`` that names a ``retry_after_seconds``: another writer holds the
-    thing for a moment.
+    thing for a moment. A ``limited`` one passes once the caller has less of what
+    the limit counts.
     """
 
     def __init__(

@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import base64
 import binascii
-import json
 import re
 from typing import TYPE_CHECKING
 
@@ -32,6 +31,7 @@ from cloud_agent_host.container.chat_sandbox import (
     MEMBER_UID_BASE,
 )
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.guest_json import load_guest_json
 from cloud_agent_host.launch.facets import launch_secrets
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.session_lifecycle import SessionBusy
@@ -146,7 +146,7 @@ def _notes(stdout: bytes) -> list[NativeMemoryNote]:
     member can write to its pipes. A note that is not UTF-8 is skipped.
     """
     try:
-        body = json.loads(stdout)
+        body = load_guest_json(stdout)
     except ValueError:
         raise SandboxError("the sandbox's notes could not be read") from None
     raw = body.get("notes") if isinstance(body, dict) else None

@@ -44,6 +44,7 @@ from cloud_agent_host.drivers import (
     stderr_diagnostic,
 )
 from cloud_agent_host.github_relay_env import relay_configured
+from cloud_agent_host.guest_json import load_guest_json
 from cloud_agent_host.kept_logins import sync_kept_login
 from cloud_agent_host.launch.environment import EnvironmentFacet
 from cloud_agent_host.launch.facet import PrepareContext
@@ -1192,8 +1193,8 @@ class ResidentTransportFactory:
         if len(result.stdout) > FORK_JOURNAL_MAX_BYTES:
             raise DriverError("native fork journal is larger than a journal can be")
         try:
-            value = json.loads(result.stdout.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            value = load_guest_json(result.stdout.decode("utf-8"))
+        except ValueError as exc:
             raise DriverError("native fork journal is corrupt") from exc
         if not isinstance(value, dict):
             raise DriverError("native fork journal has an invalid shape")

@@ -20,7 +20,7 @@ import contextlib
 import json
 import logging
 from dataclasses import asdict, dataclass, replace
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, NoReturn
 
 from cloud_agent_host.archive.archive_failure_diagnostics import (
     _archive_failure_diagnostic,
@@ -55,6 +55,15 @@ from cloud_agent_host.session_lifecycle import (
 from cloud_agent_host.supervisor.final_archive_worker import FinalArchiveWorkerUnavailable
 from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_host.supervisor.group_lifecycle_state import Hold, StartOutcome, StopHolder
+from cloud_agent_host.supervisor.group_stop import (
+    Detached,
+    StopPlan,
+    StopProgress,
+    StopRequest,
+    detach_members_locked,
+    mark_members_stopped_locked,
+    release_detached,
+)
 from cloud_agent_host.supervisor.shared_admission_proof import ensure_running
 from cloud_agent_host.supervisor.shared_session_state import (
     _SAME_RUN,
@@ -717,7 +726,7 @@ class GroupLifecycleController:
         # would end its stop and check a second time.
         return True
 
-    def _stop_checked_group(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
+    def _stop_checked_group(
         self,
         check: _LifecycleCheck,
         requested: _Member,
@@ -746,291 +755,344 @@ class GroupLifecycleController:
                 and not group.life.final_archive_blocked
                 and not group.life.final_archive_pending
             )
-        marker_payload = None
-        marker_prepared = False
-        if read_marker:
-            try:
-                marker_payload = self.read_final_marker(check.spec, current)
-                if marker_payload is None and current.status is not ChatSandboxStatus.CREATED:
-                    marker_prepared = self.prepare_markerless_final(check.spec, current)
-            except BaseException:
-                with self._state.lock:
-                    self._state.require_lifecycle_check_locked(check)
-                    group.life.owe_orphan_locked(marker_unreadable=True)
-                raise
-        created_cleanup = False
-        quarantine_unreadable = False
-        stop: Hold | None = None
+        marker_payload, marker_prepared = (
+            self._read_stop_marker(check, current) if read_marker else (None, False)
+        )
+        detached: Detached | None = None
         with self._state.lock:
             self._state.require_lifecycle_check_locked(check)
             owned_bridge = self._manager.network.network_for(group.spec)
-            blocked = group.life.final_archive_blocked
-            retry_pending = (
+            plan = self._classify_stop_locked(group, current, marker_payload, marker_prepared)
+            if plan.quarantine_unreadable or plan.blocked:
+                plan.stop = group.life.begin_stop_locked(StopHolder.STOP, check=check)
+                group.idle_deadline = None
+            elif (
+                not current.running
+                and owned_bridge not in current.networks
+                and not plan.retry_pending
+            ):
+                mark_members_stopped_locked(group, reason)
+                return self._state.descriptor(group, requested)
+            elif plan.retry_pending and not plan.created_cleanup:
+                plan.stop = group.life.begin_stop_locked(StopHolder.STOP, check=check)
+                group.idle_deadline = None
+            else:
+                plan.stop = group.life.begin_stop_locked(StopHolder.STOP, check=check)
+                detached = detach_members_locked(group, reason)
+
+        if plan.quarantine_unreadable:
+            self._quarantine_unreadable(group, current, plan.stop)
+        if plan.blocked:
+            return self._finish_blocked_stop(group, current, plan.stop, requested)
+        if plan.retry_pending:
+            return self._finish_retried_stop(group, plan.stop, requested, defer_archive)
+        assert detached is not None
+        return self._stop_detached_group(
+            check,
+            current,
+            StopRequest(requested, reason, defer_archive, hand_off),
+            plan,
+            detached,
+        )
+
+    def _read_stop_marker(
+        self, check: _LifecycleCheck, current: ChatSandboxInspection
+    ) -> tuple[bytes | None, bool]:
+        """Read a stopped group's final marker, or prepare a markerless final.
+
+        A marker that cannot be read fences the group as an unreadable orphan.
+        """
+        try:
+            payload = self.read_final_marker(check.spec, current)
+            if payload is None and current.status is not ChatSandboxStatus.CREATED:
+                return payload, self.prepare_markerless_final(check.spec, current)
+        except BaseException:
+            with self._state.lock:
+                self._state.require_lifecycle_check_locked(check)
+                check.group.life.owe_orphan_locked(marker_unreadable=True)
+            raise
+        return payload, False
+
+    def _classify_stop_locked(
+        self,
+        group: _Group,
+        current: ChatSandboxInspection,
+        marker_payload: bytes | None,
+        marker_prepared: bool,
+    ) -> StopPlan:
+        """Decide whether a stop is blocked, retries an owed final, or stops clean."""
+        plan = StopPlan(
+            blocked=group.life.final_archive_blocked,
+            retry_pending=(
                 group.life.final_archive_pending
                 or group.life.orphan is not None
                 or group.life.start_completion_pending
+            ),
+            quarantine_unreadable=current.running and group.life.orphan_marker_unreadable,
+        )
+        if (
+            not current.running
+            and self._archives_finals
+            and not plan.blocked
+            and not group.life.final_archive_pending
+        ):
+            self._classify_stopped_marker_locked(
+                group, current, marker_payload, marker_prepared, plan
             )
-            quarantine_unreadable = current.running and group.life.orphan_marker_unreadable
-            if (
-                not current.running
-                and self._archives_finals
-                and not blocked
-                and not group.life.final_archive_pending
-            ):
-                group.life.marker_read_locked()
-                if marker_payload is not None:
-                    retry_pending = True
-                elif (
-                    current.status is ChatSandboxStatus.CREATED
-                    and not group.life.final_archive_pending
-                    and not group.life.start_completion_pending
-                ):
-                    # Docker create attaches the owned bridge before the first
-                    # start fence exists. A canceled pre-start activation has no
-                    # native history to archive; clean up that exact never-run
-                    # container without inventing a final marker.
-                    created_cleanup = True
-                    group.life.settle_orphan_locked()
-                    retry_pending = False
-                elif marker_prepared:
-                    # The dynamic controller atomically wrote an explicit
-                    # disabled-policy or skipped-final marker.  Finish that
-                    # no-upload lifecycle through the normal retry path and
-                    # release its bridge.
-                    retry_pending = True
-                else:
-                    # No policy has been delivered (or a static archive service
-                    # cannot record a skip). Unclassified native history stays
-                    # fenced with its bridge; never fabricate a final archive.
-                    blocked = True
-                    group.life.owe_final_locked(
-                        self._state.archive_members_locked(group), blocked=True
-                    )
-                    retry_pending = True
-            if retry_pending and not group.life.final_archive_pending and not quarantine_unreadable:
-                group.life.owe_final_locked(
-                    self._state.archive_members_locked(group) if self._archives_finals else None
-                )
-                retry_pending = group.life.final_archive_pending
-            if quarantine_unreadable or blocked:
-                stop = group.life.begin_stop_locked(StopHolder.STOP, check=check)
-                group.idle_deadline = None
-            elif not current.running and owned_bridge not in current.networks and not retry_pending:
-                for member in group.members.values():
-                    member.resident_state = "lost" if reason == "lost" else "stopped"
-                    if reason == "lost":
-                        member.context_status = "lost"
-                group.idle_deadline = None
-                return self._state.descriptor(group, requested)
-            elif retry_pending and not created_cleanup:
-                stop = group.life.begin_stop_locked(StopHolder.STOP, check=check)
-                group.idle_deadline = None
-            else:
-                stop = group.life.begin_stop_locked(StopHolder.STOP, check=check)
-                group.life.advance_generation_locked()
-                group.idle_deadline = None
-                group.operation_tokens.clear()
-                group.terminal_tokens.clear()
-                transports = [
-                    member.transport
-                    for member in group.members.values()
-                    if member.transport is not None
-                ]
-                observations = [
-                    (group.spec, member.observer_cursor)
-                    for member in group.members.values()
-                    if member.observer_cursor is not None
-                ]
-                interrupted_turn_locks: builtins.list[Any] = []
-                for member in group.members.values():
-                    if member.current_turn is not None and member.turn_lock.locked():
-                        interrupted_turn_locks.append(member.turn_lock)
-                    member.transport = None
-                    member.current_turn = None
-                    member.activation_processes = None
-                    member.observer_cursor = None
-                    member.tool_mark_reader = None
-                    member.window = None
-                    member.lease_token = None
-                    member.lease_owner = None
-                    member.resident_state = "lost" if reason == "lost" else "stopped"
-                    if reason == "lost":
-                        member.context_status = "lost"
-                archive_members = self._state.archive_members_locked(group)
-                expected_container_id = group.inspection.container_id
+        if (
+            plan.retry_pending
+            and not group.life.final_archive_pending
+            and not plan.quarantine_unreadable
+        ):
+            group.life.owe_final_locked(
+                self._state.archive_members_locked(group) if self._archives_finals else None
+            )
+            plan.retry_pending = group.life.final_archive_pending
+        return plan
 
-        if quarantine_unreadable:
-            try:
-                quarantined = self._manager.stop(
-                    group.spec,
-                    expected_container_id=current.container_id,
-                    release_networks=False,
-                )
-                with self._state.lock:
-                    self._state.accept_inspection_locked(group, quarantined)
-                    for member in group.members.values():
-                        member.resident_state = "stopped"
-                    group.idle_deadline = None
-            finally:
-                with self._state.lock:
-                    group.life.end_stop_locked(stop)
-                    group.lifecycle.record_combination(site="end_stop")
-            raise SandboxError("shared sandbox final archive marker remains unreadable")
+    def _classify_stopped_marker_locked(
+        self,
+        group: _Group,
+        current: ChatSandboxInspection,
+        marker_payload: bytes | None,
+        marker_prepared: bool,
+        plan: StopPlan,
+    ) -> None:
+        """Classify a stopped group by the final marker read for this stop."""
+        group.life.marker_read_locked()
+        if marker_payload is not None:
+            plan.retry_pending = True
+        elif (
+            current.status is ChatSandboxStatus.CREATED
+            and not group.life.final_archive_pending
+            and not group.life.start_completion_pending
+        ):
+            # Docker create attaches the owned bridge before the first
+            # start fence exists. A canceled pre-start activation has no
+            # native history to archive; clean up that exact never-run
+            # container without inventing a final marker.
+            plan.created_cleanup = True
+            group.life.settle_orphan_locked()
+            plan.retry_pending = False
+        elif marker_prepared:
+            # The dynamic controller atomically wrote an explicit
+            # disabled-policy or skipped-final marker.  Finish that
+            # no-upload lifecycle through the normal retry path and
+            # release its bridge.
+            plan.retry_pending = True
+        else:
+            # No policy has been delivered (or a static archive service
+            # cannot record a skip). Unclassified native history stays
+            # fenced with its bridge; never fabricate a final archive.
+            plan.blocked = True
+            group.life.owe_final_locked(self._state.archive_members_locked(group), blocked=True)
+            plan.retry_pending = True
 
-        if blocked:
-            try:
-                self.stop_blocked_group(group, current)
-            finally:
-                with self._state.lock:
-                    group.life.end_stop_locked(stop)
-                    group.lifecycle.record_combination(site="end_stop")
-            with self._state.lock:
-                if group.life.final_archive_blocked:
-                    raise SandboxError("shared sandbox final archive skip could not be persisted")
-                return self._state.descriptor(group, requested)
+    def _end_stop(self, group: _Group, stop: Hold | None) -> None:
+        with self._state.lock:
+            group.life.end_stop_locked(stop)
+            group.lifecycle.record_combination(site="end_stop")
 
-        if retry_pending:
-            try:
-                self.retry_stopped_archive(group, persist=not defer_archive)
-            finally:
-                with self._state.lock:
-                    group.life.end_stop_locked(stop)
-                    group.lifecycle.record_combination(site="end_stop")
-            with self._state.lock:
-                return self._state.descriptor(group, requested)
-
-        inspection: ChatSandboxInspection | None = None
-        final: StoppedFinal | None = None
-        flush_error: Exception | None = None
+    def _quarantine_unreadable(
+        self, group: _Group, current: ChatSandboxInspection, stop: Hold | None
+    ) -> NoReturn:
+        """Stop a running group whose marker is unreadable, keeping its bridge, and refuse."""
         try:
-            # Native transports are closed before Docker stop so each runtime
-            # can flush its own session history into the retained layer.
-            for transport in transports:
-                try:
-                    transport.close()
-                except Exception as exc:
-                    if flush_error is None:
-                        flush_error = exc
-                    logger.exception(
-                        "native transport close failed before sandbox final archive",
-                        extra={
-                            "event": "sandbox_native_history_flush_failed",
-                            "sandbox_id": group.spec.sandbox_id,
-                            "generation": group.spec.generation,
-                        },
-                    )
-            for spec, cursor in observations:
-                with contextlib.suppress(Exception):
-                    self._manager.finish_guest_observation(spec, cursor)
-            for turn_lock in interrupted_turn_locks:
-                with contextlib.suppress(RuntimeError):
-                    turn_lock.release()
+            quarantined = self._manager.stop(
+                group.spec,
+                expected_container_id=current.container_id,
+                release_networks=False,
+            )
+            with self._state.lock:
+                self._state.accept_inspection_locked(group, quarantined)
+                for member in group.members.values():
+                    member.resident_state = "stopped"
+                group.idle_deadline = None
+        finally:
+            self._end_stop(group, stop)
+        raise SandboxError("shared sandbox final archive marker remains unreadable")
+
+    def _finish_blocked_stop(
+        self,
+        group: _Group,
+        current: ChatSandboxInspection,
+        stop: Hold | None,
+        requested: _Member,
+    ) -> SharedSessionDescriptor:
+        """Stop a group whose final is blocked, persisting the skip, then end the stop."""
+        try:
+            self.stop_blocked_group(group, current)
+        finally:
+            self._end_stop(group, stop)
+        with self._state.lock:
+            if group.life.final_archive_blocked:
+                raise SandboxError("shared sandbox final archive skip could not be persisted")
+            return self._state.descriptor(group, requested)
+
+    def _finish_retried_stop(
+        self, group: _Group, stop: Hold | None, requested: _Member, defer_archive: bool
+    ) -> SharedSessionDescriptor:
+        """Retry an owed final archive under this stop, then end the stop."""
+        try:
+            self.retry_stopped_archive(group, persist=not defer_archive)
+        finally:
+            self._end_stop(group, stop)
+        with self._state.lock:
+            return self._state.descriptor(group, requested)
+
+    def _stop_detached_group(
+        self,
+        check: _LifecycleCheck,
+        current: ChatSandboxInspection,
+        request: StopRequest,
+        plan: StopPlan,
+        detached: Detached,
+    ) -> SharedSessionDescriptor | StoppedFinal:
+        """Flush a clean stop's members, exact-stop the container and archive its final."""
+        group = check.group
+        progress = StopProgress()
+        try:
+            flush_error = release_detached(self._manager, group, detached)
             if flush_error is not None:
-                # Native history may be incomplete, so this lifecycle is never
-                # archived. Record the skip, exact-stop, and finish without
-                # upload; the next resume relies on the ordinary native checks.
-                with self._state.lock:
-                    group.life.owe_final_locked(
-                        archive_members if self._archives_finals else None, blocked=True
-                    )
-                inspection = self.stop_blocked_group(group, current)
-                with self._state.lock:
-                    skip_persisted = not group.life.final_archive_blocked
-                if not skip_persisted:
-                    raise SandboxError(
-                        "native flush failure archive skip could not be persisted"
-                    ) from flush_error
-            elif created_cleanup:
-                inspection = self._manager.stop(
+                self._skip_unflushed_final(group, current, detached, flush_error, progress)
+            elif plan.created_cleanup:
+                progress.inspection = self._manager.stop(
                     group.spec,
-                    expected_container_id=expected_container_id,
+                    expected_container_id=detached.expected_container_id,
                     release_networks=True,
                 )
             else:
-                if self._archives_finals:
-                    with self._state.lock:
-                        group.life.owe_final_locked(archive_members)
-                try:
-                    self._archive.prepare_final(group.spec, current)
-                except Exception:
-                    if not defer_archive:
-                        raise
-                    # Network proof is already lost. Archive preparation
-                    # failure cannot leave this group running while later
-                    # groups wait. Skip this lifecycle's final archive and
-                    # finish the exact stop without upload.
-                    with self._state.lock:
-                        group.life.owe_final_locked(archive_members, blocked=True)
-                    inspection = self.stop_blocked_group(group, current)
-                    with self._state.lock:
-                        skip_persisted = not group.life.final_archive_blocked
-                    if not skip_persisted:
-                        raise
-                if inspection is None:
-                    inspection = self._manager.stop(
-                        group.spec,
-                        expected_container_id=expected_container_id,
-                        release_networks=not self._archives_finals,
-                    )
-                    # Fail-closed from here: a failed upload remains pinned to
-                    # the same policy revision and leaves the stopped
-                    # container/network as the durable retry marker. A final
-                    # handed off is uploaded under this same stop and check.
-                    if hand_off and self._archives_finals:
-                        final = StoppedFinal(
-                            check, stop, requested, reason, inspection, archive_members
-                        )
-                    elif not defer_archive:
-                        inspection = self.persist_stopped_archive(
-                            group,
-                            inspection,
-                            archive_members,
-                        )
+                self._stop_and_archive_final(check, current, request, plan, detached, progress)
         except BaseException:
-            failed_inspection: ChatSandboxInspection | None = None
-            inspected = False
-            with contextlib.suppress(Exception):
-                failed_inspection = self._manager.inspect(group.spec.container_name)
-                inspected = True
-            with self._state.lock:
-                if inspection is not None:
-                    self._stopped_locked(group, inspection, reason)
-                elif not inspected:
-                    # Only Docker's "no such container" proves the container
-                    # gone; a daemon that cannot answer proves nothing. Keep the
-                    # last accepted observation for the next sweep or
-                    # reconciliation to inspect again.
-                    if not group.life.container_lost:
-                        for member in group.members.values():
-                            member.resident_state = (
-                                "restarting" if member.native_session_id else "stopped"
-                            )
-                elif failed_inspection is None:
-                    self._state.mark_container_lost_locked(group)
-                else:
-                    try:
-                        self._state.accept_inspection_locked(group, failed_inspection)
-                    except RetainedChatLost:
-                        pass
-                    else:
-                        for member in group.members.values():
-                            member.resident_state = (
-                                "restarting" if member.native_session_id else "stopped"
-                            )
-                group.life.end_stop_locked(stop)
-                group.lifecycle.record_combination(site="end_stop")
-                if inspection is None:
-                    self._state.arm_idle_if_quiescent(group, allow_lifecycle_check=True)
+            self._settle_failed_stop(group, progress.inspection, plan.stop, request.reason)
             raise
-        assert inspection is not None
+        assert progress.inspection is not None
         with self._state.lock:
-            self._stopped_locked(group, inspection, reason)
-            if final is not None:
+            self._stopped_locked(group, progress.inspection, request.reason)
+            if progress.final is not None:
                 # The stop and its check go on with the final.
-                return final
+                return progress.final
+            group.life.end_stop_locked(plan.stop)
+            group.lifecycle.record_combination(site="end_stop")
+            return self._state.descriptor(group, request.requested)
+
+    def _skip_unflushed_final(
+        self,
+        group: _Group,
+        current: ChatSandboxInspection,
+        detached: Detached,
+        flush_error: Exception,
+        progress: StopProgress,
+    ) -> None:
+        """Record a skipped final for history that may not have flushed, and exact-stop.
+
+        Native history may be incomplete, so this lifecycle is never archived.
+        The next resume relies on the ordinary native checks.
+        """
+        with self._state.lock:
+            group.life.owe_final_locked(
+                detached.archive_members if self._archives_finals else None, blocked=True
+            )
+        progress.inspection = self.stop_blocked_group(group, current)
+        with self._state.lock:
+            skip_persisted = not group.life.final_archive_blocked
+        if not skip_persisted:
+            raise SandboxError(
+                "native flush failure archive skip could not be persisted"
+            ) from flush_error
+
+    def _stop_and_archive_final(
+        self,
+        check: _LifecycleCheck,
+        current: ChatSandboxInspection,
+        request: StopRequest,
+        plan: StopPlan,
+        detached: Detached,
+        progress: StopProgress,
+    ) -> None:
+        """Prepare, exact-stop and archive the final, or hand it off still owed."""
+        group = check.group
+        members = detached.archive_members
+        if self._archives_finals:
+            with self._state.lock:
+                group.life.owe_final_locked(members)
+        try:
+            self._archive.prepare_final(group.spec, current)
+        except Exception:
+            if not request.defer_archive:
+                raise
+            # Network proof is already lost. Archive preparation failure
+            # cannot leave this group running while later groups wait. Skip
+            # this lifecycle's final archive and finish the exact stop
+            # without upload.
+            with self._state.lock:
+                group.life.owe_final_locked(members, blocked=True)
+            progress.inspection = self.stop_blocked_group(group, current)
+            with self._state.lock:
+                skip_persisted = not group.life.final_archive_blocked
+            if not skip_persisted:
+                raise
+        if progress.inspection is not None:
+            return
+        progress.inspection = self._manager.stop(
+            group.spec,
+            expected_container_id=detached.expected_container_id,
+            release_networks=not self._archives_finals,
+        )
+        # Fail-closed from here: a failed upload remains pinned to the same
+        # policy revision and leaves the stopped container/network as the
+        # durable retry marker. A final handed off is uploaded under this
+        # same stop and check.
+        if request.hand_off and self._archives_finals:
+            assert plan.stop is not None
+            progress.final = StoppedFinal(
+                check, plan.stop, request.requested, request.reason, progress.inspection, members
+            )
+        elif not request.defer_archive:
+            progress.inspection = self.persist_stopped_archive(group, progress.inspection, members)
+
+    def _settle_failed_stop(
+        self,
+        group: _Group,
+        inspection: ChatSandboxInspection | None,
+        stop: Hold | None,
+        reason: StopReason,
+    ) -> None:
+        """Record what a failed clean stop left behind, then end the stop."""
+        failed_inspection: ChatSandboxInspection | None = None
+        inspected = False
+        with contextlib.suppress(Exception):
+            failed_inspection = self._manager.inspect(group.spec.container_name)
+            inspected = True
+        with self._state.lock:
+            if inspection is not None:
+                self._stopped_locked(group, inspection, reason)
+            elif not inspected:
+                # Only Docker's "no such container" proves the container
+                # gone; a daemon that cannot answer proves nothing. Keep the
+                # last accepted observation for the next sweep or
+                # reconciliation to inspect again.
+                if not group.life.container_lost:
+                    for member in group.members.values():
+                        member.resident_state = (
+                            "restarting" if member.native_session_id else "stopped"
+                        )
+            elif failed_inspection is None:
+                self._state.mark_container_lost_locked(group)
+            else:
+                try:
+                    self._state.accept_inspection_locked(group, failed_inspection)
+                except RetainedChatLost:
+                    pass
+                else:
+                    for member in group.members.values():
+                        member.resident_state = (
+                            "restarting" if member.native_session_id else "stopped"
+                        )
             group.life.end_stop_locked(stop)
             group.lifecycle.record_combination(site="end_stop")
-            return self._state.descriptor(group, requested)
+            if inspection is None:
+                self._state.arm_idle_if_quiescent(group, allow_lifecycle_check=True)
 
     def _stopped_locked(
         self, group: _Group, inspection: ChatSandboxInspection, reason: StopReason
@@ -1040,11 +1102,7 @@ class GroupLifecycleController:
         The caller holds the lock.
         """
         self._state.accept_inspection_locked(group, inspection)
-        for member in group.members.values():
-            member.resident_state = "lost" if reason == "lost" else "stopped"
-            if reason == "lost":
-                member.context_status = "lost"
-        group.idle_deadline = None
+        mark_members_stopped_locked(group, reason)
 
     def finish_stopped_final(self, final: StoppedFinal) -> SharedSessionDescriptor:
         """Upload a handed-off final archive, then end the stop that owed it and its check.

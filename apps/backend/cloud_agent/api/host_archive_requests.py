@@ -19,10 +19,10 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, Protocol
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, Response
 
 from cloud_agent.api._body_limits import HostBodyLimitRoute
-from cloud_agent.api.deps import get_storage
+from cloud_agent.api.deps import get_storage, require_jobs_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.sandbox_archive.archive_requests import (
@@ -129,9 +129,8 @@ async def sign_archive_requests(
     stored version needs bucket versioning, which is confirmed here rather
     than by the host.
     """
-    if store is None:
-        # Host authentication has refused already; this names the type.
-        raise HTTPException(503, "Agent jobs are not configured for this deployment.")
+    # Host authentication has refused already; this names the type.
+    store = require_jobs_store(store)
     name = str(host["host"])
     policy = await _current_policy(store, body.bucket)
     planned = _plan(name, body, policy)

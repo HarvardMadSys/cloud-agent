@@ -45,20 +45,17 @@ SITES = (
     # ``request_cancel`` cancels a queued turn; a running one is only flagged.
     (LIFECYCLE, "request_cancel", {QUEUED}, {CANCELLED}),
     # The claim selects a claimable, that is queued, turn.
-    (CLAIMS, "claim_job", {QUEUED}, {RUNNING}),
+    (CLAIMS, "_start_attempt", {QUEUED}, {RUNNING}),
     # ``WHERE ... state = 'running'``: back to the queue, or cancelled.
     (CLAIMS, "release_claim", {RUNNING}, {QUEUED, CANCELLED}),
     # Every caller passes ``from_states=(RUNNING,)``; the worker's finish
     # refuses a state that is not terminal, and the others fail the turn.
     (LIFECYCLE, "_transition_job", {RUNNING}, TERMINAL),
-    # The reaper: an indeterminate or settled-but-unfinished turn (two
-    # statements), a restore out of attempts, a cancel, a spent budget, a retry.
-    (REAPER, "_reap_attempt", UNFINISHED, {CANCELLED, FAILED}),
-    (REAPER, "_reap_attempt", UNFINISHED, {CANCELLED, FAILED}),
-    (REAPER, "_reap_attempt", UNFINISHED, {FAILED}),
-    (REAPER, "_reap_attempt", UNFINISHED, {CANCELLED}),
-    (REAPER, "_reap_attempt", UNFINISHED, {FAILED}),
-    (REAPER, "_reap_attempt", UNFINISHED, {QUEUED}),
+    # The reaper: one statement for every end -- an indeterminate or
+    # settled-but-unfinished turn, a restore out of attempts, a cancel, a
+    # spent budget -- and one for a retry.
+    (REAPER, "_write_outcome", UNFINISHED, {CANCELLED, FAILED}),
+    (REAPER, "_write_outcome", UNFINISHED, {QUEUED}),
 )
 
 #: The statements that create a turn: ``(module, anchor, the states it may

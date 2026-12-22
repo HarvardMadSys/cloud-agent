@@ -26,6 +26,7 @@ from cloud_agent_shared.git.source_cancellation import (
     checked_entries,
     source_entries,
 )
+from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
@@ -36,7 +37,9 @@ if TYPE_CHECKING:
 
 #: Counts the working tree *and* the fetched commit's Git objects, so the
 #: largest checkout that fits is well under this. A host may raise it.
-DEFAULT_MAX_SOURCE_ARCHIVE_BYTES = 1024 * 1024 * 1024
+DEFAULT_MAX_SOURCE_ARCHIVE_BYTES = (
+    HOST_SETTINGS_BY_KEY["source_import_max_mib"].default * 1024 * 1024
+)
 DEFAULT_MAX_SOURCE_ARCHIVE_ENTRIES = 1_000_000
 DEFAULT_MAX_SOURCE_MANIFEST_BYTES = 64 * 1024 * 1024
 DEFAULT_MAX_BASE_BUNDLE_BYTES = 1024 * 1024 * 1024

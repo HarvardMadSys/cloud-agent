@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
+from cloud_agent_host.guest_json import load_guest_json
 
 if TYPE_CHECKING:
     import subprocess
@@ -275,7 +276,7 @@ def _outcomes(stdout: bytes, limit: int) -> list[_Outcome]:
     outcomes: list[_Outcome] = []
     for line in stdout.splitlines()[:limit]:
         try:
-            report = json.loads(line)
+            report = load_guest_json(line)
             status = report["status"]
             stderr = base64.b64decode(report["stderr"], validate=True)
         except (ValueError, KeyError, TypeError, binascii.Error):
@@ -321,14 +322,19 @@ TOOL_HOOKS_SCRIPT = (
     "            candidate = json.load(handle)\n"
     "        if isinstance(candidate, dict):\n"
     "            settings = candidate\n"
-    "    except (OSError, ValueError, TypeError):\n"
+    "    except (OSError, ValueError, TypeError, RecursionError):\n"
     "        pass\n"
     "    settings.update(update)\n"
+    "    try:\n"
+    "        text = json.dumps(settings, indent=2)\n"
+    "    except RecursionError:\n"
+    # Settings that json reads can be too deep for its indenting writer.
+    "        text = json.dumps(settings)\n"
     "    fd, filename = tempfile.mkstemp(prefix='.settings.', suffix='.tmp', dir=config)\n"
     "    temporary = pathlib.Path(filename)\n"
     "    try:\n"
     "        with os.fdopen(fd, 'w') as handle:\n"
-    "            json.dump(settings, handle, indent=2)\n"
+    "            handle.write(text)\n"
     "        os.replace(temporary, settings_path)\n"
     "    finally:\n"
     "        with contextlib.suppress(FileNotFoundError):\n"

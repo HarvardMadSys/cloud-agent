@@ -383,11 +383,36 @@ def looks_like_agent_token(api_key: str | None) -> bool:
     return bool(api_key and api_key.startswith(AGENT_TOKEN_PREFIX))
 
 
-def bearer_token(authorization: str | None) -> str | None:
-    """Return the bearer credential in an ``Authorization`` header, if any."""
-    if not authorization or not authorization.startswith("Bearer "):
+#: Seconds an enrolled host is told to wait while the signing key is empty. An
+#: operator has to act, so its claims, which honour this, come no more often
+#: than its heartbeats.
+HOST_KEY_RETRY_AFTER_SECONDS = 30
+
+
+def credentials_unverifiable(kind: str, *, retry_after: int = RETRY_AFTER_SECONDS) -> HTTPException:
+    """The 503 for a ``kind`` credential while the deployment has no signing key.
+
+    Nothing is authorized. It is a 503 because the fault is the deployment's:
+    the credential may be good, and works again once the same key is back.
+    """
+    return typed_error(
+        503,
+        "credentials_unverifiable",
+        f"This deployment cannot verify {kind} credentials at the moment. Try again shortly.",
+        **{"Retry-After": str(retry_after)},
+    )
+
+
+def bearer_token(authorization: str | None, *, any_case: bool = False) -> str | None:
+    """Return the bearer credential in an ``Authorization`` header, if any.
+
+    The scheme is ``Bearer`` exactly, except with ``any_case``, for the relays
+    a CLI in a sandbox calls with a header it spells itself.
+    """
+    scheme, _, credential = (authorization or "").partition(" ")
+    if scheme != "Bearer" and not (any_case and scheme.lower() == "bearer"):
         return None
-    return authorization[7:].strip() or None
+    return credential.strip() or None
 
 
 # ── Identity ───────────────────────────────────────────────────────────
@@ -689,4 +714,18 @@ def require_store(store: _StoreT | None) -> _StoreT:
     """
     if store is None:
         raise typed_error(503, "unavailable", "Agent jobs require a configured database.")
+    return store
+
+
+def require_jobs_store(store: _StoreT | None) -> _StoreT:
+    """Return the store or 503 — agent jobs are an optional deployment part.
+
+    :func:`require_store` for the routes that manage and serve the runner hosts,
+    whose refusal is a plain sentence rather than a typed error.
+    """
+    if store is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Agent jobs are not configured for this deployment.",
+        )
     return store

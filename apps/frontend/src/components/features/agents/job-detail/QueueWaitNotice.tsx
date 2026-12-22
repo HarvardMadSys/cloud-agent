@@ -1,30 +1,30 @@
 'use client';
 
 import { useT } from '@/components/providers';
-import { getQueueStatus, type QueueStall } from '@/lib/api/queueStatus';
+import { getQueueStatus, type OwnerQueueStatus } from '@/lib/api/queueStatus';
 import { useEffect, useState } from 'react';
 
 /** How often a waiting turn asks again; the server answers from a 15 s look. */
 export const QUEUE_STATUS_POLL_MS = 30_000;
 
+const NOTHING_KNOWN: OwnerQueueStatus = { stalled: null, at_running_turn_cap: false };
+
 /**
- * Why turns are not starting, asked while `waiting` and forgotten after.
+ * Why turn `jobId` is not starting, asked while `waiting` and forgotten after.
  *
  * A failed read keeps the last answer rather than claiming an outage: the
  * reason is only shown when the server says it.
  */
-export function useQueueStall(waiting: boolean): QueueStall | null {
-  const [stall, setStall] = useState<QueueStall | null>(null);
+export function useQueueStatus(jobId: string, waiting: boolean): OwnerQueueStatus {
+  const [status, setStatus] = useState(NOTHING_KNOWN);
   useEffect(() => {
-    if (!waiting) {
-      setStall(null);
-      return;
-    }
+    setStatus(NOTHING_KNOWN);
+    if (!waiting) return;
     const controller = new AbortController();
     const read = () => {
-      getQueueStatus(controller.signal)
-        .then((status) => {
-          if (!controller.signal.aborted) setStall(status.stalled);
+      getQueueStatus(jobId, controller.signal)
+        .then((next) => {
+          if (!controller.signal.aborted) setStatus(next);
         })
         .catch(() => undefined);
     };
@@ -34,8 +34,8 @@ export function useQueueStall(waiting: boolean): QueueStall | null {
       controller.abort();
       clearInterval(timer);
     };
-  }, [waiting]);
-  return stall;
+  }, [jobId, waiting]);
+  return status;
 }
 
 const STALL_TEXT = {
@@ -44,16 +44,21 @@ const STALL_TEXT = {
   queue_not_starting: 'jobPage.queueStall.notStarting',
 } as const;
 
-/** The queued turn's "Waiting to start" line, with the reason when turns are stalled. */
-export function QueueWaitNotice({ waiting }: { waiting: boolean }) {
+/**
+ * The queued turn's "Waiting to start" line, with the reason when there is one.
+ *
+ * Turns stalled for everyone are a warning. An owner whose other turns take
+ * all their places is ordinary, so it only changes the line's words.
+ */
+export function QueueWaitNotice({ jobId, waiting }: { jobId: string; waiting: boolean }) {
   const t = useT();
-  const stall = useQueueStall(waiting);
+  const { stalled: stall, at_running_turn_cap: atCap } = useQueueStatus(jobId, waiting);
   if (!waiting) return null;
   if (!stall) {
     return (
       <div className="flex items-center gap-2 py-1 text-[13px] text-gray-500 dark:text-gray-400">
         <span className="h-2 w-2 animate-pulse rounded-full bg-gray-400 dark:bg-gray-600" />
-        {t('jobPage.waitingToStart')}
+        {t(atCap ? 'jobPage.waitingForOwnTasks' : 'jobPage.waitingToStart')}
       </div>
     );
   }

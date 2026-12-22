@@ -168,7 +168,7 @@ def _run_terminal_turn(
     monkeypatch.setattr(
         shared_live_attempt,
         "_stream_shared_agent_turn",
-        lambda **_kwargs: (0, "", [], frame, None),
+        lambda **_kwargs: shared_live_attempt._TurnOutcome(0, "", [], frame, None),
     )
     finish = Mock()
 

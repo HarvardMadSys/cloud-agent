@@ -1188,21 +1188,20 @@ class _SharedLiveAttempt:
                     drain_s=DELIVERY_HANDOFF_DRAIN_S,
                 )
 
-            exit_code, tail, tool_errors, result_frame, reported_failure = (
-                _stream_shared_agent_turn(
-                    supervisor=supervisor,
-                    job=job,
-                    control=control,
-                    heart=self.heart,
-                    lease_token=token,
-                    timeout_s=self.agent_timeout_s,
-                    measurement=self.measurement,
-                    on_frozen=_frozen_measurement,
-                )
+            outcome = _stream_shared_agent_turn(
+                supervisor=supervisor,
+                job=job,
+                control=control,
+                heart=self.heart,
+                lease_token=token,
+                timeout_s=self.agent_timeout_s,
+                measurement=self.measurement,
+                on_frozen=_frozen_measurement,
             )
+            result_frame = outcome.result_frame
         finally:
             self._report_turn_resources(result_frame)
-        return _TurnOutcome(exit_code, tail, tool_errors, result_frame, reported_failure)
+        return outcome
 
     def _report_turn_resources(self, result_frame: dict[str, Any] | None) -> None:
         # Container totals include concurrent siblings and cannot be

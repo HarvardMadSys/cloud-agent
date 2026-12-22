@@ -16,8 +16,10 @@ from typing import TYPE_CHECKING, Generic, TypeVar
 from cloud_agent_shared.errors import SandboxError
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
     from typing import IO
+
+    from cloud_agent_host.container.sandbox import SandboxProcess
 
 OUTPUT_CHUNK_BYTES = 64 * 1024
 MAX_PROTOCOL_LINE_BYTES = 8 * 1024 * 1024
@@ -291,6 +293,36 @@ def put_until_stopped(into: queue.Queue[_T], value: _T, stop: threading.Event) -
     return False
 
 
+class ReadyThread:
+    """A daemon thread started before the process it will serve.
+
+    A host that can start no more threads then fails while nothing runs yet,
+    instead of leaving a process that no caller has a handle for. Leaving the
+    ``with`` block ends the thread, unless :meth:`give` handed it its work.
+    """
+
+    def __init__(self, name: str) -> None:
+        self._work: queue.SimpleQueue[Callable[[], None] | None] = queue.SimpleQueue()
+        self.thread = threading.Thread(target=self._run, daemon=True, name=name)
+        self.thread.start()
+
+    def _run(self) -> None:
+        work = self._work.get()
+        if work is not None:
+            work()
+
+    def give(self, work: Callable[[], None]) -> threading.Thread:
+        """Run ``work`` on the waiting thread, and return the thread."""
+        self._work.put(work)
+        return self.thread
+
+    def __enter__(self) -> ReadyThread:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self._work.put(None)
+
+
 class OutputPump(Generic[_T]):
     """A bounded producer whose consumer can abandon it without leaking memory."""
 
@@ -327,3 +359,12 @@ class OutputPump(Generic[_T]):
         if drain:
             self.drain.set()
         self.stop.set()
+
+
+def pump_process(process: SandboxProcess, values: Iterator[_T], *, name: str) -> OutputPump[_T]:
+    """Read ``process`` through an :class:`OutputPump`, stopping it if none can start."""
+    try:
+        return OutputPump(values, name=name)
+    except BaseException:
+        process.abandon()
+        raise

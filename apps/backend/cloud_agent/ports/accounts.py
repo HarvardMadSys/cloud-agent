@@ -536,6 +536,27 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """Set the administrator's note and the suspension message."""
         ...
 
+    async def set_running_turns_cap(
+        self,
+        *,
+        account_id: str,
+        max_running_turns: int | None,
+        expected_version: int,
+        actor_id: str,
+        actor_account_id: str | None,
+        admin_ip: str,
+    ) -> AccountRecord:
+        """Give the account a cap on running turns of its own, or take it away.
+
+        ``None`` takes it away, so the deployment's cap applies again; ``0``
+        is a cap of its own that sets no limit.
+        """
+        ...
+
+    async def running_turn_exceptions_exist(self) -> bool:
+        """Whether any account has a cap on running turns of its own."""
+        ...
+
     async def delete_own_account(
         self, *, account_id: str, expected_version: int, admin_ip: str
     ) -> AccountRecord:

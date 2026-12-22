@@ -5,9 +5,12 @@ from __future__ import annotations
 import base64
 import os
 import pathlib
+import signal
 import subprocess
+import tempfile
 import threading
 import time
+import traceback
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
@@ -35,6 +38,7 @@ from cloud_agent_host.turn.source_preparation import (
 from cloud_agent_shared.git.source_archive import DEFAULT_MAX_SOURCE_ARCHIVE_BYTES
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from cloud_agent_host.container.sandbox import SandboxProcess
@@ -493,6 +497,97 @@ def test_a_clone_nobody_will_use_is_stopped_when_asked(tmp_path: Path, monkeypat
     _assert_ended(child_pid)
 
 
+def test_a_clone_past_the_time_limit_is_stopped_with_everything_it_started(
+    tmp_path: Path, monkeypatch
+):
+    child_pid = _slow_git(tmp_path, monkeypatch)
+    monkeypatch.setattr(source_preparation, "_GIT_TIMEOUT_S", 3.0)
+    started = time.monotonic()
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        source_preparation._run_git_within(["fetch"], cwd=str(tmp_path), max_bytes=1 << 20)
+
+    assert time.monotonic() - started < 20, "git's own child kept the clone running"
+    _assert_ended(child_pid)
+
+
+def _refuse_the_clone_watcher(monkeypatch, ready: Callable[[], bool] = lambda: True) -> Exception:
+    """Fail to start the clone's watcher, once ``ready``, as a host out of threads does."""
+    error = RuntimeError("can't start new thread")
+    start = threading.Thread.start
+
+    def refuse(thread: threading.Thread) -> None:
+        if thread.name != "git-checkout-budget":
+            return start(thread)
+        deadline = time.monotonic() + 10
+        while not ready() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        raise error
+
+    monkeypatch.setattr(threading.Thread, "start", refuse)
+    return error
+
+
+def test_a_clone_that_cannot_be_watched_is_stopped(tmp_path: Path, monkeypatch):
+    """Nothing would hold it to the time or size limit, and it would be waited for."""
+    child_pid = _slow_git(tmp_path, monkeypatch)
+    error = _refuse_the_clone_watcher(monkeypatch, lambda: _child_started(child_pid))
+    clients: list[subprocess.Popen[str]] = []
+    popen = subprocess.Popen
+
+    def recording(*args, **kwargs):
+        clients.append(popen(*args, **kwargs))
+        return clients[-1]
+
+    monkeypatch.setattr(source_preparation.subprocess, "Popen", recording)
+    started = time.monotonic()
+
+    with pytest.raises(RuntimeError) as raised:
+        source_preparation._run_git_within(["fetch"], cwd=str(tmp_path), max_bytes=1 << 20)
+
+    assert raised.value is error
+    assert time.monotonic() - started < 20, "the clone ran on with nothing watching it"
+    assert clients[0].returncode == -signal.SIGKILL
+    _assert_ended(child_pid)
+
+
+def test_a_source_whose_clone_cannot_be_watched_leaves_no_checkout(
+    tmp_path: Path, remote, monkeypatch
+):
+    """The turn gets the error itself, without the credential, at the import."""
+    base, repo, _first, head = remote
+    monkeypatch.setattr(source_preparation, "repo_clone_base_url", lambda **_: base)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    error = _refuse_the_clone_watcher(monkeypatch)
+    job = ClaimedJob(
+        **{
+            **CLAIM_DEFAULTS,
+            "job_id": "ajob_1",
+            "thread_id": "athr_example",
+            "attempt_id": 1,
+            "attempt_no": 1,
+            "repo": repo,
+            "base_sha": head,
+            "task_prompt": "review",
+            "runtime": "claude-code",
+            "model": "m",
+            "worker_token": "w",
+            "clone_token": "ghs_secret",
+        }
+    )
+
+    source = GitSourcePrefetch(job, uid=1000, gid=1000, max_bytes=1 << 20)
+    with pytest.raises(RuntimeError) as raised:
+        source.import_into(None, None)
+    source.discard()
+
+    assert raised.value is error
+    assert "ghs_secret" not in "".join(traceback.format_exception(raised.value))
+    assert not list(scratch.iterdir())
+
+
 def _prerequisites(bundle: bytes) -> list[str]:
     header = bundle.split(b"\n\n", 1)[0].decode()
     return [line[1:].split()[0] for line in header.splitlines() if line.startswith("-")]
@@ -620,3 +715,34 @@ def test_the_base_probe_and_head_still_read_the_workspace(planted_workspace):
     assert source_preparation._retained_head(backend) == head
     assert not marker.exists()
     assert [spec.env for spec in backend.specs] == [SANDBOX_GIT_ENV, SANDBOX_GIT_ENV]
+
+
+class _ProbeEnds:
+    """A sandbox whose Git probe runs ``script`` in place of Git."""
+
+    def __init__(self, *scripts: str) -> None:
+        self.scripts = list(scripts)
+
+    def spawn(self, spec: SandboxSpec) -> SandboxProcess:
+        return ProcessBackend(acknowledged_unsafe=True).spawn(
+            SandboxSpec(argv=["/bin/sh", "-c", self.scripts.pop(0)], workdir="/", env={})
+        )
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        pytest.param("exec sleep 30", id="time-limit"),
+        pytest.param("head -c 100000 /dev/zero", id="size-limit"),
+        pytest.param("echo 'Error response from daemon' >&2; exit 1", id="docker-refused"),
+        pytest.param("exit 126", id="docker-could-not-run-it"),
+        pytest.param("exit 127", id="no-git"),
+        pytest.param("exit 137", id="killed-in-the-container"),
+        pytest.param("kill -9 $$", id="client-killed"),
+    ],
+)
+def test_a_probe_git_did_not_answer_is_not_a_missing_commit(monkeypatch, script: str):
+    """Reading it as missing would import a base the workspace may hold, or lose the chat."""
+    monkeypatch.setattr(source_preparation, "_GIT_TIMEOUT_S", 1.0)
+    with pytest.raises(WorktreeError, match="checking the pinned base commit"):
+        source_preparation._sandbox_has_commit(CHAT_WORKDIR, "a" * 40, _ProbeEnds(script))

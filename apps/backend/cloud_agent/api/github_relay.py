@@ -104,7 +104,7 @@ from cloud_agent.source_control.github_user_token import (
     forget_revoked_token,
     user_access_token,
 )
-from cloud_agent.tokens import InvalidAgentToken, parse_residency_github_token
+from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_github_token
 from cloud_agent_shared.shared_protocol import is_residency_github_credential
 
 if TYPE_CHECKING:
@@ -247,7 +247,11 @@ def _refusal(host: str, status: int, message: str) -> Response:
 
 def database_unavailable_response(scope: Scope) -> Response:
     """The relay's answer while its database is out of reach: a refusal to retry."""
-    host = (Headers(scope=scope).get("host") or "").split(":", 1)[0].lower()
+    return _briefly_unavailable((Headers(scope=scope).get("host") or "").split(":", 1)[0].lower())
+
+
+def _briefly_unavailable(host: str) -> Response:
+    """A refusal that is this deployment's doing and not the credential's: try again."""
     response = _refusal(host, 503, "GitHub is briefly unavailable here. Try again shortly.")
     response.headers["Retry-After"] = str(RETRY_AFTER_SECONDS)
     return response
@@ -590,6 +594,9 @@ async def relay(  # noqa: PLR0912 — one decision per branch, read top to botto
         residency = parse_residency_github_token(presented)
     except InvalidAgentToken:
         return _refusal(host, 401, "This GitHub credential is not one this relay issued.")
+    except SigningKeyMissing:
+        # Not a 401, for which git drops the credential and asks for another.
+        return _briefly_unavailable(host)
     # Whatever is decided below, every request with this placeholder is its residency's.
     key = (residency["thread_id"], residency["residency_generation"])
     if store is None:

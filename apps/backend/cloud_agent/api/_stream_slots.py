@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, TypeVar
 
-from fastapi import HTTPException
+from cloud_agent.api.errors import typed_error
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -105,18 +105,12 @@ class StreamSlots:
         limit = max_streams_per_user()
         held = self._open.get(user_id, 0)
         if held >= limit:
-            raise HTTPException(
-                status_code=429,
-                detail={
-                    "error": {
-                        "type": "too_many_streams",
-                        "message": (
-                            f"This account already has {limit} live updates open. "
-                            "Close a tab or two and try again."
-                        ),
-                    }
-                },
-                headers={"Retry-After": str(_RETRY_AFTER_S)},
+            raise typed_error(
+                429,
+                "too_many_streams",
+                f"This account already has {limit} live updates open. "
+                "Close a tab or two and try again.",
+                **{"Retry-After": str(_RETRY_AFTER_S)},
             )
         self._open[user_id] = held + 1
         return StreamSlot(self, user_id)

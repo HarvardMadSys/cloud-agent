@@ -10,7 +10,9 @@ from uuid import uuid4
 import pytest
 from tests.support.admin_sandboxes import member, seed
 from tests.support.compute_resources import (
+    SLOT_CAPACITY,
     autoscale_acquisition,
+    autoscaling_slot_member,
     fence,
     node_identity as _identity,
     observe_nodes,
@@ -76,49 +78,6 @@ async def retained_group_counts(store, *, allocation_id: str, host: str) -> tupl
         allocation_host["retained_groups"],
         inventory_host["retained_groups"],
     )
-
-
-SLOT_CAPACITY = {
-    "cpu_logical_count": 16,
-    "memory_total_bytes": 64 * 1024**3,
-}
-
-
-async def autoscaling_slot_member(db, store, hosts, *, name: str):
-    allocation_id, _, _ = await resource(store, hosts, name=name)
-    async with db.acquire() as conn:
-        await conn.execute(
-            """UPDATE agent_cloudlab_autoscaling_policy
-               SET enabled=TRUE,min_hosts=0,max_hosts=1"""
-        )
-        await conn.execute(
-            """INSERT INTO agent_cloudlab_autoscaling_members
-               (allocation_id,deployment_profile,state)
-               VALUES ($1,$2,'active')""",
-            allocation_id,
-            name + "-route",
-        )
-        sampled_at = await conn.fetchval(
-            """UPDATE agent_runner_hosts
-               SET slots_total=6,slots_desired=6,last_heartbeat_at=NOW(),
-                   launch_error=NULL,
-                   capacity_snapshot=jsonb_build_object(
-                       'cpu_logical_count',16,
-                       'memory_total_bytes',$2::bigint
-                   ),
-                   capacity_received_at=NOW(),capacity_sampled_at=NOW()
-               WHERE host=$1 RETURNING capacity_sampled_at""",
-            name,
-            SLOT_CAPACITY["memory_total_bytes"],
-        )
-        await conn.execute(
-            """INSERT INTO agent_host_admission_holds
-               (host,allocation_id,purpose,source_id,scope)
-               VALUES ($1,$2,'autoscaling_slots',$2,'all_claims')""",
-            name,
-            allocation_id,
-        )
-    return allocation_id, sampled_at
 
 
 async def wait_until_blocked_by(db, blocker_pid: int) -> None:

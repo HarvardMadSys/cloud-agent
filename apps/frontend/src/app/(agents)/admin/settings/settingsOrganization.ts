@@ -268,6 +268,10 @@ const SETTING_GROUPS: SettingGroup[] = [
     keys: ['log_level', 'log_format'],
   },
   {
+    title: 'Turn limits',
+    keys: ['turns.max_running_per_user', 'turns.max_queued_per_user'],
+  },
+  {
     title: 'Alerts',
     keys: ['alert_webhook_url'],
   },

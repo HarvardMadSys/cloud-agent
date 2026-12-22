@@ -52,6 +52,7 @@ _EXPECTED_SHUTDOWN_TASKS = (
     "compute_resource_task",
     "account_access_task",
     "account_broadcast_task",
+    "running_turn_exceptions_task",
     "notification_listener_task",
 )
 
@@ -352,6 +353,10 @@ def _prepare(
             "account_access_task",
         ),
         ("cloud_agent.workers.account_broadcasts.run_account_broadcasts", "account_broadcast_task"),
+        (
+            "cloud_agent.workers.running_turn_exceptions.run_running_turn_exceptions",
+            "running_turn_exceptions_task",
+        ),
         ("cloud_agent.workers.capacity_history.prune_host_capacity_history", "capacity_task"),
         ("cloud_agent.deployment.operational_health.monitor_queue", "queue_monitor_task"),
         ("cloud_agent.mcp.runtime.maintain_host_sessions", "mcp_maintenance_task"),
@@ -926,11 +931,52 @@ async def test_a_task_shutdown_would_not_stop_is_never_started() -> None:
     """Every background task has a place in the shutdown order, or it does not start."""
     app = FastAPI()
 
-    async def loop() -> None:
-        await asyncio.Event().wait()
+    started: list[str] = []
 
-    work = loop()
+    async def loop() -> None:
+        started.append("body")
+
+    def work() -> Any:
+        started.append("called")
+        return loop()
+
     with pytest.raises(ValueError, match="shutdown order"):
         lifespan_module._spawn(app, "unlisted_task", work)
-    assert work.cr_frame is None
+    await asyncio.sleep(0)
+    assert started == []
     assert not hasattr(app.state, "unlisted_task")
+
+
+async def test_a_restarted_loop_is_stopped_in_its_place_and_shutdown_raises_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Shutdown joins the loop that runs now, not the crash it recovered from."""
+    monkeypatch.setattr("cloud_agent.bootstrap.background_loops.RESTART_FIRST_S", 0.0)
+    prepared = _prepare(monkeypatch)
+    run = _idle(prepared.events, "reaper_task")
+    restarted = asyncio.Event()
+    starts = 0
+
+    async def crash_once(*_args: object) -> None:
+        nonlocal starts
+        starts += 1
+        if starts == 1:
+            raise RuntimeError("reaper crashed")
+        restarted.set()
+        await run()
+
+    monkeypatch.setattr("cloud_agent.bootstrap.lifespan.reap_expired_attempts", crash_once)
+
+    async with lifespan(prepared.app, background=True):
+        await asyncio.wait_for(restarted.wait(), 5)
+        states = {state.name: state for state in prepared.app.state.background_loops.states()}
+        assert set(states) == set(_EXPECTED_SHUTDOWN_TASKS)
+        assert states["reaper_task"].alive
+        assert states["reaper_task"].restarts == 1
+        assert prepared.app.state.reaper_task in lifespan_module._BACKGROUND_TASKS
+
+    assert starts == 2
+    assert [event for event in prepared.events if event.endswith("_task")] == list(
+        _EXPECTED_SHUTDOWN_TASKS
+    )
+    assert not lifespan_module._BACKGROUND_TASKS

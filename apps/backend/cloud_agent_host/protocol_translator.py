@@ -403,7 +403,7 @@ class _Handler(BaseHTTPRequestHandler):
             raise CompatRejected("The request is too large to translate.", status=413)
         try:
             return json.loads(self.rfile.read(length))
-        except ValueError:
+        except (ValueError, RecursionError):
             raise CompatRejected("The request body is not JSON.") from None
 
     def do_GET(self) -> None:

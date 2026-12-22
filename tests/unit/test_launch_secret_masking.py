@@ -265,7 +265,7 @@ def test_residency_credentials_the_member_prints_are_stored_masked(monkeypatch):
     plane = _Plane()
     real = _control(plane)
 
-    def member_prints(**_kwargs: Any) -> tuple[int, str, list[Any], None, None]:
+    def member_prints(**_kwargs: Any) -> shared_live_attempt._TurnOutcome:
         printed = f"MCP={_MCP} GH_TOKEN={_GITHUB}"
         real.append_event(NormalizedEvent("tool_result", {"content": printed}))
         real.append_event(NormalizedEvent("message", {"text": printed}))
@@ -274,7 +274,7 @@ def test_residency_credentials_the_member_prints_are_stored_masked(monkeypatch):
             real.append_event(
                 NormalizedEvent("message_delta", {"preview_id": "p1", "delta": delta})
             )
-        return 0, "", [], None, None
+        return shared_live_attempt._TurnOutcome(0, "", [], None, None)
 
     def configure(control: Any, supervisor: Any, _finish: Any) -> None:
         _probe_then_replace(

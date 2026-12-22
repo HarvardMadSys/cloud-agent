@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-21 21:29+0000\n"
+"POT-Creation-Date: 2026-12-22 01:08+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -122,7 +122,11 @@ msgid ""
 " same operations in the control-plane container, which already holds the "
 "database credential, so the deployment needs no static administrator "
 "credential:"
-msgstr "编排程序可以通过管理 API（`GET /admin/agent/runner-hosts`、`POST …/<host>/drain` 和 `…/undrain`）读取主机池并持有栅栏，这需要一个范围为 `deploy` 的[具名管理令牌](local-accounts.md#admin-tokens)，或者 `ADMIN_TOKEN`，后者的每次使用都会被记录并告警。在控制平面机器上，它也可以改在控制平面容器里执行同样的操作；这个容器本来就持有数据库凭据，所以部署不需要静态的管理员凭据："
+msgstr ""
+"编排程序可以通过管理 API（`GET /admin/agent/runner-hosts`、`POST …/<host>/drain` 和 "
+"`…/undrain`）读取主机池并持有栅栏，这需要一个范围为 `deploy` 的[具名管理令牌](local-accounts.md"
+"#admin-tokens)，或者 "
+"`ADMIN_TOKEN`，后者的每次使用都会被记录并告警。在控制平面机器上，它也可以改在控制平面容器里执行同样的操作；这个容器本来就持有数据库凭据，所以部署不需要静态的管理员凭据："
 
 #: ../developer/deployment-reliability.md:61
 #, python-brace-format
@@ -318,17 +322,21 @@ msgstr ""
 
 #: ../developer/deployment-reliability.md
 msgid ""
-"The sandbox manager credential the control plane reads is empty, so every"
-" claim is refused and no turn can start, queued or not. It is also logged"
-" once, as an error, when the monitor starts. The saved setting is the one"
-" read: a value only in `AGENT_SANDBOX_MANAGER_TOKEN` does not count, and "
-"the alert's `sandbox_manager_credential_in_environment` says when that is"
-" the case. Save it in Admin → Settings."
+"The sandbox manager credential or the host and worker signing key the "
+"control plane reads is empty, so every claim is refused and no turn can "
+"start, queued or not. It is also logged once, as an error, when the "
+"monitor starts, and shown on every admin page. The saved setting is the "
+"one read: a value only in `AGENT_SANDBOX_MANAGER_TOKEN` or "
+"`AGENT_CONTROL_TOKEN_SECRET` does not count, and the alert's "
+"`sandbox_manager_credential_in_environment` or "
+"`control_signing_key_in_environment` says when that is the case. Save it "
+"in Admin → Settings."
 msgstr ""
-"控制平面读取的 sandbox manager 凭据为空，因此每次领取都会被拒绝，无论队列里有没有任务，都没有任何轮次能够开始。"
-"监控启动时还会以错误级别记录一次。读取的是已保存的设置：只存在于 `AGENT_SANDBOX_MANAGER_TOKEN` "
-"中的值不算数，告警中的 `sandbox_manager_credential_in_environment` 会指出这种情况。请在 Admin → "
-"Settings 中保存它。"
+"控制平面读取的 sandbox manager 凭据或主机和 worker "
+"签名密钥为空，因此每次领取都会被拒绝，无论队列里有没有任务，都没有任何轮次能够开始。监控启动时还会以错误级别记录一次，并显示在每个管理页面上。读取的是已保存的设置：只存在于"
+" `AGENT_SANDBOX_MANAGER_TOKEN` 或 `AGENT_CONTROL_TOKEN_SECRET` 中的值不算数，告警中的"
+" `sandbox_manager_credential_in_environment` 或 "
+"`control_signing_key_in_environment` 会指出这种情况。请在 Admin → Settings 中保存它。"
 
 #: ../developer/deployment-reliability.md
 msgid "`queued_without_host`"
@@ -373,15 +381,18 @@ msgstr "之前报告的问题已经消失。"
 #: ../developer/deployment-reliability.md:163
 msgid ""
 "Follow-ups waiting behind an earlier turn are excluded, and occupied "
-"slots with running work are normal backpressure. The monitor only "
-"reports: it never claims jobs, restarts hosts, changes scheduling or "
-"relaxes isolation. A dead API cannot monitor itself, so keep external "
-"process and HTTP monitoring."
+"slots with running work are normal backpressure. So is a turn held back "
+"by [Running turns per user](operations.md#running-turns-per-user): its "
+"user has a turn running. The monitor only reports: it never claims jobs, "
+"restarts hosts, changes scheduling or relaxes isolation. A dead API "
+"cannot monitor itself, so keep external process and HTTP monitoring."
 msgstr ""
-"排在前一个轮次后面等待的后续消息不计入，槽位被运行中的工作占满是正常的背压。监控只报告：它从不认领任务、重启主机、改变调度或放宽隔离。挂掉的 "
-"API 无法监控自己，所以仍要保留外部的进程和 HTTP 监控。"
+"排在前一个轮次后面等待的后续消息不计入，槽位被运行中的工作占满是正常的背压。因为[每个用户同时运行的轮次数](operations.md"
+"#running-turns-per-"
+"user)上限而等待的轮次也是如此：该用户正有轮次在运行。监控只报告：它从不认领任务、重启主机、改变调度或放宽隔离。挂掉的 API "
+"无法监控自己，所以仍要保留外部的进程和 HTTP 监控。"
 
-#: ../developer/deployment-reliability.md:168
+#: ../developer/deployment-reliability.md:170
 msgid ""
 "Events are always logged. For notifications, set **Alert webhook URL** in"
 " Admin → Settings → Operations (initially `AGENT_ALERT_WEBHOOK_URL`) to a"
@@ -407,11 +418,136 @@ msgstr ""
 "中的地址块，保存时和每次投递之前都会被拒绝，而且每次投递只连接刚刚检查过的地址。重定向会被拒绝；投递失败时记录日志但不包含 "
 "URL，也不影响请求。通知跟随状态变化发送，状态不变时最多每 30 分钟重复一次，投递失败则在下一分钟重试。部署流程的告警由下游发行版负责。"
 
-#: ../developer/deployment-reliability.md:182
+#: ../developer/deployment-reliability.md:184
+msgid "An empty signing key"
+msgstr "签名密钥为空"
+
+#: ../developer/deployment-reliability.md:186
+msgid ""
+"The control plane starts without a host and worker signing key, and an "
+"administrator can clear it while turns run. Until one is saved, nothing "
+"it signs can be verified, and every request that needs it is refused:"
+msgstr ""
+"没有主机和 worker "
+"签名密钥时，控制平面仍会启动；管理员也可以在轮次运行时清除它。在保存新的密钥之前，它签发的任何凭据都无法验证，所有需要它的请求都会被拒绝："
+
+#: ../developer/deployment-reliability.md:190
+msgid ""
+"Worker requests of running turns, and the MCP, model and GitHub relays, "
+"answer 503 with `Retry-After`. A runner retries an event upload for up to"
+" 60 seconds and its lease renewal until the lease runs out, 120 seconds "
+"by default after the last one. If the same key is saved again before "
+"either ends, the turn goes on; otherwise it ends as failed or lost."
+msgstr ""
+"运行中轮次的 worker 请求，以及 MCP、模型和 GitHub 中继，返回 503 和 `Retry-After`。runner "
+"重试事件上传最多 60 秒，重试租约续期直到租约到期（默认为上次续期后 120 "
+"秒）。如果在两者结束之前重新保存了同一个密钥，轮次会继续；否则它会以失败或丢失告终。"
+
+#: ../developer/deployment-reliability.md:195
+msgid ""
+"Host requests answer 503 with `Retry-After`. A host gets no work, but "
+"keeps sending heartbeats and claims. When the same key is saved again, it"
+" takes work within about a minute, without a restart. An environment test"
+" or build that was running is cancelled if one of its reports is refused."
+msgstr ""
+"主机请求返回 503 和 `Retry-"
+"After`。主机领不到工作，但会继续发送心跳和领取请求。重新保存同一个密钥后，它会在大约一分钟内恢复领取工作，无需重新启动。正在运行的环境测试或构建，如果有一次上报被拒绝，就会被取消。"
+
+#: ../developer/deployment-reliability.md:199
+msgid "Registering a host answers 503 and does not spend the enrollment token."
+msgstr "注册主机返回 503，并且不会消耗注册令牌。"
+
+#: ../developer/deployment-reliability.md:201
+msgid ""
+"Saving a different key is a replacement: running turns end at their next "
+"heartbeat, and every host must enroll again."
+msgstr "保存不同的密钥等于更换密钥：运行中的轮次在下一次心跳时结束，每台主机都必须重新注册。"
+
+#: ../developer/deployment-reliability.md:204
+msgid "Readiness and background loops"
+msgstr "就绪检查与后台循环"
+
+#: ../developer/deployment-reliability.md:206
+msgid ""
+"`GET /healthz` answers 200 while the API process serves requests. `GET "
+"/readyz` also checks what the control plane needs to do its work, and "
+"answers 503 when a check fails, or 200 when none does:"
+msgstr ""
+"只要 API 进程还在处理请求，`GET /healthz` 就返回 200。`GET /readyz` "
+"还会检查控制平面工作所需的条件：有检查失败时返回 503，全部通过时返回 200："
+
+#: ../developer/deployment-reliability.md
+msgid "`failed` contains"
+msgstr "`failed` 中包含"
+
+#: ../developer/deployment-reliability.md
+msgid "`database`"
+msgstr "`database`"
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"The database gave no answer within two seconds, the wait for a free "
+"connection of the API's pool included."
+msgstr "数据库在两秒内没有回答，其中包括等待 API 连接池空闲连接的时间。"
+
+#: ../developer/deployment-reliability.md
+msgid "`background_loops`"
+msgstr "`background_loops`"
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"`reaper_task` (ends the attempts of hosts that went away), "
+"`settings_task` (applies saved settings to this process) or "
+"`account_access_task` (stops the work of an owner whose access ended) is "
+"not running, or crashed more than once in a row and has not yet run for "
+"five minutes since."
+msgstr ""
+"`reaper_task`（结束已失联主机上的尝试）、`settings_task`（让本进程应用已保存的设置）或 "
+"`account_access_task`（停止访问权限已终止的所有者的工作）没有在运行，或者连续崩溃超过一次，且此后还没有连续运行满五分钟。"
+
+#: ../developer/deployment-reliability.md:219
+msgid ""
+"Point external monitoring at it, and alert after a few failures in a row:"
+" a restarting loop or a busy pool can fail one check. Through the edge "
+"its path is `/api/readyz`. It needs no credential, names only the check, "
+"and asks the database at most once a second however many callers there "
+"are. The log event `agent_not_ready` names the loops. A single crash "
+"fails the check only until the loop restarts, a second later. Do not "
+"restart the API when it fails: a restart does not repair a database, and "
+"a crashed loop is restarted without it. `deploy.sh` waits on `/healthz`: "
+"the API does not start without its database, and the first answer after a"
+" start comes before the loops have done a pass."
+msgstr ""
+"让外部监控访问它，并在连续失败几次之后再告警：正在重启的循环或繁忙的连接池都可能让某一次检查失败。经过 edge 时，它的路径是 "
+"`/api/readyz`。它不需要凭据，只给出失败的检查的名称，而且无论有多少调用方，每秒最多查询一次数据库。日志事件 "
+"`agent_not_ready` 会列出具体的循环。单次崩溃只会让检查失败到循环重新启动为止，也就是一秒之后。它失败时不要重启 "
+"API：重启修不好数据库，而崩溃的循环不需要重启 API 也会重新启动。`deploy.sh` 等待的是 `/healthz`：没有数据库时 "
+"API 不会启动，而启动后的第一次回答早于各循环完成第一轮工作。"
+
+#: ../developer/deployment-reliability.md:229
+msgid ""
+"Every listener restarts a background loop that crashes, after 1 second "
+"and then twice as long for each crash in a row, up to 60 seconds. A loop "
+"that ran for five minutes before it crashed starts again at 1 second. "
+"Each crash is logged as `agent_background_task_failed` with its traceback"
+" and each restart as `agent_background_task_restarted`. The alert webhook"
+" described above receives the event `background_loop_failed` with the "
+"loop's name in `details`, and never the error. Each process sends it for "
+"a loop at most once per alert reminder interval. A loop that keeps "
+"crashing needs its cause fixed: read the traceback."
+msgstr ""
+"每个监听进程都会重新启动崩溃的后台循环：先等 1 秒，之后每连续崩溃一次等待时间加倍，最长 60 秒。崩溃前已运行五分钟的循环重新从 1 "
+"秒开始。每次崩溃都会记录为 `agent_background_task_failed` 并附带 traceback，每次重新启动记录为 "
+"`agent_background_task_restarted`。上文所述的告警 webhook 会收到 "
+"`background_loop_failed` 事件，`details` "
+"中是循环的名称，绝不包含错误内容。对同一个循环，每个进程在一个告警提醒间隔内最多发送一次。不断崩溃的循环需要修复其原因：请查看 "
+"traceback。"
+
+#: ../developer/deployment-reliability.md:238
 msgid "Recovery boundaries"
 msgstr "恢复的边界"
 
-#: ../developer/deployment-reliability.md:184
+#: ../developer/deployment-reliability.md:240
 msgid ""
 "The [backup and recovery runbook](disaster-recovery.md) covers retention "
 "and recovery targets, coordinated database and host recovery sets, "
@@ -421,7 +557,7 @@ msgstr ""
 "[备份与恢复手册](disaster-"
 "recovery.md)涵盖保留期和恢复目标、协调一致的数据库与主机恢复集、加密密钥、恢复演练，以及恢复到上一个制品版本。"
 
-#: ../developer/deployment-reliability.md:188
+#: ../developer/deployment-reliability.md:244
 msgid ""
 "After a failed deployment, inspect both machines' deployment markers and "
 "the failure reason, then retry the same verified target. A failed host "
@@ -440,11 +576,11 @@ msgstr ""
 "的优雅停止；正在运行的轮次仍会完成，在针对同一目标重新执行激活之前，主机一直不可用。不要手动发布就绪状态。如果主机成功而控制平面失败，确切 SHA"
 " 的门槛可能让新工作一直排队，直到重试成功；队列监控会报告这种情况。"
 
-#: ../developer/deployment-reliability.md:199
+#: ../developer/deployment-reliability.md:255
 msgid "Push and pull-request failures"
 msgstr "推送和 pull request 失败"
 
-#: ../developer/deployment-reliability.md:201
+#: ../developer/deployment-reliability.md:257
 msgid ""
 "The platform does not publish workspaces, so there is no publication to "
 "retry. A push or pull request the agent could not make is part of its "

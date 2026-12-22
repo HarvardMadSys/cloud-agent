@@ -2391,7 +2391,78 @@ returns the turn with `POST /v1/agent/worker/jobs/<job>/release`, spending no
 attempt; once the CLI has admitted the turn, release is refused, so a prompt
 never runs twice. Consecutive launch failures pause claims with backoff and show
 on the Servers page. Run one runner container per host: scaling it would enroll
-the host twice. The queue is global FIFO with no per-user fairness or quota.
+the host twice. The queue is global FIFO: the oldest turn a host may take starts
+first, whoever owns it. [Running turns per user](#running-turns-per-user) can
+limit how many turns one user runs at once.
+
+#### Running turns per user
+
+**Admin → Settings → Operations → Running turns per user**
+(`turns.max_running_per_user`) is how many turns of one user may run at the same
+time. The default, `0`, sets no limit. It applies to every user without a limit
+of their own (below), administrators included, and to every turn: new chats, follow-ups, automatic goal rounds and
+Forks.
+
+A user's turn over the limit stays queued, and other users' turns start ahead of
+it. It is never refused or failed. When one of the user's running turns ends,
+their oldest waiting turn that a host may take can start, usually at once and
+within about five seconds when another host has to take it. A turn that is being
+stopped, or that waits for an answer from its user, counts until it ends.
+
+A change applies to the next claim, within about five seconds. Lowering the limit
+stops nothing: the user's running turns finish, and none starts until fewer than
+the new limit are running. CloudLab and Chameleon autoscaling counts only the
+waiting turns the limit allows to start, so it adds no server for the others.
+It gives a user's free places to their oldest waiting turns first, including
+follow-ups that an existing server can start now.
+Turns waiting for the limit raise no queue alert by themselves.
+
+An administrator can give one account a limit of its own, on the account's page
+in **Admin → Users** under **Running turns limit**. It replaces the setting for
+that account, whether it is higher or lower:
+
+- **Use the default** follows the setting, whatever it is changed to.
+- **No limit for this account** lifts the setting's limit.
+- **A limit for this account** is a number from 1 to 10,000. It holds even
+  while the setting is `0`.
+
+The change is in the audit log and applies to the next claim, as a change of the
+setting does. A deleted account keeps its limit in case it is resumed; erasing
+the account removes it.
+
+Environment tests and prebuilds are not turns. They are not counted, and the
+limit does not hold them back, although each uses a slot on its host.
+
+#### Queued turns per user
+
+**Admin → Settings → Operations → Queued turns per user**
+(`turns.max_queued_per_user`) is how many turns of one user, administrators
+included, may wait to start at the same time. The default, `0`, sets no limit. A
+change applies to the next turn created, within about five seconds. Lowering the
+limit removes no waiting turn.
+
+At the limit, a new chat, or a message that would start a turn at once, is
+refused with `429` and the error type `queued_turn_limit`, and nothing is
+created. The web app shows the reason and keeps the draft. Running turns do not
+count. A turn that goes back to the queue because its host was lost counts, but
+is not refused.
+
+Work that starts without its owner waits instead:
+
+- A message left waiting in a chat stays in line, unchanged, when its turn could
+  start but its owner is at the limit. A message sent behind a running turn is
+  accepted at the limit, for it is not a turn yet.
+- A goal waits with its next automatic round. The wait uses none of the goal's
+  retries and never pauses it. The owner's waiting message still goes before the
+  round.
+
+The control plane looks for work that can start every 30 seconds, and leaves out
+the chats of owners at the limit, so that they never delay another owner's. Once
+an owner has room, their waiting work starts in one of the next passes, as much
+as there is room for: goals longest waiting first, and the messages of one chat
+in order.
+
+A Fork is never refused: it copies turns that have ended and queues none.
 
 ### The idle clock and safety watchdogs
 

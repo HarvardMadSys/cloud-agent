@@ -44,6 +44,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from cloud_agent import settings
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.source_control.github_app import GITHUB_API
 from cloud_agent.source_control.source_control import (
     OAuthStateError,
     consume_oauth_state,
@@ -62,7 +63,6 @@ SETUP_PATH = "/admin/settings/github-app"
 #: The connect flow's callback, which the App must list first (``operations.md``).
 CONNECT_CALLBACK_PATH = "/connected?provider=github"
 GITHUB_WEB = "https://github.com"
-GITHUB_API = "https://api.github.com"
 #: GitHub refuses a longer App name.
 MAX_NAME_CHARS = 34
 #: How many manifests one administrator may start in an hour. Each one that

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.bounded_output import OutputPump
 from cloud_agent_host.container.sandbox import STATE_MOUNT_TARGET
+from cloud_agent_host.driver_errors import UnreadableLine
 from cloud_agent_host.drivers import (
     TURN_STARTED,
     DriverError,
@@ -32,16 +33,20 @@ from cloud_agent_host.drivers import (
     user_message_event,
 )
 from cloud_agent_host.harness_event import LINE, HarnessEvent
+from cloud_agent_host.line_guard import events_or_raw_line
 from cloud_agent_host.observe.tool_windows import TOOL_MARK_FILE, hook_settings
 from cloud_agent_host.runtimes import (
     ERROR,
     ClaudeCodeRuntime,
+    one_of,
 )
 from cloud_agent_host.runtimes.claude.background import (
     BackgroundWork,
     SessionTasks,
     is_task_notification,
+    require_readable,
 )
+from cloud_agent_host.runtimes.unreadable import OPTIONAL_TEXT, unreadable, unreadable_text
 from cloud_agent_shared.event_payloads import parsed_cli_line
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
@@ -74,6 +79,49 @@ def _json_object(line: str) -> dict[str, Any] | None:
     except (ValueError, TypeError):
         return None
     return value if isinstance(value, dict) else None
+
+
+#: The lines that only report on the turn. An ``assistant`` line may hold the
+#: answer, and a ``result`` line ends the turn.
+_REPORTS = frozenset({"stream_event", "user", "rate_limit_event"})
+
+
+def _only_reports(record: dict[str, Any] | None) -> bool:
+    """Whether a turn goes on the same without this line (:mod:`cloud_agent_host.line_guard`).
+
+    What the turn itself reads of one, a question or a background task among
+    them, it has read by then. The ``init`` line names the session.
+    """
+    if record is None:
+        return False
+    subtype = record.get("subtype")
+    return one_of(record.get("type"), _REPORTS) or (
+        record.get("type") == "system" and isinstance(subtype, str) and subtype != "init"
+    )
+
+
+def _unreadable_answer(record: dict[str, Any]) -> str | None:
+    """What keeps an ``assistant`` line from being read, unless it is a subagent's.
+
+    A tool call or thinking is no part of the answer, so only its kind matters.
+    """
+    owner = record.get("parent_tool_use_id")
+    if record.get("type") != "assistant" or (isinstance(owner, str) and owner):
+        return None
+    problem = (
+        unreadable(record, "parent_tool_use_id", *OPTIONAL_TEXT)
+        or unreadable(record, "session_id", *OPTIONAL_TEXT)
+        or unreadable(record, "message", dict)
+    )
+    message = record.get("message") or {}
+    problem = problem or unreadable(message, "content", list)
+    for block in [] if problem else message.get("content") or []:
+        if not isinstance(block, dict):
+            return "a block of its content is not an object"
+        problem = problem or unreadable(block, "type", str)
+        if block.get("type") == "text":
+            problem = problem or unreadable(block, "text", str)
+    return problem
 
 
 def _json_copy(value: dict[str, Any]) -> dict[str, Any]:
@@ -172,7 +220,9 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         # subtypes, so normalized events can hide a later retry notification.
         record = self._background.read(line)[0]
         if isinstance(record, dict) and not record.get("parent_tool_use_id"):
-            observed = str(record.get("session_id") or "").strip()
+            # Anything but text names no session, as no id at all does.
+            session_id = record.get("session_id")
+            observed = session_id.strip() if isinstance(session_id, str) else ""
             expected = self._runtime.session_id or self._session._resume_session_id
             if observed and expected and observed != expected:
                 # Check before the normalizer can overwrite its saved id or
@@ -185,7 +235,18 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         if isinstance(record, dict):
             self._track_questions(record)
             self._track_tool_calls(record)
-        event = super().event_for_line(line)
+        problem = _unreadable_answer(record or {})
+        if problem is not None:
+            # Read on: the turn fails at the result Claude ends it with.
+            self._error_result = True
+            return HarnessEvent(ERROR, {"text": unreadable_text(problem)}, raw_line=line)
+        parse = super().event_for_line
+        (event,) = events_or_raw_line(
+            line,
+            lambda: [parse(line)],
+            only_reports=lambda: _only_reports(record),
+            runtime=self._runtime.name,
+        )
         if isinstance(record, dict) and (
             record.get("type") == "system" and record.get("subtype") == "api_retry"
         ):
@@ -210,6 +271,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         record, text, read = self._background.read(line)
         if record is None:
             return False
+        require_readable(record)
         kind = record.get("type")
         if read is not None:
             self._background.observe_read(read)
@@ -219,14 +281,20 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             self._background.observe_system(record)
         if kind == "control_response" and self._cancelled and self._answered:
             # An interrupt stops the background agents and opens no turn.
-            if self._background.running_agents:
+            if self._background.running_agents or self._background.unlisted:
                 self._session.retire_after_turn = True
             return True
         if kind != "result":
             return False
         notification = is_task_notification(record)
         self._answered = self._answered or not notification or self._prompt_read
-        if not self._answered or self._background.running_agents:
+        if not self._answered:
+            return False
+        if self._background.unlisted is not None and not self._cancelled:
+            # An agent may be at work, and no later line need say that it is
+            # not: this is neither the turn's end nor something to wait past.
+            raise UnreadableLine(unreadable_text(self._background.unlisted))
+        if self._background.running_agents:
             return False
         return self._cancelled or not self._background.unanswered
 
@@ -495,7 +563,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             return
         message = record.get("message")
         content = message.get("content") if isinstance(message, dict) else None
-        if kind not in {"assistant", "user"} or not isinstance(content, list):
+        if not one_of(kind, {"assistant", "user"}) or not isinstance(content, list):
             return
         release: list[PendingInput] = []
         with self._input_lock:

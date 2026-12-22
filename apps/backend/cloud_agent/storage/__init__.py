@@ -17,6 +17,35 @@ the same two rows in opposite orders deadlock, and Postgres aborts one of them:
 7. the sandbox group;
 8. the runner host row, then the enrollment tokens issued for it.
 
+While queued turns per user are limited, a transaction that inserts a queued
+turn takes one more lock, last: an advisory lock for the turn's owner
+(``require_queue_room``), immediately before the insert and after its
+conversation, jobs, membership and group. It is waited for, so that two
+submissions never count the same free place, and held to the end of the
+transaction. Nothing that waits for it can block its holder: after it, the
+holder writes only its own conversation's rows and the uploads its turn names,
+and an upload is claimed or pinned by no transaction that goes on to wait for
+this lock. With no limit nobody takes it.
+
+A claim of a turn whose owner has a cap on running turns, the deployment's or
+the account's own, takes one more lock after its turn, conversation and group
+and before the host row: an advisory lock for the
+turn's owner, held to the end of the transaction, so that two claims never
+count the same free place. Nothing else takes it, and there it is only tried
+(``pg_try_advisory_xact_lock``), never waited for, so it has no place in the
+order above. A claim that cannot have it, or that then counts the owner at the
+cap, rolls back to its savepoint, which lets the lock go with the turn, and
+passes over that owner. A claim that then has nothing to take ends its
+transaction and starts another, whose first lock is that of an owner it could
+not have, before the policy lock. Only there is the lock waited for, by a
+transaction that holds no other, so no cycle passes through the waiter; and a
+claim that holds it and waits for the policy lock is waited for by none that
+holds the policy lock, since those only try it. One claim per owner waits so in
+each process, ``CLAIM_OWNER_LOCK_WAIT_MS`` (500 ms) at most, and the others wait
+for that one without a connection. An owner without a limit takes no lock and is
+never waited for. An account's own cap is read without a lock on the account: a
+change applies to the next claim.
+
 A foreign key counts: inserting a row that references a conversation or a job,
 or pointing a row's reference at another one, share-locks it. So a transcript
 message is written after its conversation is locked, and a chat's first

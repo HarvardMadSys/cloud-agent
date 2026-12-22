@@ -67,6 +67,18 @@ class ConversationQueries(Protocol):
         """
         ...
 
+    async def at_running_turn_cap(
+        self, *, user_id: str, default_cap: int, except_job_id: str | None = None
+    ) -> bool:
+        """Whether this owner's running turns have reached the cap that applies to them.
+
+        That is the account's own cap if it has one, or else ``default_cap``,
+        the deployment's, ``0`` for no limit. Turns asked to stop count until
+        they end. ``except_job_id`` leaves one turn out; an id that is not this
+        owner's changes nothing.
+        """
+        ...
+
     async def owner_changes(
         self, *, user_id: str, job_ids: list[str], thread_ids: list[str]
     ) -> dict[str, list[dict[str, Any]]]:

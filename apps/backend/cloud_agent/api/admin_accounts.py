@@ -49,6 +49,7 @@ from cloud_agent.api.deps import (
 from cloud_agent.api.errors import typed_error
 from cloud_agent.application.account_credentials import connected_credentials
 from cloud_agent.application.owner_termination import terminate_owner_access
+from cloud_agent.application.running_turn_exceptions import running_turn_exception_saved
 from cloud_agent.domain.accounts import AccountNotFound
 from cloud_agent.domain.sign_in_provider import MAX_ISSUER_CHARS
 from cloud_agent.logging_utils import get_logger
@@ -58,6 +59,7 @@ from cloud_agent.schemas.accounts import (
     AccountImpactResponse,
     AccountLookupResponse,
     AccountNotesRequest,
+    AccountRunningTurnsRequest,
     AccountTeam,
     AdminAccountsResponse,
     ConnectedCredential,
@@ -386,6 +388,36 @@ async def annotate_account(
         actor_account_id=_actor_account(admin),
         admin_ip=get_client_ip(request),
     )
+    return account_entry(record)
+
+
+@router.patch(
+    "/{account_id}/running-turns",
+    response_model=AccountEntry,
+    dependencies=[Depends(require_json)],
+)
+async def set_account_running_turns(
+    account_id: str,
+    body: AccountRunningTurnsRequest,
+    request: Request,
+    admin: str = Depends(verify_admin_access),
+) -> AccountEntry:
+    """Set how many turns the account may run at once, in place of the deployment's cap.
+
+    ``default`` removes the account's own cap, ``unlimited`` sets no limit, and
+    ``limited`` takes ``limit``. A lower cap stops no running turn.
+    """
+    stored = {"default": None, "unlimited": 0, "limited": body.limit}[body.mode]
+    record = await local_accounts(request).set_running_turns_cap(
+        account_id=account_id,
+        max_running_turns=stored,
+        expected_version=body.expected_version,
+        actor_id=admin,
+        actor_account_id=_actor_account(admin),
+        admin_ip=get_client_ip(request),
+    )
+    if stored is not None:
+        running_turn_exception_saved()
     return account_entry(record)
 
 

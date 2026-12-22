@@ -30,6 +30,7 @@ from cloud_agent.api.deps import (
     get_client_ip,
     get_storage,
     log_admin_action,
+    require_jobs_store,
     verify_admin_access,
 )
 from cloud_agent.api.errors import as_http_exception, typed_error
@@ -119,23 +120,13 @@ async def _apply(command: Awaitable[_Result]) -> _Result:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from None
 
 
-def _require_store(store: _AdminHostsStorage | None) -> _AdminHostsStorage:
-    """Return the store or 503 — agent jobs are an optional deployment part."""
-    if store is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Agent jobs are not configured for this deployment.",
-        )
-    return store
-
-
 @router.get("/agent/runner-hosts", response_model=ListAgentRunnerHostsResponse)
 async def list_agent_runner_hosts(
     _admin_id: str = Depends(verify_admin_access),
     store: _AdminHostsStorage | None = Depends(get_storage),
 ) -> ListAgentRunnerHostsResponse:
     """List every machine in the agent runner pool, and the pinned one."""
-    return await pool_snapshot(_require_store(store).host_pool)
+    return await pool_snapshot(require_jobs_store(store).host_pool)
 
 
 @router.put("/agent/runner-hosts/active", response_model=ListAgentRunnerHostsResponse)
@@ -155,7 +146,7 @@ async def set_active_agent_runner_host(
     drain, which would mean waiting for the old host to empty before the new one
     starts.
     """
-    job_store = _require_store(store)
+    job_store = require_jobs_store(store)
     previous = await _apply(SandboxPlacement(job_store.host_pool).set_active(payload.host))
 
     await log_admin_action(
@@ -187,7 +178,7 @@ async def set_agent_runtime_version(
     the exact runtime version in its retained container. This applies to new
     groups; existing conversations keep the version they began on.
     """
-    job_store = _require_store(store)
+    job_store = require_jobs_store(store)
     previous = await _apply(
         HostCommands(job_store.host_pool).runtime_version(
             runtime=payload.runtime, version=payload.version
@@ -228,7 +219,7 @@ async def set_agent_host_settings(
     sandbox keeps its chat capacity, and the terminal limits apply from the
     sandbox manager's next sweep.
     """
-    job_store = _require_store(store)
+    job_store = require_jobs_store(store)
     previous = await _apply(HostCommands(job_store.host_pool).global_settings(payload.settings))
 
     await log_admin_action(
@@ -254,7 +245,7 @@ async def get_sandbox_archive_settings(
     store: _AdminHostsStorage | None = Depends(get_storage),
 ) -> SandboxArchiveSettingsResponse:
     """Read the one database-backed archive policy shared by every host."""
-    values = await _require_store(store).host_pool.sandbox_archive_settings()
+    values = await require_jobs_store(store).host_pool.sandbox_archive_settings()
     return SandboxArchiveSettingsResponse.model_validate(values)
 
 
@@ -304,7 +295,7 @@ async def set_sandbox_archive_settings(
     to a host, or else with its own workload identity, which still requires the
     bucket owner and KMS key.
     """
-    job_store = _require_store(store)
+    job_store = require_jobs_store(store)
     previous = await job_store.host_pool.sandbox_archive_settings()
     settings = payload.model_dump(exclude={"revision"})
     if settings["s3_uri"] is None:
@@ -386,7 +377,7 @@ async def set_agent_runner_host_settings(
     is none. Applied from the host's next heartbeat, like the global values,
     and kept through heartbeats and re-enrollment.
     """
-    job_store = _require_store(store)
+    job_store = require_jobs_store(store)
     previous = await _apply(
         HostCommands(job_store.host_pool).settings(host=host, changes=payload.settings)
     )
@@ -425,7 +416,7 @@ async def forget_agent_runner_host(
     decided inside the store's transaction, not by a check here: a check here
     is a read a concurrent switch can outrun.
     """
-    job_store = _require_store(store)
+    job_store = require_jobs_store(store)
     await _apply(HostCommands(job_store.host_pool).forget(host))
 
     await log_admin_action(
@@ -470,7 +461,7 @@ async def issue_host_enroll_token(
     The TTL stays short for the reason it always was: the window is one
     machine, once, for as long as it takes to finish a setup already under way.
     """
-    job_store = _require_store(store)
+    job_store = require_jobs_store(store)
     body = payload
     # A body is now required: it carries the host name, and there is no
     # sensible default for "which machine may this enrol".
@@ -543,7 +534,7 @@ async def drain_agent_runner_host(
     counter that walks down to zero, which is the number ``remove`` refuses to
     act before.
     """
-    job_store = _require_store(store)
+    job_store = require_jobs_store(store)
     if payload is not None:
         await _apply(
             HostCommands(job_store.host_pool).acquire_drain_fence(
@@ -593,7 +584,7 @@ async def undrain_agent_runner_host(
     to be sure about before making, and the whole value of draining is that it
     is the safe thing to try first.
     """
-    job_store = _require_store(store)
+    job_store = require_jobs_store(store)
     if payload is not None:
         if force:
             raise HTTPException(
@@ -686,7 +677,7 @@ async def remove_agent_runner_host(
     was retired. ``DELETE`` forgets that administrative row; neither action is
     evidence that the retained container or Docker data-root was deleted.
     """
-    job_store = _require_store(store)
+    job_store = require_jobs_store(store)
     deferred = await _apply(
         HostCommands(job_store.host_pool).remove(
             host=host, force=force, allow_unmoved=allow_unmoved
@@ -728,7 +719,7 @@ async def set_agent_runner_host_slots(
     shows whether the host has confirmed it, and says when a host is offline.
     ``null`` returns the host to its own ``AGENT_HOST_SLOTS`` default.
     """
-    job_store = _require_store(store)
+    job_store = require_jobs_store(store)
     before = await _apply(HostCommands(job_store.host_pool).slots(host=host, slots=payload.slots))
 
     await log_admin_action(
@@ -789,7 +780,7 @@ async def get_agent_runner_host_capacity_history(
                 f"Unsupported range {window!r}. Use one of: {', '.join(sorted(HISTORY_RANGES))}."
             ),
         )
-    history = await _require_store(store).host_capacity.host_capacity_history(
+    history = await require_jobs_store(store).host_capacity.host_capacity_history(
         host=host, range_seconds=seconds
     )
     if history is None:

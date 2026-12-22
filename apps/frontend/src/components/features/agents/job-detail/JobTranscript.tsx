@@ -520,7 +520,10 @@ export function JobTranscript({
             selectedAttemptIsCurrent={selectedAttemptIsCurrent}
             laterTurn={laterTurn}
           />
-          <QueueWaitNotice waiting={job.state === 'queued' && visibleEvents.length === 0} />
+          <QueueWaitNotice
+            jobId={job.id}
+            waiting={job.state === 'queued' && visibleEvents.length === 0}
+          />
         </div>
 
         <CurrentTurnEnd

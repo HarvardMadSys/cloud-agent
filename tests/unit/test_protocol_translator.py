@@ -221,6 +221,19 @@ def test_only_this_members_token_is_accepted(service, upstream):
     assert upstream.requests == []
 
 
+def test_a_request_nested_past_what_json_follows_is_refused(service, upstream):
+    binding, port = service
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    connection.request(
+        "POST",
+        _path(binding),
+        body=b"[" * 100_000,
+        headers={"authorization": f"Bearer {_TOKEN}"},
+    )
+    assert connection.getresponse().status == 400
+    assert upstream.requests == []
+
+
 def test_a_request_goes_to_the_bound_upstream_with_the_key(service, upstream):
     binding, port = service
     status, text = _call(port, _path(binding), token=_TOKEN, body=_body(binding))

@@ -197,7 +197,7 @@ passwords as Argon2id hashes.
 
 | Table | What a row is | Created in |
 |---|---|---|
-| `agent_local_accounts` | One account: its status, administrator flag, locale, how many wrong verification codes it has entered in its life (`0155_email_code_failures`), and the `version` its edits bump. Deletion marks it `deleted`, and erasure scrubs it to a tombstone. | `baseline/accounts.py` |
+| `agent_local_accounts` | One account: its status, administrator flag, locale, how many wrong verification codes it has entered in its life (`0155_email_code_failures`), its own cap on running turns (`max_running_turns`, `0165_account_running_turns`: `NULL` follows the deployment's setting, `0` is no limit), and the `version` its edits bump. Deletion marks it `deleted`, and erasure scrubs it to a tombstone. | `baseline/accounts.py` |
 | `agent_local_login_identities` | One way to sign in to an account: an email, a login name, a phone number or a link to the deployment's sign-in provider. An identifier belongs to one account, and an account has at most one of each kind. | `baseline/accounts.py` |
 | `agent_local_password_credentials` | An account's password hash, if it has a password. | `baseline/accounts.py` |
 | `agent_local_admissions` | An account's waiting-list application and the latest decision on it. An account without one has no access. | `baseline/accounts.py` |
@@ -423,8 +423,8 @@ conversation's rules take their `policy_revision` from the sequence
 
 | Table | What a row is | Created in |
 |---|---|---|
-| `agent_mcp_connections` | One MCP server an owner connected: its address or launch command, transport, kind of authorization, encrypted tokens, health, and the revisions every relay decision is checked against. Disconnecting erases the tokens and marks it deleted. | `baseline/connections.py` |
-| `agent_mcp_oauth_flows` | One OAuth sign-in for a connection, valid for 15 minutes and keyed by the hash of its `state`, with the encrypted PKCE verifier and client secret. | `baseline/connections.py` |
+| `agent_mcp_connections` | One MCP server an owner connected: its address or launch command, transport, kind of authorization, encrypted tokens, a program's encrypted keys (`env_secrets` in `launch_spec`), health, and the revisions every relay decision is checked against. Disconnecting erases the tokens and keys and marks it deleted. | `baseline/connections.py` |
+| `agent_mcp_oauth_flows` | One OAuth sign-in for a connection, valid for 15 minutes and keyed by the hash of its `state`, with the encrypted PKCE verifier and client secret. Disconnecting the connection, or changing what it reaches, deletes it. | `baseline/connections.py` |
 | `agent_mcp_capabilities` | A connection's latest discovery: its tools, resources, resource templates and prompts. | `baseline/connections.py` |
 | `agent_mcp_thread_bindings` | One conversation's use of one connection: its alias, whether it is on, and the rule for each tool, resource and prompt. A Fork copies its source's rows. | `baseline/connections.py` |
 | `agent_mcp_invocations` | One MCP call held for the owner's approval: its encrypted arguments, the revisions it was held under, the decision (due within 10 minutes by default) and how the call ended. Settled calls are kept. | `baseline/connections.py` |

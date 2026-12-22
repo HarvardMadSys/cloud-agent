@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 from cloud_agent.domain.cursors import encode_cursor
 from cloud_agent.schemas.admin_sandboxes import (
     SANDBOX_TRAJECTORY_MEMBER_LIMIT,
-    AdminSandbox,
     AdminSandboxCheckpoint,
     AdminSandboxDeletionAttempt,
     AdminSandboxDetail,
@@ -18,19 +17,19 @@ from cloud_agent.schemas.admin_sandboxes import (
     SandboxCursor,
     SandboxStateFilter,
     SandboxTrajectoryCursor,
-    resource_usage_view,
     sandbox_cursor_scope,
     sandbox_trajectory_cursor_scope,
 )
+from cloud_agent.storage._sql.admin_sandbox_inventory import (
+    ADMIN_SANDBOX_COLUMNS_SQL,
+    ADMIN_SANDBOX_JOINS_SQL,
+    inventory_view,
+)
 from cloud_agent.storage._sql.rows import load_json
-from cloud_agent.storage._sql.server_names import server_name_sql
 from cloud_agent.storage.repositories.admin.sandbox_inventory import PostgresAdminSandboxInventory
 
 if TYPE_CHECKING:
     import asyncpg
-
-#: The name the Servers page gives the sandbox's host.
-_SERVER_NAME = server_name_sql("h", "g.host")
 
 
 class PostgresAdminSandboxQueries:
@@ -69,51 +68,17 @@ class PostgresAdminSandboxQueries:
             rows = await conn.fetch(
                 f"""
                 WITH page AS (
-                    SELECT g.id, g.generation, g.stop_requested_at, g.archived_at,
-                           g.deletion_state, g.deletion_discard, g.deletion_request_id, g.deletion_requested_at,
-                           g.deletion_archive_key, g.deletion_archive_version_id,
-                           g.deletion_sha256, g.deletion_size_bytes, g.deletion_error, g.deletion_retry_exhausted_at, g.deleted_at,
-                           g.origin_thread_id, g.user_id, g.host,
-                           g.container_id, g.container_name,
-                           g.runtime_id, g.runtime_version, g.execution_profile,
-                           g.state, g.memory_limit, g.cpu_limit, g.disk_limit_mib,
-                           g.resident_slot_capacity, g.active_operation_count,
-                           g.terminal_count, g.terminal_count_observed_at,
-                           g.resource_snapshot, g.resource_sampled_at, g.resource_received_at,
-                           g.created_at, g.last_activity_at, g.idle_deadline, g.updated_at
+                    SELECT g.*
                     FROM agent_sandboxes g
                     WHERE ($3 = 'all' OR g.state = $3)
                       AND ($4 OR g.archived_at IS NULL)
                       AND ($1::text IS NULL OR g.id > $1)
                     ORDER BY g.id LIMIT $2
                 )
-                SELECT g.id, g.generation, g.stop_requested_at, g.archived_at, g.origin_thread_id,
-                       g.deletion_state, g.deletion_discard, g.deletion_request_id, g.deletion_requested_at,
-                       g.deletion_archive_key, g.deletion_archive_version_id,
-                       g.deletion_sha256, g.deletion_size_bytes, g.deletion_error, g.deletion_retry_exhausted_at, g.deleted_at,
-                       CASE WHEN t.title_source IN ('generated', 'manual')
-                            THEN LEFT(t.title, 160) END AS title,
-                       LEFT(t.repo, 256) AS repo, LEFT(g.user_id, 256) AS user_id,
-                       g.host, g.container_id, g.container_name,
-                       g.runtime_id, g.runtime_version, g.execution_profile,
-                       g.state, g.memory_limit, g.cpu_limit, g.disk_limit_mib,
-                       g.resident_slot_capacity, g.active_operation_count,
-                       g.terminal_count, g.terminal_count_observed_at,
-                       g.resource_snapshot, g.resource_sampled_at, g.resource_received_at,
-                       members.member_count, members.active_attempt_count,
-                       g.created_at, g.last_activity_at, g.idle_deadline, g.updated_at,
-                       h.last_heartbeat_at AS host_last_heartbeat_at, h.status AS host_status,
-                       {_SERVER_NAME} AS physical_host,
+                SELECT {ADMIN_SANDBOX_COLUMNS_SQL},
                        incident.last_incident, incident.last_incident_at
                 FROM page g
-                JOIN agent_threads t ON t.id = g.origin_thread_id AND t.user_id = g.user_id
-                LEFT JOIN agent_runner_hosts h ON h.host = g.host
-                CROSS JOIN LATERAL (
-                    SELECT COUNT(*) FILTER (WHERE m.resident_slot_id IS NOT NULL) AS member_count,
-                           COUNT(*) FILTER (WHERE m.active_attempt_id IS NOT NULL) AS active_attempt_count
-                    FROM agent_thread_sandbox_memberships m
-                    WHERE m.sandbox_id = g.id
-                ) members
+                {ADMIN_SANDBOX_JOINS_SQL}
                 LEFT JOIN LATERAL (
                     SELECT substr(e.event_type, 10) AS last_incident, e.created_at AS last_incident_at
                     FROM agent_sandbox_events e
@@ -129,16 +94,7 @@ class PostgresAdminSandboxQueries:
                 state,
                 include_archived,
             )
-        sandboxes = []
-        for row in rows[:limit]:
-            item = dict(row)
-            item["resource_usage"] = resource_usage_view(
-                load_json(item.pop("resource_snapshot")),
-                sampled_at=item.pop("resource_sampled_at"),
-                received_at=item.pop("resource_received_at"),
-                now=observed_at,
-            )
-            sandboxes.append(AdminSandbox.model_validate(item))
+        sandboxes = [inventory_view(row, observed_at) for row in rows[:limit]]
         next_cursor = None
         if len(rows) > limit:
             next_cursor = encode_cursor(
@@ -163,31 +119,9 @@ class PostgresAdminSandboxQueries:
             observed_at = await conn.fetchval("SELECT NOW()")
             row = await conn.fetchrow(
                 f"""
-                SELECT g.id, g.generation, g.stop_requested_at, g.archived_at, g.origin_thread_id,
-                       g.deletion_state, g.deletion_discard, g.deletion_request_id, g.deletion_requested_at,
-                       g.deletion_archive_key, g.deletion_archive_version_id,
-                       g.deletion_sha256, g.deletion_size_bytes, g.deletion_error, g.deletion_retry_exhausted_at, g.deleted_at,
-                       CASE WHEN t.title_source IN ('generated', 'manual')
-                            THEN LEFT(t.title, 160) END AS title,
-                       LEFT(t.repo, 256) AS repo, LEFT(g.user_id, 256) AS user_id,
-                       g.host, g.container_id, g.container_name,
-                       g.runtime_id, g.runtime_version, g.execution_profile,
-                       g.state, g.memory_limit, g.cpu_limit, g.disk_limit_mib,
-                       g.resident_slot_capacity, g.active_operation_count,
-                       g.terminal_count, g.terminal_count_observed_at,
-                       g.resource_snapshot, g.resource_sampled_at, g.resource_received_at,
-                       members.member_count, members.active_attempt_count,
-                       g.created_at, g.last_activity_at, g.idle_deadline, g.updated_at,
-                       h.last_heartbeat_at AS host_last_heartbeat_at, h.status AS host_status,
-                       {_SERVER_NAME} AS physical_host
+                SELECT {ADMIN_SANDBOX_COLUMNS_SQL}
                 FROM agent_sandboxes g
-                JOIN agent_threads t ON t.id = g.origin_thread_id AND t.user_id = g.user_id
-                LEFT JOIN agent_runner_hosts h ON h.host = g.host
-                CROSS JOIN LATERAL (
-                    SELECT COUNT(*) FILTER (WHERE m.resident_slot_id IS NOT NULL) AS member_count,
-                           COUNT(*) FILTER (WHERE m.active_attempt_id IS NOT NULL) AS active_attempt_count
-                    FROM agent_thread_sandbox_memberships m WHERE m.sandbox_id = g.id
-                ) members
+                {ADMIN_SANDBOX_JOINS_SQL}
                 WHERE g.id = $1
                 """,
                 sandbox_id,
@@ -221,15 +155,8 @@ class PostgresAdminSandboxQueries:
                 sandbox_id,
             )
             latest_checkpoint = await _latest_checkpoint(conn, sandbox_id)
-        item = dict(row)
-        item["resource_usage"] = resource_usage_view(
-            load_json(item.pop("resource_snapshot")),
-            sampled_at=item.pop("resource_sampled_at"),
-            received_at=item.pop("resource_received_at"),
-            now=observed_at,
-        )
         return AdminSandboxDetail(
-            sandbox=AdminSandbox.model_validate(item),
+            sandbox=inventory_view(row, observed_at),
             members=[AdminSandboxMember.model_validate(dict(member)) for member in member_rows],
             observed_at=observed_at,
             latest_checkpoint=latest_checkpoint,
@@ -257,34 +184,10 @@ class PostgresAdminSandboxQueries:
             observed_at = await conn.fetchval("SELECT NOW()")
             row = await conn.fetchrow(
                 f"""
-                SELECT g.id, g.generation, g.stop_requested_at, g.archived_at, g.origin_thread_id,
-                       g.deletion_state, g.deletion_discard, g.deletion_request_id, g.deletion_requested_at,
-                       g.deletion_archive_key, g.deletion_archive_version_id,
-                       g.deletion_sha256, g.deletion_size_bytes, g.deletion_error, g.deletion_retry_exhausted_at, g.deleted_at,
-                       CASE WHEN t.title_source IN ('generated', 'manual')
-                            THEN LEFT(t.title, 160) END AS title,
-                       LEFT(t.repo, 256) AS repo, LEFT(g.user_id, 256) AS user_id,
-                       g.host, g.container_id, g.container_name,
-                       g.runtime_id, g.runtime_version, g.execution_profile,
-                       g.state, g.memory_limit, g.cpu_limit, g.disk_limit_mib,
-                       g.resident_slot_capacity, g.active_operation_count,
-                       g.terminal_count, g.terminal_count_observed_at,
-                       g.resource_snapshot, g.resource_sampled_at, g.resource_received_at,
-                       members.member_count, members.active_attempt_count,
-                       members.member_history_count,
-                       g.created_at, g.last_activity_at, g.idle_deadline, g.updated_at,
-                       h.last_heartbeat_at AS host_last_heartbeat_at, h.status AS host_status,
-                       {_SERVER_NAME} AS physical_host
+                SELECT {ADMIN_SANDBOX_COLUMNS_SQL},
+                       members.member_history_count
                 FROM agent_sandboxes g
-                JOIN agent_threads t ON t.id = g.origin_thread_id AND t.user_id = g.user_id
-                LEFT JOIN agent_runner_hosts h ON h.host = g.host
-                CROSS JOIN LATERAL (
-                    SELECT COUNT(*) FILTER (WHERE m.resident_slot_id IS NOT NULL) AS member_count,
-                           COUNT(*) FILTER (WHERE m.active_attempt_id IS NOT NULL)
-                               AS active_attempt_count,
-                           COUNT(*) AS member_history_count
-                    FROM agent_thread_sandbox_memberships m WHERE m.sandbox_id = g.id
-                ) members
+                {ADMIN_SANDBOX_JOINS_SQL}
                 WHERE g.id = $1
                 """,
                 sandbox_id,
@@ -332,14 +235,7 @@ class PostgresAdminSandboxQueries:
                 limit + 1,
             )
             latest_checkpoint = await _latest_checkpoint(conn, sandbox_id)
-        item = dict(row)
-        item["resource_usage"] = resource_usage_view(
-            load_json(item.pop("resource_snapshot")),
-            sampled_at=item.pop("resource_sampled_at"),
-            received_at=item.pop("resource_received_at"),
-            now=observed_at,
-        )
-        member_history_count = int(item.pop("member_history_count"))
+        member_history_count = int(row["member_history_count"])
         events = []
         for event_row in event_rows[:limit]:
             event = dict(event_row)
@@ -355,7 +251,7 @@ class PostgresAdminSandboxQueries:
                 )
             )
         return AdminSandboxTrajectoryPage(
-            sandbox=AdminSandbox.model_validate(item),
+            sandbox=inventory_view(row, observed_at),
             members=[AdminSandboxMember.model_validate(dict(member)) for member in member_rows],
             member_history_count=member_history_count,
             member_history_truncated=member_history_count > len(member_rows),

@@ -19,6 +19,7 @@ owner's job, mapping the retaining host's own failure, and the response.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Protocol
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -41,20 +42,17 @@ from cloud_agent.api.deps import (
 from cloud_agent.api.errors import no_such_thread_error, typed_error
 from cloud_agent.api.workspace_errors import _sandbox_manager_http_error
 from cloud_agent.application import send_now as send_now_delivery
-from cloud_agent.application.follow_ups import (
-    prepare_follow_up,
-    sandbox_context_lost_error,
-    session_archived_error,
-)
-from cloud_agent.application.job_admission import idempotency_conflict
+from cloud_agent.application.follow_ups import prepare_follow_up
 from cloud_agent.application.pending_messages import (
     prepared_head,
     settle_queue,
     settle_queue_when_possible,
 )
 from cloud_agent.application.session_fork import ForkHostFailed, fork_settled_turn
+from cloud_agent.domain.conversation_refusals import ClientRequestConflict, PendingMessageConflict
 from cloud_agent.domain.execution import RUNNING, TERMINAL_STATES
 from cloud_agent.domain.pending_messages import PreparedHead, SettleOutcome
+from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING
 from cloud_agent.domain.requests import request_fingerprint
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
@@ -71,6 +69,7 @@ from cloud_agent.schemas import (
     AgentThreadQuestionsResponse,
     AgentThreadQueueResponse,
 )
+from cloud_agent.settings import integer_setting
 from cloud_agent.source_control.source_control_runtime import (
     SourceControlRuntime,  # noqa: TC001 — FastAPI resolves it.
 )
@@ -79,7 +78,8 @@ from cloud_agent.workers.job_event_signal import (  # noqa: TC001 — FastAPI re
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.domain.errors import Refused
+    from collections.abc import Iterator
+
     from cloud_agent.ports import (
         AttachmentRepository,
         ConversationCommands,
@@ -127,69 +127,22 @@ class _TurnsStorage(Protocol):
         ...
 
 
-def _no_such_message_error() -> HTTPException:
-    """A waiting message that is not there any more — deleted, or already sent."""
-    return typed_error(
-        404,
-        "pending_message_not_found",
-        "This message is no longer waiting: it was sent or removed.",
-    )
-
-
-def _message_refused(result: dict[str, Any]) -> HTTPException | Refused:
-    """The owner-facing refusal for a queue write the store turned down."""
-    error = result.get("error")
-    if error == "not_found":
-        return _no_such_message_error()
-    if error == "session_archived":
-        return session_archived_error()
-    if error == "sandbox_context_lost":
-        return sandbox_context_lost_error()
-    if error == "client_request_conflict":
-        return idempotency_conflict()
-    if error == "conversation_changed":
-        return HTTPException(
+@contextmanager
+def _attaching_the_current_message() -> Iterator[None]:
+    """Answer a write to a message that moved on with the message as it is now."""
+    try:
+        yield
+    except PendingMessageConflict as exc:
+        raise HTTPException(
             status_code=409,
             detail={
                 "error": {
-                    "type": "conversation_changed",
-                    "message": (
-                        "A chat sharing this workspace changed or is still busy. Wait for "
-                        "all chats' messages to finish, then refresh and try again."
-                    ),
+                    "type": exc.type,
+                    "message": exc.message,
+                    "current": _pending_response(exc.current).model_dump(mode="json"),
                 }
             },
-        )
-    if error == "attachments_unavailable":
-        return HTTPException(
-            status_code=400,
-            detail={
-                "error": {
-                    "type": "invalid_attachment_selection",
-                    "message": result.get("message")
-                    or "One or more uploads are no longer available. Attach them again.",
-                }
-            },
-        )
-    current = result.get("current")
-    if error == "revision_conflict":
-        message = "This message changed since you read it. The current version is attached."
-    else:
-        message = "This message is being handed to the running turn and cannot change now."
-    return HTTPException(
-        status_code=409,
-        detail={
-            "error": {
-                "type": str(error),
-                "message": message,
-                # The message as it is now, so a stale tab can show what won
-                # instead of retrying over it.
-                "current": _pending_response(current).model_dump(mode="json")
-                if current is not None
-                else None,
-            }
-        },
-    )
+        ) from exc
 
 
 async def _owned_latest_turn(
@@ -209,14 +162,8 @@ async def _owned_latest_turn(
 
 def _question_unreachable() -> HTTPException:
     """Keep a transport failure distinct from an agent with no questions."""
-    return HTTPException(
-        status_code=503,
-        detail={
-            "error": {
-                "type": "question_unreachable",
-                "message": "Could not reach the agent's questions. Try again.",
-            }
-        },
+    return typed_error(
+        503, "question_unreachable", "Could not reach the agent's questions. Try again."
     )
 
 
@@ -247,14 +194,8 @@ async def get_thread_questions(
             {"job_id": result.job_id, "attempt_id": attempt_id, "questions": pending["questions"]}
         )
     except (KeyError, TypeError, ValidationError) as exc:
-        raise HTTPException(
-            status_code=502,
-            detail={
-                "error": {
-                    "type": "invalid_question_response",
-                    "message": "The agent returned an invalid question. Try again.",
-                }
-            },
+        raise typed_error(
+            502, "invalid_question_response", "The agent returned an invalid question. Try again."
         ) from exc
 
 
@@ -274,14 +215,10 @@ async def answer_thread_question(
         or str(latest["id"]) != body.job_id
         or latest.get("current_attempt_id") != body.attempt_id
     ):
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": {
-                    "type": "question_expired",
-                    "message": "This question's turn has ended or changed. Refresh the questions.",
-                }
-            },
+        raise typed_error(
+            409,
+            "question_expired",
+            "This question's turn has ended or changed. Refresh the questions.",
         )
     sandbox_manager = await sandbox_manager_for_attempt(job_store.host_pool, body.attempt_id)
     if sandbox_manager is None:
@@ -329,12 +266,16 @@ async def _queue_result(
     if job is None and pending is None and client_request_id is not None:
         # Sent by a settlement that ran between this request's own and the read
         # above. Its key travelled onto the turn it became.
-        replayed = await job_store.conversation_commands.replayed_submission(
-            user_id=user["user_id"],
-            client_request_id=client_request_id,
-            fingerprint=fingerprint,
-        )
-        if replayed is not None and replayed.get("id") is not None:
+        try:
+            replayed = await job_store.conversation_commands.replayed_submission(
+                user_id=user["user_id"],
+                client_request_id=client_request_id,
+                fingerprint=fingerprint,
+            )
+        except ClientRequestConflict:
+            # The message was accepted; this only looks for what it became.
+            replayed = None
+        if replayed is not None:
             job = _job_response(
                 await _owned_job(job_store.conversation_queries, str(replayed["id"]), user)
             )
@@ -409,7 +350,10 @@ async def _settle_without_app(
 
 
 @router.post(
-    "/threads/{thread_id}/messages", response_model=AgentThreadMessageResult, status_code=201
+    "/threads/{thread_id}/messages",
+    response_model=AgentThreadMessageResult,
+    status_code=201,
+    responses={429: {"description": "The owner has as many turns waiting to start as allowed."}},
 )
 async def submit_thread_message(
     thread_id: str,
@@ -441,6 +385,11 @@ async def submit_thread_message(
     An accepted idle-only
     action creates its turn in that same transaction without entering the
     pending queue.
+
+    A message that would become a turn now is refused with 429
+    ``queued_turn_limit`` while the owner has as many turns waiting to start as
+    the deployment allows. One that waits behind a turn or another message is
+    accepted, and is sent once there is room.
     """
     job_store = require_store(store)
     latest = await _owned_latest_turn(job_store, thread_id, user)
@@ -460,8 +409,6 @@ async def submit_thread_message(
             user_id=user["user_id"], client_request_id=idempotency_key, fingerprint=fingerprint
         )
         if replayed_job is not None:
-            if replayed_job.get("error") == "client_request_conflict":
-                raise idempotency_conflict()
             return AgentThreadMessageResult(
                 job=_job_response(
                     await _owned_job(job_store.conversation_queries, str(replayed_job["id"]), user)
@@ -471,8 +418,6 @@ async def submit_thread_message(
             user_id=user["user_id"], client_request_id=idempotency_key, fingerprint=fingerprint
         )
         if replayed is not None:
-            if replayed.get("error") == "client_request_conflict":
-                raise idempotency_conflict()
             return AgentThreadMessageResult(pending=_pending_response(replayed["message"]))
     prepared = await prepare_follow_up(
         latest,
@@ -504,11 +449,8 @@ async def submit_thread_message(
         reset_reasoning_effort=prepared.reset_reasoning_effort,
         skills=prepared.skills,
         attachments=prepared.attachments,
+        max_queued_turns_per_user=integer_setting(MAX_QUEUED_TURNS_SETTING),
     )
-    if submitted.get("error") is not None:
-        if submitted["error"] == "not_found":
-            raise no_such_thread_error(thread_id)
-        raise _message_refused(submitted)
     if submitted.get("job_id") is not None:
         # A guarded action created its turn atomically, or a concurrent send
         # with this key got there first.
@@ -622,15 +564,14 @@ async def edit_thread_message(
         )
         if changes.get("model"):
             changes["model"] = prepared.model
-    result = await job_store.pending_messages.edit_message(
-        thread_id=thread_id,
-        user_id=user["user_id"],
-        message_id=message_id,
-        revision=body.revision,
-        changes=changes,
-    )
-    if result.get("error") is not None:
-        raise _message_refused(result)
+    with _attaching_the_current_message():
+        await job_store.pending_messages.edit_message(
+            thread_id=thread_id,
+            user_id=user["user_id"],
+            message_id=message_id,
+            revision=body.revision,
+            changes=changes,
+        )
     outcome = await _settle_without_app(
         job_store, thread_id=thread_id, owners=owners, source_control=source_control
     )
@@ -659,11 +600,10 @@ async def delete_thread_message(
     """
     job_store = require_store(store)
     await _owned_latest_turn(job_store, thread_id, user)
-    result = await job_store.pending_messages.delete_message(
-        thread_id=thread_id, user_id=user["user_id"], message_id=message_id, revision=revision
-    )
-    if result.get("error") is not None:
-        raise _message_refused(result)
+    with _attaching_the_current_message():
+        await job_store.pending_messages.delete_message(
+            thread_id=thread_id, user_id=user["user_id"], message_id=message_id, revision=revision
+        )
     # The message may have been what stopped the line; what was behind it can
     # go now, or once the App is back if it cannot be loaded at the moment.
     outcome = await _settle_without_app(
@@ -672,70 +612,12 @@ async def delete_thread_message(
     return await _queue_result(job_store, thread_id=thread_id, user=user, outcome=outcome)
 
 
-def _send_now_refused(result: dict[str, Any]) -> HTTPException | Refused:
-    """The owner-facing refusal for a message that cannot be sent into the turn now."""
-    error = result.get("error")
-    if error == "not_running":
-        return HTTPException(
-            status_code=409,
-            detail={
-                "error": {
-                    "type": "not_running",
-                    "message": "The turn has not started, or is stopping; the message "
-                    "stays in line and goes when it can.",
-                }
-            },
-        )
-    if error == "model_mismatch":
-        return HTTPException(
-            status_code=409,
-            detail={
-                "error": {
-                    "type": "send_now_model_mismatch",
-                    "message": "This message chose a different model or source than the "
-                    "running turn; it stays in line and runs as its own turn on that choice.",
-                }
-            },
-        )
-    if error == "has_attachments":
-        return HTTPException(
-            status_code=409,
-            detail={
-                "error": {
-                    "type": "send_now_has_attachments",
-                    "message": "A message with uploads starts a turn of its own; it "
-                    "cannot join the running one.",
-                }
-            },
-        )
-    if error == "not_editable":
-        current = result.get("current") or {}
-        if current.get("state") != "sending":
-            return HTTPException(
-                status_code=409,
-                detail={
-                    "error": {
-                        "type": "not_editable",
-                        "message": "This message is being edited or was refused; save it first.",
-                        "current": _pending_response(current).model_dump(mode="json")
-                        if current
-                        else None,
-                    }
-                },
-            )
-    return _message_refused(result)
-
-
 def _mid_turn_input_unsupported() -> HTTPException:
-    return HTTPException(
-        status_code=409,
-        detail={
-            "error": {
-                "type": "mid_turn_input_unsupported",
-                "message": "This conversation's turn cannot take a message while it "
-                "runs; the message stays in line and goes when the turn ends.",
-            }
-        },
+    return typed_error(
+        409,
+        "mid_turn_input_unsupported",
+        "This conversation's turn cannot take a message while it "
+        "runs; the message stays in line and goes when the turn ends.",
     )
 
 
@@ -802,12 +684,13 @@ async def send_pending_message_now(
     latest = await _owned_latest_turn(job_store, thread_id, user)
     if latest.get("state") not in TERMINAL_STATES and not mid_turn_input_supported(latest):
         raise _mid_turn_input_unsupported()
-    began = await job_store.pending_messages.begin_send_now(
-        thread_id=thread_id,
-        user_id=user["user_id"],
-        message_id=message_id,
-        revision=body.revision,
-    )
+    with _attaching_the_current_message():
+        began = await job_store.pending_messages.begin_send_now(
+            thread_id=thread_id,
+            user_id=user["user_id"],
+            message_id=message_id,
+            revision=body.revision,
+        )
     if began.get("idle"):
         outcome = await _settle(
             job_store, thread_id=thread_id, owners=owners, app_credentials=app_credentials
@@ -815,8 +698,6 @@ async def send_pending_message_now(
         return await _queue_result(
             job_store, thread_id=thread_id, user=user, outcome=outcome, message_id=message_id
         )
-    if "error" in began:
-        raise _send_now_refused(began)
     message = began["message"]
     if began["attempt_id"] is None:
         send_now_delivery.start_send_now_handover(
@@ -896,13 +777,7 @@ async def resume_thread_queue(
     """
     job_store = require_store(store)
     await _owned_latest_turn(job_store, thread_id, user)
-    result = await job_store.pending_messages.resume_queue(
-        thread_id=thread_id, user_id=user["user_id"]
-    )
-    if result.get("error") is not None:
-        if result["error"] == "not_found":
-            raise no_such_thread_error(thread_id)
-        raise _message_refused(result)
+    await job_store.pending_messages.resume_queue(thread_id=thread_id, user_id=user["user_id"])
     logger.info(
         "agent_pending_queue_resumed",
         extra={"event": "agent_pending_queue_resumed", "thread_id": thread_id},

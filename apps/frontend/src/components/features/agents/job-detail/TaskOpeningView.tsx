@@ -86,7 +86,7 @@ export function TaskOpeningView({ opening }: { opening: TaskOpening | null }) {
           {/* The composer's place, as `JobComposer` holds it. Nothing here
               takes text: what is typed before the task has loaded would go
               to a conversation the page has not read yet. */}
-          <div className="sticky bottom-0 z-10 -mx-1 mt-3 bg-surface px-1 pb-2 pt-2">
+          <div className="sticky bottom-0 z-10 -mx-1 -mb-4 mt-3 bg-surface px-1 pb-6 pt-2">
             {/* The status line on the composer keeps its height before its first figure. */}
             <div aria-hidden="true" className="h-7 max-sm:hidden" />
             <div aria-hidden="true" className="ui-composer cursor-default rounded-2xl opacity-60">

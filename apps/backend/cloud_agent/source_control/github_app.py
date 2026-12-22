@@ -37,7 +37,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
 from cloud_agent.domain.source_control import is_ref_name
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.settings import number_setting
+from cloud_agent.settings import SETTINGS_BY_KEY, number_setting
 from cloud_agent.source_control.github_cache import RepositoryCache
 from cloud_agent.source_control.source_control import (
     SourceControlCipher,
@@ -49,7 +49,7 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-GITHUB_API = "https://api.github.com"
+GITHUB_API = str(SETTINGS_BY_KEY["github_api_url"].default)
 GITHUB_OAUTH_AUTHORIZE = "https://github.com/login/oauth/authorize"
 
 # GitHub rejects an App JWT with more than ten minutes of life. Nine leaves

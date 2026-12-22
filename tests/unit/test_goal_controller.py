@@ -168,7 +168,11 @@ class FakeWakeups:
         return row
 
     async def claim_wakeups(
-        self, *, limit: int = 1, thread_id: str | None = None
+        self,
+        *,
+        limit: int = 1,
+        thread_id: str | None = None,
+        max_queued_turns_per_user: int = 0,
     ) -> list[dict[str, Any]]:
         """Lease what is due, oldest first: pending, unparked, past any backoff, unleased.
 
@@ -338,6 +342,7 @@ class FakeConversationCommands:
         client_request_id: str,
         client_request_fingerprint: str,
         wakeup_id: str | None = None,
+        max_queued_turns_per_user: int = 0,
     ) -> dict[str, Any] | None:
         if self._store.fail_rounds > 0:
             self._store.fail_rounds -= 1
@@ -449,7 +454,9 @@ class FakePendingMessages:
         self._store = store
         self.waiting: list[str] = []
 
-    async def settle_queue(self, *, thread_id: str, prepared: Any = None) -> SettleOutcome:
+    async def settle_queue(
+        self, *, thread_id: str, prepared: Any = None, max_queued_turns_per_user: int = 0
+    ) -> SettleOutcome:
         if not self.waiting or self._store.live_turn() is not None:
             return SettleOutcome()
         prompt = self.waiting.pop(0)

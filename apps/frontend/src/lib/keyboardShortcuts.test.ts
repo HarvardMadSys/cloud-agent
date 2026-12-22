@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  isTrajectoryPrefix,
   DEFAULT_KEYBOARD_SHORTCUTS,
   chordAriaLabel,
   chordLabel,
@@ -145,6 +146,29 @@ describe('the Trajectory’s keys', () => {
     expect(trajectoryKeyAction(press({ key: 'e' }))).toBe('nextError');
     expect(trajectoryKeyAction(press({ key: 'c' }))).toBe('copyStep');
     expect(trajectoryKeyAction(press({ key: '?', shiftKey: true }))).toBe('help');
+    expect(trajectoryKeyAction(press({ key: '/' }))).toBe('search');
+    expect(trajectoryKeyAction(press({ key: 'o' }))).toBe('toggleSection');
+    expect(trajectoryKeyAction(press({ key: 'O', shiftKey: true }))).toBe('toggleSections');
+    expect(trajectoryKeyAction(press({ key: '1' }))).toBe('showChat');
+    expect(trajectoryKeyAction(press({ key: '2' }))).toBe('showTrajectory');
+    expect(trajectoryKeyAction(press({ key: '3' }))).toBe('showContext');
+  });
+
+  it('find / and the digits where a layout has them on Shift', () => {
+    expect(trajectoryKeyAction(press({ key: '/', shiftKey: true }))).toBe('search');
+    expect(trajectoryKeyAction(press({ key: '1', shiftKey: true }))).toBe('showChat');
+  });
+
+  it('name a filter with the letter after f, which means nothing alone', () => {
+    expect(isTrajectoryPrefix(press({ key: 'f' }))).toBe(true);
+    // Control+F and Command+F are the browser's find.
+    expect(isTrajectoryPrefix(press({ key: 'f', ctrlKey: true }))).toBe(false);
+    expect(trajectoryKeyAction(press({ key: 'f' }))).toBeNull();
+    expect(trajectoryKeyAction(press({ key: 'e' }), true)).toBe('filterErrors');
+    expect(trajectoryKeyAction(press({ key: 't' }), true)).toBe('filterTools');
+    expect(trajectoryKeyAction(press({ key: 'm' }), true)).toBe('filterAssistant');
+    expect(trajectoryKeyAction(press({ key: 't' }))).toBeNull();
+    expect(trajectoryKeyAction(press({ key: 'j' }), true)).toBe('nextStep');
   });
 
   it('leave chords, Shift on a letter, a key in use and IME input to others', () => {

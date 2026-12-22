@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { SIDEBAR_MOTION_MS, useSidebarMotion } from './sidebarMotion';
+import { UI_DURATION_ENTER_MS, UI_DURATION_EXIT_MS, UI_EASE } from '@/lib/motion';
+import { useSidebarMotion } from './sidebarMotion';
 
 /**
  * jsdom lays nothing out and runs no Web Animations. These tests stand in for
@@ -123,7 +124,12 @@ describe('useSidebarMotion', () => {
     expect(screen.getByTestId('moving')).toHaveTextContent('true');
     expect(animations).toHaveLength(1);
     expect(animations[0].keyframes).toEqual([{ width: `${LIST_WIDTH}px` }, { width: '0px' }]);
-    expect(animations[0].options).toMatchObject({ duration: SIDEBAR_MOTION_MS, fill: 'forwards' });
+    // A closing list leaves, at the exit's pace.
+    expect(animations[0].options).toMatchObject({
+      duration: UI_DURATION_EXIT_MS,
+      easing: UI_EASE,
+      fill: 'forwards',
+    });
 
     act(() => animations[0].onfinish?.());
 
@@ -143,6 +149,12 @@ describe('useSidebarMotion', () => {
     expect(list()).toBeInTheDocument();
     expect(frame()).not.toHaveAttribute('inert');
     expect(animations[0].keyframes).toEqual([{ width: '0px' }, { width: `${LIST_WIDTH}px` }]);
+    // An opening one arrives, at the entrance's.
+    expect(animations[0].options).toMatchObject({
+      duration: UI_DURATION_ENTER_MS,
+      easing: UI_EASE,
+      fill: 'forwards',
+    });
 
     act(() => animations[0].onfinish?.());
     expect(list()).toBeInTheDocument();

@@ -35,6 +35,7 @@ from cloud_agent.tokens import (
     mint_residency_mcp_token,
     mint_residency_model_token,
 )
+from cloud_agent_shared.shared_protocol import RESIDENCY_MODEL_CREDENTIAL_PREFIX
 
 pytestmark = pytest.mark.asyncio
 
@@ -1490,3 +1491,28 @@ async def test_a_provided_connection_to_the_same_provider_is_sent_the_secret_too
     await _send(store, provider)
     [sent] = provider.requests
     assert sent.headers["x-application-secret"] == _SECRET
+
+
+@pytest.mark.parametrize("path", ["/v1/chat/completions", "/v1/messages"])
+@pytest.mark.parametrize("made_up", [False, True])
+async def test_without_the_signing_key_a_model_request_is_refused_for_now(
+    monkeypatch, caplog, path, made_up
+):
+    """A 503, which the CLIs retry; a 401 reads as a bad API key and ends the turn."""
+    token = f"{RESIDENCY_MODEL_CREDENTIAL_PREFIX}e30.e30" if made_up else _placeholder()
+    monkeypatch.delenv("AGENT_CONTROL_TOKEN_SECRET")
+    caplog.set_level(logging.INFO)
+    store, provider = _Store(), _Provider()
+
+    async def untouched(**_kwargs: Any) -> None:
+        pytest.fail("the store was asked about an unverified credential")
+
+    monkeypatch.setattr(store, "resolve_model_relay_caller", untouched)
+    response = await _send(store, provider, path=path, bearer=token)
+
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "5"
+    assert response.json()["error"]["code"] == "relay_unavailable"
+    assert provider.requests == []
+    assert not [record for record in caplog.records if record.exc_info]
+    assert token not in caplog.text

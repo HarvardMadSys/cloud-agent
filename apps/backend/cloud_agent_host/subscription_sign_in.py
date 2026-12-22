@@ -38,6 +38,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
 from cloud_agent_host.container.sandbox import SANDBOX_PATH, SandboxSpec, runtime_bin_dir
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.member_setup.member_homes import PRIVATE_MEMBER_STATE_ROOTS
+from cloud_agent_shared.host_settings import MAX_RESIDENT_SLOTS
 from cloud_agent_shared.kept_logins import KEPT_LOGIN_MARKER, KEPT_LOGIN_NEW
 from cloud_agent_shared.subscriptions import (
     SIGN_IN_REQUIRED,
@@ -148,7 +149,7 @@ def member_login_dir(slot_id: int, thread_id: str) -> str:
     the sandbox's disk, so no checkpoint, archive, deletion backup or Fork
     copy reads it. It is empty again whenever the sandbox starts.
     """
-    if not 0 <= slot_id < 128 or not thread_id:
+    if not 0 <= slot_id < MAX_RESIDENT_SLOTS or not thread_id:
         raise DriverError("a vendor login needs its member's slot and chat")
     key = hashlib.sha256(thread_id.encode("utf-8")).hexdigest()
     return f"{MEMBER_TMPFS_ROOT}/{slot_id}/logins/{key}"

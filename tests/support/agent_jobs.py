@@ -95,6 +95,8 @@ async def claim_job(
     host: str = "runner-a",
     host_credential_hash: str | object = _DEFAULT_CLAIM_VALUE,
     claim_attestation: dict[str, object] | object = _DEFAULT_CLAIM_VALUE,
+    max_running_turns_per_user: int = 0,
+    running_turn_exceptions: bool = False,
 ) -> dict | None:
     """Claim through the enrolled shared-session contract used in production."""
     credential = (
@@ -127,6 +129,8 @@ async def claim_job(
         host=host,
         host_credential_hash=credential,
         claim_attestation=attestation,
+        max_running_turns_per_user=max_running_turns_per_user,
+        running_turn_exceptions=running_turn_exceptions,
     )
 
 

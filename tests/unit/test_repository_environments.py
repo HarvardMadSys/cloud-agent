@@ -699,3 +699,47 @@ def test_environment_config_is_always_available_despite_legacy_flag(monkeypatch)
         )
     finally:
         settings.reset_settings()
+
+
+@pytest.mark.parametrize("cancelled", [False, True])
+@pytest.mark.parametrize("report_fails", [False, True])
+def test_a_phase_that_ends_in_an_error_is_not_left_running(
+    monkeypatch, tmp_path, cancelled, report_fails
+):
+    """The saved step says how it ended, the caller hears of it, and gets the error itself."""
+    error = RuntimeError("can't start new thread for demo-secret-123456")
+    cancel = threading.Event()
+    reported = []
+
+    def fail(*_args, **_kwargs):
+        if cancelled:
+            cancel.set()
+        raise error
+
+    def report(step):
+        reported.append(step)
+        if report_fails:
+            raise ValueError("the report failed")
+
+    monkeypatch.setattr(environment_preparation, "run_setup", fail)
+    with pytest.raises(RuntimeError) as raised:
+        EnvironmentPreparation(tmp_path).prepare(
+            _Backend(),
+            BoundEnvironment(
+                binding_id="bound",
+                setup_script="install",
+                variables=[
+                    EnvironmentVariable(name="TOKEN", value="demo-secret-123456", phase="setup")
+                ],
+            ),
+            callback=report,
+            cancel=cancel,
+        )
+
+    assert raised.value is error
+    receipt = json.loads(next(tmp_path.glob("*.json")).read_text())
+    [step] = receipt["steps"]
+    assert step["state"] == ("cancelled" if cancelled else "failed")
+    assert step["detail"] == "can't start new thread for [secret:TOKEN]"
+    assert reported == [step]
+    assert not receipt.get("setup_done")

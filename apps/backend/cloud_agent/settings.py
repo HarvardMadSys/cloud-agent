@@ -454,7 +454,43 @@ SETTINGS: tuple[Setting, ...] = (
         60,
         86400,
     ),
+    _numeric(
+        "turns.max_queued_per_user",
+        "Queued turns per user",
+        "Operations",
+        0,
+        0,
+        10_000,
+        description=(
+            "How many turns of one user may wait to start, administrators included; 0 means "
+            "no limit. A new turn over it is refused with 429."
+        ),
+        guide="operations.md#queued-turns-per-user",
+        apply_mode="next_operation",
+        apply_description=(
+            "Checked each time a turn is created; lowering it removes no waiting turn."
+        ),
+    ),
     _numeric("max_attempts", "Maximum job attempts", "Operations", 3, 1, 20),
+    # The page serves at most 24 hours, so by default anything older is deleted
+    # rather than merely hidden.
+    _numeric(
+        "turns.max_running_per_user",
+        "Running turns per user",
+        "Operations",
+        0,
+        0,
+        10_000,
+        description=(
+            "How many turns of one user, administrators included, may run at once. The rest "
+            "wait in the queue. 0 means no limit."
+        ),
+        guide="operations.md#running-turns-per-user",
+        apply_mode="next_operation",
+        apply_description=(
+            "Checked each time a server asks for a turn; lowering it stops no running turn."
+        ),
+    ),
     _numeric(
         "capacity_history_retention_s",
         "Capacity history retention (seconds)",
@@ -610,8 +646,8 @@ SETTINGS: tuple[Setting, ...] = (
         secret=True,
         minimum_bytes=MINIMUM_CREDENTIAL_BYTES,
         description=(
-            "A random key of at least 32 bytes. Replacing it invalidates host and worker "
-            "credentials, so hosts must enroll again."
+            "A random key of at least 32 bytes. Replacing it ends running turns, and hosts "
+            "must enroll again. While it is empty, no turn can start."
         ),
         guide="configuration.md#own-secrets",
     ),

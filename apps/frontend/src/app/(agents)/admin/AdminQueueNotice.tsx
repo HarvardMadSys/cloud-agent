@@ -8,8 +8,9 @@ import { getAdminQueueStatus, type AdminQueueStatus } from '@/lib/api/queueStatu
 /** How often an open admin page asks again; the server answers from a 15 s look. */
 export const ADMIN_QUEUE_POLL_MS = 60_000;
 
-const ENVIRONMENT_HAS_ONE =
-  ' The control plane’s environment has a value for AGENT_SANDBOX_MANAGER_TOKEN: save that one.';
+function environmentHasOne(variable: string): string {
+  return ` The control plane’s environment has a value for ${variable}: save that one.`;
+}
 
 function turns(count: number): string {
   return count === 1 ? '1 turn' : `${count} turns`;
@@ -24,9 +25,21 @@ export function queueNoticeText(
   const queue = status.queue;
   if (status.alarm === '') return null;
   if (status.alarm === 'execution_unconfigured') {
-    const fix = queue.sandbox_manager_credential_in_environment ? ENVIRONMENT_HAS_ONE : '';
+    const signingKey = Boolean(queue.control_signing_key_missing);
+    const both = signingKey && Boolean(queue.sandbox_manager_credential_missing);
+    let empty = 'the sandbox manager credential is';
+    if (signingKey) empty = 'the host and worker signing key is';
+    if (both) empty = 'the sandbox manager credential and the host and worker signing key are';
+    const fix = [
+      queue.sandbox_manager_credential_in_environment
+        ? environmentHasOne('AGENT_SANDBOX_MANAGER_TOKEN')
+        : '',
+      queue.control_signing_key_in_environment
+        ? environmentHasOne('AGENT_CONTROL_TOKEN_SECRET')
+        : '',
+    ].join('');
     return {
-      text: `No turn can start: the sandbox manager credential is empty, so every server is refused work.${fix}`,
+      text: `No turn can start: ${empty} empty, so every server is refused work.${fix}`,
       href: '/admin/settings',
       action: 'Open Settings',
     };

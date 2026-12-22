@@ -43,9 +43,22 @@ from cloud_agent_host.runtimes import (
     RAW,
     THINKING,
     cut_by_runner,
+    one_of,
     sent_whole_chars,
 )
-from cloud_agent_host.runtimes.acp.adapter import AUTH_REQUIRED_CODE, THINKING_CHARS, AcpRuntime
+from cloud_agent_host.runtimes.acp.adapter import (
+    AUTH_REQUIRED_CODE,
+    THINKING_CHARS,
+    AcpRuntime,
+    unreadable_content,
+)
+from cloud_agent_host.runtimes.unreadable import (
+    OPTIONAL_OBJECT,
+    OPTIONAL_TEXT,
+    require,
+    unreadable,
+    unreadable_text,
+)
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_shared.event_payloads import session_title_payload
 
@@ -296,8 +309,10 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             options = params.get("options") if isinstance(params, dict) else None
             choices = {
                 option.get("kind"): option.get("optionId")
-                for option in options or []
-                if isinstance(option, dict) and isinstance(option.get("optionId"), str)
+                for option in (options if isinstance(options, list) else [])
+                if isinstance(option, dict)
+                and isinstance(option.get("kind"), str)
+                and isinstance(option.get("optionId"), str)
             }
             chosen = next((choices[kind] for kind in _ALLOW_KINDS if kind in choices), None)
             outcome = (
@@ -348,14 +363,62 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         self, line: str, turn: JsonResidentTurn[AcpRuntime]
     ) -> tuple[bool, bool, bool]:
         """The prompt's answer ends the turn: an error before it ran, or why it stopped."""
-        value = self._object(line)
-        if value is None or not self._answers_prompt(value, turn):
+        value = self.read_line(line)
+        if value is None:
+            return False, False, False
+        require(value, "method", str)
+        if "method" in value:
+            require(value, "id", str, int)  # A request: the agent waits for its answer.
+        elif value.get("error") is not None:
+            # JSON-RPC 2.0: null where the agent cannot tell what it answers.
+            require(value, "id", *OPTIONAL_TEXT)
+        elif "result" in value or "error" in value:
+            require(value, "id", str)  # An answer, and every id sent is text.
+        if not self._answers_prompt(value, turn):
             return False, False, False
         if value.get("error") is not None:
             return True, True, False
-        result = value.get("result")
-        reason = result.get("stopReason") if isinstance(result, dict) else None
-        return True, reason in _STOPPED, True
+        return True, self._prompt_failure(value) is not None, True
+
+    def unreadable_answer(
+        self, value: dict[str, Any], turn: JsonResidentTurn[AcpRuntime]
+    ) -> str | None:
+        """An update that may be a piece of the answer."""
+        if value.get("method") != "session/update" or "id" in value:
+            return None
+        params = value.get("params")
+        if not isinstance(params, dict):
+            return unreadable(value, "params", dict)
+        update = params.get("update")
+        if not isinstance(update, dict):
+            return unreadable(params, "update", dict)
+        problem = unreadable(update, "sessionUpdate", str)
+        if problem is not None or update.get("sessionUpdate") != "agent_message_chunk":
+            return problem
+        return (
+            unreadable(params, "sessionId", str)
+            or unreadable(update, "messageId", *OPTIONAL_TEXT)
+            or unreadable_content(update)
+        )
+
+    #: The updates that only report on the turn. A message chunk is the answer,
+    #: and a thought chunk ends the block the answer is gathered in.
+    _REPORTS = frozenset({"tool_call", "tool_call_update", "plan", "session_info_update"})
+
+    def line_only_reports(self, value: dict[str, Any]) -> bool:
+        """An update of a tool call, the plan or the session's name.
+
+        Each is read whole before :meth:`_end_block` takes the answer gathered
+        so far, so one that cannot be read leaves that answer in place.
+        """
+        params = value.get("params")
+        update = params.get("update") if isinstance(params, dict) else None
+        return (
+            "id" not in value
+            and value.get("method") == "session/update"
+            and isinstance(update, dict)
+            and one_of(update.get("sessionUpdate"), self._REPORTS)
+        )
 
     def event_for_protocol_line(
         self, line: str, turn: JsonResidentTurn[AcpRuntime]
@@ -368,7 +431,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
     ) -> list[HarnessEvent]:
         """Every event one line of ``turn`` stands for; a block is reported when it ends."""
         assert isinstance(turn, AcpTurn)
-        value = self._object(line)
+        value = self.read_line(line)
         if value is None:
             return [HarnessEvent(LINE, raw_line=line)]
         if self._answers_prompt(value, turn):
@@ -399,12 +462,14 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             self._gather(turn, self.runtime.chunk_text(update), limit=_GATHERED_THINKING_CHARS)
             return events or [HarnessEvent(LINE, raw_line=line)]
         if kind == "tool_call":
-            return [*self._end_block(turn, line), *self._tool_events(update, turn, line)]
+            tool_events = self._tool_events(update, turn, line)
+            return [*self._end_block(turn, line), *tool_events]
         if kind == "tool_call_update":
             call_id = str(update.get("toolCallId") or "")
             if not self.runtime.finished(update) or call_id in turn.finished_tools:
                 return [HarnessEvent(LINE, raw_line=line)]
-            return [*self._end_block(turn, line), *self._tool_events(update, turn, line)]
+            tool_events = self._tool_events(update, turn, line)
+            return [*self._end_block(turn, line), *tool_events]
         return self._other_update(kind, update, turn, line)
 
     def _other_update(
@@ -414,10 +479,8 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         if kind == "plan":
             text = _plan_text(update.get("entries"))
             if text:
-                return [
-                    *self._end_block(turn, line),
-                    _from(self.runtime.text_event(THINKING, text), line),
-                ]
+                plan = _from(self.runtime.text_event(THINKING, text), line)
+                return [*self._end_block(turn, line), plan]
         elif kind == "session_info_update":
             # The control plane may name the conversation after it. Grok Build
             # names its sessions itself.
@@ -461,15 +524,16 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
 
     def _end_block(self, turn: AcpTurn, line: str) -> list[HarnessEvent]:
         """The block being gathered, whole, now that something else has begun."""
-        kind, preview_id, text = turn.block_kind, turn.block_id, "".join(turn.block_text)
-        turn.block_kind, turn.block_id, turn.block_text, turn.block_chars = None, None, [], 0
-        if kind == MESSAGE and preview_id:
+        kind, text = turn.block_kind, "".join(turn.block_text)
+        preview_id = turn.block_id if kind == MESSAGE else None
+        events: list[HarnessEvent] = []
+        if kind is not None and text.strip():
+            events = [_from(self.runtime.text_event(kind, text, preview_id), line)]
+        if preview_id:
             turn.preview.finish(preview_id)
-        if kind is None or not text.strip():
-            return []
-        if kind == MESSAGE:
-            return [_from(self.runtime.text_event(MESSAGE, text, preview_id), line)]
-        return [_from(self.runtime.text_event(THINKING, text), line)]
+        # Taken only now that its event is made: nothing before this may lose it.
+        turn.block_kind, turn.block_id, turn.block_text, turn.block_chars = None, None, [], 0
+        return events
 
     def _tool_events(self, update: dict[str, Any], turn: AcpTurn, line: str) -> list[HarnessEvent]:
         """A tool call's use the first time it is seen, and its result once it has one."""
@@ -502,6 +566,13 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
                 {"text": lead + _error_text(error)}, text=len(lead) + _ERROR_MESSAGE_CHARS
             )
         result = value.get("result")
+        problem = (
+            unreadable(result, "stopReason", *OPTIONAL_TEXT)
+            if isinstance(result, dict)
+            else unreadable(value, "result", *OPTIONAL_OBJECT)
+        )
+        if problem is not None:
+            return {"text": unreadable_text(problem)}
         reason = result.get("stopReason") if isinstance(result, dict) else None
         stopped = _STOPPED.get(str(reason))
         return {"text": stopped.format(agent=self.runtime.agent)} if stopped else None

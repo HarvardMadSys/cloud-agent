@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 from cloud_agent.domain.backoff import doubling_backoff
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
-from cloud_agent.settings import number_setting
+from cloud_agent.settings import SETTINGS_BY_KEY, number_setting
 from cloud_agent_shared.storable_text import is_storable_json, storable_text
 
 if TYPE_CHECKING:
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     )
 
 logger = get_logger(__name__)
-REGISTRY_URL = "https://registry.modelcontextprotocol.io"
+REGISTRY_URL = str(SETTINGS_BY_KEY["mcp_registry_url"].default)
 _OFFICIAL = "io.modelcontextprotocol.registry/official"
 # An editorial shortlist for common coding workflows, not a download ranking.
 # Match publisher identifiers, never display names. Metadata still comes from
