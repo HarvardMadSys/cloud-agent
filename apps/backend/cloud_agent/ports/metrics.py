@@ -19,7 +19,12 @@ class MetricsQueries(Protocol):
         ...
 
     async def read_deployment(
-        self, *, since: datetime | None, followed: Collection[str]
+        self,
+        *,
+        since: datetime | None,
+        followed: Collection[str],
+        max_running_turns_per_user: int = 0,
+        running_turn_exceptions: bool = False,
     ) -> DeploymentReading:
         """The queue, the Hosts and the turns' progress, from one snapshot.
 
@@ -28,5 +33,12 @@ class MetricsQueries(Protocol):
                 ``None`` reports unfinished turns alone, with no waits.
             followed: Turns to report whatever became of them. One that no
                 longer exists is left out.
+            max_running_turns_per_user: The deployment's cap on running turns,
+                ``0`` for no limit, from ``turns.max_running_per_user``. A turn
+                its owner's cap holds back does not wait for a Host: it is not
+                in the queue's count or age, and no wait begins before its
+                owner was last at the cap.
+            running_turn_exceptions: Whether an account may have a cap of its
+                own, which replaces the deployment's.
         """
         ...

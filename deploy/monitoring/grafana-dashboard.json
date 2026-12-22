@@ -95,7 +95,7 @@
       "id": 2,
       "type": "stat",
       "title": "Queued turns",
-      "description": "Turns waiting to start.",
+      "description": "Turns waiting for a host. Those that only their user's limit on running turns holds back are not counted.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -158,7 +158,7 @@
       "id": 3,
       "type": "stat",
       "title": "Oldest queued turn",
-      "description": "How long the oldest queued turn has waited. The sample alert fires over 10 minutes.",
+      "description": "How long the oldest of the queued turns has waited for a host. The sample alert fires over 10 minutes.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -512,7 +512,7 @@
       "id": 9,
       "type": "timeseries",
       "title": "Queued turns",
-      "description": "Turns waiting to start.",
+      "description": "Turns waiting for a host. Those that only their user's limit on running turns holds back are not counted.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

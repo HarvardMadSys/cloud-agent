@@ -48,7 +48,8 @@ class DeploymentReading:
     #: The database's own time of the snapshot.
     read_at: datetime
     #: Queued turns a Host could take now, or once their claim backoff ends;
-    #: not those behind an unfinished turn of their own conversation.
+    #: not those behind an unfinished turn of their own conversation, nor those
+    #: that their owner's cap on running turns holds back.
     queued: int
     #: How long the first of ``queued`` has waited; 0 when none does.
     oldest_wait_s: float

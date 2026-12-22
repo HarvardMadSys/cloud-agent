@@ -2415,7 +2415,8 @@ the new limit are running. CloudLab and Chameleon autoscaling counts only the
 waiting turns the limit allows to start, so it adds no server for the others.
 It gives a user's free places to their oldest waiting turns first, including
 follow-ups that an existing server can start now.
-Turns waiting for the limit raise no queue alert by themselves.
+Turns waiting for the limit raise no queue alert, and the time they wait for it
+is in no [queue metric](deployment-reliability.md#metrics).
 
 An administrator can give one account a limit of its own, on the account's page
 in **Admin → Users** under **Running turns limit**. It replaces the setting for

@@ -18,12 +18,47 @@ from cloud_agent.storage._sql.move_out import MOVABLE_GROUP_SQL, UNMOVABLE_GROUP
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
+from cloud_agent.storage._sql.turn_caps import last_at_running_cap, owners_at_running_cap
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 
 if TYPE_CHECKING:
     from datetime import datetime
     from typing import Any
+
+
+_ALERT_WINDOW_START = "NOW() - $3 * INTERVAL '1 second'"
+
+#: For the queue's health while running turns are capped, a column of each
+#: waiting turn: whether its owner is at their cap, or was within the last
+#: ``$3`` seconds. ``$6`` is the deployment's cap. Each owner is looked at
+#: once, not each queued turn.
+_LATELY_CAPPED_SQL = f""",
+                      (j.user_id = ANY(ARRAY({owners_at_running_cap("$6")}
+                      ))
+                      OR j.user_id = ANY(ARRAY(
+                          SELECT o.user_id FROM (
+                              SELECT DISTINCT old.user_id FROM agent_jobs old
+                              WHERE old.state = 'queued' AND old.updated_at < {_ALERT_WINDOW_START}
+                          ) o
+                          WHERE {last_at_running_cap("o.user_id", "$6", since=_ALERT_WINDOW_START, until="NOW()")} IS NOT NULL
+                      ))) AS capped"""
+
+#: Whether no host could run a ``waiting`` turn, however many slots were free.
+_NO_HOST_SERVES_SQL = """NOT EXISTS (
+                           SELECT 1 FROM serving h
+                           WHERE (waiting.execution_profile = 'trusted-v1' OR h.sandbox_runtime = $2)
+                             AND (
+                                 (waiting.owner IS NOT NULL AND NOT waiting.cold
+                                  AND h.host = waiting.owner)
+                                 OR (waiting.cold AND $4::boolean
+                                     AND (waiting.uncontained OR h.host <> waiting.owner))
+                                 OR (waiting.owner IS NULL
+                                     AND ($1 = '' OR h.capabilities ? ('shared-sandbox-deployment:' || $1))
+                                     AND ((SELECT active_host FROM agent_runner_policy WHERE id) IS NULL
+                                          OR h.host = (SELECT active_host FROM agent_runner_policy WHERE id)))
+                             )
+                       )"""
 
 
 class RunnerPoolMixin(HostPoolBase):
@@ -192,7 +227,12 @@ class RunnerPoolMixin(HostPoolBase):
         )
 
     async def queue_health(
-        self, *, expected_deployment_sha: str, queue_alert_after_s: float
+        self,
+        *,
+        expected_deployment_sha: str,
+        queue_alert_after_s: float,
+        max_running_turns_per_user: int = 0,
+        running_turn_exceptions: bool = False,
     ) -> dict[str, int]:
         """Observe configured queue stalls without claiming or changing jobs.
 
@@ -203,7 +243,19 @@ class RunnerPoolMixin(HostPoolBase):
         restores may take it, except the one it left while that one still
         names its container, as the claim's cold branch reads it.
         No user content, job identifiers or credentials leave this projection.
+
+        ``unavailable`` are the waiting turns no host could run even with every
+        slot free. Their owner's cap on running turns does not hide them: a
+        free place would not start them. Of the others, ``queued`` leaves out
+        those whose owner is at their cap, or was within
+        ``queue_alert_after_s``: they have not waited that long for a host.
         """
+        capped = queued = ""
+        cap: tuple[int, ...] = ()
+        if max_running_turns_per_user or running_turn_exceptions:
+            capped = _LATELY_CAPPED_SQL
+            queued = f" FILTER (WHERE NOT waiting.capped OR {_NO_HOST_SERVES_SQL})"
+            cap = (max_running_turns_per_user,)
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn)
             archive_row = await conn.fetchrow(
@@ -226,7 +278,7 @@ class RunnerPoolMixin(HostPoolBase):
                 WITH waiting AS (
                     SELECT g.host AS owner, t.execution_profile,
                            COALESCE(g.state = {GroupState.COLD.sql}, FALSE) AS cold,
-                           g.container_id IS NULL AS uncontained
+                           g.container_id IS NULL AS uncontained{capped}
                     FROM agent_jobs j
                     JOIN agent_threads t ON t.id = j.thread_id
                     LEFT JOIN agent_thread_sandbox_memberships m ON m.thread_id = t.id
@@ -246,21 +298,8 @@ class RunnerPoolMixin(HostPoolBase):
                       )
                       AND (NOT $4::boolean OR h.sandbox_archive_settings_applied_revision = $5)
                 )
-                SELECT COUNT(*) AS queued,
-                       COUNT(*) FILTER (WHERE NOT EXISTS (
-                           SELECT 1 FROM serving h
-                           WHERE (waiting.execution_profile = 'trusted-v1' OR h.sandbox_runtime = $2)
-                             AND (
-                                 (waiting.owner IS NOT NULL AND NOT waiting.cold
-                                  AND h.host = waiting.owner)
-                                 OR (waiting.cold AND $4::boolean
-                                     AND (waiting.uncontained OR h.host <> waiting.owner))
-                                 OR (waiting.owner IS NULL
-                                     AND ($1 = '' OR h.capabilities ? ('shared-sandbox-deployment:' || $1))
-                                     AND ((SELECT active_host FROM agent_runner_policy WHERE id) IS NULL
-                                          OR h.host = (SELECT active_host FROM agent_runner_policy WHERE id)))
-                             )
-                       )) AS unavailable,
+                SELECT COUNT(*){queued} AS queued,
+                       COUNT(*) FILTER (WHERE {_NO_HOST_SERVES_SQL}) AS unavailable,
                        (SELECT COUNT(*) FROM agent_jobs WHERE state = 'running') AS running
                 FROM waiting
                 """,
@@ -269,6 +308,7 @@ class RunnerPoolMixin(HostPoolBase):
                 queue_alert_after_s,
                 archive_required,
                 archive_revision,
+                *cap,
                 timeout=10,
             )
         return {key: int(row[key]) for key in ("queued", "unavailable", "running")}

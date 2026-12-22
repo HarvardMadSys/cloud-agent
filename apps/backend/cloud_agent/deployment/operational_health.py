@@ -21,10 +21,11 @@ from typing import TYPE_CHECKING
 
 import httpx
 
+from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
 from cloud_agent.mcp.net_policy import protected_policy
 from cloud_agent.mcp.transports import TransportError, guard_target, pinned_transport
 from cloud_agent.sandbox_manager.sandbox_manager_routing import ENV_SANDBOX_MANAGER_TOKEN
-from cloud_agent.settings import number_setting, setting_env
+from cloud_agent.settings import integer_setting, number_setting, setting_env
 from cloud_agent.tokens import ENV_SIGNING_SECRET, signing_key_configured
 
 if TYPE_CHECKING:
@@ -183,6 +184,8 @@ async def _look(store: HostPoolRepository | None) -> QueueStatus:
                 snapshot = await store.queue_health(
                     expected_deployment_sha=os.environ.get("AGENT_DEPLOYMENT_SHA", ""),
                     queue_alert_after_s=number_setting("queue_alert_after_s"),
+                    max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
+                    running_turn_exceptions=running_turn_exceptions_may_exist(),
                 )
         snapshot = {**snapshot, **configuration}
         alarm = queue_alarm({"queued": 0, "unavailable": 0, "running": 0, **snapshot})
@@ -257,6 +260,8 @@ async def monitor_queue(
                 snapshot = await store.queue_health(
                     expected_deployment_sha=os.environ.get("AGENT_DEPLOYMENT_SHA", ""),
                     queue_alert_after_s=number_setting("queue_alert_after_s"),
+                    max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
+                    running_turn_exceptions=running_turn_exceptions_may_exist(),
                 )
             snapshot = {**snapshot, **execution_configuration()}
             event = queue_alarm(snapshot)

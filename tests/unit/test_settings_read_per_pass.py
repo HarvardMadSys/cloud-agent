@@ -11,14 +11,16 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
+from prometheus_client import CollectorRegistry
 
 from cloud_agent import settings
 from cloud_agent.api import worker
 from cloud_agent.application import compute_autoscale
 from cloud_agent.deployment import operational_health
+from cloud_agent.metrics import turns
 from cloud_agent.schemas.workers import WorkerClaimRequest
 from cloud_agent.workers import recovery_maintenance
 
@@ -47,6 +49,34 @@ async def test_the_queue_monitor_reads_the_alert_age_on_every_pass(monkeypatch):
 
     ages = [call.kwargs["queue_alert_after_s"] for call in store.queue_health.await_args_list]
     assert ages == [300.0, 45.0]
+
+
+async def test_every_look_at_the_queue_reads_the_cap_on_running_turns(monkeypatch):
+    """The status owners are shown, and the metrics' read."""
+    saved = {"turns.max_running_per_user": 0}
+    exceptions = Mock(return_value=False)
+    for module in (operational_health, turns):
+        monkeypatch.setattr(module, "integer_setting", saved.__getitem__)
+        monkeypatch.setattr(module, "running_turn_exceptions_may_exist", exceptions)
+    monkeypatch.setattr(turns, "READ_TTL_S", 0.0)
+    store = SimpleNamespace(
+        queue_health=AsyncMock(return_value={"queued": 0, "unavailable": 0, "running": 0}),
+        read_deployment=AsyncMock(side_effect=RuntimeError("only what is asked matters")),
+        pool_usage=Mock(),
+    )
+    reader = operational_health.QueueStatusReader(ttl_seconds=0)
+    metrics = turns.DeploymentMetrics(store, CollectorRegistry())
+    for cap, exist in ((0, False), (2, True)):
+        saved["turns.max_running_per_user"] = cap
+        exceptions.return_value = exist
+        await reader.status(store)
+        await metrics.refresh()
+
+    for read in (store.queue_health, store.read_deployment):
+        assert [
+            (call.kwargs["max_running_turns_per_user"], call.kwargs["running_turn_exceptions"])
+            for call in read.await_args_list
+        ] == [(0, False), (2, True)]
 
 
 async def test_goal_scheduling_passes_the_saved_goal_settings_on_every_sweep(monkeypatch):
