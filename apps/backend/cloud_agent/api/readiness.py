@@ -14,12 +14,12 @@ class ReadinessView(BaseModel):
     """Whether the control plane is ready, and the checks that say it is not."""
 
     status: Literal["ready", "unavailable"]
-    failed: list[Literal["database", "background_loops"]]
+    failed: list[Literal["database", "background_loops", "execution"]]
 
 
 @router.get("/readyz", responses={503: {"model": ReadinessView}})
 async def readyz(request: Request, response: Response) -> ReadinessView:
-    """Readiness: the database answers and the essential background loops run.
+    """Readiness: the database answers, the essential loops run and turns can start.
 
     For deployment checks and monitoring. Do not restart the control plane on
     it: a restart does not bring back a database.

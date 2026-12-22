@@ -214,6 +214,7 @@ check fails, or 200 when none does:
 | --- | --- |
 | `database` | The database gave no answer within two seconds, the wait for a free connection of the API's pool included. |
 | `background_loops` | `reaper_task` (ends the attempts of hosts that went away), `settings_task` (applies saved settings to this process) or `account_access_task` (stops the work of an owner whose access ended) is not running, or crashed more than once in a row and has not yet run for five minutes since. |
+| `execution` | The sandbox manager credential or the host and worker signing key is empty, so every claim is refused and no turn can start. The log event `agent_not_ready` names which, and the alert `execution_unconfigured` says where to save it. This holds however the deployment was rolled out, `deploy.sh` or not. |
 
 ```json
 {"status": "unavailable", "failed": ["database"]}

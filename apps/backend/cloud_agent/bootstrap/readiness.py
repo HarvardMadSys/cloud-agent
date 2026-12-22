@@ -1,4 +1,7 @@
-"""Whether this control plane can do its work now: its database answers and its loops run.
+"""Whether this control plane can do its work now.
+
+Its database answers, its essential loops run, and what it needs to hand a
+turn to a host is configured.
 
 Anybody who reaches the API may ask, as often as they like, so asking costs at
 most one database statement a second however many ask, and the answer names a
@@ -14,7 +17,7 @@ from typing import TYPE_CHECKING
 from cloud_agent.logging_utils import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Collection
 
     import asyncpg
 
@@ -46,6 +49,22 @@ ESSENTIAL_LOOPS = frozenset({"reaper_task", "settings_task", "account_access_tas
 
 DATABASE = "database"
 BACKGROUND_LOOPS = "background_loops"
+#: The sandbox manager credential or the host and worker signing key is empty,
+#: so every claim is refused and no turn can start. A deployment rolled out
+#: without ``deploy.sh``, whose readiness command refuses this, ran no turn for
+#: 57 hours with nothing failing here (#1532).
+EXECUTION = "execution"
+
+
+def unconfigured_execution() -> list[str]:
+    """Name what is missing for any turn to start; empty when nothing is."""
+    from cloud_agent.deployment.operational_health import execution_configuration
+
+    return sorted(
+        name
+        for name, count in execution_configuration().items()
+        if count and name.endswith("_missing")
+    )
 
 
 async def ask_database(pool: asyncpg.Pool) -> None:
@@ -63,13 +82,15 @@ class Readiness:
         ask: Callable[[], Awaitable[None]],
         loops: BackgroundLoops,
         *,
+        unconfigured: Callable[[], Collection[str]] = unconfigured_execution,
         timeout_seconds: float = DATABASE_TIMEOUT_S,
         ttl_seconds: float = DATABASE_ANSWER_TTL_S,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        """Check what ``ask`` reaches, by its returning in time, and ``loops``."""
+        """Check what ``ask`` reaches, by its returning in time, ``loops`` and ``unconfigured``."""
         self._ask = ask
         self._loops = loops
+        self._unconfigured = unconfigured
         self._timeout = timeout_seconds
         self._ttl = ttl_seconds
         self._clock = clock
@@ -85,7 +106,12 @@ class Readiness:
         # next one. Counting it as running then would flip the answer each time.
         running = {state.name for state in self._loops.states() if state.working}
         stopped = sorted(ESSENTIAL_LOOPS - running)
-        failed = (*(() if answers else (DATABASE,)), *((BACKGROUND_LOOPS,) if stopped else ()))
+        unconfigured = sorted(self._unconfigured())
+        failed = (
+            *(() if answers else (DATABASE,)),
+            *((BACKGROUND_LOOPS,) if stopped else ()),
+            *((EXECUTION,) if unconfigured else ()),
+        )
         if failed != self._reported:
             self._reported = failed
             if failed:
@@ -95,6 +121,7 @@ class Readiness:
                         "event": "agent_not_ready",
                         "failed": list(failed),
                         "stopped_loops": stopped,
+                        "unconfigured": unconfigured,
                     },
                 )
             else:
@@ -139,6 +166,8 @@ __all__ = [
     "DATABASE_ANSWER_TTL_S",
     "DATABASE_TIMEOUT_S",
     "ESSENTIAL_LOOPS",
+    "EXECUTION",
     "Readiness",
     "ask_database",
+    "unconfigured_execution",
 ]
