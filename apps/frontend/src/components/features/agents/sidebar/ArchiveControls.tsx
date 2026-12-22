@@ -127,7 +127,7 @@ export function ArchiveProjectMenu({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         disabled={disabled}
-        className={`ui-icon-button ui-button-ghost h-9 w-9 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${ARCHIVE_FOCUS}`}
+        className={`ui-icon-button ui-button-ghost ${ARCHIVE_FOCUS}`}
         onClick={() => setOpen(!open)}
         onKeyDown={popup.triggerKeyDown}
       >
