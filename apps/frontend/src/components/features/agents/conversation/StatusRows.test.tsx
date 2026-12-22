@@ -213,8 +213,8 @@ describe('the agent ending its turn', () => {
     event(7, 'lifecycle', { phase: 'result' }),
   ];
 
-  it('never says Agent finished outside the Detailed view, running or ended', () => {
-    for (const presentation of ['compact', 'standard'] as const) {
+  it('never says Agent finished, running or ended', () => {
+    for (const presentation of ['compact', 'standard', 'detailed'] as const) {
       const { rerender, unmount } = render(list(ENDED, { live: true, presentation }));
       expect(screen.queryByText('Agent finished')).not.toBeInTheDocument();
       expect(anchor(7)).toBeNull();
@@ -226,30 +226,21 @@ describe('the agent ending its turn', () => {
     }
   });
 
-  it('is listed in the Detailed view as soon as it is recorded, as every record is', () => {
-    render(list(ENDED, { live: true, presentation: 'detailed' }));
-    expect(screen.getByText('Agent finished')).toBeInTheDocument();
-    expect(anchor(7)).not.toBeNull();
-    const events = displayEvents(ENDED, RUNNING_JOB);
-    expect(hiddenRows(events, 'detailed')).toEqual([]);
-  });
-
   it('leaves the line that says the run is finishing as the transcript’s end', () => {
     const events = displayEvents(ENDED, RUNNING_JOB);
-    expect(showsLiveStatus(true, events, 'standard')).toBe(true);
-    expect(hiddenRows(events, 'standard')).toEqual([events.length - 1]);
+    expect(showsLiveStatus(true, events)).toBe(true);
+    expect(hiddenRows(events)).toEqual([events.length - 1]);
   });
 });
 
 describe('the line that says what the run does', () => {
-  it('leaves a sandbox being set up to its own row, outside the Detailed view', () => {
+  it('leaves a sandbox being set up to its own row', () => {
     const settingUp = displayEvents(SETUP.slice(0, 3), RUNNING_JOB);
-    expect(showsLiveStatus(true, settingUp, 'standard')).toBe(false);
-    expect(showsLiveStatus(true, settingUp, 'detailed')).toBe(true);
-    expect(showsLiveStatus(true, displayEvents(SETUP, RUNNING_JOB), 'standard')).toBe(true);
+    expect(showsLiveStatus(true, settingUp)).toBe(false);
+    expect(showsLiveStatus(true, displayEvents(SETUP, RUNNING_JOB))).toBe(true);
     // Nothing recorded yet: no row says it, so the line does.
-    expect(showsLiveStatus(true, [], 'standard')).toBe(true);
-    expect(showsLiveStatus(false, [], 'standard')).toBe(false);
+    expect(showsLiveStatus(true, [])).toBe(true);
+    expect(showsLiveStatus(false, [])).toBe(false);
   });
 });
 
@@ -350,27 +341,17 @@ describe('diagnostics and recovered tool errors', () => {
   ];
   const DIAGNOSTICS = /tool call\(s\) failed|Some tools encountered errors|ede_diagnostic/;
 
-  it.each(['compact', 'standard'] as const)(
+  it.each(['compact', 'standard', 'detailed'] as const)(
     'are left out of the %s view, and the failed call still says it failed',
     (presentation) => {
       render(list(RECOVERED, { presentation }));
 
       expect(document.body).not.toHaveTextContent(DIAGNOSTICS);
       for (const id of [6, 7, 8]) expect(anchor(id)).toBeNull();
-      expect(screen.getByText('Call failed')).toBeVisible();
+      expect(screen.getAllByText('Call failed')[0]).toBeVisible();
       expect(screen.getByText('Tests pass now.')).toBeVisible();
     },
   );
-
-  it('are listed in the Detailed view as they were recorded', () => {
-    render(list(RECOVERED, { presentation: 'detailed' }));
-
-    expect(anchor(6)).toHaveTextContent('1 tool call(s) failed');
-    expect(anchor(7)).toHaveTextContent('Some tools encountered errors');
-    expect(anchor(8)).toHaveTextContent(
-      '[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use',
-    );
-  });
 
   it("are listed in the Detailed view under the owner's error they came with", () => {
     const events = displayEvents(

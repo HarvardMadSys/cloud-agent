@@ -1,9 +1,31 @@
 // The rows of a transcript, the same at every level, and how each level draws them. Pure, so that
 // "a level only adds" can be tested.
 
-import type { AgentEvent } from '../../types';
+import type { AgentEvent, ToolUseEvent } from '../../types';
+import { subagentLaunches, type SubagentLaunch } from '../activityOverview';
+import { eventBlockKey } from '../conversationTurnNavigation';
+import { parseToolActivity } from '../toolActivity';
+import { callFailed } from '../ToolCallChip';
+import { readToolCall } from '../toolCallReading';
 import type { TranscriptPresentation } from '../transcriptPresentation';
-import type { ChatBlock, ChatRow } from './types';
+import {
+  hiddenRows,
+  isUnfinishedSetupPhase,
+  lastDrawnRow,
+  lifecycleStaysInView,
+  setupRun,
+  type LifecycleEvent,
+} from '../transcriptStatus';
+import type {
+  ChatBlock,
+  ChatRow,
+  EventChatRow,
+  SetupChatRow,
+  StepCall,
+  StepChatRow,
+  SubagentChatRow,
+  WorkStretchBlock,
+} from './types';
 
 export interface ChatRowOptions {
   jobId: string;
@@ -13,15 +35,279 @@ export interface ChatRowOptions {
   completed?: boolean;
 }
 
-export function chatRows(_events: readonly AgentEvent[], _options: ChatRowOptions): ChatRow[] {
-  return [];
+/** To-dos live in the bar above the message box, so their calls draw no row. */
+function isTaskCall(event: AgentEvent): boolean {
+  return (
+    event.kind === 'tool_use' &&
+    parseToolActivity(event.tool, event.input, event.mcpServer)?.kind === 'tasks'
+  );
+}
+
+/** The file a call edits. A write is none: it creates or replaces its file. */
+function editedFile(event: ToolUseEvent): string | undefined {
+  const reading = readToolCall(event);
+  return reading?.kind === 'change' && !reading.write ? reading.path : undefined;
+}
+
+/** Rows in the making, one event at a time. */
+class RowList<Row extends ChatRow> {
+  readonly rows: Row[] = [];
+  /** The anchors of events that draw nothing, until there is a row to leave them on. */
+  unplaced: string[] = [];
+  /** The edits a next edit of the same file joins. */
+  private edits: { row: StepChatRow; file: string } | null = null;
+
+  add(row: Row): void {
+    row.anchors.push(...this.unplaced);
+    this.unplaced = [];
+    this.rows.push(row);
+    // Reasoning between two edits does not separate them.
+    if (row.kind !== 'reasoning') this.edits = null;
+  }
+
+  drop(anchor: string): void {
+    (this.rows.at(-1)?.anchors ?? this.unplaced).push(anchor);
+  }
+
+  addStep(this: RowList<Row | StepChatRow>, call: StepCall): void {
+    const { event, blockKey } = call;
+    const file = editedFile(event);
+    const edits = this.edits;
+    const first = edits?.row.calls[0].event;
+    if (
+      edits &&
+      edits.file === file &&
+      first?.attemptNo === event.attemptNo &&
+      first?.parentToolUseId === event.parentToolUseId
+    ) {
+      edits.row.calls.push(call);
+      edits.row.anchors.push(blockKey);
+      return;
+    }
+    const row: StepChatRow = {
+      kind: 'step',
+      key: blockKey,
+      anchors: [blockKey],
+      attemptNo: event.attemptNo,
+      calls: [call],
+    };
+    this.add(row);
+    if (file !== undefined) this.edits = { row, file };
+  }
+
+  addReasoning(
+    this: RowList<ChatRow>,
+    event: Extract<AgentEvent, { kind: 'thinking' }>,
+    blockKey: string,
+  ): void {
+    const previous = this.rows.at(-1);
+    if (previous?.kind === 'reasoning' && previous.attemptNo === event.attemptNo) {
+      previous.events.push(event);
+      previous.anchors.push(blockKey);
+      return;
+    }
+    this.add({
+      kind: 'reasoning',
+      key: blockKey,
+      anchors: [blockKey],
+      attemptNo: event.attemptNo,
+      events: [event],
+    });
+  }
+}
+
+function subagentRow(
+  call: StepCall,
+  launch: SubagentLaunch,
+  callAt: (index: number) => StepCall,
+): SubagentChatRow {
+  const steps = new RowList<StepChatRow>();
+  for (const index of launch.calls) {
+    const own = callAt(index);
+    if (isTaskCall(own.event)) steps.drop(own.blockKey);
+    else steps.addStep(own);
+  }
+  return {
+    kind: 'subagent',
+    key: call.blockKey,
+    anchors: [call.blockKey, ...steps.unplaced],
+    attemptNo: call.event.attemptNo,
+    call,
+    agent: launch.agent,
+    steps: steps.rows,
+  };
+}
+
+/**
+ * A transcript's rows, the same at every level. To-do calls, diagnostics and the agent's closing
+ * record draw none. A subagent's calls are rows of the call that started it.
+ */
+export function chatRows(
+  events: readonly AgentEvent[],
+  { jobId, live = false }: ChatRowOptions,
+): ChatRow[] {
+  // The overview is kept by the list itself, so it is passed on as it is; nothing writes to it.
+  const launches = subagentLaunches(events as AgentEvent[]);
+  const hidden = new Set(hiddenRows(events));
+  const newest = lastDrawnRow(events, hidden);
+  /** Events a row before them already stands for. */
+  const placed = new Set<number>();
+  for (const { calls } of launches.values()) for (const index of calls) placed.add(index);
+
+  const keyAt = (index: number) => eventBlockKey(jobId, events[index], index);
+  const callAt = (index: number): StepCall => ({
+    event: events[index] as ToolUseEvent,
+    blockKey: keyAt(index),
+  });
+  const setupRow = (start: number): SetupChatRow | null => {
+    const run = setupRun(events, start, hidden, live);
+    if (!run) return null;
+    for (const index of run.indices) placed.add(index);
+    const phases = run.indices.map((index) => ({
+      event: events[index] as LifecycleEvent,
+      blockKey: keyAt(index),
+    }));
+    return {
+      kind: 'setup',
+      key: phases[0].blockKey,
+      anchors: phases.map(({ blockKey }) => blockKey),
+      attemptNo: events[start].attemptNo,
+      phases,
+      state: run.state,
+    };
+  };
+  const eventRow = (index: number): EventChatRow => ({
+    kind: 'event',
+    key: keyAt(index),
+    anchors: [keyAt(index)],
+    attemptNo: events[index].attemptNo,
+    event: events[index],
+    index,
+    ...(index === newest ? { newest: true } : {}),
+  });
+
+  const list = new RowList<ChatRow>();
+  events.forEach((event, index) => {
+    if (placed.has(index)) return;
+    const launch = launches.get(index);
+    if (launch) list.add(subagentRow(callAt(index), launch, callAt));
+    else if (hidden.has(index) || isTaskCall(event)) list.drop(keyAt(index));
+    else if (event.kind === 'tool_use') list.addStep(callAt(index));
+    else if (event.kind === 'thinking') list.addReasoning(event, keyAt(index));
+    else list.add(setupRow(index) ?? eventRow(index));
+  });
+  return list.rows;
+}
+
+/**
+ * The rows Standard draws, and an open stretch in Compact: every one but reasoning, whose anchors
+ * go to the row before it, or else the one after.
+ */
+export function standardRows(rows: readonly ChatRow[]): ChatRow[] {
+  const drawn: ChatRow[] = [];
+  let loose: string[] = [];
+  const place = () => {
+    const last = drawn.at(-1);
+    if (!last || loose.length === 0) return;
+    drawn[drawn.length - 1] = { ...last, anchors: [...last.anchors, ...loose] };
+    loose = [];
+  };
+  for (const row of rows) {
+    if (row.kind === 'reasoning') {
+      for (const anchor of row.anchors) loose.push(anchor);
+      continue;
+    }
+    place();
+    drawn.push(row);
+  }
+  place();
+  return drawn;
+}
+
+/** The main agent's own calls a row stands for. */
+function ownCalls(row: ChatRow): ToolUseEvent[] {
+  const calls = row.kind === 'step' ? row.calls : row.kind === 'subagent' ? [row.call] : [];
+  return calls.flatMap(({ event }) => (event.parentToolUseId ? [] : [event]));
+}
+
+/** Words of the agent's to the reader. */
+function isSpoken(row: ChatRow): boolean {
+  return row.kind === 'event' && row.event.kind === 'message' && row.event.text.trim() !== '';
+}
+
+/**
+ * Where the final answer is: every message after the last step, or in a completed turn without one
+ * its last message. A running turn's newest message is one too, so an answer shows as it is
+ * written.
+ */
+function answerRows(rows: readonly ChatRow[], completed: boolean): Set<number> {
+  const lastStep = rows.findLastIndex((row) => ownCalls(row).length > 0);
+  const answer = new Set<number>();
+  for (let index = lastStep + 1; index < rows.length; index += 1) {
+    if (isSpoken(rows[index])) answer.add(index);
+  }
+  if (completed && answer.size === 0) answer.add(rows.findLastIndex(isSpoken));
+  return answer;
+}
+
+/** What the owner said, what needs them or says why the run stopped, and what still goes on. */
+function staysInView(row: ChatRow, live: boolean): boolean {
+  if (row.kind === 'setup') return row.state === 'running';
+  if (row.kind !== 'event') return false;
+  const { event } = row;
+  if (event.kind === 'user_message') return true;
+  if (event.kind === 'model_retry') return live && row.newest === true;
+  return (
+    event.kind === 'lifecycle' && (lifecycleStaysInView(event) || isUnfinishedSetupPhase(event))
+  );
+}
+
+/** What a stretch without a step still has to read. */
+function isNote(row: ChatRow): boolean {
+  if (row.kind === 'step' || row.kind === 'subagent') return true;
+  return isSpoken(row) || (row.kind === 'event' && row.event.kind === 'tool_result');
+}
+
+function stretchOf(rows: ChatRow[]): WorkStretchBlock {
+  const calls = rows.flatMap(ownCalls);
+  return {
+    kind: 'stretch',
+    // Not its first row's own key, under which that row's disclosure is remembered.
+    key: `stretch:${rows[0].key}`,
+    rows,
+    steps: calls.length,
+    failed: calls.filter(callFailed).length,
+    ...(calls.length === 0 && rows.some(isNote) ? { notes: true } : {}),
+  };
+}
+
+function compactBlocks(rows: readonly ChatRow[], live: boolean, completed: boolean): ChatBlock[] {
+  const answer = answerRows(rows, completed);
+  const blocks: ChatBlock[] = [];
+  let folded: ChatRow[] = [];
+  const fold = () => {
+    if (folded.length > 0) blocks.push(stretchOf(folded));
+    folded = [];
+  };
+  rows.forEach((row, index) => {
+    if (!answer.has(index) && !staysInView(row, live)) {
+      folded.push(row);
+      return;
+    }
+    fold();
+    blocks.push({ kind: 'row', row });
+  });
+  fold();
+  return blocks;
 }
 
 /** What `level` draws, in order. */
 export function chatBlocks(
   rows: readonly ChatRow[],
-  _level: TranscriptPresentation,
-  _options: ChatRowOptions,
+  level: TranscriptPresentation,
+  { live = false, completed = false }: Partial<ChatRowOptions>,
 ): ChatBlock[] {
-  return rows.map((row) => ({ kind: 'row', row }));
+  if (level === 'compact') return compactBlocks(rows, live, completed);
+  const drawn = level === 'detailed' ? rows : standardRows(rows);
+  return drawn.map((row) => ({ kind: 'row', row }));
 }

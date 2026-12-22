@@ -301,7 +301,7 @@ export function EventList({
   const launches = new Map(
     [...subagentLaunches(events)].filter(([, { calls }]) => calls.length > 0),
   );
-  const hidden = new Set(hiddenRows(events, presentation));
+  const hidden = new Set(hiddenRows(events));
   const context: RowContext = {
     events,
     jobId,

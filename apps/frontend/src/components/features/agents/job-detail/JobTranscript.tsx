@@ -374,7 +374,7 @@ export function JobTranscript({
   );
   const live = isLiveTranscript(job, selectedAttemptIsCurrent);
   const ended = hasEndedTranscript(job, selectedAttemptIsCurrent);
-  const statusShown = showsLiveStatus(live, visibleEvents, presentation);
+  const statusShown = showsLiveStatus(live, visibleEvents);
   // What the running turn adds fades in (`useArrivals`). The rows the
   // subagent pane shows for now are known, so closing it fades nothing.
   const activity = useRef<HTMLDivElement>(null);
