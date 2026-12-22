@@ -160,7 +160,9 @@ export function liveStatusOf(job: AgentJob, run: RunState | undefined): LiveStat
 
 /**
  * What the running agent is doing now and for how long, in one line. The line below it is a running
- * command's latest output, and is there for the whole run of an agent that reports any.
+ * command's latest output, and is there for the whole run of an agent that reports any. `inline`
+ * has none: a call's own row shows its output there, and the next call's row, as tall as this line,
+ * takes its place without moving anything.
  */
 export function LiveAgentStatus({
   job,
@@ -212,7 +214,7 @@ export function LiveAgentStatus({
           <ActivityTimer key={status.doing} startedAt={startedAt} />
         </div>
       </div>
-      {REPORTS_OUTPUT.has(job.runtime) ? (
+      {!inline && REPORTS_OUTPUT.has(job.runtime) ? (
         <LatestOutputLine key={tool?.call.id} tool={tool} />
       ) : null}
     </div>

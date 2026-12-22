@@ -941,9 +941,11 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
 - Below that line, or with the running call's own row, is a running command's
   latest output: its last line that is not empty, cut to the width, with the
   lines before it in the tooltip (`LatestOutputLine.tsx`). It changes at most
-  once every 300 ms. Below the line its place is kept for the whole run, so
-  output that appears or ends moves nothing. The Trajectory's own row shows the
-  last three lines in a box of fixed height. Three agents' events carry a
+  once every 300 ms. Below the line above the composer its place is kept for
+  the whole run, so output that appears or ends moves nothing. In Chat the line
+  has no such place: it is as tall as a step's row, so the next call's row takes
+  its place and moves nothing. The Trajectory's own row shows the last three
+  lines in a box of fixed height. Three agents' events carry a
   command's output while it runs. Codex sends each piece
   (`item/commandExecution/outputDelta`). OpenCode and Kilo send all of the
   output again with each piece, and the host keeps the first 4,000 characters
