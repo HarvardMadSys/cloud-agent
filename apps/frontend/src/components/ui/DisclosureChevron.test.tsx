@@ -28,4 +28,12 @@ describe('DisclosureChevron', () => {
       '[&::-webkit-details-marker]:hidden',
     );
   });
+
+  it('turns with `open` outside a summary', () => {
+    const { container, rerender } = render(<DisclosureChevron open={false} />);
+    const chevron = container.querySelector('[data-disclosure-chevron]')!;
+    expect(chevron).not.toHaveClass('rotate-90');
+    rerender(<DisclosureChevron open />);
+    expect(chevron).toHaveClass('rotate-90');
+  });
 });
