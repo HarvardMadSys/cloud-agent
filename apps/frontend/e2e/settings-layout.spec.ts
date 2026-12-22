@@ -92,6 +92,23 @@ test('the bar of the current page slides to the one clicked, to the foot and bac
   await expect(sidebar.locator('[data-active-row-bar]')).toHaveCount(1);
 });
 
+test('a bar scrolled out of view leaves from the edge of the menu', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 480 });
+  await page.goto('/settings/my-settings');
+  await expect(menu(page).getByRole('link', { name: 'General' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await settled(page.locator('#agents-sidebar'));
+  await menu(page).evaluate((element) => element.scrollTo(0, element.scrollHeight));
+  const list = await box(menu(page));
+  const foot = page.locator('#agents-sidebar').getByRole('link', { name: 'Getting started' });
+  const { pressedAt, startsAt } = await barSlide(foot);
+  expect(pressedAt).toBeLessThan(list.y - 24);
+  expect(startsAt).toBeGreaterThan(list.y - 24);
+  expect(startsAt).toBeLessThan(list.y + 1);
+});
+
 test('a ghost button’s label ends where its column does', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/settings/keyboard-shortcuts');

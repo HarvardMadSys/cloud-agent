@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { AccountMenu } from '@/components/features/agents/sidebar/AccountMenu';
 import { PaneResizer } from '@/components/features/agents/PaneResizer';
@@ -42,7 +42,8 @@ const GROUPS = [
 
 /** How much of the list a fade covers (`h-8`), kept clear of the current page's row. */
 const FADE_PX = 32;
-const FADE = 'pointer-events-none absolute inset-x-0 h-8 from-surface-muted';
+/** Over the current row's bar (`ActiveRowBar`), which stands over the rows. */
+const FADE = 'pointer-events-none absolute inset-x-0 z-[2] h-8 from-surface-muted';
 
 /**
  * The pages, in a list that scrolls where the window is short. An end with more
@@ -78,7 +79,8 @@ function PageList({
     observer.observe(element);
     return () => observer.disconnect();
   }, [measure]);
-  useEffect(() => {
+  // Before the bar starts for that row (`ActiveRowSlide`), which reads where the row is.
+  useLayoutEffect(() => {
     const element = list.current;
     const row = element?.querySelector('[aria-current="page"]');
     if (!element || !row) return;
