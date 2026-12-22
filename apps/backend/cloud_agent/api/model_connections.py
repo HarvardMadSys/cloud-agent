@@ -245,6 +245,18 @@ class VerificationRefusalBody(BaseModel):
     error: VerificationRefusal
 
 
+def verification_failed(message: str, refused: VerificationRefused) -> HTTPException:
+    """The 422 that lists every model a save checked, and how each one failed."""
+    return HTTPException(
+        422,
+        error_detail(
+            "model_connection_verification_failed",
+            message,
+            models=[ModelStatusView(**status).model_dump() for status in refused.statuses],
+        ),
+    )
+
+
 class ModelConnectionView(BaseModel):
     """A connection as its owner sees it: everything but the key."""
 
@@ -482,13 +494,9 @@ async def _verified(
             "Verification took too long. Nothing was saved; check the Base URL and try again.",
         ) from None
     except VerificationRefused as refused:
-        raise HTTPException(
-            422,
-            error_detail(
-                "model_connection_verification_failed",
-                "A model could not be verified for any agent. Nothing was saved.",
-                models=[ModelStatusView(**status).model_dump() for status in refused.statuses],
-            ),
+        raise verification_failed(
+            "A model could not be verified for any agent. Nothing was saved.",
+            refused,
         ) from None
 
 
@@ -943,13 +951,9 @@ async def recheck(
         ) from None
     except VerificationRefused as refused:
         await _require_unchanged(store, user_id, row)
-        raise HTTPException(
-            422,
-            error_detail(
-                "model_connection_verification_failed",
-                "The model could not be verified for any agent. Nothing was changed.",
-                models=[ModelStatusView(**status).model_dump() for status in refused.statuses],
-            ),
+        raise verification_failed(
+            "The model could not be verified for any agent. Nothing was changed.",
+            refused,
         ) from None
     updated = await store.model_connections.commit_verified_update(
         user_id=user_id, connection_id=row["id"], expected=row, changes={}, model_checks=checks
