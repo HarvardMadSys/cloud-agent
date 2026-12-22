@@ -25,6 +25,7 @@ import { BoxesIcon } from '../conversation/SubagentPane';
 import { changeCountLabel, useChangeCount } from '../workspace/changeCount';
 import type { ActivityKind } from './JobActivityPane';
 import type { JobDetailPanels } from './useJobDetailPanels';
+import { usePrepareView } from './viewPreparation';
 
 // The controls of the task header's second row. Each has a place that keeps its width whether the
 // control shows or not, so nothing in the row moves under the pointer. The to-dos' toggle and
@@ -45,6 +46,7 @@ const VIEW_LABELS = {
 export function ViewTabs({ tab, setTab }: Pick<JobDetailPanels, 'tab' | 'setTab'>) {
   const t = useT();
   const { locale } = useLocale();
+  const prepare = usePrepareView();
   // The labels' widths follow the language.
   const rule = useSlidingIndicator<HTMLElement>(tab, locale);
   return (
@@ -58,6 +60,8 @@ export function ViewTabs({ tab, setTab }: Pick<JobDetailPanels, 'tab' | 'setTab'
           {index > 0 ? <span aria-hidden="true" className="agent-view-tabs-space w-4" /> : null}
           <button
             type="button"
+            onPointerEnter={() => prepare(view)}
+            onFocus={() => prepare(view)}
             onClick={() => setTab(view)}
             aria-current={tab === view ? 'page' : undefined}
             className={`ui-focus-ring ui-press-wide relative min-h-9 truncate rounded-sm capitalize after:absolute after:inset-x-0 after:bottom-0.5 after:h-[1.5px] after:rounded-full after:transition-colors [@media(pointer:coarse)]:min-h-11 ${

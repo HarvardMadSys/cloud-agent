@@ -1,49 +1,36 @@
 'use client';
 
-import dynamic from 'next/dynamic';
 import { lazy } from 'react';
-import { useT } from '@/components/providers';
-import type { TranslationKey } from '@/lib/i18n/translate';
-
-function PanelLoading({ label }: { label: TranslationKey }) {
-  const t = useT();
-  return (
-    <p role="status" className="p-4 text-sm text-secondary">
-      {t(label)}
-    </p>
-  );
-}
+import { lazyPanel } from './lazyPanel';
 
 // Optional panels, so loading a conversation does not also load them.
-export const TerminalWorkspace = dynamic(
+export const TerminalWorkspace = lazyPanel(
   () => import('../workspace/TerminalWorkspace').then((module) => module.TerminalWorkspace),
-  { loading: () => <PanelLoading label="conversationPage.loadingTerminal" /> },
+  'conversationPage.loadingTerminal',
 );
-export const WorkspaceFiles = dynamic(
+export const WorkspaceFiles = lazyPanel(
   () => import('../workspace/WorkspaceFiles').then((module) => module.WorkspaceFiles),
-  { loading: () => <PanelLoading label="conversationPage.loadingFiles" /> },
+  'conversationPage.loadingFiles',
 );
-export const TrajectoryView = dynamic(
+export const TrajectoryView = lazyPanel(
   () => import('../trajectory/TrajectoryView').then((module) => module.TrajectoryView),
-  { loading: () => <PanelLoading label="conversationPage.loadingTrajectory" /> },
+  'conversationPage.loadingTrajectory',
 );
-export const ContextView = dynamic(
+export const ContextView = lazyPanel(
   () => import('../context/ContextView').then((module) => module.ContextView),
-  { loading: () => <PanelLoading label="context.loading" /> },
+  'context.loading',
 );
-export const TrajectoryInspector = dynamic(
+export const TrajectoryInspector = lazyPanel(
   () => import('../trajectory/TrajectoryInspector').then((module) => module.TrajectoryInspector),
-  { loading: () => <PanelLoading label="conversationPage.loadingDetails" /> },
+  'conversationPage.loadingDetails',
 );
-export const RecordedDiffPanel = dynamic(
+export const RecordedDiffPanel = lazyPanel(
   () => import('../workspace/RecordedDiffPanel').then((module) => module.RecordedDiffPanel),
-  { loading: () => <PanelLoading label="conversationPage.loadingChanges" /> },
+  'conversationPage.loadingChanges',
 );
-export const SideChat = dynamic(
+export const SideChat = lazyPanel(
   () => import('../conversation/SideChat').then((module) => module.SideChat),
-  {
-    loading: () => <PanelLoading label="conversationPage.loadingSideChat" />,
-  },
+  'conversationPage.loadingSideChat',
 );
 export const SkillSelectionDialog = lazy(() =>
   import('../skills/SkillPicker').then((module) => ({ default: module.SkillSelectionDialog })),

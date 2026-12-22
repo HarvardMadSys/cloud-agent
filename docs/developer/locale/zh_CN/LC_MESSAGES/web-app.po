@@ -830,6 +830,33 @@ msgstr ""
 "就会预先读取它们；触摸则在点按时读取。预先读取的结果只供一次打开使用，期限 10 "
 "秒；如果所有者的变更流报告了变更，会更早丢弃。变更流未处于实时状态时，比如部署没有变更流，或变更流正在重连，没有什么会丢弃它，所以已经返回的预先读取不会被使用，点击时会重新读取（`AgentReadScope.prefetch`、`useRowOpening.ts`）。"
 
+#: ../developer/web-app.md:407
+msgid "Opening Trajectory and Context"
+msgstr "打开 Trajectory 和 Context"
+
+#: ../developer/web-app.md:409
+msgid ""
+"Neither tab's code is part of the task page's first load. The page loads "
+"both once it has read the conversation and is idle, or as soon as the "
+"reader points at the tab or moves focus to it (`viewPreparation.ts`). A "
+"tab whose code has loaded draws in the update that opens it. A panel whose "
+"code is still loading draws when the code arrives, and shows its "
+"**Loading** line only after 150 ms (`lazyPanel.tsx`). Each of the two "
+"opens at its top, whatever offset Chat had; the Trajectory of a live run "
+"then goes to its end."
+msgstr ""
+"这两个标签页的代码都不在任务页的首次加载里。页面读完对话并空闲后会加载它们；读者把指针移到标签上或把焦点移到标签上时，也会立即加载（`viewPreparation.ts`）。代码已加载的标签页在打开它的那次更新中就画出内容。代码仍在加载的面板在代码到达时画出，超过 150 ms 才显示 **Loading** 一行（`lazyPanel.tsx`）。这两个标签页都从顶部打开，与 Chat 的滚动位置无关；运行仍在进行时，Trajectory 随后会转到末尾。"
+
+#: ../developer/web-app.md:417
+msgid ""
+"Pointing at **Context** or moving focus to it also starts the tab's read, "
+"and an opening within 4 seconds shows that read instead of making its own. "
+"A read that no opening follows is dropped, and so is one for a task the "
+"reader has left. Opening Context later, or another way, reads as it opens "
+"(`threadContextData.tsx`)."
+msgstr ""
+"把指针移到 **Context** 上或把焦点移到它上，也会开始读取该标签页的数据；4 秒内打开时直接显示这次读取的结果，不再另行读取。之后没有打开的读取会被丢弃，读者已离开的任务的读取也会被丢弃。更晚打开 Context，或用其他方式打开时，在打开时读取（`threadContextData.tsx`）。"
+
 #: ../developer/web-app.md:368
 msgid "The header's controls"
 msgstr "页头的控件"

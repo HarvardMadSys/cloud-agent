@@ -32,7 +32,6 @@ interface Run {
  * second wait.
  */
 let current: Run | null = null;
-let holders = 0;
 
 const begin = (key: string): Run => ({ key, phase: 'waiting', since: Date.now(), carried: false });
 const gone = (key: string): Run => ({ key, phase: 'gone', since: 0, carried: false });
@@ -88,13 +87,14 @@ export function useSkeleton(
     else if (current === latest.current) current = null;
     latest.current = run;
   }, [run, loading]);
+  const mounted = useRef(false);
   useLayoutEffect(() => {
-    holders += 1;
+    mounted.current = true;
     return () => {
-      holders -= 1;
-      // The next page mounts in the same update; with none, the run is over.
+      mounted.current = false;
+      // What takes its place mounts in the same update. A load that nothing carried on is over.
       queueMicrotask(() => {
-        if (holders === 0) current = null;
+        if (!mounted.current && current === latest.current) current = null;
       });
     };
   }, []);

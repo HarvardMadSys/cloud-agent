@@ -15,6 +15,7 @@ import { ContextOverview } from './ContextOverview';
 import { Diagnostics } from './Diagnostics';
 import { FileActivity } from './FileActivity';
 import { ContextDashboard } from './dashboard/ContextDashboard';
+import { PanelLoading } from '../PanelLoading';
 import { useThreadStats } from '../conversation/useThreadStats';
 import { LedgerUsage, useRunUsage } from '../conversation/LedgerUsage';
 import type { OpenPoint, OpenTurn } from './ContextSections';
@@ -151,9 +152,5 @@ function ContextState({
     );
   }
   if (missing) return <p className="p-4 text-sm text-secondary">{t('context.notFound')}</p>;
-  return (
-    <p role="status" className="p-4 text-sm text-muted">
-      {t('context.loading')}
-    </p>
-  );
+  return <PanelLoading label="context.loading" />;
 }

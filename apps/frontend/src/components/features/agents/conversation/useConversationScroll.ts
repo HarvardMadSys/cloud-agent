@@ -547,9 +547,14 @@ export function useConversationScroll({
       wasActiveRef.current = false;
       return;
     }
-    // Coming back from another view restores the position the Chat was left at. Forced: the cache
-    // describes the view that replaced this one.
-    if (!wasActiveRef.current) restoreReadingPosition(true);
+    if (!wasActiveRef.current) {
+      // Coming back from another view, which has moved the scroller they share. A Chat left at its
+      // end has no reading position, and goes to its end. Any other goes where it was left, forced:
+      // the cache describes the view that replaced this one.
+      if (modeRef.current === 'following' && readingAnchorRef.current === null)
+        landAtEndRef.current = true;
+      else restoreReadingPosition(true);
+    }
     wasActiveRef.current = true;
     scheduleSync(true);
   }, [active, container, ensureConversation, restoreReadingPosition, scheduleSync]);

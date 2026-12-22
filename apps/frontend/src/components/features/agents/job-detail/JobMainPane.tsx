@@ -1,7 +1,9 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { AgentJobApi } from '@/lib/api/agents';
+import { useWatchThreadContext } from '../context/threadContextData';
+import { scrollerOf } from '../trajectory/listGeometry';
 import type { StoredEvent } from '../trajectory/trajectorySteps';
 import { useStaleFade } from '../ReconnectingNotice';
 import { SubagentConversation } from '../conversation/SubagentConversation';
@@ -15,6 +17,7 @@ import { useForkedTrajectory, type ForkLineage } from '../fork/useForkLineage';
 import { ContextView, TrajectoryView } from './LazyPanels';
 import type { OpenSubagent } from './useOpenSubagent';
 import type { JobDetailPanels } from './useJobDetailPanels';
+import { usePreloadedViews } from './viewPreparation';
 
 /**
  * The view of the selected tab, above the composer. While the server does not answer, it is dimmed
@@ -57,6 +60,16 @@ export function JobMainPane({
   const narrowed = Boolean(openSubagent && subagent);
   const trajectory = useForkedTrajectory(shownTrajectorySteps, lineage, narrowed);
   const stale = useStaleFade();
+  usePreloadedViews(!eventsLoading);
+  useWatchThreadContext(tab === 'context');
+  const pane = useRef<HTMLDivElement>(null);
+  // The views share the page's scroller. Chat keeps its own reading position; another view opens at
+  // its top, not at Chat's offset, and then goes elsewhere itself (`useTrajectoryScroll`).
+  useLayoutEffect(() => {
+    if (tab === 'chat' || !pane.current) return;
+    const scroller = scrollerOf(pane.current);
+    if (scroller) scroller.scrollTop = 0;
+  }, [tab]);
   const view =
     tab === 'context' ? (
       <ContextView job={job} onOpenPoint={panels.openContextPoint} onOpenTurn={openRun} />
@@ -105,5 +118,9 @@ export function JobMainPane({
     );
   // Each view fills the height above the composer, so the composer stays at the
   // bottom while a view loads and under one that is short.
-  return <div className={`flex min-w-0 flex-1 flex-col ${stale}`}>{view}</div>;
+  return (
+    <div ref={pane} className={`flex min-w-0 flex-1 flex-col ${stale}`}>
+      {view}
+    </div>
+  );
 }

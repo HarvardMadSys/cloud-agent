@@ -122,6 +122,23 @@ describe('useSkeleton', () => {
     expect(said()).toBe('waiting');
   });
 
+  it('forgets the outline of a part that was left while the page stays', async () => {
+    const page = (part: React.ReactNode) => (
+      <>
+        <Probe loading={false} id="page" />
+        {part}
+      </>
+    );
+    const part = () => screen.getAllByRole('status')[1].textContent;
+    const view = render(page(<Probe loading id="a" />));
+    await pass(SKELETON_DELAY_MS);
+    expect(part()).toBe('shown');
+    view.rerender(page(null));
+    await pass(1000);
+    view.rerender(page(<Probe loading id="a" />));
+    expect(part()).toBe('waiting');
+  });
+
   it('holds nothing where the browser cannot fade', async () => {
     delete (document.documentElement as Partial<HTMLElement>).animate;
     const view = render(<Probe loading id="a" />);
