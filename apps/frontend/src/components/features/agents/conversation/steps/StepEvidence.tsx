@@ -1,0 +1,414 @@
+'use client';
+
+// What an open step shows under its row: what the call was given and what came of it, each cut to
+// the lines a reviewer reads first. The rest opens in place, and the whole record in Trajectory.
+
+import { memo, useId, useMemo, type ReactNode } from 'react';
+
+import { useT } from '@/components/providers';
+import type { ToolUseEvent } from '../../types';
+import { withoutErrorTag } from '../../trajectory/taskStepText';
+import { stripAnsi } from '../../trajectory/toolStepResult';
+import { isStopNotice } from '../stopNotice';
+import { DelegationReplyDetails, ToolActivityDetails } from '../ToolActivityDetails';
+import {
+  parseToolActivity,
+  PLATFORM_TRUNCATION,
+  recordedDelegationReply,
+  type ToolActivity,
+} from '../toolActivity';
+import { callFailed, toolResultLabel } from '../ToolCallChip';
+import {
+  changeDiff,
+  lastLines,
+  lineRangeText,
+  readToolCall,
+  recordedExitCode,
+  type ToolCallReading,
+  withoutExitLine,
+} from '../toolCallReading';
+import { ExitCodeBadge, InlineDiff } from '../ToolCallReadingView';
+import { shellCommand } from '../toolSummary';
+import { useRowDisclosure } from './rowDisclosure';
+import {
+  DIFF_LINES,
+  FAILED_OUTPUT_LINES,
+  OUTPUT_LINES,
+  type InspectEvent,
+  type StepCall,
+} from './types';
+
+type Reading<K extends ToolCallReading['kind']> = Extract<ToolCallReading, { kind: K }>;
+
+const TEXT_BUTTON =
+  'ui-focus-ring inline-flex min-h-7 items-center rounded font-sans text-[12px] font-medium text-secondary transition-colors hover:text-foreground [@media(pointer:coarse)]:min-h-11';
+
+function Note({ children }: { children: ReactNode }) {
+  return <p className="px-3.5 py-2 text-[12px] text-secondary">{children}</p>;
+}
+
+function FoldToggle({
+  open,
+  controls,
+  onToggle,
+  children,
+}: {
+  open: boolean;
+  controls: string;
+  onToggle: (open: boolean) => void;
+  /** Its words while closed. */
+  children: ReactNode;
+}) {
+  const t = useT();
+  return (
+    <div className="px-3.5">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={controls}
+        onClick={() => onToggle(!open)}
+        className={TEXT_BUTTON}
+      >
+        {open ? t('step.showLess') : children}
+      </button>
+    </div>
+  );
+}
+
+/** Whether `total` lines are cut to `limit`. Hiding one saves no more than its toggle takes. */
+const folds = (total: number, limit: number) => total > limit + 1;
+
+/** A text's first lines, or with `fromEnd` its last, and a toggle for the rest. */
+function FoldedText({
+  text,
+  limit,
+  label,
+  foldKey,
+  fromEnd = false,
+  prompt = false,
+  tone = 'text-secondary',
+}: {
+  text: string;
+  limit: number;
+  /** What the text is, for assistive technology. */
+  label: string;
+  /** What the reader's choice is remembered under. */
+  foldKey: string;
+  fromEnd?: boolean;
+  /** Draws a `$` before the text. */
+  prompt?: boolean;
+  tone?: string;
+}) {
+  const t = useT();
+  const id = useId();
+  const { open, setOpen } = useRowDisclosure(foldKey, false);
+  const lines = useMemo(() => lastLines(text, Infinity).lines, [text]);
+  const foldable = folds(lines.length, limit);
+  const shown = open || !foldable ? lines : fromEnd ? lines.slice(-limit) : lines.slice(0, limit);
+  const toggle = foldable ? (
+    <FoldToggle open={open} controls={id} onToggle={setOpen}>
+      {fromEnd
+        ? t('step.showEarlier', { count: lines.length - limit })
+        : t('step.showAllLines', { count: lines.length })}
+    </FoldToggle>
+  ) : null;
+  return (
+    <>
+      {fromEnd ? toggle : null}
+      <pre
+        id={id}
+        role="group"
+        aria-label={label}
+        // Only a text opened in full is long enough to scroll.
+        tabIndex={foldable && open ? 0 : undefined}
+        className={`ui-focus-ring max-h-[28rem] overflow-auto whitespace-pre-wrap px-3.5 py-2 font-mono text-[12px] leading-relaxed [overflow-wrap:anywhere] ${tone}`}
+      >
+        {prompt ? (
+          <span aria-hidden="true" className="select-none text-muted">
+            ${' '}
+          </span>
+        ) : null}
+        {shown.join('\n')}
+      </pre>
+      {fromEnd ? null : toggle}
+    </>
+  );
+}
+
+/** What the call returned, as it reads: no colour codes, no wrapper, no notice of a cut. */
+function outputText(event: ToolUseEvent): string {
+  const recorded = event.output?.join('\n') ?? '';
+  const kept = event.outputTruncated ? recorded.replace(PLATFORM_TRUNCATION, '') : recorded;
+  const { text } = stripAnsi(withoutExitLine(kept, event.outputIsError));
+  const bare = event.resultState === 'received' ? text : withoutErrorTag(text);
+  // Without a wrapper the text stays as printed, its first line's indent included.
+  return bare === text.trim() ? text : bare;
+}
+
+/** A call stopped before it returned anything: a stop's notice to the agent is no output. */
+function stoppedWithoutOutput(event: ToolUseEvent): boolean {
+  if (isStopNotice(event.resultState, event.outputIsError)) return true;
+  return (
+    event.output === undefined &&
+    (event.stoppedByOwner === true || event.resultState === 'cancelled')
+  );
+}
+
+function StepResult({
+  event,
+  foldKey,
+  fromEnd = false,
+}: {
+  event: ToolUseEvent;
+  foldKey: string;
+  fromEnd?: boolean;
+}) {
+  const t = useT();
+  const text = useMemo(() => outputText(event), [event]);
+  if (stoppedWithoutOutput(event)) return <Note>{t('transcript.noOutputBeforeStop')}</Note>;
+  if (event.output === undefined) {
+    return (
+      <Note>
+        {event.resultState === 'waiting'
+          ? t('transcript.waitingResult')
+          : toolResultLabel(event, t)}
+      </Note>
+    );
+  }
+  return (
+    <>
+      {text.trim() ? (
+        <FoldedText
+          text={text}
+          limit={callFailed(event) ? FAILED_OUTPUT_LINES : OUTPUT_LINES}
+          label={t('transcript.result')}
+          foldKey={`${foldKey}:result`}
+          fromEnd={fromEnd}
+        />
+      ) : (
+        <Note>{t('transcript.noOutputText')}</Note>
+      )}
+      {event.outputTruncated ? (
+        <p role="note" className="px-3.5 pb-2 text-[12px] text-amber-700 dark:text-amber-300">
+          {t('step.outputCut')}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+interface CallProps {
+  event: ToolUseEvent;
+  foldKey: string;
+}
+
+function CommandEvidence({ event, foldKey, reading }: CallProps & { reading: Reading<'command'> }) {
+  const t = useT();
+  const exitCode = callFailed(event)
+    ? recordedExitCode(event.exitCode, event.output?.[0], event.outputIsError)
+    : null;
+  return (
+    <>
+      <FoldedText
+        text={shellCommand(reading.command)}
+        limit={OUTPUT_LINES}
+        label={t('toolCall.command')}
+        foldKey={`${foldKey}:command`}
+        prompt
+        tone="text-foreground"
+      />
+      <StepResult event={event} foldKey={foldKey} fromEnd />
+      {exitCode === null ? null : (
+        <p className="px-3.5 pb-2">
+          <ExitCodeBadge code={exitCode} />
+        </p>
+      )}
+    </>
+  );
+}
+
+function ChangeEvidence({ event, foldKey, reading }: CallProps & { reading: Reading<'change'> }) {
+  const t = useT();
+  const id = useId();
+  const { open, setOpen } = useRowDisclosure(`${foldKey}:diff`, false);
+  const { lines } = changeDiff(reading);
+  const foldable = folds(lines.length, DIFF_LINES);
+  // The result of an edit that went through only says that it did.
+  const plain =
+    !callFailed(event) &&
+    (event.resultState ? event.resultState === 'received' : event.output !== undefined);
+  return (
+    <>
+      {lines.length ? (
+        <InlineDiff
+          reading={reading}
+          limit={foldable && !open ? DIFF_LINES : lines.length}
+          id={id}
+        />
+      ) : (
+        <Note>{t('toolCall.noLines')}</Note>
+      )}
+      {foldable ? (
+        <FoldToggle open={open} controls={id} onToggle={setOpen}>
+          {t('step.showAllLines', {
+            count: lines.filter((line) => line.marker !== 'hunk').length,
+          })}
+        </FoldToggle>
+      ) : null}
+      {plain ? null : <StepResult event={event} foldKey={foldKey} />}
+    </>
+  );
+}
+
+function ReadEvidence({ event, foldKey, reading }: CallProps & { reading: Reading<'read'> }) {
+  const t = useT();
+  return (
+    <>
+      <p className="flex flex-wrap items-baseline gap-x-2 px-3.5 pt-2 text-[12px]">
+        <span className="min-w-0 font-mono text-foreground [overflow-wrap:anywhere]">
+          {reading.path}
+        </span>
+        {reading.lines ? (
+          <span className="text-secondary">{lineRangeText(t, reading.lines)}</span>
+        ) : null}
+      </p>
+      <StepResult event={event} foldKey={foldKey} />
+    </>
+  );
+}
+
+function DelegationEvidence({ event, foldKey, activity }: CallProps & { activity: ToolActivity }) {
+  const output = event.output?.join('\n');
+  const reply = recordedDelegationReply({
+    ...event,
+    input: event.input,
+    output,
+    isError: event.outputIsError,
+  });
+  // A result that went through is read into the agents' states.
+  const unread = !reply && (output === undefined || callFailed(event));
+  return (
+    <>
+      <div className="space-y-2 px-3.5 py-2.5">
+        <ToolActivityDetails activity={activity} output={output} isError={event.outputIsError} />
+        {reply ? <DelegationReplyDetails reply={reply} /> : null}
+      </div>
+      {unread ? <StepResult event={event} foldKey={foldKey} /> : null}
+    </>
+  );
+}
+
+function argumentsText(event: ToolUseEvent): string {
+  if (event.input === undefined) return event.detail;
+  return typeof event.input === 'string' ? event.input : JSON.stringify(event.input, null, 2);
+}
+
+function CallBody({ event, foldKey }: CallProps) {
+  const t = useT();
+  const reading = readToolCall(event);
+  if (reading?.kind === 'command') return <CommandEvidence {...{ event, foldKey, reading }} />;
+  if (reading?.kind === 'change') return <ChangeEvidence {...{ event, foldKey, reading }} />;
+  if (reading?.kind === 'read') return <ReadEvidence {...{ event, foldKey, reading }} />;
+  const activity = parseToolActivity(event.tool, event.input, event.mcpServer);
+  if (activity?.kind === 'delegation')
+    return <DelegationEvidence {...{ event, foldKey, activity }} />;
+  return (
+    <>
+      <FoldedText
+        text={argumentsText(event)}
+        limit={OUTPUT_LINES}
+        label={t('transcript.call')}
+        foldKey={`${foldKey}:call`}
+        tone="text-foreground"
+      />
+      <StepResult event={event} foldKey={foldKey} />
+    </>
+  );
+}
+
+function CallEvidence({
+  call: { event, blockKey },
+  name,
+  heading,
+  jobId,
+  onInspectEvent,
+}: {
+  call: StepCall;
+  /** What the call goes by where its button is read alone. */
+  name: string;
+  heading?: string;
+  jobId: string;
+  onInspectEvent?: InspectEvent;
+}) {
+  const t = useT();
+  return (
+    <>
+      {heading ? (
+        <p className="px-3.5 pt-2 text-[12px] font-medium text-secondary">{heading}</p>
+      ) : null}
+      <CallBody event={event} foldKey={blockKey} />
+      {onInspectEvent ? (
+        <div className="px-3.5 pb-1">
+          <button
+            type="button"
+            onClick={() => onInspectEvent(event, jobId)}
+            aria-label={t('step.inTrajectoryOf', { title: name })}
+            className={TEXT_BUTTON}
+          >
+            {t('step.inTrajectory')}
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+export interface StepEvidenceProps {
+  calls: StepCall[];
+  /** The row's key: what it opened is remembered under it. */
+  rowKey: string;
+  title: string;
+  jobId: string;
+  onInspectEvent?: InspectEvent;
+}
+
+function StepEvidenceView({ calls, rowKey, title, jobId, onInspectEvent }: StepEvidenceProps) {
+  const t = useT();
+  const id = useId();
+  const { open, setOpen } = useRowDisclosure(`${rowKey}:edits`, false);
+  if (calls.length === 1) {
+    return <CallEvidence call={calls[0]} name={title} {...{ jobId, onInspectEvent }} />;
+  }
+  // Every call keeps its number. A failed one is what the row's red is about, so it is not folded.
+  const numbered = calls.map((call, index) => ({
+    call,
+    heading: t('step.editNumber', { number: index + 1, count: calls.length }),
+    first: index === 0 || callFailed(call.event),
+  }));
+  const others = numbered.filter(({ first }) => !first).length;
+  return (
+    <>
+      <div id={id} className="divide-y divide-border">
+        {numbered
+          .filter(({ first }) => open || first)
+          .map(({ call, heading }) => (
+            <div key={call.blockKey}>
+              <CallEvidence name={heading} {...{ call, heading, jobId, onInspectEvent }} />
+            </div>
+          ))}
+      </div>
+      {others ? (
+        <div className="border-t border-border py-1">
+          <FoldToggle open={open} controls={id} onToggle={setOpen}>
+            {t(others === 1 ? 'step.showOtherEdits.one' : 'step.showOtherEdits.other', {
+              count: others,
+            })}
+          </FoldToggle>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+// The row above it redraws as a running call prints.
+export const StepEvidence = memo(StepEvidenceView);

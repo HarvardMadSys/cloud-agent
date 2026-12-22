@@ -10,7 +10,7 @@ import { latestOutputLines } from './latestOutputLines';
 export const OUTPUT_LINE_MS = 300;
 
 /** `output`, its first text at once and later text at most once per `OUTPUT_LINE_MS`. */
-function usePaced(output: string | undefined): string | undefined {
+export function usePaced(output: string | undefined): string | undefined {
   const [shown, setShown] = useState(output);
   const latest = useRef(output);
   latest.current = output;

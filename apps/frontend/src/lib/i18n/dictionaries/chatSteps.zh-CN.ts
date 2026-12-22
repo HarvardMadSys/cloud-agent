@@ -21,7 +21,10 @@ export const chatStepsZhCN: Record<keyof typeof chatStepsEn, string> = {
   'step.showOtherEdits.one': '显示另外 1 处编辑',
   'step.showOtherEdits.other': '显示另外 {count} 处编辑',
   'step.showLess': '收起',
+  'step.editNumber': '第 {number} 处编辑，共 {count} 处',
+  'step.outputCut': '保存的输出被截断，这里不是全部内容。',
   'step.inTrajectory': '在 Trajectory 中打开',
+  'step.inTrajectoryOf': '在 Trajectory 中打开：{title}',
 
   'stretch.steps.one': '{count} 个步骤',
   'stretch.steps.other': '{count} 个步骤',
