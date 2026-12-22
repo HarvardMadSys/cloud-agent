@@ -14,7 +14,13 @@ from typing import TYPE_CHECKING, Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
-from cloud_agent.api.deps import get_client_ip, get_storage, log_admin_action, verify_admin_access
+from cloud_agent.api.deps import (
+    get_client_ip,
+    get_storage,
+    log_admin_action,
+    require_jobs_store,
+    verify_admin_access,
+)
 from cloud_agent.application.runtime_upgrades import (
     RegistryClient,
     default_version,
@@ -56,15 +62,6 @@ def _no_store(response: Response) -> None:
 
 
 router = APIRouter(prefix="/admin", dependencies=[Depends(_no_store), Depends(verify_admin_access)])
-
-
-def _require_store(store: _UpgradeStorage | None) -> _UpgradeStorage:
-    if store is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Agent jobs are not configured for this deployment.",
-        )
-    return store
 
 
 async def _snapshot(store: _UpgradeStorage, registry: RegistryClient) -> RuntimeUpgradesResponse:
@@ -117,7 +114,7 @@ async def list_runtime_upgrades(
     registry: RegistryClient = Depends(get_registry),
 ) -> RuntimeUpgradesResponse:
     """Each agent's version for new chats, npm's latest, and any update's progress."""
-    return await _snapshot(_require_store(store), registry)
+    return await _snapshot(require_jobs_store(store), registry)
 
 
 @router.get("/agent/runtime-upgrades/{runtime}/versions", response_model=RuntimeVersionsResponse)
@@ -159,7 +156,7 @@ async def request_runtime_upgrade(
     Any published version, older ones included. Asking again for the same
     version retries it. Existing chats keep the version they started on.
     """
-    job_store = _require_store(store)
+    job_store = require_jobs_store(store)
     definition = downloadable_runtimes().get(payload.runtime)
     if definition is None:
         raise HTTPException(

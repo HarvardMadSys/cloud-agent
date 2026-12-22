@@ -108,11 +108,6 @@ router = APIRouter(
 )
 
 
-def _require_control_store(store: _ControlStorage | None) -> _ControlStorage:
-    """The storage layer, or 503."""
-    return require_store(store)
-
-
 def _service(store: _ControlStorage) -> ProfilingControlService:
     """Build the control service over the deployment's own namespace."""
     return ProfilingControlService(
@@ -166,7 +161,7 @@ async def get_profiling_control(
             "operations": {"selectable": {}, "all": []},
             "bounds": {},
         }
-    snapshot = await _service(_require_control_store(store)).control_snapshot(now=now)
+    snapshot = await _service(require_store(store)).control_snapshot(now=now)
     snapshot["mode"] = mode
     return snapshot
 
@@ -209,7 +204,7 @@ async def start_profiling_run(
             "duration_seconds",
         },
     )
-    capability = _require_control_store(store)
+    capability = require_store(store)
     service = _service(capability)
     host_list = await _known_hosts(capability)
     validated = service.validate_start(
@@ -297,7 +292,7 @@ async def stop_profiling_run(
             },
         )
     _reject_unknown_keys(payload, {"request_id", "reason"})
-    capability = _require_control_store(store)
+    capability = require_store(store)
     service = _service(capability)
     validated = service.validate_stop(
         request_id=str(payload.get("request_id") or ""),
