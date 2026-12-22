@@ -236,7 +236,7 @@ function ModelRow({
       tabIndex={focus ? -1 : undefined}
       className="focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
     >
-      <SettingsRow mono title={status.model} details={open ? details : undefined}>
+      <SettingsRow fill mono title={status.model} details={open ? details : undefined}>
         <AgentSummary status={status} />
         <button
           type="button"
@@ -245,7 +245,7 @@ function ModelRow({
           // The row shows the model; the button's name says whose details it opens.
           aria-label={t('connections.modelDetails', { model: status.model })}
           onClick={() => onOpen(!open)}
-          className="ui-icon-button ui-button-ghost min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+          className="ui-icon-button ui-button-ghost ui-ghost-end ml-auto min-h-8 min-w-8 [--ui-glyph:0.75rem] [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
         >
           <DisclosureChevron open={open} />
         </button>

@@ -120,7 +120,7 @@ function RowMenu({
         aria-controls={open ? id : undefined}
         onClick={() => setOpen(!open)}
         onKeyDown={popup.triggerKeyDown}
-        className="ui-icon-button ui-button-ghost"
+        className="ui-icon-button ui-button-ghost ui-ghost-end"
       >
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
           <circle cx="12" cy="5" r="1.75" />

@@ -96,7 +96,7 @@ function ServerActionsMenu({
         onClick={() => setOpen((current) => !current)}
         onKeyDown={popup.triggerKeyDown}
         title={label}
-        className={`ui-icon-button ui-button-ghost min-h-8 min-w-8 ${COARSE} [@media(pointer:coarse)]:min-w-11`}
+        className={`ui-icon-button ui-button-ghost ui-ghost-end min-h-8 min-w-8 ${COARSE} [@media(pointer:coarse)]:min-w-11`}
       >
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
           <circle cx="5" cy="12" r="1.75" />

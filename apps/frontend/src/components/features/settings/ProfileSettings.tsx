@@ -72,7 +72,7 @@ async function usable(url: string, type: string): Promise<boolean> {
 }
 
 // About 14rem beside the row's label, and the row's whole width where it wraps.
-const INPUT = 'ui-input w-56 max-w-full';
+const INPUT = 'ui-input w-56 max-w-full grow';
 
 /**
  * Whether Save would send `draft`, the picture the server refused at Save,
@@ -517,7 +517,7 @@ function ProfileEditor({
           {image ? (
             <button
               type="button"
-              className="ui-button ui-button-ghost min-h-8 shrink-0"
+              className="ui-button ui-button-ghost ui-ghost-end min-h-8 shrink-0"
               disabled={disabled || readingImage}
               onClick={() => {
                 setImage(null);
@@ -533,6 +533,7 @@ function ProfileEditor({
         </SettingsRow>
         <AvatarGuide />
         <SettingsRow
+          fill
           title={<label htmlFor="profile-first-name">{t('settings.profile.firstName')}</label>}
         >
           <input
@@ -551,6 +552,7 @@ function ProfileEditor({
           />
         </SettingsRow>
         <SettingsRow
+          fill
           title={<label htmlFor="profile-last-name">{t('settings.profile.lastName')}</label>}
         >
           <input

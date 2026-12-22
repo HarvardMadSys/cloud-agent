@@ -221,7 +221,7 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
                 {removable ? (
                   <button
                     type="button"
-                    className={GHOST}
+                    className={`${GHOST} ${actions.length ? '' : 'ui-ghost-end'}`}
                     disabled={busy}
                     onClick={() => setConfirming({ kind: 'remove', userId: member.user_id })}
                   >
@@ -284,7 +284,7 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
           action={
             <button
               type="button"
-              className={GHOST}
+              className={`${GHOST} ui-ghost-end`}
               disabled={busy}
               onClick={() =>
                 run(async () => {
@@ -482,7 +482,7 @@ function MemberMenu({
         disabled={disabled}
         onClick={() => setOpen(!open)}
         onKeyDown={popup.triggerKeyDown}
-        className="ui-icon-button ui-button-ghost [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+        className="ui-icon-button ui-button-ghost ui-ghost-end [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
       >
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
           <circle cx="5" cy="12" r="1.75" />
@@ -602,7 +602,7 @@ function NewLink({ link, onDone }: { link: string; onDone: () => void }) {
       >
         {copied ? t('teams.invitations.copied') : t('teams.invitations.copy')}
       </button>
-      <button type="button" className={GHOST} onClick={onDone}>
+      <button type="button" className={`${GHOST} ui-ghost-end`} onClick={onDone}>
         {t('teams.invitations.done')}
       </button>
     </SettingsRow>
@@ -653,7 +653,7 @@ function InvitationList({
         {revocable ? (
           <button
             type="button"
-            className={GHOST}
+            className={`${GHOST} ui-ghost-end`}
             disabled={busy}
             onClick={() => onRevoke(invitation)}
           >

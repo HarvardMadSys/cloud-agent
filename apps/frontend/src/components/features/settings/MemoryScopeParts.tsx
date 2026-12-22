@@ -291,7 +291,7 @@ export function MemoryRow({
             aria-expanded={removing}
             aria-label={t('settings.memory.remove')}
             title={t('settings.memory.remove')}
-            className={`ui-icon-button ui-button-ghost ${ROW_ICON_BUTTON} ${BUSY}`}
+            className={`ui-icon-button ui-button-ghost ui-ghost-end ${ROW_ICON_BUTTON} ${BUSY}`}
           >
             <TrashIcon />
           </button>

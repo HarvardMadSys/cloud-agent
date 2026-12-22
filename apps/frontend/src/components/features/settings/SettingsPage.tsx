@@ -20,7 +20,7 @@ export function SettingsPage({
   // The heading names the page in the tab too.
   useDocumentTitle(title);
   return (
-    <section className="mx-auto w-full max-w-3xl px-5 py-8 sm:px-8 sm:py-12 lg:py-16">
+    <section className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-8 sm:py-12 lg:py-16">
       <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
         <div className="min-w-0 flex-[1_1_20rem]">
           <h1

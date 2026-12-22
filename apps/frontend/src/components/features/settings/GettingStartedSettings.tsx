@@ -80,7 +80,7 @@ function StepRow({
     );
   }
 
-  const className = `${ACTION} ${next ? 'ui-button-secondary' : 'ui-button-ghost'}`;
+  const className = `${ACTION} ${next ? 'ui-button-secondary' : 'ui-button-ghost ui-ghost-end'}`;
   const verb = (
     <>
       <span aria-hidden="true">
