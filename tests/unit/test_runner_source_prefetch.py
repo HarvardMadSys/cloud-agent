@@ -260,7 +260,9 @@ def test_a_discarded_source_cannot_be_imported(monkeypatch):
         source_preparation, "checkout_output_branch", lambda *_args, **_kwargs: None
     )
     monkeypatch.setattr(source_preparation, "build_source_archive", source.build_source_archive)
-    prefetch = source_preparation.GitSourcePrefetch(job=_JOB, uid=1000, gid=1000, max_bytes=1)
+    prefetch = source_preparation.GitSourcePrefetch(
+        source_preparation.SourceRequest.for_job(_JOB), uid=1000, gid=1000, max_bytes=1
+    )
     for thread in _prefetch_threads():
         thread.join(5)
 
@@ -276,7 +278,9 @@ def test_the_real_clone_and_archive_run_on_the_prefetch_thread(monkeypatch, remo
     base, repo, first, _head = remote
     monkeypatch.setattr(source_preparation, "repo_clone_base_url", lambda **_kwargs: base)
     prefetch = source_preparation.GitSourcePrefetch(
-        job=replace(_JOB, repo=repo, base_sha=first), uid=1000, gid=1000
+        source_preparation.SourceRequest.for_job(replace(_JOB, repo=repo, base_sha=first)),
+        uid=1000,
+        gid=1000,
     )
     imported: list[bytes] = []
     manager = Mock()
@@ -317,7 +321,9 @@ def test_a_tracked_name_that_is_not_utf8_still_starts_a_chat(monkeypatch, tmp_pa
         lambda **_kwargs: f"file://{tmp_path / 'remotes'}",
     )
     prefetch = source_preparation.GitSourcePrefetch(
-        job=replace(_JOB, repo="owner/name", base_sha=head), uid=1000, gid=1000
+        source_preparation.SourceRequest.for_job(replace(_JOB, repo="owner/name", base_sha=head)),
+        uid=1000,
+        gid=1000,
     )
     manager = Mock()
 
@@ -333,7 +339,10 @@ def test_the_prefetch_clone_is_stopped_at_the_turns_import_limit(monkeypatch, re
     archived = Mock()
     monkeypatch.setattr(source_preparation, "build_source_archive", archived)
     prefetch = source_preparation.GitSourcePrefetch(
-        job=replace(_JOB, repo=repo, base_sha=first), uid=1000, gid=1000, max_bytes=1
+        source_preparation.SourceRequest.for_job(replace(_JOB, repo=repo, base_sha=first)),
+        uid=1000,
+        gid=1000,
+        max_bytes=1,
     )
     manager = Mock()
 
@@ -377,7 +386,9 @@ def test_discarding_stops_a_clone_that_is_still_running(monkeypatch):
         raise WorktreeError("the clone was abandoned before it finished")
 
     monkeypatch.setattr(source_preparation, "prepare_worktree", clone)
-    prefetch = source_preparation.GitSourcePrefetch(job=_JOB, uid=1000, gid=1000, max_bytes=1)
+    prefetch = source_preparation.GitSourcePrefetch(
+        source_preparation.SourceRequest.for_job(_JOB), uid=1000, gid=1000, max_bytes=1
+    )
     assert started.wait(5)
 
     prefetch.discard()

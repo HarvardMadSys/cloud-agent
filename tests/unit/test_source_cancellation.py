@@ -167,7 +167,9 @@ def test_discard_between_prefetch_stages_never_starts_the_next_one(monkeypatch, 
     monkeypatch.setattr(source_preparation, "tracked_lockfiles", lockfiles)
     archive = Mock(side_effect=AssertionError("discard must precede archive construction"))
     monkeypatch.setattr(source_preparation, "build_source_archive", archive)
-    source = source_preparation.GitSourcePrefetch(_JOB, uid=1000, gid=1000, max_bytes=1 << 20)
+    source = source_preparation.GitSourcePrefetch(
+        source_preparation.SourceRequest.for_job(_JOB), uid=1000, gid=1000, max_bytes=1 << 20
+    )
     assert started.wait(5)
 
     source.discard()

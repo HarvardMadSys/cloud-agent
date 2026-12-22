@@ -24,6 +24,11 @@ from cloud_agent_host.environment_preparation import (
     run_step,
     write_setup_marker,
 )
+from cloud_agent_host.turn.source_preparation import (
+    SANDBOX_GIT_ENV,
+    GitSourcePrefetch,
+    SourceRequest,
+)
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
@@ -226,9 +231,6 @@ def execute_test(
     *, client: httpx.Client, run: dict[str, Any], backend: Any, stop: threading.Event
 ) -> None:
     """Prepare exact source, install/start/verify, then remove the ephemeral group."""
-    from cloud_agent_host.claimed_job import ClaimedJob
-    from cloud_agent_host.turn.source_preparation import GitSourcePrefetch
-
     bound = BoundEnvironment.model_validate(run["environment"])
     prebuild = run.get("purpose") == "prebuild"
     # Only a prebuild saves its installation, so it only installs: nothing a test's start
@@ -263,20 +265,13 @@ def execute_test(
         manager.create(spec)
         inspection = manager.start(spec)
         container_id = inspection.container_id
-        job = ClaimedJob(
-            job_id=run["id"],
-            thread_id=spec.thread_id,
-            attempt_id=0,
-            attempt_no=1,
+        request = SourceRequest(
             repo=run["repo"],
             base_sha=run["base_sha"],
-            task_prompt="",
-            runtime="claude-code",
-            model="",
-            worker_token="",
+            thread_id=spec.thread_id,
             clone_token=run.get("clone_token"),
         )
-        source = GitSourcePrefetch(job, uid=backend.uid, gid=backend.gid, max_bytes=None)
+        source = GitSourcePrefetch(request, uid=backend.uid, gid=backend.gid, max_bytes=None)
         source_sha = source.import_into(manager, spec)
         manager.prepare_shared_workspace(spec)
         retained = RetainedChatBackend(manager, spec)
@@ -364,7 +359,6 @@ def _save_snapshot(
     """Turn this run's container into an installation snapshot and return its receipt."""
     from cloud_agent_host.environment_process import PHASE_UIDS
     from cloud_agent_host.sandbox_manager_client import sandbox_manager_from_env
-    from cloud_agent_host.turn.source_preparation import SANDBOX_GIT_ENV
 
     if lockfiles is None:
         raise RuntimeError("the checkout's dependency manifests are unknown")

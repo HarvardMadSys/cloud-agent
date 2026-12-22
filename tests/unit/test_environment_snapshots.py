@@ -589,7 +589,7 @@ def _execute(monkeypatch, tmp_path, **run_fields: Any) -> tuple[list[str], dict[
             events.append("remove")
 
     class _Source:
-        def __init__(self, job, **kwargs):
+        def __init__(self, request, **kwargs):
             pass
 
         def import_into(self, manager, spec):
@@ -622,7 +622,7 @@ def _execute(monkeypatch, tmp_path, **run_fields: Any) -> tuple[list[str], dict[
     monkeypatch.setattr(environment_tests, "RetainedChatBackend", lambda manager, spec: None)
     monkeypatch.setattr(environment_tests, "EnvironmentPreparation", _Preparation)
     monkeypatch.setattr(environment_tests, "_save_snapshot", save)
-    monkeypatch.setattr("cloud_agent_host.turn.source_preparation.GitSourcePrefetch", _Source)
+    monkeypatch.setattr(environment_tests, "GitSourcePrefetch", _Source)
     environment_tests.execute_test(
         client=SimpleNamespace(post=post),
         run={
