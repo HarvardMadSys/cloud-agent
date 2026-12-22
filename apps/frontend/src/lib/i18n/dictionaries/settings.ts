@@ -1,18 +1,8 @@
 import { english } from '../english';
 
 export const settingsEn = english({
-  'settings.personalDescription': 'Manage your profile and notifications.',
-  'settings.models.description': 'The models your tasks can run on.',
-  'settings.pluginsDescription':
-    'Connect MCP servers and manage the skills available to your agents.',
-  'settings.integrationsDescription':
-    'Connect your source control accounts and manage repository access.',
-  'settings.helpDescription':
-    'Connect a model and a repository, prepare its environment, and start your first task.',
   'settings.helpEnvironment': 'Optional: set up a repository environment',
   'settings.shortcuts.navigation': 'Navigation',
-  'settings.shortcuts.description':
-    'Customize navigation shortcuts. Changes apply immediately and are saved for your account in this browser.',
   'settings.shortcuts.recordingHelp':
     'Click a shortcut and press {modifier} with a letter, optionally with Shift. Press Esc to cancel.',
   'settings.shortcuts.search': 'Search tasks',
@@ -71,8 +61,6 @@ export const settingsEn = english({
   'settings.profile.imageError.size': 'Choose a nonempty image up to 2 MB.',
   'settings.profile.imageError.read':
     'Could not use this image. Choose a valid PNG, JPEG, or WebP with at most 16 million pixels.',
-  'settings.memory.description':
-    'Lasting rules that agents save during tasks, and ones you write yourself. Every later task follows them.',
   'settings.memory.tabs': 'Memory scope',
   'settings.memory.userTab': 'User memory',
   'settings.memory.projectTab': 'Project memory',

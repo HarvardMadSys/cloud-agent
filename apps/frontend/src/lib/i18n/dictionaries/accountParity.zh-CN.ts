@@ -71,7 +71,6 @@ export const accountParityZhCN: Record<keyof typeof accountParityEn, string> = {
   'setup.siteRetry': '重新读取已保存的设置',
   'setup.siteLoading': '正在读取已保存的设置…',
 
-  'security.description': '管理登录方式和密码，或删除账号。',
   'security.back': '返回',
   'security.administrator': '管理员',
   'security.signIn': '登录信息',

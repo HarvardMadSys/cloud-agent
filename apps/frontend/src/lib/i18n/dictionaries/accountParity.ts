@@ -78,7 +78,6 @@ export const accountParityEn = english({
   'setup.siteRetry': 'Read the saved settings again',
   'setup.siteLoading': 'Reading the saved settings…',
 
-  'security.description': 'Manage how you sign in and your password, or delete your account.',
   'security.back': 'Back',
   'security.administrator': 'Administrator',
   'security.signIn': 'Sign-in details',

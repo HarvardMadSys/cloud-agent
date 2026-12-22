@@ -1,11 +1,8 @@
 import type { sshServersEn } from './sshServers';
 
 export const sshServersZhCN: Record<keyof typeof sshServersEn, string> = {
-  'ssh.description':
-    '让 Agent 用 ssh、scp、rsync 连接你自己的 Linux 服务器。平台为每台服务器生成一把专用密钥，你把公钥加到服务器上。',
   'ssh.risk':
     'Agent 能读到服务器的专用密钥，也能执行该账号能执行的任何命令。建议为平台单独建一个低权限账号。',
-  'ssh.add': '添加服务器',
   'ssh.empty': '还没有服务器。',
   'ssh.unconfigured': '需要管理员先配置凭据加密密钥，才能添加 SSH 服务器。',
   'ssh.loadFailed': '无法加载 SSH 服务器。',

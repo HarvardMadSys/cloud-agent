@@ -1,8 +1,6 @@
 import type { environmentEditorEn } from './environmentEditor';
 
 export const environmentEditorZhCN: Record<keyof typeof environmentEditorEn, string> = {
-  'environment.description':
-    '把一个仓库的准备方式保存下来：变量、安装和启动脚本、常用命令。之后每个新任务都会自动准备好。',
   'environment.empty': '还没有环境。为仓库新建一个，新任务就会自动安装依赖、启动服务。',
   'environment.everyProject': '所有项目',
   'environment.globalVariables': '个人全局变量',

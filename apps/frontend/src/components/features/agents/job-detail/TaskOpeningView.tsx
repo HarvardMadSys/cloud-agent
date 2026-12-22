@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
+import '@/lib/i18n/dictionaries/taskPage';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import type { SkeletonPhase } from '@/lib/useSkeleton';
 import { UserMessage } from '../conversation/MessageBubbles';

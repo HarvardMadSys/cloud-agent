@@ -34,6 +34,7 @@ import { skillsEn } from './skills';
 import { gettingStartedEn } from './gettingStarted';
 import { firstRunEn } from './firstRun';
 import { settingsNavigationEn } from './settingsNavigation';
+import { sectionHeadsEn } from './sectionHeads';
 import { connectionStatusEn } from './connectionStatus';
 import { trajectoryStepsEn } from './trajectorySteps';
 
@@ -75,6 +76,7 @@ export const shellEn = {
   ...gettingStartedEn,
   ...firstRunEn,
   ...settingsNavigationEn,
+  ...sectionHeadsEn,
   ...connectionStatusEn,
   ...trajectoryStepsEn,
 } as const;
