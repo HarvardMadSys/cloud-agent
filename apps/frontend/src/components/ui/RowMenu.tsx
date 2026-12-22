@@ -31,6 +31,7 @@ export function RowMenu({
   busy,
   vertical = false,
   focusName,
+  endsRow = true,
 }: {
   label: string;
   items: RowMenuItem[];
@@ -42,6 +43,8 @@ export function RowMenu({
   vertical?: boolean;
   /** The button's `data-focus`, for a page that returns focus to it by name. */
   focusName?: string;
+  /** The button is the last thing in its row, so its dots end where the column does. */
+  endsRow?: boolean;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -74,7 +77,7 @@ export function RowMenu({
         onKeyDown={(event) => {
           if (!busy) popup.triggerKeyDown(event);
         }}
-        className="ui-icon-button ui-button-ghost ui-ghost-end aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+        className={`ui-icon-button ui-button-ghost ${endsRow ? 'ui-ghost-end' : ''} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11`}
       >
         <svg
           aria-hidden="true"
