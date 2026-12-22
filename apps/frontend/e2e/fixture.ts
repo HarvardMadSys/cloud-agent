@@ -96,6 +96,16 @@ export const taskHeader = (page: Page) =>
   page.locator('header.agent-conversation-header:not([inert])');
 export const messageBox = (page: Page) => page.locator('.ui-composer:not([aria-hidden])');
 
+/**
+ * Waits until no loading outline lies over the task just opened. One that was drawn stays for at
+ * least 300 ms (`lib/useSkeleton.ts`) and takes the pointer until it fades. A locator's click waits
+ * for that by itself. `page.mouse` does not, and `toBeVisible` passes for what the outline covers.
+ * Wait for something of the conversation first: until it is read, the outline is the page itself.
+ */
+export async function outlineGone(page: Page) {
+  await expect(page.locator('#agents-workspace > [data-exit-ghost]')).toHaveCount(0);
+}
+
 export async function openTrajectory(page: Page) {
   await page.goto('/source');
   await page

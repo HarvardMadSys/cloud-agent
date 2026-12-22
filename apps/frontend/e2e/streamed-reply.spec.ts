@@ -1,5 +1,14 @@
 import { type APIRequestContext, type Page } from '@playwright/test';
-import { configure, emit, emitEvents, event, fromEnd, noUnknownCalls, view } from './fixture';
+import {
+  configure,
+  emit,
+  emitEvents,
+  event,
+  fromEnd,
+  noUnknownCalls,
+  outlineGone,
+  view,
+} from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 
@@ -45,6 +54,7 @@ async function writing(page: Page, request: APIRequestContext) {
   await expect(page.getByRole('status', { name: 'Agent status' })).toBeVisible();
   await emitEvents(request, [piece(FIRST)]);
   await expect(reply(page)).toContainText('First, a look at the parser.');
+  await outlineGone(page);
 }
 
 test.use({ viewport: { width: 1084, height: 685 } });
