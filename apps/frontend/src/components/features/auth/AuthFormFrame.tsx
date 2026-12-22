@@ -7,8 +7,8 @@ import { useT } from '@/components/providers/LocaleProvider';
 
 /**
  * The frame of the signed-out account pages: the form alone in one centred
- * column on the page's own background, as the home page and the app's new-task
- * page set their content, with the product's line under it.
+ * column on the page's own background, under a centred heading as the app's
+ * new-task page sets its own, with the product's line under it.
  */
 export function AuthFormFrame({
   title,
@@ -34,17 +34,23 @@ export function AuthFormFrame({
           aria-labelledby="auth-heading"
           className={`account-form w-full min-w-0 ${longForm ? 'max-w-[480px]' : 'max-w-[400px]'}`}
         >
-          {steps}
-          <h2
-            id="auth-heading"
-            className="text-[28px] font-semibold leading-tight tracking-[-0.03em] text-foreground"
-          >
-            {title}
-          </h2>
-          {description && <p className="mt-2 text-sm leading-6 text-secondary">{description}</p>}
-          <div className="mt-7 space-y-5">{children}</div>
+          <div className="text-center [&_ol]:justify-center">
+            {steps}
+            <h2
+              id="auth-heading"
+              className="text-balance text-[30px] font-semibold leading-9 tracking-[-0.026em] text-foreground"
+            >
+              {title}
+            </h2>
+            {description && (
+              <p className="mt-2 text-pretty text-[15px] leading-[22px] text-secondary">
+                {description}
+              </p>
+            )}
+          </div>
+          <div className="mt-8 space-y-5">{children}</div>
         </section>
-        <p className="mt-12 text-pretty text-center text-xs leading-5 text-muted">
+        <p className="mt-10 text-pretty text-center text-[13px] leading-5 text-secondary">
           {t('auth.artworkTitle')} {t('auth.artworkDescription')}
         </p>
       </main>
