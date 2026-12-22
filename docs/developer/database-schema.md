@@ -423,8 +423,8 @@ conversation's rules take their `policy_revision` from the sequence
 
 | Table | What a row is | Created in |
 |---|---|---|
-| `agent_mcp_connections` | One MCP server an owner connected: its address or launch command, transport, kind of authorization, encrypted tokens, health, and the revisions every relay decision is checked against. Disconnecting erases the tokens and marks it deleted. | `baseline/connections.py` |
-| `agent_mcp_oauth_flows` | One OAuth sign-in for a connection, valid for 15 minutes and keyed by the hash of its `state`, with the encrypted PKCE verifier and client secret. | `baseline/connections.py` |
+| `agent_mcp_connections` | One MCP server an owner connected: its address or launch command, transport, kind of authorization, encrypted tokens, a program's encrypted keys (`env_secrets` in `launch_spec`), health, and the revisions every relay decision is checked against. Disconnecting erases the tokens and keys and marks it deleted. | `baseline/connections.py` |
+| `agent_mcp_oauth_flows` | One OAuth sign-in for a connection, valid for 15 minutes and keyed by the hash of its `state`, with the encrypted PKCE verifier and client secret. Disconnecting the connection, or changing what it reaches, deletes it. | `baseline/connections.py` |
 | `agent_mcp_capabilities` | A connection's latest discovery: its tools, resources, resource templates and prompts. | `baseline/connections.py` |
 | `agent_mcp_thread_bindings` | One conversation's use of one connection: its alias, whether it is on, and the rule for each tool, resource and prompt. A Fork copies its source's rows. | `baseline/connections.py` |
 | `agent_mcp_invocations` | One MCP call held for the owner's approval: its encrypted arguments, the revisions it was held under, the decision (due within 10 minutes by default) and how the call ended. Settled calls are kept. | `baseline/connections.py` |

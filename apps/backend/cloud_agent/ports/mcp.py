@@ -96,8 +96,8 @@ class McpConnectionRepository(Protocol):
         renaming a connection is not a reason to make every session re-approve
         the tools it already has.
 
-        Target changes reset diagnosis and remove the old discovery and pending
-        OAuth flows in the same transaction as the edit.
+        Target changes reset diagnosis and remove the old discovery and OAuth
+        flows, finished ones included, in the same transaction as the edit.
         """
         ...
 
@@ -107,9 +107,12 @@ class McpConnectionRepository(Protocol):
         The row is kept so that the bindings pointing at it can say *this was
         disconnected* rather than *this never existed*, and so a session that
         was authorized against it fails the epoch check instead of quietly
-        resolving to nothing. The stored secret is cleared in the same
-        statement, because a tombstone that still holds a token is not a
-        disconnect.
+        resolving to nothing. Every stored secret is cleared in the same
+        statement, because a tombstone that still holds one is not a
+        disconnect: the tokens, the OAuth client secret, a program's sealed
+        keys (``env_secrets`` in ``launch_spec``), and the four characters of
+        a static key kept as its ``hint`` in ``auth_config``. The rest of the
+        launch is kept, and the connection's OAuth flows are deleted.
         """
         ...
 
