@@ -634,7 +634,7 @@ export function AgentsSidebar({
             aria-current={pathname === '/archived' ? 'page' : undefined}
             className={`ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 transition-colors [@media(pointer:coarse)]:min-h-11 ${
               pathname === '/archived'
-                ? 'bg-surface-hover font-medium text-foreground active:bg-border'
+                ? 'relative bg-surface-hover font-medium text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-accent active:bg-border'
                 : 'text-secondary hover:bg-surface-hover hover:text-foreground active:bg-border'
             }`}
           >

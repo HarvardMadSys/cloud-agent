@@ -9,6 +9,7 @@ import {
   SidebarBrand,
   SIDEBAR_SECTION_LABEL,
 } from '@/components/features/agents/sidebar/SidebarBrand';
+import { sidebarNavItem } from '@/components/features/agents/sidebar/sidebarNavItem';
 import type { ResizablePane } from '@/components/features/agents/useResizablePane';
 import { SETTINGS_PATHS } from './navigation';
 
@@ -50,8 +51,6 @@ export function SettingsSidebar({
   const t = useT();
   const pathname = usePathname();
   if (collapsed) return null;
-  const itemClass = (current: boolean) =>
-    `ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 py-1 text-[13.5px] leading-5 transition-colors [@media(pointer:coarse)]:min-h-11 ${current ? 'relative before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-accent bg-surface-raised font-medium text-foreground shadow-xs ring-1 ring-inset ring-border' : 'text-secondary hover:bg-surface-hover hover:text-foreground'}`;
   return (
     <>
       <aside
@@ -91,7 +90,7 @@ export function SettingsSidebar({
                     key={href}
                     href={href}
                     aria-current={pathname === href ? 'page' : undefined}
-                    className={itemClass(pathname === href)}
+                    className={sidebarNavItem(pathname === href)}
                   >
                     {t(label)}
                   </Link>
@@ -104,7 +103,7 @@ export function SettingsSidebar({
           <Link
             href={SETTINGS_PATHS.help}
             aria-current={pathname === SETTINGS_PATHS.help ? 'page' : undefined}
-            className={itemClass(pathname === SETTINGS_PATHS.help)}
+            className={sidebarNavItem(pathname === SETTINGS_PATHS.help)}
           >
             {t('gettingStarted.title')}
           </Link>
