@@ -293,6 +293,7 @@ export function GitPanel({
           kind="tab"
           size="sm"
           idPrefix={gitId}
+          onePanel
           label={t('gitPanel.views')}
           items={views.map((item) => ({ value: item, label: t(`gitPanel.view.${item}`) }))}
           value={view}
@@ -310,7 +311,7 @@ export function GitPanel({
         onShowFiles={onShowFiles}
       />
 
-      <div id={`${gitId}-panel-${view}`} role="tabpanel" aria-labelledby={`${gitId}-tab-${view}`}>
+      <div id={`${gitId}-panel`} role="tabpanel" aria-labelledby={`${gitId}-tab-${view}`}>
         {view === 'review' ? (
           <section className="space-y-4 rounded-xl border border-gray-200 dark:border-white/10 p-5">
             <div className="flex items-center gap-3">

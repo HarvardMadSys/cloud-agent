@@ -329,6 +329,7 @@ export function EnvironmentDialog({
             <SegmentedControl
               kind="tab"
               idPrefix={titleId}
+              onePanel
               label={t('environment.tabs')}
               items={tabs.map((id) => ({ value: id, label: t(TAB_LABELS[id]) }))}
               value={tab}
@@ -337,7 +338,7 @@ export function EnvironmentDialog({
           ) : null}
         </div>
         <div
-          id={`${titleId}-panel-${tab}`}
+          id={`${titleId}-panel`}
           role={tabs.length > 1 ? 'tabpanel' : undefined}
           aria-labelledby={tabs.length > 1 ? `${titleId}-tab-${tab}` : undefined}
           className="min-h-0 flex-1 overflow-y-auto px-6 pb-5 pt-2"

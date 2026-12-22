@@ -174,7 +174,6 @@ function DateTicks({ days, name }: { days: ChartDay[]; name: (day: ChartDay) => 
   );
 }
 
-/** Scrolls the switcher to a button it cuts; a browser leaves a partly shown one as it is. */
 /**
  * Where a bucket's label sits: centred under its bar, and moved off centre only
  * as far as it takes to stay inside the chart. In `translateX` a percentage is

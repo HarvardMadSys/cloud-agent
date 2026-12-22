@@ -97,9 +97,19 @@ test('with reduced motion the section’s ground is on the one chosen at once', 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openAdmin(page, '/admin/settings');
   const list = page.getByRole('navigation', { name: 'Settings sections' });
-  const travelled = await list.getByRole('tab', { name: 'Admin tokens' }).evaluate((tab) => {
-    (tab as HTMLElement).click();
-    return tab.parentElement!.hasAttribute('data-travelling');
+  const tab = list.getByRole('tab', { name: 'Admin tokens' });
+  // Every change of the mark from the click until the tab is chosen and two frames are drawn.
+  const travelled = await tab.evaluate(async (element) => {
+    let marks = 0;
+    const observer = new MutationObserver((changes) => (marks += changes.length));
+    observer.observe(element.parentElement!, { attributeFilter: ['data-travelling'] });
+    (element as HTMLElement).click();
+    const frame = () => new Promise(requestAnimationFrame);
+    while (element.getAttribute('aria-selected') !== 'true') await frame();
+    await frame();
+    await frame();
+    observer.disconnect();
+    return marks;
   });
-  expect(travelled).toBe(false);
+  expect(travelled).toBe(0);
 });

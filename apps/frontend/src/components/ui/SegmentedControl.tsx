@@ -55,6 +55,8 @@ type SegmentedControlProps<T extends string> = {
       kind: ChoiceKind;
       /** Names each tab and its panel (`choiceAttributes`). */
       idPrefix?: string;
+      /** The tabs share one element, `<idPrefix>-panel`, instead of one each. */
+      onePanel?: boolean;
     }
   | {
       kind: 'radio';
@@ -94,7 +96,7 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
       role={ROLES[props.kind]}
       aria-label={label}
       onKeyDown={props.kind === 'tab' ? moveBetweenTabs : undefined}
-      className={`${PILL_BAR} flex gap-0.5 rounded-lg bg-surface-muted p-0.5 ${LAYOUTS[layout].bar} ${layout === 'fit' ? '' : className}`}
+      className={`${PILL_BAR} flex gap-0.5 rounded-lg bg-surface-hover p-0.5 ${LAYOUTS[layout].bar} ${layout === 'fit' ? '' : className}`}
     >
       <TravellingPill pill={pill} />
       {items.map((item) => {
@@ -122,6 +124,7 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
             key={item.value}
             data-segment={item.value}
             {...choiceAttributes(props.kind, item.value, current, props.idPrefix)}
+            {...(props.onePanel ? { 'aria-controls': `${props.idPrefix}-panel` } : null)}
             onClick={() => onChange(item.value)}
             className={`${look} ${place} ui-focus-ring`}
           >
