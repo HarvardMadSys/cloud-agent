@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 
 import { SECTION_HEADING } from '@/components/ui/Section';
 
-import {} from '../console';
 import { InventoryActions } from './InventoryActions';
 
 /**

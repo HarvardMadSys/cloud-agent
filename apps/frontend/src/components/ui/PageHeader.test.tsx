@@ -119,6 +119,13 @@ describe('a page header', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
+  it("shows an admin detail page's description in full, however long", () => {
+    overflowing();
+    render(<PageHeader size="detail" title="Turn" description="Inspect one turn." />);
+    expect(screen.getByText('Inspect one turn.')).not.toHaveClass('truncate');
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
   it('can take the focus only where the page asks for its heading', () => {
     const ref = createRef<HTMLHeadingElement>();
     const { rerender } = render(<PageHeader title="Models" titleRef={ref} titleId="models" />);

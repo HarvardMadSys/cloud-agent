@@ -9,7 +9,6 @@
 import Link from 'next/link';
 import { Tooltip } from '@/components/ui/Tooltip';
 import type { ComputeCatalog } from '@/lib/api/compute';
-import {} from '../console';
 import { CREDENTIALS_SETUP } from './ComputeCredentials';
 import { buttonClass, primaryClass } from './compute-ui';
 

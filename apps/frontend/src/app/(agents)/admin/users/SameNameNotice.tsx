@@ -8,7 +8,6 @@ import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { accountPage } from './UserTable';
 import { accountName } from './naming';
-import {} from '../console';
 
 export function SameNameNotice({ account }: { account: AccountEntry }) {
   const t = useT();

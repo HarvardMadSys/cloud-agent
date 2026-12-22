@@ -254,7 +254,7 @@ export function JoinTeamView() {
               <TeamJoinIcon kind={kind} />
             </span>
             <p className="mb-1.5 text-xs font-medium text-secondary">{t('teams.join.eyebrow')}</p>
-            <PageHeader title={heading} titleId="join-team-heading" />
+            <PageHeader size="invitation" title={heading} titleId="join-team-heading" />
           </div>
           <div className="flex flex-col gap-4 px-6 pb-7 pt-5 sm:px-8 sm:pb-8" aria-busy={busy}>
             {body}

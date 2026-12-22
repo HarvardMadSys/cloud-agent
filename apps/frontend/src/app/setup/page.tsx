@@ -23,6 +23,7 @@ export default function SetupPage() {
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-5">
       <PageHeader
+        size="setup"
         title="Administrator setup"
         description="Configure sign-in for this deployment. Use the administrator recovery token supplied when this service was deployed."
       />

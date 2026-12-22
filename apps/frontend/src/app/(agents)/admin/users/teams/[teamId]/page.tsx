@@ -239,7 +239,7 @@ export default function AdminTeamPage() {
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto bg-surface">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
         <PageHeader
-          size="admin"
+          size="detail"
           back={<BackLink href="/admin/users/teams">Admin · Users · Teams</BackLink>}
           title={team?.name ?? (missing ? 'Team not found' : 'Team')}
         >

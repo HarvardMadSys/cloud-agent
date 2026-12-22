@@ -247,7 +247,7 @@ function TurnHead({
 }) {
   return (
     <PageHeader
-      size="admin"
+      size="detail"
       back={back}
       title={run ? `Turn ${run.turn_no}` : 'Turn details'}
       description="Inspect execution results, inference requests, and resource usage for this turn."

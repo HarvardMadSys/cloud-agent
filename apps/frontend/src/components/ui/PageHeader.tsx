@@ -6,25 +6,40 @@ import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { useCut } from '@/lib/useCut';
 import { InfoPopover } from './InfoPopover';
 
-const LARGE = {
+interface Size {
+  title: string;
+  description: string;
+  /** Set where the description keeps to one line: the height of that line. */
+  line?: string;
+}
+
+const LARGE: Size = {
   title: 'text-[1.75rem] leading-tight tracking-[-0.024em]',
-  description: 'mt-2 text-[15px] leading-[1.375rem]',
-  line: 'h-[1.375rem]',
+  description: 'mt-2 max-w-xl text-[15px] leading-[1.375rem]',
 };
-const SMALL = {
+const SMALL: Size = {
   title: 'text-[1.375rem] leading-7 tracking-[-0.02em]',
   description: 'mt-1 text-[13px] leading-5',
   line: 'h-5',
 };
 
 /** The size of each area's headers. This is the only place that says it. */
-const SIZES = { settings: LARGE, admin: SMALL };
+const SIZES = {
+  settings: LARGE,
+  admin: SMALL,
+  /** An admin detail page: its description wraps. */
+  detail: { title: SMALL.title, description: 'mt-1 max-w-3xl text-sm leading-5' },
+  account: { title: 'text-2xl', description: 'mt-4 text-sm' },
+  waitlist: { title: 'text-2xl', description: 'mt-2 text-sm leading-6' },
+  invitation: { title: 'text-2xl tracking-tight', description: 'mt-2 text-sm leading-6' },
+  setup: { title: 'text-lg', description: 'mt-3 text-sm' },
+} satisfies Record<string, Size>;
 
 /**
  * The top of a page: the way back, then the `h1` with what the page is for, and the page's actions
  * at the far end, or under them where there is no room.
  *
- * An admin header keeps one height whatever its page says: a description longer than its line is
+ * An `admin` header keeps one height whatever its page says: a description longer than its line is
  * cut, and an (i) beside it opens all of it, with `details`.
  */
 export function PageHeader({
@@ -56,7 +71,7 @@ export function PageHeader({
   /** Lines between the title and the description, such as a state and an ID. */
   children?: ReactNode;
 }) {
-  const look = SIZES[size];
+  const look: Size = SIZES[size];
   return (
     <header className="flex min-w-0 flex-col gap-2">
       {back}
@@ -79,12 +94,10 @@ export function PageHeader({
             ) : null}
           </h1>
           {children}
-          {description === undefined ? null : size === 'admin' ? (
+          {description === undefined ? null : look.line ? (
             <OneLine title={title} text={description} details={details} look={look} />
           ) : (
-            <p className={`max-w-xl text-pretty text-secondary ${look.description}`}>
-              {description}
-            </p>
+            <p className={`text-pretty text-secondary ${look.description}`}>{description}</p>
           )}
         </div>
         {actions ? (
@@ -104,7 +117,7 @@ function OneLine({
   title: string;
   text: string;
   details?: ReactNode;
-  look: typeof LARGE;
+  look: Size;
 }) {
   const { line, cut, lang } = useCut(text);
   return (

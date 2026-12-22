@@ -211,7 +211,7 @@ export default function AccountPolicyPage() {
     <div className="min-w-0 flex-1 overflow-y-auto bg-surface">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
         <PageHeader
-          size="admin"
+          size="detail"
           back={<BackLink href="/admin/users">{t('adminAccounts.back')}</BackLink>}
           title={t('adminAccounts.tool.policy')}
           description={t('adminAccounts.policy.description')}

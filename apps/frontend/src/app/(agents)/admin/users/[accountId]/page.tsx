@@ -72,7 +72,7 @@ function AccountView() {
     <div className="min-w-0 flex-1 overflow-y-auto bg-surface">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
         <PageHeader
-          size="admin"
+          size="detail"
           back={<BackLink href={back}>{t('adminAccounts.back')}</BackLink>}
           title={title}
           mark={account?.is_admin && t('adminAccounts.adminBadge')}
