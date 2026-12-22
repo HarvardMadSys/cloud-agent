@@ -12,6 +12,12 @@ import pytest
 
 from cloud_agent.workers.environment_maintenance import run_environment_maintenance
 
+#: How long a test waits for the worker before it calls it hung. The passes
+#: these tests wait for take a few hundredths of a second; the wait is long
+#: because a busy CI runner can stop the event loop for longer than that, and a
+#: stopped loop is not what these tests are about.
+HANG_GUARD_S = 10.0
+
 
 @pytest.mark.parametrize(
     ("blocked_pass", "timeout_event"),
@@ -55,7 +61,7 @@ async def test_a_stalled_pass_times_out_without_suppressing_the_other(
             )
         )
         try:
-            async with asyncio.timeout(0.5):
+            async with asyncio.timeout(HANG_GUARD_S):
                 if blocked_pass == "environment":
                     await environment_entered.wait()
                     await snapshot_entered.wait()
@@ -92,7 +98,7 @@ async def test_a_failed_pass_does_not_suppress_the_other(failed_pass: str) -> No
         )
     )
     try:
-        async with asyncio.timeout(0.5):
+        async with asyncio.timeout(HANG_GUARD_S):
             while not snapshots.maintain.await_count or (
                 failed_pass == "snapshot" and environments.maintain_environments.await_count < 2
             ):
@@ -121,7 +127,7 @@ async def test_cancellation_propagates_from_a_blocked_pass(blocked_pass: str) ->
             environments, snapshots, interval_seconds=0.001, deadline_seconds=10
         )
     )
-    await asyncio.wait_for(entered.wait(), timeout=0.5)
+    await asyncio.wait_for(entered.wait(), timeout=HANG_GUARD_S)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
