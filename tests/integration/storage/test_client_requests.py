@@ -14,6 +14,7 @@ import asyncpg
 import pytest
 from tests.support.agent_jobs import create_job as _create_job
 
+from cloud_agent.domain.conversation_refusals import ClientRequestConflict
 from cloud_agent.domain.requests import request_fingerprint
 
 if TYPE_CHECKING:
@@ -49,15 +50,15 @@ async def test_the_same_key_under_different_content_is_refused(job_pool, job_sto
         client_request_id=key,
         client_request_fingerprint=request_fingerprint("create", _CREATE),
     )
-    edited = await _create_job(
-        job_store,
-        task_prompt="fix the other test",
-        client_request_id=key,
-        client_request_fingerprint=request_fingerprint(
-            "create", {**_CREATE, "task_prompt": "fix the other test"}
-        ),
-    )
-    assert edited == {"error": "client_request_conflict"}
+    with pytest.raises(ClientRequestConflict):
+        await _create_job(
+            job_store,
+            task_prompt="fix the other test",
+            client_request_id=key,
+            client_request_fingerprint=request_fingerprint(
+                "create", {**_CREATE, "task_prompt": "fix the other test"}
+            ),
+        )
     async with job_pool.acquire() as conn:
         assert await conn.fetch("SELECT id FROM agent_jobs") == [(first["id"],)]
 
@@ -108,11 +109,11 @@ async def test_a_resent_message_returns_what_the_first_send_made(job_pool, job_s
     first = await send("and then", fingerprint)
     again = await send("and then", fingerprint)
     assert again["message"]["id"] == first["message"]["id"]
-    edited = await send(
-        "and then something else",
-        request_fingerprint("thread_message", {**payload, "prompt": "and then something else"}),
-    )
-    assert edited == {"error": "client_request_conflict"}
+    with pytest.raises(ClientRequestConflict):
+        await send(
+            "and then something else",
+            request_fingerprint("thread_message", {**payload, "prompt": "and then something else"}),
+        )
     async with job_pool.acquire() as conn:
         assert await conn.fetchval("SELECT COUNT(*) FROM agent_pending_messages") == 1
 

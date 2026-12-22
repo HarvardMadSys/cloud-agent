@@ -72,7 +72,7 @@ class ConversationCommands(Protocol):
         unique per owner, with ``client_request_fingerprint`` describing what
         was submitted under it. A resend with the same pair returns the job
         the first send created; the same key with a different fingerprint
-        returns ``{"error": "client_request_conflict"}`` instead of someone
+        raises ``ClientRequestConflict`` instead of returning someone
         else's task. Both or neither.
 
         ``max_queued_turns_per_user`` is how many turns the owner may have
@@ -125,7 +125,10 @@ class ConversationCommands(Protocol):
     async def set_sessions_archived(
         self, *, thread_ids: list[str], user_id: str, archived: bool
     ) -> dict[str, Any]:
-        """Set every owned selected thread's archive state, or change none."""
+        """Set every owned selected thread's archive state, or change none.
+
+        Raises ``SelectedSessionsNotFound`` when one of them is not the owner's.
+        """
         ...
 
     async def delete_sessions(self, *, thread_ids: list[str], user_id: str) -> dict[str, Any]:
@@ -137,6 +140,9 @@ class ConversationCommands(Protocol):
         generation with its host, for the caller to close on the owning host.
         The job, residency and sandbox ledgers are kept; uploaded files and
         unsent messages are deleted outright.
+
+        Raises ``SelectedSessionsNotFound``, or ``SelectedSessionForking`` while
+        a Fork of a selected chat is being made. Nothing is deleted then.
         """
         ...
 
@@ -174,7 +180,9 @@ class ConversationCommands(Protocol):
     async def replayed_submission(
         self, *, user_id: str, client_request_id: str, fingerprint: str | None
     ) -> dict[str, Any] | None:
-        """The job an owner's key already made, a conflict, or ``None`` for a new key.
+        """The job an owner's key already made, or ``None`` for a new key.
+
+        Raises ``ClientRequestConflict`` when the key named another submission.
 
         Public because the routes ask it *before* their checks that can change
         between two sends of one submission — model resolution, repo

@@ -25,6 +25,7 @@ from cloud_agent.application.job_admission import (
     resolve_attachment_selection,
     resolve_skill_selection,
 )
+from cloud_agent.domain.conversation_refusals import SandboxContextLost, SessionArchived
 from cloud_agent.domain.errors import Refused
 from cloud_agent.schemas import RESET_REASONING_EFFORT
 from cloud_agent.source_control.entitlement import RepoNotAllowed, require_entitled_repo
@@ -67,25 +68,6 @@ class PreparedFollowUp:
     skills: list[dict[str, Any]] | None
     attachments: list[dict[str, Any]] | None
     model_connection_id: str | None = None
-
-
-def sandbox_context_lost_error() -> Refused:
-    """Return the stable owner-facing error for an unrunnable retained chat."""
-    return Refused(
-        "conflict",
-        "sandbox_context_lost",
-        "This chat's retained sandbox has an indeterminate or lost "
-        "context and cannot safely accept another message.",
-    )
-
-
-def session_archived_error() -> Refused:
-    """Require an explicit unarchive before accepting another conversation turn."""
-    return Refused(
-        "conflict",
-        "session_archived",
-        "Unarchive this session before continuing the conversation.",
-    )
 
 
 async def _prepare_model(
@@ -150,12 +132,12 @@ async def prepare_follow_up(
     asked first because a closed conversation should not cost a model lookup.
     """
     if parent.get("archived_at") is not None:
-        raise session_archived_error()
+        raise SessionArchived()
     retained = parent.get("thread_sandbox")
     if isinstance(retained, dict) and (
         retained.get("context_status") == "lost" or retained.get("state") == "lost"
     ):
-        raise sandbox_context_lost_error()
+        raise SandboxContextLost()
     # The harness is fixed per thread: continuity is the harness
     # session, and no other harness can continue it. The field survives as an
     # explicit no-op so existing callers that echo the thread's runtime keep

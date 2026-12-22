@@ -466,8 +466,6 @@ async def create_job_as(
             fingerprint=fingerprint,
         )
         if replayed is not None:
-            if replayed.get("error") == "client_request_conflict":
-                raise idempotency_conflict()
             return replayed
     # Fail here, not at claim time. An unregistered runtime used to travel all
     # the way into a queued row and burn a claim before anything noticed —
@@ -580,19 +578,8 @@ async def create_job_as(
         # hold an upload the resolution above still saw as free. Nothing was
         # written, and the owner can attach the file again.
         raise _attachment_selection_error(exc) from exc
-    if job.get("error") == "client_request_conflict":
-        raise idempotency_conflict()
     logger.info(
         "agent_job_created",
         extra={"event": "agent_job_created", "job_id": job["id"], "runtime": body.runtime},
     )
     return job
-
-
-def idempotency_conflict() -> Refused:
-    """The 409 for an Idempotency-Key reused with a different submission."""
-    return Refused(
-        "conflict",
-        "idempotency_conflict",
-        "This Idempotency-Key was already used for a different submission.",
-    )

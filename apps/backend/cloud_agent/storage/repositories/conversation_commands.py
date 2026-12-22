@@ -12,6 +12,14 @@ from typing import TYPE_CHECKING, Any
 
 import asyncpg
 
+from cloud_agent.domain.conversation_refusals import (
+    ClientRequestConflict,
+    SandboxContextLost,
+    SelectedSessionForking,
+    SelectedSessionsNotFound,
+    SessionArchived,
+    TurnAlreadyWaiting,
+)
 from cloud_agent.domain.execution import QUEUED, SUCCEEDED
 from cloud_agent.domain.execution_profiles import default_execution_profile
 from cloud_agent.domain.ids import new_job_id, new_thread_id
@@ -44,6 +52,9 @@ from cloud_agent.task_titles import fallback_title
 
 if TYPE_CHECKING:
     from cloud_agent.schemas.goals import GoalInput
+
+#: The refusal for each reason ``SESSION_DELETE_BLOCK_SQL`` can give.
+_DELETE_BLOCKS = {"fork_in_progress": SelectedSessionForking}
 
 
 async def _lock_with_side_chats(
@@ -176,7 +187,7 @@ class PostgresConversationCommands:
         unique per owner, with ``client_request_fingerprint`` describing what
         was submitted under it. A resend with the same pair returns the job
         the first send created; the same key with a different fingerprint
-        returns ``{"error": "client_request_conflict"}`` instead of someone
+        raises ``ClientRequestConflict`` instead of returning someone
         else's task. Both or neither.
 
         ``max_queued_turns_per_user`` is how many turns the owner may have
@@ -346,7 +357,9 @@ class PostgresConversationCommands:
     async def replayed_submission(
         self, *, user_id: str, client_request_id: str, fingerprint: str | None
     ) -> dict[str, Any] | None:
-        """The job an owner's key already made, a conflict, or ``None`` for a new key.
+        """The job an owner's key already made, or ``None`` for a new key.
+
+        Raises ``ClientRequestConflict`` when the key named another submission.
 
         Public because the routes ask it *before* their checks that can change
         between two sends of one submission — model resolution, repo
@@ -368,7 +381,7 @@ class PostgresConversationCommands:
         if row is None:
             return None
         if row["client_request_fingerprint"] != fingerprint:
-            return {"error": "client_request_conflict"}
+            raise ClientRequestConflict
         async with self._pool.acquire() as conn:
             return await read_job(conn, str(row["id"]))
 
@@ -379,12 +392,14 @@ class PostgresConversationCommands:
 
         A selected conversation's side chats are archived or restored with it.
         The sessions returned are the selection's, as the owner chose them.
+
+        Raises ``SelectedSessionsNotFound`` when one of them is not the owner's.
         """
         selection = set(thread_ids)
         async with self._pool.acquire() as conn, conn.transaction():
             locked = await _lock_with_side_chats(conn, thread_ids, user_id)
             if locked is None:
-                return {"error": "not_found"}
+                raise SelectedSessionsNotFound
             thread_ids = locked
             updated = await conn.fetch(
                 """
@@ -436,12 +451,15 @@ class PostgresConversationCommands:
         A selected conversation's side chats are deleted with it, since no list
         shows them; their residencies are among those released. The
         ``thread_ids`` returned are the selection, as the owner chose it.
+
+        Raises ``SelectedSessionsNotFound``, or ``SelectedSessionForking`` while
+        a Fork of a selected chat is being made. Nothing is deleted then.
         """
         selection = thread_ids
         async with self._pool.acquire() as conn, conn.transaction():
             locked = await _lock_with_side_chats(conn, thread_ids, user_id)
             if locked is None:
-                return {"error": "not_found"}
+                raise SelectedSessionsNotFound
             thread_ids = locked
             blocked = await conn.fetchrow(
                 f"""
@@ -458,7 +476,7 @@ class PostgresConversationCommands:
                 user_id,
             )
             if blocked is not None:
-                return {"error": blocked["reason"]}
+                raise _DELETE_BLOCKS[blocked["reason"]]
             await conn.execute(
                 "UPDATE agent_threads SET deleted_at = NOW() "
                 "WHERE id = ANY($1::text[]) AND user_id = $2",
@@ -878,9 +896,8 @@ async def insert_follow_up(
     queue's settlement sending a waiting message, or an idle-only message. An
     automatic goal round has its own insert,
     :meth:`PostgresConversationCommands.create_goal_round`. The caller owns the
-    transaction: a ``None`` or ``{"error": ...}`` answer is returned from inside
-    it, and whether what was written before that answer commits is the
-    caller's decision.
+    transaction, so what it wrote before a refusal commits only if it catches
+    the refusal inside that transaction.
 
     Every follow-up is ``queued`` until all earlier turns have finished. The
     thread row is locked before selecting the latest turn, so concurrent
@@ -889,8 +906,8 @@ async def insert_follow_up(
     appends to the current tip, matching chat semantics.
 
     ``yield_to_queued`` refuses to append while another turn of this
-    conversation is already queued or running, answering
-    ``{"error": "yielded"}``. It is asked under this transaction's thread lock,
+    conversation is already queued or running, raising
+    ``TurnAlreadyWaiting``. It is asked under this transaction's thread lock,
     which is the only place the answer cannot go stale.
 
     ``model`` is named together with its source: with ``model`` set,
@@ -911,8 +928,10 @@ async def insert_follow_up(
     whose pinned uploads it may claim; every other turn claims only uploads no
     message holds.
 
-    Raises ``QueuedTurnLimitReached``, having written nothing, when the owner
-    already has ``max_queued_turns_per_user`` queued turns (0: no limit).
+    Answers ``None`` for a conversation the owner does not have. Raises, having
+    written nothing, ``SessionArchived``, ``SandboxContextLost``, or
+    ``QueuedTurnLimitReached`` when the owner already has
+    ``max_queued_turns_per_user`` queued turns (0: no limit).
     """
     job_id = new_job_id()
     requested = await conn.fetchrow(
@@ -931,7 +950,7 @@ async def insert_follow_up(
     if thread is None:
         return None
     if thread["archived_at"] is not None:
-        return {"error": "session_archived"}
+        raise SessionArchived
     thread_id = thread["id"]
     if yield_to_queued:
         # Under the lock this transaction already holds, so a message
@@ -948,7 +967,7 @@ async def insert_follow_up(
             thread_id,
         )
         if waiting:
-            return {"error": "yielded"}
+            raise TurnAlreadyWaiting
     parent = await conn.fetchrow(
         f"{JOB_SELECT} WHERE j.thread_id = $1 ORDER BY j.turn_no DESC LIMIT 1 FOR UPDATE OF j",
         thread_id,
@@ -985,12 +1004,12 @@ async def insert_follow_up(
         thread_id,
     )
     if sandbox is not None and (sandbox["context_status"] == "lost" or sandbox["state"] == "lost"):
-        return {"error": "sandbox_context_lost"}
+        raise SandboxContextLost
     if sandbox is None and parent["state"] == SUCCEEDED:
         # A successful native turn settles inside its group, so a succeeded
         # parent without one has no context to continue from, and the new
         # turn is refused rather than given a fabricated continuity.
-        return {"error": "sandbox_context_lost"}
+        raise SandboxContextLost
     turn_no = parent["turn_no"] + 1
     connection_id = model_connection_id if model else parent["model_connection_id"]
     # Inherited like the model; the caller checked the resulting level against

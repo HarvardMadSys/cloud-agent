@@ -1,8 +1,7 @@
 """The read-mostly catalogue behind the sidebar: sessions, conversations, projects.
 
 Listing, archiving and deleting whole conversations, and the project rollup the
-UI groups them by. `_raise_session_mutation_error` travels with the two write
-endpoints that share it.
+UI groups them by.
 """
 
 from __future__ import annotations
@@ -15,7 +14,6 @@ from cloud_agent.api._job_views import _iso, _job_response
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._project_filter import TemporaryFilter, require_single_project_filter
 from cloud_agent.api.deps import get_storage, require_store
-from cloud_agent.api.errors import typed_error
 from cloud_agent.application.residency import close_released_residencies
 from cloud_agent.domain.read_receipts import READ_RECEIPT_BATCH_SIZE
 from cloud_agent.domain.source_control import REPO_PATTERN
@@ -112,18 +110,6 @@ async def list_agent_sessions(
     )
 
 
-def _raise_session_mutation_error(result: dict[str, Any]) -> None:
-    """Translate atomic selection failures without exposing foreign ownership."""
-    error = result.get("error")
-    if error is None:
-        return
-    messages = {
-        "not_found": "One or more selected sessions are no longer available.",
-        "fork_in_progress": "A selected session is being forked. Wait for the fork to finish.",
-    }
-    raise typed_error(404 if error == "not_found" else 409, error, messages[error])
-
-
 @router.post("/sessions/archive", response_model=AgentSessionArchiveResponse)
 async def archive_agent_sessions(
     body: AgentSessionArchiveRequest,
@@ -134,7 +120,6 @@ async def archive_agent_sessions(
     result = await require_store(store).conversation_commands.set_sessions_archived(
         thread_ids=body.thread_ids, user_id=user["user_id"], archived=body.archived
     )
-    _raise_session_mutation_error(result)
     return AgentSessionArchiveResponse(
         sessions=[
             AgentThreadArchiveResponse(
@@ -162,7 +147,6 @@ async def delete_agent_sessions(
     result = await job_store.conversation_commands.delete_sessions(
         thread_ids=body.thread_ids, user_id=user["user_id"]
     )
-    _raise_session_mutation_error(result)
     await close_released_residencies(job_store.host_pool, result.get("released_residencies") or [])
     return AgentSessionDeleteResponse(thread_ids=result["thread_ids"])
 
