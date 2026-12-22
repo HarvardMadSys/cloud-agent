@@ -131,7 +131,31 @@ def run_bounded_command(
     )
 
 
-def _drain_child(  # noqa: C901, PLR0912 complexity baseline, #771
+@dataclass
+class _BoundedOutput:
+    """What a child has written so far, and the ceilings on it."""
+
+    max_stdout_bytes: int
+    max_stderr_bytes: int
+    max_lines: int
+    stdout: bytearray = field(default_factory=bytearray)
+    stderr: bytearray = field(default_factory=bytearray)
+    lines: int = 0
+
+    def add(self, sink: bytearray, chunk: bytes) -> CommandStatus | None:
+        """Append a chunk to ``stdout`` or ``stderr``, or return the ceiling it breaks."""
+        limit = self.max_stdout_bytes if sink is self.stdout else self.max_stderr_bytes
+        if len(sink) + len(chunk) > limit:
+            return CommandStatus.OUTPUT_LIMIT if sink is self.stdout else CommandStatus.UNAVAILABLE
+        sink.extend(chunk)
+        if sink is self.stdout:
+            self.lines += chunk.count(b"\n")
+            if self.lines > self.max_lines:
+                return CommandStatus.LINE_LIMIT
+        return None
+
+
+def _drain_child(
     child: subprocess.Popen[bytes],
     *,
     timeout_s: float,
@@ -141,17 +165,37 @@ def _drain_child(  # noqa: C901, PLR0912 complexity baseline, #771
 ) -> CommandResult:
     """Read a running child's pipes until EOF, a ceiling, or the deadline."""
     deadline = time.monotonic() + timeout_s
-    stdout = bytearray()
-    stderr = bytearray()
-    status: CommandStatus | None = None
-    lines = 0
+    output = _BoundedOutput(
+        max_stdout_bytes=max_stdout_bytes,
+        max_stderr_bytes=max_stderr_bytes,
+        max_lines=max_lines,
+    )
+    status = _read_pipes(child, output, deadline=deadline)
+    if status is None:
+        status = _wait_for_exit(child, deadline=deadline)
+    if status is not CommandStatus.OK or child.poll() is None:
+        _kill_child(child)
+    stderr = bytes(output.stderr[:max_stderr_bytes]).decode("utf-8", "replace").strip()
+    if status is not CommandStatus.OK:
+        return CommandResult(status=status, stderr=stderr)
+    return CommandResult(
+        status=CommandStatus.OK,
+        stdout=bytes(output.stdout).decode("utf-8", "replace"),
+        stderr=stderr,
+    )
+
+
+def _read_pipes(
+    child: subprocess.Popen[bytes], output: _BoundedOutput, *, deadline: float
+) -> CommandStatus | None:
+    """Read both pipes into ``output``; ``None`` means both reached EOF in time."""
     selector = selectors.DefaultSelector()
     # The selector reports each registered stream back as whatever
     # ``register`` accepted (``FileDescriptorLike``), so the table it is read
     # through is keyed by that type rather than by the concrete pipes.
     streams: dict[FileDescriptorLike | None, bytearray] = {
-        child.stdout: stdout,
-        child.stderr: stderr,
+        child.stdout: output.stdout,
+        child.stderr: output.stderr,
     }
     try:
         for stream in streams:
@@ -160,11 +204,8 @@ def _drain_child(  # noqa: C901, PLR0912 complexity baseline, #771
         while selector.get_map():
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                status = CommandStatus.TIMEOUT
-                break
+                return CommandStatus.TIMEOUT
             for key, _ in selector.select(timeout=remaining):
-                sink = streams[key.fileobj]
-                limit = max_stdout_bytes if sink is stdout else max_stderr_bytes
                 try:
                     chunk = os.read(key.fd, 65536)
                 except OSError:
@@ -172,40 +213,21 @@ def _drain_child(  # noqa: C901, PLR0912 complexity baseline, #771
                 if not chunk:
                     selector.unregister(key.fileobj)
                     continue
-                if len(sink) + len(chunk) > limit:
-                    status = (
-                        CommandStatus.OUTPUT_LIMIT if sink is stdout else CommandStatus.UNAVAILABLE
-                    )
-                    break
-                sink.extend(chunk)
-                if sink is stdout:
-                    lines += chunk.count(b"\n")
-                    if lines > max_lines:
-                        status = CommandStatus.LINE_LIMIT
-                        break
-            if status is not None:
-                break
+                exceeded = output.add(streams[key.fileobj], chunk)
+                if exceeded is not None:
+                    return exceeded
     finally:
         selector.close()
-    if status is None:
-        try:
-            code = child.wait(timeout=max(0.0, deadline - time.monotonic()))
-        except subprocess.TimeoutExpired:
-            status = CommandStatus.TIMEOUT
-        else:
-            status = CommandStatus.OK if code == 0 else CommandStatus.UNAVAILABLE
-    if status is not CommandStatus.OK or child.poll() is None:
-        _kill_child(child)
-    if status is not CommandStatus.OK:
-        return CommandResult(
-            status=status,
-            stderr=(bytes(stderr[:max_stderr_bytes]).decode("utf-8", "replace")).strip(),
-        )
-    return CommandResult(
-        status=CommandStatus.OK,
-        stdout=bytes(stdout).decode("utf-8", "replace"),
-        stderr=bytes(stderr[:max_stderr_bytes]).decode("utf-8", "replace").strip(),
-    )
+    return None
+
+
+def _wait_for_exit(child: subprocess.Popen[bytes], *, deadline: float) -> CommandStatus:
+    """Wait for a child whose pipes are at EOF, for what is left of its budget."""
+    try:
+        code = child.wait(timeout=max(0.0, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        return CommandStatus.TIMEOUT
+    return CommandStatus.OK if code == 0 else CommandStatus.UNAVAILABLE
 
 
 def _kill_child(child: subprocess.Popen[bytes]) -> None:
