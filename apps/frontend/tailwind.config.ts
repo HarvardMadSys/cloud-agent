@@ -53,7 +53,18 @@ export default {
         },
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+        // Inter ships with the app (`app/layout.tsx` sets `--font-inter`), so
+        // the page reads the same whether or not the reader has it installed.
+        sans: [
+          'var(--font-inter)',
+          'Inter Ext',
+          'Inter',
+          'system-ui',
+          '-apple-system',
+          'Segoe UI',
+          'Roboto',
+          'sans-serif',
+        ],
         serif: ['var(--font-serif, Georgia)', 'Cambria', 'Times New Roman', 'serif'],
       },
       borderRadius: {
