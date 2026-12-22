@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { AccountMenu } from '@/components/features/agents/sidebar/AccountMenu';
 import { PaneResizer } from '@/components/features/agents/PaneResizer';
@@ -36,6 +37,72 @@ const GROUPS = [
     ],
   },
 ] as const;
+
+/** How much of the list a fade covers (`h-8`), kept clear of the current page's row. */
+const FADE_PX = 32;
+const FADE = 'pointer-events-none absolute inset-x-0 h-8 from-surface-muted';
+
+/**
+ * The pages, in a list that scrolls where the window is short. An end with more
+ * past it fades, and the current page's row is brought clear of the fades.
+ */
+function PageList({
+  label,
+  pathname,
+  children,
+}: {
+  label: string;
+  pathname: string | null;
+  children: React.ReactNode;
+}) {
+  const list = useRef<HTMLElement>(null);
+  const [more, setMore] = useState({ above: false, below: false });
+  const measure = useCallback(() => {
+    const element = list.current;
+    if (!element) return;
+    // A pixel of slack: a zoomed page can leave a fraction of one to scroll.
+    const above = element.scrollTop > 1;
+    const below = element.scrollHeight - element.clientHeight - element.scrollTop > 1;
+    setMore((current) =>
+      current.above === above && current.below === below ? current : { above, below },
+    );
+  }, []);
+  useEffect(() => {
+    const element = list.current;
+    if (!element) return undefined;
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [measure]);
+  useEffect(() => {
+    const element = list.current;
+    const row = element?.querySelector('[aria-current="page"]');
+    if (!element || !row) return;
+    // The list alone is scrolled: `scrollIntoView` would also move a drawer sliding in.
+    const view = element.getBoundingClientRect();
+    const { top, bottom } = row.getBoundingClientRect();
+    if (bottom > view.bottom - FADE_PX) element.scrollTop += bottom - view.bottom + FADE_PX;
+    else if (top < view.top + FADE_PX) element.scrollTop -= view.top + FADE_PX - top;
+  }, [pathname]);
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <nav
+        ref={list}
+        aria-label={label}
+        onScroll={measure}
+        className="min-h-0 flex-1 scroll-py-8 overflow-y-auto px-2"
+      >
+        {children}
+      </nav>
+      {more.above ? <div aria-hidden="true" className={`${FADE} top-0 bg-gradient-to-b`} /> : null}
+      {more.below ? (
+        <div aria-hidden="true" className={`${FADE} bottom-0 bg-gradient-to-t`} />
+      ) : null}
+    </div>
+  );
+}
 
 export function SettingsSidebar({
   collapsed,
@@ -83,7 +150,7 @@ export function SettingsSidebar({
             <span className="truncate">{t('settings.backToChats')}</span>
           </Link>
         </div>
-        <nav aria-label={t('settings.navigation')} className="min-h-0 flex-1 overflow-y-auto px-2">
+        <PageList label={t('settings.navigation')} pathname={pathname}>
           {GROUPS.map((group) => (
             <div key={group.label} className="mt-5">
               <p className={`${SIDEBAR_SECTION_LABEL} flex min-h-8 items-center px-2`}>
@@ -103,9 +170,9 @@ export function SettingsSidebar({
               </div>
             </div>
           ))}
-        </nav>
+        </PageList>
         {/* A guide rather than a setting: outside the list, under it. */}
-        <div className="shrink-0 px-2 pb-2">
+        <div className="shrink-0 px-2 py-2">
           <Link
             href={SETTINGS_PATHS.help}
             aria-current={pathname === SETTINGS_PATHS.help ? 'page' : undefined}
