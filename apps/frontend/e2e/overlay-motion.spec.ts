@@ -93,3 +93,42 @@ test('with reduced motion a menu fades without moving and leaves no copy', async
   await expect(menu).toHaveCount(0);
   await expect(page.locator('[data-exit-ghost]')).toHaveCount(0);
 });
+
+test('a closing dialog fades where it stands: its scrim keeps the whole window', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Account menu/ }).click();
+  await page.getByRole('menuitem', { name: 'About' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await settled(page.locator('body'));
+
+  // Read at each frame of the exit, from inside the page: the copy lasts
+  // less time than a round trip from the test.
+  const frames = page.evaluate(
+    () =>
+      new Promise<{ covers: boolean; replayed: boolean }[]>((resolve) => {
+        const seen: { covers: boolean; replayed: boolean }[] = [];
+        const read = () => {
+          const copy = document.querySelector('[data-exit-ghost]');
+          if (copy) {
+            const box = copy.getBoundingClientRect();
+            const parts = [...copy.querySelectorAll('.ui-scrim, .ui-dialog-panel')];
+            seen.push({
+              covers: box.width >= window.innerWidth && box.height >= window.innerHeight,
+              replayed: parts.some((part) => getComputedStyle(part).animationName !== 'none'),
+            });
+          } else if (seen.length) return resolve(seen);
+          requestAnimationFrame(read);
+        };
+        read();
+      }),
+  );
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  const seen = await frames;
+  expect(seen.length).toBeGreaterThan(2);
+  expect(seen.every((frame) => frame.covers)).toBe(true);
+  expect(seen.some((frame) => frame.replayed)).toBe(false);
+});

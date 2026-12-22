@@ -78,6 +78,31 @@ describe('ExitGhost', () => {
     expect(ghosts()).toEqual([]);
   });
 
+  it('fades a dialog without shrinking its scrim, and replays no entrance inside it', async () => {
+    const { animate } = browser();
+    const root = document.createElement('div');
+    root.innerHTML =
+      '<button class="ui-scrim"></button><div class="ui-dialog-panel"><p class="ui-enter">Sure?</p></div>';
+    document.body.append(root);
+    const parent = root.parentNode;
+    root.remove();
+    leaveGhost(root, { parent });
+    await settle();
+
+    const [ghost] = ghosts();
+    for (const part of ghost.querySelectorAll<HTMLElement>(
+      '.ui-scrim, .ui-dialog-panel, .ui-enter',
+    )) {
+      expect(part.style.animation).toBe('none');
+    }
+    // The root keeps its size; the panel is what gives way.
+    const [rootFrames] = animate.mock.calls[0] as unknown as [Keyframe[]];
+    expect(rootFrames[1]).toEqual({ opacity: 0, transform: rootFrames[0].transform });
+    const [panelFrames] = animate.mock.calls[1] as unknown as [Keyframe[]];
+    expect(panelFrames[1]).toEqual({ transform: 'scale(0.98)' });
+    expect(animate.mock.contexts[1]).toBe(ghost.querySelector('.ui-dialog-panel'));
+  });
+
   it('draws no copy with reduced motion', async () => {
     browser({ reduced: true });
     const { rerender } = render(<Menu open />);
