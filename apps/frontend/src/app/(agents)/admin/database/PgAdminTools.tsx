@@ -2,10 +2,19 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { getDatabaseTools, setupPgAdmin, type DatabaseTools } from '@/lib/api/adminDatabase';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { accessDenied } from '../shared';
 import { trackedRequest, type DatabaseAccessProps } from './requests';
 
-export function PgAdminTools({ trackRequest, onDenied }: DatabaseAccessProps) {
+const ERROR = 'text-sm text-status-error';
+
+/**
+ * Admin → Database: pgAdmin. The page reads its state once and draws it in two
+ * places: the link beside its heading when pgAdmin can be opened, and at the
+ * foot of the page what it is, its first setup, and why it cannot be opened
+ * when it cannot.
+ */
+export function usePgAdmin({ trackRequest, onDenied }: DatabaseAccessProps) {
   const [tools, setTools] = useState<DatabaseTools | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -43,19 +52,56 @@ export function PgAdminTools({ trackRequest, onDenied }: DatabaseAccessProps) {
     };
   }, [trackRequest, onDenied, reload]);
 
+  return {
+    tools,
+    error,
+    loading,
+    starting,
+    checkAgain: () => setReload((value) => value + 1),
+    created: (next: DatabaseTools) => {
+      setTools(next);
+      setStarting(true);
+      setReload((value) => value + 1);
+    },
+  };
+}
+
+export type PgAdminState = ReturnType<typeof usePgAdmin>;
+
+/** The link, offered only when pgAdmin can be opened. */
+export function PgAdminLink({ pgAdmin }: { pgAdmin: PgAdminState }) {
+  const { tools } = pgAdmin;
+  if (!tools?.available || !tools.url) return null;
   return (
-    <div className="ui-card mt-6 max-w-2xl rounded-2xl p-4 sm:p-6">
-      <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-50">pgAdmin</h2>
-      <p className="mt-3 text-sm leading-6 text-gray-600 dark:text-gray-400">
-        Open pgAdmin for SQL queries and PostgreSQL server management.
-      </p>
+    <a
+      href={tools.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="ui-button ui-button-secondary min-h-11"
+    >
+      Open pgAdmin
+      <span aria-hidden="true">↗</span>
+    </a>
+  );
+}
+
+export function PgAdminNotes({
+  pgAdmin,
+  trackRequest,
+  onDenied,
+}: DatabaseAccessProps & { pgAdmin: PgAdminState }) {
+  const { tools, error, loading, starting } = pgAdmin;
+  return (
+    <section className="flex max-w-3xl flex-col gap-2 border-t border-border pt-5">
+      <h2 className={SECTION_HEADING}>pgAdmin</h2>
+      <p className={FINE_PRINT}>Open pgAdmin for SQL queries and PostgreSQL server management.</p>
       {loading && (
-        <p role="status" className="mt-5 text-sm text-secondary">
+        <p role="status" className="text-sm text-muted">
           Checking pgAdmin…
         </p>
       )}
       {error && (
-        <p role="alert" className="mt-5 text-sm text-red-700 dark:text-red-400">
+        <p role="alert" className={ERROR}>
           {error}
         </p>
       )}
@@ -63,49 +109,34 @@ export function PgAdminTools({ trackRequest, onDenied }: DatabaseAccessProps) {
       {tools?.enabled && tools.setup_required && (
         <SetupForm
           trackRequest={trackRequest}
-          onCreated={(next) => {
-            setTools(next);
-            setStarting(true);
-            setReload((value) => value + 1);
-          }}
+          onCreated={pgAdmin.created}
           onDenied={onDenied}
-          onConflict={() => setReload((value) => value + 1)}
+          onConflict={pgAdmin.checkAgain}
         />
       )}
       {tools?.enabled && !tools.available && !tools.setup_required && (
-        <p role="status" className="mt-5 text-sm text-amber-700 dark:text-amber-400">
+        <p role="status" className="text-sm text-status-warning">
           {starting
             ? 'Starting pgAdmin… This page will update when it is ready.'
             : 'pgAdmin is temporarily unavailable. Try again shortly.'}
         </p>
       )}
       {tools?.available && tools.url && (
-        <>
-          <a
-            href={tools.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="ui-button ui-button-primary mt-6 min-h-11 px-5"
-          >
-            Open pgAdmin
-            <span aria-hidden="true">↗</span>
-          </a>
-          <p className="mt-3 text-xs leading-5 text-secondary">
-            Opens in a new tab. Sign in with your pgAdmin account; database connections use your
-            PostgreSQL credentials.
-          </p>
-        </>
+        <p className={FINE_PRINT}>
+          Opens in a new tab. Sign in with your pgAdmin account; database connections use your
+          PostgreSQL credentials.
+        </p>
       )}
       {!loading && (error || (tools && !tools.available && !tools.setup_required)) && (
         <button
           type="button"
-          onClick={() => setReload((value) => value + 1)}
-          className="ui-button ui-button-ghost mt-5 min-h-11 text-accent underline"
+          onClick={pgAdmin.checkAgain}
+          className="ui-button ui-button-ghost min-h-11 self-start text-accent underline"
         >
           Check again
         </button>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -170,11 +201,11 @@ function SetupForm({
 
   const inputClass = 'ui-input mt-2 block min-h-11 w-full';
   return (
-    <form onSubmit={(event) => void submit(event)} className="mt-6 space-y-4">
-      <p className="text-sm leading-6 text-gray-600 dark:text-gray-400">
+    <form onSubmit={(event) => void submit(event)} className="mt-2 max-w-md space-y-4">
+      <p className="text-sm leading-6 text-muted">
         Set up pgAdmin for the first time. Choose the administrator account you will use to sign in.
       </p>
-      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+      <label className="block text-sm font-medium text-foreground">
         Administrator email
         <input
           type="email"
@@ -187,7 +218,7 @@ function SetupForm({
           className={inputClass}
         />
       </label>
-      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+      <label className="block text-sm font-medium text-foreground">
         Password
         <input
           type="password"
@@ -202,10 +233,10 @@ function SetupForm({
           className={inputClass}
         />
       </label>
-      <p id="pgadmin-password-help" className="text-xs text-secondary">
+      <p id="pgadmin-password-help" className="text-xs text-muted">
         Use at least 12 characters.
       </p>
-      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+      <label className="block text-sm font-medium text-foreground">
         Confirm password
         <input
           type="password"
@@ -220,7 +251,7 @@ function SetupForm({
         />
       </label>
       {error && (
-        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+        <p role="alert" className={ERROR}>
           {error}
         </p>
       )}
@@ -239,13 +270,13 @@ function SetupForm({
 function NotEnabled({ restoreUrl }: { restoreUrl?: string | null }) {
   if (!restoreUrl) {
     return (
-      <p role="status" className="mt-5 text-sm text-gray-600 dark:text-gray-400">
+      <p role="status" className="text-sm text-muted">
         pgAdmin has not been enabled for this deployment. Contact your deployment administrator.
       </p>
     );
   }
   return (
-    <p role="status" className="mt-5 text-sm text-amber-700 dark:text-amber-400">
+    <p role="status" className="text-sm text-status-warning">
       pgAdmin was set up for this deployment, but its <strong>Private pgAdmin URL</strong> is empty.
       Set it to <code>{restoreUrl}</code> under Database tools in{' '}
       <Link href="/admin/settings" className="text-accent underline">

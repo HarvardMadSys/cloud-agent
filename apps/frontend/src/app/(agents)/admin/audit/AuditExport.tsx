@@ -7,6 +7,7 @@ import type { AdminAuditLogQuery, HostSettingDefinition } from '@/lib/api/admin'
 import { saveFile } from '@/lib/saveFile';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { FINE_PRINT } from '../console';
 import { BUTTON, number } from '../shared';
 import {
   auditCsv,
@@ -49,7 +50,7 @@ function rows(count: number): string {
 function ExportStatus({ state }: { state: ExportState }) {
   if (state.kind === 'reading') return <>Reading rows… {number(state.read)} so far.</>;
   if (state.kind === 'failed') {
-    return <span className="text-red-700 dark:text-red-400">Export failed: {state.message}</span>;
+    return <span className="text-status-error">Export failed: {state.message}</span>;
   }
   if (state.kind === 'saved' && state.truncated) {
     return (
@@ -112,27 +113,26 @@ export function AuditExport({
 
   const reading = state.kind === 'reading';
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-      {(['csv', 'json'] as const).map((format) => (
-        <button
-          key={format}
-          type="button"
-          className={BUTTON}
-          disabled={reading}
-          onClick={() => void run(format)}
-        >
-          {reading && state.format === format ? 'Exporting…' : `Export ${format.toUpperCase()}`}
-        </button>
-      ))}
-      {reading && (
-        <button type="button" className={BUTTON} onClick={cancel}>
-          Cancel
-        </button>
-      )}
-      <p
-        role="status"
-        className="min-w-0 basis-full text-xs text-secondary sm:basis-auto sm:flex-1"
-      >
+    <div className="flex min-w-0 flex-col gap-1 sm:ml-auto sm:items-end">
+      <div className="flex flex-wrap items-center gap-2">
+        {(['csv', 'json'] as const).map((format) => (
+          <button
+            key={format}
+            type="button"
+            className={BUTTON}
+            disabled={reading}
+            onClick={() => void run(format)}
+          >
+            {reading && state.format === format ? 'Exporting…' : `Export ${format.toUpperCase()}`}
+          </button>
+        ))}
+        {reading && (
+          <button type="button" className={BUTTON} onClick={cancel}>
+            Cancel
+          </button>
+        )}
+      </div>
+      <p role="status" className={`${FINE_PRINT} max-w-md sm:text-right`}>
         <ExportStatus state={state} />
       </p>
     </div>

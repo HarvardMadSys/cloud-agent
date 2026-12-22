@@ -396,11 +396,6 @@ const SMALL = [
     classes: 'rounded bg-surface-muted px-1 text-[10px] text-muted',
     mark: "the Stop button's Esc key, hidden from assistive technology",
   },
-  {
-    path: 'app/(agents)/admin/measurements/SamplesPanel.tsx',
-    classes: 'text-[10px] text-muted transition-transform',
-    mark: "a measurement row's disclosure triangle, hidden from assistive technology",
-  },
 ];
 
 /**

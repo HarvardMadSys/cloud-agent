@@ -17,7 +17,7 @@ export function Timeline({ record }: { record: MeasurementRecord }) {
   const total = duration(record.duration_us);
   if (rows.length === 0) {
     return (
-      <p className="mt-2 text-xs text-secondary">
+      <p className="mt-2 text-xs text-muted">
         Total {total.display}. This record has no stages, so there is no breakdown.
       </p>
     );
@@ -42,13 +42,13 @@ export function Timeline({ record }: { record: MeasurementRecord }) {
         {rows.map((row) => (
           <TimelineLine key={row.key} row={row} total={record.duration_us} />
         ))}
-        <tr className="border-t border-gray-200 dark:border-white/10">
-          <th scope="row" className="pt-1.5 font-medium text-gray-700 dark:text-gray-300">
+        <tr className="border-t border-border">
+          <th scope="row" className="pt-1.5 font-medium text-foreground">
             Total
           </th>
           <td />
           <td
-            className="pt-1.5 text-right font-medium tabular-nums text-gray-900 dark:text-gray-100"
+            className="pt-1.5 text-right font-medium tabular-nums text-foreground"
             title={total.exact ?? undefined}
           >
             {total.display}
@@ -64,15 +64,15 @@ export function Timeline({ record }: { record: MeasurementRecord }) {
 const HATCH = 'repeating-linear-gradient(135deg, currentColor 0 2px, transparent 2px 5px)';
 
 function nameClass(row: TimelineRow): string {
-  if (row.kind === 'gap') return 'italic text-gray-500 dark:text-gray-400';
+  if (row.kind === 'gap') return 'italic text-muted';
   if (row.kind === 'attached') return '';
-  return 'text-gray-800 dark:text-gray-200';
+  return 'text-foreground';
 }
 
 function barClass(row: TimelineRow): string {
   if (row.kind === 'gap') return 'text-muted';
-  if (row.problem) return 'bg-red-500 dark:bg-red-400';
-  return row.depth ? 'bg-sky-300 dark:bg-sky-600' : 'bg-sky-500 dark:bg-sky-400';
+  if (row.problem) return 'bg-status-error';
+  return row.depth ? 'bg-status-info/50' : 'bg-status-info';
 }
 
 function nameTitle(row: TimelineRow): string | undefined {
@@ -97,7 +97,7 @@ function TimelineLine({ row, total }: { row: TimelineRow; total: number }) {
     : 0;
 
   return (
-    <tr className={attached ? 'text-secondary' : ''}>
+    <tr className={attached ? 'text-muted' : ''}>
       <th
         scope="row"
         className={`truncate py-1 pr-3 font-normal ${nameClass(row)}`}
@@ -108,13 +108,11 @@ function TimelineLine({ row, total }: { row: TimelineRow; total: number }) {
         {attached && row.source && (
           <span className="text-secondary"> · {producerLabel(row.source)}</span>
         )}
-        {row.problem && (
-          <span className="ml-1.5 text-red-600 dark:text-red-400">{row.problem}</span>
-        )}
+        {row.problem && <span className="ml-1.5 text-status-error">{row.problem}</span>}
       </th>
       <td className="py-1" aria-hidden>
         {placed && (
-          <div className="relative h-2 rounded-sm bg-gray-100 dark:bg-white/5">
+          <div className="relative h-2 rounded-sm bg-surface-hover">
             <div
               className={`absolute inset-y-0 rounded-sm ${barClass(row)}`}
               style={{

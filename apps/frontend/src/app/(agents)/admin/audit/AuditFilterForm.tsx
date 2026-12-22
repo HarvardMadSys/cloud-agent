@@ -1,4 +1,5 @@
-// The Audit log's filters. The kind of change and Include automation apply at
+// The Audit log's filters: the kinds of change as quiet chips over a hairline,
+// then one row of fields. The kind of change and Include automation apply at
 // once; the fields of the form apply together with Apply or Enter, so typing
 // or picking a date does not read the log again at every keystroke. Whatever
 // applies takes the form's fields with it, so nothing typed is lost.
@@ -7,6 +8,7 @@ import { useEffect, useId, useState, type FormEvent } from 'react';
 
 import { Select } from '@/components/ui/Select';
 
+import { FILTER_ROW, QUICK_VIEW } from '../console';
 import { BUTTON, INPUT, TOOLBAR_SELECT } from '../shared';
 import {
   actionInCategory,
@@ -24,7 +26,12 @@ function draftOf(filters: AuditFilters): Draft {
   return { q, actor, target, action, from, to };
 }
 
-const LABEL = 'flex min-w-0 flex-col gap-1 text-xs font-medium text-secondary';
+// A chip as tall as every other control on the page.
+const CHIP = `ui-focus-ring ${QUICK_VIEW.replace('min-h-9', 'min-h-11')}`;
+// A field named by its placeholder; the label itself is for a screen reader.
+const FIELD = 'flex min-w-0 flex-[1_1_9rem] sm:max-w-[11rem]';
+// A day field has no placeholder, so its label is printed beside it.
+const DAY = 'flex min-w-0 items-center gap-2 text-xs text-muted';
 
 export function AuditFilterForm({
   filters,
@@ -55,7 +62,7 @@ export function AuditFilterForm({
       <div
         role="group"
         aria-label="Show"
-        className="inline-flex flex-wrap gap-1 self-start rounded-xl border border-border bg-surface-muted p-1"
+        className="flex flex-wrap gap-0.5 border-b border-border pb-3"
       >
         {CATEGORY_FILTERS.map((item) => (
           <button
@@ -68,11 +75,7 @@ export function AuditFilterForm({
                 action: actionInCategory(draft.action, item.key) ? draft.action : '',
               })
             }
-            className={`ui-focus-ring min-h-11 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-              item.key === filters.category
-                ? 'bg-surface text-foreground shadow-subtle'
-                : 'text-secondary hover:bg-surface-hover hover:text-foreground'
-            }`}
+            className={CHIP}
           >
             {item.label}
           </button>
@@ -83,21 +86,23 @@ export function AuditFilterForm({
         role="search"
         aria-label="Filter the audit log"
         onSubmit={submit}
-        className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+        className={FILTER_ROW}
       >
-        <label className={`${LABEL} sm:col-span-2`}>
-          Search
+        <label className="flex min-w-0 flex-[1_1_14rem] sm:max-w-xs">
+          <span className="sr-only">Search</span>
           <input
             type="search"
             value={draft.q}
             maxLength={200}
-            placeholder="Names, ids, actions, reasons, details"
+            placeholder="Search names, ids, actions, reasons, details"
             onChange={(event) => edit({ q: event.target.value })}
             className={INPUT}
           />
         </label>
-        <div className={`${LABEL} sm:col-span-2`}>
-          <span id={actionLabel}>Action</span>
+        <div className="flex min-w-0 flex-[1_1_11rem] sm:max-w-[14rem]">
+          <span id={actionLabel} className="sr-only">
+            Action
+          </span>
           <Select
             aria-labelledby={actionLabel}
             value={draft.action}
@@ -108,71 +113,71 @@ export function AuditFilterForm({
             className={`${TOOLBAR_SELECT} w-full`}
           />
         </div>
-        <label className={LABEL}>
-          By
+        <label className={FIELD}>
+          <span className="sr-only">By</span>
           <input
             type="text"
             value={draft.actor}
             maxLength={200}
-            placeholder="Name or id"
+            placeholder="By: name or id"
             onChange={(event) => edit({ actor: event.target.value })}
             className={INPUT}
           />
         </label>
-        <label className={LABEL}>
-          Acted on
+        <label className={FIELD}>
+          <span className="sr-only">Acted on</span>
           <input
             type="text"
             value={draft.target}
             maxLength={200}
-            placeholder="Name or id"
+            placeholder="Acted on: name or id"
             onChange={(event) => edit({ target: event.target.value })}
             className={INPUT}
           />
         </label>
-        {/* No min or max on the days: auditQuery reads a backwards range
-            forwards, and either bound would make the browser refuse the whole
-            form for it. */}
-        <label className={LABEL}>
-          From
-          <input
-            type="date"
-            title="A day in your time zone"
-            value={draft.from}
-            onChange={(event) => edit({ from: event.target.value })}
-            className={INPUT}
-          />
-        </label>
-        <label className={LABEL}>
-          To
-          <input
-            type="date"
-            title="A day in your time zone"
-            value={draft.to}
-            onChange={(event) => edit({ to: event.target.value })}
-            className={INPUT}
-          />
-        </label>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:col-span-2 lg:col-span-4">
-          <button type="submit" className={BUTTON}>
-            Apply filters
-          </button>
-          {cleared !== null && (
-            <button type="button" className={BUTTON} onClick={() => onChange(cleared)}>
-              Clear filters
-            </button>
-          )}
-          {/* Not a field of the form: it applies at once, as the kinds above do. */}
-          <label className="flex min-h-11 items-center gap-2 text-sm text-secondary sm:ml-auto">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          {/* No min or max on the days: auditQuery reads a backwards range
+              forwards, and either bound would make the browser refuse the whole
+              form for it. */}
+          <label className={DAY}>
+            From
             <input
-              type="checkbox"
-              checked={filters.everyone}
-              onChange={(event) => apply({ everyone: event.target.checked })}
-              className="h-4 w-4"
+              type="date"
+              title="A day in your time zone"
+              value={draft.from}
+              onChange={(event) => edit({ from: event.target.value })}
+              className={INPUT}
             />
-            Include automation, the system and accounts changing themselves
+          </label>
+          <label className={DAY}>
+            To
+            <input
+              type="date"
+              title="A day in your time zone"
+              value={draft.to}
+              onChange={(event) => edit({ to: event.target.value })}
+              className={INPUT}
+            />
           </label>
         </div>
+        <button type="submit" className={BUTTON}>
+          Apply filters
+        </button>
+        {cleared !== null && (
+          <button type="button" className={BUTTON} onClick={() => onChange(cleared)}>
+            Clear filters
+          </button>
+        )}
+        {/* Not a field of the form: it applies at once, as the kinds above do. */}
+        <label className="flex min-h-11 items-center gap-2 text-sm text-muted sm:ml-auto">
+          <input
+            type="checkbox"
+            checked={filters.everyone}
+            onChange={(event) => apply({ everyone: event.target.checked })}
+            className="h-4 w-4"
+          />
+          Include automation, the system and accounts changing themselves
+        </label>
       </form>
     </div>
   );

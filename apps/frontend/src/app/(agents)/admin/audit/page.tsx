@@ -28,6 +28,16 @@ import { getErrorMessage } from '@/lib/utils/errors';
 
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
+import {
+  DATA_TABLE,
+  DATA_TD,
+  DATA_TH,
+  NUMERIC,
+  PAGE_HEAD,
+  PAGE_STACK,
+  Status,
+  TABLE_SCROLL,
+} from '../console';
 import { accessDenied, AdminRequired, RetryAlert, Time } from '../shared';
 import { useQueryFilters } from '../users/filters';
 import { AuditActor } from './AuditActor';
@@ -147,19 +157,25 @@ function AuditLogView({ userId }: { userId: string | null }) {
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
-        <AdminPageHeader
-          section="Audit log"
-          description="Who did what, to whom, and what came of it."
-        />
+        <div className={PAGE_HEAD}>
+          <AdminPageHeader
+            section="Audit log"
+            description="Who did what, to whom, and what came of it."
+          />
+          <AuditExport key={queryKey} query={query} definitions={definitions} />
+        </div>
         <AdminNavigation current="audit" />
 
-        <div className="mt-8 max-w-4xl">
+        <div className={`mt-6 ${PAGE_STACK}`}>
           <ScopeNotice filters={filters} entries={entries} />
           <AuditFilterForm filters={filters} onChange={setFilters} />
           {failures && failures.count > 0 && <WriteFailures failures={failures} />}
-          <AuditExport key={queryKey} query={query} definitions={definitions} />
 
-          {error && <RetryAlert onRetry={() => void load(null)}>{error}</RetryAlert>}
+          {error && (
+            <div className="[&>*]:mt-0">
+              <RetryAlert onRetry={() => void load(null)}>{error}</RetryAlert>
+            </div>
+          )}
 
           <Entries
             entries={entries}
@@ -176,7 +192,7 @@ function AuditLogView({ userId }: { userId: string | null }) {
               type="button"
               disabled={loadingMore}
               onClick={() => void load(nextBefore)}
-              className="ui-button ui-button-secondary mt-4 min-h-11"
+              className="ui-button ui-button-secondary min-h-11 self-start"
             >
               {loadingMore ? 'Loading…' : 'Show older'}
             </button>
@@ -209,11 +225,11 @@ function ScopeNotice({
     about = `${filters.object?.type} ${filters.object?.id}`;
   }
   return (
-    <p className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-foreground">
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-foreground">
       <span>
-        Showing only <span className="font-medium">{about}</span>
+        Showing only <span className="font-semibold">{about}</span>
       </span>
-      <Link href={AUDIT} className="font-medium text-secondary underline hover:text-foreground">
+      <Link href={AUDIT} className="text-muted underline hover:text-foreground">
         Show everything
       </Link>
     </p>
@@ -224,7 +240,7 @@ function WriteFailures({ failures }: { failures: AdminAuditLogResponse['write_fa
   return (
     <p
       role="status"
-      className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-300"
+      className="rounded-lg border border-status-warning/30 bg-status-warning/10 px-4 py-3 text-sm text-foreground"
     >
       {failures.count === 1 ? 'One action' : `${failures.count} actions`} in the last 7 days could
       not be recorded here; they went ahead anyway
@@ -258,32 +274,86 @@ function Entries({
 }) {
   if (entries === null) {
     return (
-      <p role="status" className="mt-8 text-sm text-gray-500 dark:text-gray-400">
+      <p role="status" className="text-sm text-muted">
         Loading…
       </p>
     );
   }
   if (entries.length === 0) {
     return error ? null : (
-      <p className="mt-8 text-sm text-secondary">
+      <p className="text-sm text-muted">
         {filtered ? 'Nothing recorded matches these filters.' : 'Nothing recorded here yet.'}
       </p>
     );
   }
+  // Each record is a row group of its own: its row, and under it the details
+  // the row opens.
   return (
-    <ul className="ui-card mt-6 divide-y divide-border overflow-hidden rounded-2xl">
-      {entries.map((entry) => (
-        <AuditRow
-          key={entry.id}
-          entry={entry}
-          userId={userId}
-          definitions={definitions}
-          open={open === entry.id}
-          onToggle={() => onToggle(entry.id)}
-        />
-      ))}
-    </ul>
+    <div className={TABLE_SCROLL}>
+      <table className={`${DATA_TABLE} min-w-[760px]`}>
+        <thead>
+          <tr>
+            <th scope="col" className={`${DATA_TH} w-[22%]`}>
+              By
+            </th>
+            <th scope="col" className={`${DATA_TH} w-[46%]`}>
+              What
+            </th>
+            <th scope="col" className={`${DATA_TH} w-[20%]`}>
+              Result
+            </th>
+            <th scope="col" className={`${DATA_TH} w-[12%] ${NUMERIC}`}>
+              When
+            </th>
+          </tr>
+        </thead>
+        {entries.map((entry) => (
+          <AuditRow
+            key={entry.id}
+            entry={entry}
+            userId={userId}
+            definitions={definitions}
+            open={open === entry.id}
+            onToggle={() => onToggle(entry.id)}
+          />
+        ))}
+      </table>
+    </div>
   );
+}
+
+/**
+ * What came of an action, in words. Plain success is quiet; anything else has
+ * a dot in front that repeats it in colour.
+ */
+function AuditResult({ entry }: { entry: AdminAuditLogEntry }) {
+  const outcome = auditOutcome(entry);
+  const result = describeResult(entry);
+  const stale = describeStale(entry);
+  if (outcome === 'refused' || outcome === 'failed') {
+    return <Status tone="bad">{outcome === 'refused' ? 'Refused' : 'Failed'}</Status>;
+  }
+  if (stale) {
+    return (
+      <Status tone="warning">
+        <span>
+          <span
+            title={`No update in more than ${STALE_AFTER_HOURS} hours`}
+            className="font-semibold"
+          >
+            Stale
+          </span>
+          : still in progress, no update for <Time value={stale.since}>{stale.age}</Time>
+        </span>
+      </Status>
+    );
+  }
+  if (result === null) {
+    return <span className="text-muted">{outcome === 'replayed' ? 'No change' : 'Done'}</span>;
+  }
+  if (entry.result === 'failed') return <Status tone="bad">{result}</Status>;
+  if (entry.result === null) return <Status tone="active">{result}</Status>;
+  return <span className="text-muted">{result}</span>;
 }
 
 function AuditRow({
@@ -299,62 +369,47 @@ function AuditRow({
   open: boolean;
   onToggle: () => void;
 }) {
-  const outcome = auditOutcome(entry);
-  const result = describeResult(entry);
-  const stale = describeStale(entry);
-  // The actor names an account with a link and a card of its own, so it sits
-  // beside the row's button rather than in it; the rest of the row opens it.
+  // The actor names an account with a link and a card of its own, so its cell
+  // is not part of what opens the row; the sentence is the row's button, and a
+  // click on the result or the time opens it too.
+  const cell = `${DATA_TD} ${open ? 'border-b-0' : ''}`;
   return (
-    <li className="first:rounded-t-2xl last:rounded-b-2xl">
-      <div className="relative flex flex-col gap-1 px-4 py-4 hover:bg-surface-hover/50 sm:flex-row sm:items-baseline sm:gap-4 sm:px-5">
-        <AuditActor
-          actor={entry}
-          currentUserId={userId}
-          lines
-          className="relative z-10 shrink-0 text-xs text-muted sm:w-52 sm:text-sm"
-        />
-        <button
-          type="button"
-          aria-expanded={open}
+    <tbody className="[&:last-child>tr:last-child>*]:border-b-0">
+      <tr className="transition-colors hover:bg-surface-muted/50">
+        <th scope="row" className={`${cell} text-left font-normal`}>
+          <AuditActor actor={entry} currentUserId={userId} lines className="text-sm text-muted" />
+        </th>
+        <td className={cell.replace('py-2.5', 'py-0')}>
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={onToggle}
+            className="ui-focus-ring flex min-h-11 w-full items-center rounded-sm py-2.5 text-left text-sm leading-5 text-foreground"
+          >
+            <span className="min-w-0">{describeAuditEntry(entry, definitions)}</span>
+          </button>
+        </td>
+        <td className={`${cell} cursor-pointer`} onClick={onToggle}>
+          <AuditResult entry={entry} />
+        </td>
+        <td
+          className={`${cell} ${NUMERIC} cursor-pointer whitespace-nowrap text-muted`}
           onClick={onToggle}
-          className="ui-focus-ring flex min-w-0 flex-1 items-baseline gap-3 rounded-sm text-left after:absolute after:inset-0 sm:gap-4"
         >
-          <span className="min-w-0 flex-1 text-sm leading-relaxed text-foreground">
-            {(outcome === 'refused' || outcome === 'failed') && (
-              <span className="mr-2 font-medium text-red-600 dark:text-red-400">
-                {outcome === 'refused' ? 'Refused' : 'Failed'}
-              </span>
-            )}
-            {describeAuditEntry(entry, definitions)}
-            {stale ? (
-              <span className="ml-2 text-xs text-amber-700 dark:text-amber-300">
-                ·{' '}
-                <span
-                  title={`No update in more than ${STALE_AFTER_HOURS} hours`}
-                  className="font-medium"
-                >
-                  Stale
-                </span>
-                : still in progress, no update for <Time value={stale.since}>{stale.age}</Time>
-              </span>
-            ) : (
-              result && (
-                <span
-                  className={`ml-2 text-xs ${
-                    entry.result === 'failed' ? 'text-red-600 dark:text-red-400' : 'text-secondary'
-                  }`}
-                >
-                  · {result}
-                </span>
-              )
-            )}
-          </span>
-          <Time value={entry.created_at} className="shrink-0 text-xs tabular-nums text-muted">
-            {describeWhen(entry.created_at)}
-          </Time>
-        </button>
-      </div>
-      {open && <AuditRowDetails entry={entry} definitions={definitions} />}
-    </li>
+          <Time value={entry.created_at}>{describeWhen(entry.created_at)}</Time>
+        </td>
+      </tr>
+      {open && (
+        <tr>
+          <td colSpan={4} className="border-b border-border/60 p-0">
+            {/* Held to the width of the screen, so on a phone the details read
+                without scrolling the table sideways. */}
+            <div className="sticky left-0 max-w-[calc(100vw-2rem)]">
+              <AuditRowDetails entry={entry} definitions={definitions} />
+            </div>
+          </td>
+        </tr>
+      )}
+    </tbody>
   );
 }

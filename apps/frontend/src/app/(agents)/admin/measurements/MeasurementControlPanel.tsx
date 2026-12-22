@@ -2,7 +2,7 @@
 
 // Runtime control of measurement collection.
 //
-// The rest of this page reads what was collected. This card is the only place
+// The rest of this page reads what was collected. This is the only place
 // an admin can make the platform collect at all, so it is written to be slow to
 // claim anything. What it shows is the deployment's *configuration*: the
 // experiment currently in force, until when, and what that configuration has
@@ -11,8 +11,11 @@
 // own `sync_note` is what the card repeats instead of pretending to have
 // measured the lag.
 //
-// It reads as one line -- "Measurement on · what · where · since · samples" --
-// and one button, whose label follows the state, is the whole surface:
+// It is drawn into the page's first row: the state in words ("Measurement on")
+// and one button, whose label follows the state, sit at the far end of the
+// heading, and one line under the row says what, where, since when and how many
+// samples. The section itself has no box (`contents`), so its pieces are laid
+// out by that row. The button is the whole surface:
 //
 //   * off  -- "Turn on" opens the inline form;
 //   * on   -- "Turn off" stops the run immediately, with no confirmation,
@@ -53,16 +56,8 @@ import {
 } from '@/lib/api/adminMeasurements';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import {
-  accessDenied,
-  BUTTON,
-  CARD,
-  dateTime,
-  ErrorNotice,
-  INPUT,
-  number,
-  timeTitle,
-} from '../shared';
+import { FINE_PRINT, Status, type StatusTone } from '../console';
+import { accessDenied, BUTTON, dateTime, ErrorNotice, INPUT, number, timeTitle } from '../shared';
 
 /** A live experiment changes within seconds; an idle deployment does not. */
 const LIVE_POLL_MS = 5000;
@@ -92,6 +87,9 @@ const OPERATION_WORDS: Record<string, string> = {
   'files.list': 'File access',
   'files.open': 'File access',
 };
+
+/** A line that warns: something shown may be out of date or short. */
+const WARNING = 'text-xs leading-5 text-status-warning';
 
 /** What one stored sample is, said once, beside the count it is a count of. */
 const SAMPLE_NOTE =
@@ -532,148 +530,144 @@ export function MeasurementControlPanel({
       ? 'Turn off'
       : 'Turn on';
   const reason = control === null ? null : noSwitchReason(control.status);
-  const dot = collecting
-    ? 'bg-emerald-500'
-    : control?.status === 'off'
-      ? 'bg-gray-300 dark:bg-gray-600'
-      : 'bg-amber-500';
+  const tone: StatusTone = collecting ? 'good' : control?.status === 'off' ? 'off' : 'warning';
 
   return (
-    <section className={`${CARD} mt-6 px-5 py-4`} aria-labelledby="measurement-control-heading">
+    <section className="contents" aria-labelledby="measurement-control-heading">
       <h3 id="measurement-control-heading" className="sr-only">
         Measurement collection
       </h3>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {control === null ? (
-          <p className="text-sm text-secondary">
-            {loading
-              ? 'Reading whether measurement is on…'
-              : 'Could not read whether measurement is on.'}
-          </p>
-        ) : (
-          <p className="min-w-0 text-sm text-secondary">
+      {control === null ? (
+        <p className="flex min-h-11 items-center text-sm text-muted sm:ml-auto">
+          {loading
+            ? 'Reading whether measurement is on…'
+            : 'Could not read whether measurement is on.'}
+        </p>
+      ) : (
+        <p className="flex min-h-11 min-w-0 items-center text-sm text-foreground sm:ml-auto">
+          <Status tone={tone}>
             <span
-              aria-hidden
-              className={`mr-2 inline-block h-2 w-2 rounded-full align-middle ${dot}`}
-            />
-            <span
-              className="font-medium text-gray-900 dark:text-gray-100"
+              className="font-medium text-foreground"
               title={control.sync_note ? sentence(control.sync_note) : undefined}
             >
               {statusLine(control.status)}
             </span>
-            {activeRun !== null && (
-              <RunFacts control={control} run={activeRun} secondsLeft={secondsLeft} />
-            )}
-            {stoppedRun !== null && <StoppedRun run={stoppedRun} />}
+          </Status>
+        </p>
+      )}
+      {control !== null && commandable && !formOpen && (
+        <button
+          className={BUTTON}
+          type="button"
+          disabled={busy}
+          onClick={collecting ? submitDisable : openForm}
+        >
+          {buttonLabel}
+        </button>
+      )}
+
+      {/* Under the heading's row, across the page. */}
+      <div className="order-1 flex basis-full flex-col gap-2 empty:hidden [&>[role=alert]]:my-0">
+        <RunLine
+          control={control}
+          active={activeRun}
+          stopped={stoppedRun}
+          secondsLeft={secondsLeft}
+        />
+
+        {readError !== null && <ErrorNotice>{readError}</ErrorNotice>}
+
+        {refreshFailed && (
+          <p className={WARNING}>Couldn’t refresh; showing the last successful read.</p>
+        )}
+
+        {reason !== null && <p className={FINE_PRINT}>{reason}</p>}
+
+        {activeRun !== null && control?.stored_samples === 0 && (
+          <p className={FINE_PRINT}>
+            No samples yet. Use a sandbox, open a terminal or browse files, and they will appear
+            below.
           </p>
         )}
-        {control !== null && commandable && !formOpen && (
-          <button
-            className={BUTTON}
-            type="button"
-            disabled={busy}
-            onClick={collecting ? submitDisable : openForm}
+
+        {changed && control !== null && control.sync_note !== '' && (
+          <p className={FINE_PRINT}>{sentence(control.sync_note)}</p>
+        )}
+
+        {actionError !== null && <ErrorNotice>{actionError}</ErrorNotice>}
+
+        {formOpen && control !== null && (
+          <form
+            className="flex flex-wrap items-end gap-x-8 gap-y-4 border-t border-border pt-4"
+            onSubmit={submitEnable}
           >
-            {buttonLabel}
-          </button>
+            <fieldset>
+              <legend className="text-xs font-medium text-muted">Measure</legend>
+              <div className="mt-2.5 flex flex-wrap gap-x-5 gap-y-2">
+                {OPERATION_GROUPS.map(({ group, label }) => (
+                  <label
+                    key={group}
+                    className="flex min-h-11 items-center gap-2 text-sm text-foreground"
+                  >
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4"
+                      checked={groups.includes(group)}
+                      disabled={busy}
+                      onChange={() => toggleGroup(group)}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+
+            <div className="w-60">
+              <label
+                className="block text-xs font-medium text-muted"
+                htmlFor="measurement-target-host"
+              >
+                Host
+              </label>
+              <Select
+                id="measurement-target-host"
+                className={`${INPUT} mt-1 py-1.5`}
+                value={host}
+                disabled={busy}
+                onValueChange={setHost}
+                options={[
+                  { value: '', label: 'Choose a host…' },
+                  { value: ALL_HOSTS, label: 'All hosts' },
+                  ...(hosts ?? []).map((option) => ({ value: option.host, label: option.host })),
+                ]}
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button className={BUTTON} type="submit" disabled={busy}>
+                {busy ? 'Turning on…' : 'Turn on'}
+              </button>
+              <button className={BUTTON} type="button" disabled={busy} onClick={closeForm}>
+                Cancel
+              </button>
+            </div>
+
+            {hostsError !== null && (
+              <p className={`basis-full ${WARNING}`}>
+                {`Couldn’t read the host list (${hostsError}). All hosts is still offered.`}
+              </p>
+            )}
+          </form>
         )}
       </div>
-
-      {readError !== null && <ErrorNotice>{readError}</ErrorNotice>}
-
-      {refreshFailed && (
-        <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
-          Couldn’t refresh; showing the last successful read.
-        </p>
-      )}
-
-      {reason !== null && <p className="mt-2 text-xs text-secondary">{reason}</p>}
-
-      {activeRun !== null && control?.stored_samples === 0 && (
-        <p className="mt-2 text-xs text-secondary">
-          No samples yet. Use a sandbox, open a terminal or browse files, and they will appear
-          below.
-        </p>
-      )}
-
-      {changed && control !== null && control.sync_note !== '' && (
-        <p className="mt-2 text-xs text-secondary">{sentence(control.sync_note)}</p>
-      )}
-
-      {actionError !== null && <ErrorNotice>{actionError}</ErrorNotice>}
-
-      {formOpen && control !== null && (
-        <form
-          className="mt-4 flex flex-wrap items-end gap-x-8 gap-y-4 border-t border-gray-100 pt-4 dark:border-white/5"
-          onSubmit={submitEnable}
-        >
-          <fieldset>
-            <legend className="text-xs font-medium text-secondary">Measure</legend>
-            <div className="mt-2.5 flex flex-wrap gap-x-5 gap-y-2">
-              {OPERATION_GROUPS.map(({ group, label }) => (
-                <label
-                  key={group}
-                  className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300"
-                >
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 rounded border-gray-300 text-crimson focus:ring-crimson dark:border-white/20 dark:bg-gray-900"
-                    checked={groups.includes(group)}
-                    disabled={busy}
-                    onChange={() => toggleGroup(group)}
-                  />
-                  {label}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-
-          <div className="w-60">
-            <label
-              className="block text-xs font-medium text-secondary"
-              htmlFor="measurement-target-host"
-            >
-              Host
-            </label>
-            <Select
-              id="measurement-target-host"
-              className={`${INPUT} mt-1 py-1.5`}
-              value={host}
-              disabled={busy}
-              onValueChange={setHost}
-              options={[
-                { value: '', label: 'Choose a host…' },
-                { value: ALL_HOSTS, label: 'All hosts' },
-                ...(hosts ?? []).map((option) => ({ value: option.host, label: option.host })),
-              ]}
-            />
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button className={BUTTON} type="submit" disabled={busy}>
-              {busy ? 'Turning on…' : 'Turn on'}
-            </button>
-            <button className={BUTTON} type="button" disabled={busy} onClick={closeForm}>
-              Cancel
-            </button>
-          </div>
-
-          {hostsError !== null && (
-            <p className="basis-full text-xs text-amber-700 dark:text-amber-400">
-              {`Couldn’t read the host list (${hostsError}). All hosts is still offered.`}
-            </p>
-          )}
-        </form>
-      )}
     </section>
   );
 }
 
 /**
- * Facts that continue the status line, each after a separator.
+ * Facts on one line, with a separator between them.
  *
- * The separator is glued to the fact before it, so a narrow card wraps
+ * The separator is glued to the fact before it, so a narrow page wraps
  * between facts rather than leaving a lone "·" on a line of its own.
  */
 function Facts({ items }: { items: ReactNode[] }) {
@@ -681,11 +675,32 @@ function Facts({ items }: { items: ReactNode[] }) {
     <>
       {items.map((item, index) => (
         <Fragment key={index}>
-          {'\u00a0· '}
+          {index > 0 && '\u00a0· '}
           {item}
         </Fragment>
       ))}
     </>
+  );
+}
+
+/** The line under the heading's row: the run in force, or the last one stopped. */
+function RunLine({
+  control,
+  active,
+  stopped,
+  secondsLeft,
+}: {
+  control: ProfilingControlSnapshot | null;
+  active: ProfilingControlRun | null;
+  stopped: ProfilingControlRun | null;
+  secondsLeft: number | null;
+}) {
+  if (control === null || (active === null && stopped === null)) return null;
+  return (
+    <p className="text-sm leading-5 text-muted first-letter:uppercase">
+      {active !== null && <RunFacts control={control} run={active} secondsLeft={secondsLeft} />}
+      {stopped !== null && <StoppedRun run={stopped} />}
+    </p>
   );
 }
 

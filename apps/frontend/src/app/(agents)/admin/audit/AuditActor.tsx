@@ -9,7 +9,7 @@ import { AccountName } from '../accountNames';
 import { describeActor } from './describe';
 
 const TONE: Record<string, string> = {
-  alert: 'font-medium text-red-600 dark:text-red-400',
+  alert: 'font-medium text-status-error',
   quiet: 'text-muted',
 };
 
@@ -90,7 +90,7 @@ export function AuditActor({
         </>
       )}
       {described.warning && (
-        <span className="mt-1 block w-fit rounded bg-red-50 px-1.5 py-0.5 text-xs font-medium text-red-700 dark:bg-red-500/10 dark:text-red-300">
+        <span className="mt-1 block text-xs font-medium text-status-error">
           <span className="sr-only"> · </span>
           {described.warning}
         </span>

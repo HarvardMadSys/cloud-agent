@@ -10,11 +10,28 @@ import {
 } from '@/lib/api/adminDatabase';
 import { Select } from '@/components/ui/Select';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { accessDenied } from '../shared';
+import {
+  DATA_ROW,
+  DATA_TABLE,
+  DATA_TD,
+  DATA_TH,
+  FINE_PRINT,
+  PAGE_STACK,
+  TABLE_SCROLL,
+} from '../console';
+import { accessDenied, ICON_BUTTON } from '../shared';
 import { trackedRequest, type DatabaseAccessProps } from './requests';
 
 const INPUT = 'ui-input min-h-11 disabled:opacity-50';
 const BUTTON = 'ui-button ui-button-secondary min-h-11';
+const QUIET_BUTTON = 'ui-button ui-button-ghost min-h-11 text-muted';
+/** One labelled row of the query builder: Table, Where or Sort. */
+const BUILDER_ROW = 'flex flex-wrap items-start gap-2';
+/** A row's controls: on a narrow screen they wrap beside the row's name, not under it. */
+const ROW_CONTROLS = 'flex min-w-0 flex-1 flex-wrap items-start gap-2';
+/** A row's name, in a column of its own so the rows' controls line up. */
+const ROW_NAME = 'flex min-h-11 w-14 shrink-0 items-center text-sm text-muted';
+const ERROR = 'text-sm text-status-error';
 const MAX_OFFSET = 100_000;
 const MAX_FILTERS = 12;
 const OPERATORS: [DatabaseFilterOperator, string][] = [
@@ -186,246 +203,160 @@ export function DatabaseExplorer({ trackRequest, onDenied }: DatabaseAccessProps
   }
 
   return (
-    <div className="ui-card mt-6 rounded-2xl p-4 sm:p-6">
-      <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-50">Database explorer</h2>
-      <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-        Browse reviewed metadata columns and query rows with read-only filters. Sensitive content
-        and credential fields are excluded. All filters must match.
-      </p>
-      {loadingTables && (
-        <p role="status" className="mt-5 text-sm text-gray-500 dark:text-gray-400">
-          Loading database tables…
-        </p>
-      )}
-      {tablesError && (
-        <div className="mt-5">
-          <p role="alert" className="text-sm text-red-700 dark:text-red-400">
-            {tablesError}
-          </p>
-          <button
-            type="button"
-            className={`${BUTTON} mt-3`}
-            onClick={() => setReload((n) => n + 1)}
-          >
-            Retry loading tables
-          </button>
-        </div>
-      )}
-      {!loadingTables && !tablesError && tables.length === 0 && (
-        <p role="status" className="mt-5 text-sm text-secondary">
-          No tables are available to browse.
-        </p>
-      )}
+    <div className={PAGE_STACK}>
+      <h2 className="sr-only">Database explorer</h2>
+      <TablesState
+        loading={loadingTables}
+        error={tablesError}
+        none={tables.length === 0}
+        onRetry={() => setReload((n) => n + 1)}
+      />
       {table && (
         <>
-          <label className="mt-5 flex max-w-lg flex-col gap-2 text-sm text-gray-700 dark:text-gray-300">
-            Table
-            <Select
-              className={INPUT}
-              value={tableName}
-              onValueChange={(next) => {
-                clearResult();
-                setTableName(next);
-                setFilters([]);
-                setOrderBy('');
-                setDirection('asc');
-              }}
-              options={tables.map((candidate) => ({
-                value: candidate.name,
-                label: candidate.name,
-              }))}
-            />
-          </label>
-          <details className="mt-4 text-sm text-gray-700 dark:text-gray-300">
-            <summary className="ui-focus-ring cursor-pointer rounded py-3 font-medium">
-              Columns and types ({table.columns.length})
-            </summary>
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <caption className="sr-only">Columns in {table.name}</caption>
-                <thead>
-                  <tr>
-                    {['Column', 'Type', 'Nullable', 'Primary key'].map((name) => (
-                      <th key={name} scope="col" className="px-3 py-2 font-medium">
-                        {name}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {table.columns.map((column) => (
-                    <tr key={column.name} className="border-t border-gray-100 dark:border-white/5">
-                      <th scope="row" className="px-3 py-2 font-mono font-normal">
-                        {column.name}
-                      </th>
-                      <td className="px-3 py-2 font-mono">{column.data_type}</td>
-                      <td className="px-3 py-2">{column.nullable ? 'Yes' : 'No'}</td>
-                      <td className="px-3 py-2">
-                        {table.primary_key.includes(column.name) ? 'Yes' : 'No'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </details>
           <form
-            className="mt-6"
+            className="flex flex-col gap-2.5"
             onSubmit={(event) => {
               event.preventDefault();
               submitQuery();
             }}
           >
-            <fieldset>
-              <legend className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                Filters
-              </legend>
-              {filters.length === 0 && (
-                <p className="mt-2 text-xs text-secondary">No filters. Query all rows.</p>
-              )}
-              {filters.map((filter, index) => {
-                const column = table.columns.find((candidate) => candidate.name === filter.column);
-                const hint = valueHint(column?.data_type);
-                return (
-                  <div key={index} className="mt-3 flex flex-wrap items-end gap-3">
-                    <label className="flex flex-col gap-2 text-xs text-secondary">
-                      Column {index + 1}
-                      <Select
-                        className={INPUT}
-                        value={filter.column}
-                        onValueChange={(next) => updateFilter(index, { column: next })}
-                        options={table.columns.map((column) => ({
-                          value: column.name,
-                          label: column.name,
-                        }))}
-                      />
-                    </label>
-                    <label className="flex flex-col gap-2 text-xs text-secondary">
-                      Operator {index + 1}
-                      <Select
-                        className={INPUT}
-                        value={filter.operator}
-                        onValueChange={(operator) => updateFilter(index, { operator })}
-                        options={operatorsFor(column?.data_type ?? '').map(([operator, name]) => ({
-                          value: operator,
-                          label: name,
-                        }))}
-                      />
-                    </label>
-                    {needsValue(filter.operator) && (
-                      <div className="text-xs text-gray-600 dark:text-gray-400">
-                        <label className="flex flex-col gap-1">
-                          Value {index + 1}
-                          <input
-                            className={INPUT}
-                            value={filter.value ?? ''}
-                            onChange={(event) => updateFilter(index, { value: event.target.value })}
-                            placeholder="Value"
-                            aria-describedby={hint ? `database-filter-hint-${index}` : undefined}
-                          />
-                        </label>
-                        {hint && (
-                          <p id={`database-filter-hint-${index}`} className="mt-1">
-                            {hint}
-                          </p>
-                        )}
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      className={BUTTON}
-                      aria-label={`Remove filter ${index + 1}`}
-                      onClick={() => {
-                        clearResult();
-                        setFilters((current) =>
-                          current.filter((_, position) => position !== index),
-                        );
-                      }}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                );
-              })}
-              <button
-                type="button"
-                className={`${BUTTON} mt-3`}
-                disabled={table.columns.length === 0 || filters.length >= MAX_FILTERS}
-                onClick={() => {
-                  clearResult();
-                  setFilters((current) => [
-                    ...current,
-                    { column: table.columns[0].name, operator: 'eq', value: '' },
-                  ]);
-                }}
-              >
-                Add filter
-              </button>
-            </fieldset>
-            <div className="mt-5 flex flex-wrap items-end gap-3">
-              <label className="flex flex-col gap-2 text-xs text-secondary">
-                Sort by
+            <div className={BUILDER_ROW}>
+              <label className="flex items-center gap-2">
+                <span className={ROW_NAME}>Table</span>
                 <Select
-                  className={INPUT}
-                  value={orderBy}
+                  className={`${INPUT} font-mono`}
+                  value={tableName}
                   onValueChange={(next) => {
                     clearResult();
-                    setOrderBy(next);
+                    setTableName(next);
+                    setFilters([]);
+                    setOrderBy('');
+                    setDirection('asc');
                   }}
-                  options={[
-                    { value: '', label: 'Default order' },
-                    ...table.columns.map((column) => ({ value: column.name, label: column.name })),
-                  ]}
-                />
-              </label>
-              <label className="flex flex-col gap-2 text-xs text-secondary">
-                Sort direction
-                <Select
-                  className={INPUT}
-                  value={direction}
-                  disabled={!orderBy}
-                  onValueChange={(next) => {
-                    clearResult();
-                    setDirection(next);
-                  }}
-                  options={[
-                    { value: 'asc', label: 'Ascending' },
-                    { value: 'desc', label: 'Descending' },
-                  ]}
-                />
-              </label>
-              <label className="flex flex-col gap-2 text-xs text-secondary">
-                Rows per page
-                <Select
-                  className={INPUT}
-                  value={String(limit)}
-                  onValueChange={(next) => {
-                    clearResult();
-                    setLimit(Number(next));
-                  }}
-                  options={[25, 50, 100, 200].map((size) => ({
-                    value: String(size),
-                    label: String(size),
+                  options={tables.map((candidate) => ({
+                    value: candidate.name,
+                    label: candidate.name,
                   }))}
                 />
               </label>
-              <button
-                type="submit"
-                disabled={querying}
-                className="ui-button ui-button-primary min-h-11 px-5"
-              >
-                Run query
-              </button>
+              <TableColumns table={table} />
             </div>
+            <fieldset className="flex flex-col gap-2.5">
+              <legend className="sr-only">Filters</legend>
+              {filters.map((filter, index) => (
+                <FilterFields
+                  key={index}
+                  table={table}
+                  filter={filter}
+                  index={index}
+                  onChange={(patch) => updateFilter(index, patch)}
+                  onRemove={() => {
+                    clearResult();
+                    setFilters((current) => current.filter((_, position) => position !== index));
+                  }}
+                />
+              ))}
+              <div className="flex items-start gap-2">
+                <span className={ROW_NAME}>{filters.length === 0 ? 'Where' : ''}</span>
+                <div className={ROW_CONTROLS}>
+                  {filters.length === 0 && (
+                    <p className="flex min-h-11 items-center text-xs text-muted">
+                      No filters. Query all rows.
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    className={QUIET_BUTTON}
+                    disabled={table.columns.length === 0 || filters.length >= MAX_FILTERS}
+                    onClick={() => {
+                      clearResult();
+                      setFilters((current) => [
+                        ...current,
+                        { column: table.columns[0].name, operator: 'eq', value: '' },
+                      ]);
+                    }}
+                  >
+                    Add filter
+                  </button>
+                </div>
+              </div>
+            </fieldset>
+            <div className="flex items-start gap-2">
+              <span className={ROW_NAME}>Sort</span>
+              <div className={ROW_CONTROLS}>
+                <label className="flex">
+                  <span className="sr-only">Sort by</span>
+                  <Select
+                    className={INPUT}
+                    value={orderBy}
+                    onValueChange={(next) => {
+                      clearResult();
+                      setOrderBy(next);
+                    }}
+                    options={[
+                      { value: '', label: 'Default order' },
+                      ...table.columns.map((column) => ({
+                        value: column.name,
+                        label: column.name,
+                      })),
+                    ]}
+                  />
+                </label>
+                <label className="flex">
+                  <span className="sr-only">Sort direction</span>
+                  <Select
+                    className={INPUT}
+                    value={direction}
+                    disabled={!orderBy}
+                    onValueChange={(next) => {
+                      clearResult();
+                      setDirection(next);
+                    }}
+                    options={[
+                      { value: 'asc', label: 'Ascending' },
+                      { value: 'desc', label: 'Descending' },
+                    ]}
+                  />
+                </label>
+                <div className="ml-auto flex flex-wrap items-center gap-2">
+                  <label className="flex items-center gap-2 text-xs text-muted">
+                    Rows per page
+                    <Select
+                      className={INPUT}
+                      value={String(limit)}
+                      onValueChange={(next) => {
+                        clearResult();
+                        setLimit(Number(next));
+                      }}
+                      options={[25, 50, 100, 200].map((size) => ({
+                        value: String(size),
+                        label: String(size),
+                      }))}
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={querying}
+                    className="ui-button ui-button-primary min-h-11 px-5"
+                  >
+                    Run query
+                  </button>
+                </div>
+              </div>
+            </div>
+            <p className={FINE_PRINT}>
+              Browse reviewed metadata columns and query rows with read-only filters. Sensitive
+              content and credential fields are excluded. All filters must match.
+            </p>
           </form>
           {querying && (
-            <p role="status" className="mt-5 text-sm text-secondary">
+            <p role="status" className="text-sm text-muted">
               Running query…
             </p>
           )}
           {queryError && (
-            <div className="mt-5">
-              <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+            <div>
+              <p role="alert" className={ERROR}>
                 {queryError}
               </p>
               <button
@@ -440,9 +371,7 @@ export function DatabaseExplorer({ trackRequest, onDenied }: DatabaseAccessProps
             </div>
           )}
           {!result && !querying && !queryError && (
-            <p className="mt-5 text-sm text-secondary">
-              Choose filters and run a query to view rows.
-            </p>
+            <p className="text-sm text-muted">Choose filters and run a query to view rows.</p>
           )}
           {result && appliedQuery && (
             <QueryResults
@@ -462,6 +391,163 @@ export function DatabaseExplorer({ trackRequest, onDenied }: DatabaseAccessProps
   );
 }
 
+/** The list of tables while it is read, when it could not be, and when it is empty. */
+function TablesState({
+  loading,
+  error,
+  none,
+  onRetry,
+}: {
+  loading: boolean;
+  error: string | null;
+  none: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <>
+      {loading && (
+        <p role="status" className="text-sm text-muted">
+          Loading database tables…
+        </p>
+      )}
+      {error && (
+        <div>
+          <p role="alert" className={ERROR}>
+            {error}
+          </p>
+          <button type="button" className={`${BUTTON} mt-3`} onClick={onRetry}>
+            Retry loading tables
+          </button>
+        </div>
+      )}
+      {!loading && !error && none && (
+        <p role="status" className="text-sm text-muted">
+          No tables are available to browse.
+        </p>
+      )}
+    </>
+  );
+}
+
+/**
+ * A table's columns and their types, closed until asked for. Open, it takes a
+ * row of its own under the table's name.
+ */
+function TableColumns({ table }: { table: DatabaseTable }) {
+  return (
+    <details className="text-sm text-foreground [&[open]]:basis-full">
+      <summary className="ui-focus-ring flex min-h-11 w-fit cursor-pointer items-center rounded px-2.5 text-muted transition-colors hover:text-foreground">
+        Columns and types ({table.columns.length})
+      </summary>
+      <div className={`mt-1 ${TABLE_SCROLL}`}>
+        <table className={DATA_TABLE}>
+          <caption className="sr-only">Columns in {table.name}</caption>
+          <thead>
+            <tr>
+              {['Column', 'Type', 'Nullable', 'Primary key'].map((name) => (
+                <th key={name} scope="col" className={DATA_TH}>
+                  {name}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {table.columns.map((column) => (
+              <tr key={column.name} className={DATA_ROW}>
+                <th scope="row" className={`${DATA_TD} font-mono text-xs font-normal`}>
+                  {column.name}
+                </th>
+                <td className={`${DATA_TD} font-mono text-xs`}>{column.data_type}</td>
+                <td className={DATA_TD}>{column.nullable ? 'Yes' : 'No'}</td>
+                <td className={DATA_TD}>
+                  {table.primary_key.includes(column.name) ? 'Yes' : 'No'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
+/** One filter: a column, how to compare it, the value, and its removal. */
+function FilterFields({
+  table,
+  filter,
+  index,
+  onChange,
+  onRemove,
+}: {
+  table: DatabaseTable;
+  filter: DatabaseFilter;
+  index: number;
+  onChange: (patch: Partial<DatabaseFilter>) => void;
+  onRemove: () => void;
+}) {
+  const column = table.columns.find((candidate) => candidate.name === filter.column);
+  const hint = valueHint(column?.data_type);
+  return (
+    <div className="flex items-start gap-2">
+      <span className={ROW_NAME}>{index === 0 ? 'Where' : 'and'}</span>
+      <div className={ROW_CONTROLS}>
+        <label className="flex">
+          <span className="sr-only">Column {index + 1}</span>
+          <Select
+            className={`${INPUT} font-mono`}
+            value={filter.column}
+            onValueChange={(next) => onChange({ column: next })}
+            options={table.columns.map((candidate) => ({
+              value: candidate.name,
+              label: candidate.name,
+            }))}
+          />
+        </label>
+        <label className="flex">
+          <span className="sr-only">Operator {index + 1}</span>
+          <Select
+            className={INPUT}
+            value={filter.operator}
+            onValueChange={(operator) => onChange({ operator })}
+            options={operatorsFor(column?.data_type ?? '').map(([operator, name]) => ({
+              value: operator,
+              label: name,
+            }))}
+          />
+        </label>
+        {needsValue(filter.operator) && (
+          <div className="min-w-0 flex-[0_1_14rem]">
+            <label className="flex">
+              <span className="sr-only">Value {index + 1}</span>
+              <input
+                className={`${INPUT} w-full font-mono`}
+                value={filter.value ?? ''}
+                onChange={(event) => onChange({ value: event.target.value })}
+                placeholder="Value"
+                aria-describedby={hint ? `database-filter-hint-${index}` : undefined}
+              />
+            </label>
+            {hint && (
+              <p id={`database-filter-hint-${index}`} className={`mt-1 ${FINE_PRINT}`}>
+                {hint}
+              </p>
+            )}
+          </div>
+        )}
+        <button
+          type="button"
+          className={ICON_BUTTON}
+          aria-label={`Remove filter ${index + 1}`}
+          title="Remove filter"
+          onClick={onRemove}
+        >
+          <span aria-hidden="true">×</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function displayValue(value: unknown): string {
   if (value === null || value === undefined) return 'NULL';
   if (typeof value === 'object') return JSON.stringify(value);
@@ -477,71 +563,36 @@ function QueryResults({
   previous: () => void;
   next: () => void;
 }) {
+  const atLimit = result.has_more && result.offset + result.limit > MAX_OFFSET;
   return (
-    <div className="mt-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p role="status" className="text-sm text-gray-600 dark:text-gray-400">
-          {result.rows.length === 0
-            ? 'No rows matched your query.'
-            : `Rows ${result.offset + 1}–${result.offset + result.rows.length}`}{' '}
-          · {result.elapsed_ms.toLocaleString('en-US', { maximumFractionDigits: 1 })} ms
-        </p>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            className={BUTTON}
-            disabled={result.offset === 0}
-            onClick={previous}
-          >
-            Previous page
-          </button>
-          <button
-            type="button"
-            className={BUTTON}
-            disabled={!result.has_more || result.offset + result.limit > MAX_OFFSET}
-            onClick={next}
-          >
-            Next page
-          </button>
-        </div>
-      </div>
-      {result.has_more && result.offset + result.limit > MAX_OFFSET && (
-        <p className="mt-2 text-sm text-amber-700 dark:text-amber-400">
-          Pagination limit reached. Refine your filters to browse more matching rows.
-        </p>
-      )}
-      <p className="mt-2 text-xs text-secondary">
-        Text cells are limited to {result.text_limit} characters; shortened values end with ….
-      </p>
+    <div className="flex flex-col gap-3">
       {result.rows.length > 0 && (
         <div
           role="region"
           aria-label="Database query results"
           tabIndex={0}
-          className="ui-focus-ring mt-4 overflow-x-auto rounded-xl border border-border"
+          className={`ui-focus-ring ${TABLE_SCROLL}`}
         >
-          <table className="w-full text-left text-sm text-gray-700 dark:text-gray-300">
+          <table className={DATA_TABLE}>
             <caption className="sr-only">Query results for {result.table}</caption>
-            <thead className="bg-surface-muted text-secondary">
+            <thead>
               <tr>
                 {result.columns.map((column) => (
-                  <th
-                    key={column}
-                    scope="col"
-                    className="whitespace-nowrap px-3 py-2 font-mono font-medium"
-                  >
+                  <th key={column} scope="col" className={`${DATA_TH} font-mono`}>
                     {column}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody>
               {result.rows.map((row, index) => (
-                <tr key={index}>
+                <tr key={index} className={DATA_ROW}>
                   {row.map((value, column) => (
                     <td
                       key={column}
-                      className="max-w-lg whitespace-pre-wrap break-words px-3 py-2 align-top font-mono text-xs"
+                      className={`${DATA_TD} max-w-lg whitespace-pre-wrap break-words align-top font-mono text-xs ${
+                        value === null || value === undefined ? 'text-muted' : 'text-foreground'
+                      }`}
                     >
                       {displayValue(value)}
                     </td>
@@ -552,6 +603,33 @@ function QueryResults({
           </table>
         </div>
       )}
+      <div className="flex flex-wrap items-center gap-2">
+        <p role="status" className="flex-1 text-sm text-muted">
+          {result.rows.length === 0
+            ? 'No rows matched your query.'
+            : `Rows ${result.offset + 1}–${result.offset + result.rows.length}`}{' '}
+          · {result.elapsed_ms.toLocaleString('en-US', { maximumFractionDigits: 1 })} ms
+        </p>
+        <button type="button" className={BUTTON} disabled={result.offset === 0} onClick={previous}>
+          Previous page
+        </button>
+        <button
+          type="button"
+          className={BUTTON}
+          disabled={!result.has_more || result.offset + result.limit > MAX_OFFSET}
+          onClick={next}
+        >
+          Next page
+        </button>
+      </div>
+      {atLimit && (
+        <p className="text-sm text-status-warning">
+          Pagination limit reached. Refine your filters to browse more matching rows.
+        </p>
+      )}
+      <p className={FINE_PRINT}>
+        Text cells are limited to {result.text_limit} characters; shortened values end with ….
+      </p>
     </div>
   );
 }

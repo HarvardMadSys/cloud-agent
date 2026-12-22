@@ -11,7 +11,17 @@ import {
   type ProfilingRun,
 } from '@/lib/api/adminMeasurements';
 
-import { CARD, ErrorNotice, INPUT, number } from '../shared';
+import {
+  DATA_ROW,
+  DATA_TABLE,
+  DATA_TD,
+  DATA_TH,
+  FILTER_ROW,
+  FINE_PRINT,
+  NUMERIC,
+  TABLE_SCROLL,
+} from '../console';
+import { ErrorNotice, INPUT, number } from '../shared';
 import { RowsSkeleton } from './RowsSkeleton';
 import { MIN_PERCENTILE_SAMPLES, timingRows, type FormattedDuration } from './present';
 import { runLabel } from './runLabel';
@@ -43,16 +53,13 @@ export function TimingsPanel({
   const run = runs.find((entry) => entry.run_id === runId) ?? null;
 
   return (
-    <section aria-labelledby="timings-heading" className="mt-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3
-          id="timings-heading"
-          className="text-base font-semibold text-gray-900 dark:text-gray-50"
-        >
+    <section aria-labelledby="timings-heading" className="flex flex-col gap-3">
+      <div className={FILTER_ROW}>
+        <h3 id="timings-heading" className="sr-only">
           Timings
         </h3>
         {runs.length > 1 || (runs.length === 1 && !run) ? (
-          <label className="flex items-center gap-2 text-xs text-secondary">
+          <label className="flex items-center gap-2 text-xs text-muted">
             Run
             <Select
               className={`${INPUT} w-64 py-1.5`}
@@ -65,7 +72,7 @@ export function TimingsPanel({
             />
           </label>
         ) : (
-          <span className="text-xs text-secondary" title={runId}>
+          <span className="text-sm leading-5 text-muted" title={runId}>
             Run {run ? runLabel(run) : runId}
           </span>
         )}
@@ -79,55 +86,59 @@ export function TimingsPanel({
       )}
 
       {loading && !data ? (
-        <div className={`${CARD} mt-3`}>
-          <RowsSkeleton rows={2} />
-        </div>
+        <RowsSkeleton rows={2} />
       ) : (
         data && (
           <>
-            <div className={`${CARD} mt-3 overflow-x-auto`}>
-              {rows.length === 0 ? (
-                <p className="px-5 py-5 text-sm text-secondary">
-                  No samples stored for this run yet.
-                </p>
-              ) : (
-                <table className="w-full min-w-[720px] text-left text-sm">
-                  <thead className="border-b border-gray-100 bg-gray-50/70 text-xs uppercase text-secondary dark:border-white/5 dark:bg-white/[0.02]">
+            {rows.length === 0 ? (
+              <p className="text-sm text-muted">No samples stored for this run yet.</p>
+            ) : (
+              <div className={TABLE_SCROLL}>
+                <table className={`${DATA_TABLE} min-w-[680px]`}>
+                  <thead>
                     <tr>
-                      <th className="px-5 py-3 font-medium">Operation</th>
-                      <th className="px-5 py-3 text-right font-medium">Samples</th>
-                      <th className="px-5 py-3 text-right font-medium">Min</th>
+                      <th scope="col" className={`${DATA_TH} w-[34%]`}>
+                        Operation
+                      </th>
+                      <th scope="col" className={`${DATA_TH} ${NUMERIC}`}>
+                        Samples
+                      </th>
+                      <th scope="col" className={`${DATA_TH} ${NUMERIC}`}>
+                        Min
+                      </th>
                       <th
-                        className="px-5 py-3 text-right font-medium"
+                        scope="col"
+                        className={`${DATA_TH} ${NUMERIC}`}
                         title="Half the samples were faster"
                       >
                         Median
                       </th>
                       <th
-                        className="px-5 py-3 text-right font-medium"
+                        scope="col"
+                        className={`${DATA_TH} ${NUMERIC}`}
                         title="95% of the samples were faster"
                       >
                         p95
                       </th>
-                      <th className="px-5 py-3 text-right font-medium">Max</th>
+                      <th scope="col" className={`${DATA_TH} ${NUMERIC}`}>
+                        Max
+                      </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100 dark:divide-white/5">
+                  <tbody>
                     {rows.map((row) => (
-                      <tr key={row.key}>
-                        <th scope="row" className="px-5 py-3 font-normal" title={row.title}>
-                          <span className="font-medium text-gray-900 dark:text-gray-100">
-                            {row.label}
-                          </span>
+                      <tr key={row.key} className={DATA_ROW}>
+                        <th scope="row" className={`${DATA_TD} font-normal`} title={row.title}>
+                          <span className="font-medium text-foreground">{row.label}</span>
                           {row.detail && (
-                            <span className="ml-2 text-xs text-secondary">{row.detail}</span>
+                            <span className="ml-2 text-xs text-muted">{row.detail}</span>
                           )}
                         </th>
-                        <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-gray-700 dark:text-gray-300">
+                        <td className={`${DATA_TD} ${NUMERIC} whitespace-nowrap text-foreground`}>
                           {number(row.samples)}
                           {row.excluded && (
                             <span
-                              className="ml-1.5 cursor-help text-xs text-amber-700 dark:text-amber-400"
+                              className="ml-1.5 cursor-help text-xs text-status-warning"
                               title={row.excluded.title}
                             >
                               ({row.excluded.label})
@@ -142,10 +153,10 @@ export function TimingsPanel({
                     ))}
                   </tbody>
                 </table>
-              )}
-            </div>
+              </div>
+            )}
             {rows.some((row) => row.few) && (
-              <p className="mt-2 text-xs text-secondary">
+              <p className={FINE_PRINT}>
                 A row with fewer than {number(MIN_PERCENTILE_SAMPLES)} counted samples gives only a
                 rough figure.
               </p>
@@ -160,7 +171,7 @@ export function TimingsPanel({
 function TimingCell({ value }: { value: FormattedDuration }) {
   return (
     <td
-      className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-gray-900 dark:text-gray-100"
+      className={`${DATA_TD} ${NUMERIC} whitespace-nowrap text-foreground`}
       title={
         value.exact ??
         'No sample completed with collection closed, so there is nothing to compute this from.'

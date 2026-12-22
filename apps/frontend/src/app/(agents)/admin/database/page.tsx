@@ -5,10 +5,16 @@ import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
+import { HEAD_ACTIONS, PAGE_HEAD, PAGE_STACK } from '../console';
 import { AdminRequired } from '../shared';
-import { DatabaseBackup } from './DatabaseBackup';
+import {
+  DatabaseBackupButton,
+  DatabaseBackupNotes,
+  DatabaseBackupResult,
+  useDatabaseBackup,
+} from './DatabaseBackup';
 import { DatabaseExplorer } from './DatabaseExplorer';
-import { PgAdminTools } from './PgAdminTools';
+import { PgAdminLink, PgAdminNotes, usePgAdmin } from './PgAdminTools';
 
 export default function AdminDatabasePage() {
   const { state } = useAuth();
@@ -35,19 +41,31 @@ function DatabaseView() {
     };
   }, []);
 
+  const backup = useDatabaseBackup({ trackRequest, onDenied });
+  const pgAdmin = usePgAdmin({ trackRequest, onDenied });
+
   if (denied) return <AdminRequired />;
 
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
-        <AdminPageHeader
-          section="Database"
-          description="Inspect stored records and manage database administration tools."
-        />
+        <div className={PAGE_HEAD}>
+          <AdminPageHeader
+            section="Database"
+            description="Inspect stored records and manage database administration tools."
+          />
+          <div className={HEAD_ACTIONS}>
+            <DatabaseBackupButton backup={backup} />
+            <PgAdminLink pgAdmin={pgAdmin} />
+          </div>
+        </div>
         <AdminNavigation current="database" />
-        <DatabaseExplorer trackRequest={trackRequest} onDenied={onDenied} />
-        <PgAdminTools trackRequest={trackRequest} onDenied={onDenied} />
-        <DatabaseBackup trackRequest={trackRequest} onDenied={onDenied} />
+        <div className={`mt-6 ${PAGE_STACK}`}>
+          <DatabaseBackupResult backup={backup} />
+          <DatabaseExplorer trackRequest={trackRequest} onDenied={onDenied} />
+          <PgAdminNotes pgAdmin={pgAdmin} trackRequest={trackRequest} onDenied={onDenied} />
+          <DatabaseBackupNotes backup={backup} />
+        </div>
       </section>
     </div>
   );

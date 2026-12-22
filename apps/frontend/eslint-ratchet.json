@@ -32,7 +32,6 @@
     },
     {
       "files": [
-        "src/app/(agents)/admin/database/DatabaseExplorer.tsx",
         "src/app/(agents)/admin/settings/settingValues.ts",
         "src/components/features/agents/mcp/McpSessionPanel.tsx",
         "src/components/features/agents/sidebar/ArchiveProjectSection.tsx",
@@ -266,7 +265,7 @@
     {
       "files": ["src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx"],
       "rules": {
-        "complexity": ["error", 44]
+        "complexity": ["error", 42]
       }
     },
     {
